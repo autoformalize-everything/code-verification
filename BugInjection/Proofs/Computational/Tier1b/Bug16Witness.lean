@@ -12,6 +12,7 @@ module
 public import BugInjection.Proofs.Computational.Tier1b.RoundtripRefute
 public import BugInjection.Proofs.Computational.Tier1b.RealCryptoCerts
 public import BugInjection.Proofs.Computational.Tier1b.Bug09Witness
+public import BugInjection.Proofs.Computational.Tier1b.WitnessCommon
 public import LibsignalBinary.Proofs.Protocol.Pqxdh1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainBridge8 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkBudgets -- proof-setup: allow-public-import
@@ -149,6 +150,10 @@ open BugInjection.Proofs.Computational.Tier1b.RealCryptoCerts (
 open BugInjection.Proofs.Computational.Tier1b.Bug09Witness (
   bug09KpkPub bug09KpkSec bug09KpkSec_terminates
 )
+open BugInjection.Proofs.Computational.Tier1b.WitnessCommon (
+  encodeBytesField_length_le encodeUint32Field_length_le handshakeProcessPrekeyEval_responder1
+  pqParty_responder1_in_domain preKeyMessageFields_bytes_length_le
+)
 
 /-! ## 1. Concrete Responder Party & Version-Mismatched Pre-Key Message -/
 
@@ -274,111 +279,22 @@ private theorem encodeDir_bug16_fast :
   rfl
 
 /-- `bug16StB0` lies in `PqxdhPartyInSpecDomain realPEParams` (`0-sorry`, zero `rfl_kernel`). -/
-theorem bug16_stB0_in_domain : PqxdhPartyInSpecDomain realPEParams bug16StB0 := by
-  refine ⟨(fun _ _ h => by dsimp only [bug16StB0] at h; cases h), ?_,
-    by decide, by decide, by decide, by decide⟩
-  rw [encodeDir_bug16_fast]
-  intro f hf
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-  have hcap : fileCapBytes = 2097152 := rfl
-  have hv (v : BitVec 64) : (encodeVarint v).length ≤ 10 := encodeVarint_length_le v
-  have hk (t : Nat) (wt : WireType) : (encodeKey t wt).length ≤ 10 := by
-    unfold encodeKey; exact hv _
-  have hbf (t : Nat) (bs : List (BitVec 8)) :
-      (CryptoVerification.RecordCodecs.encodeProto3BytesField t bs).length ≤ bs.length + 20 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3BytesField
-    split
-    · simp
-    · unfold encodeBytesField; simp only [List.length_append]
-      have := hk t .lengthDelimited; have := hv (BitVec.ofNat 64 bs.length); omega
-  have hu32 (t : Nat) (x : BitVec 32) :
-      (CryptoVerification.RecordCodecs.encodeProto3Uint32Field t x).length ≤ 20 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3Uint32Field
-    split
-    · simp
-    · unfold encodeUint32Field; simp only [List.length_append]
-      have := hk t .varint; have := hv (BitVec.zeroExtend 64 x); omega
-  have hf64 (t : Nat) (x : BitVec 64) :
-      (CryptoVerification.RecordCodecs.encodeProto3Fixed64Field t x).length ≤ 18 := by
-    unfold CryptoVerification.RecordCodecs.encodeProto3Fixed64Field
-    split
-    · simp
-    · unfold CryptoVerification.RecordCodecs.le64Bytes
-      have := hk t .sixtyFourBit
-      simp only [List.length_append, List.length_cons, List.length_nil]; omega
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
-  · have hvB : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress (partyAddress .B) :=
-      validCliAddress_of_pair validAddressPair_partyAddress .B
-    have hlen : (CryptoVerification.SignalSession.textBytes (partyAddress .B).text).length ≤ 40 := by
-      rw [LibsignalBinary.Proofs.Cli.AddressParamDefs.textBytes_validCliAddress hvB]
-      have hle := (LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_length hvB).2
-      simp only [bytesOfString, List.length_map, String.length_toList]; omega
-    exact ⟨by dsimp only; omega, fun _ => by dsimp only; omega⟩
-  · have hlen : (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-        ⟨djbKey certPk3, certSk3.toList⟩).length ≤ 200 := by
-      unfold CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-      simp only [List.length_append]
-      have h1 := hbf 1 (djbKey certPk3); have h2 := hbf 2 certSk3.toList
-      have hd : (djbKey certPk3).length = 33 := by simp [djbKey]
-      have hs : certSk3.toList.length = 32 := List.Vector.toList_length _
-      omega
-    exact ⟨by dsimp only; omega, fun _ => by dsimp only; omega⟩
-  · exact ⟨by decide, fun _ => by decide⟩
-  · have hlen : (CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-        ⟨1#32, djbKey certPk4, certSk4.toList, (List.Vector.replicate 64 0#8).toList, 0#64⟩).length ≤ 300 := by
-      unfold CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-      simp only [List.length_append]
-      have h1 := hu32 1 1#32; have h2 := hbf 2 (djbKey certPk4); have h3 := hbf 3 certSk4.toList
-      have h4 := hbf 4 (List.Vector.replicate 64 0#8).toList; have h5 := hf64 5 0#64
-      have hd : (djbKey certPk4).length = 33 := by simp [djbKey]
-      have hs : certSk4.toList.length = 32 := List.Vector.toList_length _
-      have hsg : (List.Vector.replicate 64 (0#8 : BitVec 8)).toList.length = 64 := List.Vector.toList_length _
-      omega
-    exact ⟨by dsimp only; omega, fun _ => by dsimp only; omega⟩
-  · have hlen : (kyberRecordBytes 1#32
-        { pub := bug09KpkPub, sec := bug09KpkSec,
-          sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }).length ≤ 8192 := by
-      unfold kyberRecordBytes CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-      simp only [List.length_append]
-      have h1 := hu32 1 1#32
-      have h2 := hbf 2 (kyberKey bug09KpkPub)
-      have h3 := hbf 3 (0x08#8 :: bug09KpkSec.toList)
-      have h4 := hbf 4 (List.Vector.replicate 64 0#8).toList; have h5 := hf64 5 0#64
-      have hp : (kyberKey bug09KpkPub).length = 1569 := by simp [kyberKey]
-      have hs : (0x08#8 :: bug09KpkSec.toList).length = 3169 := by simp
-      have hsg : (List.Vector.replicate 64 (0#8 : BitVec 8)).toList.length = 64 := List.Vector.toList_length _
-      omega
-    exact ⟨by dsimp only; omega, fun _ => by dsimp only; omega⟩
-  · exact ⟨by decide, fun _ => by decide⟩
+theorem bug16_stB0_in_domain : PqxdhPartyInSpecDomain realPEParams bug16StB0 :=
+  pqParty_responder1_in_domain .B bug16MeB 1#32
+    { priv := certSk4, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }
+    1#32 { pub := bug09KpkPub, sec := bug09KpkSec, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }
 
 private theorem bug16_inner_len_le : bug16InnerBytes.length ≤ 200 := by
-  have hv (v : BitVec 64) : (encodeVarint v).length ≤ 10 := encodeVarint_length_le v
-  have hk (t : Nat) (wt : WireType) : (encodeKey t wt).length ≤ 10 := by
-    unfold encodeKey; exact hv _
-  have hbf (t : Nat) (o : Option (List (BitVec 8))) :
-      (encodeBytesField t o).length ≤ 20 + (o.map List.length).getD 0 := by
-    cases o with
-    | none => simp [encodeBytesField]
-    | some bs =>
-      unfold encodeBytesField; simp only [List.length_append, Option.map_some, Option.getD_some]
-      have := hk t .lengthDelimited; have := hv (BitVec.ofNat 64 bs.length); omega
-  have hu32 (t : Nat) (o : Option (BitVec 32)) : (encodeUint32Field t o).length ≤ 20 := by
-    cases o with
-    | none => simp [encodeUint32Field]
-    | some x =>
-      unfold encodeUint32Field; simp only [List.length_append]
-      have := hk t .varint; have := hv (BitVec.zeroExtend 64 x); omega
   unfold bug16InnerBytes protoSignalCodec CryptoVerification.LibsignalProtoCodec.encode bug16InnerProto
   simp only [List.length_cons, List.length_append, List.length_replicate]
-  have h1 := hbf 1 (some (djbKey certPk6))
-  have h2 := hu32 2 (some 0#32)
-  have h3 := hu32 3 (some 0#32)
-  have h4 := hbf 4 (some [0#8])
-  have h5 := hbf 5 none
-  have h6 := hbf 6 none
-  have hdjb : (djbKey certPk6).length = 33 := by simp [djbKey]
-  simp only [Option.map_some, Option.map_none, Option.getD_some, Option.getD_none,
-    hdjb, List.length_singleton] at h1 h4 h5 h6
+  have := encodeBytesField_length_le 1 (djbKey certPk6)
+  have := encodeUint32Field_length_le 2 0#32
+  have := encodeUint32Field_length_le 3 0#32
+  have := encodeBytesField_length_le 4 [0#8]
+  have : (encodeBytesField 5 none).length = 0 := rfl
+  have : (encodeBytesField 6 none).length = 0 := rfl
+  have : (djbKey certPk6).length = 33 := by simp [djbKey]
+  have : ([0#8] : List (BitVec 8)).length = 1 := rfl
   omega
 
 /-- `bug16InnerBytes` parses via `SignalMessage.tryFrom` to `bug16InnerSm` (`messageVersion = 3`). -/
@@ -423,43 +339,10 @@ theorem bug16_tryFrom_inner :
 
 /-- Length bounds for `wirePrekey :: bug16Msg.bytes` and `bug16Msg.inner`. -/
 theorem bug16_stdin_le : (wirePrekey :: bug16Msg.bytes).length ≤ stdinCapBytes := by
-  have hvl (v : BitVec 64) : (encodeVarint v).length ≤ 10 := encodeVarint_length_le v
-  have hbf (t : Nat) (bs : List (BitVec 8)) (ht : t < 16) (hbs : bs.length < 2 ^ 64) :
-      (CryptoGames.LibsignalSessionApi.Prost.bytesField t (some bs)).length ≤ bs.length + 12 := by
-    unfold CryptoGames.LibsignalSessionApi.Prost.bytesField
-    rw [List.length_append, List.length_append,
-      LibsignalBinary.Proofs.Cli.MainBridge5.prostKey_len_one (by omega),
-      LibsignalBinary.Proofs.Cli.MainBridge5.prostVarint_eq_encodeVarint hbs]
-    have := hvl (BitVec.ofNat 64 bs.length)
-    omega
-  have hu (t : Nat) (v : BitVec 32) (ht : t < 16) :
-      (CryptoGames.LibsignalSessionApi.Prost.uint32Field t (some v)).length ≤ 12 := by
-    unfold CryptoGames.LibsignalSessionApi.Prost.uint32Field
-    rw [List.length_append,
-      LibsignalBinary.Proofs.Cli.MainBridge5.prostKey_len_one (by omega),
-      LibsignalBinary.Proofs.Cli.MainBridge5.prostVarint_eq_encodeVarint (by have := v.isLt; omega)]
-    have := hvl (BitVec.ofNat 64 v.toNat)
-    omega
-  have hbytes_le : bug16Msg.bytes.length ≤ 3000 := by
-    unfold PreKeyMessageFields.bytes CryptoGames.LibsignalSessionApi.ProtoPreKeySignalMessage.encode
-    dsimp only [bug16Msg]
-    simp only [List.length_cons, List.length_append]
-    have h1 : (CryptoGames.LibsignalSessionApi.Prost.uint32Field 1 none).length = 0 := rfl
-    have hd2 : (djbKey certPk6).length = 33 := by simp [djbKey]
-    have hd3 : (djbKey certPk1).length = 33 := by simp [djbKey]
-    have hk8 : (kyberKey bug09KpkPub).length = 1569 := by simp [kyberKey]
-    have hin : bug16InnerBytes.length ≤ 200 := bug16_inner_len_le
-    have h2 := hbf 2 (djbKey certPk6) (by decide) (by omega)
-    have h3 := hbf 3 (djbKey certPk1) (by decide) (by omega)
-    have h4 := hbf 4 bug16InnerBytes (by decide) (by omega)
-    have h5 := hu 5 1#32 (by decide)
-    have h6 := hu 6 1#32 (by decide)
-    have h7 := hu 7 1#32 (by decide)
-    have h8 := hbf 8 (kyberKey bug09KpkPub) (by decide) (by omega)
-    omega
+  have hin : bug16Msg.inner.length ≤ 200 := bug16_inner_len_le
+  have hbytes_le := preKeyMessageFields_bytes_length_le bug16Msg (by omega)
   have hcap : stdinCapBytes = 1048576 := rfl
-  simp only [List.length_cons]
-  omega
+  simp only [List.length_cons]; omega
 
 theorem bug16_inner_lt : bug16Msg.inner.length + 2048 < 2 ^ 32 := by
   have h := bug16_inner_len_le
@@ -632,79 +515,18 @@ theorem bug16_bobEval_ok :
 
 /-- `process_prekey_impl` succeeds on `bug16Entries` and `pm`, returning `bug16BobSd`. -/
 theorem bug16_hproc_eq {pm : PreKeySignalMessage}
-    (hpm_ver : pm.messageVersion = 4#8)
-    (hpm_reg : pm.registrationId = 1#32)
-    (hpm_opk : pm.preKeyId = none)
-    (hpm_spk : pm.signedPreKeyId = 1#32)
+    (hpm_ver : pm.messageVersion = 4#8) (hpm_reg : pm.registrationId = 1#32)
+    (hpm_opk : pm.preKeyId = none) (hpm_spk : pm.signedPreKeyId = 1#32)
     (hpm_kpk : pm.kyberPayload = some ⟨1#32, kyberKey bug09KpkPub⟩)
-    (hpm_bk : pm.baseKey = ⟨certPk6⟩)
-    (hpm_ik : pm.identityKey = ⟨⟨certPk1⟩⟩) :
+    (hpm_bk : pm.baseKey = ⟨certPk6⟩) (hpm_ik : pm.identityKey = ⟨⟨certPk1⟩⟩) :
     handshakeProcessPrekeyEval bug16ProtocolOps bug16Entries pm bug16RName bug16LName
       [] [] [] [] [] [] none = some ([], bug16BobSd, some (1#32, 1#32), none) := by
-  have hpair := validAddressPair_partyAddress
-  have hdomFor : PqxdhPartyInSpecDomainFor realPEParams (partyAddress .A) (partyAddress .B)
-      bug16StB0 :=
-    pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr bug16_stB0_in_domain
-  have hstores := storesEval_pqInputsFor hpair hdomFor (cmd := .recv bug16PeerAddr) (extra := [])
-    (coins := keyToBytes32 bug16Rc) (stdin := wirePrekey :: bug16Msg.bytes)
-    (by intro _ h; cases h) (by intro _ h; cases h)
   obtain ⟨bobSd0, hbob_ok, hbob_sd⟩ := bug16_bobEval_ok
-  have hpeer : evalPeerIdentity bug16Entries [] bug16RName = some none := hstores.2.2.2.1
-  have hspk : evalGetSignedPreKey bug16Entries [] 1#32 =
-      some { id := 1#32, publicKey := djbKey certPk4, privateKey := certSk4.toList,
-             signature := (List.Vector.replicate 64 0#8).toList, timestamp := 0#64 } := by
-    have h := hstores.2.2.2.2.1 1#32
-    rw [show List.lookup 1#32 bug16StB0.signed =
-        some { priv := certSk4, sig := List.Vector.replicate 64 0#8, timestamp := 0#64 } from rfl] at h
-    dsimp only [Option.map] at h
-    change evalGetSignedPreKey bug16Entries [] 1#32 = _ at h
-    rw [h, keyPairOf_certSk4]; rfl
-  have hspk_dec : curveKeyPairDecode (djbKey certPk4) certSk4.toList = .ok bug16SpkB := by
-    unfold curveKeyPairDecode
-    rw [deserialize_djbKey]
-    have hl : certSk4.toList.length = 32 := List.Vector.toList_length _
-    simp only [hl, ↓reduceDIte, Except.ok.injEq]
-    unfold bug16SpkB
-    apply congrArg (KeyPair.mk _); apply congrArg PrivateKey.mk; exact certSk4_clamped
-  have hkpk : evalGetKyberPreKey bug16Entries [] [] 1#32 =
-      some { id := 1#32, publicKey := kyberKey bug09KpkPub,
-             privateKey := 0x08#8 :: bug09KpkSec.toList,
-             signature := (List.Vector.replicate 64 0#8).toList, timestamp := 0#64 } := by
-    have h := hstores.2.2.2.2.2.2 1#32
-    rw [show bug16StB0.kyberOneTime = [] from rfl,
-      show List.lookup 1#32 bug16StB0.kyberLastResort =
-        some ({ pub := bug09KpkPub, sec := bug09KpkSec,
-                sig := List.Vector.replicate 64 0#8, timestamp := 0#64 }, []) from rfl] at h
-    exact h
-  have hkem : kemKeyPairOpt (kyberKey bug09KpkPub) (0x08#8 :: bug09KpkSec.toList) =
-      some (bug09KpkPub.toList, bug09KpkSec.toList) := by
-    unfold kemKeyPairOpt kyberKey
-    simp [List.Vector.toList_length]
-  have hid : evalGetIdentityKeyPair bug16Entries [] = some (⟨⟨certPk3⟩⟩, ⟨certSk3⟩) := by
-    have h := hstores.2.1
-    change evalGetIdentityKeyPair bug16Entries [] =
-      some (⟨(keyPairOf realPEParams.C certSk3).publicKey⟩,
-        (keyPairOf realPEParams.C certSk3).privateKey) at h
-    rw [h, keyPairOf_certSk3]; rfl
-  have hreg : evalGetLocalRegId bug16Entries [] = some 2#32 := hstores.2.2.1
-  have hself : isSameAccountBool ⟨⟨certPk3⟩⟩ bug16LName ⟨⟨certPk1⟩⟩ bug16RName = false := by
-    decide
-  have hpm : bug16ProtocolOps.promoteMatch [] none pm.messageVersion.toNat pm.baseKey.serialize =
-      some (false, [], none) := rfl
-  unfold handshakeProcessPrekeyEval
-  rw [hpeer]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [hpm]; dsimp only
-  rw [hpm_ver]; simp only [show ((4#8 : BitVec 8) == 3#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
-  rw [hpm_spk, hspk]; dsimp only
-  rw [hspk_dec]; dsimp only
-  rw [hpm_kpk]; dsimp only
-  rw [hkpk]; dsimp only
-  rw [hkem]; dsimp only
-  rw [hpm_opk]; dsimp only
-  rw [hid]; dsimp only
-  rw [hpm_ik, hpm_bk, hself, hbob_ok]; dsimp only
-  rw [hreg]; dsimp only
-  rw [hpm_reg, show bug16ProtocolOps.promotePrev [] none = [] from rfl, hbob_sd]
+  exact handshakeProcessPrekeyEval_responder1 bug16ProtocolOps bug16StB0 bug16_stB0_in_domain
+    bug16MeB certSk4 bug09KpkPub bug09KpkSec bug16IdB bug16SpkB (kyberKey bug09KpkPub)
+    bug16Rc (wirePrekey :: bug16Msg.bytes) pm bobSd0 bug16BobSd
+    rfl keyPairOf_certSk3 keyPairOf_certSk4 rfl rfl hpm_ver hpm_spk hpm_kpk hpm_opk
+    (by rw [hpm_ik, hpm_bk]; exact hbob_ok) (by rw [hpm_reg]; exact hbob_sd)
 
 /-- `bug16BobSd` has `sessionVersion = 4`, triggering `4 ≠ 3` before `try_decrypt_with_state`. -/
 theorem bug16_bobSd_ver : bug16BobSd.sessionVersion = 4#32 := rfl

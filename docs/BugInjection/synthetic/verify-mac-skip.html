@@ -300,7 +300,7 @@
               <li><strong>Universal primitive quantification:</strong> <code>SignalSessionSecure</code> and <code>ExternContractsHoldCli</code> in <code>Symbolic/Specifications/Security/Binary.lean</code>.</li>
               <li><strong>Wire MAC &amp; collision predicates:</strong> <code>FaithfulWireMacAnd</code> and <code>MacTagForgeryOrCollision</code> (<code>UnknownSeedMacGuess &or; TruncatedMacSeedCollision</code>) in <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>.</li>
               <li><strong>Specification-level refutation:</strong> <code>BugInjection/Proofs/Spec/SyntheticVerifyMacSkip/Top.lean</code> (<code>0 sorry</code>).</li>
-              <li><strong>Bug-injection artifacts:</strong> Witness <code>BugInjection/Mutants/Synthetic/Bug05/Witness.lean</code>, non-vacuity proof <code>BugInjection/Mutants/Synthetic/Bug05/NonVacuity.lean</code>, and disproof target <code>BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean</code>.</li>
+              <li><strong>Bug-injection artifacts:</strong> Witness <code>BugInjection/Mutants/Synthetic/Bug05/Witness.lean</code>, non-vacuity proof <code>BugInjection/Mutants/Synthetic/Bug05/NonVacuity.lean</code>, symbolic disproof <code>BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean</code>, and computational disproof <code>BugInjection/Mutants/Synthetic/Bug05/DisproofComputational.lean</code> (Tier 2 <code>GameAdvantageRefuted</code> / <code>BenchmarkGuaranteeRefuted</code> under <code>BenchmarkSampleNttRare</code> plus unconditional Tier 1a <code>BinaryRefinementRefuted</code>).</li>
             </ul>
           </div>
         </details>

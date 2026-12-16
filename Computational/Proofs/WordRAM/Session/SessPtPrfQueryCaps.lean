@@ -16,68 +16,79 @@ import Computational.Proofs.WordRAM.Session.KSerSmall
 import Computational.Proofs.WordRAM.Session.SessCapTagEntry
 
 /-!
-# Tight `sessBasePtPrfQueryCodeTight` `QueryW` / `QueryL` / `QueryR` caps (#22)
+# Tight `sessBasePtPrfQueryCodeTight` `QueryW` / `QueryL` caps (`Session/SessPtPrfQueryCaps`)
 
-**Not trusted.** Proof-side only.
-
-Unrelativized and `reSampQC`-wrapped `QueryW N`, `QueryL C_L` (`4225 ≤ C_L`), and `QueryR 32`
-(`3 ≤ C_R`) bounds for
-`clampQueryCode ptSmallTag (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)`
-over `LiftCompileSessPt.sessBaseIface` (paired with `SessCoinQueryCaps.ptSmallTag`), together with
-unclamped `QueryW N` and `QueryR` companions and concrete Regime A (`w = 64`) / Regime B
-(`w = 192`) instantiations.
+**Not trusted.** Proof-side only. `QueryW N` and `QueryL C_L` (`4225 ≤ C_L`) bounds for
+`clampQueryCode ptSmallTag (sessBasePtPrfQueryCodeTight …)`.
 -/
 
 public section
 
 set_option autoImplicit false
 
+open OracleSpec
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.E2E.RAM (PtPrfG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec)
-open ReductionDsl (Iface PtT Sig extractPtPrfBaseIface)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (SmallP)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode QueryL QueryR QueryW)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn)
-open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (curveOpDomSer extractPtPrfChalSer
-  grpOpDomSer ptDecDomSer ptEncDomSer regQ_ge13 samplePtDomSer sessDomSer spqrFlatOpDomSer
-  spqrOpFlat symOpDomSer)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (reSampQC)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (aSortDesLen clampQueryCode flatSerLen
-  navLen navStepsLen prefixedFlatSer_len_eq sLayPtDesLen_eq sLayPtPlainLen sessSmallOp
-  sp_prefixedFlatSer)
-open Computational.Proofs.WordRAM.Session.KSerSmall (sp_spqrChainAddEpochDomSer)
-open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (sessBaseIface)
-open Computational.Proofs.WordRAM.Session.SessCapTagEntry (primW_mkCapTagEntry
-  sessDomSer_len_eq' sessOpTagBits_len_le_of_small spqrChainAddEpochDomSer_len_eq)
-open Computational.Proofs.WordRAM.Session.SessCoinQueryCaps (ptSmallTag)
-open Computational.Proofs.WordRAM.Session.SpkSessOKLib (sessBasePtPrfQueryCodeTight
-  spkOpCapTight_le_outer)
-open Computational.Proofs.WordRAM.Session.SpkSessQuery (mkCapTagEntry)
+open ReductionDsl (Iface PtT Sig atomicSig extractPtPrfBaseIface)
+open Computational.Proofs.ReductionDsl.OpQuery (WireBij)
 
 namespace Computational.Proofs.WordRAM.Session.SessPtPrfQueryCaps
+
+open Compile.CodeSizeCompile (SmallP)
+open Compile.ExtAssembleC (QueryCode QueryL QueryW)
+open Native.SessLayPt (ptBitsOf)
+open Native.SessQuerySer (curveOpDomSer extractPtPrfChalSer grpOpDomSer ptDecDomSer ptEncDomSer
+  regQ_ge13 samplePtDomSer sessDomSer spqrFlatOpDomSer symOpDomSer sessOpFlat sessDomTy
+  sessOpTagBits)
+open Session.Fig8PhaseCodecs (aSortDesLen clampQueryCode flatSerLen navLen navStepsLen
+  prefixedFlatSer_len_eq sLayPtPlainLen sessSmallOp sp_prefixedFlatSer)
+open Session.KSerSmall (sp_spqrChainAddEpochDomSer)
+open Session.LiftCompileSessPt (sessBaseIface)
+open Session.SessCapTagEntry (primW_mkCapTagEntry sessDomSer_len_eq' sessOpTagBits_len_le_of_small
+  spqrChainAddEpochDomSer_len_eq mkCapTagEntry_lQ)
+open Session.SessCoinQueryCaps (ptSmallTag)
+open Session.SpkSessOKLib (sessBasePtPrfQueryCodeTight spkOpCapTight_le_outer)
+open Session.SpkSessQuery (mkCapTagEntry)
+open Compile.QueryG (regQ)
+open Native.PqLay (aEnc)
+open Native.SerI (NSerI)
 
 /-- Unrelativized `QueryW N` preservation under `clampQueryCode`. -/
 theorem clampQueryCode_queryW_unrel {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {N : ℕ} (U : I.Tag → Bool) {qc : QueryCode I} (h : QueryW N qc) :
     QueryW N (clampQueryCode U qc) where
   primW g := by
-    dsimp only [clampQueryCode]
-    split_ifs
+    dsimp only [clampQueryCode]; split_ifs
     · exact h.primW g
     · exact fun _ _ _ _ _ _ => ⟨rfl, trivial⟩
 
 /-- `SmallP N` for the `extractPtPrfChalSer` challenger domain serializer. -/
 theorem sp_extractPtPrfChalSer {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt] (pre : List Bool) (o : ℕ)
     (ho : o + (extractPtPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre).len ≤ N) :
-    SmallP N ((extractPtPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre).code o) := by
-  dsimp only [extractPtPrfChalSer] at ho ⊢
-  exact sp_prefixedFlatSer regQ_ge13 pre (PtT (ℓ := ℓ) (Pt := Pt)) rfl o ho
+    SmallP N ((extractPtPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre).code o) :=
+  sp_prefixedFlatSer regQ_ge13 pre (PtT (ℓ := ℓ) (Pt := Pt)) rfl o ho
+
+local macro "pt_capW" hw0:ident hwN:ident h512:ident hPtN:ident hℓN:ident hcap:ident : tactic =>
+  `(tactic| (
+  dsimp only [sessBasePtPrfQueryCodeTight]
+  try split_ifs with hf
+  all_goals try exact absurd rfl hf
+  all_goals try exact Bool.noConfusion hf
+  all_goals refine primW_mkCapTagEntry _ $hw0 $hwN $h512 $hPtN $hℓN ?_ _ ?_ _
+  all_goals first
+    | omega
+    | exact (spkOpCapTight_le_outer _ _).trans $hcap
+    | (intro o' ho'
+       first
+         | (dsimp only [ptEncDomSer, symOpDomSer, grpOpDomSer, ptDecDomSer, curveOpDomSer,
+             spqrFlatOpDomSer, samplePtDomSer, sessDomSer] at ho' ⊢
+            exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho')
+         | exact sp_spqrChainAddEpochDomSer $hwN (by omega) regQ_ge13 [false] o' ho'
+         | exact sp_extractPtPrfChalSer [true] o' ho')))
 
 /-- **Unclamped, unrelativized `QueryW N`** for `sessBasePtPrfQueryCodeTight`. -/
 theorem sessBasePtPrfQueryCodeTight_queryW {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
@@ -89,66 +100,14 @@ theorem sessBasePtPrfQueryCodeTight_queryW {ℓ w N : ℕ} {Pt : Type} [BitCodec
   primW g := by
     rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | ⟨⟩)
     · exact nomatch h
-    · dsimp only [sessBasePtPrfQueryCodeTight]
-      exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-        ((spkOpCapTight_le_outer ℓ .ptEnc).trans hcap) _
-        (fun o' ho' => by
-          dsimp only [ptEncDomSer, sessDomSer] at ho' ⊢
-          exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _
-    · cases o <;>
-        (dsimp only [sessBasePtPrfQueryCodeTight]
-         exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-           ((spkOpCapTight_le_outer ℓ (.sym _)).trans hcap) _
-           (fun o' ho' => by
-             dsimp only [symOpDomSer, sessDomSer] at ho' ⊢
-             exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _)
-    · cases o <;>
-        (dsimp only [sessBasePtPrfQueryCodeTight]
-         exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-           ((spkOpCapTight_le_outer ℓ (.grp _)).trans hcap) _
-           (fun o' ho' => by
-             dsimp only [grpOpDomSer, sessDomSer] at ho' ⊢
-             exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _)
-    · dsimp only [sessBasePtPrfQueryCodeTight]
-      exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-        ((spkOpCapTight_le_outer ℓ .ptDec).trans hcap) _
-        (fun o' ho' => by
-          dsimp only [ptDecDomSer, sessDomSer] at ho' ⊢
-          exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _
-    · cases o <;>
-        (dsimp only [sessBasePtPrfQueryCodeTight]
-         exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-           ((spkOpCapTight_le_outer ℓ (.curve _)).trans hcap) _
-           (fun o' ho' => by
-             dsimp only [curveOpDomSer, sessDomSer] at ho' ⊢
-             exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _)
-    · dsimp only [sessBasePtPrfQueryCodeTight]
-      split_ifs with ho
-      · exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-          ((spkOpCapTight_le_outer ℓ (.spqr o)).trans hcap) _
-          (fun o' ho' => by
-            dsimp only [spqrFlatOpDomSer, sessDomSer] at ho' ⊢
-            exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _
-      · cases o <;> first
-          | exact absurd rfl ho
-          | exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN
-              ((spkOpCapTight_le_outer ℓ (.spqr .spqrChainAddEpoch)).trans hcap) _
-              (fun o' ho' =>
-                sp_spqrChainAddEpochDomSer hwN (by omega) regQ_ge13 [false] o' ho') _
-    · rcases s with _ | _ | (_ | _ | _ | _)
-      · exact nomatch h
-      · exact nomatch h
-      · exact nomatch h
-      · exact nomatch h
-      · exact nomatch h
-      · dsimp only [sessBasePtPrfQueryCodeTight]
-        exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN (by omega) _
-          (fun o' ho' => by
-            dsimp only [samplePtDomSer, sessDomSer] at ho' ⊢
-            exact sp_prefixedFlatSer regQ_ge13 _ _ _ o' ho') _
-    · dsimp only [sessBasePtPrfQueryCodeTight]
-      exact primW_mkCapTagEntry _ hw0 hwN h512 hPtN hℓN (by omega) _
-        (fun o' ho' => sp_extractPtPrfChalSer [true] o' ho') _
+    case inr.inl =>
+      rcases s with _ | _ | (_ | _ | _ | _) <;>
+        first | exact Bool.noConfusion h | pt_capW hw0 hwN h512 hPtN hℓN hcap
+    case inl.inl.inl.inl.inr.inr => cases o <;> pt_capW hw0 hwN h512 hPtN hℓN hcap
+    case inl.inl.inl.inr => cases o <;> pt_capW hw0 hwN h512 hPtN hℓN hcap
+    case inl.inl.inr.inr => cases o <;> pt_capW hw0 hwN h512 hPtN hℓN hcap
+    case inl.inr => cases o <;> pt_capW hw0 hwN h512 hPtN hℓN hcap
+    all_goals pt_capW hw0 hwN h512 hPtN hℓN hcap
 
 /-- **Unrelativized `QueryW N`** for `clampQueryCode ptSmallTag (sessBasePtPrfQueryCodeTight …)`. -/
 theorem sessBasePtPrfQueryCodeTight_clamp_queryW {ℓ w N : ℕ} {Pt : Type} [BitCodec Pt]
@@ -182,16 +141,48 @@ private theorem sessBasePtPrf_cod_plainLen_le {ℓ : ℕ} {Pt : Type} [Decidable
       (dsimp only [ReductionDsl.AtomicSpqrKemOp.cod, ReductionDsl.spqrChainT,
          ReductionDsl.spqrEpochLinkT, ReductionDsl.spqrDirT, ReductionDsl.spqrPrevEntryT,
          ReductionDsl.spqrParamsT, ReductionDsl.B, ReductionDsl.U32, ReductionDsl.U64,
-         ReductionDsl.BV256, sLayPtPlainLen, aSortDesLen]
-       omega)
-  · rcases s with _ | _ | (_ | _ | _ | _)
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact Nat.le_of_ble_eq_true rfl
+         ReductionDsl.BV256, sLayPtPlainLen, aSortDesLen]; omega)
+  · rcases s with _ | _ | (_ | _ | _ | _) <;>
+      first | exact Bool.noConfusion h | exact Nat.le_of_ble_eq_true rfl
   · exact Nat.le_of_ble_eq_true rfl
+
+private theorem pt_mkCapTagEntry_lQ_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
+    {ιT : Type} {T : OracleSpec ιT} [BitCodec T.Domain]
+    {J : Iface (atomicSig ℓ Pt) (unifSpec + T)} (B : WireBij T J) {w : ℕ} (hw0 : 0 < w)
+    {g : J.Tag} (cap : ℕ) (S0 : NSerI w (aEnc ℓ Pt) regQ (J.dom g) []) (hcod : (J.cod g).NoTbl)
+    (hS : S0.len ≤ 2883) (hP : sLayPtPlainLen (J.cod g) ≤ 1300) :
+    (mkCapTagEntry B w hw0 cap S0 hcod).2.1 + 6 ≤ 4225 := by
+  rw [mkCapTagEntry_lQ]; omega
+
+private theorem pt_flatDomSer_len_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w : ℕ} (o : SessionPrim.SessOp)
+    (ho : sessOpFlat o = true) (hs : sessSmallOp o = true)
+    (hF : flatSerLen (sessDomTy ℓ Pt o) [] ≤ 1959) :
+    (sessDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho).len ≤ 2883 := by
+  rw [sessDomSer_len_eq']
+  have := sessOpTagBits_len_le_of_small o hs
+  simp only [List.length_cons, List.length_append, List.length_nil] at *; omega
+
+local macro "pt_capL" hw0:ident hC:ident : tactic => `(tactic| (
+  dsimp only [clampQueryCode]
+  split_ifs with hs
+  case neg => omega
+  refine le_trans ?_ $hC
+  dsimp only [sessBasePtPrfQueryCodeTight]
+  try split_ifs with hf
+  all_goals try exact absurd rfl hf
+  all_goals try exact Bool.noConfusion hf
+  all_goals refine pt_mkCapTagEntry_lQ_le _ $hw0 _ _ _ ?_ (sessBasePtPrf_cod_plainLen_le _)
+  all_goals first
+    | (rw [spqrChainAddEpochDomSer_len_eq]
+       have htag := sessOpTagBits_len_le_of_small (.spqr .spqrChainAddEpoch) rfl
+       simp only [List.length_cons, List.length_nil]
+       generalize (sessOpTagBits (.spqr .spqrChainAddEpoch)).length = n at htag ⊢; omega)
+    | (dsimp only [ptEncDomSer, symOpDomSer, grpOpDomSer, ptDecDomSer, curveOpDomSer,
+         spqrFlatOpDomSer, samplePtDomSer]
+       refine pt_flatDomSer_len_le _ _ ?_ ?_
+       · first | rfl | simpa [sessSmallOp, ptSmallTag] using hs
+       · dsimp only [sessDomTy, flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append,
+           List.append, List.length]; omega)))
 
 /-- **Unrelativized `QueryL C_L`** (`4225 ≤ C_L`) for
 `clampQueryCode ptSmallTag (sessBasePtPrfQueryCodeTight …)`. -/
@@ -202,114 +193,27 @@ theorem sessBasePtPrfQueryCodeTight_clamp_queryL {ℓ w C_L : ℕ} {Pt : Type} [
     QueryL C_L (clampQueryCode ptSmallTag
       (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)) where
   len_le g := by
-    dsimp only [clampQueryCode]
-    split_ifs with hs
-    · refine le_trans (b := 4225) ?_ hC
-      rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | ⟨⟩)
-      · exact nomatch h
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩)
-        have htag := sessOpTagBits_len_le_of_small .ptEnc rfl
-        dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-        erw [sLayPtDesLen_eq]
-        dsimp only [ptEncDomSer]
-        erw [sessDomSer_len_eq' w [false] .ptEnc rfl]
-        dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append,
-          List.append, List.length] at hcod ⊢
-        omega
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩)
-        have htag := sessOpTagBits_len_le_of_small (.sym o) (by
-          cases o <;> simp [sessSmallOp, ptSmallTag] at hs ⊢; exact hs)
-        cases o <;>
-          (dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-           erw [sLayPtDesLen_eq]
-           dsimp only [symOpDomSer]
-           erw [sessDomSer_len_eq' w [false] (.sym _) rfl]
-           dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend,
-             Append.append, List.append, List.length] at htag hcod ⊢
-           omega)
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) (.inl ⟨.inl (.inl (.inr o)), h⟩)
-        have htag := sessOpTagBits_len_le_of_small (.grp o) rfl
-        cases o <;>
-          (dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-           erw [sLayPtDesLen_eq]
-           dsimp only [grpOpDomSer]
-           erw [sessDomSer_len_eq' w [false] (.grp _) rfl]
-           dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend,
-             Append.append, List.append, List.length] at htag hcod ⊢
-           omega)
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩)
-        have htag := sessOpTagBits_len_le_of_small .ptDec rfl
-        dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-        erw [sLayPtDesLen_eq]
-        dsimp only [ptDecDomSer]
-        erw [sessDomSer_len_eq' w [false] .ptDec rfl]
-        dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append,
-          List.append, List.length] at hcod ⊢
-        omega
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) (.inl ⟨.inl (.inr (.inr o)), h⟩)
-        have htag := sessOpTagBits_len_le_of_small (.curve o) rfl
-        cases o <;>
-          (dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-           erw [sLayPtDesLen_eq]
-           dsimp only [curveOpDomSer]
-           erw [sessDomSer_len_eq' w [false] (.curve _) rfl]
-           dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend,
-             Append.append, List.append, List.length] at htag hcod ⊢
-           omega)
-      · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) (.inl ⟨.inr o, h⟩)
-        have htag := sessOpTagBits_len_le_of_small (.spqr o) rfl
-        dsimp only [sessBasePtPrfQueryCodeTight]
-        split_ifs with ho
-        · cases o <;> first
-            | exact Bool.noConfusion ho
-            | (dsimp only [mkCapTagEntry, spqrFlatOpDomSer]
-               erw [sLayPtDesLen_eq]
-               erw [sessDomSer_len_eq' w [false] (.spqr _) rfl]
-               dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend,
-                 Append.append, List.append, List.length] at htag hcod ⊢
-               omega)
-        · cases o <;> first
-            | exact absurd rfl ho
-            | (dsimp only [mkCapTagEntry]
-               erw [sLayPtDesLen_eq, spqrChainAddEpochDomSer_len_eq]
-               dsimp only [sessBaseIface, List.length_cons, List.length_nil] at htag hcod ⊢
-               omega)
-      · rcases s with _ | _ | (_ | _ | _ | _)
-        · exact nomatch h
-        · exact nomatch h
-        · exact nomatch h
-        · exact nomatch h
-        · exact nomatch h
-        · have hcod := sessBasePtPrf_cod_plainLen_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam) (.inr (.inl ⟨.base .pt, h⟩))
-          have htag := sessOpTagBits_len_le_of_small .samplePt rfl
-          dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-          erw [sLayPtDesLen_eq]
-          dsimp only [samplePtDomSer]
-          erw [sessDomSer_len_eq' w [false] .samplePt rfl]
-          dsimp only [sessBaseIface, flatSerLen, navLen, navStepsLen, HAppend.hAppend,
-            Append.append, List.append, List.length] at hcod ⊢
-          omega
-      · have hcod := sessBasePtPrf_cod_plainLen_le (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (.inr (.inr ()))
+    rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | ⟨⟩)
+    · exact nomatch h
+    case inr.inl =>
+      rcases s with _ | _ | (_ | _ | _ | _) <;>
+        first | exact Bool.noConfusion h | pt_capL hw0 hC
+    case inl.inl.inl.inl.inr.inr => cases o <;> pt_capL hw0 hC
+    case inl.inl.inl.inr => cases o <;> pt_capL hw0 hC
+    case inl.inl.inr.inr => cases o <;> pt_capL hw0 hC
+    case inl.inr => cases o <;> pt_capL hw0 hC
+    case inr.inr =>
+      dsimp only [clampQueryCode]; split_ifs
+      · refine le_trans ?_ hC
         have hdom : (extractPtPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]).len =
             12 * ([true] : List Bool).length + flatSerLen (PtT (ℓ := ℓ) (Pt := Pt)) [] :=
           prefixedFlatSer_len_eq regQ_ge13 [true] (PtT (ℓ := ℓ) (Pt := Pt)) rfl
-        dsimp only [sessBasePtPrfQueryCodeTight, mkCapTagEntry]
-        erw [sLayPtDesLen_eq, hdom]
-        dsimp only [sessBaseIface, PtT, flatSerLen, navLen, navStepsLen, List.length_cons,
-          List.length_nil] at hcod ⊢
-        omega
-    · omega
+        dsimp only [sessBasePtPrfQueryCodeTight]
+        refine pt_mkCapTagEntry_lQ_le _ hw0 _ _ _ ?_ (sessBasePtPrf_cod_plainLen_le _)
+        rw [hdom]
+        dsimp only [PtT, flatSerLen, navLen, navStepsLen, List.length_cons, List.length_nil]; omega
+      · omega
+    all_goals pt_capL hw0 hC
 
 /-- Specialized `QueryL 4225` for `clampQueryCode ptSmallTag (sessBasePtPrfQueryCodeTight …)`. -/
 theorem sessBasePtPrfQueryCodeTight_clamp_queryL_4225 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]

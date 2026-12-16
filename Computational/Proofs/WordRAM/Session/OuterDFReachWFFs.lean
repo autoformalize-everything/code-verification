@@ -19,10 +19,9 @@ import Computational.Proofs.ReductionDsl.FsAtomicMacros
 /-!
 # Stage-2 Multi-Session FS-AEAD Combinators & `OuterDFDslFitHoles` Assembly (`OuterDFReachWFFs`)
 
-**Not trusted.** Provides the Stage-2 multi-session FS-AEAD `DslRedWFit` combinators (`coinBranchRed`,
-`ckaCoinBranchDFRed`, `dummyFsStage2AtomicProg`, `fsMultiPureAuxBundle` lifting, `compileFsMultiDFAtomic`
-decomposition, and outer epoch-clamping for `B_fs` / `B_fs_u`) and assembles
-`v1SessionRedsHaltedClamped_outerDFDslFitHoles_of_core`.
+**Not trusted.** Provides the Stage-2 multi-session FS-AEAD `DslRedWFit` combinators (`ckaCoinBranchDFRed`,
+`fsMultiPureAuxBundle` lifting, `compileFsMultiDFAtomic` decomposition, outer epoch-clamping for
+`B_fs` / `B_fs_u`) and assembles `v1SessionRedsHaltedClamped_outerDFDslFitHoles_of_core`.
 -/
 
 public section
@@ -85,62 +84,46 @@ open Computational.Proofs.WordRAM.Session.OuterDFReachWFSem (
 
 section Stage2Combinators
 
-private theorem coinBranchRed_impl_inr_inl {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-    (cCoin : Comp O I [rIn] .bool) (R₁ R₂ : CostedReduction O I G Cd rIn aIn aOut out)
-    (t : G.Domain) (s₁ : R₁.σ.denote) : ((coinBranchRed cCoin R₁ R₂).impl (.inr t)).run
-        (Sum.inl s₁ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-      (fun p : (unifSpec + G).Range (.inr t) × R₁.σ.denote =>
-        (p.1, (Sum.inl p.2 : (coinBranchRed cCoin R₁ R₂).σ.denote))) <$>
-        (R₁.impl (.inr t)).run s₁ := by
-  have hren : (R₁.handle.renameM renSkip1).eval
-      (Env.cons s₁ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inl s₁) (Env.cons (Cd.qenc t) Env.nil))) =
-      R₁.handle.eval (Env.cons s₁ (Env.cons (Cd.qenc t) Env.nil)) :=
-    R₁.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
-  dsimp only [CostedReduction.impl, coinBranchRed, handlerImpl]
-  simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren,
-    map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+set_option quotPrecheck false in
+local notation "FsMultiAdI(" ℓ ", " Pt ")" =>
+  fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
 
-private theorem coinBranchRed_impl_inr_inr {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-    (cCoin : Comp O I [rIn] .bool) (R₁ R₂ : CostedReduction O I G Cd rIn aIn aOut out)
-    (t : G.Domain) (s₂ : R₂.σ.denote) : ((coinBranchRed cCoin R₁ R₂).impl (.inr t)).run
-        (Sum.inr s₂ : (coinBranchRed cCoin R₁ R₂).σ.denote) =
-      (fun p : (unifSpec + G).Range (.inr t) × R₂.σ.denote =>
-        (p.1, (Sum.inr p.2 : (coinBranchRed cCoin R₁ R₂).σ.denote))) <$>
-        (R₂.impl (.inr t)).run s₂ := by
-  have hren : (R₂.handle.renameM renSkip1).eval
-      (Env.cons s₂ (Env.cons (t := .sum R₁.σ R₂.σ) (Sum.inr s₂) (Env.cons (Cd.qenc t) Env.nil))) =
-      R₂.handle.eval (Env.cons s₂ (Env.cons (Cd.qenc t) Env.nil)) :=
-    R₂.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
-  dsimp only [CostedReduction.impl, coinBranchRed, handlerImpl]
-  simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get, hren,
-    map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+set_option quotPrecheck false in
+local notation "PrngDFCd(" ℓ ", " Pt ")" =>
+  prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
-/-- `coinBranchRed` preserves `DslRedWFit` whenever `cCoin` only queries uniform coins. -/
-theorem dslRedWFit_coinBranchRed {S : Sig} {O : Ops S} {ιW κ : Type}
+private theorem dslRedWFit_coinBranchRed {S : Sig} {O : Ops S} {ιW κ : Type}
     {W : OracleSpec ιW} {G : OracleSpec κ} [∀ t, Inhabited (G.Range t)]
     {I : Iface S (unifSpec + W)} {Cd : GameCodec S G} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
-    {WF_G : ∀ t : G.Domain, G.Range t → Prop} {Q_in : G.Domain → Prop} {qF : ℕ} (cCoin : Comp O I [.unit] .bool)
-    (hCoin : ∃ p : ProbComp Bool, cCoin.eval (.cons () .nil) = I.liftP p) (hIU : ∀ u, I.fwdU u =
+    {WF_G : ∀ t : G.Domain, G.Range t → Prop} {Q_in : G.Domain → Prop} {qF : ℕ}
+    (cCoin : Comp O I [.unit] .bool)
+    (hCoin : ∃ p : ProbComp Bool, cCoin.eval (.cons () .nil) = I.liftP p)
+    (hIU : ∀ u, I.fwdU u =
       (liftM ((unifSpec + W).query (.inl u)) : OracleComp (unifSpec + W) (unifSpec.Range u)))
-    (R₁ R₂ : CostedReduction O I G Cd .unit .unit .bool .bool) (h₁ : DslRedWFit WF_W WF_G Q_in qF R₁)
-    (h₂ : DslRedWFit WF_W WF_G Q_in qF R₂) : DslRedWFit WF_W WF_G Q_in qF (coinBranchRed cCoin R₁ R₂) where
+    (R₁ R₂ : CostedReduction O I G Cd .unit .unit .bool .bool)
+    (h₁ : DslRedWFit WF_W WF_G Q_in qF R₁) (h₂ : DslRedWFit WF_W WF_G Q_in qF R₂) :
+    DslRedWFit WF_W WF_G Q_in qF (coinBranchRed cCoin R₁ R₂) where
   default_fit := h₁.default_fit
   step_fit hFit := by
     obtain ⟨pCoin, hpCoin⟩ := hCoin
     obtain ⟨Inv₁, hC₁, hI₁, hS₁⟩ := h₁.step_fit hFit
     obtain ⟨Inv₂, hC₂, hI₂, hS₂⟩ := h₂.step_fit hFit
-    have hWk1₁ : ∀ (b : Bool),
-        (R₁.init.renameM renWk1).eval (Env.cons (t := .bool) b (Env.cons (t := .unit) () .nil)) =
-          R₁.init.eval (.cons () .nil) :=
-      fun _ => R₁.init.renameM_eval (fun _ v => match v with | .zero => rfl)
-    have hWk1₂ : ∀ (b : Bool),
-        (R₂.init.renameM renWk1).eval (Env.cons (t := .bool) b (Env.cons (t := .unit) () .nil)) =
-          R₂.init.eval (.cons () .nil) :=
-      fun _ => R₂.init.renameM_eval (fun _ v => match v with | .zero => rfl)
+    have hWk1 : ∀ (R : CostedReduction O I G Cd .unit .unit .bool .bool) (b : Bool),
+        (R.init.renameM renWk1).eval (Env.cons (t := .bool) b (Env.cons (t := .unit) () .nil)) =
+          R.init.eval (.cons () .nil) :=
+      fun R _ => R.init.renameM_eval (fun _ v => match v with | .zero => rfl)
     refine ⟨fun k st s => match st with | .inl s₁ => Inv₁ k s₁ s | .inr s₂ => Inv₂ k s₂ s,
-      fun k u st s q hst hs hq => by cases st with | inl s₁ => exact hC₁ k u s₁ s q hst hs hq | inr s₂ => exact hC₂ k u s₂ s q hst hs hq,
+      fun k u st s q hst hs hq => by
+        cases st with
+        | inl s₁ => exact hC₁ k u s₁ s q hst hs hq
+        | inr s₂ => exact hC₂ k u s₂ s q hst hs hq,
       ?_, ?_⟩
     · intro s₀ hs₀ ⟨⟨⟨⟩, st0⟩, s0⟩ hq
       have hInitEq : (coinBranchRed cCoin R₁ R₂).init.eval (.cons () .nil) =
@@ -151,9 +134,8 @@ theorem dslRedWFit_coinBranchRed {S : Sig} {O : Ops S} {ιW κ : Type}
             else
               R₂.init.eval (.cons () .nil) >>=
                 fun p => pure (p.1, (Sum.inr p.2 : (coinBranchRed cCoin R₁ R₂).σ.denote))) := by
-        dsimp only [coinBranchRed, Comp.eval, Expr.eval, Env.get]
-        rw [hpCoin]
-        exact bind_congr fun b => by cases b <;> [rw [← hWk1₂ false]; rw [← hWk1₁ true]] <;> rfl
+        dsimp only [coinBranchRed, Comp.eval, Expr.eval, Env.get]; rw [hpCoin]
+        exact bind_congr fun b => by cases b <;> [rw [← hWk1 R₂ false]; rw [← hWk1 R₁ true]] <;> rfl
       erw [hInitEq, simulateQ_bind, StateT.run_bind, mem_support_bind_iff] at hq
       obtain ⟨⟨b, s₁⟩, hb, hq⟩ := hq
       have hs₁ := (support_simulateQ_liftP_inv hFit I.fwdU hIU pCoin s₀ hs₀ (b, s₁) hb).2
@@ -166,28 +148,30 @@ theorem dslRedWFit_coinBranchRed {S : Sig} {O : Ops S} {ιW κ : Type}
       · exact hI₂ s₁ hs₁ (((), st'), s') hinit
       · exact hI₁ s₁ hs₁ (((), st'), s') hinit
     · intro k hk t ht st s hst hs ⟨⟨ans0, st0⟩, s0⟩ hq
-      cases st with
-      | inl s₁ =>
-        erw [coinBranchRed_impl_inr_inl, simulateQ_map, StateT.run_map, support_map] at hq
-        obtain ⟨⟨⟨ans, s₁'⟩, s'⟩, hh, hqEq⟩ := hq; cases hqEq
-        exact hS₁ k hk t ht s₁ s hst hs ((ans, s₁'), s') hh
-      | inr s₂ =>
-        erw [coinBranchRed_impl_inr_inr, simulateQ_map, StateT.run_map, support_map] at hq
-        obtain ⟨⟨⟨ans, s₂'⟩, s'⟩, hh, hqEq⟩ := hq; cases hqEq
-        exact hS₂ k hk t ht s₂ s hst hs ((ans, s₂'), s') hh
-
-private abbrev fsMultiAdI (ℓ : ℕ) (Pt : Type) [SampleableType Pt] :=
-  fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-      ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
-
-private abbrev prngDFCd (ℓ : ℕ) (Pt : Type) :=
-  prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+      have hren : ∀ (R : CostedReduction O I G Cd .unit .unit .bool .bool)
+          (sx : R.σ.denote) (st' : (coinBranchRed cCoin R₁ R₂).σ.denote),
+          (R.handle.renameM renSkip1).eval (Env.cons sx (Env.cons st' (Env.cons (Cd.qenc t) Env.nil))) =
+            R.handle.eval (Env.cons sx (Env.cons (Cd.qenc t) Env.nil)) :=
+        fun R _ _ => R.handle.renameM_eval (fun _ v => match v with | .zero => rfl | .succ .zero => rfl)
+      rcases st with s₁ | s₂
+      · have hStep : ((coinBranchRed cCoin R₁ R₂).impl (.inr t)).run (.inl s₁) =
+            (fun p => (p.1, .inl p.2)) <$> (R₁.impl (.inr t)).run s₁ := by
+          dsimp only [CostedReduction.impl, coinBranchRed, handlerImpl]
+          simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get,
+            map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+          erw [hren R₁ s₁ (.inl s₁)]
+        erw [hStep, simulateQ_map, StateT.run_map, support_map] at hq
+        obtain ⟨⟨⟨ans, s'⟩, sw'⟩, hh, hqEq⟩ := hq; cases hqEq
+        exact hS₁ k hk t ht s₁ s hst hs ((ans, s'), sw') hh
+      · have hStep : ((coinBranchRed cCoin R₁ R₂).impl (.inr t)).run (.inr s₂) =
+            (fun p => (p.1, .inr p.2)) <$> (R₂.impl (.inr t)).run s₂ := by
+          dsimp only [CostedReduction.impl, coinBranchRed, handlerImpl]
+          simp only [StateT.run_mk, Comp.eval, Expr.eval, Env.get,
+            map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
+          erw [hren R₂ s₂ (.inr s₂)]
+        erw [hStep, simulateQ_map, StateT.run_map, support_map] at hq
+        obtain ⟨⟨⟨ans, s'⟩, sw'⟩, hh, hqEq⟩ := hq; cases hqEq
+        exact hS₂ k hk t ht s₂ s hst hs ((ans, s'), sw') hh
 
 /-- `ckaCoinBranchDFRed` preserves `DslRedWFit` on shallow multi-session FS-AEAD `SM.specDF`
 reductions. -/
@@ -199,23 +183,12 @@ theorem dslRedWFit_ckaCoinBranchDFRed {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [
     {WF_G : ∀ t : (Fig8DFG Pt ℓ).Domain, (Fig8DFG Pt ℓ).Range t → Prop}
     {Q_in : (Fig8DFG Pt ℓ).Domain → Prop} {qF : ℕ}
     (Rtrue Rfalse : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (Fig8DFG Pt ℓ)
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      FsMultiAdI(ℓ, Pt) (Fig8DFG Pt ℓ) PrngDFCd(ℓ, Pt) .unit .unit .bool .bool)
     (htrue : DslRedWFit WF_W WF_G Q_in qF Rtrue) (hfalse : DslRedWFit WF_W WF_G Q_in qF Rfalse) :
     DslRedWFit WF_W WF_G Q_in qF (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0 Rtrue Rfalse) :=
   dslRedWFit_coinBranchRed _ ⟨$ᵗ Bool, rfl⟩ (fun _ => rfl) Rtrue Rfalse htrue hfalse
 
-/-- `dummyFsStage2AtomicProg` satisfies `DslRedWFit` unconditionally. -/
-theorem dslRedWFit_dummyFsStage2AtomicProg {ℓ w n q : ℕ} {Pt : Type}
+private theorem dslRedWFit_dummyFsStage2AtomicProg {ℓ w n q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (Q_in : (Fig8DFG Pt ℓ).Domain → Prop) :
@@ -232,10 +205,10 @@ theorem dslRedWFit_dummyFsStage2AtomicProg {ℓ w n q : ℕ} {Pt : Type}
 private theorem fsMultiPureAuxBundle_samp_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (qep qR B0 : ℕ) (s : CKASamp)
-    (z : ((fsMultiAdI ℓ Pt).smp.sDom s).denote) :
+    (z : (FsMultiAdI(ℓ, Pt).smp.sDom s).denote) :
     (((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).sampMacro s).eval
       (.cons (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ z) (.cons (idOf .A, idOf .B) .nil))) =
-      toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ <$> (fsMultiAdI ℓ Pt).liftP ((fsMultiAdI ℓ Pt).smp.samp s z) := by
+      toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ <$> FsMultiAdI(ℓ, Pt).liftP (FsMultiAdI(ℓ, Pt).smp.samp s z) := by
   cases s <;> cases z <;> symm <;> exact id_map _
 
 private theorem comp_query_var_zero_eval_local {S : Sig} {O : Ops S} {ι : Type}
@@ -246,38 +219,37 @@ private theorem comp_query_var_zero_eval_local {S : Sig} {O : Ops S} {ι : Type}
 private theorem fsMultiPureAuxBundle_query_eval {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (qep qR B0 : ℕ)
-    (g : (fsMultiAdI ℓ Pt).Tag) (z : ((fsMultiAdI ℓ Pt).dom g).denote) :
+    (g : FsMultiAdI(ℓ, Pt).Tag) (z : (FsMultiAdI(ℓ, Pt).dom g).denote) :
     (((fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).queryMacro g).eval
       (.cons (toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ z) (.cons (idOf .A, idOf .B) .nil))) =
       toVal (fSortCKA ℓ Pt) (toDenCKA ℓ Pt) _ <$>
-        ((fsMultiAdI ℓ Pt).dec g z <$>
-          (liftM ((unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ)).query ((fsMultiAdI ℓ Pt).enc g z)))) := by
+        (FsMultiAdI(ℓ, Pt).dec g z <$>
+          (liftM ((unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ)).query (FsMultiAdI(ℓ, Pt).enc g z)))) := by
   cases g with
   | tr =>
-    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, pub, m⟩ <;>
-      (dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
-       dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
-         fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
-       rw [lpubOfV_lpubV]; erw [Functor.map_map])
+    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, pub, m⟩ <;> (
+      dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
+      dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
+        fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
+      rw [lpubOfV_lpubV]; erw [Functor.map_map])
   | ch =>
-    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, ⟨pub0, m0⟩, ⟨pub1, m1⟩⟩ <;>
-      (dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
-       dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
-         fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
-       rw [lpubOfV_lpubV pub0, lpubOfV_lpubV pub1]; erw [Functor.map_map])
+    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, ⟨pub0, m0⟩, ⟨pub1, m1⟩⟩ <;> (
+      dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
+      dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
+        fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
+      rw [lpubOfV_lpubV pub0, lpubOfV_lpubV pub1]; erw [Functor.map_map])
   | cs | cr =>
     rcases z with ⟨sIdx, ⟨⟩⟩
     dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
     dsimp only [fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface, fsaeadMultiHeaderAdIface,
-      fsaeadHeaderAdIface, toVal, toDenCKA]
-    erw [Functor.map_map]
+      fsaeadHeaderAdIface, toVal, toDenCKA]; erw [Functor.map_map]
   | dl | ij =>
-    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, c⟩ <;>
-      (dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
-       dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
-         fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
-       rw [lctOfV_lctV, Functor.map_map]
-       congr 1; funext r; rcases r with _ | (_ | ⟨idx, _ | ⟨pub, m⟩⟩) <;> rfl)
+    rcases z with ⟨sIdx, ⟨ep, _ | T⟩, c⟩ <;> (
+      dsimp only [fsMultiPureAuxBundle]; erw [comp_query_var_zero_eval_local]
+      dsimp only [Option.map, fsaeadMultiAtomicIface, toFsTag, fsaeadHeaderIface,
+        fsaeadMultiHeaderAdIface, fsaeadHeaderAdIface, toVal, toDenCKA]
+      rw [lctOfV_lctV, Functor.map_map]
+      congr 1; funext r; rcases r with _ | (_ | ⟨idx, _ | ⟨pub, m⟩⟩) <;> rfl)
 
 /-- `compilePureAuxRed (fsMultiPureAuxBundle ...) (ckaDFToFig8Adapters ...) R` preserves
 `DslRedWFit` unconditionally. -/
@@ -289,17 +261,7 @@ theorem dslRedWFit_compilePureAuxRed_fsMulti {ℓ : ℕ} {Pt : Type} [DecidableE
     {WF_G : ∀ t : (Fig8DFG Pt ℓ).Domain, (Fig8DFG Pt ℓ).Range t → Prop}
     {Q_in : (Fig8DFG Pt ℓ).Domain → Prop} {qF : ℕ}
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (Fig8DFG Pt ℓ)
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      FsMultiAdI(ℓ, Pt) (Fig8DFG Pt ℓ) PrngDFCd(ℓ, Pt) .unit .unit .bool .bool)
     (hR : DslRedWFit WF_W WF_G Q_in qF R) : DslRedWFit WF_W WF_G Q_in qF (compilePureAuxRed
         (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
         (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R) :=
@@ -319,17 +281,7 @@ theorem dslRedWFit_compileFsMultiDFAtomic_of_subst {ℓ w n q : ℕ} {Pt : Type}
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (stage la : Bool) (j qep qR B0 : ℕ)
     {Q_in : (Fig8DFG Pt ℓ).Domain → Prop}
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (Fig8DFG Pt ℓ)
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
+      FsMultiAdI(ℓ, Pt) (Fig8DFG Pt ℓ) PrngDFCd(ℓ, Pt) .unit .unit .bool .bool)
     (hSubst : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0 →
       DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) Q_in q
         (substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
@@ -357,29 +309,34 @@ section ClampedOuterDFAssembly
 /-- Core semantic `DslRedWFit` obligation for the Stage-2 multi-session FS-AEAD router + shallow
 programs on the active `ℓ < 10 ^ 6` branch of `compileFsMultiDFAtomic`. -/
 structure OuterDFMultiFsCoreFit (Pt : Type) [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (ℓ w n q : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) : Prop where
+    [Zero Pt] [SampleableType Pt] (ℓ w n q : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) : Prop where
   b1_fit : ∀ (stage la : Bool) (j qR qep0 t : ℕ),
     t ≤ qep0 + 3 → qR ≤ 2 * q + 2 →
       DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
-        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR ((q + 1) * (maxForwardJumps + 1))
+        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+          ((q + 1) * (maxForwardJumps + 1))
           (redFSAuthDFShiftedDir2PaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
             qep0 maxForwardJumps (t - 1) t la))
   b2_fit : ∀ (stage la : Bool) (j qR qep0 t : ℕ),
     t ≤ qep0 + 3 → qR ≤ 2 * q + 2 →
       DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
-        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR ((q + 1) * (maxForwardJumps + 1))
+        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+          ((q + 1) * (maxForwardJumps + 1))
           (redFSAuthDFShiftedPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
             1 qep0 maxForwardJumps (t - 2) t la))
   unshifted_fit : ∀ (stage la : Bool) (j qR qep0 : ℕ) (tL : Option ℕ) (t : ℕ),
     t ≤ qep0 + 3 → (∀ x, tL = some x → x ≤ qep0 + 3) → qR ≤ 2 * q + 2 →
       DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
-        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR ((q + 1) * (maxForwardJumps + 1))
-          (redFSAuthDFPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep0 maxForwardJumps la tL t))
+        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+          ((q + 1) * (maxForwardJumps + 1))
+          (redFSAuthDFPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+            1 qep0 maxForwardJumps la tL t))
   bucket_fit : ∀ (stage la : Bool) (j qR qep0 : ℕ) (tL : Option ℕ) (par : Bool),
     (∀ x, tL = some x → x ≤ qep0 + 3) → qR ≤ 2 * q + 2 →
       DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
-        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR ((q + 1) * (maxForwardJumps + 1))
+        (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+          ((q + 1) * (maxForwardJumps + 1))
           (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam ((q + 1) * (maxForwardJumps + 1))
             (redFSAuthDFPaperMultiBucketModeProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
               1 4 qep0 maxForwardJumps true la tL par)
@@ -401,18 +358,14 @@ theorem v1SessionRedsHaltedClamped_B_fs_dslRedWFit_of_core {ℓ w n qep q : ℕ}
   have hRaw : ∀ qep0, DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
       ((v1SessionRedsHaltedRaw (Pt := Pt) ℓ
         C K idA idB Dh encPt encT decT lam qep0 q).B_fs stage la j tL t) := fun qep0 => by
-    rw [v1SessionRedsHaltedRaw_eq]
-    dsimp only [v1SessionRedsPaper, redFSAuthDFCasePaperMultiAtomicProg]
+    rw [v1SessionRedsHaltedRaw_eq]; dsimp only [v1SessionRedsPaper, redFSAuthDFCasePaperMultiAtomicProg]
     split_ifs
     · dsimp only [redFSAuthDFShiftedDir2PaperMultiAtomicProg]
-      split_ifs with hg; · exact hCore.b1_fit stage la j _ _ t hg.1 hg.2
-      · exact hDummy
+      split_ifs with hg; exact hCore.b1_fit stage la j _ _ t hg.1 hg.2; exact hDummy
     · dsimp only [redFSAuthDFShiftedPaperMultiAtomicProg]
-      split_ifs with hg; · exact hCore.b2_fit stage la j _ _ t hg.1 hg.2
-      · exact hDummy
+      split_ifs with hg; exact hCore.b2_fit stage la j _ _ t hg.1 hg.2; exact hDummy
     · dsimp only [redFSAuthDFPaperMultiAtomicProg]
-      split_ifs with hg; · exact hCore.unshifted_fit stage la j _ _ tL t hg.1 hg.2.1 hg.2.2
-      · exact hDummy
+      split_ifs with hg; exact hCore.unshifted_fit stage la j _ _ tL t hg.1 hg.2.1 hg.2.2; exact hDummy
   rw [v1SessionRedsHaltedClamped_eq]
   by_cases hle : qep ≤ q + 4
   · rw [clampSessionCostedReductionFamily_of_le ℓ _ C K idA idB Dh encPt encT decT lam hle]; exact hRaw qep
@@ -435,12 +388,10 @@ theorem v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit_of_core {ℓ w n qep q : �
   have hRaw : ∀ qep0, DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
       ((v1SessionRedsHaltedRaw (Pt := Pt) ℓ
         C K idA idB Dh encPt encT decT lam qep0 q).B_fs_u stage la j tL par t) := fun qep0 => by
-    rw [v1SessionRedsHaltedRaw_eq]
-    dsimp only [v1SessionRedsPaper]
+    rw [v1SessionRedsHaltedRaw_eq]; dsimp only [v1SessionRedsPaper]
     split_ifs
     · dsimp only [redFSAuthDFPaperMultiBucketAtomicProg]
-      split_ifs with hg; · exact hCore.bucket_fit stage la _ _ _ tL par hg.1 hg.2
-      · exact hDummy
+      split_ifs with hg; exact hCore.bucket_fit stage la _ _ _ tL par hg.1 hg.2; exact hDummy
     · exact hDummy
   rw [v1SessionRedsHaltedClamped_eq]
   by_cases hle : qep ≤ q + 4
@@ -473,19 +424,19 @@ theorem v1SessionRedsHaltedClamped_outerDFDslFitHoles_of_core {ℓ w n qep q : �
     (fun t _ => hWFdf ▸ v1SessionRedsHaltedClamped_B_prng_dslRedWFit hWin hq32 hW hPt
       C K idA idB Dh encPt encT decT lam (some (t - 2)) t)
     (fun t _ j _ stage la => hWFfs ▸ hWFdf ▸ v1SessionRedsHaltedClamped_B_fs_dslRedWFit_of_core
-        C K idA idB Dh encPt encT decT lam hCore stage la j (some (t - 2)) t)
+      C K idA idB Dh encPt encT decT lam hCore stage la j (some (t - 2)) t)
     (fun t _ => hWFdf ▸ v1SessionRedsHaltedClamped_B_cka_dslRedWFit hWin hq32 hW hPt
       C K idA idB Dh encPt encT decT lam (some (t - 3)) t)
     (fun t _ => hWFdf ▸ v1SessionRedsHaltedClamped_B_prng_dslRedWFit hWin hq32 hW hPt
       C K idA idB Dh encPt encT decT lam (some (t - 3)) t)
     (fun t _ j _ stage la => hWFfs ▸ hWFdf ▸ v1SessionRedsHaltedClamped_B_fs_dslRedWFit_of_core
-        C K idA idB Dh encPt encT decT lam hCore stage la j (some (t - 3)) t)
+      C K idA idB Dh encPt encT decT lam hCore stage la j (some (t - 3)) t)
     (fun tL _ par => hWFdf ▸ v1SessionRedsHaltedClamped_B_cka_u_dslRedWFit hWin hq32 hW hPt
       C K idA idB Dh encPt encT decT lam tL par)
     (fun tL _ par t _ => hWFdf ▸ v1SessionRedsHaltedClamped_B_prng_u_dslRedWFit hWin hq32 hW hPt
       C K idA idB Dh encPt encT decT lam tL par t)
     (fun tL _ par t _ j _ stage la => hWFfs ▸ hWFdf ▸ v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit_of_core
-        C K idA idB Dh encPt encT decT lam hCore stage la j tL par t)
+      C K idA idB Dh encPt encT decT lam hCore stage la j tL par t)
 
 end ClampedOuterDFAssembly
 

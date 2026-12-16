@@ -347,12 +347,8 @@ theorem libc_free_null_p_sym_ok {onExit : ProcessOutcome → Prop}
     (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "__libc_free") ctx
       (freeNullBudgetSpec (MallocngHeapP P γ pl) physAvail slotsAvail 1680) := by
-  rw [hpl.sym_libc_free]
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  dsimp only [freeNullBudgetSpec]
-  refine Reaches.assert_pure (φ := rb0.x0 = 0#64) (by sep_frame) fun hx0 => ?_
-  refine Reaches.mono_pre (by sep_frame) (step_free_null_0 hcode_lf hsp0 hx0)
+  rw [← MallocngHeapPAt_gib64]
+  exact libc_free_null_p_sym_ok_at (vg := .gib64) hpl hcode_lf physAvail slotsAvail
 
 /-- Unified `__libc_free(p)` (`freeBudgetSpec`) over `MallocngHeapP P`. -/
 theorem libc_free_p_sym_ok {onExit : ProcessOutcome → Prop}

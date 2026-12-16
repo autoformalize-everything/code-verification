@@ -18,11 +18,10 @@ public import Computational.Specifications.Assumptions.KemCorrect
 import VCVio.CryptoFoundations.SecExp.Measure
 
 /-!
-# PQXDH Hybrid Games and Collision Predicates
+# PQXDH Hybrid Predicates and Collision Bounds
 
 Defines real-valued `boolBias` / `boolDist` inequalities, per-sample X25519 and Kyber-1024
-fixed-key collision bounds, and the intermediate hybrid games (`G0`–`G3`) and bad-event
-predicates for `KeyInd` and `Auth`.
+fixed-key collision constants, and bad-event predicates / receiver schedules for `KeyInd` and `Auth`.
 -/
 
 public section
@@ -42,24 +41,19 @@ theorem boolBias_le_add_two_mul_boolDist (μ ν : Measure Bool)
     Measure.boolBias_eq_two_mul_absDiff_half_of_isProbabilityMeasure ν, Measure.boolDist]
   calc 2 * ENNReal.absDiff (μ {true}) (1 / 2)
       ≤ 2 * (ENNReal.absDiff (μ {true}) (ν {true}) + ENNReal.absDiff (ν {true}) (1 / 2)) := by
-        gcongr
-        exact ENNReal.absDiff_triangle _ _ _
+        gcongr; exact ENNReal.absDiff_triangle _ _ _
     _ = _ := by ring
 
 theorem boolBias_toReal_le_add_two_mul_abs_sub (E₁ E₂ : ProbComp Bool) :
     (𝒟[E₁].boolBias).toReal ≤
       (𝒟[E₂].boolBias).toReal + 2 * |(𝒟[E₁] {true}).toReal - (𝒟[E₂] {true}).toReal| := by
-  have hle := boolBias_le_add_two_mul_boolDist 𝒟[E₁] 𝒟[E₂]
-  have hfin2 : 𝒟[E₂].boolBias ≠ ⊤ := Measure.boolBias_ne_top 𝒟[E₂]
-  have hfind : 𝒟[E₁].boolDist 𝒟[E₂] ≠ ⊤ := Measure.boolDist_ne_top 𝒟[E₁] 𝒟[E₂]
+  have hfin2 := Measure.boolBias_ne_top 𝒟[E₂]
   have hfin_mul : (2 : ℝ≥0∞) * 𝒟[E₁].boolDist 𝒟[E₂] ≠ ⊤ :=
-    ENNReal.mul_ne_top ENNReal.ofNat_ne_top hfind
-  have hfin_rhs : 𝒟[E₂].boolBias + 2 * 𝒟[E₁].boolDist 𝒟[E₂] ≠ ⊤ :=
-    ENNReal.add_ne_top.mpr ⟨hfin2, hfin_mul⟩
-  have hreal := (ENNReal.toReal_le_toReal (Measure.boolBias_ne_top 𝒟[E₁]) hfin_rhs).mpr hle
-  rw [ENNReal.toReal_add hfin2 hfin_mul, ENNReal.toReal_mul, ENNReal.toReal_ofNat,
+    ENNReal.mul_ne_top ENNReal.ofNat_ne_top (Measure.boolDist_ne_top 𝒟[E₁] 𝒟[E₂])
+  have hreal := (ENNReal.toReal_le_toReal (Measure.boolBias_ne_top 𝒟[E₁])
+    (ENNReal.add_ne_top.mpr ⟨hfin2, hfin_mul⟩)).mpr (boolBias_le_add_two_mul_boolDist 𝒟[E₁] 𝒟[E₂])
+  rwa [ENNReal.toReal_add hfin2 hfin_mul, ENNReal.toReal_mul, ENNReal.toReal_ofNat,
     Measure.toReal_boolDist] at hreal
-  exact hreal
 
 theorem abs_sub_boolBias_toReal_le_two_mul_abs_sub (E₁ E₂ : ProbComp Bool) :
     |(𝒟[E₁].boolBias).toReal - (𝒟[E₂].boolBias).toReal| ≤
@@ -74,31 +68,13 @@ theorem gapDh_nonneg (P : Primitives) (isValidDhTriple : Bytes → Bytes → Byt
     0 ≤ GapDH P isValidDhTriple pow8 A :=
   ENNReal.toReal_nonneg
 
-theorem aeadIndCpa_nonneg (P : Primitives) (A : AeadIndCpaAdv) :
-    0 ≤ AeadIndCpaReal P A :=
-  ENNReal.toReal_nonneg
-
-theorem sigEufCma_nonneg (P : Primitives) (A : SigEufCmaAdv) :
-    0 ≤ SigEufCma P A :=
-  ENNReal.toReal_nonneg
-
-theorem keyIndAdvantage_nonneg (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    0 ≤ KeyIndAdvantage S P A :=
-  ENNReal.toReal_nonneg
-
-theorem authAdvantage_nonneg (S : Setup) (P : Primitives) (A : AuthAdversary S) :
-    0 ≤ AuthAdvantageReal S P A :=
-  ENNReal.toReal_nonneg
-
 @[expose] noncomputable def Pfixed_pk_ec : ℝ := 1 / (2 : ℝ) ^ 250
 
 @[expose] noncomputable def Pfixed_pk_kem : ℝ := 1 / (2 : ℝ) ^ 255
 
-theorem pfixed_pk_ec_nonneg : 0 ≤ Pfixed_pk_ec := by
-  unfold Pfixed_pk_ec; positivity
+theorem pfixed_pk_ec_nonneg : 0 ≤ Pfixed_pk_ec := by unfold Pfixed_pk_ec; positivity
 
-theorem pfixed_pk_kem_nonneg : 0 ≤ Pfixed_pk_kem := by
-  unfold Pfixed_pk_kem; positivity
+theorem pfixed_pk_kem_nonneg : 0 ≤ Pfixed_pk_kem := by unfold Pfixed_pk_kem; positivity
 
 @[expose] def hasBadKemShCrRecords {S : Setup} (P : Primitives)
     (initRecs : List (InitKemRecord S)) (recvRecs : List RecvKemRecord) : Bool :=
@@ -107,62 +83,13 @@ theorem pfixed_pk_kem_nonneg : 0 ≤ Pfixed_pk_kem := by
       P.kemDecaps r.pqspkSk r.kemCt == some i.kemSs &&
       (r.kemCt != i.kemCt || i.pqspkPk != r.pqspkPk)))
 
-/-! ## `KeyInd` hybrids -/
-
-structure KeyIndHybridState (S : Setup) where
-  base        : KeyIndState S
-  initKemRecs : List (InitKemRecord S)
-  recvKemRecs : List RecvKemRecord
-
-@[expose] def KeyIndHybridState.empty (S : Setup) (secb : Bool) : KeyIndHybridState S :=
-  { base        := KeyIndState.empty S secb
-    initKemRecs := []
-    recvKemRecs := [] }
-
-/-- Recovers the KEM shared secret encapsulated by initiator session `s` from `st.roCache` or
-    `P.kemDecaps`. -/
-@[expose] def recoverKeyIndSessionKemSs {S : Setup} (P : Primitives) (st : KeyIndState S)
-    (s : KeyIndInitiatorEntry S) : Option Bytes :=
-  match st.principals.find? (fun (_, e) => e.ikAPk == s.hdr.ikAPk) with
-  | some (_, uEntry) =>
-    let dh1 := P.x25519 uEntry.secIKA0 s.peerSpkPk
-    let dh2 := P.x25519 s.ekASk s.peerIkPk
-    let dh3 := P.x25519 s.ekASk s.peerSpkPk
-    let dh4? := s.peerOpkPk?.map (fun opkPk => P.x25519 s.ekASk opkPk)
-    let pfx := match dh4? with
-      | none     => F_X25519 ++ dh1 ++ dh2 ++ dh3
-      | some dh4 => F_X25519 ++ dh1 ++ dh2 ++ dh3 ++ dh4
-    match st.roCache.find? (fun (sec, _) =>
-        sec.take pfx.length == pfx && sec.length == pfx.length + 32) with
-    | some (sec, _) => some (sec.drop pfx.length)
-    | none =>
-      match st.spkBundles.find? (fun (_, b) => b.pqspkPk == s.peerPqspkPk) with
-      | some (_, b) => P.kemDecaps b.pqspkSk s.hdr.kemCt
-      | none        => none
-  | none => none
+/-! ## `KeyInd` bad-event predicates -/
 
 class HasKeyIndState (σ : Type) (S : outParam Setup) where
   toKeyIndState : σ → KeyIndState S
-  toInitKemRecs : Primitives → σ → List (InitKemRecord S)
-  toRecvKemRecs : Primitives → σ → List RecvKemRecord
 
 instance {S : Setup} : HasKeyIndState (KeyIndState S) S where
   toKeyIndState st := st
-  toInitKemRecs P st :=
-    st.sessions.filterMap (fun s =>
-      (recoverKeyIndSessionKemSs P st s).map (fun ss =>
-        { sid := s.sid, pqspkPk := s.peerPqspkPk, kemCt := s.hdr.kemCt, kemSs := ss }))
-  toRecvKemRecs P st :=
-    st.spkBundles.flatMap (fun ((k, j), b) =>
-      st.sessions.filterMap (fun s =>
-        (P.kemDecaps b.pqspkSk s.hdr.kemCt).map (fun ss =>
-          { k := k, j := j, pqspkPk := b.pqspkPk, pqspkSk := b.pqspkSk,
-            kemCt := s.hdr.kemCt, kemSs := ss })))
-
-instance {S : Setup} : HasKeyIndState (KeyIndHybridState S) S where
-  toKeyIndState st := st.base
-  toInitKemRecs _ st := st.initKemRecs
-  toRecvKemRecs _ st := st.recvKemRecs
 
 @[expose] def allHonestEcPksKeyInd {S : Setup} {σ : Type} [HasKeyIndState σ S]
     (P : Primitives) (st : σ) : List Bytes :=
@@ -195,182 +122,6 @@ instance {S : Setup} : HasKeyIndState (KeyIndHybridState S) S where
 @[expose] def hasBadSigKeyInd {S : Setup} {σ : Type} [HasKeyIndState σ S] (st : σ) : Bool :=
   (HasKeyIndState.toKeyIndState st).sessions.any (fun s =>
     s.fresh && (!s.spkHonest || !s.pqspkHonest))
-
-@[expose] def hasBadKemShCrKeyInd {S : Setup} {σ : Type} [HasKeyIndState σ S]
-    (P : Primitives) (st : σ) : Bool :=
-  hasBadKemShCrRecords P (HasKeyIndState.toInitKemRecs P st) (HasKeyIndState.toRecvKemRecs P st)
-
-@[expose] def liftKeyIndBase {S : Setup} {α : Type}
-    (m : StateT (KeyIndState S) ProbComp α) : StateT (KeyIndHybridState S) ProbComp α := do
-  let st ← get
-  let (a, base') ← liftM (m.run st.base)
-  set { st with base := base' }
-  return a
-
-@[expose] def runKeyIndHybridInitiate (idealFreshDrKey useRo : Bool) (S : Setup) (P : Primitives)
-    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) :
-    StateT (KeyIndHybridState S) ProbComp KeyIndResponse := do
-  let hst ← get
-  let st := hst.base
-  if st.sessions.any (fun e => e.sid == sid) then return .noneResp
-  let some (_, uEntry) := st.principals.find? (fun (idx, _) => idx == u.val) | return .noneResp
-  let ekASk ← liftM sampleScalar32
-  let kemCoins ← liftM sampleCoins32
-  let sigPkB := resolveSigPk P st.principals bundle.ikB
-  if !(P.sigVerify sigPkB (encodeEC bundle.spkB) bundle.spkSig &&
-       P.sigVerify sigPkB (encodeKEM bundle.pqspkB) bundle.pqspkSig) then return .noneResp
-  let some (ss, kemCt) := P.kemEncaps bundle.pqspkB kemCoins | return .noneResp
-  let ekAPk := P.x25519Base ekASk
-  let dh1 := P.x25519 uEntry.secIKA0 bundle.spkB
-  let dh2 := P.x25519 ekASk bundle.ikB
-  let dh3 := P.x25519 ekASk bundle.spkB
-  let dh4? := bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)
-  let secrets := buildSecrets dh1 dh2 dh3 dh4? ss
-  let honestPeer := isHonestUncorruptedPeer P st.principals bundle.ikB
-  let (drKeyReal, roCache') ←
-    if idealFreshDrKey && honestPeer.isSome then do
-      let dk ← liftM sampleDRKey96
-      pure (dk, st.roCache)
-    else
-      liftM (evalHkdfOrRo useRo P st.roCache secrets)
-  let drKeyRand ← liftM sampleDRKey96
-  let hdr : HandshakeHdr := {
-    ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bundle.spkId,
-    opkId? := bundle.opkB?.map Prod.fst, pqspkId := bundle.pqspkId, kemCt := kemCt }
-  let (spkHon, opkHon, pqspkHon) :=
-    checkBundleProvenance P st.principals st.spkBundles st.opkEntries bundle
-  let sessEntry : KeyIndInitiatorEntry S := {
-    sid := sid, honestPeer := honestPeer, peerIkPk := bundle.ikB, peerSpkPk := bundle.spkB,
-    peerOpkPk? := bundle.opkB?.map Prod.snd, peerPqspkPk := bundle.pqspkB,
-    spkHonest := spkHon, opkHonest := opkHon, pqspkHonest := pqspkHon,
-    ekASk := ekASk, fresh := honestPeer.isSome, drKeyReal := drKeyReal, drKeyRand := drKeyRand,
-    hdr := hdr, tested := false }
-  let initRec : InitKemRecord S := {
-    sid := sid, pqspkPk := bundle.pqspkB, kemCt := kemCt, kemSs := ss }
-  set { hst with
-    base := { st with sessions := sessEntry :: st.sessions, roCache := roCache' }
-    initKemRecs := initRec :: hst.initKemRecs }
-  match findHonestPrincipal P st.principals bundle.ikB with
-  | some _ => return .hdrResp hdr
-  | none   => return .initUnfreshResp drKeyReal hdr
-
-@[expose] def pqxdhKeyIndHybridImpl (idealFreshDrKey useRo : Bool) (S : Setup) (P : Primitives) :
-    QueryImpl (keyIndSpec S) (StateT (KeyIndHybridState S) ProbComp) := fun q => do
-  match q with
-  | .initiateOPK u i bundle =>
-    if bundle.opkB?.isNone then return .noneResp
-    runKeyIndHybridInitiate idealFreshDrKey useRo S P (.sendOPK u i) u bundle
-  | .initiateNoOPK u i bundle =>
-    if bundle.opkB?.isSome then return .noneResp
-    runKeyIndHybridInitiate idealFreshDrKey useRo S P (.sendNoOPK u i) u bundle
-  | .acceptOPK k j o hdr =>
-    let resp ← liftKeyIndBase (pqxdhKeyIndImpl useRo S P (.acceptOPK k j o hdr))
-    let hst ← get
-    match resp with
-    | .noneResp => return .noneResp
-    | _ =>
-      match hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | some (_, bEntry) =>
-        match P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-        | some ss =>
-          let rRec : RecvKemRecord := {
-            k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
-            pqspkSk := bEntry.pqspkSk, kemCt := hdr.kemCt, kemSs := ss }
-          set { hst with recvKemRecs := rRec :: hst.recvKemRecs }
-          return resp
-        | none => return resp
-      | none => return resp
-  | .acceptNoOPK k j l hdr =>
-    let resp ← liftKeyIndBase (pqxdhKeyIndImpl useRo S P (.acceptNoOPK k j l hdr))
-    let hst ← get
-    match resp with
-    | .noneResp => return .noneResp
-    | _ =>
-      match hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | some (_, bEntry) =>
-        match P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-        | some ss =>
-          let rRec : RecvKemRecord := {
-            k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
-            pqspkSk := bEntry.pqspkSk, kemCt := hdr.kemCt, kemSs := ss }
-          set { hst with recvKemRecs := rRec :: hst.recvKemRecs }
-          return resp
-        | none => return resp
-      | none => return resp
-  | q_other =>
-    liftKeyIndBase (pqxdhKeyIndImpl useRo S P q_other)
-
-@[expose] def keyIndExpG0 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool :=
-  pqxdhKeyIndExp S P A
-
-/-- `KeyInd` hybrid `G1`, aborting on X25519 key collision or bundle signature forgery. -/
-@[expose] def keyIndExpG1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
-    pqxdhKeyIndImpl true S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allTestedClean :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P true finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P true finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  if !allTestedClean || hasEcPkCollisionKeyInd P finalSt || hasBadSigKeyInd finalSt then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
-@[expose] def keyIndExpG2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool :=
-  keyIndExpG1 S P A
-
-/-- `KeyInd` hybrid `G3`, additionally aborting on KEM public-key or `KemShCr` collision. -/
-@[expose] def keyIndExpG3 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndHybridState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndHybridState S)
-    ProbComp) +
-    pqxdhKeyIndHybridImpl false true S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allTestedClean :=
-    finalSt.base.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P true finalSt.base.principals finalSt.base.spkBundles
-          finalSt.base.respSessions s) &&
-    finalSt.base.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P true finalSt.base.principals finalSt.base.spkBundles
-          finalSt.base.sessions r)
-  if !allTestedClean || hasEcPkCollisionKeyInd P finalSt || hasBadSigKeyInd finalSt ||
-     hasKemPkCollisionKeyInd finalSt || hasBadKemShCrKeyInd P finalSt then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
-@[expose] noncomputable def keyIndAdvG0 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG0 S P A].boolBias).toReal
-
-@[expose] noncomputable def keyIndAdvG1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG1 S P A].boolBias).toReal
-
-@[expose] noncomputable def keyIndAdvG2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG2 S P A].boolBias).toReal
-
-@[expose] noncomputable def keyIndAdvG3 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG3 S P A].boolBias).toReal
-
-@[simp]
-theorem keyIndAdvG0_eq (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    keyIndAdvG0 S P A = KeyIndAdvantage S P A := rfl
-
-@[simp]
-theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    keyIndAdvG1 S P A = keyIndAdvG2 S P A := rfl
 
 /-! ## `Auth` hybrids -/
 
@@ -515,28 +266,5 @@ abbrev AuthRecvScheduleRes :=
     match pt? with
     | none    => return (none, roCache', rootRoCache')
     | some pt => return (some (drKey, rk1, ck1_1, pt), roCache', rootRoCache')
-
-@[expose] noncomputable def authExpG0 (S : Setup) (P : Primitives) (A : AuthAdversary S) :
-    ProbComp Bool :=
-  pqxdhAuthExp S P A
-
-/-- `Auth` hybrid `G1`, aborting on X25519 key collision or bundle signature forgery. -/
-@[expose] def authExpG1 (S : Setup) (P : Primitives) (A : AuthAdversary S) :
-    ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := AuthState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthState S) ProbComp) +
-    pqxdhAuthImpl true true S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allChallengedClean := finalSt.sessions.all (fun s =>
-    !s.challenged || authInitCorruptionClause P true finalSt.principals s)
-  if hasEcPkCollisionAuth P finalSt || hasBadSigAuth finalSt then
-    $ᵗ Bool
-  else if finalSt.hasWonAuth then
-    return true
-  else if !allChallengedClean then
-    $ᵗ Bool
-  else
-    return (b' == secb)
 
 end SignalPqxdh.Security

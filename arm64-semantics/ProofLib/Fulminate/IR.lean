@@ -408,7 +408,9 @@ def isErasedType (ty : Expr) : MetaM Bool := do
   | .const c _ =>
     if c == ``Nat then return false
     if c == `AtomSep.Dfrac || c == `AtomSep.Qp || c == `AtomSep.GName ||
-       c == `AtomSep.VaGranularity || c == `Arm64.Process.ProcessOutcome then
+       c == `AtomSep.VaGranularity || c == `Carbon.Dfrac || c == `Carbon.Qp ||
+       c == `Carbon.GName || c == `Carbon.VaGranularity ||
+       c == `Arm64.Process.ProcessOutcome || c == `AsmCore.Process.ProcessOutcome then
       return true
     if ty.isForall then
       let bodyTy := ty.bindingBody!
@@ -483,7 +485,7 @@ partial def lowerType (ty : Expr) : CompileM RustTy := do
   if ty.getAppFn.isConstOf `AtomSep.ObjLink.LinkPlacement then return .ref .elfSymTab
   if ty.getAppFn.isConstOf `AtomSep.MachineRegs then return .guestState
   if ty.getAppFn.isConstOf `AtomSep.SimdRegs then return .simdRegs
-  if ty.getAppFn.isConstOf `Arm64.PState then return .pstate
+  if ty.getAppFn.isConstOf `AsmCore.PState || ty.getAppFn.isConstOf `Arm64.PState then return .pstate
   if ty.getAppFn.isConstOf `AtomSep.SepProp then return .result .unit .string
 
   let ty ← whnf ty
@@ -516,7 +518,7 @@ partial def lowerType (ty : Expr) : CompileM RustTy := do
     return .tuple [← lowerType aTy, ← lowerType bTy]
   | .const `AtomSep.MachineRegs _, _ => return .guestState
   | .const `AtomSep.SimdRegs _, _ => return .simdRegs
-  | .const `Arm64.PState _, _ => return .pstate
+  | .const `AsmCore.PState _, _ | .const `Arm64.PState _, _ => return .pstate
   | .const `AtomSep.ObjLink.LinkPlacement _, _ => return .ref .elfSymTab
   | .const `AtomSep.SepProp _, _ => return .result .unit .string
   | .const `AtomSep.Dfrac _, _ | .const `AtomSep.Qp _, _ | .const `AtomSep.VaGranularity _, _ =>

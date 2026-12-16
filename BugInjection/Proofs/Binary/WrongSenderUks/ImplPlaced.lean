@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Historical.WrongSenderUks.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -41,8 +40,7 @@ open Symbolic.BugInjection.Witnesses.Cv2fstar26WrongSenderUksCli (keygenSetup tr
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_2_calls
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.WrongSenderUks.Files (
   wsuFastKgInpA wsuKgFilesA wsuFastKgInpB wsuKgFilesB
   wsuFastInp0 wsuFiles0 wsuFastInp1 wsuFiles1 wsuFastOut1

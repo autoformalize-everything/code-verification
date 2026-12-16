@@ -41,7 +41,7 @@ import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 import Mathlib.Data.FinEnum
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Data.List.Dedup
@@ -71,7 +71,6 @@ open CryptoGames.SM.Thm1
 open CryptoGames.SM.Thm1L17
 open CryptoGames.SM.Construction
 open CryptoGames.LibsignalSM.Proofs.Refinement
-
 
 /-- Predicate for a `B1(t)` cell (`2 ≤ t ∧ tL = some (t - 2)`) whose target sender is corrupted at
 `t` and which has already set `s.win = true`. -/
@@ -1188,7 +1187,6 @@ theorem firstNECellFamilyInvT_inject_step {Key St Msg Coins C : Type}
                 beq_self_eq_true]
               exact Or.inl ⟨hk4_cond.1, hk4_cond.2.1,
                 ⟨hk4_cond.2.2, hrel_sh.corrs_eq.symm ▸ hk4_cond.2.2⟩, rfl⟩
-
 
 end
 

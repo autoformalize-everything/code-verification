@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Session.Fig8ExtCode  -- proof-setup: allow-public-import re-exports QueryCode, QueryCodeOKOn, ChalTargetPrimOK, and sessBaseIface wiring
 public import Computational.Proofs.WordRAM.Native.SessLayPt  -- proof-setup: allow-public-import reuses sLayPt, ptBitsOf, sLayPtDesCode, and nativeQueryPrimOKNPt
+import Computational.Proofs.WordRAM.ProofLibBridge
 
 /-!
 # Native serializer for `.spqr .spqrChainAddEpoch`, nested list `KSerI`, and all-tag `QueryCodeOKOn`
@@ -249,31 +250,32 @@ structure KWrPre (w : Nat) (lenR : Fin numRegs) (acc : List Bool) (m : Nat)
 
 theorem kKeep_anti {l1 l2 : Nat} (hl : l1 ≤ l2) {lenR i : Fin numRegs} (h : KKeep l2 lenR i) : KKeep l1 lenR i :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-   fun h1 => h.2.2.2.2.2.2.1 (by omega), fun h2 => h.2.2.2.2.2.2.2 (by omega)⟩
+   fun h1 => h.2.2.2.2.2.2.1 (by bound_solve), fun h2 => h.2.2.2.2.2.2.2 (by bound_solve)⟩
+
+private theorem kKeep_mk {lvl : Nat} {lenR : Fin numRegs} (i : Fin numRegs)
+    (h13 : 13 ≤ lenR.val) (hi13 : i.val < 13)
+    (h0 : i ≠ rX ∧ i ≠ rT ∧ i ≠ rD ∧ i ≠ rN ∧ i ≠ rSB)
+    (h1 : 1 ≤ lvl → i ≠ rWR ∧ i ≠ rI) (h2 : 2 ≤ lvl → i ≠ rONE ∧ i ≠ rZ) :
+    KKeep lvl lenR i :=
+  ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, h0.2.2.2.2, (lenR_ne h13 hi13).symm, h1, h2⟩
 
 theorem kKeep_rC {lvl : Nat} {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep lvl lenR rC :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun _ => ⟨by decide, by decide⟩, fun _ => ⟨by decide, by decide⟩⟩
+  kKeep_mk rC h13 (by decide) (by decide) (fun _ => by decide) (fun _ => by decide)
 
 theorem kKeep_rR {lvl : Nat} {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep lvl lenR rR :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun _ => ⟨by decide, by decide⟩, fun _ => ⟨by decide, by decide⟩⟩
+  kKeep_mk rR h13 (by decide) (by decide) (fun _ => by decide) (fun _ => by decide)
 
 theorem kKeep0_rWR {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep 0 lenR rWR :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+  kKeep_mk rWR h13 (by decide) (by decide) (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
 
 theorem kKeep0_rI {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep 0 lenR rI :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+  kKeep_mk rI h13 (by decide) (by decide) (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
 
 theorem kKeep1_rONE {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep 1 lenR rONE :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun _ => ⟨by decide, by decide⟩, fun h => absurd h (by decide)⟩
+  kKeep_mk rONE h13 (by decide) (by decide) (fun _ => by decide) (fun h => absurd h (by decide))
 
 theorem kKeep1_rZ {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : KKeep 1 lenR rZ :=
-  ⟨by decide, by decide, by decide, by decide, by decide, (lenR_ne h13 (by decide)).symm,
-   fun _ => ⟨by decide, by decide⟩, fun h => absurd h (by decide)⟩
+  kKeep_mk rZ h13 (by decide) (by decide) (fun _ => by decide) (fun h => absurd h (by decide))
 
 /-- Exit condition at register-clobber level `lvl`. -/
 @[expose] def KWrPost (lvl w : Nat) (lenR : Fin numRegs) (acc new : List Bool)
@@ -296,7 +298,7 @@ variable {w : Nat} {lenR : Fin numRegs} {m0 : Nat → Nat} {r0 : Fin numRegs →
 
 theorem kWrPre_mono {m m' : Nat} {c : RAMCfg numRegs}
     (h : KWrPre w lenR acc m c) (hm : m' ≤ m) : KWrPre w lenR acc m' c :=
-  { h with fit := fits_mono h.fit (by omega) }
+  { h with fit := fits_mono h.fit (by bound_solve) }
 
 theorem kWrPre_goto {m : Nat} {c : RAMCfg numRegs} (pc : Nat)
     (h : KWrPre w lenR acc m c) : KWrPre w lenR acc m (goto c pc) :=
@@ -321,7 +323,7 @@ theorem kWrPre_after_post {lvl : Nat} (h13 : 13 ≤ lenR.val) {bs₁ : List Bool
   have hrC := hregs rC (kKeep_rC h13)
   refine ⟨hpre.wpos, ?_, hlen, ?_⟩
   · rw [hmem, hrC]; exact wordsAt_writeWords _ _ _
-  · rw [hrC, List.length_append]; exact fits_mono hpre.fit (by omega)
+  · rw [hrC, List.length_append]; exact fits_mono hpre.fit (by bound_solve)
 
 theorem kWrPost_trans {lvl : Nat} (h13 : 13 ≤ lenR.val) {bs₁ bs₂ : List Bool}
     {c c₁ c₂ : RAMCfg numRegs} (hw : 0 < w) (hp₁ : KWrPost lvl w lenR acc bs₁ c c₁)
@@ -373,11 +375,10 @@ theorem kWrInv_snoc {c c' : RAMCfg numRegs} {b : Bool} (h13 : 13 ≤ lenR.val)
   have hC0 := h.frame rC (kKeep_rC h13)
   refine ⟨⟨hw, ?_, ?_, ?_⟩, ?_, fun i hi => ?_⟩
   · rw [hm, hC, ← List.append_assoc]; exact wordsAt_writeWords _ _ _
-  · rw [hl]; simp only [List.length_append, List.length_cons, List.length_nil]; omega
+  · rw [hl]; list_solve
   · rw [hC]
-    have e : (acc ++ (new ++ [b])).length = (acc ++ new).length + 1 := by
-      rw [← List.append_assoc, List.length_append, List.length_singleton]
-    rw [e]; exact fits_mono h.pre.fit (by omega)
+    have e : (acc ++ (new ++ [b])).length = (acc ++ new).length + 1 := by list_solve
+    rw [e]; exact fits_mono h.pre.fit (by bound_solve)
   · rw [hm, h.mem, hC0, ← List.append_assoc]
     exact writeWords_writeWords_le _ _ (packBits_length_mono hw (by simp))
   · rw [hr i hi.2.2.1 hi.1 hi.2.1 hi.2.2.2.2.2.1]; exact h.frame i hi
@@ -674,7 +675,7 @@ theorem wrConstSeqK_length (w : Nat) (lenR : Fin numRegs) :
   | [], _ => rfl
   | b :: bs, o => by
       simp only [wrConstSeqK, List.length_append, wrConstK_length, wrConstSeqK_length w lenR bs, List.length_cons]
-      omega
+      bound_solve
 
 theorem qfree_wrConstSeqK (w : Nat) (lenR : Fin numRegs) :
     ∀ (bs : List Bool) (o : Nat), QFree (wrConstSeqK w lenR bs o)
@@ -702,7 +703,7 @@ theorem wrConstSeqK_ok {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
         have hlen : (b :: bs).length = [b].length + bs.length := by simp; omega
         exact kWrPre_after_post h13 (hlen ▸ hc') hq1)
       refine ⟨_, DetB.len_eq (h12.mono' (fun _ h => h) (fun _ _ hc' ⟨hq1, hq2⟩ => ?_)
-        (by simp [List.length_cons]; omega)) (by simp [List.length_cons]; omega)⟩
+        (by list_solve)) (by list_solve)⟩
       simpa using kWrPost_trans h13 hc'.wpos hq1 hq2
 
 /-- Loop body of `wrNatK` (`43` instructions, `41` steps; never touches `rSB`). -/
@@ -1346,7 +1347,7 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
   qfree o := (qfree_wrConstSeqK w lenR pre o).append (A.qfree _)
   bits v := pre ++ A.bits v
   time v := 20 * pre.length + A.time v
-  bits_le_time v := by have := A.bits_le_time v; simp [List.length_append]; omega
+  bits_le_time v := by have := A.bits_le_time v; list_solve
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hb1, hb2⟩ := blockAt_app hc (wrConstSeqK_length w lenR pre o)
     obtain ⟨g1, h1⟩ := wrConstSeqK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 pre acc o hb1
@@ -1532,8 +1533,7 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
   bits v := A.bits v.1 ++ B.bits v.2
   time v := A.time v.1 + B.time v.2
   bits_le_time v := by
-    have := A.bits_le_time v.1; have := B.bits_le_time v.2
-    simp only [List.length_append]; omega
+    have := A.bits_le_time v.1; have := B.bits_le_time v.2; list_solve
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hb1, hb2⟩ := blockAt_app hc (A.code_length o)
     obtain ⟨g1, h1⟩ := A.ok (spec := spec) M p o hb H R v.1 acc hb1
@@ -1554,6 +1554,34 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
         (by rw [navFrom_append]; simpa using hr2) hq1)
     exact ⟨_, h12.mono' (fun _ h => h) (fun _ _ hc' ⟨hq1, hq2⟩ => kWrPost_trans h13 hc'.wrPre.wpos hq1 hq2) le_rfl⟩
 
+/-- Shared tag-bit + child serializer step (`wrConstK b ++ X.code`), used by `kserOpt` and `kserSum`. -/
+private theorem kserTagStep {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
+    [BitCodec (Σ q : spec.Domain, spec.Range q)] {lvl : Nat} {t t' : Ty S} {π : List Bool}
+    {M : RAMMacros} {p : RAMProgram numRegs} (h13 : 13 ≤ lenR.val) (b : Bool) (dir : Bool)
+    (X : KSerI lvl w enc lenR t' (π ++ [dir])) {o hb H R : Nat} {v : t.denote} {v' : t'.denote}
+    {acc : List Bool}
+    (hBlk : BlockAt p o (wrConstK w lenR b o ++ X.code (o + 20)))
+    (hChild : ∀ {m0 : Nat → Nat}, Repr w enc hb H m0 t v (navFrom m0 R π) →
+      navFrom m0 R π + (if dir then 2 else 1) ≤ H ∧
+      Repr w enc hb H m0 t' v' (navFrom m0 (navFrom m0 R π) [dir])) :
+    ∃ g, DetB (spec := spec) w M p o (20 + X.len)
+      (KSerPre w enc lenR hb H R t v π acc (1 + (X.bits v').length)) g
+      (KWrPost lvl w lenR acc (b :: X.bits v')) (20 + X.time v') := by
+  obtain ⟨hE1, hE2⟩ := blockAt_app hBlk (wrConstK_length w lenR b o)
+  obtain ⟨g1, h1⟩ := wrConstK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 b acc o hE1
+  have h1' := h1.mono' (Pre' := KSerPre w enc lenR hb H R t v π acc (1 + (X.bits v').length))
+    (fun _ hc' => kWrPre_mono hc'.wrPre (by bound_solve))
+    (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl
+  obtain ⟨g2, h2⟩ := X.ok (spec := spec) M p (o + 20) hb H R v' (acc ++ [b]) hE2
+  have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
+    obtain ⟨hxH, hr⟩ := hChild hc'.repr
+    exact kSerPre_after_post h13
+      (show KWrPre w lenR acc ([b].length + (X.bits v').length) _ from hc'.wrPre)
+      hc'.root hc'.hpLeC (navIn_append _ _ _ _ dir hc'.navIn (by cases dir <;> simp at hxH ⊢ <;> omega))
+      (by rw [navFrom_append]; exact hr) hq1)
+  exact ⟨_, h12.mono' (fun _ h => h)
+    (fun _ _ hc' ⟨hq1, hq2⟩ => kWrPost_trans h13 hc'.wrPre.wpos hq1 hq2) le_rfl⟩
+
 /-- `Option` combinator at any clobber level `lvl`. -/
 @[expose] def kserOpt {lvl : Nat} {t : Ty S} {π : List Bool} (h13 : 13 ≤ lenR.val)
     (A : KSerI lvl w enc lenR t (π ++ [false])) : KSerI lvl w enc lenR (.opt t) π where
@@ -1562,7 +1590,7 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
       (fun o' => wrConstK w lenR true o' ++ A.code (o' + 20))
       (fun o' => wrConstK w lenR false o'))
   len := (navCodeK π).length + (1 + ((20 + A.len) + 2 + 20))
-  code_length _ := by simp [iteC, wrConstK_length, A.code_length]; omega
+  code_length _ := by simp [iteC, wrConstK_length, A.code_length]; bound_solve
   qfree _ := (qfree_navCodeK π).append (QFree.cons rfl (qfree_iteC _ _ _ _
     (fun _ => (qfree_wrConstK w lenR true _).append (A.qfree _)) (fun _ => qfree_wrConstK w lenR false _)))
   bits
@@ -1573,7 +1601,7 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
     | some a => (navCodeK π).length + 23 + A.time a
   bits_le_time
     | none => by simp
-    | some a => by have := A.bits_le_time a; simp; omega
+    | some a => by have := A.bits_le_time a; list_solve
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hnav, hrest⟩ := blockAt_app hc rfl
     obtain ⟨hZ0, hite⟩ := blockAt_app
@@ -1583,29 +1611,24 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
           (fun o' => wrConstK w lenR false o')) from hrest) rfl
     rw [Nat.add_assoc] at hite
     obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
-    have hELen : (wrConstK w lenR true (o + (navCodeK π).length + 1 + 1) ++
-        A.code (o + (navCodeK π).length + 1 + 1 + 20)).length = 20 + A.len := by
+    have hELen : ∀ o', (wrConstK w lenR true o' ++ A.code (o' + 20)).length = 20 + A.len := fun _ => by
       simp [wrConstK_length, A.code_length]
-    have hTLen : (wrConstK w lenR false (o + (navCodeK π).length + 1 +
-          (wrConstK w lenR true (o + (navCodeK π).length + 1 + 1) ++
-            A.code (o + (navCodeK π).length + 1 + 1 + 20)).length + 2)).length = 20 :=
-      wrConstK_length _ _ _ _
+    have hTLen : ∀ o', (wrConstK w lenR false o').length = 20 := fun _ => wrConstK_length _ _ _ _
     set mBits : Nat := match v with | none => 1 | some a => 1 + (A.bits a).length
     have hSetZ := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
       [RAMInstr.const rD 0] _ hZ0) (rfl : _ = 1)).mono'
       (Pre' := fun c => KSerPre w enc lenR hb H R (.opt t) v π acc mBits c ∧
         c.data.regs rX = navFrom c.data.mem R π)
       (Q' := fun _ _ => True)
-      (fun _ ⟨hc', _⟩ => by simp [SafeAll, Safe, fits_of_le_w (Nat.zero_le w)])
+      (fun _ _ => by simp [SafeAll, Safe, fits_of_le_w (Nat.zero_le w)])
       (fun _ _ _ q => q) le_rfl
     have hSetPre : ∀ c, KSerPre w enc lenR hb H R (.opt t) v π acc mBits c →
         c.data.regs rX = navFrom c.data.mem R π →
         KSerPre w enc lenR hb H R (.opt t) v π acc mBits (execs [RAMInstr.const rD 0] c) ∧
         (execs [RAMInstr.const rD 0] c).data.regs rX = navFrom c.data.mem R π ∧
-        (execs [RAMInstr.const rD 0] c).data.regs rD = 0 := by
-      intro c hc' hX
+        (execs [RAMInstr.const rD 0] c).data.regs rD = 0 := fun c hc' hX => by
       have hneL : lenR ≠ rD := lenR_ne h13 (by decide)
-      refine ⟨⟨⟨hc'.wrPre.wpos, by simpa [exec] using hc'.wrPre.words,
+      exact ⟨⟨⟨hc'.wrPre.wpos, by simpa [exec] using hc'.wrPre.words,
         by simp [exec, hneL, hc'.wrPre.len], by simpa [exec] using hc'.wrPre.fit⟩,
         by simp [exec, hc'.root], by simpa [exec] using hc'.hpLeC,
         by simpa [exec] using hc'.navIn, by simpa [exec] using hc'.repr⟩,
@@ -1613,61 +1636,43 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
     cases v with
     | none =>
         obtain ⟨g0, h0⟩ := wrConstK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 false acc _ hT
-        have h0' := h0.mono' (fun _ h => h) (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl
         have hI := det_ite_true (.eq rX rD)
           (Pre := fun c => KSerPre w enc lenR hb H R (.opt t) none π acc 1 c ∧
             c.data.regs rX = navFrom c.data.mem R π ∧ c.data.regs rD = 0)
-          hbr hj (DetB.len_eq h0' hTLen.symm)
-          (fun _ _ ⟨hc', hX, hD0⟩ => by
-            have hrep : navFrom _ R π = 0 := hc'.repr
-            simp [condHolds, hX, hD0, hrep])
+          hbr hj (DetB.len_eq (h0.mono' (fun _ h => h) (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl) (hTLen _).symm)
+          (fun _ _ ⟨hc', hX, hD0⟩ => by have hrep : navFrom _ R π = 0 := hc'.repr; simp [condHolds, hX, hD0, hrep])
           (fun _ _ ⟨hc', _⟩ => kWrPre_goto _ hc'.wrPre)
-        have hZI := det_seq hSetZ hI (fun c _ ⟨hc', hX⟩ _ => hSetPre c hc' hX)
         have hZI' : DetB (spec := spec) w M p (o + (navCodeK π).length) (1 + ((20 + A.len) + 2 + 20))
             (fun c => KSerPre w enc lenR hb H R (.opt t) none π acc 1 c ∧ c.data.regs rX = navFrom c.data.mem R π)
             _ (KWrPost lvl w lenR acc [false]) 23 :=
-          DetB.len_eq (hZI.mono' (fun _ h => h) (fun _ _ _ hq => by
-            obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm rfl hq.2
-            refine ⟨hl, by simpa [exec] using hm, fun i hi => ?_⟩
-            rw [hr i hi]; simp [exec, set_regs, hi.2.2.1]) (by simp))
-            (by simp [wrConstK_length, A.code_length])
+          DetB.len_eq ((det_seq hSetZ hI fun c _ ⟨hc', hX⟩ _ => hSetPre c hc' hX).mono' (fun _ h => h)
+            (fun _ _ _ hq => by
+              obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm rfl hq.2
+              exact ⟨hl, by simpa [exec] using hm, fun i hi => by rw [hr i hi]; simp [exec, set_regs, hi.2.2.1]⟩)
+            (by simp)) (by simp [wrConstK_length, A.code_length])
         exact ⟨_, det_after_navK h13 hnav hZI'⟩
     | some a =>
-        obtain ⟨hE1, hE2⟩ := blockAt_app hE (wrConstK_length w lenR true _)
-        obtain ⟨g1, h1⟩ := wrConstK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 true acc _ hE1
-        have h1' := h1.mono' (Pre' := KSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length))
-          (fun _ hc' => kWrPre_mono hc'.wrPre (by omega))
-          (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl
-        obtain ⟨g2, h2⟩ := A.ok (spec := spec) M p _ hb H R a (acc ++ [true]) hE2
-        have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
-          obtain ⟨_, _, hxH, hr⟩ := hc'.repr
-          exact kSerPre_after_post h13
-            (show KWrPre w lenR acc ([true].length + (A.bits a).length) _ from hc'.wrPre)
-            hc'.root hc'.hpLeC (navIn_append _ _ _ _ false hc'.navIn (by simp; omega))
-            (by rw [navFrom_append]; simpa using hr) hq1)
-        have h12' := DetB.len_eq (h12.mono' (fun _ h => h)
-          (fun _ _ hc' ⟨hq1, hq2⟩ => kWrPost_trans h13 hc'.wrPre.wpos hq1 hq2) le_rfl) hELen.symm
+        obtain ⟨g12, h12⟩ := kserTagStep (spec := spec) (t := .opt t) (hb := hb) (H := H) (R := R) (v := some a)
+          h13 true false A hE (fun ⟨_, _, hxH, hr⟩ => ⟨by simp; omega, by simpa [navFrom] using hr⟩)
         have hI := det_ite_false (.eq rX rD)
           (Pre := fun c => KSerPre w enc lenR hb H R (.opt t) (some a) π acc (1 + (A.bits a).length) c ∧
             c.data.regs rX = navFrom c.data.mem R π ∧ c.data.regs rD = 0)
-          hbr hj h12'
+          hbr hj (DetB.len_eq h12 (hELen _).symm)
           (fun _ _ ⟨hc', hX, hD0⟩ => by
             have hpos : 0 < navFrom _ R π := hc'.repr.1
-            simp only [condHolds, decide_eq_false_iff_not, hX, hD0]; omega)
+            simp only [condHolds, decide_eq_false_iff_not, hX, hD0]; bound_solve)
           (fun _ _ ⟨hc', _⟩ => hc'.goto_pc _)
-        have hZI := det_seq hSetZ hI (fun c _ ⟨hc', hX⟩ _ => hSetPre c hc' hX)
         have hZI' : DetB (spec := spec) w M p (o + (navCodeK π).length) (1 + ((20 + A.len) + 2 + 20))
             (fun c => KSerPre w enc lenR hb H R (.opt t) (some a) π acc
               (1 + (A.bits a).length) c ∧ c.data.regs rX = navFrom c.data.mem R π)
             _ (KWrPost lvl w lenR acc (true :: A.bits a)) (23 + A.time a) :=
-          DetB.len_eq (hZI.mono' (fun _ h => h) (fun _ _ _ hq => by
-            obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm (goto_data _ _) hq.2
-            refine ⟨hl, by simpa [exec] using hm, fun i hi => ?_⟩
-            rw [hr i hi]; simp [exec, set_regs, hi.2.2.1])
-            (by simp only [List.length_singleton]; omega))
-            (by simp [wrConstK_length, A.code_length])
+          DetB.len_eq ((det_seq hSetZ hI fun c _ ⟨hc', hX⟩ _ => hSetPre c hc' hX).mono' (fun _ h => h)
+            (fun _ _ _ hq => by
+              obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm (goto_data _ _) hq.2
+              exact ⟨hl, by simpa [exec] using hm, fun i hi => by rw [hr i hi]; simp [exec, set_regs, hi.2.2.1]⟩)
+            (by list_solve)) (by simp [wrConstK_length, A.code_length])
         exact ⟨_, (det_after_navK h13 hnav hZI').mono'
-          (fun _ h => h.mono (by simp; omega)) (fun _ _ _ hq => hq) (by dsimp only; omega)⟩
+          (fun _ h => h.mono (by list_solve)) (fun _ _ _ hq => hq) (by dsimp only; bound_solve)⟩
 
 /-- `Sum` combinator at any clobber level `lvl`. -/
 @[expose] def kserSum {lvl : Nat} {t u : Ty S} {π : List Bool} (h13 : 13 ≤ lenR.val)
@@ -1678,7 +1683,7 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
         (fun o' => wrConstK w lenR true o' ++ B.code (o' + 20))
         (fun o' => wrConstK w lenR false o' ++ A.code (o' + 20)))
   len := (navCodeK π).length + (2 + ((20 + B.len) + 2 + (20 + A.len)))
-  code_length _ := by simp [iteC, wrConstK_length, A.code_length, B.code_length]; omega
+  code_length _ := by simp [iteC, wrConstK_length, A.code_length, B.code_length]; bound_solve
   qfree _ := (qfree_navCodeK π).append ((qfree_lit rfl).append (qfree_iteC _ _ _ _
     (fun _ => (qfree_wrConstK w lenR true _).append (B.qfree _))
     (fun _ => (qfree_wrConstK w lenR false _).append (A.qfree _))))
@@ -1689,8 +1694,8 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
     | .inl a => (navCodeK π).length + 24 + A.time a
     | .inr b => (navCodeK π).length + 24 + B.time b
   bits_le_time
-    | .inl a => by have := A.bits_le_time a; simp; omega
-    | .inr b => by have := B.bits_le_time b; simp; omega
+    | .inl a => by have := A.bits_le_time a; list_solve
+    | .inr b => by have := B.bits_le_time b; list_solve
   ok {ι spec _ _} M p o hb H R v acc hc := by
     obtain ⟨hnav, hrest⟩ := blockAt_app hc rfl
     obtain ⟨hL, hite⟩ := blockAt_app
@@ -1699,20 +1704,11 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
             (fun o' => wrConstK w lenR false o' ++ A.code (o' + 20))) from hrest) rfl
     rw [Nat.add_assoc] at hite
     obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts hite
-    have hELen : (wrConstK w lenR true (o + (navCodeK π).length + 2 + 1) ++
-        B.code (o + (navCodeK π).length + 2 + 1 + 20)).length = 20 + B.len := by
+    have hELen : ∀ o', (wrConstK w lenR true o' ++ B.code (o' + 20)).length = 20 + B.len := fun _ => by
       simp [wrConstK_length, B.code_length]
-    have hTLen : (wrConstK w lenR false (o + (navCodeK π).length + 2 +
-          (wrConstK w lenR true (o + (navCodeK π).length + 2 + 1) ++
-            B.code (o + (navCodeK π).length + 2 + 1 + 20)).length + 2) ++
-        A.code
-          (o + (navCodeK π).length + 2 + (wrConstK w lenR true (o + (navCodeK π).length + 2 + 1) ++
-              B.code (o + (navCodeK π).length + 2 + 1 + 20)).length + 2 + 20)).length =
-        20 + A.len := by
+    have hTLen : ∀ o', (wrConstK w lenR false o' ++ A.code (o' + 20)).length = 20 + A.len := fun _ => by
       simp [wrConstK_length, A.code_length]
-    set mBits : Nat := match v with
-      | .inl a => 1 + (A.bits a).length
-      | .inr b => 1 + (B.bits b).length
+    set mBits : Nat := match v with | .inl a => 1 + (A.bits a).length | .inr b => 1 + (B.bits b).length
     have hLoad := (DetB.len_eq (det_straight (spec := spec) (w := w) (M := M) (p := p)
       [RAMInstr.load rT rX, .const rD 0] _ hL) (rfl : _ = 2)).mono'
       (Pre' := fun c => KSerPre w enc lenR hb H R (.sum t u) v π acc mBits c ∧
@@ -1724,88 +1720,55 @@ variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool} {len
         c.data.regs rX = navFrom c.data.mem R π →
         KSerPre w enc lenR hb H R (.sum t u) v π acc mBits (execs [RAMInstr.load rT rX, .const rD 0] c) ∧
         (execs [RAMInstr.load rT rX, .const rD 0] c).data.regs rT = c.data.mem (navFrom c.data.mem R π) ∧
-        (execs [RAMInstr.load rT rX, .const rD 0] c).data.regs rD = 0 := by
-      intro c hc' hX
+        (execs [RAMInstr.load rT rX, .const rD 0] c).data.regs rD = 0 := fun c hc' hX => by
       have hLT : lenR ≠ rT := lenR_ne h13 (by decide)
       have hLD : lenR ≠ rD := lenR_ne h13 (by decide)
-      refine ⟨⟨⟨hc'.wrPre.wpos, by simpa [exec] using hc'.wrPre.words,
+      exact ⟨⟨⟨hc'.wrPre.wpos, by simpa [exec] using hc'.wrPre.words,
         by simp [exec, hLT, hLD, hc'.wrPre.len], by simpa [exec] using hc'.wrPre.fit⟩,
         by simp [exec, hc'.root], by simpa [exec] using hc'.hpLeC,
         by simpa [exec] using hc'.navIn, by simpa [exec] using hc'.repr⟩,
         by simp [exec, hX], by simp [exec]⟩
     cases v with
     | inl a =>
-        obtain ⟨hT1, hT2⟩ := blockAt_app hT (wrConstK_length w lenR false _)
-        obtain ⟨g1, h1⟩ := wrConstK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 false acc _ hT1
-        have h1' := h1.mono' (Pre' := KSerPre w enc lenR hb H R (.sum t u) (.inl a) π acc (1 + (A.bits a).length))
-          (fun _ hc' => kWrPre_mono hc'.wrPre (by omega))
-          (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl
-        obtain ⟨g2, h2⟩ := A.ok (spec := spec) M p _ hb H R a (acc ++ [false]) hT2
-        have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
-          obtain ⟨_, _, hxH, _, hr⟩ := hc'.repr
-          exact kSerPre_after_post h13
-            (show KWrPre w lenR acc ([false].length + (A.bits a).length) _ from hc'.wrPre)
-            hc'.root hc'.hpLeC (navIn_append _ _ _ _ true hc'.navIn (by simp; omega))
-            (by rw [navFrom_append]; simpa using hr) hq1)
-        have h12' := DetB.len_eq (h12.mono' (fun _ h => h)
-          (fun _ _ hc' ⟨hq1, hq2⟩ => kWrPost_trans h13 hc'.wrPre.wpos hq1 hq2) le_rfl) hTLen.symm
+        obtain ⟨g12, h12⟩ := kserTagStep (spec := spec) (t := .sum t u) (hb := hb) (H := H) (R := R) (v := .inl a)
+          h13 false true A hT (fun ⟨_, _, hxH, _, hr⟩ => ⟨by simp; omega, by simpa [navFrom] using hr⟩)
         have hI := det_ite_true (.eq rT rD)
           (Pre := fun c => KSerPre w enc lenR hb H R (.sum t u) (.inl a) π acc (1 + (A.bits a).length) c ∧
             c.data.regs rT = c.data.mem (navFrom c.data.mem R π) ∧ c.data.regs rD = 0)
-          hbr hj h12'
-          (fun _ _ ⟨hc', hT0, hD0⟩ => by
-            have htag : _ = 0 := hc'.repr.2.2.2.1
-            simp [condHolds, hT0, hD0, htag])
+          hbr hj (DetB.len_eq h12 (hTLen _).symm)
+          (fun _ _ ⟨hc', hT0, hD0⟩ => by have htag : _ = 0 := hc'.repr.2.2.2.1; simp [condHolds, hT0, hD0, htag])
           (fun _ _ ⟨hc', _⟩ => hc'.goto_pc _)
-        have hLI := det_seq hLoad hI (fun c _ ⟨hc', hX⟩ _ => hLoadPre c hc' hX)
         have hLI' : DetB (spec := spec) w M p (o + (navCodeK π).length) (2 + ((20 + B.len) + 2 + (20 + A.len)))
             (fun c => KSerPre w enc lenR hb H R (.sum t u) (.inl a) π acc
               (1 + (A.bits a).length) c ∧ c.data.regs rX = navFrom c.data.mem R π)
             _ (KWrPost lvl w lenR acc (false :: A.bits a)) (24 + A.time a) :=
-          DetB.len_eq (hLI.mono' (fun _ h => h) (fun _ _ _ hq => by
-            obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm rfl hq.2
-            refine ⟨hl, by simpa [exec] using hm, fun i hi => ?_⟩
-            rw [hr i hi]; simp [exec, set_regs, hi.2.1, hi.2.2.1])
-            (by simp only [List.length_cons, List.length_nil]; omega))
-            (by simp [wrConstK_length, A.code_length, B.code_length])
+          DetB.len_eq ((det_seq hLoad hI fun c _ ⟨hc', hX⟩ _ => hLoadPre c hc' hX).mono' (fun _ h => h)
+            (fun _ _ _ hq => by
+              obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm rfl hq.2
+              exact ⟨hl, by simpa [exec] using hm, fun i hi => by rw [hr i hi]; simp [exec, set_regs, hi.2.1, hi.2.2.1]⟩)
+            (by list_solve)) (by simp [wrConstK_length, A.code_length, B.code_length])
         exact ⟨_, (det_after_navK h13 hnav hLI').mono'
-          (fun _ h => h.mono (by simp; omega)) (fun _ _ _ hq => hq) (by dsimp only; omega)⟩
+          (fun _ h => h.mono (by list_solve)) (fun _ _ _ hq => hq) (by dsimp only; bound_solve)⟩
     | inr b =>
-        obtain ⟨hE1, hE2⟩ := blockAt_app hE (wrConstK_length w lenR true _)
-        obtain ⟨g1, h1⟩ := wrConstK_ok (spec := spec) (w := w) (M := M) (p := p) lenR h13 true acc _ hE1
-        have h1' := h1.mono' (Pre' := KSerPre w enc lenR hb H R (.sum t u) (.inr b) π acc (1 + (B.bits b).length))
-          (fun _ hc' => kWrPre_mono hc'.wrPre (by omega))
-          (fun _ _ _ hq => kWrPost_lift (Nat.zero_le lvl) hq) le_rfl
-        obtain ⟨g2, h2⟩ := B.ok (spec := spec) M p _ hb H R b (acc ++ [true]) hE2
-        have h12 := det_seq h1' h2 (fun _ _ hc' hq1 => by
-          obtain ⟨_, _, hxH, _, hr⟩ := hc'.repr
-          exact kSerPre_after_post h13
-            (show KWrPre w lenR acc ([true].length + (B.bits b).length) _ from hc'.wrPre)
-            hc'.root hc'.hpLeC (navIn_append _ _ _ _ true hc'.navIn (by simp; omega))
-            (by rw [navFrom_append]; simpa using hr) hq1)
-        have h12' := DetB.len_eq (h12.mono' (fun _ h => h)
-          (fun _ _ hc' ⟨hq1, hq2⟩ => kWrPost_trans h13 hc'.wrPre.wpos hq1 hq2) le_rfl) hELen.symm
+        obtain ⟨g12, h12⟩ := kserTagStep (spec := spec) (t := .sum t u) (hb := hb) (H := H) (R := R) (v := .inr b)
+          h13 true true B hE (fun ⟨_, _, hxH, _, hr⟩ => ⟨by simp; omega, by simpa [navFrom] using hr⟩)
         have hI := det_ite_false (.eq rT rD)
           (Pre := fun c => KSerPre w enc lenR hb H R (.sum t u) (.inr b) π acc (1 + (B.bits b).length) c ∧
             c.data.regs rT = c.data.mem (navFrom c.data.mem R π) ∧ c.data.regs rD = 0)
-          hbr hj h12'
-          (fun _ _ ⟨hc', hT0, hD0⟩ => by
-            have htag : _ = 1 := hc'.repr.2.2.2.1
-            simp [condHolds, hT0, hD0, htag])
+          hbr hj (DetB.len_eq h12 (hELen _).symm)
+          (fun _ _ ⟨hc', hT0, hD0⟩ => by have htag : _ = 1 := hc'.repr.2.2.2.1; simp [condHolds, hT0, hD0, htag])
           (fun _ _ ⟨hc', _⟩ => hc'.goto_pc _)
-        have hLI := det_seq hLoad hI (fun c _ ⟨hc', hX⟩ _ => hLoadPre c hc' hX)
         have hLI' : DetB (spec := spec) w M p (o + (navCodeK π).length) (2 + ((20 + B.len) + 2 + (20 + A.len)))
             (fun c => KSerPre w enc lenR hb H R (.sum t u) (.inr b) π acc
               (1 + (B.bits b).length) c ∧ c.data.regs rX = navFrom c.data.mem R π)
             _ (KWrPost lvl w lenR acc (true :: B.bits b)) (24 + B.time b) :=
-          DetB.len_eq (hLI.mono' (fun _ h => h) (fun _ _ _ hq => by
-            obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm (goto_data _ _) hq.2
-            refine ⟨hl, by simpa [exec] using hm, fun i hi => ?_⟩
-            rw [hr i hi]; simp [exec, set_regs, hi.2.1, hi.2.2.1])
-            (by simp only [List.length_cons, List.length_nil]; omega))
-            (by simp [wrConstK_length, A.code_length, B.code_length])
+          DetB.len_eq ((det_seq hLoad hI fun c _ ⟨hc', hX⟩ _ => hLoadPre c hc' hX).mono' (fun _ h => h)
+            (fun _ _ _ hq => by
+              obtain ⟨hl, hm, hr⟩ := kWrPost_data (goto_data _ _).symm (goto_data _ _) hq.2
+              exact ⟨hl, by simpa [exec] using hm, fun i hi => by rw [hr i hi]; simp [exec, set_regs, hi.2.1, hi.2.2.1]⟩)
+            (by list_solve)) (by simp [wrConstK_length, A.code_length, B.code_length])
         exact ⟨_, (det_after_navK h13 hnav hLI').mono'
-          (fun _ h => h.mono (by simp; omega)) (fun _ _ _ hq => hq) (by dsimp only; omega)⟩
+          (fun _ h => h.mono (by list_solve)) (fun _ _ _ hq => hq) (by dsimp only; bound_solve)⟩
 
 /-! ### Generic list combinator (`kserListGen` → `kserListInner` at `lvl 1`, `kserListOuter` at `lvl 2`) -/
 
@@ -1837,21 +1800,18 @@ theorem kListBits_le_loopT {α : Type} (eb : α → List Bool) (et : α → Nat)
     ∀ l : List α, (kListBits eb l).length ≤ kListLoopT et l + 19
   | [] => by simp [kListBits, kListLoopT]
   | a :: l => by
-      have h1 := hle a
-      have ih := kListBits_le_loopT eb et hle l
-      simp only [kListBits, kListLoopT, List.length_cons, List.length_append]
-      omega
+      have h1 := hle a; have ih := kListBits_le_loopT eb et hle l
+      simp only [kListBits, kListLoopT]; list_solve
 
 theorem kListLoopT_linear {α : Type} (eb : α → List Bool) (et : α → Nat) (C D : Nat)
     (hle : ∀ a, et a ≤ C * (eb a).length + D) :
     ∀ l : List α, kListLoopT et l ≤ (C + D + 27) * (kListBits eb l).length + 1
   | [] => by simp [kListBits, kListLoopT]
   | a :: l => by
-      have h1 := hle a
-      have ih := kListLoopT_linear eb et C D hle l
-      have hmul : C * (eb a).length ≤ (C + D + 27) * (eb a).length := Nat.mul_le_mul_right _ (by omega)
+      have h1 := hle a; have ih := kListLoopT_linear eb et C D hle l
+      have hmul : C * (eb a).length ≤ (C + D + 27) * (eb a).length := Nat.mul_le_mul_right _ (by bound_solve)
       simp only [kListBits, kListLoopT, List.length_cons, List.length_append, Nat.mul_add, Nat.mul_one]
-      omega
+      bound_solve
 
 /-- Loop body of `kserListGen`: emits `true`, runs `E` at `[false]` from `rR = curCell`, then
 advances `rR := mem[rR + 1]`, decrements `sRem`, and resets `rSB := 0`. -/
@@ -2285,31 +2245,22 @@ theorem kFlatSer_time_le {S : Sig} {enc : (b : S.Base) → S.den b → List Bool
     {lenR : Fin numRegs} (h13 : 13 ≤ lenR.val) : ∀ (t : Ty S) (h : tyFlat t = true) (π : List Bool) (v : t.denote),
       (kFlatSer (w := w) (enc := enc) h13 t h π).time v ≤
         48 * ((kFlatSer (w := w) (enc := enc) h13 t h π).bits v).length + kFlatTimeConst t π
-  | .base _, _, π, _ => by simp only [kFlatSer, kserBase, kFlatTimeConst]; omega
-  | .unit, _, _, _ => by simp only [kFlatSer, kserUnit, kFlatTimeConst, List.length_nil]; omega
-  | .bool, _, π, _ => by simp only [kFlatSer, kserBool, kFlatTimeConst, List.length_singleton]; omega
-  | .nat, _, π, _ => by simp only [kFlatSer, kserNat, kFlatTimeConst]; omega
+  | .base _, _, π, _ | .unit, _, π, _ | .bool, _, π, _ | .nat, _, π, _
   | .opt _, _, π, none => by
-      simp only [kFlatSer, kserOpt, kFlatTimeConst, List.length_singleton]; omega
+      simp only [kFlatSer, kserBase, kserUnit, kserBool, kserNat, kserOpt, kFlatTimeConst]; list_solve
   | .opt t, h, π, some a => by
       have ih := kFlatSer_time_le (enc := enc) (w := w) h13 t h (π ++ [false]) a
-      simp only [kFlatSer, kserOpt, kFlatTimeConst, List.length_cons]; omega
+      simp only [kFlatSer, kserOpt, kFlatTimeConst]; list_solve
   | .prod t u, h, π, v => by
       have ih1 := kFlatSer_time_le (enc := enc) (w := w) h13 t (Bool.and_eq_true_iff.1 h).1 (π ++ [false]) v.1
       have ih2 := kFlatSer_time_le (enc := enc) (w := w) h13 u (Bool.and_eq_true_iff.1 h).2 (π ++ [true]) v.2
-      simp only [kFlatSer, kserProd, kFlatTimeConst, List.length_append]; omega
+      simp only [kFlatSer, kserProd, kFlatTimeConst]; list_solve
   | .sum t u, h, π, .inl a => by
       have ih := kFlatSer_time_le (enc := enc) (w := w) h13 t (Bool.and_eq_true_iff.1 h).1 (π ++ [true]) a
-      have hm : kFlatTimeConst t (π ++ [true]) ≤
-          max (kFlatTimeConst t (π ++ [true])) (kFlatTimeConst u (π ++ [true])) :=
-        Nat.le_max_left _ _
-      simp only [kFlatSer, kserSum, kFlatTimeConst, List.length_cons]; omega
+      simp only [kFlatSer, kserSum, kFlatTimeConst, List.length_cons]; bound_solve
   | .sum t u, h, π, .inr b => by
       have ih := kFlatSer_time_le (enc := enc) (w := w) h13 u (Bool.and_eq_true_iff.1 h).2 (π ++ [true]) b
-      have hm : kFlatTimeConst u (π ++ [true]) ≤
-          max (kFlatTimeConst t (π ++ [true])) (kFlatTimeConst u (π ++ [true])) :=
-        Nat.le_max_right _ _
-      simp only [kFlatSer, kserSum, kFlatTimeConst, List.length_cons]; omega
+      simp only [kFlatSer, kserSum, kFlatTimeConst, List.length_cons]; bound_solve
   | .list _, h, _, _ | .tbl _, h, _, _ => Bool.noConfusion h
 
 end KCombinators
@@ -2472,25 +2423,14 @@ theorem spqrChainAddEpochDomSer_time_le (w : Nat) {lenR : Fin numRegs} (h13 : 13
     have hπ01 : (navCodeK ([false] ++ [false])).length ≤ 5 := by decide
     have hπ02 : (navCodeK ([false] ++ [true])).length ≤ 6 := by decide
     cases d1 with
-    | none =>
-        cases d2 with
-        | none =>
-            simp only [spqrEpochLinkKSer, kserProd, kserOpt, List.length_append, List.length_singleton]
-            omega
-        | some d2' =>
-            have hd2 := hDir (([false] ++ [true]) ++ [false]) hπ2 d2'
-            simp only [spqrEpochLinkKSer, kserProd, kserOpt, List.length_append, List.length_cons]
-            omega
+    | none => cases d2 with
+      | none => simp only [spqrEpochLinkKSer, kserProd, kserOpt]; list_solve
+      | some d2' => have := hDir _ hπ2 d2'; simp only [spqrEpochLinkKSer, kserProd, kserOpt]; list_solve
     | some d1' =>
-        have hd1 := hDir (([false] ++ [false]) ++ [false]) hπ1 d1'
-        cases d2 with
-        | none =>
-            simp only [spqrEpochLinkKSer, kserProd, kserOpt, List.length_append, List.length_cons]
-            omega
-        | some d2' =>
-            have hd2 := hDir (([false] ++ [true]) ++ [false]) hπ2 d2'
-            simp only [spqrEpochLinkKSer, kserProd, kserOpt, List.length_append, List.length_cons]
-            omega
+      have := hDir _ hπ1 d1'
+      cases d2 with
+      | none => simp only [spqrEpochLinkKSer, kserProd, kserOpt]; list_solve
+      | some d2' => have := hDir _ hπ2 d2'; simp only [spqrEpochLinkKSer, kserProd, kserOpt]; list_solve
   have hLinks := kListLoopT_linear _ _ 130 800 hLink links
   have hv0 := kFlatSer_time_le (w := w) (enc := aEnc ℓ Pt) h13 U32 rfl ([false] ++ [false]) v0
   have he0 := kFlatSer_time_le (w := w) (enc := aEnc ℓ Pt) h13 U64 rfl (([false] ++ [true]) ++ [false]) e0
@@ -2522,22 +2462,337 @@ theorem spqrChainAddEpochDomSer_time_le (w : Nat) {lenR : Fin numRegs} (h13 : 13
 
 end SpqrChainAddEpoch
 
-/-! ## 5. Normalized single-tag `queryPrimOKN_norm` and all-tag `mkSessQueryCodeAll` -/
+/-! ## 5. Shared `queryTailN_base` / `queryPrimOKN_core`, `queryPrimOKN_norm`, and `mkSessQueryCodeAll` -/
 
 section NormalizedQueryPrim
 
 open Classical in
-/-- **Single-tag native `query` primitive with answer normalization (`queryPrimOKN_norm`)**:
-generalizes `QueryGN.queryPrimOKN` to any answer predicate `A : AnsPred I` such that:
-1. the runtime guard `guardC` checks `L_ok x y` (`A g x y → L_ok x y`);
-2. whenever `L_ok x y` holds, `desC` deterministically decodes `bs` into `norm x y : (I.cod g).denote`
-   with `A g x (norm x y)`; and
-3. whenever `A g x y` already holds, `norm x y = y`!
+/-- Shared `guardC + qSeg3N + desC + storeSlot` tail block for `queryPrimOKN_norm` and
+`OuterDFChalAt.queryTailN_post` (generalized to any single-tag guard predicate `L_ok`). -/
+theorem queryTailN_base {S : Sig} {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface S T}
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    {w : ℕ} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
+    {p : RAMProgram numRegs} {oG lG lD hb dst : ℕ} {tG tD : ℕ → ℕ} {rawT : Ty S}
+    {Keep : Fin numRegs → Prop} {In : List Bool → rawT.denote → Prop}
+    (hw : 0 < w) (g : I.Tag) (L_ok : (I.dom g).denote → (I.cod g).denote → Prop)
+    (x : (I.dom g).denote) (a : (I.cod g).denote) (v : rawT.denote) (hL_ok : L_ok x a)
+    (hG : ∃ gG : RAMCfg numRegs → RAMCfg numRegs,
+      BlockSpec (spec := wireSpec I) w M p oG lG
+        (fun c => Computational.Proofs.WordRAM.Compile.SpecG.AnsBits w regC regT c
+            (BitCodec.encode (⟨⟨g, x⟩, a⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)) ∧
+          c.data.regs regQ = (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)).length)
+        (fun c c' => c' = gG c ∧ c'.queries = c.queries ∧ c'.data.mem = c.data.mem ∧
+          c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regHp = c.data.regs regHp ∧
+          c'.data.regs regC = c.data.regs regC ∧ c'.data.regs regT = c.data.regs regT ∧
+          c'.data.regs regQ = c.data.regs regQ)
+        (tG (BitCodec.encode (⟨⟨g, x⟩, a⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)).length)
+        (fun c => pure (if L_ok x a then some (gG c) else none)))
+    (hS3 : BlockAt p (oG + lG) qSeg3N) (hKfp : Keep regFp)
+    (hD : DesFOKN (spec := wireSpec I) w M enc p (oG + (lG + 4)) lD hb regC regQ regT regX Keep rawT tD In)
+    (hS4 : BlockAt p (oG + (lG + 4 + lD)) (storeSlot regX regD dst))
+    (eP eQ bs : List Bool) (hIn : In bs v)
+    (heP : eP = BitCodec.encode (⟨⟨g, x⟩, a⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q))
+    (heQ : eQ = BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote))
+    (hsplit : eP = eQ ++ bs) :
+    ∃ gK : RAMCfg numRegs → RAMCfg numRegs,
+      BlockSpec (spec := wireSpec I) w M p oG (lG + 4 + lD + 3)
+        (TailPre w eP eQ hb dst (tD bs.length))
+        (fun c c' => c' = gK c ∧ TailPost w enc rawT v eP hb dst (tD bs.length) c c')
+        (tG eP.length + 4 + tD bs.length + 3) (fun c => pure (some (gK c))) := by
+  have hlen : eP.length = eQ.length + bs.length := by rw [hsplit]; list_solve
+  have hPk : (packBits w eP).length ≤ eP.length := packBits_length_le hw eP
+  obtain ⟨gG, hGB⟩ := hG
+  rw [← heP, ← heQ] at hGB
+  have hG1 := block_mono (hGB.congr_f (f' := fun c => pure (some (gG c))) (fun _ _ => by simp [hL_ok]))
+    (Pre' := TailPre w eP eQ hb dst (tD bs.length))
+    (Post' := fun c c' => (c' = gG c ∧ c'.data.mem = c.data.mem ∧
+      c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regHp = c.data.regs regHp ∧
+      c'.data.regs regC = c.data.regs regC ∧ c'.data.regs regT = c.data.regs regT ∧
+      c'.data.regs regQ = c.data.regs regQ) ∧ TailPre w eP eQ hb dst (tD bs.length) c)
+    (fun _ _ hc => ⟨hc.1, hc.2.1⟩) (fun _ _ _ hc _ h => ⟨⟨h.1, h.2.2⟩, hc⟩) le_rfl
+  have h12 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq hG1
+    (straight_spec (spec := wireSpec I) w M p qSeg3N (oG + lG) hS3)
+    fun _ _ _ _ ⟨_, ⟨_, _, _⟩, _, _, _, _, _, hFit⟩ =>
+      qSeg3N_safe _ (by bound_solve) (Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hFit)
+  obtain ⟨gD, hDB⟩ := hD eQ bs v hIn
+  have h123 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq h12 hDB
+    fun c _ _ _ ⟨⟨⟨_, hm, _, _, hC, hT, hQ⟩, ⟨hTl, hW, _⟩, hQ0, _, hb0, _, _, hFit⟩, _, _⟩ => by
+      obtain ⟨hHp3, hC3, hT3, hQ3, -, hM3⟩ := qSeg3N_exec (gG c)
+      exact ⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; bound_solve,
+        by rw [hM3, hC3, hm, hC, ← hsplit]; exact hW,
+        by rw [hC3, hHp3, hC, hT, hTl, ← hsplit]; bound_solve, hb0,
+        by rw [hHp3, hC, hT]; bound_solve, by rw [hHp3, hC, hT, hTl]; exact hFit⟩
+  have h1234 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq h123
+    (straight_spec (spec := wireSpec I) w M p (storeSlot regX regD dst) _ hS4)
+    fun c _ _ _ ⟨⟨⟨⟨_, _, hfp, _, _, _, _⟩, _, _, _, _, _, _, hFit⟩, _, _⟩, _, _, _, _, _, _, hK⟩ => by
+      obtain ⟨-, -, -, -, hFp3, -⟩ := qSeg3N_exec (gG c)
+      refine qSeg4_safe dst _ ?_
+      rw [hK _ hKfp, hFp3, hfp]
+      exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hFit
+  refine ⟨_, block_mono h1234 (fun _ _ h => h) ?_ (by simp [qSeg3N, storeSlot])⟩
+  rintro c c' - ⟨⟨hTl, _, _⟩, _, _, _, _, _, _⟩ -
+    ⟨⟨⟨⟨⟨-, hm, hfp, _, hC, hT, _⟩, -⟩, -, -⟩, -, hR, hle, hle', hbelow, -, hK⟩, rfl, -⟩
+  obtain ⟨hHp3, _, _, -, hFp3, hM3⟩ := qSeg3N_exec (gG c)
+  obtain ⟨hFp4, hHp4, hM4⟩ := qSeg4_exec dst (gD (execs qSeg3N (gG c)))
+  have hfp3 : (gD (execs qSeg3N (gG c))).data.regs regFp = c.data.regs regFp := by
+    rw [hK _ hKfp, hFp3, hfp]
+  refine ⟨rfl, by rw [hFp4, hfp3], by rw [hHp4]; rw [hHp3, hC, hT] at hle; bound_solve,
+    by rw [hHp4]; rw [hHp3, hC, hT, hTl] at hle'; bound_solve,
+    by rw [hHp4, hM4, hfp3, Function.update_self]
+       exact Repr_update w enc (Or.inl (by bound_solve)) _ _ _ hR,
+    fun i hi hne => by
+      rw [hM4, hfp3, Function.update_of_ne hne, hbelow i (by rw [hHp3, hC, hT]; bound_solve), hM3, hm]⟩
 
-At `norm x y := y` and `L_ok x y ↔ A g x y` (only at the single tag `g`!), this upgrades any
-primitive-tag `PrimOKC` to an `AnsPred I` whose other tags carry `ValFitsW` or `PartyState.vR`
-truncation; at `norm := clamp` / `truncateVR`, it discharges `ChalTargetPrimOK` directly against
-`LinkSlices.sharedWF_{fs,f8,df}`! -/
+open Classical in
+/-- Shared core `PrimOKC` theorem unifying `queryPrimOKN_norm` (`tExtra = 0`) and
+`OuterDFChalAt.queryPrimOKN_post_bPost` (`tExtra = TPost + 6`, post-processing tail). -/
+theorem queryPrimOKN_core {S : Sig} {O : Ops S} {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface S T}
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    {w : ℕ} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I}
+    (hw : 0 < w) (g : I.Tag) (gen : Gen) {lS lG lTail rReq tExtra : ℕ}
+    (hGenLen : ∀ offs dst o, (gen offs dst o).length = 4 + lS + 1 + lTail)
+    (hlGLe : lG ≤ lTail) (hrReq : 1 ≤ rReq)
+    (L_ok : (I.dom g).denote → (I.cod g).denote → Prop)
+    (norm : (I.dom g).denote → (I.cod g).denote → (I.cod g).denote)
+    (hA_imp : ∀ x y, A g x y → L_ok x y) (hNorm_id : ∀ x y, A g x y → norm x y = y)
+    (hNorm_A : ∀ x y, L_ok x y → A g x (norm x y))
+    {serC guardC : ℕ → List (RAMInstr numRegs)} {tS L : (I.dom g).denote → ℕ} {tG tD : ℕ → ℕ}
+    {KeepS : Fin numRegs → Prop} (hKS2 : KeepS regFp)
+    {OutS : ℕ → List ℕ → (I.dom g).denote → Prop}
+    (hS : ∀ (p : RAMProgram numRegs) (o hb : ℕ), BlockAt p o (serC o) →
+      SerFOK (spec := wireSpec I) w M enc p o lS hb regX regC regQ KeepS (I.dom g) tS OutS)
+    (hOut : ∀ n ws x, OutS n ws x →
+      ws = packBits w (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)) ∧
+      n = (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)).length)
+    (hdec : ∀ x, BitCodec.decode (α := Σ g' : I.Tag, (I.dom g').denote)
+      (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)) = some (⟨g, x⟩, []))
+    (hG : ∀ (p : RAMProgram numRegs) (o : ℕ), BlockAt p o (guardC o) →
+      ∀ x y, ∃ gG : RAMCfg numRegs → RAMCfg numRegs,
+        BlockSpec (spec := wireSpec I) w M p o lG
+          (fun c => Computational.Proofs.WordRAM.Compile.SpecG.AnsBits w regC regT c (BitCodec.encode
+              (⟨⟨g, x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)) ∧
+            c.data.regs regQ = (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)).length)
+          (fun c c' => c' = gG c ∧ c'.queries = c.queries ∧ c'.data.mem = c.data.mem ∧
+            c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regHp = c.data.regs regHp ∧
+            c'.data.regs regC = c.data.regs regC ∧ c'.data.regs regT = c.data.regs regT ∧
+            c'.data.regs regQ = c.data.regs regQ)
+          (tG (BitCodec.encode
+            (⟨⟨g, x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)).length)
+          (fun c => pure (if L_ok x y then some (gG c) else none)))
+    (hParts : ∀ p offs dst room o, rReq ≤ room → BlockAt p o (gen offs dst o) →
+      BlockAt p o (qSeg1 (offs.headD 0)) ∧ BlockAt p (o + 4) (serC (o + 4)) ∧
+      BlockAt p (o + (4 + lS)) [.query regHp regQ regC regT] ∧
+      BlockAt p (o + (4 + lS) + 1) (guardC (o + (4 + lS) + 1)) ∧
+      ∀ (x : (I.dom g).denote) (hb : ℕ) (a : (I.cod g).denote), L_ok x a →
+        ∃ (bs : List Bool) (gK : RAMCfg numRegs → RAMCfg numRegs),
+          Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a = qEnc I g x ++ bs ∧
+          BlockSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) lTail
+            (fun c =>
+              TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x)
+                hb dst (tD bs.length + tExtra) c ∧
+              c.data.regs regFp + dst + room ≤ hb)
+            (fun c c' => c' = gK c ∧
+              c'.data.regs regFp = c.data.regs regFp ∧
+              c.data.regs regHp ≤ c'.data.regs regHp ∧
+              c'.data.regs regHp ≤ c.data.regs regC +
+                (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length +
+                (tD bs.length + tExtra) ∧
+              Repr w enc hb (c'.data.regs regHp) c'.data.mem (I.cod g) (norm x a)
+                (c'.data.mem (c'.data.regs regFp + dst)) ∧
+              ∀ i < c.data.regs regHp,
+                (i < c.data.regs regFp + dst ∨ c.data.regs regFp + dst + room ≤ i) →
+                c'.data.mem i = c.data.mem i)
+            (tG (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length + 4 +
+              tD bs.length + 3 + tExtra)
+            (fun c => pure (some (gK c))))
+    (hL : ∀ x y, L_ok x y → (BitCodec.encode
+      (⟨⟨g, x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q)).length ≤ L x)
+    (hmG : Monotone tG) (hmD : Monotone tD) :
+    PrimOKC (O := O) w M enc A gen (4 + lS + 1 + lTail) rReq
+      (fun _ => Comp.query g (.var .zero))
+      (fun x => 2 * tS x + L x + tG (L x) + tD (L x) + 12 + tExtra) := by
+  refine ⟨hGenLen, fun Δ => ⟨fun ρ => 2 * tS (envHead ρ) + L (envHead ρ) +
+    tG (L (envHead ρ)) + tD (L (envHead ρ)) + 12 + tExtra, fun _ _ => le_rfl, ?_⟩⟩
+  intro p offs dst room o hroom hblk ρ hb
+  cases ρ with | cons x ρ' =>
+  simp only [envHead_cons]
+  obtain ⟨hB1, hBS, hBQ, hBG, hTailOf⟩ := hParts p offs dst room o hroom hblk
+  have hIQ : p[o + (4 + lS)]? = some (.query regHp regQ regC regT) := by simpa using hBQ 0 (by simp)
+  obtain ⟨Y, hY⟩ : ∃ Y, Y = 2 * tS x + L x + tG (L x) + tD (L x) + 12 + tExtra := ⟨_, rfl⟩
+  rw [← hY]
+  have keyK : ∀ a : (I.cod g).denote,
+      ∃ (bs : List Bool) (gK : RAMCfg numRegs → RAMCfg numRegs), L_ok x a →
+        Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a = qEnc I g x ++ bs ∧
+        BlockSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) lTail
+          (fun c =>
+            TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x)
+              hb dst (tD bs.length + tExtra) c ∧
+            c.data.regs regFp + dst + room ≤ hb)
+          (fun c c' => c' = gK c ∧
+            c'.data.regs regFp = c.data.regs regFp ∧ c.data.regs regHp ≤ c'.data.regs regHp ∧
+            c'.data.regs regHp ≤ c.data.regs regC +
+              (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length + (tD bs.length + tExtra) ∧
+            Repr w enc hb (c'.data.regs regHp) c'.data.mem (I.cod g) (norm x a)
+              (c'.data.mem (c'.data.regs regFp + dst)) ∧
+            ∀ i < c.data.regs regHp,
+              (i < c.data.regs regFp + dst ∨ c.data.regs regFp + dst + room ≤ i) →
+              c'.data.mem i = c.data.mem i)
+          (tG (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length + 4 +
+            tD bs.length + 3 + tExtra) (fun c => pure (some (gK c))) := fun a =>
+    if ha : L_ok x a then let ⟨bs, gK, h⟩ := hTailOf x hb a ha; ⟨bs, gK, fun _ => h⟩
+    else ⟨[], id, fun h => absurd h ha⟩
+  choose bsf gK hKey using keyK
+  have hLa : ∀ a, L_ok x a → (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length ≤ L x :=
+    fun a ha => hL x a ha
+  have hbsL : ∀ a, L_ok x a → (bsf a).length ≤ L x := fun a ha => by
+    have h1 := congrArg List.length (hKey a ha).1; have := hLa a ha; list_solve
+  have hH1 := straight_spec (spec := wireSpec I) w M p (qSeg1 (offs.headD 0)) o hB1
+  rw [qSeg1_length] at hH1
+  obtain ⟨gS, hSB⟩ := hS p (o + 4) hb hBS x
+  have hH := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq
+    (block_mono hH1 (Pre' := FramePre w enc (Env.cons x ρ') offs hb dst room Y)
+      (Post' := fun c c' => c' = execs (qSeg1 (offs.headD 0)) c ∧
+        FramePre w enc (Env.cons x ρ') offs hb dst room Y c)
+      (fun c _ hc => by
+        obtain ⟨-, _⟩ := framePre_head hc; obtain ⟨-, -, -, _, _, hfit, -⟩ := hc
+        exact qSeg1_safe _ c (Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hfit))
+      (fun _ _ _ hc _ h => ⟨h, hc⟩) le_rfl) hSB
+    fun c _ hc _ _ => by
+      obtain ⟨hR, _⟩ := framePre_head hc; obtain ⟨_, _, _, _, _, hfit, -⟩ := hc
+      obtain ⟨hX, hC, hHp, -, hM⟩ := qSeg1_exec (offs.headD 0) c
+      exact ⟨by rw [hX, hHp, hM]; exact hR, by rw [hC, hHp],
+        by rw [hC]; exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hfit⟩
+  have hHead := JSpec.ofDet x (fun c => gS (execs (qSeg1 (offs.headD 0)) c))
+    (block_mono hH (fun _ _ h => h) (Post' := fun c c' =>
+        c' = gS (execs (qSeg1 (offs.headD 0)) c) ∧
+        (FramePre w enc (Env.cons x ρ') offs hb dst room Y c ∧
+          SerFPost regC regQ KeepS (tS x) OutS x (execs (qSeg1 (offs.headD 0)) c) c'))
+      (fun _ _ _ hc _ h => ⟨h.2.1, hc, h.2.2⟩) le_rfl)
+  obtain ⟨PreQ, hPreQ⟩ : ∃ PreQ : RAMCfg numRegs → Prop, ∀ c, PreQ c ↔
+      (∃ mem0 ws, OutS (c.data.regs regQ) ws x ∧ c.data.mem = writeWords mem0 (c.data.regs regHp) ws) ∧
+      c.data.regs regQ = (qEnc I g x).length ∧
+      c.data.regs regC = c.data.regs regHp + (packBits w (qEnc I g x)).length ∧
+      (packBits w (qEnc I g x)).length ≤ tS x ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧
+      c.data.regs regFp + dst + room ≤ hb ∧ Fits w (c.data.regs regHp + Y) := ⟨_, fun _ => Iff.rfl⟩
+  have hne : ∀ (c : RAMCfg numRegs) (a : (I.cod g).denote) (i : Fin numRegs), i ≠ regT →
+      (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a).data.regs i =
+        c.data.regs i := fun _ _ _ hi => queryCfg_regs_ne hi
+  have hQT := Computational.Proofs.WordRAM.Compile.QueryG.JSpec.queryThen
+    (spec := wireSpec I) (o := o + (4 + lS)) (lK := lTail)
+    (tK := tG (L x) + 4 + tD (L x) + 3 + tExtra)
+    (t := 1 + tS x + L x + (tG (L x) + 4 + tD (L x) + 3 + tExtra))
+    (Pre := PreQ) (⟨g, x⟩ : (wireSpec I).Domain) regHp regQ regC regT hIQ
+    (fun c hc => by
+      obtain ⟨-, hQ, -, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
+      rw [hQ, ← packBits_length hw]
+      exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hF)
+    (fun c hc => by
+      obtain ⟨⟨mem0, ws, hO, hm⟩, hQ, -⟩ := (hPreQ c).1 hc
+      obtain ⟨hws, hn⟩ := hOut _ _ _ hO
+      refine ⟨[], ?_⟩; unfold queryIn
+      rw [hm, unpackWords_writeWords_take _ _ _ (by rw [hQ, ← packBits_length hw, hws]), hws, hn]
+      obtain ⟨_, -, he⟩ := packBits_spec hw (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote))
+      rw [he]; simpa using hdec x)
+    (fun a => L_ok x a)
+    (fun c a hc ha => by
+      obtain ⟨-, -, hC, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
+      have := hLa a ha
+      have := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
+      exact ⟨Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+          (show (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length ≤ _ by omega) hF,
+        Computational.Proofs.WordRAM.Compile.Phase.fits_mono
+          (show c.data.regs regC +
+            (packBits w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)).length ≤ _ by
+            omega) hF⟩)
+    (fun a ha => (JSpec.ofDet (norm x a) (gK a) (hKey a ha).2).mono (fun _ h => h) (fun _ _ _ _ h => h)
+      (by have := hmG (hLa a ha); have := hmD (hbsL a ha); bound_solve))
+    (fun c a _ hc ha => by
+      obtain ⟨-, hQ, hC, hle, h0, hbhp, hfd, hF⟩ := (hPreQ c).1 hc
+      have := hLa a ha
+      have := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
+      have := hmD (hbsL a ha)
+      refine ⟨⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_, ?_, h0, ?_, ?_, ?_⟩, ?_⟩
+      · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
+      · rw [hne c a regC (by decide)]
+        exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by bound_solve) hF
+      · rw [hne c a regQ (by decide)]; exact hQ
+      · rw [hne c a regC (by decide), hne c a regHp (by decide)]; exact hC
+      · rw [hne c a regHp (by decide)]; exact hbhp
+      · rw [hne c a regFp (by decide)]; bound_solve
+      · rw [hne c a regC (by decide)]
+        exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hF
+      · rw [hne c a regFp (by decide)]; exact hfd)
+    (fun c a hpc hc ha hok' T' => by
+      obtain ⟨-, hQ, -⟩ := (hPreQ c).1 hc
+      obtain ⟨_, hGB⟩ := hG p _ hBG x a
+      refine runIn_none_of_block (hGB.congr_f (f' := fun _ => pure none) (fun _ _ => by simp [ha]))
+        (Nat.add_le_add_left hlGLe _) _ (by simp [queryCfg, hpc]) ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_⟩ T'
+      · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
+      · rw [hne c a regC (by decide)]; exact hok'.2
+      · rw [hne c a regQ (by decide)]; exact hQ)
+    (fun c hc => by
+      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc; rw [hQ, ← packBits_length hw]; bound_solve)
+    (fun c a hc ha => by
+      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
+      rw [hQ, ← packBits_length hw]
+      have := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
+      have := hLa a ha; dsimp only [Computational.Proofs.WordRAM.Compile.QueryG.aEnc] at *; omega)
+  have hAll := JSpec.bind hHead (fun _ => hQT) fun c _ c₁ _ _ _ hD' => by
+    obtain ⟨-, hc₁, hFP, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩ := hD'
+    obtain ⟨-, _, h0, hwin, hbhp, hfit', -⟩ := hFP
+    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
+    obtain ⟨hws, hn⟩ := hOut _ _ _ hO
+    have hwslen : ws.length = (packBits w (qEnc I g x)).length := congrArg List.length hws
+    subst hc₁
+    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
+      rw [hKp _ hKS2, hFp1]
+    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
+      rw [hhp, hHp1]
+    refine (hPreQ _).2 ⟨⟨c.data.mem, ws, hO, by rw [hm, hC1, hM1, hhp']⟩, hn,
+      by rw [hcur, hC1, hhp', hwslen], by rw [← hwslen]; exact hwsl, h0,
+      by rw [hhp']; exact hbhp, by rw [hfp]; exact hwin, by rw [hhp']; exact hfit'⟩
+  rw [show 4 + lS + 1 + lTail = 4 + lS + (1 + lTail) by omega]
+  refine ⟨_, fun c => ?_, hAll.mono (fun _ h => h.1) ?_ (by rw [hY]; omega)⟩
+  · simp only [obind_pure_some]
+    change _ = (simulateQ (ansGuard I A) (query (spec := unifSpec + wireSpec I) (.inr ⟨g, x⟩) :
+      OracleComp (unifSpec + wireSpec I) (I.cod g).denote)).run
+    simp only [guardRun, simulateQ_bind, OptionT.run_bind, Option.elimM]
+    simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+    refine bind_congr fun a => ?_
+    by_cases hAa : A g x a
+    · simp [hAa, hA_imp x a hAa, hNorm_id x a hAa]; rfl
+    · simp [hAa]; rfl
+  · rintro c v c₂ ⟨hFP0, -⟩ ⟨_, c₁, -, ⟨-, hc₁, _, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩, -,
+      a, ha, -, hva, _, hTfp, hTle, hTle', hTR, hTbelow⟩
+    subst hva; obtain ⟨hws, _⟩ := hOut _ _ _ hO
+    have hwslen : ws.length = (packBits w (qEnc I g x)).length := congrArg List.length hws
+    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
+    subst hc₁
+    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
+      rw [hKp _ hKS2, hFp1]
+    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
+      rw [hhp, hHp1]
+    have hcC : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regC =
+        c.data.regs regHp + (packBits w (qEnc I g x)).length := by rw [hcur, hC1, hwslen]
+    have hqfp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regFp (by decide)
+    have hqhp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regHp (by decide)
+    have hqC := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regC (by decide)
+    have := hLa a ha; have := hmD (hbsL a ha)
+    have : (packBits w (qEnc I g x)).length ≤ tS x := by rw [← hwslen]; exact hwsl
+    refine ⟨⟨by rw [hTfp, hqfp, hfp], by rw [hqhp, hhp'] at hTle; exact hTle,
+      by rw [hqC, hcC] at hTle'; omega, by rw [hTfp, hqfp, hfp] at hTR; exact hTR, fun i hi hout => ?_⟩,
+      mem_gsupp_query A g x (norm x a) (hNorm_A x a ha)⟩
+    rw [hTbelow i (by rw [hqhp, hhp']; exact hi) (by rw [hqfp, hfp]; exact hout)]
+    show writeWords _ _ _ i = _
+    rw [writeWords_below _ _ _ (by rw [hcC]; omega), hm,
+      writeWords_below _ _ _ (by rw [hC1]; exact hi), hM1]
+
+open Classical in
+/-- **Single-tag native `query` primitive with answer normalization (`queryPrimOKN_norm`)**:
+generalizes `QueryGN.queryPrimOKN` to any answer predicate `A : AnsPred I` with single-tag
+guard `L_ok` and normalizer `norm`. -/
 theorem queryPrimOKN_norm {S : Sig} {O : Ops S} {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface S T}
     [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
     [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
@@ -2582,15 +2837,14 @@ theorem queryPrimOKN_norm {S : Sig} {O : Ops S} {ι₀ : Type} {T : OracleSpec �
     PrimOKC (O := O) w M enc A (codeQueryN serC guardC desC lS lG) (lS + lG + lD + 12) 1
       (fun _ => Comp.query g (.var .zero))
       (fun x => 2 * tS x + L x + tG (L x) + tD (L x) + 12) := by
-  refine ⟨codeQueryN_length hlS hlG hlD, fun Δ => ⟨fun ρ => 2 * tS (envHead ρ) + L (envHead ρ) +
-    tG (L (envHead ρ)) + tD (L (envHead ρ)) + 12, fun x ρ => le_rfl, ?_⟩⟩
-  intro p offs dst room o hroom hblk ρ hb
-  cases ρ with
-  | cons x ρ' =>
-  simp only [envHead_cons]
-  have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by omega
+  have hLenEq : lS + lG + lD + 12 = 4 + lS + 1 + (lG + 4 + lD + 3) := by omega
+  rw [hLenEq]
+  refine PrimOKC.mono_time (queryPrimOKN_core (O := O) (tExtra := 0) hw g (codeQueryN serC guardC desC lS lG)
+    (fun offs dst o => by rw [codeQueryN_length hlS hlG hlD]; omega) (by omega) le_rfl
+    L_ok norm hA_imp hNorm_id hNorm_A hKS2 hS hOut hdec hG ?_ hL hmG hmD) (fun _ => by omega)
+  intro p offs dst room o hroom hblk
   simp only [codeQueryN] at hblk
-  rw [hoG] at hblk
+  rw [show o + 4 + lS + 1 = o + (4 + lS) + 1 by omega] at hblk
   have hB1 : BlockAt p o (qSeg1 (offs.headD 0)) := hblk.left.left.left.left.left.left
   have hBS : BlockAt p (o + 4) (serC (o + 4)) := blockAt_cast _
     hblk.left.left.left.left.left.right (by simp [qSeg1, loadSlot])
@@ -2605,261 +2859,14 @@ theorem queryPrimOKN_norm {S : Sig} {O : Ops S} {ι₀ : Type} {T : OracleSpec �
   rw [show o + (4 + lS) + 1 + lG + 4 = o + (4 + lS) + 1 + (lG + 4) by omega] at hBD
   have hB4 : BlockAt p (o + (4 + lS) + 1 + (lG + 4 + lD)) (storeSlot regX regD dst) :=
     blockAt_cast _ hblk.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; omega)
-  have hIQ : p[o + (4 + lS)]? = some (.query regHp regQ regC regT) := by simpa using hBQ 0 (by simp)
-  obtain ⟨Y, hY⟩ : ∃ Y, Y = 2 * tS x + L x + tG (L x) + tD (L x) + 12 := ⟨_, rfl⟩
-  rw [← hY]
-  have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, L_ok x a → In bs (norm x a) ∧
-      Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a = qEnc I g x ++ bs := by
-    intro a
-    by_cases ha : L_ok x a
-    · obtain ⟨bs, h⟩ := hsplitN x a ha
-      exact ⟨bs, fun _ => h⟩
-    · exact ⟨[], fun h => absurd h ha⟩
-  choose bsf hbsf using key
-  -- Tail block on `L_ok x a` producing `TailPost ... (norm x a)`
-  have keyK : ∀ a : (I.cod g).denote, ∃ gK : RAMCfg numRegs → RAMCfg numRegs, L_ok x a →
-      BlockSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) (lG + 4 + lD + 3)
-        (TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length))
-        (fun c c' => c' = gK c ∧
-          TailPost w enc (I.cod g) (norm x a) (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) hb dst (tD (bsf a).length) c c')
-        (tG (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length + 4 + tD (bsf a).length + 3) (fun c => pure (some (gK c))) := by
-    intro a
-    by_cases ha : L_ok x a
-    · obtain ⟨hIn, hsp⟩ := hbsf a ha
-      set oG := o + (4 + lS) + 1
-      have hlen : (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length = (qEnc I g x).length + (bsf a).length := by
-        rw [hsp, List.length_append]
-      have hPk : (packBits w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)).length ≤ (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length :=
-        packBits_length_le hw _
-      obtain ⟨gG, hGB⟩ := hG p oG hBG x a
-      have hG1 := block_mono (hGB.congr_f (f' := fun c => pure (some (gG c))) (fun _ _ => by simp [ha]))
-        (Pre' := TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length))
-        (Post' := fun c c' => (c' = gG c ∧ c'.data.mem = c.data.mem ∧
-          c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regHp = c.data.regs regHp ∧
-          c'.data.regs regC = c.data.regs regC ∧ c'.data.regs regT = c.data.regs regT ∧
-          c'.data.regs regQ = c.data.regs regQ) ∧
-          TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length) c)
-        (fun _ _ hc => ⟨hc.1, hc.2.1⟩) (fun _ _ _ hc _ h => ⟨⟨h.1, h.2.2⟩, hc⟩) le_rfl
-      have h3 := straight_spec (spec := wireSpec I) w M p qSeg3N (oG + lG) hB3
-      have h12 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq hG1 h3
-        (fun _ _ _ _ h => by
-          obtain ⟨⟨-, _, _, hhp, hC, hT, _⟩, ⟨hTl, _, _⟩, _, hC0, _, _, _, hFit⟩ := h
-          exact qSeg3N_safe _ (by omega)
-            (Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hFit))
-      obtain ⟨gD, hDB⟩ := hD p _ hb hBD (qEnc I g x) (bsf a) (norm x a) hIn
-      have h123 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq h12 hDB
-        (fun c _ _ _ h => by
-          obtain ⟨⟨⟨-, hm, _, hhp, hC, hT, hQ⟩, ⟨hTl, hW, _⟩, hQ0, hC0, hb0, hbhp, _, hFit⟩, -, -⟩ := h
-          obtain ⟨hHp3, hC3, hT3, hQ3, -, hM3⟩ := qSeg3N_exec (gG c)
-          refine ⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; omega,
-            by rw [hM3, hC3, hm, hC, ← hsp]; exact hW,
-            by rw [hC3, hHp3, hC, hT, hTl, ← hsp]; omega, hb0,
-            by rw [hHp3, hC, hT]; omega, by rw [hHp3, hC, hT, hTl]; exact hFit⟩)
-      have h4 := straight_spec (spec := wireSpec I) w M p (storeSlot regX regD dst) _ hB4
-      have h1234 := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq h123 h4
-        (fun c _ _ _ h => by
-          obtain ⟨⟨⟨⟨-, _, hfp, _, hC, hT, _⟩, ⟨hTl, _, _⟩, _, hC0, _, _, hfd, hFit⟩,
-            -, -⟩, -, -, -, -, -, -, hK⟩ := h
-          obtain ⟨-, -, -, -, hFp3, -⟩ := qSeg3N_exec (gG c)
-          refine qSeg4_safe dst _ ?_
-          rw [hK _ hKD, hFp3, hfp]
-          exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hFit)
-      refine ⟨_, fun _ => block_mono h1234 (fun _ _ h => h) ?_ (by simp [qSeg3N, storeSlot])⟩
-      rintro c c' - ⟨⟨hTl, _, _⟩, _, _, _, _, _, _⟩ -
-        ⟨⟨⟨⟨⟨-, hm, hfp, _, hC, hT, _⟩, -⟩, -, -⟩, -, hR, hle, hle', hbelow, -, hK⟩, rfl, -⟩
-      obtain ⟨hHp3, hC3, _, -, hFp3, hM3⟩ := qSeg3N_exec (gG c)
-      obtain ⟨hFp4, hHp4, hM4⟩ := qSeg4_exec dst (gD (execs qSeg3N (gG c)))
-      have hfp3 : (gD (execs qSeg3N (gG c))).data.regs regFp = c.data.regs regFp := by rw [hK _ hKD, hFp3, hfp]
-      refine ⟨rfl, by rw [hFp4, hfp3], by rw [hHp4]; rw [hHp3, hC, hT] at hle; omega,
-        by rw [hHp4]; rw [hHp3, hC, hT, hTl] at hle'; omega, ?_, ?_⟩
-      · rw [hHp4, hM4, hfp3, Function.update_self]
-        exact Repr_update w enc (Or.inl (by omega)) _ _ _ hR
-      · intro i hi hne
-        rw [hM4, hfp3, Function.update_of_ne hne, hbelow i (by rw [hHp3, hC, hT]; omega), hM3, hm]
-    · exact ⟨id, fun h => absurd h ha⟩
-  choose gK hgK using keyK
-  have hLa : ∀ a, L_ok x a → (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length ≤ L x := fun a ha => hL x a ha
-  have hbsL : ∀ a, L_ok x a → (bsf a).length ≤ L x := fun a ha => by
-    have h1 := congrArg List.length (hbsf a ha).2
-    have h2 := hLa a ha
-    simp only [List.length_append] at h1; omega
-  -- Head (`qSeg1` + `serC`)
-  have hH1 := straight_spec (spec := wireSpec I) w M p (qSeg1 (offs.headD 0)) o hB1
-  rw [qSeg1_length] at hH1
-  obtain ⟨gS, hSB⟩ := hS p (o + 4) hb hBS x
-  have hH := Computational.Proofs.WordRAM.Compile.Templates.Common.det_seq
-    (block_mono hH1 (Pre' := FramePre w enc (Env.cons x ρ') offs hb dst room Y)
-      (Post' := fun c c' => c' = execs (qSeg1 (offs.headD 0)) c ∧
-        FramePre w enc (Env.cons x ρ') offs hb dst room Y c)
-      (fun c _ hc => by
-        obtain ⟨-, hk⟩ := framePre_head hc
-        obtain ⟨-, -, -, hwin, _, hfit, -⟩ := hc
-        exact qSeg1_safe _ c (Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hfit))
-      (fun _ _ _ hc _ h => ⟨h, hc⟩) le_rfl) hSB
-    (fun c _ hc _ _ => by
-      obtain ⟨hR, _⟩ := framePre_head hc
-      obtain ⟨_, _, _, _, _, hfit, -⟩ := hc
-      obtain ⟨hX, hC, hHp, -, hM⟩ := qSeg1_exec (offs.headD 0) c
-      exact ⟨by rw [hX, hHp, hM]; exact hR, by rw [hC, hHp],
-        by rw [hC]; exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hfit⟩)
-  have hHead := JSpec.ofDet x (fun c => gS (execs (qSeg1 (offs.headD 0)) c))
-    (block_mono hH (fun _ _ h => h) (Post' := fun c c' => c' = gS (execs (qSeg1 (offs.headD 0)) c) ∧
-        (FramePre w enc (Env.cons x ρ') offs hb dst room Y c ∧
-          SerFPost regC regQ KeepS (tS x) OutS x (execs (qSeg1 (offs.headD 0)) c) c'))
-      (fun _ _ _ hc _ h => ⟨h.2.1, hc, h.2.2⟩) le_rfl)
-  -- `query` + tail against `L_ok x`
-  obtain ⟨PreQ, hPreQ⟩ : ∃ PreQ : RAMCfg numRegs → Prop, ∀ c, PreQ c ↔
-      (∃ mem0 ws, OutS (c.data.regs regQ) ws x ∧ c.data.mem = writeWords mem0 (c.data.regs regHp) ws) ∧
-      c.data.regs regQ = (qEnc I g x).length ∧
-      c.data.regs regC = c.data.regs regHp + (packBits w (qEnc I g x)).length ∧
-      (packBits w (qEnc I g x)).length ≤ tS x ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧
-      c.data.regs regFp + dst < hb ∧ Fits w (c.data.regs regHp + Y) := ⟨_, fun _ => Iff.rfl⟩
-  have hfit : ∀ c, PreQ c → Fits w (c.data.regs regHp + wordsFor w (c.data.regs regQ)) := by
-    intro c hc
-    obtain ⟨-, hQ, -, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    rw [hQ, ← packBits_length hw]
-    exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hF
-  have hin : ∀ c, PreQ c → ∃ rest, queryIn (spec := wireSpec I) w c regHp regQ = some (⟨g, x⟩, rest) := by
-    intro c hc
-    obtain ⟨⟨mem0, ws, hO, hm⟩, hQ, -⟩ := (hPreQ c).1 hc
-    obtain ⟨hws, hn⟩ := hOut _ _ _ hO
-    have hwf : wordsFor w (c.data.regs regQ) = ws.length := by rw [hQ, ← packBits_length hw, hws]
-    refine ⟨[], ?_⟩
-    unfold queryIn
-    rw [hm, unpackWords_writeWords_take _ _ _ hwf, hws, hn]
-    obtain ⟨_, -, he⟩ := packBits_spec hw (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote))
-    rw [he]
-    simpa using hdec x
-  have hok : ∀ c a, PreQ c → L_ok x a → queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a := by
-    intro c a hc ha
-    obtain ⟨-, -, hC, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
-    exact ⟨Computational.Proofs.WordRAM.Compile.Phase.fits_mono
-        (show (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length ≤ _ by omega) hF,
-      Computational.Proofs.WordRAM.Compile.Phase.fits_mono
-        (show c.data.regs regC +
-          (packBits w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)).length ≤ _ by
-          omega) hF⟩
-  have hK : ∀ a, L_ok x a → JSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) (lG + 4 + lD + 3)
-      (TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length))
-      (fun qc v c' => v = norm x a ∧ c' = gK a qc ∧
-        TailPost w enc (I.cod g) (norm x a) (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) hb dst (tD (bsf a).length) qc c')
-      (tG (L x) + 4 + tD (L x) + 3) (fun c => pure (some (norm x a, gK a c))) := by
-    intro a ha
-    refine (JSpec.ofDet (norm x a) (gK a) (hgK a ha)).mono (fun _ h => h) (fun _ _ _ _ h => h) ?_
-    have := hmG (hLa a ha)
-    have := hmD (hbsL a ha)
-    omega
-  have hne : ∀ (c : RAMCfg numRegs) (a : (I.cod g).denote) (i : Fin numRegs), i ≠ regT →
-      (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a).data.regs i =
-        c.data.regs i := fun _ _ _ hi => queryCfg_regs_ne hi
-  have hpre : ∀ c a, c.pc = o + (4 + lS) → PreQ c → L_ok x a →
-      TailPre w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length)
-        (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) := by
-    intro c a _ hc ha
-    obtain ⟨-, hQ, hC, hle, h0, hbhp, hfd, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
-    have h3 := hmD (hbsL a ha)
-    refine ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_, ?_, h0, ?_, ?_, ?_⟩
-    · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
-    · rw [hne c a regC (by decide)]
-      exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hF
-    · rw [hne c a regQ (by decide)]; exact hQ
-    · rw [hne c a regC (by decide), hne c a regHp (by decide)]; exact hC
-    · rw [hne c a regHp (by decide)]; exact hbhp
-    · rw [hne c a regFp (by decide)]; exact hfd
-    · rw [hne c a regC (by decide)]
-      exact Computational.Proofs.WordRAM.Compile.Phase.fits_mono (by omega) hF
-  have hbad : ∀ c a, c.pc = o + (4 + lS) → PreQ c → ¬ L_ok x a →
-      queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a → ∀ T,
-      runIn (spec := wireSpec I) w M p (o + (4 + lS) + 1) (o + (4 + lS) + 1 + (lG + 4 + lD + 3)) T
-        (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) = pure none := by
-    intro c a hpc hc ha hok' T
-    obtain ⟨-, hQ, -⟩ := (hPreQ c).1 hc
-    obtain ⟨gG, hGB⟩ := hG p _ hBG x a
-    refine runIn_none_of_block (hGB.congr_f (f' := fun _ => pure none) (fun _ _ => by simp [ha]))
-      (by omega) _ (by simp [queryCfg, hpc]) ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_⟩ T
-    · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
-    · rw [hne c a regC (by decide)]; exact hok'.2
-    · rw [hne c a regQ (by decide)]; exact hQ
-  have ht : ∀ c a, PreQ c → L_ok x a → 1 + wordsFor w (c.data.regs regQ) +
-      (packBits w (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)).length + (tG (L x) + 4 + tD (L x) + 3) ≤
-        1 + tS x + L x + (tG (L x) + 4 + tD (L x) + 3) := by
-    intro c a hc ha
-    obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-    rw [hQ, ← packBits_length hw]
-    have := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
-    have := hLa a ha
-    omega
-  have hQT := Computational.Proofs.WordRAM.Compile.QueryG.JSpec.queryThen
-    (spec := wireSpec I) (o := o + (4 + lS)) (lK := lG + 4 + lD + 3)
-    (⟨g, x⟩ : (wireSpec I).Domain) regHp regQ regC regT hIQ hfit hin (fun a => L_ok x a) hok hK hpre hbad
-    (fun c hc => by
-      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-      rw [hQ, ← packBits_length hw]; omega)
-    ht
-  have hAll := JSpec.bind hHead (fun _ => hQT) (fun c _ c₁ _ _ _ hD' => by
-    obtain ⟨-, hc₁, hFP, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩ := hD'
-    obtain ⟨-, _, h0, hwin, hbhp, hfit', -⟩ := hFP
-    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    obtain ⟨hws, hn⟩ := hOut _ _ _ hO
-    have hwslen : ws.length = (packBits w (qEnc I g x)).length := congrArg List.length hws
-    subst hc₁
-    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
-      rw [hKp _ hKS2, hFp1]
-    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by rw [hhp, hHp1]
-    refine (hPreQ _).2 ⟨⟨c.data.mem, ws, hO, by rw [hm, hC1, hM1, hhp']⟩, hn,
-      by rw [hcur, hC1, hhp', hwslen], by rw [← hwslen]; exact hwsl, h0,
-      by rw [hhp']; exact hbhp, by rw [hfp]; omega, by rw [hhp']; exact hfit'⟩)
-  rw [show lS + lG + lD + 12 = 4 + lS + (1 + (lG + 4 + lD + 3)) by omega]
-  refine ⟨_, fun c => ?_, hAll.mono (fun _ h => h.1) ?_ (by rw [hY]; omega)⟩
-  · -- Guarded wire model equality: `Option.map Prod.fst <$> guardRun I A (F c) = wireEvalA I A ...`
-    simp only [obind_pure_some]
-    have hG_eq : Option.map Prod.fst <$> guardRun I A ((query (spec := unifSpec + wireSpec I) (.inr ⟨g, x⟩) :
-              OracleComp (unifSpec + wireSpec I) (I.cod g).denote) >>= fun a =>
-            if L_ok x a then pure (some (norm x a, gK a (queryCfg (spec := wireSpec I) w
-              (gS (execs (qSeg1 (List.headD offs 0)) c)) regHp regQ regC regT ⟨g, x⟩ a)))
-            else pure none) =
-          (simulateQ (ansGuard I A) (query (spec := unifSpec + wireSpec I) (.inr ⟨g, x⟩) :
-              OracleComp (unifSpec + wireSpec I) (I.cod g).denote)).run := by
-      simp only [guardRun, simulateQ_bind, OptionT.run_bind, Option.elimM]
-      simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
-      refine bind_congr (fun a => ?_)
-      by_cases hAa : A g x a
-      · simp [hAa, hA_imp x a hAa, hNorm_id x a hAa]; rfl
-      · simp [hAa]; rfl
-    exact hG_eq
-  · rintro c v c₂ ⟨hFP0, -⟩ ⟨_, c₁, -, ⟨-, hc₁, _, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩, -, a, ha, -, hva, _, hTP⟩
-    subst hva
-    obtain ⟨hTfp, hTle, hTle', hTR, hTbelow⟩ := hTP
-    obtain ⟨hws, _⟩ := hOut _ _ _ hO
-    have hwslen : ws.length = (packBits w (qEnc I g x)).length := congrArg List.length hws
-    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    subst hc₁
-    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
-      rw [hKp _ hKS2, hFp1]
-    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by rw [hhp, hHp1]
-    have hcC : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regC =
-        c.data.regs regHp + (packBits w (qEnc I g x)).length := by
-      rw [hcur, hC1, hwslen]
-    have hqfp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regFp (by decide)
-    have hqhp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regHp (by decide)
-    have hqC := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regC (by decide)
-    have h1 := hLa a ha
-    have h2 := hbsL a ha
-    have h3 := hmD h2
-    have h4 : (packBits w (qEnc I g x)).length ≤ tS x := by rw [← hwslen]; exact hwsl
-    refine ⟨?_, mem_gsupp_query A g x (norm x a) (hNorm_A x a ha)⟩
-    dsimp only [FrameDiscipline]
-    refine ⟨by rw [hTfp, hqfp, hfp], by rw [hqhp, hhp'] at hTle; exact hTle,
-      by rw [hqC, hcC] at hTle'; omega, by rw [hqfp, hfp] at hTR; exact hTR, ?_⟩
-    intro i hi hne'
-    have hi' : i ≠ c.data.regs regFp + dst := by omega
-    rw [hTbelow i (by rw [hqC, hcC]; omega) (by rw [hqfp, hfp]; exact hi')]
-    show writeWords _ _ _ i = _
-    rw [writeWords_below _ _ _ (by rw [hcC]; omega), hm, writeWords_below _ _ _ (by rw [hC1]; exact hi), hM1]
+  refine ⟨hB1, hBS, hBQ, hBG, fun x hb a ha => ?_⟩
+  obtain ⟨bs, hIn, hsp⟩ := hsplitN x a ha
+  obtain ⟨gK, hTB⟩ := queryTailN_base hw g L_ok x a (norm x a) ha (hG p _ hBG x a) hB3 hKD
+    (hD p _ hb hBD) hB4 _ _ bs hIn rfl rfl hsp
+  refine ⟨bs, gK, hsp, block_mono hTB (fun _ _ h => by simpa only [Nat.add_zero] using h.1) ?_
+    (by dsimp only [Computational.Proofs.WordRAM.Compile.QueryG.aEnc]; omega)⟩
+  rintro c c' - ⟨⟨_, _, hcC, _⟩, _⟩ - ⟨hEq, hfp, hle, hle', hR, hbel⟩
+  exact ⟨hEq, hfp, hle, by omega, hfp.symm ▸ hR, fun i hi hout => hbel i (by omega) (by omega)⟩
 
 /-- Per-tag native query code on `sessBaseIface` built directly from **`SessLayPt.sLayPtDesCode`**
 (`ptBitsOf Pt`, avoiding `Fig8ExtCode.sLayK`). -/
@@ -3050,121 +3057,71 @@ theorem mkSessQueryCodeAll_ok {primCap B : ℕ}
   intro f J_re BR
   let _ := BR.domCodec
   let _ := BR.pairCodec
+  have mkP : ∀ (g : (sBaseI).Tag), (∀ x y, A g x y ↔ sessWireAnsA hI primCap g x y) →
+      (ha : adm ℓ Pt ((sBaseI).cod g) = true) →
+      layNoNatTag (sLay ℓ Pt ((sBaseI).cod g) (adm_noTbl _ ha)) = true →
+      (S0 : NSerI w sEnc regQ ((sBaseI).dom g) []) →
+      (∀ x, S0.bits x = BitCodec.encode ((sessBaseWireBij ℓ Pt W C K Dh encPt encT decT lam I hI).toQ g x)) →
+      (∀ x y, primAddAnsBits ((sessBaseWireBij ℓ Pt W C K Dh encPt encT decT lam I hI).toQ g x)
+          ((sessBaseWireBij ℓ Pt W C K Dh encPt encT decT lam I hI).ansFwd g x y) =
+        layEnc sEnc (sLay ℓ Pt ((sBaseI).cod g) (adm_noTbl _ ha)) y) →
+      let e := mkSessPrimTagCodePt (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) hI w hw0 primCap S0 (adm_noTbl _ ha)
+      PrimOKC (O := aSessOps) (I := J_re) w M sEnc A e.1 e.2.1 e.2.2.1
+        (d := J_re.dom g) (u := J_re.cod g) (fun _ => Comp.query (I := J_re) g (.var .zero))
+        (fun x => B * J_re.qCost g + e.2.2.2 x) := fun g hA ha hno S0 hbits hlay =>
+    PrimOKC.mono_time (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M g
+      hA ha hno S0 hbits hlay) (fun _ => Nat.le_add_left _ _)
   rintro (⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)) _
   · exact nomatch h
-  · exact PrimOKC.mono_time
-      (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩) (hAprimL _) rfl rfl
-        (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptEncDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc PK _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩) (hAprimL _)
-        (symCod_adm o) (by cases o <;> rfl)
-        (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (symOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (symCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-        (.inl ⟨.inl (.inl (.inr o)), h⟩) (hAprimL _)
-        (grpCod_adm o) (by cases o <;> rfl)
-        (grpOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (grpOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (grpCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-        (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩) (hAprimL _) rfl rfl
-        (ptDecDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
+  · exact mkP (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩) (hAprimL _) rfl rfl
+      (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (ptEncDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]) (fun _ y => (sLay_layEnc PK _ y).symm)
+  · exact mkP (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩) (hAprimL _) (symCod_adm o) (by cases o <;> rfl)
+      (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (symOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (fun _ y => (symCod_layEnc o _ y).symm)
+  · exact mkP (.inl ⟨.inl (.inl (.inr o)), h⟩) (hAprimL _) (grpCod_adm o) (by cases o <;> rfl)
+      (grpOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (grpOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (fun _ y => (grpCod_layEnc o _ y).symm)
+  · exact mkP (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩) (hAprimL _) rfl rfl
+      (ptDecDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]) (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm)
   · cases o with
     | decEncCheck =>
-        exact PrimOKC.mono_time
-          (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-            (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) (hAprimL _) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
+        exact mkP (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) (hAprimL _) rfl rfl
+          (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+          (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+          (fun _ y => (sLay_layEnc .bool _ y).symm)
     | checkRatchetKeyOnCurve =>
-        exact PrimOKC.mono_time
-          (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-            (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) (hAprimL _) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
+        exact mkP (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) (hAprimL _) rfl rfl
+          (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+          (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+          (fun _ y => (sLay_layEnc .bool _ y).symm)
   · by_cases ho : spqrOpFlat o = true
-    · have hEqG : (reSampQC f (mkSessQueryCodeAll hI w hw0 primCap chalQC)).gQ (.inl ⟨.inr o, h⟩) =
-          (mkSessPrimTagCodePt (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (g := .inl ⟨.inr o, h⟩) hI w hw0 primCap
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).1 := by
-        dsimp only [reSampQC, mkSessQueryCodeAll]; simp only [ho, ↓reduceDIte]
-      have hEqL : (reSampQC f (mkSessQueryCodeAll hI w hw0 primCap chalQC)).lQ (.inl ⟨.inr o, h⟩) =
-          (mkSessPrimTagCodePt (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (g := .inl ⟨.inr o, h⟩) hI w hw0 primCap
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.1 := by
-        dsimp only [reSampQC, mkSessQueryCodeAll]; simp only [ho, ↓reduceDIte]
-      have hEqR : (reSampQC f (mkSessQueryCodeAll hI w hw0 primCap chalQC)).rQ (.inl ⟨.inr o, h⟩) =
-          (mkSessPrimTagCodePt (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (g := .inl ⟨.inr o, h⟩) hI w hw0 primCap
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.2.1 := by
-        dsimp only [reSampQC, mkSessQueryCodeAll]; simp only [ho, ↓reduceDIte]
-      have hEqX : (reSampQC f (mkSessQueryCodeAll hI w hw0 primCap chalQC)).XQ (.inl ⟨.inr o, h⟩) =
-          (mkSessPrimTagCodePt (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (g := .inl ⟨.inr o, h⟩) hI w hw0 primCap
-            (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-            (adm_noTbl _ (spqrCod_adm o))).2.2.2 := by
-        dsimp only [reSampQC, mkSessQueryCodeAll]; simp only [ho, ↓reduceDIte]; rfl
-      rw [hEqG, hEqL, hEqR, hEqX]
-      exact PrimOKC.mono_time
-        (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-          (.inl ⟨.inr o, h⟩) (hAprimL _) (spqrCod_adm o) (by cases o <;> rfl)
-          (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-          (spqrFlatOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-          (fun _ y => (spqrCod_layEnc o _ y).symm))
-        (fun _ => Nat.le_add_left _ _)
-    · have ho' : o = .spqrChainAddEpoch := by
-        cases o <;> first | rfl | exact absurd rfl ho
+    · have hE := mkP (.inl ⟨.inr o, h⟩) (hAprimL _) (spqrCod_adm o) (by cases o <;> rfl)
+        (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
+        (spqrFlatOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
+        (fun _ y => (spqrCod_layEnc o _ y).symm)
+      simpa only [reSampQC, mkSessQueryCodeAll, ho, ↓reduceDIte] using hE
+    · have ho' : o = .spqrChainAddEpoch := by cases o <;> first | rfl | exact absurd rfl ho
       subst ho'
-      exact PrimOKC.mono_time
-        (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-          (.inl ⟨.inr .spqrChainAddEpoch, h⟩) (hAprimL _)
-          (spqrCod_adm .spqrChainAddEpoch) rfl
-          (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          (spqrChainAddEpochDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          (fun _ y => (spqrCod_layEnc .spqrChainAddEpoch _ y).symm))
-        (fun _ => Nat.le_add_left _ _)
+      exact mkP (.inl ⟨.inr .spqrChainAddEpoch, h⟩) (hAprimL _) (spqrCod_adm .spqrChainAddEpoch) rfl
+        (spqrChainAddEpochDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+        (spqrChainAddEpochDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+        (fun _ y => (spqrCod_layEnc .spqrChainAddEpoch _ y).symm)
   · rcases s with _ | _ | (_ | _ | _ | _)
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
-    · exact PrimOKC.mono_time
-        (sessTagPt_primOKC_of_iff (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) hw0 hprimCap hPt hLawful hSplitW hI A M
-          (.inr (.inl ⟨.base .pt, h⟩)) (hAprimR _) rfl rfl
-          (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          (fun x => by cases x; exact samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ())
-          (fun _ y => (sLay_layEnc PtT _ y).symm))
-        (fun _ => Nat.le_add_left _ _)
+    · exact mkP (.inr (.inl ⟨.base .pt, h⟩)) (hAprimR _) rfl rfl
+        (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+        (fun x => by cases x; exact samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ())
+        (fun _ y => (sLay_layEnc PtT _ y).symm)
   · exact hChal.chal_ok g₀
 
 /-- **Closed all-tag `RedGenOK1` at `B = 35`, `RAMMacros.none` (`64 ≤ w ≤ 192`)** for ANY

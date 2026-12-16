@@ -43,6 +43,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunSend
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add fdCredit fsEntries sepExists_intro sepExists_elim
@@ -279,7 +280,7 @@ theorem run_send_none_04b8_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗
         ptsToUninit spF 10736 ∗ ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.send rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗
         RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
@@ -747,7 +748,7 @@ theorem run_send_some_04b8_of_enc_at {onExit : ProcessOutcome → Prop} {pl : Li
         ptsToU128 (spF + 0x1d0#64) .full qTail ∗ ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsToUninit sretPtr 344 ∗
         CliCallOwn m.Block callPtr .full (.send rName rDev) ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if (cliRunEval hops entries (.send rName rDev) st input tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗
         StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗ RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
@@ -812,7 +813,7 @@ theorem run_send_some_04b8_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToU128 (spF + 0x1d0#64) .full qTail ∗ ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsToUninit sretPtr 344 ∗
         CliCallOwn m.Block callPtr .full (.send rName rDev) ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if (cliRunEval hops entries (.send rName rDev) st input tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗
         StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗ RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input

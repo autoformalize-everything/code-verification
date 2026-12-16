@@ -13,6 +13,7 @@ public import Computational.Proofs.SignalPqxdh.Security.CollisionsA -- proof-set
 import Computational.Proofs.GameHop.Advantage
 import Computational.Proofs.GameHop.Fel
 import Computational.Proofs.GameHop.StateSim
+import ProofLib.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -26,17 +27,16 @@ namespace SignalPqxdh.Security
 
 open SignalPqxdh
 
-/-!
-# Bad-Event Abort Lemmas and Collision-Elimination Hybrids
+attribute [local supp_simp] StateT.run_bind StateT.run_get StateT.run_set StateT.run_pure
+  StateT.run_monadLift monadLift_self MonadAttach.mem_support_bind support_pure
+  Set.mem_singleton_iff pure_bind bind_assoc
 
-Proves uniform-coin abort inequalities for `boolBias`, defines the collision-abort hybrids
-(`G0_1`, `G1`, `G2_1`) for `KeyInd` and `HndlKeyInd`, and bounds each collision-elimination hop
-by its collision probability; also defines `probExpect` for supermartingale arguments.
+/-!
+# Bad-Event Abort Lemmas, Supermartingale Expectation, and KEM Pair Potential
 -/
 
 theorem evalDist_uniformBool_true :
-    𝒟[($ᵗ Bool : ProbComp Bool)] {true} = 1 / 2 := by
-  simp
+    𝒟[($ᵗ Bool : ProbComp Bool)] {true} = 1 / 2 := by simp
 
 theorem evalDist_pure_true_eq_ite (b : Bool) :
     𝒟[(pure b : ProbComp Bool)] {true} = if b then 1 else 0 := by
@@ -72,17 +72,15 @@ theorem abs_sub_toReal_abort_or_le {α : Type}
       ← OracleComp.ProgramLogic.wp_mul_const, ← OracleComp.ProgramLogic.wp_add]
     refine OracleComp.ProgramLogic.wp_mono mx fun a => ?_
     cases p1 a <;> cases p2 a <;> simp [evalDist_uniformBool_true]
-  have hf1 : 𝒟[E₁] {true} ≠ ⊤ := measure_ne_top 𝒟[E₁] {true}
-  have hf2 : 𝒟[E₂] {true} ≠ ⊤ := measure_ne_top 𝒟[E₂] {true}
-  have hfb : 𝒟[Ebad] {true} ≠ ⊤ := measure_ne_top 𝒟[Ebad] {true}
+  have hf1 := measure_ne_top 𝒟[E₁] {true}
+  have hf2 := measure_ne_top 𝒟[E₂] {true}
   have hfm : (1 / 2 : ℝ≥0∞) * 𝒟[Ebad] {true} ≠ ⊤ :=
-    ENNReal.mul_ne_top (ENNReal.div_ne_top ENNReal.one_ne_top (by norm_num)) hfb
+    ENNReal.mul_ne_top (ENNReal.div_ne_top ENNReal.one_ne_top (by norm_num)) (measure_ne_top _ _)
+  have hhalf : (1 / 2 : ℝ≥0∞).toReal = 1 / 2 := by norm_num
   have hr1 := (ENNReal.toReal_le_toReal hf1 (ENNReal.add_ne_top.mpr ⟨hf2, hfm⟩)).mpr h1
   have hr2 := (ENNReal.toReal_le_toReal hf2 (ENNReal.add_ne_top.mpr ⟨hf1, hfm⟩)).mpr h2
-  rw [ENNReal.toReal_add hf2 hfm, ENNReal.toReal_mul] at hr1
-  rw [ENNReal.toReal_add hf1 hfm, ENNReal.toReal_mul] at hr2
-  have hhalf_real : (1 / 2 : ℝ≥0∞).toReal = 1 / 2 := by norm_num
-  rw [hhalf_real] at hr1 hr2
+  rw [ENNReal.toReal_add hf2 hfm, ENNReal.toReal_mul, hhalf] at hr1
+  rw [ENNReal.toReal_add hf1 hfm, ENNReal.toReal_mul, hhalf] at hr2
   exact abs_sub_le_iff.mpr ⟨by linarith, by linarith⟩
 
 /-- Adding a uniform-coin abort on `p2` shifts `boolBias` by at most `Pr[p2]`. -/
@@ -107,26 +105,24 @@ theorem abs_sub_boolBias_abort_le {α : Type}
 theorem toReal_any_range_le_sum {α : Type} (mx : ProbComp α) (n : Nat) (badAt : Nat → α → Bool) :
     (𝒟[mx >>= fun a => pure ((List.range n).any (fun k => badAt k a))] {true}).toReal ≤
       ∑ k ∈ Finset.range n, (𝒟[mx >>= fun a => pure (badAt k a)] {true}).toReal := by
-  have hpr : ∀ (q : α → Bool), 𝒟[mx >>= fun a => pure (q a)] {true} = Pr{let a ← mx}[q a = true] := by
-    intro q
-    rw [evalDist_bind_true_eq_wp, OracleComp.ProgramLogic.prEvent_eq_wp_indicator]
-    simp_rw [evalDist_pure_true_eq_ite]
+  have hpr : ∀ (q : α → Bool), 𝒟[mx >>= fun a => pure (q a)] {true} = Pr{let a ← mx}[q a = true] :=
+    fun q => by
+      rw [evalDist_bind_true_eq_wp, OracleComp.ProgramLogic.prEvent_eq_wp_indicator]
+      simp_rw [evalDist_pure_true_eq_ite]
   have hle : 𝒟[mx >>= fun a => pure ((List.range n).any (fun k => badAt k a))] {true} ≤
       ∑ k ∈ Finset.range n, 𝒟[mx >>= fun a => pure (badAt k a)] {true} := by
     simp_rw [hpr]
     have hex : (fun a => (List.range n).any (fun k => badAt k a) = true) =
-        (fun a => ∃ k < n, badAt k a = true) := by
-      funext a; simp [List.any_eq_true, List.mem_range]
+        (fun a => ∃ k < n, badAt k a = true) := funext fun a => by simp [List.any_eq_true, List.mem_range]
     rw [hex]
-    exact Computational.Proofs.GameHop.Fel.prEvent_exists_range_le_sum mx n
-      (fun a k => badAt k a = true)
-  have hfin_term : ∀ k ∈ Finset.range n, 𝒟[mx >>= fun a => pure (badAt k a)] {true} ≠ ⊤ :=
-    fun k _ => measure_ne_top _ {true}
+    exact Computational.Proofs.GameHop.Fel.prEvent_exists_range_le_sum mx n (fun a k => badAt k a = true)
+  have hfin : ∀ k ∈ Finset.range n, 𝒟[mx >>= fun a => pure (badAt k a)] {true} ≠ ⊤ :=
+    fun _ _ => measure_ne_top _ {true}
   have hreal := (ENNReal.toReal_le_toReal (measure_ne_top _ {true})
-    (ENNReal.sum_ne_top.mpr hfin_term)).mpr hle
-  rwa [ENNReal.toReal_sum hfin_term] at hreal
+    (ENNReal.sum_ne_top.mpr hfin)).mpr hle
+  rwa [ENNReal.toReal_sum hfin] at hreal
 
-/-! ## Simulation cores and collision-abort hybrids -/
+/-! ## Simulation cores -/
 
 @[expose] def runKeyIndSim (useRo : Bool) (S : Setup) (P : Primitives)
     (A : KeyIndAdversary S) : ProbComp (Bool × Bool × KeyIndState S) := do
@@ -146,168 +142,6 @@ theorem toReal_any_range_le_sum {α : Type} (mx : ProbComp α) (n : Nat) (badAt 
   let (b', finalSt) ← (simulateQ impl A.run).run initSt
   return (secb, b', finalSt)
 
-@[expose] noncomputable def ecCollProbKeyInd (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[runKeyIndSim useRo S P A >>= fun (_, _, finalSt) =>
-    pure (hasEcPkCollisionKeyInd P finalSt)] {true}).toReal
-
-@[expose] noncomputable def kemCollProbKeyInd (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[runKeyIndSim useRo S P A >>= fun (_, _, finalSt) =>
-    pure (hasKemPkCollisionKeyInd finalSt)] {true}).toReal
-
-@[expose] def keyIndExpG0_1Core (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) : ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
-    pqxdhKeyIndImpl useRo S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allTestedClean :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  if !allTestedClean || hasEcPkCollisionKeyInd P finalSt then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
-@[expose] def keyIndExpG0_1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool :=
-  keyIndExpG0_1Core true S P A
-
-@[expose] def keyIndExpG1Core (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) : ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
-    pqxdhKeyIndImpl useRo S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allTestedClean :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  if (!allTestedClean || hasEcPkCollisionKeyInd P finalSt) || hasBadSigKeyInd finalSt then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
-@[expose] def keyIndExpG2_1Core (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) : ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndState.empty S secb
-  let impl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
-    pqxdhKeyIndImpl useRo S P
-  let (b', finalSt) ← (simulateQ impl A.run).run initSt
-  let allTestedClean :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  if ((!allTestedClean || hasEcPkCollisionKeyInd P finalSt) || hasBadSigKeyInd finalSt) ||
-     hasKemPkCollisionKeyInd finalSt then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
-@[expose] def keyIndExpG2_1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    ProbComp Bool :=
-  keyIndExpG2_1Core true S P A
-
-@[expose] noncomputable def keyIndAdvG0_1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG0_1 S P A].boolBias).toReal
-
-@[expose] noncomputable def keyIndAdvG2_1 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) : ℝ :=
-  (𝒟[keyIndExpG2_1 S P A].boolBias).toReal
-
-/-- Bounds the `KeyInd` / `HndlKeyInd` EC-collision hop (`G0 → G0_1`) by `ecCollProbKeyInd`. -/
-theorem keyIndCore_hop_ecColl_le_prob (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) :
-    |(𝒟[pqxdhKeyIndExpCore useRo S P A].boolBias).toReal -
-     (𝒟[keyIndExpG0_1Core useRo S P A].boolBias).toReal| ≤
-      ecCollProbKeyInd useRo S P A := by
-  let clean (finalSt : KeyIndState S) : Bool :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  have h1 : pqxdhKeyIndExpCore useRo S P A =
-      (runKeyIndSim useRo S P A >>= fun (secb, b', finalSt) =>
-        if !(clean finalSt) then
-          $ᵗ Bool
-        else
-          pure (b' == secb)) := by
-    simp [pqxdhKeyIndExpCore, runKeyIndSim, clean, bind_assoc]
-  have h2 : keyIndExpG0_1Core useRo S P A =
-      (runKeyIndSim useRo S P A >>= fun (secb, b', finalSt) =>
-        if !(clean finalSt) ||
-           hasEcPkCollisionKeyInd P finalSt then
-          $ᵗ Bool
-        else
-          pure (b' == secb)) := by
-    simp [keyIndExpG0_1Core, runKeyIndSim, clean, bind_assoc]
-  rw [h1, h2]
-  exact abs_sub_boolBias_abort_or_le (runKeyIndSim useRo S P A)
-    (fun (_, _, finalSt) => !(clean finalSt))
-    (fun (_, _, finalSt) => hasEcPkCollisionKeyInd P finalSt)
-    (fun (secb, b', _) => pure (b' == secb))
-
-/-- Bounds the `KeyInd` / `HndlKeyInd` KEM-collision hop (`G2 → G2_1`) by `kemCollProbKeyInd`. -/
-theorem keyIndCore_hop_kemColl_le_prob (useRo : Bool) (S : Setup) (P : Primitives)
-    (A : KeyIndAdversary S) :
-    |(𝒟[keyIndExpG1Core useRo S P A].boolBias).toReal -
-     (𝒟[keyIndExpG2_1Core useRo S P A].boolBias).toReal| ≤
-      kemCollProbKeyInd useRo S P A := by
-  let clean (finalSt : KeyIndState S) : Bool :=
-    finalSt.sessions.all (fun s =>
-      !s.tested || isKeyIndInitStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested || isKeyIndRespStillFresh P useRo finalSt.principals finalSt.spkBundles
-          finalSt.sessions r)
-  have h1 : keyIndExpG1Core useRo S P A =
-      (runKeyIndSim useRo S P A >>= fun (secb, b', finalSt) =>
-        if (!(clean finalSt) ||
-           hasEcPkCollisionKeyInd P finalSt) ||
-           hasBadSigKeyInd finalSt then
-          $ᵗ Bool
-        else
-          pure (b' == secb)) := by
-    simp [keyIndExpG1Core, runKeyIndSim, clean, bind_assoc]
-  have h2 : keyIndExpG2_1Core useRo S P A =
-      (runKeyIndSim useRo S P A >>= fun (secb, b', finalSt) =>
-        if ((!(clean finalSt) ||
-           hasEcPkCollisionKeyInd P finalSt) ||
-           hasBadSigKeyInd finalSt) ||
-           hasKemPkCollisionKeyInd finalSt then
-          $ᵗ Bool
-        else
-          pure (b' == secb)) := by
-    simp [keyIndExpG2_1Core, runKeyIndSim, clean, bind_assoc]
-  rw [h1, h2]
-  exact abs_sub_boolBias_abort_or_le (runKeyIndSim useRo S P A)
-    (fun (_, _, finalSt) => (!(clean finalSt) ||
-      hasEcPkCollisionKeyInd P finalSt) || hasBadSigKeyInd finalSt)
-    (fun (_, _, finalSt) => hasKemPkCollisionKeyInd finalSt)
-    (fun (secb, b', _) => pure (b' == secb))
-
-theorem keyInd_hop_G2_G2_1_le_prob (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
-    |keyIndAdvG2 S P A - keyIndAdvG2_1 S P A| ≤ kemCollProbKeyInd true S P A :=
-  keyIndCore_hop_kemColl_le_prob true S P A
-
 /-! ## Supermartingale expectation -/
 
 /-- Expectation of an `ℝ≥0∞` valuation over a `ProbComp α` computation. -/
@@ -320,45 +154,34 @@ private theorem probExpect_eq_wp {α : Type} (mx : ProbComp α) (v : α → ℝ�
   let _ : MeasurableSpace α := ⊤
   exact (OracleComp.ProgramLogic.wp_eq_lintegral mx v Measurable.of_discrete).symm
 
-@[simp]
-theorem probExpect_pure {α : Type} (a : α) (v : α → ℝ≥0∞) :
+@[simp] theorem probExpect_pure {α : Type} (a : α) (v : α → ℝ≥0∞) :
     probExpect (pure a) v = v a := by
   rw [probExpect_eq_wp, OracleComp.ProgramLogic.wp_pure]
 
-@[simp]
-theorem probExpect_bind {α β : Type} (mx : ProbComp α) (f : α → ProbComp β) (v : β → ℝ≥0∞) :
+@[simp] theorem probExpect_bind {α β : Type} (mx : ProbComp α) (f : α → ProbComp β) (v : β → ℝ≥0∞) :
     probExpect (mx >>= f) v = probExpect mx (fun x => probExpect (f x) v) := by
-  simp_rw [probExpect_eq_wp]
-  exact OracleComp.ProgramLogic.wp_bind mx f v
+  simp_rw [probExpect_eq_wp]; exact OracleComp.ProgramLogic.wp_bind mx f v
 
-@[simp]
-theorem probExpect_const {α : Type} (mx : ProbComp α) (c : ℝ≥0∞) :
+@[simp] theorem probExpect_const {α : Type} (mx : ProbComp α) (c : ℝ≥0∞) :
     probExpect mx (fun _ => c) = c := by
   rw [probExpect_eq_wp]; simp
 
 theorem probExpect_mono_of_support {α : Type} (mx : ProbComp α) (f g : α → ℝ≥0∞)
-    (h : ∀ x ∈ support mx, f x ≤ g x) :
-    probExpect mx f ≤ probExpect mx g := by
-  simp_rw [probExpect_eq_wp]
-  exact OracleComp.ProgramLogic.wp_mono_of_support mx h
+    (h : ∀ x ∈ support mx, f x ≤ g x) : probExpect mx f ≤ probExpect mx g := by
+  simp_rw [probExpect_eq_wp]; exact OracleComp.ProgramLogic.wp_mono_of_support mx h
 
 theorem probExpect_const_le_of_support {α : Type} (mx : ProbComp α) (f : α → ℝ≥0∞) (c : ℝ≥0∞)
-    (h : ∀ x ∈ support mx, f x ≤ c) :
-    probExpect mx f ≤ c := by
-  rw [probExpect_eq_wp]
-  exact OracleComp.ProgramLogic.wp_le_const_of_support mx h
+    (h : ∀ x ∈ support mx, f x ≤ c) : probExpect mx f ≤ c := by
+  rw [probExpect_eq_wp]; exact OracleComp.ProgramLogic.wp_le_const_of_support mx h
 
-theorem probExpect_swap {α β : Type} (ma : ProbComp α) (mb : ProbComp β)
-    (h : α → β → ℝ≥0∞) :
+theorem probExpect_swap {α β : Type} (ma : ProbComp α) (mb : ProbComp β) (h : α → β → ℝ≥0∞) :
     probExpect ma (fun a => probExpect mb (fun b => h a b)) =
       probExpect mb (fun b => probExpect ma (fun a => h a b)) := by
   simp_rw [probExpect_eq_wp]
   have h1 : OracleComp.ProgramLogic.wp ma (fun a => OracleComp.ProgramLogic.wp mb (fun b => h a b)) =
-      OracleComp.ProgramLogic.wp (ma >>= fun a => mb >>= fun b => pure (h a b)) id := by
-    simp
+      OracleComp.ProgramLogic.wp (ma >>= fun a => mb >>= fun b => pure (h a b)) id := by simp
   have h2 : OracleComp.ProgramLogic.wp mb (fun b => OracleComp.ProgramLogic.wp ma (fun a => h a b)) =
-      OracleComp.ProgramLogic.wp (mb >>= fun b => ma >>= fun a => pure (h a b)) id := by
-    simp
+      OracleComp.ProgramLogic.wp (mb >>= fun b => ma >>= fun a => pure (h a b)) id := by simp
   rw [h1, h2, OracleComp.ProgramLogic.wp_eq_lintegral_map,
     OracleComp.ProgramLogic.wp_eq_lintegral_map, id_map, id_map,
     OracleComp.evalDist_bind_bind_swap ma mb (fun a b => pure (h a b))]
@@ -380,8 +203,8 @@ theorem evalDist_bind_bool_mono_of_support {α : Type} (mx : ProbComp α) (p q :
 theorem toReal_bind_bool_mono_of_support {α : Type} (mx : ProbComp α) (p q : α → Bool)
     (h : ∀ x ∈ support mx, p x = true → q x = true) :
     (𝒟[mx >>= fun x => pure (p x)] {true}).toReal ≤
-      (𝒟[mx >>= fun x => pure (q x)] {true}).toReal := by
-  exact (ENNReal.toReal_le_toReal (measure_ne_top _ _) (measure_ne_top _ _)).mpr
+      (𝒟[mx >>= fun x => pure (q x)] {true}).toReal :=
+  (ENNReal.toReal_le_toReal (measure_ne_top _ _) (measure_ne_top _ _)).mpr
     (evalDist_bind_bool_mono_of_support mx p q h)
 
 @[expose] def PreservesAt {St B R : Type} (proj : St → B) (st : St) (m : StateT St ProbComp R) : Prop :=
@@ -389,57 +212,43 @@ theorem toReal_bind_bool_mono_of_support {α : Type} (mx : ProbComp α) (p q : �
 
 theorem PreservesAt.pure {St B R : Type} (proj : St → B) (st : St) (a : R) :
     PreservesAt proj st (pure a : StateT St ProbComp R) := by
-  intro x hx
-  simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hx
-  subst hx; rfl
+  intro x hx; supp_solve
 
 theorem PreservesAt.get_bind {St B R : Type} (proj : St → B) (st : St)
     {f : St → StateT St ProbComp R} (hf : PreservesAt proj st (f st)) :
-    PreservesAt proj st (get >>= f) := by
-  intro x hx
-  simp only [StateT.run_bind, StateT.run_get, pure_bind] at hx
-  exact hf x hx
+    PreservesAt proj st (get >>= f) := hf
 
 theorem PreservesAt.set_bind {St B R : Type} (proj : St → B) (st st' : St)
     {f : PUnit → StateT St ProbComp R}
     (h : proj st' = proj st) (hf : PreservesAt proj st' (f PUnit.unit)) :
-    PreservesAt proj st (set st' >>= f) := by
-  intro x hx
-  simp only [StateT.run_bind, StateT.run_set, pure_bind] at hx
-  exact (hf x hx).trans h
+    PreservesAt proj st (set st' >>= f) := fun x hx => (hf x hx).trans h
 
 theorem PreservesAt.liftM_bind {St B R1 R2 : Type} (proj : St → B) (st : St)
     (mx : ProbComp R1) {f : R1 → StateT St ProbComp R2}
     (hf : ∀ a, PreservesAt proj st (f a)) :
     PreservesAt proj st ((liftM mx : StateT St ProbComp R1) >>= f) := by
-  intro x hx
-  simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
-    MonadAttach.mem_support_bind] at hx
-  rcases hx with ⟨a, _, h2⟩
-  exact hf a x h2
+  intro x hx; supp_norm; exact hf _ x ‹_›
 
 theorem PreservesAt.recordKeyIndResp_pure {S : Setup} {B R : Type}
     (proj : KeyIndState S → B) (st : KeyIndState S)
     (P : Primitives) (base : KeyIndRespEntry S) (x : R)
     (h_proj : ∀ r, proj { st with respSessions := r :: st.respSessions } = proj st) :
     PreservesAt proj st (recordKeyIndResp S P base >>= fun _ => Pure.pure x) := by
-  intro y hy
-  unfold recordKeyIndResp at hy; dsimp only at hy
+  intro y hy; unfold recordKeyIndResp at hy; dsimp only at hy
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
-  split at hy
-  · simp only [StateT.run_pure, StateT.run_set, pure_bind,
-      support_pure, Set.mem_singleton_iff] at hy
-    subst hy; exact h_proj _
-  · simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-      StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hy
-    rcases hy with ⟨_, _, rfl⟩
-    exact h_proj _
+  split at hy <;> (supp_norm; exact h_proj _)
+
+local macro "preserves_step_b" : tactic =>
+  `(tactic| repeat (first
+    | with_reducible apply PreservesAt.pure
+    | with_reducible apply PreservesAt.get_bind
+    | (with_reducible apply PreservesAt.liftM_bind; intro _)
+    | (with_reducible apply PreservesAt.set_bind; rfl)
+    | (split; try simp only [pure_bind]; try dsimp only)))
 
 theorem PreservesAt.runKeyIndInitiate {S : Setup} {B : Type}
     (proj : KeyIndState S → B) (st : KeyIndState S)
-    (useRo : Bool) (P : Primitives) (sid : SessionId S) (u : Fin S.N_id) (bundle :
-        PreKeyBundleInput)
+    (useRo : Bool) (P : Primitives) (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput)
     (h_proj : ∀ s rc, proj { st with sessions := s :: st.sessions, roCache := rc } = proj st) :
     PreservesAt proj st (_root_.SignalPqxdh.runKeyIndInitiate useRo S P sid u bundle) := by
   unfold _root_.SignalPqxdh.runKeyIndInitiate; dsimp only
@@ -450,35 +259,31 @@ theorem PreservesAt.runKeyIndInitiate {S : Setup} {B : Type}
     | (with_reducible apply PreservesAt.set_bind; exact h_proj _ _)
     | (split; try simp only [pure_bind]; try dsimp only))
 
+/-! ## Flat slot arithmetic and KEM collision supermartingale -/
+
+theorem pair_flat_lt {a b A B : Nat} (ha : a < A) (hb : b < B) : a * B + b < A * B :=
+  (Nat.add_lt_add_left hb _).trans_le ((show a * B + B = (a + 1) * B by nat_ring) ▸
+    Nat.mul_le_mul_right B ha)
+
+theorem pair_flat_inj {a1 b1 a2 b2 B : Nat} (hb1 : b1 < B) (hb2 : b2 < B)
+    (heq : a1 * B + b1 = a2 * B + b2) : a1 = a2 ∧ b1 = b2 := by
+  have h1 : (a1 * B + b1) / B = a1 := by nat_divmod
+  have h2 : (a2 * B + b2) / B = a2 := by nat_divmod
+  have ha : a1 = a2 := by rw [← h1, ← h2, heq]
+  exact ⟨ha, Nat.add_left_cancel (ha ▸ heq)⟩
+
 @[expose] def spkSlotFlatIdx (S : Setup) (p : Nat × Nat) : Nat :=
   p.1 * S.N_recv + p.2
 
 theorem spkSlotFlatIdx_lt (S : Setup) {u j : Nat} (hu : u < S.N_id) (hj : j < S.N_recv) :
-    spkSlotFlatIdx S (u, j) < S.N_spk_tot := by
-  unfold spkSlotFlatIdx Setup.N_spk_tot
-  have hu1 : u + 1 ≤ S.N_id := Nat.succ_le_of_lt hu
-  calc u * S.N_recv + j
-      < u * S.N_recv + S.N_recv := Nat.add_lt_add_left hj _
-    _ = (u + 1) * S.N_recv := by ring
-    _ ≤ S.N_id * S.N_recv := Nat.mul_le_mul_right S.N_recv hu1
+    spkSlotFlatIdx S (u, j) < S.N_spk_tot :=
+  pair_flat_lt hu hj
 
 theorem spkSlotFlatIdx_inj (S : Setup) {k1 k2 : Nat × Nat}
     (h1 : k1.2 < S.N_recv) (h2 : k2.2 < S.N_recv)
     (heq : spkSlotFlatIdx S k1 = spkSlotFlatIdx S k2) : k1 = k2 := by
-  rcases k1 with ⟨u1, j1⟩
-  rcases k2 with ⟨u2, j2⟩
-  dsimp [spkSlotFlatIdx] at h1 h2 heq
-  have hdiv1 : (u1 * S.N_recv + j1) / S.N_recv = u1 := by
-    rw [Nat.mul_comm, Nat.mul_add_div (Nat.pos_of_ne_zero (by omega)), Nat.div_eq_of_lt h1,
-        Nat.add_zero]
-  have hdiv2 : (u2 * S.N_recv + j2) / S.N_recv = u2 := by
-    rw [Nat.mul_comm, Nat.mul_add_div (Nat.pos_of_ne_zero (by omega)), Nat.div_eq_of_lt h2,
-        Nat.add_zero]
-  have hu : u1 = u2 := by rw [← hdiv1, ← hdiv2, heq]
-  subst hu
-  have hj : j1 = j2 := Nat.add_left_cancel heq
-  subst hj
-  rfl
+  rcases pair_flat_inj h1 h2 heq with ⟨hu, hj⟩
+  exact Prod.ext hu hj
 
 @[expose] def allHonestKemPks (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) : List Bytes :=
   spkBundles.map (fun (_, b) => b.pqspkPk)
@@ -490,29 +295,28 @@ theorem spkSlotFlatIdx_inj (S : Setup) {k1 k2 : Nat × Nat}
 theorem validSpkBundlesKem_nil (S : Setup) : ValidSpkBundlesKem S [] :=
   ⟨fun _ h => False.elim (List.not_mem_nil h), List.nodup_nil⟩
 
+theorem find?_spkSlotFlatIdx_none_of_fresh (S : Setup) (u : Fin S.N_id) (j : Fin S.N_recv)
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (hV : ValidSpkBundlesKem S spkBundles)
+    (hFresh : spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false) :
+    spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == spkSlotFlatIdx S (u.val, j.val)) = none := by
+  rw [List.find?_eq_none]
+  rintro ⟨k, b⟩ hmem hbeq
+  have hkeq : k = (u.val, j.val) := spkSlotFlatIdx_inj S (hV.1 (k, b) hmem).2 j.isLt (beq_iff_eq.mp hbeq)
+  have hany : spkBundles.any (fun (k', _) => k' == (u.val, j.val)) = true :=
+    List.any_eq_true.mpr ⟨(k, b), hmem, by simp [hkeq]⟩
+  rw [hFresh] at hany; cases hany
+
 theorem validSpkBundlesKem_cons (S : Setup) (u : Fin S.N_id) (j : Fin S.N_recv)
     (bEntry : SpkBundleEntry) (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
     (hV : ValidSpkBundlesKem S spkBundles)
     (hFresh : spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false) :
     ValidSpkBundlesKem S (((u.val, j.val), bEntry) :: spkBundles) := by
-  refine ⟨?_, ?_⟩
-  · intro e he
-    rcases List.mem_cons.mp he with rfl | hmem
-    · exact ⟨u.isLt, j.isLt⟩
-    · exact hV.1 e hmem
-  · rw [List.map_cons, List.nodup_cons]
-    refine ⟨?_, hV.2⟩
-    intro hmem
-    rw [List.mem_map] at hmem
-    rcases hmem with ⟨⟨k, b⟩, hk_mem, hk_eq⟩
-    have hk_bounds := hV.1 (k, b) hk_mem
-    have hkeq : k = (u.val, j.val) :=
-      spkSlotFlatIdx_inj S hk_bounds.2 j.isLt hk_eq
-    have hany : spkBundles.any (fun (k', _) => k' == (u.val, j.val)) = true := by
-      rw [List.any_eq_true]
-      exact ⟨(k, b), hk_mem, by simp [hkeq]⟩
-    rw [hFresh] at hany
-    cases hany
+  refine ⟨fun e he => (List.mem_cons.mp he).elim (fun h => h ▸ ⟨u.isLt, j.isLt⟩) (hV.1 e),
+    List.nodup_cons.mpr ⟨fun hmem => ?_, hV.2⟩⟩
+  rcases List.mem_map.mp hmem with ⟨e, he, hEq⟩
+  exact List.find?_eq_none.mp (find?_spkSlotFlatIdx_none_of_fresh S u j spkBundles hV hFresh)
+    e he (beq_iff_eq.mpr hEq)
 
 @[expose] def hasKemBundlePairCollAt (S : Setup)
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (b1 b2 : Nat) : Bool :=
@@ -522,56 +326,36 @@ theorem validSpkBundlesKem_cons (S : Setup) (u : Fin S.N_id) (j : Fin S.N_recv)
   | some (_, e1), some (_, e2) => e1.pqspkPk == e2.pqspkPk
   | _, _                       => false
 
-theorem find?_spkSlotFlatIdx_eq_some (S : Setup) :
-    ∀ (spkBundles : List ((Nat × Nat) × SpkBundleEntry)),
-      (spkBundles.map (fun e => spkSlotFlatIdx S e.1)).Nodup →
-      ∀ e ∈ spkBundles,
-        spkBundles.find? (fun x => spkSlotFlatIdx S x.1 == spkSlotFlatIdx S e.1) = some e
+theorem find?_slot_eq_some {α : Type} (slot : α → Nat) :
+    ∀ (xs : List α), (xs.map slot).Nodup → ∀ e ∈ xs, xs.find? (fun x => slot x == slot e) = some e
   | [], _, _, hmem => False.elim (List.not_mem_nil hmem)
   | x :: xs, hnodup, e, hmem => by
     rw [List.map_cons, List.nodup_cons] at hnodup
     rcases List.mem_cons.mp hmem with rfl | hxs
     · simp [List.find?]
-    · have hne : (spkSlotFlatIdx S x.1 == spkSlotFlatIdx S e.1) = false := by
-        rw [beq_eq_false_iff_ne]
-        intro heq
-        apply hnodup.1
-        rw [heq, List.mem_map]
-        exact ⟨e, hxs, rfl⟩
-      simp [List.find?, hne, find?_spkSlotFlatIdx_eq_some S xs hnodup.2 e hxs]
+    · have hne : (slot x == slot e) = false :=
+        beq_eq_false_iff_ne.mpr fun heq => hnodup.1 (heq ▸ List.mem_map.mpr ⟨e, hxs, rfl⟩)
+      simp [List.find?, hne, find?_slot_eq_some slot xs hnodup.2 e hxs]
 
-theorem exists_mem_of_contains_allHonestKemPks (pk : Bytes) :
-    ∀ (xs : List ((Nat × Nat) × SpkBundleEntry)),
-      (allHonestKemPks xs).contains pk = true →
-      ∃ e ∈ xs, e.2.pqspkPk = pk
-  | [], h => by simp [allHonestKemPks] at h
-  | y :: ys, h => by
-    simp only [allHonestKemPks, List.map_cons, List.contains_cons, Bool.or_eq_true] at h
-    rcases h with hhead | htail
-    · exact ⟨y, List.mem_cons_self, (beq_iff_eq.mp hhead).symm⟩
-    · obtain ⟨e, he, hpk⟩ := exists_mem_of_contains_allHonestKemPks pk ys htail
-      exact ⟨e, List.mem_cons_of_mem y he, hpk⟩
-
-theorem exists_distinct_entries_of_hasDuplicateBytes_allHonestKemPks :
-    ∀ (xs : List ((Nat × Nat) × SpkBundleEntry)) (S : Setup),
-      (xs.map (fun e => spkSlotFlatIdx S e.1)).Nodup →
-      hasDuplicateBytes (allHonestKemPks xs) = true →
-      ∃ e1 ∈ xs, ∃ e2 ∈ xs,
-        spkSlotFlatIdx S e1.1 ≠ spkSlotFlatIdx S e2.1 ∧ e1.2.pqspkPk = e2.2.pqspkPk
-  | [], _, _, h => by simp [allHonestKemPks, hasDuplicateBytes] at h
-  | x :: xs, S, hnodup, h => by
+theorem exists_distinct_of_hasDuplicateBytes_map {α : Type} (slot : α → Nat) (val : α → Bytes) :
+    ∀ (xs : List α), (xs.map slot).Nodup → hasDuplicateBytes (xs.map val) = true →
+      ∃ e1 ∈ xs, ∃ e2 ∈ xs, slot e1 ≠ slot e2 ∧ val e1 = val e2
+  | [], _, h => by simp [hasDuplicateBytes] at h
+  | x :: xs, hnodup, h => by
     rw [List.map_cons, List.nodup_cons] at hnodup
-    simp only [allHonestKemPks, List.map_cons, hasDuplicateBytes, Bool.or_eq_true] at h
+    simp only [List.map_cons, hasDuplicateBytes, Bool.or_eq_true] at h
     rcases h with hmem | hdup
-    · obtain ⟨e2, he2, hpk⟩ := exists_mem_of_contains_allHonestKemPks x.2.pqspkPk xs hmem
-      refine ⟨x, List.mem_cons_self, e2, List.mem_cons_of_mem x he2, ?_, hpk.symm⟩
-      intro heq
-      apply hnodup.1
-      rw [heq, List.mem_map]
-      exact ⟨e2, he2, rfl⟩
-    · obtain ⟨e1, he1, e2, he2, hne, hpk⟩ :=
-        exists_distinct_entries_of_hasDuplicateBytes_allHonestKemPks xs S hnodup.2 hdup
+    · rcases List.mem_map.mp (List.contains_iff_mem.mp hmem) with ⟨e2, he2, hpk⟩
+      exact ⟨x, List.mem_cons_self, e2, List.mem_cons_of_mem x he2,
+        fun heq => hnodup.1 (heq ▸ List.mem_map.mpr ⟨e2, he2, rfl⟩), hpk.symm⟩
+    · obtain ⟨e1, he1, e2, he2, hne, hpk⟩ := exists_distinct_of_hasDuplicateBytes_map slot val xs hnodup.2 hdup
       exact ⟨e1, List.mem_cons_of_mem x he1, e2, List.mem_cons_of_mem x he2, hne, hpk⟩
+
+theorem find?_spkSlotFlatIdx_eq_some (S : Setup)
+    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
+    (h : (spkBundles.map (fun e => spkSlotFlatIdx S e.1)).Nodup) :
+    ∀ e ∈ spkBundles, spkBundles.find? (fun x => spkSlotFlatIdx S x.1 == spkSlotFlatIdx S e.1) = some e :=
+  find?_slot_eq_some (fun e => spkSlotFlatIdx S e.1) spkBundles h
 
 theorem hasDuplicateBytes_allHonestKemPks_imp_any_double_range (S : Setup)
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
@@ -580,22 +364,18 @@ theorem hasDuplicateBytes_allHonestKemPks_imp_any_double_range (S : Setup)
     ((List.range S.N_spk_tot).any (fun b1 =>
       (List.range S.N_spk_tot).any (fun b2 =>
         hasKemBundlePairCollAt S spkBundles b1 b2))) = true := by
+  unfold allHonestKemPks at hdup
   obtain ⟨e1, he1, e2, he2, hne, hpk⟩ :=
-    exists_distinct_entries_of_hasDuplicateBytes_allHonestKemPks spkBundles S hV.2 hdup
-  have hb1 : spkSlotFlatIdx S e1.1 < S.N_spk_tot :=
-    spkSlotFlatIdx_lt S (hV.1 e1 he1).1 (hV.1 e1 he1).2
-  have hb2 : spkSlotFlatIdx S e2.1 < S.N_spk_tot :=
-    spkSlotFlatIdx_lt S (hV.1 e2 he2).1 (hV.1 e2 he2).2
+    exists_distinct_of_hasDuplicateBytes_map (fun e => spkSlotFlatIdx S e.1) (fun (_, b) => b.pqspkPk)
+      spkBundles hV.2 hdup
+  have hb1 := spkSlotFlatIdx_lt S (hV.1 e1 he1).1 (hV.1 e1 he1).2
+  have hb2 := spkSlotFlatIdx_lt S (hV.1 e2 he2).1 (hV.1 e2 he2).2
   have hf1 := find?_spkSlotFlatIdx_eq_some S spkBundles hV.2 e1 he1
   have hf2 := find?_spkSlotFlatIdx_eq_some S spkBundles hV.2 e2 he2
   simp only [List.any_eq_true, List.mem_range]
   rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-  · refine ⟨spkSlotFlatIdx S e2.1, hb2, spkSlotFlatIdx S e1.1, hb1, ?_⟩
-    unfold hasKemBundlePairCollAt
-    simp [hlt, hf1, hf2, hpk]
-  · refine ⟨spkSlotFlatIdx S e1.1, hb1, spkSlotFlatIdx S e2.1, hb2, ?_⟩
-    unfold hasKemBundlePairCollAt
-    simp [hgt, hf1, hf2, hpk]
+  · exact ⟨_, hb2, _, hb1, by simp [hasKemBundlePairCollAt, hlt, hf1, hf2, hpk]⟩
+  · exact ⟨_, hb1, _, hb2, by simp [hasKemBundlePairCollAt, hgt, hf1, hf2, hpk]⟩
 
 @[expose] noncomputable def kemPairPotential (S : Setup)
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) (b1 b2 : Nat) : ℝ≥0∞ :=
@@ -615,35 +395,13 @@ theorem evalDist_hasKemBundlePairCollAt_le_potential (S : Setup)
   unfold hasKemBundlePairCollAt kemPairPotential
   by_cases hlt : b2 < b1
   · simp only [hlt, decide_true, Bool.true_and, ↓reduceIte]
-    cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) with
-    | none => simp
-    | some p1 =>
-      rcases p1 with ⟨_, e1⟩
-      cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) with
-      | none => simp
-      | some p2 => exact le_rfl
+    cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) <;> try simp
+    cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) <;> simp
   · simp [hlt]
 
 theorem kemPairPotential_nil_le (S : Setup) (b1 b2 : Nat) :
     kemPairPotential S [] b1 b2 ≤ ENNReal.ofReal Pfixed_pk_kem := by
-  unfold kemPairPotential
-  split_ifs <;> simp
-
-theorem find?_spkSlotFlatIdx_none_of_fresh (S : Setup) (u : Fin S.N_id) (j : Fin S.N_recv)
-    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
-    (hV : ValidSpkBundlesKem S spkBundles)
-    (hFresh : spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false) :
-    spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == spkSlotFlatIdx S (u.val, j.val)) = none := by
-  rw [List.find?_eq_none]
-  rintro ⟨k, b⟩ hmem hbeq
-  have hk_bounds := hV.1 (k, b) hmem
-  have hkeq : k = (u.val, j.val) :=
-    spkSlotFlatIdx_inj S hk_bounds.2 j.isLt (beq_iff_eq.mp hbeq)
-  have hany : spkBundles.any (fun (k', _) => k' == (u.val, j.val)) = true := by
-    rw [List.any_eq_true]
-    exact ⟨(k, b), hmem, by simp [hkeq]⟩
-  rw [hFresh] at hany
-  cases hany
+  unfold kemPairPotential; split_ifs <;> simp
 
 theorem probExpect_sampleKemKeyGen_coll_le (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
     (targetPk : Bytes) :
@@ -670,85 +428,55 @@ theorem probExpect_kemPairPotential_cons_le (S : Setup) (P : Primitives)
   by_cases hlt : b2 < b1
   · simp only [hlt, ↓reduceIte, List.find?_cons]
     by_cases hb1 : (spkSlotFlatIdx S (u.val, j.val) == b1) = true
-    · have heq1 : spkSlotFlatIdx S (u.val, j.val) = b1 := beq_iff_eq.mp hb1
-      have hb2 : (spkSlotFlatIdx S (u.val, j.val) == b2) = false := by
-        rw [beq_eq_false_iff_ne]; omega
-      have hnone1 : spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) = none := by
-        rwa [← heq1]
-      simp only [hb1, hb2, hnone1]
+    · have heq1 : spkSlotFlatIdx S (u.val, j.val) = b1 := by cond_solve
+      have hb2 : (spkSlotFlatIdx S (u.val, j.val) == b2) = false := by cond_solve
+      simp only [hb1, hb2, heq1 ▸ hnone]
       cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) with
       | none => simp [probExpect_const]
-      | some p2 =>
-        rcases p2 with ⟨_, e2⟩
-        simp only [hpk, probExpect_const]
-        exact probExpect_sampleKemKeyGen_coll_le P hP e2.pqspkPk
+      | some p2 => simp only [hpk, probExpect_const]; exact probExpect_sampleKemKeyGen_coll_le P hP p2.2.pqspkPk
     · simp only [Bool.not_eq_true] at hb1
       by_cases hb2 : (spkSlotFlatIdx S (u.val, j.val) == b2) = true
-      · have heq2 : spkSlotFlatIdx S (u.val, j.val) = b2 := beq_iff_eq.mp hb2
-        have hnone2 : spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) = none := by
-          rwa [← heq2]
-        simp only [hb1, hb2, hnone2]
+      · have heq2 : spkSlotFlatIdx S (u.val, j.val) = b2 := by cond_solve
+        simp only [hb1, hb2, heq2 ▸ hnone]
         cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) with
         | none => simp [probExpect_const]
         | some p1 =>
-          rcases p1 with ⟨_, e1⟩
           have h_comm : ∀ (pair : Bytes × Bytes) (rPq : Bytes),
-              ((e1.pqspkPk == (mkEntry pair rPq).pqspkPk) : Bool) = (pair.1 == e1.pqspkPk) := by
-            intro pair rPq
-            rw [hpk pair rPq, Bool.beq_comm]
-          simp only [h_comm, probExpect_const]
-          exact probExpect_sampleKemKeyGen_coll_le P hP e1.pqspkPk
-      · simp only [Bool.not_eq_true] at hb2
-        simp [hb1, hb2, probExpect_const]
+              ((p1.2.pqspkPk == (mkEntry pair rPq).pqspkPk) : Bool) = (pair.1 == p1.2.pqspkPk) :=
+            fun pair rPq => by rw [hpk pair rPq, Bool.beq_comm]
+          simp only [h_comm, probExpect_const]; exact probExpect_sampleKemKeyGen_coll_le P hP p1.2.pqspkPk
+      · simp only [Bool.not_eq_true] at hb2; simp [hb1, hb2, probExpect_const]
   · simp [hlt, probExpect_const]
 
-theorem simulateQ_kemPairPotential_le {ι : Type} {QSpec : OracleSpec ι}
-    {St α : Type} (S : Setup) (getBundles : St → List ((Nat × Nat) × SpkBundleEntry))
+theorem simulateQ_valid_and_potential_le {ι : Type} {QSpec : OracleSpec ι} {St α : Type}
+    (ValidSt : St → Prop) (pot : St → ℝ≥0∞)
     (impl : QueryImpl QSpec (StateT St ProbComp))
-    (hValid : ∀ (q : ι) (st : St), ValidSpkBundlesKem S (getBundles st) →
-      ∀ x ∈ support ((impl q).run st), ValidSpkBundlesKem S (getBundles x.2))
-    (b1 b2 : Nat)
-    (hStep : ∀ (q : ι) (st : St), ValidSpkBundlesKem S (getBundles st) →
-      probExpect ((impl q).run st) (fun x => kemPairPotential S (getBundles x.2) b1 b2) ≤
-        kemPairPotential S (getBundles st) b1 b2)
-    (oa : OracleComp (unifSpec + QSpec) α) (st : St)
-    (hV : ValidSpkBundlesKem S (getBundles st)) :
-    (∀ x ∈ support ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St
-      ProbComp) + impl) oa).run st),
-      ValidSpkBundlesKem S (getBundles x.2)) ∧
-    probExpect ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) +
-      impl) oa).run st)
-      (fun x => kemPairPotential S (getBundles x.2) b1 b2) ≤
-      kemPairPotential S (getBundles st) b1 b2 := by
-  let fullImpl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) + impl
-  have hStepAll : ∀ (t : ℕ ⊕ ι) (s : St), ValidSpkBundlesKem S (getBundles s) →
-      (∀ z ∈ support ((fullImpl t).run s), ValidSpkBundlesKem S (getBundles z.2)) ∧
-        OracleComp.ProgramLogic.wp ((fullImpl t).run s)
-          (fun z => kemPairPotential S (getBundles z.2) b1 b2) ≤
-          kemPairPotential S (getBundles s) b1 b2 := by
+    (hValid : ∀ (q : ι) (st : St), ValidSt st → ∀ x ∈ support ((impl q).run st), ValidSt x.2)
+    (hStep : ∀ (q : ι) (st : St), ValidSt st → probExpect ((impl q).run st) (fun x => pot x.2) ≤ pot st)
+    (oa : OracleComp (unifSpec + QSpec) α) (st : St) (hV : ValidSt st) :
+    let fullImpl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT St ProbComp) + impl
+    (∀ x ∈ support ((simulateQ fullImpl oa).run st), ValidSt x.2) ∧
+    probExpect ((simulateQ fullImpl oa).run st) (fun x => pot x.2) ≤ pot st := by
+  intro fullImpl
+  have hStepAll : ∀ (t : ℕ ⊕ ι) (s : St), ValidSt s →
+      (∀ z ∈ support ((fullImpl t).run s), ValidSt z.2) ∧
+        OracleComp.ProgramLogic.wp ((fullImpl t).run s) (fun z => pot z.2) ≤ pot s := by
     rintro (uq | gq) s hs
     · have hrun : (fullImpl (Sum.inl uq)).run s =
           ((fun u => (u, s)) <$> (liftM (unifSpec.query uq) : ProbComp (unifSpec.Range uq))) := by
-        simp [fullImpl, QueryImpl.liftTarget, StateT.run_monadLift, monadLift_self,
-          map_eq_bind_pure_comp]
+        simp [fullImpl, QueryImpl.liftTarget, StateT.run_monadLift, monadLift_self, map_eq_bind_pure_comp]
       rw [hrun]
-      refine ⟨?_, ?_⟩
-      · intro z hz; simp at hz; rcases hz with ⟨_, rfl⟩; exact hs
-      · rw [OracleComp.ProgramLogic.wp_map]; simp [Function.comp_def]
+      exact ⟨fun z hz => by simp at hz; rcases hz with ⟨_, rfl⟩; exact hs,
+        by rw [OracleComp.ProgramLogic.wp_map]; simp [Function.comp_def]⟩
     · have hrun : (fullImpl (Sum.inr gq)).run s = (impl gq).run s := by simp [fullImpl]
-      rw [hrun, ← probExpect_eq_wp]
-      exact ⟨hValid gq s hs, hStep gq s hs⟩
-  refine ⟨Computational.Proofs.GameHop.StateSim.AllSupport.simulateQ_run fullImpl
-      (fun s => ValidSpkBundlesKem S (getBundles s)) (fun t s hs => (hStepAll t s hs).1) oa st hV,
-    ?_⟩
+      rw [hrun, ← probExpect_eq_wp]; exact ⟨hValid gq s hs, hStep gq s hs⟩
+  refine ⟨Computational.Proofs.GameHop.StateSim.AllSupport.simulateQ_run fullImpl ValidSt
+      (fun t s hs => (hStepAll t s hs).1) oa st hV, ?_⟩
   rw [probExpect_eq_wp]
-  have hpot := Computational.Proofs.GameHop.Fel.wp_simulateQ_pot_le fullImpl (fun _ => False)
-    (fun _ s => ValidSpkBundlesKem S (getBundles s))
-    (fun s => kemPairPotential S (getBundles s) b1 b2) 0
-    (fun _ _ _ hF => False.elim hF)
-    (fun t _ s _ hs => hStepAll t s hs)
-    oa 0 (Computational.Proofs.GameHop.StateSim.isQueryBoundP_false oa 0) st hV
-  simpa [fullImpl] using hpot
+  simpa using Computational.Proofs.GameHop.Fel.wp_simulateQ_pot_le fullImpl (fun _ => False)
+    (fun _ s => ValidSt s) pot 0 (fun _ _ _ hF => False.elim hF)
+    (fun t _ s _ hs => hStepAll t s hs) oa 0
+    (Computational.Proofs.GameHop.StateSim.isQueryBoundP_false oa 0) st hV
 
 theorem find?_spkSlotFlatIdx_map_revealed (S : Setup) (key : Nat × Nat) (b0 : Nat)
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry)) :
@@ -761,11 +489,9 @@ theorem find?_spkSlotFlatIdx_map_revealed (S : Setup) (key : Nat × Nat) (b0 : N
   | nil => rfl
   | cons x xs ih =>
     rcases x with ⟨idx, b⟩
-    simp only [List.map_cons, List.find?_cons]
-    have h1 : spkSlotFlatIdx S (if idx == key then (idx, { b with revealed :=
-        true }) else (idx, b)).1 =
-        spkSlotFlatIdx S idx := by split_ifs <;> rfl
-    rw [h1]
+    simp only [List.map_cons, List.find?_cons,
+      show spkSlotFlatIdx S (if idx == key then (idx, { b with revealed := true }) else (idx, b)).1 =
+        spkSlotFlatIdx S idx by cond_solve!]
     cases spkSlotFlatIdx S idx == b0
     · exact ih
     · rfl
@@ -779,114 +505,28 @@ theorem validSpkBundlesKem_map_revealed (S : Setup) (key : Nat × Nat)
       kemPairPotential S (spkBundles.map (fun (idx, b) =>
         if idx == key then (idx, { b with revealed := true }) else (idx, b))) b1 b2 =
       kemPairPotential S spkBundles b1 b2 := by
-  have h_fst :
-      (spkBundles.map (fun (idx, b) =>
-        if idx == key then (idx, { b with revealed := true }) else (idx, b))).map Prod.fst =
-      spkBundles.map Prod.fst := by
-    rw [List.map_map]
-    refine List.map_congr_left (fun ⟨idx, b⟩ _ => ?_)
-    dsimp; split_ifs <;> rfl
-  have h_slot :
-      (spkBundles.map (fun (idx, b) =>
-        if idx == key then (idx, { b with revealed := true }) else (idx, b))).map
-          (fun e => spkSlotFlatIdx S e.1) =
+  let f : (Nat × Nat) × SpkBundleEntry → (Nat × Nat) × SpkBundleEntry :=
+    fun (idx, b) => if idx == key then (idx, { b with revealed := true }) else (idx, b)
+  change ValidSpkBundlesKem S (spkBundles.map f) ∧
+    ∀ b1 b2, kemPairPotential S (spkBundles.map f) b1 b2 = kemPairPotential S spkBundles b1 b2
+  have h_fst : (spkBundles.map f).map Prod.fst = spkBundles.map Prod.fst := by
+    rw [List.map_map]; exact List.map_congr_left fun ⟨_, _⟩ _ => by dsimp [f]; cond_solve!
+  have h_slot : (spkBundles.map f).map (fun e => spkSlotFlatIdx S e.1) =
       spkBundles.map (fun e => spkSlotFlatIdx S e.1) := by
-    rw [List.map_map]
-    refine List.map_congr_left (fun ⟨idx, b⟩ _ => ?_)
-    dsimp; split_ifs <;> rfl
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · intro x hx
-    have hx_fst : x.1 ∈ spkBundles.map Prod.fst := by
-      rw [← h_fst]; exact List.mem_map_of_mem hx
-    rw [List.mem_map] at hx_fst
-    rcases hx_fst with ⟨e, he, heq⟩
-    rw [← heq]; exact hV.1 e he
-  · rw [h_slot]; exact hV.2
-  · intro b1 b2
-    unfold kemPairPotential
+    simpa [List.map_map, Function.comp_def] using congrArg (List.map (spkSlotFlatIdx S)) h_fst
+  refine ⟨⟨fun x hx => ?_, h_slot ▸ hV.2⟩, fun b1 b2 => ?_⟩
+  · rcases List.mem_map.mp (h_fst ▸ List.mem_map_of_mem hx) with ⟨e, he, heq⟩
+    exact heq ▸ hV.1 e he
+  · unfold kemPairPotential
     rw [find?_spkSlotFlatIdx_map_revealed, find?_spkSlotFlatIdx_map_revealed]
     split_ifs
     · cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) with
       | none => rfl
       | some p1 =>
-        rcases p1 with ⟨idx1, e1⟩
         cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) with
         | none => rfl
-        | some p2 =>
-          rcases p2 with ⟨idx2, e2⟩
-          dsimp [Option.map]; split_ifs <;> rfl
+        | some p2 => dsimp [Option.map, f]; cond_solve!
     · rfl
-
-theorem pqxdhKeyIndImpl_valid_and_potential_le (useRo : Bool) (S : Setup) (P : Primitives)
-    (hP : CryptoWellFormedPrimitivesδ P) (b1 b2 : Nat)
-    (q : KeyIndQuery S) (st : KeyIndState S) (hV : ValidSpkBundlesKem S st.spkBundles) :
-    (∀ x ∈ support ((pqxdhKeyIndImpl useRo S P q).run st), ValidSpkBundlesKem S x.2.spkBundles) ∧
-    probExpect ((pqxdhKeyIndImpl useRo S P q).run st)
-      (fun x => kemPairPotential S x.2.spkBundles b1 b2) ≤
-      kemPairPotential S st.spkBundles b1 b2 := by
-  suffices h_eq_or_gen :
-      PreservesAt KeyIndState.spkBundles st (pqxdhKeyIndImpl useRo S P q) ∨
-      (∃ u j, q = .genSPK u j) ∨ (∃ u j, q = .revealSpkSk u j) by
-    rcases h_eq_or_gen with heq | ⟨u, j, rfl⟩ | ⟨u, j, rfl⟩
-    · refine ⟨fun x hx => (heq x hx) ▸ hV, ?_⟩
-      exact probExpect_const_le_of_support _ _ _ (fun x hx => by rw [heq x hx])
-    · unfold pqxdhKeyIndImpl
-      dsimp only
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      cases hFresh : st.spkBundles.any (fun (k, _) => k == (u.val, j.val))
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases st.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp [StateT.run_pure, probExpect_pure, hV]
-        | some uPair =>
-          rcases uPair with ⟨_, uEntry⟩
-          dsimp only
-          simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-            StateT.run_pure, bind_assoc, pure_bind]
-          refine ⟨?_, ?_⟩
-          · intro x hx
-            simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-            rcases hx with ⟨spkSk, _, rSpk, _, ⟨pqspkPk, pqspkSk⟩, _, rPq, _, rfl⟩
-            exact validSpkBundlesKem_cons S u j _ st.spkBundles hV hFresh
-          · simp only [probExpect_bind, probExpect_pure]
-            apply probExpect_const_le_of_support; intro spkSk _
-            apply probExpect_const_le_of_support; intro rSpk _
-            exact probExpect_kemPairPotential_cons_le S P hP u j st.spkBundles hV hFresh
-              (fun pair rPq => {
-                spkSk := spkSk
-                spkPk := P.x25519Base spkSk
-                spkSig := P.sigSign uEntry.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk
-                pqspkSk := pair.2
-                pqspkPk := pair.1
-                pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pair.1) rPq
-              })
-              (fun _ _ => rfl) b1 b2
-      · simp [StateT.run_pure, probExpect_pure, hV]
-    · unfold pqxdhKeyIndImpl; dsimp only
-      simp only [StateT.run_bind, StateT.run_get, pure_bind]
-      cases st.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-      | none => simp [StateT.run_pure, probExpect_pure, hV]
-      | some bp =>
-        rcases bp with ⟨_, bEntry⟩
-        dsimp only
-        have h_rev := validSpkBundlesKem_map_revealed S (u.val, j.val) st.spkBundles hV
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, probExpect_pure,
-          support_pure, Set.mem_singleton_iff]
-        exact ⟨fun x hx => by subst hx; exact h_rev.1, by rw [h_rev.2]⟩
-  cases q with
-  | genSPK u j => right; left; exact ⟨u, j, rfl⟩
-  | revealSpkSk u j => right; right; exact ⟨u, j, rfl⟩
-  | _ =>
-    left; unfold pqxdhKeyIndImpl
-    dsimp only
-    repeat (first
-      | with_reducible apply PreservesAt.pure
-      | with_reducible apply PreservesAt.get_bind
-      | (with_reducible apply PreservesAt.liftM_bind; intro _)
-      | ((with_reducible apply PreservesAt.recordKeyIndResp_pure); intro _; rfl)
-      | ((with_reducible apply PreservesAt.runKeyIndInitiate); intros; rfl)
-      | ((with_reducible apply PreservesAt.set_bind); rfl)
-      | (split; try dsimp only))
 
 theorem pqxdhAuthImpl_valid_and_potential_le (useRo checkAuth : Bool) (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (b1 b2 : Nat)
@@ -900,70 +540,40 @@ theorem pqxdhAuthImpl_valid_and_potential_le (useRo checkAuth : Bool) (S : Setup
       PreservesAt AuthState.spkBundles st (pqxdhAuthImpl useRo checkAuth S P q) ∨
       (∃ u j, q = .genSPK u j) by
     rcases h_eq_or_gen with heq | ⟨u, j, rfl⟩
-    · refine ⟨fun x hx => (heq x hx) ▸ hV, ?_⟩
-      exact probExpect_const_le_of_support _ _ _ (fun x hx => by rw [heq x hx])
-    · unfold pqxdhAuthImpl
-      dsimp only
+    · exact ⟨fun x hx => (heq x hx) ▸ hV,
+        probExpect_const_le_of_support _ _ _ (fun x hx => by rw [heq x hx])⟩
+    · unfold pqxdhAuthImpl; dsimp only
       simp only [StateT.run_bind, StateT.run_get, pure_bind]
       cases hFresh : st.spkBundles.any (fun (k, _) => k == (u.val, j.val))
       · simp only [Bool.false_eq_true, ↓reduceIte]
         cases st.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp [StateT.run_pure, probExpect_pure, hV]
+        | none => simp [StateT.run_pure, probExpect_pure, hV]
         | some uPair =>
-          rcases uPair with ⟨_, uEntry⟩
-          dsimp only
+          rcases uPair with ⟨_, uEntry⟩; dsimp only
           simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
             StateT.run_pure, bind_assoc, pure_bind]
-          refine ⟨?_, ?_⟩
-          · intro x hx
-            simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-            rcases hx with ⟨spkSk, _, rSpk, _, ⟨pqspkPk, pqspkSk⟩, _, rPq, _, rfl⟩
-            exact validSpkBundlesKem_cons S u j _ st.spkBundles hV hFresh
+          refine ⟨fun x hx => ?_, ?_⟩
+          · supp_norm; exact validSpkBundlesKem_cons S u j _ st.spkBundles hV hFresh
           · simp only [probExpect_bind, probExpect_pure]
             apply probExpect_const_le_of_support; intro spkSk _
             apply probExpect_const_le_of_support; intro rSpk _
             exact probExpect_kemPairPotential_cons_le S P hP u j st.spkBundles hV hFresh
               (fun pair rPq => {
-                spkSk := spkSk
-                spkPk := P.x25519Base spkSk
-                spkSig := P.sigSign uEntry.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk
-                pqspkSk := pair.2
-                pqspkPk := pair.1
-                pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pair.1) rPq
-              })
+                spkSk := spkSk, spkPk := P.x25519Base spkSk,
+                spkSig := P.sigSign uEntry.secIKAsign (encodeEC (P.x25519Base spkSk)) rSpk,
+                pqspkSk := pair.2, pqspkPk := pair.1,
+                pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pair.1) rPq })
               (fun _ _ => rfl) b1 b2
       · simp [StateT.run_pure, probExpect_pure, hV]
   have hSend : ∀ sid u bundle m0 m1,
-      PreservesAt AuthState.spkBundles st (runAuthSend useRo S P sid u bundle m0 m1) := by
-    intro sid u bundle m0 m1
-    unfold runAuthSend; dsimp only
-    repeat (first
-      | with_reducible apply PreservesAt.pure
-      | with_reducible apply PreservesAt.get_bind
-      | (with_reducible apply PreservesAt.liftM_bind; intro _)
-      | (with_reducible apply PreservesAt.set_bind; rfl)
-      | (split; try dsimp only))
+      PreservesAt AuthState.spkBundles st (runAuthSend useRo S P sid u bundle m0 m1) := fun _ _ _ _ _ => by
+    unfold runAuthSend; dsimp only; preserves_step_b
   cases q with
-  | genSPK u j => right; exact ⟨u, j, rfl⟩
-  | sendOPK u i bundle m0 m1 =>
-    left; unfold pqxdhAuthImpl; dsimp only
-    split
+  | genSPK u j => exact Or.inr ⟨u, j, rfl⟩
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    left; unfold pqxdhAuthImpl; dsimp only; split
     · exact PreservesAt.pure _ _ _
     · exact hSend _ _ _ _ _
-  | sendNoOPK u i bundle m0 m1 =>
-    left; unfold pqxdhAuthImpl; dsimp only
-    split
-    · exact PreservesAt.pure _ _ _
-    · exact hSend _ _ _ _ _
-  | _ =>
-    left; unfold pqxdhAuthImpl
-    dsimp only
-    repeat (first
-      | with_reducible apply PreservesAt.pure
-      | with_reducible apply PreservesAt.get_bind
-      | (with_reducible apply PreservesAt.liftM_bind; intro _)
-      | (with_reducible apply PreservesAt.set_bind; rfl)
-      | (split; try dsimp only))
+  | _ => left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
 
 end SignalPqxdh.Security

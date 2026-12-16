@@ -37,14 +37,6 @@ namespace VerifiedLibraries.Mallocng.Pure
 
 /-! ## 1. `get_meta`, Stride Divisibility, & Slack Bounds for Live User Slots -/
 
-private theorem sizeClassUnits_ge28_fin (i : Fin 48) (h28 : 28 ≤ i.val) :
-    292 ≤ sizeClassUnits i.val := by
-  revert i h28; decide
-
-theorem sizeClassUnits_ge_of_ge28 {sc : Nat} (hsc : sc < 48) (h28 : 28 ≤ sc) :
-    292 ≤ sizeClassUnits sc :=
-  sizeClassUnits_ge28_fin ⟨sc, hsc⟩ h28
-
 theorem groupStride_mod16 {sc lastIdx mapPages : Nat}
     (hsc_or_mp : sc < 48 ∨ 0 < mapPages) :
     groupStride sc lastIdx mapPages % 16 = 0 := by
@@ -74,7 +66,7 @@ structure ReallocSlotFacts (st : MallocngState) (g : GroupDesc)
   slots_len : g.slots.length = g.lastIdx + 1
   avail_false : g.availMask.getLsbD idx = false
   freed_false : g.freedMask.getLsbD idx = false
-  off_le255 : off ≤ 255
+  off_ok : (g.sc = MMAP_SC → off ≤ 255) ∧ (g.sc < 48 → off < sizeClassUnits g.sc)
   fit_stride : 16 * off + oldReq + 4 ≤ g.stride
   stride_mod16 : g.stride % 16 = 0
   offset16_mul16 : 16 * (idx * (g.stride / 16) + off) = idx * g.stride + 16 * off
@@ -136,7 +128,12 @@ theorem reallocSlotFacts_of_userAlloc {st : MallocngState} {g : GroupDesc}
     · have hidx0 : idx = 0 := by omega
       subst hidx0
       simp only [Nat.zero_mul, Nat.zero_add]
-      omega
+      rcases hsc_cases with h48 | h63
+      · have := sizeClassUnits_le h48
+        have := hoff_le.2 h48
+        omega
+      · have := hoff_le.1 h63
+        omega
   have hva_end : g.groupAddr.toNat + 12 + (g.lastIdx + 1) * g.stride + 1 ≤ PURE_USER_VA_LIMIT := by
     by_cases hmp : 0 < g.mapPages
     · obtain ⟨_, _, _, h16, hva⟩ := hmp_prop hmp
@@ -152,7 +149,7 @@ theorem reallocSlotFacts_of_userAlloc {st : MallocngState} {g : GroupDesc}
     slots_len := hslots_len
     avail_false := hbs.1.1
     freed_false := hbs.1.2
-    off_le255 := hoff_le
+    off_ok := hoff_le
     fit_stride := hfit
     stride_mod16 := hstr_mod16
     offset16_mul16 := hoff_mul16
@@ -162,22 +159,14 @@ theorem reallocSlotFacts_of_userAlloc {st : MallocngState} {g : GroupDesc}
     mp_offset_bound := fun hmp => by
       obtain ⟨_, _, _, h16, _⟩ := hmp_prop hmp
       omega
-    sc48_offset_bounds := fun hlast0_sc hsc48 => by
+    sc48_offset_bounds := fun _hlast0_sc hsc48 => by
       by_cases hc : g.lastIdx = 0 ∧ 0 < g.mapPages
-      · obtain ⟨hlast0, hmp⟩ := hc
+      · obtain ⟨hlast0, _⟩ := hc
         have hidx0 : idx = 0 := by omega
         subst hidx0
-        rcases hlast0_sc hsc48 hlast0 hmp with h28 | ⟨hsc27, hmp1⟩
-        · have hu : 292 ≤ sizeClassUnits g.sc := sizeClassUnits_ge_of_ge28 hsc48 h28
-          simp only [Nat.zero_mul, Nat.zero_add]
-          omega
-        · have hu27 : sizeClassUnits 27 = 255 := by decide
-          have hstr27 : g.stride = 4080 := by
-            unfold GroupDesc.stride groupStride
-            simp [hsc27, hlast0, hmp1]
-          rw [hsc27, hu27]
-          simp only [Nat.zero_mul, Nat.zero_add]
-          omega
+        have := hoff_le.2 hsc48
+        simp only [Nat.zero_mul, Nat.zero_add]
+        omega
       · have hor : g.lastIdx ≠ 0 ∨ g.mapPages = 0 := by omega
         have hstr_eq : g.stride = sizeClassStride g.sc := by
           unfold GroupDesc.stride
@@ -318,7 +307,7 @@ theorem inPlaceResize_inv {st : MallocngState}
           change g.slots[idx]'hidx = _ at hsl
           rw [hsl] at hw_idx
           simp only [List.getElem_set_self]
-          exact ⟨hw_idx.1, hsf.aid_lt, hsf.off_le255, hfit_new,
+          exact ⟨hw_idx.1, hsf.aid_lt, hsf.off_ok, hfit_new,
             fun hge => absurd hnew_lt_thr (by omega),
             fun h63 => absurd h63 (by change g.sc < 48 at hsc48; unfold MMAP_SC; omega)⟩
         · have hget_ne : (g.slots.set idx (.userAlloc allocId newReq off))[j]'hj = g.slots[j]'hj_old := by

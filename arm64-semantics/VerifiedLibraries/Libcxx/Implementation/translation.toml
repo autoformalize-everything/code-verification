@@ -5,7 +5,7 @@
 # Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Translation configuration for `VerifiedLibraries/Libcxx/Implementation` (`rust-obj2lean`).
+# Translation configuration for `VerifiedLibraries/Libcxx/Implementation` (`elf2lean`).
 
 obj_name = "libcxx"
 title = "`VerifiedLibraries/Libcxx/Implementation`"
@@ -22,7 +22,7 @@ llvm_version = "22.1.8"
 [atoms]
 atoms_file = "Generated/LibcxxAtoms.lean"
 prefix = "libcxx"
-# Keep `exports` empty with `cone_only = false`: `rust-obj2lean` extracts every atom and `.symtab`
+# Keep `exports` empty with `cone_only = false`: `elf2lean` extracts every atom and `.symtab`
 # export from `liblibcxx_runtime.a`, while `place-elf` allows downstream binaries to link only the
 # subset of libc++ runtime functions they reference under `-Wl,--gc-sections`.
 exports = []

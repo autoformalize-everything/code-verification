@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug14.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -41,8 +40,7 @@ open Symbolic.BugInjection.Synthetic.Witnesses.PrekeyStartV3AcceptCli (keygenSet
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_3_calls
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.PrekeyStartV3Accept.Files (
   v3FastKgInpA v3KgFilesA v3FastKgInpB v3KgFilesB
   v3FastInp0 v3Files0 v3FastInp1 v3Files1 v3FastOut1 v3FastInp2 v3Files2 v3FastOut2

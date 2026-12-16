@@ -12,11 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKAsym  -- proof-setup: allow-public-import re-exports Asym router certificates
 public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKSubst  -- proof-setup: allow-public-import re-exports Subst router certificates
 public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKGen  -- proof-setup: allow-public-import re-exports Gen router certificates
-public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKEncDec  -- proof-setup: allow-public-import re-exports EncDec router certificates
-public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKReceive  -- proof-setup: allow-public-import re-exports Receive router certificates
-public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKTrCh  -- proof-setup: allow-public-import re-exports TrCh router certificates
-public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKDl  -- proof-setup: allow-public-import re-exports Dl and Ij router certificates
-public import Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub  -- proof-setup: allow-public-import re-exports Pub router certificates
+public import Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsA  -- proof-setup: allow-public-import re-exports EncDec/Receive/TrCh router certificates
+public import Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB  -- proof-setup: allow-public-import re-exports Dl/Ij/Pub router certificates
 
 /-!
 # SR-10 Multi-Session Router Query Certificates (`RouterQuerySessOK`)
@@ -104,23 +101,20 @@ export Computational.Proofs.WordRAM.Session.RouterQuerySessOKGen.HybSessInv (
 )
 end HybSessInv
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKEncDec (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsA (
   encIdxRealBudget
   encIdxSlotBudget
   decIdxSlotOfKdBudget
-)
-
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKReceive (
   receiveRealOfKdBudget
   receiveSlotOfKdBudget
 )
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKTrCh (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsA (
   realTrStepBudget
   slotTrStepBudget
 )
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKDl (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB (
   eqPlainBudget
   realDlStepOfKdBudget
   slotDlStepOfKdBudget
@@ -128,7 +122,7 @@ export Computational.Proofs.WordRAM.Session.RouterQuerySessOKDl (
   slotIjStepOfKdBudget
 )
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB (
   routerHooks_sound_of_sessWireAnsA_le
   baseSampBounds_sessDynKit
   RouterBoundedInv
@@ -136,7 +130,7 @@ export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
   lPubZeroBudget
 )
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB (
   LocalRouterIn
   LocalRouterOut
   routerQueryLocalBudgetOfKd
@@ -144,7 +138,7 @@ export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
   RouterIn
 )
 
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB (
   RouterOut
   routerQueryMacro_sessOK
   routerQueryCert_of_hooks_kd
@@ -152,7 +146,7 @@ export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub (
 )
 
 namespace FsMultiRouterBudget
-export Computational.Proofs.WordRAM.Session.RouterQuerySessOKPub.FsMultiRouterBudget (
+export Computational.Proofs.WordRAM.Session.SessRestRegimeRouterStepsB.FsMultiRouterBudget (
   mono_K
 )
 end FsMultiRouterBudget

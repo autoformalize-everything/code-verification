@@ -10,9 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachCore  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindReachKCOK  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Phase  -- proof-setup: allow-public-import
 
 /-!
@@ -44,8 +44,8 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst (TwoUn
   CompKindQueryCodecSpec)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KindReach)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef (KindGsInv)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachCore (kindReach_init_holds)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore (KindGsInv)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindReachKCOK (kindReach_init_holds)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst (kindNatRC kindF0 kindF1)
 
 section Wide
@@ -86,6 +86,9 @@ theorem kindReach_gsInv {m : ℕ}
     (h : kindReach S ℓ MP qep w n hWin b qStart qs m s) :
     KindGsInv S ℓ s := h.2
 
+section
+attribute [local irreducible] wireEval gsupp
+
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
 theorem kindReach_init :
     let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
@@ -96,7 +99,7 @@ theorem kindReach_init :
   intro J Rk v hv
   have h0 := kindReach_init_holds S ℓ (mpArgsOfBundle MP) qep w (sessionIOBound ℓ qep n) hWin b
     qStart (∑ i ∈ Finset.range qStart, qs i) (Finset.sup (Finset.range qStart) qs)
-    (kindQTot b qStart qs) qcs.A v hv
+    (kindQTot b qStart qs) qcs.A v (by with_reducible exact hv)
   refine ⟨h0, fun d hd => ?_⟩
   have hlen : List.length v.2.1.2.2.2.1 ≤
       min (min qStart (min (min b.q_on b.q_total) S.N_send_tot) + 1)
@@ -104,6 +107,8 @@ theorem kindReach_init :
   have hnil : v.2.1.2.2.2.1 = [] := List.eq_nil_of_length_eq_zero (by omega)
   rw [hnil] at hd
   exact absurd hd List.not_mem_nil
+
+end
 
 @[expose] def kindΔ : ℕ :=
   let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart

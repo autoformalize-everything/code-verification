@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SignalPqxdh.Security.ReductionsAuthPrf -- proof-setup: allow-public-import
 public import Computational.Specifications.Assumptions.KemCorrect
 import Computational.Proofs.CryptoGames.AEAD.EffSaltProofDefs
-import LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs
+import LibsignalBinary.UntrustedSpecs.Crypto.Hkdf
 /-!
 # Effective 32-byte HKDF salt of `deriveMsgKeys` (DEV-LS25)
 
@@ -49,7 +49,7 @@ theorem hmacSha256Ref_append_zeros (P : Primitives) (k m : Bytes) (n : Nat)
 theorem saltKeyB_toList_some {s : Bytes} (h : s.length ≤ 32) :
     (effectiveHkdfSaltBytes (some s)).toList = s ++ List.replicate (32 - s.length) 0 := by
   simp only [effectiveHkdfSaltBytes, CryptoGames.effectiveHkdfSalt, Option.map_some, Option.getD_some]
-  exact CryptoGames.fit32_toList_of_length_le h
+  exact LibsignalBinary.UntrustedSpecs.Crypto.Hkdf.fit32_toList_of_length_le h
 
 theorem saltKeyB_toList_none : (effectiveHkdfSaltBytes none).toList = List.replicate 32 0 := by
   simp [effectiveHkdfSaltBytes, CryptoGames.effectiveHkdfSalt]
@@ -92,23 +92,8 @@ theorem saltOK_of_spqrInitSend {P : Primitives} (hWF : WellFormedPrimitivesδ P)
 @[expose] def deriveMsgKeysEff (P : Primitives) (seed : Bytes) (s? : Option Bytes) : MessageKeys :=
   P.deriveMsgKeys seed (some (effectiveHkdfSaltBytes s?).toList)
 
-theorem deriveMsgKeysEff_congr (P : Primitives) (seed : Bytes) {s₁ s₂ : Option Bytes}
-    (h : sameSaltKey s₁ s₂ = true) : deriveMsgKeysEff P seed s₁ = deriveMsgKeysEff P seed s₂ := by
-  have hk : effectiveHkdfSaltBytes s₁ = effectiveHkdfSaltBytes s₂ := beq_iff_eq.mp h
-  simp only [deriveMsgKeysEff, hk]
-
 theorem deriveMsgKeysEff_eq {P : Primitives} (hWF : WellFormedPrimitivesδ P) (seed : Bytes)
     {s? : Option Bytes} (h : SaltOK s?) : deriveMsgKeysEff P seed s? = P.deriveMsgKeys seed s? :=
   deriveMsgKeys_saltKeyB hWF seed s? h
-
-theorem mkSaltKeyMatch_of_sid_ne {S : Setup} {k : SessionId S × Option Bytes} {sid : SessionId S}
-    (h : k.1 ≠ sid) (s? : Option Bytes) : mkSaltKeyMatch k sid s? = false := by
-  simp [mkSaltKeyMatch, h]
-
-theorem mkSaltKeyMatch_sameSaltKey {S : Setup} {k : SessionId S × Option Bytes}
-    {sid : SessionId S} {s? : Option Bytes} (h : mkSaltKeyMatch k sid s? = true) :
-    k.1 = sid ∧ sameSaltKey k.2 s? = true := by
-  simp only [mkSaltKeyMatch, Bool.and_eq_true, beq_iff_eq] at h
-  exact h
 
 end SignalPqxdh.Security

@@ -10,21 +10,8 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
-import DY.ALaCarte.Basic
-import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
 import Symbolic.Proofs.DyWP.MoveEntryWP
-import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.Monad
-import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
 # Identity-Key Shape Invariant
@@ -43,8 +30,6 @@ namespace Symbolic.Swarm.CREF.TR.G1.Ik
 
 cref_open
 open DY.DiffieHellman
-open DY.Libsignal.TripleRatchet (SessionInfo KeyComponent KeyDir RecvChain setRecvChain kdfCk
-  createChain)
 open DY.Libsignal.TripleRatchet
 open Symbolic.Swarm.CREF.TR.G1 (ShapeId shapeId_dhPk shapeId_concat shapeId_literalToBytes
   shapeId_randTerm32)
@@ -59,25 +44,19 @@ theorem proj_inj_ik {E : Type} [ExecTraceTypes.Has E] (e : E) :
     (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E) = some e := by
   rw [TraceEntryHas.inj_proj_eq]
 
-/-- A session state's identity-key fields are `ShapeId`. -/
-def TrStateIkOk (st : TRState) : Prop := ShapeId st.myIk ∧ ShapeId st.peerIk
-
-/-- A PQXDH identity key state holds a `ShapeId` secret. -/
-def PQStateIkOk (st : DY.Libsignal.PQXDH.PQXDHState) : Prop := st.kind = .identity → ShapeId st.sk
-
-/-- An `IdentityRegistered` event carries a `ShapeId` identity public key. -/
-def PQEventIkOk (ev : DY.Libsignal.PQXDH.PQXDHEvent) : Prop :=
+private abbrev TrStateIkOk (st : TRState) : Prop := ShapeId st.myIk ∧ ShapeId st.peerIk
+private abbrev PQStateIkOk (st : DY.Libsignal.PQXDH.PQXDHState) : Prop :=
+  st.kind = .identity → ShapeId st.sk
+private abbrev PQEventIkOk (ev : DY.Libsignal.PQXDH.PQXDHEvent) : Prop :=
   ∀ (p : Participant) (ikPk vkPk : DY.Bytes) (honest : Bool),
     ev = .IdentityRegistered p ikPk vkPk honest → ShapeId ikPk
 
-/-- The per-entry invariant (trace-independent). -/
-def IkEntryOk (ent : ExecTrace.Entry) : Prop :=
-  (∀ e : IkStEntry, TraceEntryHas.proj ent = some e → TrStateIkOk e.st.state) ∧
-  (∀ e : IkPQStEntry, TraceEntryHas.proj ent = some e → PQStateIkOk e.st.state) ∧
-  (∀ e : IkPQEvEntry, TraceEntryHas.proj ent = some e → PQEventIkOk e.ev)
-
-/-- Every entry of `tr` satisfies `IkEntryOk`. -/
-def TraceIkOk (tr : ExecTrace) : Prop := ∀ j (hj : j < tr.length), IkEntryOk (tr.at j hj)
+/-- Every entry of `tr` satisfies the identity-key `ShapeId` invariant. -/
+def TraceIkOk (tr : ExecTrace) : Prop :=
+  ∀ j (hj : j < tr.length),
+    (∀ e : IkStEntry, TraceEntryHas.proj (tr.at j hj) = some e → TrStateIkOk e.st.state) ∧
+    (∀ e : IkPQStEntry, TraceEntryHas.proj (tr.at j hj) = some e → PQStateIkOk e.st.state) ∧
+    (∀ e : IkPQEvEntry, TraceEntryHas.proj (tr.at j hj) = some e → PQEventIkOk e.ev)
 
 private def ikSpec : EntrySpec where
   Bound _ := True
@@ -99,12 +78,13 @@ private theorem tracefulIk_of_at {α : Type} {Q : α → Prop} {x : Traceful α}
     (h : ∀ tr, TracefulAt ikSpec tr (fun _ a => Q a) x) : TracefulIk Q x :=
   fun tr htr => h tr htr trivial
 
-theorem TracefulIk.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) : TracefulIk Q (Pure.pure a) :=
+theorem TracefulIk.pure {α : Type} {Q : α → Prop} {a : α} (ha : Q a) :
+    TracefulIk Q (Pure.pure a) :=
   tracefulIk_of_at fun _ => TracefulAt.pure fun _ => ha
 
 theorem TracefulIk.bind {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop}
-    {x : Traceful α} {f : α → Traceful β} (hx : TracefulIk Q₁ x) (hf : ∀ a : α, Q₁ a → TracefulIk Q₂ (f a)) :
-    TracefulIk Q₂ (x >>= f) :=
+    {x : Traceful α} {f : α → Traceful β} (hx : TracefulIk Q₁ x)
+    (hf : ∀ a : α, Q₁ a → TracefulIk Q₂ (f a)) : TracefulIk Q₂ (x >>= f) :=
   tracefulIk_of_at fun tr =>
     TracefulAt.bind (S := ikSpec) (Q₁ := fun _ a => Q₁ a) (fun htr _ => hx tr htr)
       fun tr₁ a _ ha htr₁ _ => hf a ha tr₁ htr₁
@@ -114,7 +94,8 @@ theorem tracefulIk_run_snd {α : Type} {Q : α → Prop} {x : Traceful α}
     TraceIkOk ((x >>= fun _ => Pure.pure ()).run tr).2.val :=
   (TracefulIk.bind hx (fun _ _ => TracefulIk.pure (Q := fun _ => True) trivial) tr htr).1
 
-theorem shapeId_serializedIk {pk : DY.Bytes} (hpk : ShapeId pk) : ShapeId (DY.Libsignal.PQXDH.serializedIk pk) :=
+theorem shapeId_serializedIk {pk : DY.Bytes} (hpk : ShapeId pk) :
+    ShapeId (DY.Libsignal.PQXDH.serializedIk pk) :=
   shapeId_concat (shapeId_literalToBytes _) hpk
 
 theorem tracefulIk_registerIdentity (p : Participant) :
@@ -141,44 +122,43 @@ theorem tracefulIk_genOneTimePrekey (b : Participant) :
 private theorem ikHooks : MoveHooks ikSpec :=
   { nonReg := fun _ _ hne _ p ik vk h heq => (hne p ik vk h heq).elim
     aliceStart := fun _ a b idStateIdx regIdxB bh =>
-      TracefulAt.aliceStart_of (fun _ _ hne _ p ik vk h heq => (hne p ik vk h heq).elim) a b idStateIdx regIdxB bh
+      TracefulAt.aliceStart_of (fun _ _ hne _ p ik vk h heq => (hne p ik vk h heq).elim)
+        a b idStateIdx regIdxB bh
         fun _ _ _ _ _ _ _ hppq _ hpev _ _ _ hikA _ _ _ _ _ _ _ =>
-          ⟨shapeId_serializedIk (hikA ▸ shapeId_dhPk (hppq rfl)), shapeId_serializedIk (hpev _ _ _ _ rfl)⟩
+          ⟨shapeId_serializedIk (hikA ▸ shapeId_dhPk (hppq rfl)),
+            shapeId_serializedIk (hpev _ _ _ _ rfl)⟩
     bobStart := fun _ b a kh regIdxA mh pqIdx spqrMsgIdx =>
       TracefulAt.bobStart_of (fun _ _ hne _ p ik vk h heq => (hne p ik vk h heq).elim)
         b a kh regIdxA mh pqIdx spqrMsgIdx
         fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hppq_ik _ _ _ _ _ _ hpev _ _ _ hikB _ _ _ _ _ _ _ _ _ _ _ =>
-          ⟨shapeId_serializedIk (hikB ▸ shapeId_dhPk (hppq_ik rfl)), shapeId_serializedIk (hpev _ _ _ _ rfl)⟩
+          ⟨shapeId_serializedIk (hikB ▸ shapeId_dhPk (hppq_ik rfl)),
+            shapeId_serializedIk (hpev _ _ _ _ rfl)⟩
     encrypt := fun _ _ _ _ _ _ _ hst _ _ => hst
     noRatchet := fun _ _ _ _ _ _ _ _ _ _ _ _ _ hst _ _ _ _ _ _ => hst
     ratchet := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hst _ _ _ _ _ _ _ => hst
     decryptSkipped := fun _ _ _ _ _ _ _ _ _ _ hst _ _ _ => hst }
 
-theorem traceIkOk_move_next {tr : ExecTrace} {m : Move} (htr : TraceIkOk tr) : TraceIkOk (m.next tr) :=
+theorem traceIkOk_move_next {tr : ExecTrace} {m : Move} (htr : TraceIkOk tr) :
+    TraceIkOk (m.next tr) :=
   ikHooks.move_next (fun _ a b withOpk =>
     TracefulAt.setupAct_of (S := ikSpec) (fun tr' p htr' _ => tracefulIk_registerIdentity p tr' htr')
       (fun tr' b j htr' _ => tracefulIk_genSignedPrekey b j tr' htr')
       (fun tr' b j htr' _ => tracefulIk_genPQPrekey b j tr' htr')
       (fun tr' b htr' _ => tracefulIk_genOneTimePrekey b tr' htr') a b withOpk) htr trivial
 
-theorem traceIkOk_runMoves : ∀ (L : List Move) (tr : ExecTrace), TraceIkOk tr → TraceIkOk (runMoves L tr).1 :=
-  fun L tr htr => ikSpec.runMoves_of (fun _ _ h _ => traceIkOk_move_next h) L tr htr trivial
-
-theorem traceIkOk_runTrace (r₀ : ProtocolSetup) (ms : List Move) : TraceIkOk (runTraceMoves r₀ ms) :=
-  traceIkOk_runMoves (r₀.setupMove :: ms) DY.Trace.nil traceIkOk_nil
-
-theorem trStateIkOk_of_mem_availableStates {r₀ : ProtocolSetup} {tr : ExecTrace} (htr : TraceIkOk tr)
-    {st : TRState} (hst : st ∈ availableStates r₀ tr) : TrStateIkOk st :=
-  let ⟨_, _, _, hP⟩ := EntrySpec.TraceOk.of_mem_availableStates (S := ikSpec) htr hst; hP
-
 theorem shapeId_of_traceIkOk_stored {tr : ExecTrace} (htr : TraceIkOk tr)
-    {p : Participant} {j : Nat} {st : TRState} (hat : (tr.at? j : Option IkStEntry) = some ⟨⟨p, st⟩⟩) :
+    {p : Participant} {j : Nat} {st : TRState}
+    (hat : (tr.at? j : Option IkStEntry) = some ⟨⟨p, st⟩⟩) :
     ShapeId st.myIk ∧ ShapeId st.peerIk :=
   (EntrySpec.TraceOk.at?_tr (S := ikSpec) htr hat).2
 
 /-- Every available session state on `runTraceMoves r₀ ms` has `ShapeId` identity keys. -/
 theorem availableIkShapeId_all (r₀ : ProtocolSetup) (ms : List Move) :
-    ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms), ShapeId st.myIk ∧ ShapeId st.peerIk :=
-  fun _ hst => trStateIkOk_of_mem_availableStates (traceIkOk_runTrace r₀ ms) hst
+    ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms), ShapeId st.myIk ∧ ShapeId st.peerIk := by
+  intro _ hst
+  have htr := ikSpec.runMoves_of (fun _ _ h _ => traceIkOk_move_next h)
+    (r₀.setupMove :: ms) DY.Trace.nil traceIkOk_nil trivial
+  obtain ⟨_, _, _, h⟩ := EntrySpec.TraceOk.of_mem_availableStates (S := ikSpec) htr hst
+  exact h
 
 end Symbolic.Swarm.CREF.TR.G1.Ik

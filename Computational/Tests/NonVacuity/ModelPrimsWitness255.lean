@@ -13,13 +13,10 @@ public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore
 public import Computational.Proofs.SignalPqxdh.CwfPrimitives
 public import Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519
 public import Computational.Proofs.E2E.ComposedBinaryLinkV1
-public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4SymbolicBridge
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint
 import Computational.Tests.XeddsaRomNonVac
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
-import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import Mathlib.Algebra.Field.ZMod
 import VCVio.EvalDist.Monad.Basic
 
@@ -49,11 +46,8 @@ namespace CryptoVerification.E2E
 open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession CKA
   CryptoVerification.LibsignalSession CryptoVerification.LibsignalSpqrV1
   CryptoGames.LibsignalSM.Proofs.Correctness
-open _root_.SignalPqxdh (
-  fitBytes word256ToBytes clampScalar25519 clampScalar25519_length sampleScalar32 sampleBytes32
-  scalarIsInRange isCanonicalRef xeddsaVerifyRef isValidDhTripleRef
-  sha512Pad encodeBitLen128BE encodeBitLen64BE chunkBlocks sha512Step sha512Ref
-)
+open _root_.SignalPqxdh (fitBytes word256ToBytes clampScalar25519 sampleScalar32 sampleBytes32 scalarIsInRange isCanonicalRef xeddsaVerifyRef isValidDhTripleRef sha512Pad encodeBitLen128BE encodeBitLen64BE chunkBlocks sha512Step sha512Ref)
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (clampScalar25519_length)
 open SpecTests.SignalPqxdh
 open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (
   l25519 clampedScalarZMod clampedScalarZMod_clamp clampedScalarZMod_ne_zero
@@ -66,32 +60,13 @@ open VerifiedLibraries.Common (
   leBytesToNat natToLeBytes EdPoint edZero edBasepoint
   edOnCurve edAdd edSub edNeg edSmul encodeEd
 )
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs (
-  decodeU255 montToEdwards
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge (
-  montLiftEd natToLeBytes_len u8Vec_toList_of_length
-  montLiftEd_eq_montToEdwards montLiftEd_some_onCurve edSmul_edNeg
-  isCanonicalRef_blockLevelPrims_eq xeddsaVerifyRef_blockLevelPrims_eq
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4SymbolicBridge (
-  montLiftEd_some_props edPoint_eq_or_edNeg_of_edToMontU_eq
-  montLiftEd_u9_even edSmul_edOrderL_edNeg_eq_edZero_iff
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
-  edOnCurve_x_lt edOnCurve_y_lt edOnCurve_edZero edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd
-  edAdd_edZero edZero_edAdd edAdd_edNeg_self edNeg_edZero edNeg_edNeg edAdd_assoc
-  edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_add edNatSmul_mul
-  edSmul_eq_edNatSmul edSmul_edOrderL_edBasepoint edOrderL_lt_two_pow_256
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational (
-  edToMontU edToMontU_lt edToMontU_edBasepoint
-  decodeU255_natToLeBytes_of_lt montToEdwards_edToMontU
-  edBasepoint_ne_edZero edSmul_eight_eq_edZero_iff
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (
-  leBytesToNat_natToLeBytes_of_lt
-)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (decodeU255 montToEdwards)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montLiftEd natToLeBytes_len u8Vec_toList_of_length montLiftEd_eq_montToEdwards montLiftEd_some_onCurve edSmul_edNeg isCanonicalRef_blockLevelPrims_eq xeddsaVerifyRef_blockLevelPrims_eq)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montLiftEd_some_props edPoint_eq_or_edNeg_of_edToMontU_eq montLiftEd_u9_even edSmul_edOrderL_edNeg_eq_edZero_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edOnCurve_x_lt edOnCurve_y_lt edOnCurve_edZero edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd edAdd_edZero edZero_edAdd edAdd_edNeg_self edNeg_edZero edNeg_edNeg edAdd_assoc edNatSmul edOnCurve_edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_add edNatSmul_mul edSmul_eq_edNatSmul edSmul_edOrderL_edBasepoint edOrderL_lt_two_pow_256)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edToMontU edToMontU_lt edToMontU_edBasepoint decodeU255_natToLeBytes_of_lt montToEdwards_edToMontU edBasepoint_ne_edZero edSmul_eight_eq_edZero_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (leBytesToNat_natToLeBytes_of_lt)
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (modelPrims_sha512_eq_ref modelPrims_sigVerify_eq_ref)
 
 attribute [local irreducible] fpInv recoverXEven montLiftEd montToEdwards edSmul
 
@@ -1040,7 +1015,7 @@ private theorem w255_block_montToEd_zero (pk : List UInt8) :
     (blockLevelPrims X255 W255).montToEd pk 0 = montLiftEd (u8Vec 32 pk) 0#8 := by
   change SignalPqxdh.montLiftEd (u8Vec 32 pk).toList (0 : UInt8).toBitVec = _
   rw [show (0 : UInt8).toBitVec = 0#8 from rfl,
-    LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge.signalMontLiftEd_eq]
+    LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.signalMontLiftEd_eq]
 
 private theorem w255_isCanonicalRef_of_some (B : SignalPqxdh.Primitives) (pk : List UInt8) (P : EdPoint)
     (hg : (pk.length == 32 && ((pk.getD 31 0 &&& 0x80) == 0) && SignalPqxdh.scalarIsInRange pk) = true)

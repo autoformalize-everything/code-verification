@@ -15,7 +15,6 @@ import Computational.Proofs.SignalPqxdh.Security.RoKemHopA
 public import VCVio.CryptoFoundations.SecExp.Measure
 public import VCVio.EvalDist.Monad.Basic
 public import Computational.Proofs.SignalPqxdh.Security.AuthHopInterface -- proof-setup: allow-public-import
-import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_TwoKeyAndAuthStatements
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrapBase
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyShallowSims
 
@@ -534,14 +533,6 @@ theorem authFixedExpAtStage_eq_authKoskExpAtStage1Key (stage : AuthHybridStage)
     (A : AuthAdversary S) : ProbComp Bool :=
   authFixedExpAtStage1Key .g3_5 S P A
 
-@[expose] def authFixedExpG3_6_1Key (S : Setup) (P : Primitives)
-    (A : AuthAdversary S) : ProbComp Bool :=
-  authFixedExpAtStage1Key .g3_6 S P A
-
-@[expose] def authFixedExpG3_7_1Key (S : Setup) (P : Primitives)
-    (A : AuthAdversary S) : ProbComp Bool :=
-  authFixedExpAtStage1Key .g3_7 S P A
-
 @[expose] def authFixedExpG3_8_1Key (S : Setup) (P : Primitives)
     (A : AuthAdversary S) : ProbComp Bool :=
   authFixedExpAtStage1Key .g3_8 S P A
@@ -558,12 +549,6 @@ theorem authFixedExpAtStage_eq_authKoskExpAtStage1Key (stage : AuthHybridStage)
 @[expose] noncomputable def authFixedAdvG3_5_1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) : ℝ :=
   (𝒟[authFixedExpG3_5_1Key S P A].boolBias).toReal
 
-@[expose] noncomputable def authFixedAdvG3_6_1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) : ℝ :=
-  (𝒟[authFixedExpG3_6_1Key S P A].boolBias).toReal
-
-@[expose] noncomputable def authFixedAdvG3_7_1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) : ℝ :=
-  (𝒟[authFixedExpG3_7_1Key S P A].boolBias).toReal
-
 @[expose] noncomputable def authFixedAdvG3_8_1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) : ℝ :=
   (𝒟[authFixedExpG3_8_1Key S P A].boolBias).toReal
 
@@ -575,29 +560,6 @@ theorem authFixedAdvG5_eq_zero1Key (S : Setup) (P : Primitives) (A : AuthAdversa
     authFixedAdvG5_1Key S P A = 0 := by
   unfold authFixedAdvG5_1Key authFixedExpG5_1Key
   rw [evalDist_boolBias_bind_uniformBool, Measure.boolDist_self, ENNReal.toReal_zero]
-
-/-- Sub-hop `G3.5 → G3.6` (`RootKdfRO`) bound statement for one-key `Auth`. -/
-@[expose] def AuthHopG3_5G3_6Stmt1Key (S : Setup) : Prop :=
-  ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-      |authFixedAdvG3_5_1Key S P A.1 - authFixedAdvG3_6_1Key S P A.1| ≤
-        rootKdfRoTermReal S b.q_roRoot
-
-/-- Sub-hop `G3.6 → G3.7` (`PrfChainKey`) bound statement for one-key `Auth`. -/
-@[expose] def AuthHopG3_6G3_7Stmt1Key (S : Setup)
-    (ck : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfCkAdv) : Prop :=
-  ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-      |authFixedAdvG3_6_1Key S P A.1 - authFixedAdvG3_7_1Key S P A.1| ≤
-        2 * (S.N_sess_tot : ℝ) * PrfChainKeyReal P (ck b A)
-
-/-- Sub-hop `G3.7 → G3.8` (`PrfMsgKeys`) bound statement for one-key `Auth`. -/
-@[expose] def AuthHopG3_7G3_8Stmt1Key (S : Setup)
-    (mk : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfMsgKeysAdv) : Prop :=
-  ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
-    ∀ (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b),
-      |authFixedAdvG3_7_1Key S P A.1 - authFixedAdvG3_8_1Key S P A.1| ≤
-        2 * (S.N_sess_tot : ℝ) * PrfMsgKeysReal P (mk b A)
 
 /-- Combined sub-hop `G3.8 → G5` (`AeadIndCpa` + `AeadMuIntCtxt`) bound statement for one-key `Auth`. -/
 @[expose] def AuthHopG3_8G5Stmt1Key (S : Setup)

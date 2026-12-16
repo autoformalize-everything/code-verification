@@ -71,7 +71,7 @@ namespace SDet
 
 open DY.Libsignal (HwBytes)
 open CryptoGames.LibsignalSession (GhostState)
-open CryptoVerification.E2E (PEParams RecordExtras encodeRecordUnderExtras encStateUnderExtras)
+open CryptoVerification.E2E (RecordExtras encodeRecordUnderExtras encStateUnderExtras)
 open CryptoVerification.SignalSession
 
 /-- Equivalence on stored `(RecordExtras, GhostState HwBytes)` pairs up to `encodeRecordUnderExtras`:

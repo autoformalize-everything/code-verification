@@ -11,29 +11,26 @@ module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
 public import VerifiedLibraries.Musl.Proofs.InitDummy
+import ProofLib.Sep.Tactics
 
 /-!
 # Musl `__libc_start_init` Proof (`VerifiedLibraries.Musl.Proofs.LibcStartInit`)
 
 Verifies `libc_start_initAtom` (`__libc_start_init`) when `__init_array_start = __init_array_end`
-(no global C++/constructor initializers), calling `_init` (`initAtom`, `dummyNoopSpec`), loading the
-frozen GOT slots for `__init_array_end` and `__init_array_start`, taking the immediate `b.hs`
-exit branch, restoring callee-saved registers and stack pointer, and returning (`libcStartInitEmptySpec`).
+directly via `sym_*` + `step_atom_call26` / `step_atom_single_adrpGot` / `step_atom_single_gotLdr`
+(`libcStartInitEmptySpec`).
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.Musl
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+
+public section
 
 /-- Persistent code and GOT context required by `libc_start_initAtom`. -/
-def libcStartInitCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def libcStartInitCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded libc_start_initAtom pl ∗
   CodeAtomLoaded initAtom pl ∗
   GotSlotFrozen pl (.sym "__init_array_end" true) ∗
@@ -48,36 +45,39 @@ instance instSepPersistentLibcStartInitCtx (pl : LinkPlacement) :
 theorem libc_start_init_empty_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hinit : pl.symAddr "_init" = pl.atomAddr initAtom.id)
     (hndef_init : pl.undefWeak "_init" = false)
-    (hven_init : pl.veneerAt libc_start_initAtom.id 0x08 = none)
+    (hven_init : pl.veneerAt libc_start_initAtom.id 0x0c = none)
     (hempty : pl.symAddr "__init_array_start" = pl.symAddr "__init_array_end") :
     AbiCallOk onExit (pl.atomAddr libc_start_initAtom.id)
       (libcStartInitCtx pl) libcStartInitEmptySpec := by
   apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [libcStartInitEmptySpec, libcStartInitCtx]
+  intro rb hsp
+  dsimp only [libcStartInitEmptySpec]
+  have hCodeInit : libcStartInitCtx pl ⊢ CodeAtomLoaded initAtom pl :=
+    Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
+  have hCallInit : AbiCallOk onExit (pl.symAddr "_init") (libcStartInitCtx pl) dummyNoopSpec :=
+    (init_sym_ok (onExit := onExit) hinit).mono_ctx hCodeInit
   sym_stack_alloc 32
   sym_steps
-  sym_call (init_sym_ok hinit)
+  sym_call hCallInit
   sym_steps
-  sym_branch hbr
+  sym_branch
   · sym_steps
     sym_stack_free
     sym_ret
-  · exfalso
-    simp [hempty] at hbr
+  · exfalso; simp [hempty] at *
 
 @[fn_spec "__libc_start_init"]
 theorem libc_start_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsym : pl.symAddr "__libc_start_init" = pl.atomAddr libc_start_initAtom.id)
     (hinit : pl.symAddr "_init" = pl.atomAddr initAtom.id)
     (hndef_init : pl.undefWeak "_init" = false)
-    (hven_init : pl.veneerAt libc_start_initAtom.id 0x08 = none)
+    (hven_init : pl.veneerAt libc_start_initAtom.id 0x0c = none)
     (hempty : pl.symAddr "__init_array_start" = pl.symAddr "__init_array_end") :
     AbiCallOk onExit (pl.symAddr "__libc_start_init")
       (libcStartInitCtx pl) libcStartInitEmptySpec := by
   rw [hsym]
   exact libc_start_init_empty_ok onExit pl hinit hndef_init hven_init hempty
 
-end VerifiedLibraries.Musl
-
 end
+
+end VerifiedLibraries.Musl

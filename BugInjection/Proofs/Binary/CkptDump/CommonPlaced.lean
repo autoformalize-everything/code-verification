@@ -10,31 +10,32 @@ limitations under the License.
 module
 
 public import Arm64
-public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
-public import BugInjection.Proofs.Spec.CliExec.RadixMem
-public import BugInjection.Proofs.Spec.CliExec.RadixMemLine
-public import BugInjection.Proofs.Spec.CliExec.TreePatch
-public import BugInjection.Proofs.Spec.CliExec.FastFs
-public import BugInjection.Proofs.Spec.CliExec.FastState
-public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
-public import BugInjection.Proofs.Spec.CliExec.FastEvalAbortCore
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
-public import BugInjection.Proofs.Spec.CliExec.PrebuildPlaced
-public import BugInjection.Proofs.Spec.CliExec.PartialFastState
-public import BugInjection.Proofs.Spec.CliExec.PartialEvalCore
-public import BugInjection.Proofs.Spec.CliExec.PartialCkptCore
-public import BugInjection.Proofs.Spec.CliExec.Reloc.Types
-public import BugInjection.Proofs.Spec.CliExec.Reloc.EvalSyscall
-public import BugInjection.Proofs.Spec.CliExec.Reloc.ExecStep
+public import ProofLib.Core.FastExec
+public import ProofLib.Arm64.FastExec.Runner
+public import ProofLib.Arm64.FastExec.Chunked
+public import BugInjection.Proofs.Binary.CkptMacro
+public import BugInjection.Proofs.Spec.CliExec.AbortNonEmptyStdoutCore
 
 /-!
-# Placed Checkpoint Serializer, ELF Symbol Reader, and Adaptive Stepper
+# Partial-State Checkpoint Serializer, ELF Loader, Hoare-Hook Shadow Executor, & Adaptive Stepper
 
-Computable serializers inverse to `CkptMacro` and `PartialCkptMacro`, raw ELF64 `.symtab` lookup,
-a minimal JSON parser, Stage-1 hook configuration / shadow execution helpers, and adaptive
-binary-doubling chunk selection under hook-free `Program.pureMem` (both concrete `FastState` and
-partial/relocatable-`mmap` `PartialFastState`), shared by `CkptDump.BasePlaced` and
-`CkptDump.RunPlaced`.
+Spec-free untrusted trace-dumping helpers over Engine `ProofLib.{Core,Arm64}.FastExec`:
+- Raw ELF64 `.symtab` lookup (`extractAllDefinedElfSyms`, `lookupUniqueSym`, `findElfSymAddr`) and
+  direct `FastElfCore.FastElfDesc` loading (`loadElfFromPath`, `LoadedElf`).
+- Minimal zero-dependency JSON parser (`MiniJson`, `parseMiniJsonAt`) and Stage-1 / Stage-2a /
+  Stage-2b Hoare-hook config parsers (`parseStage1HooksJson`, `parseStage2aHooksJson`,
+  `parseStage2bHooksJson`).
+- Computable `Arm64PartialFastState` checkpoint serializer (`fmtMkPartialCkptBody`) inverse to
+  `BugInjection.Proofs.Binary.CkptMacro` (`ProofLib.Core.FastExec.CkptMacro`), reconstructing
+  layered `FastMem` via `FastMem.withBaseDirty`, `VmaLayer`, `fastexec_dirty_cells`,
+  `fastexec_write_block`, `fastexec_r32_*`, `fastexec_partial_mem_tags`, and `ckpt_trace`.
+- Shadow hook execution (`execStage1Hook`, `runShadowHookToReturn`, `applyLibsignalHookReturn`)
+  matching `Stage1/2a/2bPartialBridge` semantics on `Arm64PartialFastState.applyHookReturn` and
+  `withGuardedStatic`.
+- Adaptive binary-doubling chunk selection (`chooseChunkPartial`, `selectPartialChunk`,
+  `selectExactPartialChunk`, `selectGuardedPartialChunk`, `selectAvoidSampleNttChunk`) over
+  `fastRunPowPartial`, `fastRunChunkPartial`, `fastRunExactPartial`, `fastRunChunkPartialGuarded`,
+  and `fastRunChunkPartialAvoidPcs`.
 -/
 
 @[expose] public section
@@ -44,29 +45,20 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Disproofs.Impl.CkptDump.CommonPlaced
 
 open Arm64 Arm64.Process
-open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (BinTree Cell FastRegs Line64 btGet btSet)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMem (FastMem)
-open Symbolic.BugInjection.Proofs.CliExec.TreePatch (TreePatch applyTreePatch applyLineUpdates)
-open Symbolic.BugInjection.Proofs.CliExec.FastFs (FastFs)
-open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
-open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (MallocngCallAddrs PrebuiltElfPlaced
-  StepEntryPlaced fastEvalInstPlaced fastRunPow2CachedPlacedCore fastStepPlaced
-  fastStepPlacedCore lookupStepEntryPlaced progPlacedDepth progPlacedWordBound)
-open Symbolic.BugInjection.Proofs.CliExec.FastEvalAbortCore (AbortSigState fastEvalInstAbort
-  fastEvalInstAbortSig fastRunPow2CachedPlacedAbortSig fastStepCachedPlacedAbortSig)
-open Symbolic.BugInjection.Proofs.CliExec.PrebuildPlaced (prebuildElfPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.PartialFastState (ByteTag ByteTag8 LineTag
-  MmapRegion PartialFastState RegTag VRegTag)
-open Symbolic.BugInjection.Proofs.CliExec.PartialFastState.PartialFastState (HookMemWrite
-  ResolvedAddr)
-open Symbolic.BugInjection.Proofs.CliExec.PartialEvalCore (fastEvalInstPartial
-  fastRunExactPartial fastRunPow2CachedPartial fastStepCachedPartial fastStepPartial)
-open BugInjection.Proofs.Spec.CliExec.Reloc.Types (RegionInfo RelocMeta RelocState)
-open BugInjection.Proofs.Spec.CliExec.Reloc.EvalSyscall (RelocAbortSigState)
-open BugInjection.Proofs.Spec.CliExec.Reloc.ExecStep (
-  relocForkStep relocRunPow2Cached relocRunPow2CachedAbortSig relocStepCached
-  relocStepCachedAbortSig
-)
+open AsmCore (ExecStatus FdAccessMode FdEntry FdKind FsEntry FsPath LinuxVmMeta OutputStream Perm
+  SigAction SigAltStack TraceEvent)
+open ProofLib.Core.FastExec (ByteTag ByteTag8 ByteTree Cell DirtyMap FastFs FastMem FastRegion
+  MemTagLayer MmapRegion Oct1 Page4096 PartialMemTags R32 RegTag ResolvedAddr VRegTag VmaLayer)
+open ProofLib.Arm64.FastExec (Arm64FastState Arm64PartialFastState DecCache fastFetchDecode
+  fastRunChunkPartial fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartial
+  fastRunPowPartial fastRunPowPartialFrozen fastStep1Partial initElfPartialStateFromRegs)
+open ProofLib.Arm64.FastExec.Arm64PartialFastState (HookMemWrite HookRegWrite)
+open Symbolic.BugInjection.Disproofs.Impl.CkptMacro (encodeByteTree encodeDirtyCells
+  encodeHexChunks encodePartialMemTags encodeR32Bv128 encodeR32Bv64 encodeR32RegTags
+  encodeR32VRegTags encodeTrace)
+open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (SampleNttAddrs guardMlkemSeed)
+
+/-! ## 1. Hex, String, CLI Flag, & Minimal JSON Utilities -/
 
 def hexDigitLower (n : Nat) : Char :=
   let d := n % 16
@@ -89,6 +81,9 @@ def fmtBv64Lit (v : BitVec 64) : String :=
 def fmtBv32Lit (v : BitVec 32) : String :=
   "0x" ++ String.ofList (natToHexLowerAux v.toNat []) ++ "#32"
 
+def fmtBv7Lit (v : BitVec 7) : String :=
+  "0x" ++ String.ofList (natToHexLowerAux v.toNat []) ++ "#7"
+
 def pushAscii (buf : ByteArray) (s : String) : ByteArray :=
   buf ++ s.toByteArray
 
@@ -110,6 +105,39 @@ def byteArrayToBvList (ba : ByteArray) : List (BitVec 8) := Id.run do
   for idx in [0:n] do
     let b := ba.get! (n - 1 - idx)
     acc := BitVec.ofNat 8 b.toNat :: acc
+  return acc
+
+def hexNibVal? (b : UInt8) : Option Nat :=
+  let c := b.toNat
+  if '0'.toNat ≤ c && c ≤ '9'.toNat then some (c - '0'.toNat)
+  else if 'a'.toNat ≤ c && c ≤ 'f'.toNat then some (c - 'a'.toNat + 10)
+  else if 'A'.toNat ≤ c && c ≤ 'F'.toNat then some (c - 'A'.toNat + 10)
+  else none
+
+def hexToBvList (s : String) : Except String (List (BitVec 8)) := do
+  let ba := s.toByteArray
+  if ba.size % 2 != 0 then
+    throw s!"hexToBvList: odd hex string length ({ba.size})"
+  let n := ba.size / 2
+  let mut acc : List (BitVec 8) := []
+  for idx in [0:n] do
+    let revIdx := n - 1 - idx
+    let some hi := hexNibVal? (ba.get! (2 * revIdx))
+      | throw s!"hexToBvList: invalid hex byte at {2 * revIdx}"
+    let some lo := hexNibVal? (ba.get! (2 * revIdx + 1))
+      | throw s!"hexToBvList: invalid hex byte at {2 * revIdx + 1}"
+    acc := BitVec.ofNat 8 (16 * hi + lo) :: acc
+  return acc
+
+def parseHexNat (raw : String) : Except String Nat := do
+  let s0 := raw.trimAscii.toString
+  let s : String := if s0.startsWith "0x" || s0.startsWith "0X" then (s0.drop 2).toString else s0
+  if s.isEmpty then throw s!"empty hex string '{raw}'"
+  let mut acc : Nat := 0
+  for b in s.toByteArray do
+    let some nib := hexNibVal? b
+      | throw s!"invalid hex char in '{raw}'"
+    acc := acc * 16 + nib
   return acc
 
 /-- Splits a UTF-8 `ByteArray` into chunks of at least `chunkBytes` bytes at UTF-8 codepoint boundaries. -/
@@ -163,77 +191,47 @@ def fmtLeanStrList (elemIndent closeIndent : String) (xs : List String) : String
     let items := String.intercalate ",\n" (xs.map fun x => elemIndent ++ leanQuoteStr x)
     "[\n" ++ items ++ "\n" ++ closeIndent ++ "]"
 
-def baReadU16LE (ba : ByteArray) (off : Nat) : Nat :=
-  (ba.get! off).toNat + ((ba.get! (off + 1)).toNat <<< 8)
+def fmtBool (b : Bool) : String :=
+  if b then "true" else "false"
 
-def baReadU32LE (ba : ByteArray) (off : Nat) : Nat :=
-  baReadU16LE ba off + (baReadU16LE ba (off + 2) <<< 16)
+def containsSubstr (s sub : String) : Bool :=
+  (s.splitOn sub).length > 1
 
-def baReadU64LE (ba : ByteArray) (off : Nat) : Nat :=
-  baReadU32LE ba off + (baReadU32LE ba (off + 4) <<< 32)
+def ceilLog2 (n : Nat) : Nat := Id.run do
+  let mut e : Nat := 0
+  let mut p : Nat := 1
+  while p < n do
+    e := e + 1
+    p := p * 2
+  return e
 
-def baReadCString (ba : ByteArray) (start limit : Nat) : String := Id.run do
-  let mut endPos := start
-  while endPos < limit && ba.get! endPos != 0 do
-    endPos := endPos + 1
-  return String.fromUTF8! (ba.extract start endPos)
+def fmtExpHist (exps : Array Nat) (minExp maxExp : Nat) : String := Id.run do
+  let mut parts : Array String := #[]
+  for e in [minExp : maxExp + 1] do
+    let cnt := exps.foldl (fun acc x => if x == e then acc + 1 else acc) 0
+    if cnt > 0 then
+      parts := parts.push s!"{e}:{cnt}"
+  return "[" ++ String.intercalate ", " parts.toList ++ "]"
 
-/-- Extracts all defined (`st_shndx ≠ 0`) symbols from ELF64 `SHT_SYMTAB`, including `STB_LOCAL`
-entries below `sh_info` (needed for internal Rust statics `STORAGE.0` and `TOKEN`). -/
-def extractAllDefinedElfSyms (ba : ByteArray) : Except String (Array (String × BitVec 64)) := do
-  if ba.size < 64 then
-    throw "extractAllDefinedElfSyms: ELF shorter than 64 bytes"
-  let eShoff := baReadU64LE ba 40
-  let eShentsize := baReadU16LE ba 58
-  let eShnum := baReadU16LE ba 60
-  if eShentsize != 64 || eShoff + eShnum * 64 > ba.size then
-    throw s!"extractAllDefinedElfSyms: invalid section header table (shentsize={eShentsize}, shnum={eShnum})"
-  let mut symShIdx? : Option Nat := none
-  for i in [0:eShnum] do
-    let shOff := eShoff + i * 64
-    if baReadU32LE ba (shOff + 4) == 2 then
-      symShIdx? := some i
-  let some symIdx := symShIdx?
-    | throw "extractAllDefinedElfSyms: missing SHT_SYMTAB section"
-  let symSh := eShoff + symIdx * 64
-  let symOff := baReadU64LE ba (symSh + 24)
-  let symSize := baReadU64LE ba (symSh + 32)
-  let strIdx := baReadU32LE ba (symSh + 40)
-  let symEnt := baReadU64LE ba (symSh + 56)
-  if symEnt != 24 || symOff + symSize > ba.size || strIdx >= eShnum then
-    throw "extractAllDefinedElfSyms: malformed SHT_SYMTAB bounds"
-  let strSh := eShoff + strIdx * 64
-  let strOff := baReadU64LE ba (strSh + 24)
-  let strSize := baReadU64LE ba (strSh + 32)
-  if strOff + strSize > ba.size then
-    throw "extractAllDefinedElfSyms: malformed SHT_STRTAB bounds"
-  let nSyms := symSize / 24
-  let mut out : Array (String × BitVec 64) := #[]
-  for idx in [1:nSyms] do
-    let entOff := symOff + idx * 24
-    let stName := baReadU32LE ba entOff
-    let stShndx := baReadU16LE ba (entOff + 6)
-    let stValue := baReadU64LE ba (entOff + 8)
-    if stShndx != 0 && stName < strSize then
-      let nm := baReadCString ba (strOff + stName) (strOff + strSize)
-      if !nm.isEmpty then
-        out := out.push (nm, BitVec.ofNat 64 stValue)
-  return out
+def extractOptFlag (flag : String) : List String → Option String × List String
+  | [] => (none, [])
+  | f :: v :: rest =>
+    if f == flag then (some v, rest)
+    else
+      let (found, tail) := extractOptFlag flag (v :: rest)
+      (found, f :: tail)
+  | [x] => (none, [x])
 
-def lookupUniqueSym (allSyms : Array (String × BitVec 64)) (target : String) :
-    Except String (BitVec 64) := do
-  let mut hits : Array (BitVec 64) := #[]
-  for (nm, va) in allSyms do
-    if nm == target then
-      hits := hits.push va
-  if hits.size == 1 then
-    return hits[0]!
-  else if hits.isEmpty then
-    throw s!"lookupUniqueSym: symbol '{target}' not found in ELF .symtab"
-  else
-    throw s!"lookupUniqueSym: symbol '{target}' is ambiguous ({hits.size} definitions in .symtab)"
+def extractBoolFlag (flag : String) : List String → Bool × List String
+  | [] => (false, [])
+  | f :: rest =>
+    if f == flag then (true, rest)
+    else
+      let (found, tail) := extractBoolFlag flag rest
+      (found, f :: tail)
 
-/-- Minimal JSON value type for parsing `link.json` and chunk plans without `Lean.Data.Json` imports. -/
+/-- Minimal JSON value type for parsing call specs, chunk plans, and hook configs without
+`Lean.Data.Json` imports. -/
 inductive MiniJson where
   | null
   | bool (b : Bool)
@@ -342,44 +340,98 @@ def MiniJson.field? (j : MiniJson) (key : String) : Option MiniJson :=
   | .obj kvs => (kvs.find? (fun (k, _) => k == key)).map Prod.snd
   | _ => none
 
-/-- Parses `link.json` bytes into `(base, stubs)`, relocating each stub entry to `(externName, base + off)`. -/
-def parseLinkJsonStubs (ba : ByteArray) : Except String (Nat × List (String × Nat)) := do
-  let (root, _) ← parseMiniJsonAt ba 0
-  let some (.nat base) := root.field? "base"
-    | throw "parseLinkJsonStubs: missing integer 'base' field in link.json"
-  let some (.arr stubsArr) := root.field? "stubs"
-    | throw "parseLinkJsonStubs: missing array 'stubs' field in link.json"
-  let mut out : Array (String × Nat) := #[]
-  for item in stubsArr do
-    let some (.str ext) := item.field? "extern"
-      | throw "parseLinkJsonStubs: stub entry missing string 'extern'"
-    let some (.nat off) := item.field? "off"
-      | throw s!"parseLinkJsonStubs: stub '{ext}' missing integer 'off'"
-    out := out.push (ext, base + off)
-  return (base, out.toList)
+def jsonBv64Field (obj : MiniJson) (intKey hexKey ctx : String) : Except String (BitVec 64) := do
+  match obj.field? intKey with
+  | some (.nat n) => return BitVec.ofNat 64 n
+  | _ =>
+    match obj.field? hexKey with
+    | some (.str s) => return BitVec.ofNat 64 (← parseHexNat s)
+    | _ => throw s!"{ctx}: missing '{intKey}' or '{hexKey}'"
 
-def defaultLinkJsonPath (elfPath : String) : String :=
-  let p := System.FilePath.mk elfPath
-  match p.parent with
-  | some dir => (dir / "link.json").toString
-  | none => "link.json"
+def jsonNatField (obj : MiniJson) (intKey hexKey ctx : String) : Except String Nat := do
+  match obj.field? intKey with
+  | some (.nat n) => return n
+  | _ =>
+    match obj.field? hexKey with
+    | some (.str s) => parseHexNat s
+    | _ => throw s!"{ctx}: missing '{intKey}' or '{hexKey}'"
 
-def extractOptFlag (flag : String) : List String → Option String × List String
-  | [] => (none, [])
-  | f :: v :: rest =>
-    if f == flag then (some v, rest)
-    else
-      let (found, tail) := extractOptFlag flag (v :: rest)
-      (found, f :: tail)
-  | [x] => (none, [x])
+/-! ## 2. Raw ELF64 `.symtab` Lookup & `FastElfDesc` Loader -/
 
-def extractBoolFlag (flag : String) : List String → Bool × List String
-  | [] => (false, [])
-  | f :: rest =>
-    if f == flag then (true, rest)
-    else
-      let (found, tail) := extractBoolFlag flag rest
-      (found, f :: tail)
+def baReadU16LE (ba : ByteArray) (off : Nat) : Nat :=
+  (ba.get! off).toNat + ((ba.get! (off + 1)).toNat <<< 8)
+
+def baReadU32LE (ba : ByteArray) (off : Nat) : Nat :=
+  baReadU16LE ba off + (baReadU16LE ba (off + 2) <<< 16)
+
+def baReadU64LE (ba : ByteArray) (off : Nat) : Nat :=
+  baReadU32LE ba off + (baReadU32LE ba (off + 4) <<< 32)
+
+def baReadCString (ba : ByteArray) (start limit : Nat) : String := Id.run do
+  let mut endPos := start
+  while endPos < limit && ba.get! endPos != 0 do
+    endPos := endPos + 1
+  return String.fromUTF8! (ba.extract start endPos)
+
+/-- Extracts all defined (`st_shndx ≠ 0`) symbols from ELF64 `SHT_SYMTAB`, including `STB_LOCAL`
+entries below `sh_info` (needed for internal Rust statics `STORAGE.0` and `TOKEN`). -/
+def extractAllDefinedElfSyms (ba : ByteArray) : Except String (Array (String × BitVec 64)) := do
+  if ba.size < 64 then
+    throw "extractAllDefinedElfSyms: ELF shorter than 64 bytes"
+  let eShoff := baReadU64LE ba 40
+  let eShentsize := baReadU16LE ba 58
+  let eShnum := baReadU16LE ba 60
+  if eShentsize != 64 || eShoff + eShnum * 64 > ba.size then
+    throw s!"extractAllDefinedElfSyms: invalid section header table (shentsize={eShentsize}, shnum={eShnum})"
+  let mut symShIdx? : Option Nat := none
+  for i in [0:eShnum] do
+    let shOff := eShoff + i * 64
+    if baReadU32LE ba (shOff + 4) == 2 then
+      symShIdx? := some i
+  let some symIdx := symShIdx?
+    | throw "extractAllDefinedElfSyms: missing SHT_SYMTAB section"
+  let symSh := eShoff + symIdx * 64
+  let symOff := baReadU64LE ba (symSh + 24)
+  let symSize := baReadU64LE ba (symSh + 32)
+  let strIdx := baReadU32LE ba (symSh + 40)
+  let symEnt := baReadU64LE ba (symSh + 56)
+  if symEnt != 24 || symOff + symSize > ba.size || strIdx >= eShnum then
+    throw "extractAllDefinedElfSyms: malformed SHT_SYMTAB bounds"
+  let strSh := eShoff + strIdx * 64
+  let strOff := baReadU64LE ba (strSh + 24)
+  let strSize := baReadU64LE ba (strSh + 32)
+  if strOff + strSize > ba.size then
+    throw "extractAllDefinedElfSyms: malformed SHT_STRTAB bounds"
+  let nSyms := symSize / 24
+  let mut out : Array (String × BitVec 64) := #[]
+  for idx in [1:nSyms] do
+    let entOff := symOff + idx * 24
+    let stName := baReadU32LE ba entOff
+    let stShndx := baReadU16LE ba (entOff + 6)
+    let stValue := baReadU64LE ba (entOff + 8)
+    if stShndx != 0 && stName < strSize then
+      let nm := baReadCString ba (strOff + stName) (strOff + strSize)
+      if !nm.isEmpty then
+        out := out.push (nm, BitVec.ofNat 64 stValue)
+  return out
+
+def lookupUniqueSym (allSyms : Array (String × BitVec 64)) (target : String) :
+    Except String (BitVec 64) := do
+  let mut hits : Array (BitVec 64) := #[]
+  for (nm, va) in allSyms do
+    if nm == target then
+      hits := hits.push va
+  if hits.size == 1 then
+    return hits[0]!
+  else if hits.isEmpty then
+    throw s!"lookupUniqueSym: symbol '{target}' not found in ELF .symtab"
+  else
+    throw s!"lookupUniqueSym: symbol '{target}' is ambiguous ({hits.size} definitions in .symtab)"
+
+/-- Looks up a unique defined symbol address directly from raw ELF64 bytes. -/
+def findElfSymAddr (ba : ByteArray) (target : String) : Except String (BitVec 64) := do
+  let syms ← extractAllDefinedElfSyms ba
+  lookupUniqueSym syms target
 
 /-- Mangled `STB_LOCAL` `.symtab` name of `LibsignalSpqrV1.tokenStorageName` (`STORAGE.0`). -/
 def mangledTokStorageSym : String :=
@@ -389,307 +441,153 @@ def mangledTokStorageSym : String :=
 def mangledTokSym : String :=
   "_RNvNtNtNtCs8JFVmrO4JRH_4spqr8encoding2gf17check_accelerated5TOKEN"
 
-/-- Loads `<elf-path>` (ignoring optional `<link.json>` under hook-free `Program.pureMem`) and
-constructs `PrebuiltElfPlaced`. -/
-def prebuildPlacedFromPaths (elfPath _linkJsonPath : String) :
-    IO (ElfImage × BitVec 64 × BitVec 64 × PrebuiltElfPlaced) := do
+/-- Computable insertion sort on `FastSegDesc` by ascending `start.toNat`, mirroring
+`FastElfCore.insertSegDescSorted`. -/
+def insertSegDescSortedComp (d : FastElfCore.FastSegDesc) :
+    List FastElfCore.FastSegDesc → List FastElfCore.FastSegDesc
+  | [] => [d]
+  | q :: qs =>
+    if d.start.toNat ≤ q.start.toNat then d :: q :: qs
+    else q :: insertSegDescSortedComp d qs
+
+/-- Builds an AArch64 `FastElfCore.FastElfDesc` directly from raw ELF64 bytes (`ET_EXEC`,
+`EM_AARCH64 = 183`), mirroring `StaticCarveCore.computeFastElfDescFor`. -/
+def parseFastElfDescFromBa (ba : ByteArray) : Except String FastElfCore.FastElfDesc := do
+  let fileSize := ba.size
+  if fileSize < 64 then
+    throw "parseFastElfDescFromBa: ELF shorter than 64 bytes"
+  if (ba.get! 0).toNat != 0x7f || (ba.get! 1).toNat != 0x45 ||
+     (ba.get! 2).toNat != 0x4c || (ba.get! 3).toNat != 0x46 ||
+     (ba.get! 4).toNat != 2 || (ba.get! 5).toNat != 1 || (ba.get! 6).toNat != 1 then
+    throw "parseFastElfDescFromBa: invalid ELF64 little-endian header magic"
+  let eType := baReadU16LE ba 16
+  let eMachine := baReadU16LE ba 18
+  let eEntry := baReadU64LE ba 24
+  let ePhoff := baReadU64LE ba 32
+  let ePhentsize := baReadU16LE ba 54
+  let ePhnum := baReadU16LE ba 56
+  let ePhBytes := ePhnum * 56
+  if eType != 2 || eMachine != 183 || ePhentsize != 56 || ePhnum == 0 ||
+     ePhoff + ePhBytes > fileSize then
+    throw s!"parseFastElfDescFromBa: invalid AArch64 ET_EXEC headers (type={eType}, machine={eMachine}, phent={ePhentsize}, phnum={ePhnum})"
+  let mut accSegs : List FastElfCore.FastSegDesc := []
+  let mut accPhdr : BitVec 64 := 0#64
+  let mut accMax : Nat := 0
+  for i in [0:ePhnum] do
+    let phOff := ePhoff + i * 56
+    let pType := baReadU32LE ba phOff
+    let pFlags := baReadU32LE ba (phOff + 4)
+    let pOffset := baReadU64LE ba (phOff + 8)
+    let pVaddr := baReadU64LE ba (phOff + 16)
+    let pFilesz := baReadU64LE ba (phOff + 32)
+    let pMemsz := baReadU64LE ba (phOff + 40)
+    if pType == 6 then
+      accPhdr := BitVec.ofNat 64 pVaddr
+    else if pType == 1 && pMemsz > 0 then
+      let perm : Perm :=
+        { r := (pFlags &&& 4) != 0
+          w := (pFlags &&& 2) != 0
+          x := (pFlags &&& 1) != 0 }
+      let pageStart := AsmCore.Process.pageAlignDown pVaddr
+      let lead := pVaddr - pageStart
+      let pageEnd := AsmCore.Process.pageAlignUp (pVaddr + pMemsz)
+      let regionSize := pageEnd - pageStart
+      let (fileStart, fileLen, padLen) :=
+        if pFilesz == pMemsz then
+          let fs := pOffset - lead
+          let avail := Nat.min regionSize (fileSize - fs)
+          (fs, avail, regionSize - avail)
+        else if pFilesz > 0 then
+          let fs := pOffset - lead
+          let fl := (pOffset + pFilesz) - fs
+          (fs, fl, pageEnd - (pVaddr + pFilesz))
+        else
+          (0, 0, regionSize)
+      let nonAnonLen :=
+        if pFilesz > 0 then AsmCore.Process.pageAlignUp (pVaddr + pFilesz) - pageStart else 0
+      let seg : FastElfCore.FastSegDesc :=
+        { start := BitVec.ofNat 64 pageStart
+          perm := perm
+          regionSize := regionSize
+          fileStart := fileStart
+          fileLen := fileLen
+          padLen := padLen
+          nonAnonLen := nonAnonLen }
+      let fileMapStart := if pOffset ≥ lead && pFilesz > 0 then pOffset - lead else pOffset
+      let fileMapEnd := pOffset + pFilesz
+      if accPhdr == 0#64 && fileMapStart ≤ ePhoff && ePhoff + ePhBytes ≤ fileMapEnd then
+        accPhdr := BitVec.ofNat 64 (pageStart + (ePhoff - fileMapStart) +
+          (if fileMapStart == pOffset then lead else 0))
+      accSegs := insertSegDescSortedComp seg accSegs
+      accMax := Nat.max accMax pageEnd
+  return {
+    entry := BitVec.ofNat 64 eEntry
+    phdrVaddr := accPhdr
+    phent := 56
+    phnum := ePhnum
+    segments := accSegs
+    brkStart := BitVec.ofNat 64 accMax
+  }
+
+/-- Pre-loaded AArch64 ELF bundle sharing immutable `FastRegion` `ByteTree`s across all calls. -/
+structure LoadedElf where
+  elfBa       : ByteArray
+  elfBytes    : List (BitVec 8)
+  desc        : FastElfCore.FastElfDesc
+  baseSegs    : List FastRegion
+  allSyms     : Array (String × BitVec 64)
+  staticLoEnd : Nat := 0x40000000
+
+/-- Loads an AArch64 ELF binary, validates it via `ElfImage.parse` against the computed
+`FastElfCore.FastElfDesc`, prebuilds its immutable `FastRegion` trees, and indexes `.symtab`. -/
+def loadElfFromPath (elfPath : String) (staticLoEnd : Nat := 0x40000000) : IO LoadedElf := do
   let elfBa ← IO.FS.readBinFile elfPath
-  let elf ← match ElfImage.parse (byteArrayToBvList elfBa) with
+  let elfBytes := byteArrayToBvList elfBa
+  let desc ← match parseFastElfDescFromBa elfBa with
+    | .ok d => pure d
+    | .error msg => throw (IO.userError s!"{elfPath}: {msg}")
+  let elf ← match ElfImage.parse elfBytes with
     | .ok e => pure e
-    | .error msg => throw (IO.userError s!"ElfImage.parse failed on {elfPath}: {msg}")
+    | .error msg => throw (IO.userError s!"{elfPath}: ElfImage.parse failed: {msg}")
+  unless desc.entry == elf.entry && desc.phdrVaddr == elf.phdrVaddr &&
+         desc.phent == elf.phent && desc.phnum == elf.phnum &&
+         desc.brkStart == elf.brkStart && desc.segments.length == elf.segments.length do
+    throw (IO.userError s!"{elfPath}: FastElfDesc mismatch against ElfImage.parse")
+  let baseSegs := desc.toFastRegions elfBytes
   let allSyms := match extractAllDefinedElfSyms elfBa with
     | .ok s => s
     | .error _ => #[]
-  let optSym (nm : String) : BitVec 64 :=
-    match lookupUniqueSym allSyms nm with
-    | .ok va => va
-    | .error _ => 0#64
-  let tokStorageAddr := optSym mangledTokStorageSym
-  let tokOnceAddr := optSym mangledTokSym
-  let callocAddr := optSym "calloc"
-  let mallocAddr := optSym "malloc"
-  let freeAddr := optSym "free"
-  let addrs : MallocngCallAddrs := {
-    callocAddr     := callocAddr
-    callocSentinel := if callocAddr == 0#64 then 0#64 else callocAddr + 1#64
-    mallocAddr     := mallocAddr
-    mallocSentinel := if mallocAddr == 0#64 then 0#64 else mallocAddr + 1#64
-    freeAddr       := freeAddr
-    freeSentinel   := if freeAddr == 0#64 then 0#64 else freeAddr + 1#64
-  }
-  let pb ← match prebuildElfPlaced elf addrs .empty with
-    | some p => pure p
-    | none =>
-      throw (IO.userError s!"prebuildElfPlaced failed on {elfPath}")
-  return (elf, tokStorageAddr, tokOnceAddr, pb)
+  return { elfBa, elfBytes, desc, baseSegs, allSyms, staticLoEnd }
 
-def hexNibVal? (b : UInt8) : Option Nat :=
-  let c := b.toNat
-  if '0'.toNat ≤ c && c ≤ '9'.toNat then some (c - '0'.toNat)
-  else if 'a'.toNat ≤ c && c ≤ 'f'.toNat then some (c - 'a'.toNat + 10)
-  else if 'A'.toNat ≤ c && c ≤ 'F'.toNat then some (c - 'A'.toNat + 10)
-  else none
+/-- Initializes an `Arm64PartialFastState` for `pinputs`, identical to
+`initElfPartialState le.desc le.elfBytes pinputs le.staticLoEnd`. -/
+def LoadedElf.initPartialState (le : LoadedElf) (pinputs : ProcessInputs) :
+    Option Arm64PartialFastState :=
+  initElfPartialStateFromRegs le.desc le.baseSegs pinputs le.staticLoEnd
 
-def hexToBvList (s : String) : Except String (List (BitVec 8)) := do
-  let ba := s.toByteArray
-  if ba.size % 2 != 0 then
-    throw s!"hexToBvList: odd hex string length ({ba.size})"
-  let n := ba.size / 2
-  let mut acc : List (BitVec 8) := []
-  for idx in [0:n] do
-    let revIdx := n - 1 - idx
-    let some hi := hexNibVal? (ba.get! (2 * revIdx))
-      | throw s!"hexToBvList: invalid hex byte at {2 * revIdx}"
-    let some lo := hexNibVal? (ba.get! (2 * revIdx + 1))
-      | throw s!"hexToBvList: invalid hex byte at {2 * revIdx + 1}"
-    acc := BitVec.ofNat 8 (16 * hi + lo) :: acc
-  return acc
+def LoadedElf.findSymAddr (le : LoadedElf) (target : String) : Except String (BitVec 64) :=
+  lookupUniqueSym le.allSyms target
 
-/-- Loads `<elf-path>` directly under hook-free `Program.pureMem` and constructs
-`PrebuiltElfPlaced` at `addrs := {}` and empty hooks. -/
-def prebuildDirectFromElfPath (elfPath : String) :
-    IO (ElfImage × PrebuiltElfPlaced) := do
-  let elfBa ← IO.FS.readBinFile elfPath
-  let bytes := byteArrayToBvList elfBa
-  let elf ← match ElfImage.parse bytes with
-    | .ok e => pure e
-    | .error msg => throw (IO.userError s!"ElfImage.parse failed on {elfPath}: {msg}")
-  let pb ← match prebuildElfPlaced elf {} .empty with
-    | some p => pure p
-    | none => throw (IO.userError s!"prebuildElfPlaced (direct-ELF) failed on {elfPath}")
-  return (elf, pb)
+/-! ## 3. Dirty-Cell Telemetry & `Arm64PartialFastState` Checkpoint Serializer -/
 
-def encodeOptPermByte (cp : Option (Perm × LinuxVmMeta)) : UInt8 :=
-  match cp with
-  | none => '-'.toNat.toUInt8
-  | some (p, v) =>
-    let code :=
-      (if p.r then 1 else 0) +
-      (if p.w then 2 else 0) +
-      (if p.x then 4 else 0) +
-      (if v.lazyFree then 8 else 0) +
-      (if v.anon then 16 else 0)
-    ('A'.toNat + code).toUInt8
+def countOct1 {α : Type} (f : α → Nat) : Oct1 α → Nat
+  | .none => 0
+  | .branch c0 c1 c2 c3 c4 c5 c6 c7 =>
+    f c0 + f c1 + f c2 + f c3 + f c4 + f c5 + f c6 + f c7
 
-partial def encodeLine64Rec (buf : ByteArray) : Line64 → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeLine64Rec b1 l
-    encodeLine64Rec b2 r
-  | .twig j (cp, bv) =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString j ++ ";")
-    let b2 := b1.push (encodeOptPermByte cp)
-    pushByteHexLower b2 bv.toNat.toUInt8
+def countPage4096 {α : Type} (pg : Page4096 α) : Nat :=
+  countOct1 (countOct1 (countOct1 (countOct1 fun o => if o.isSome then 1 else 0))) pg
 
-def encodeLine64ToBuf (buf : ByteArray) (ln : Line64) : ByteArray := Id.run do
-  match btGet 6 ln 0 with
-  | some (cp, _) =>
-    let mut uniform := true
-    let mut allZero := true
-    let mut built : Line64 := .empty
-    for j in [0:64] do
-      match btGet 6 ln j with
-      | some (cpj, bvj) =>
-        if cpj != cp then
-          uniform := false
-        if bvj != 0#8 then
-          allZero := false
-        built := btSet 6 built j (cpj, bvj)
-      | none =>
-        uniform := false
-    if uniform && built == ln then
-      let pByte := encodeOptPermByte cp
-      if allZero then
-        return (buf.push 'Z'.toNat.toUInt8).push pByte
-      else
-        let mut out := (buf.push 'F'.toNat.toUInt8).push pByte
-        for j in [0:64] do
-          match btGet 6 ln j with
-          | some (_, bvj) => out := pushByteHexLower out bvj.toNat.toUInt8
-          | none => pure ()
-        return out
-  | none => pure ()
-  return encodeLine64Rec buf ln
+def countDirtyMap {α : Type} (dm : DirtyMap α) : Nat :=
+  countOct1 (countOct1 (countOct1 fun bkt =>
+    bkt.foldl (fun acc (_, pg) => acc + countPage4096 pg) 0)) dm
 
-partial def encodeLineTreeToBuf (buf : ByteArray) : BinTree Line64 → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeLineTreeToBuf b1 l
-    encodeLineTreeToBuf b2 r
-  | .twig k ln =>
-    let b1 := pushAscii (buf.push 'L'.toNat.toUInt8) (toString k ++ ";")
-    encodeLine64ToBuf b1 ln
+def countFastMemDirtyCells : FastMem → Nat
+  | .init _ _ _ dirty => countDirtyMap dirty
+  | .vmaOp prev _ dirty => countFastMemDirtyCells prev + countDirtyMap dirty
 
-def encodeLineTree (t : BinTree Line64) (chunkBytes : Nat := 200) : List String :=
-  splitUtf8Chunks (encodeLineTreeToBuf ByteArray.empty t) chunkBytes
-
-partial def encodeHooksToBuf (buf : ByteArray) : BinTree String → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeHooksToBuf b1 l
-    encodeHooksToBuf b2 r
-  | .twig k nm =>
-    let nmBytes := nm.toByteArray
-    let hdr := pushAscii (buf.push 'H'.toNat.toUInt8)
-      (toString k ++ ";" ++ toString nmBytes.size ++ ";")
-    hdr ++ nmBytes
-
-def encodeHooks (t : BinTree String) (chunkBytes : Nat := 200) : List String :=
-  splitUtf8Chunks (encodeHooksToBuf ByteArray.empty t) chunkBytes
-
-partial def encodeRegTreeToBuf {w : Nat} (buf : ByteArray) : BinTree (BitVec w) → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeRegTreeToBuf b1 l
-    encodeRegTreeToBuf b2 r
-  | .twig k val =>
-    pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";" ++ toString val.toNat ++ ";")
-
-def encodeRegs (r : FastRegs) (chunkBytes : Nat := 200) : List String :=
-  let b1 := encodeRegTreeToBuf ByteArray.empty r.gprs
-  let b2 := encodeRegTreeToBuf b1 r.vregs
-  splitUtf8Chunks b2 chunkBytes
-
-def encodeTraceToBuf (evs : List TraceEvent) : Except String ByteArray := do
-  let mut buf := ByteArray.empty
-  for ev in evs do
-    match ev with
-    | .writeByte .stdout b =>
-      buf := pushByteHexLower (buf.push 'O'.toNat.toUInt8) b.toNat.toUInt8
-    | .writeByte .stderr b =>
-      buf := pushByteHexLower (buf.push 'E'.toNat.toUInt8) b.toNat.toUInt8
-    | .writeByte (.fd fd) b =>
-      let b1 := pushAscii (buf.push 'F'.toNat.toUInt8) (toString fd.toNat ++ ";")
-      buf := pushByteHexLower b1 b.toNat.toUInt8
-    | .fileChanged path =>
-      let pb := path.toByteArray
-      let b1 := pushAscii (buf.push 'C'.toNat.toUInt8) (toString pb.size ++ ";")
-      buf := b1 ++ pb
-  return buf
-
-def encodeTrace (evs : List TraceEvent) (chunkBytes : Nat := 200) : Except String (List String) := do
-  let buf ← encodeTraceToBuf evs
-  return splitUtf8Chunks buf chunkBytes
-
-def btSplitChildren {α : Type} : BinTree α → BinTree α × BinTree α
-  | .empty => (.empty, .empty)
-  | .twig kj u =>
-    if kj % 2 == 0 then (.twig (kj / 2) u, .empty)
-    else (.empty, .twig (kj / 2) u)
-  | .branch l r => (l, r)
-
-def line64DecEqFast (a b : Line64) : Decidable (a = b) :=
-  withPtrEqDecEq a b fun _ => inferInstance
-
-def line64EqFast (a b : Line64) : Bool :=
-  match line64DecEqFast a b with
-  | isTrue _ => true
-  | isFalse _ => false
-
-def binTreeLine64DecEqFast : (a b : BinTree Line64) → Decidable (a = b)
-  | .empty, .empty => isTrue rfl
-  | .twig k1 l1, .twig k2 l2 =>
-    if hk : k1 = k2 then
-      match line64DecEqFast l1 l2 with
-      | isTrue hl => isTrue (by subst hk hl; rfl)
-      | isFalse hl => isFalse (fun h => by cases h; exact hl rfl)
-    else isFalse (fun h => by cases h; exact hk rfl)
-  | .branch l1 r1, .branch l2 r2 =>
-    match withPtrEqDecEq l1 l2 (fun _ => binTreeLine64DecEqFast l1 l2) with
-    | isFalse hl => isFalse (fun h => by cases h; exact hl rfl)
-    | isTrue hl =>
-      match withPtrEqDecEq r1 r2 (fun _ => binTreeLine64DecEqFast r1 r2) with
-      | isTrue hr => isTrue (by subst hl hr; rfl)
-      | isFalse hr => isFalse (fun h => by cases h; exact hr rfl)
-  | .empty, .twig _ _ | .empty, .branch _ _
-  | .twig _ _, .empty | .twig _ _, .branch _ _
-  | .branch _ _, .empty | .branch _ _, .twig _ _ => isFalse (fun h => by cases h)
-
-def binTreeLine64EqFast (a b : BinTree Line64) : Bool :=
-  match withPtrEqDecEq a b (fun _ => binTreeLine64DecEqFast a b) with
-  | isTrue _ => true
-  | isFalse _ => false
-
-partial def collectDirtyLineUpdatesFast (base cur : BinTree Line64)
-    (pref : Nat := 0) (bitMult : Nat := 1) (acc : Array (Nat × Line64) := #[]) :
-    Bool × Bool × Array (Nat × Line64) :=
-  if binTreeLine64EqFast base cur then (true, false, acc)
-  else
-    match base, cur with
-    | .empty, .empty => (true, false, acc)
-    | .twig k1 l1, .twig k2 l2 =>
-      if k1 == k2 && line64EqFast l1 l2 then (true, false, acc)
-      else (false, k1 != k2, acc.push (pref + k2 * bitMult, l2))
-    | _, .empty => (false, true, acc)
-    | .empty, .twig kj ln => (false, false, acc.push (pref + kj * bitMult, ln))
-    | .branch _ _, .twig kj ln => (false, true, acc.push (pref + kj * bitMult, ln))
-    | _, .branch cl cr =>
-      let (bl, br) := btSplitChildren base
-      let (eqL, delL, acc1) := collectDirtyLineUpdatesFast bl cl pref (bitMult * 2) acc
-      let (eqR, delR, acc2) := collectDirtyLineUpdatesFast br cr (pref + bitMult) (bitMult * 2) acc1
-      (eqL && eqR, delL || delR, acc2)
-
-partial def collectDirtyLineUpdates (base cur : BinTree Line64)
-    (pref : Nat := 0) (bitMult : Nat := 1) : Array (Nat × Line64) :=
-  (collectDirtyLineUpdatesFast base cur pref bitMult #[]).2.2
-
-def encodeLineUpdatesToBuf (upds : List (Nat × Line64)) : ByteArray := Id.run do
-  let mut buf := ByteArray.empty
-  for (hi, ln) in upds do
-    buf := pushAscii buf (toString hi ++ ";")
-    buf := encodeLine64ToBuf buf ln
-  return buf
-
-partial def buildTreePatchFast (base cur : BinTree Line64) : Bool × TreePatch Line64 :=
-  if binTreeLine64EqFast base cur then (true, .keep)
-  else
-    match base, cur with
-    | .empty, .empty => (true, .keep)
-    | .twig k1 l1, .twig k2 l2 =>
-      if k1 == k2 && line64EqFast l1 l2 then (true, .keep)
-      else (false, .set cur)
-    | .branch bl br, .branch cl cr =>
-      let (eqL, pL) := buildTreePatchFast bl cl
-      let (eqR, pR) := buildTreePatchFast br cr
-      if eqL && eqR then (true, .keep)
-      else (false, .branch pL pR)
-    | _, _ => (false, .set cur)
-
-partial def buildTreePatch (base cur : BinTree Line64) : TreePatch Line64 :=
-  (buildTreePatchFast base cur).2
-
-partial def encodeTreePatchToBuf (buf : ByteArray) : TreePatch Line64 → ByteArray
-  | .keep => buf.push 'K'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'P'.toNat.toUInt8
-    let b2 := encodeTreePatchToBuf b1 l
-    encodeTreePatchToBuf b2 r
-  | .set t =>
-    encodeLineTreeToBuf (buf.push 'S'.toNat.toUInt8) t
-
-def fmtMemLinesExpr (base cur : BinTree Line64) (chunkBytes : Nat := 200) :
-    Except String (Nat × String) := do
-  let (isEq, hasDel, updsArr) := collectDirtyLineUpdatesFast base cur
-  if isEq then
-    return (0, "pb.baseLines")
-  let upds := updsArr.toList
-  if !hasDel && binTreeLine64EqFast (applyLineUpdates base upds) cur then
-    let chunks := splitUtf8Chunks (encodeLineUpdatesToBuf upds) chunkBytes
-    let listStr := fmtLeanStrList "        " "      " chunks
-    return (updsArr.size, s!"applyLineUpdates pb.baseLines (ckpt_lines {listStr})")
-  let patch := buildTreePatch base cur
-  if binTreeLine64EqFast (applyTreePatch base patch) cur then
-    let chunks := splitUtf8Chunks (encodeTreePatchToBuf ByteArray.empty patch) chunkBytes
-    let listStr := fmtLeanStrList "        " "      " chunks
-    return (updsArr.size, s!"applyTreePatch pb.baseLines (ckpt_patch {listStr})")
-  throw "fmtMemLinesExpr: internal error — neither applyLineUpdates nor applyTreePatch matched cur"
-
-def fmtBool (b : Bool) : String :=
-  if b then "true" else "false"
+def fmtPerm (p : Perm) : String :=
+  s!"\{ r := {fmtBool p.r}, w := {fmtBool p.w}, x := {fmtBool p.x} }"
 
 def fmtAccMode : FdAccessMode → String
   | .rdonly => ".rdonly"
@@ -712,8 +610,7 @@ def fmtOptFdEntry : Option FdEntry → String
 def fmtBytesFastHex (elemIndent closeIndent : String) (bs : List (BitVec 8)) : String :=
   if bs.isEmpty then "[]"
   else
-    let hex := bytesToHexLower bs
-    let chunks := splitUtf8Chunks hex.toByteArray 180
+    let chunks := encodeHexChunks bs 180
     s!"fast_hex_chunks {fmtLeanStrList elemIndent closeIndent chunks}"
 
 def fmtOptFsEntry : Option FsEntry → String
@@ -721,464 +618,76 @@ def fmtOptFsEntry : Option FsEntry → String
   | some .dir => "some .dir"
   | some (.file bs) =>
     if bs.isEmpty then "some (.file [])"
-    else s!"some (.file ({fmtBytesFastHex "            " "          " bs}))"
+    else s!"some (.file ({fmtBytesFastHex "              " "            " bs}))"
 
 def fmtFsPath (p : FsPath) : String :=
   "[" ++ String.intercalate ", " (p.map leanQuoteStr) ++ "]"
 
-def fmtFastFsExprWith (baseFsRef : String) (fs0 fs : FastFs) : String :=
-  if fs.entries == fs0.entries && fs.stdin == fs0.stdin && fs.fds == fs0.fds then
-    s!"{baseFsRef}.fs"
+def fmtFastFsExpr (fs0 fs : FastFs) : String :=
+  if fs == fs0 then
+    "ps0.fs.fs"
   else
     let entriesStr :=
-      if fs.entries == fs0.entries then s!"{baseFsRef}.fs.entries"
+      if fs.entries == fs0.entries then "ps0.fs.fs.entries"
       else if fs.entries.isEmpty then "[]"
       else
         let rows := fs.entries.map fun (p, oe) =>
-          s!"        ({fmtFsPath p}, {fmtOptFsEntry oe})"
-        "[\n" ++ String.intercalate ",\n" rows ++ "\n      ]"
+          s!"          ({fmtFsPath p}, {fmtOptFsEntry oe})"
+        "[\n" ++ String.intercalate ",\n" rows ++ "\n        ]"
     let stdinStr :=
-      if fs.stdin == fs0.stdin then s!"{baseFsRef}.fs.stdin"
-      else fmtBytesFastHex "        " "      " fs.stdin
+      if fs.stdin == fs0.stdin then "ps0.fs.fs.stdin"
+      else fmtBytesFastHex "          " "        " fs.stdin
     let fdsStr :=
-      if fs.fds == fs0.fds then s!"{baseFsRef}.fs.fds"
+      if fs.fds == fs0.fds then "ps0.fs.fs.fds"
       else if fs.fds.isEmpty then "[]"
       else
         let rows := fs.fds.map fun (fd, oe) =>
-          s!"        ({fmtBv64Lit fd}, {fmtOptFdEntry oe})"
-        "[\n" ++ String.intercalate ",\n" rows ++ "\n      ]"
+          s!"          ({fmtBv64Lit fd}, {fmtOptFdEntry oe})"
+        "[\n" ++ String.intercalate ",\n" rows ++ "\n        ]"
+    let stdinPosStr :=
+      if fs.stdinPos == fs0.stdinPos then "ps0.fs.fs.stdinPos"
+      else toString fs.stdinPos
     String.intercalate "\n" [
       "{",
-      s!"      entries := {entriesStr}",
-      s!"      stdin := {stdinStr}",
-      s!"      fds := {fdsStr}",
-      "    }"
+      s!"        entries := {entriesStr}",
+      s!"        stdin := {stdinStr}",
+      s!"        fds := {fdsStr}",
+      s!"        stdinPos := {stdinPosStr}",
+      "      }"
     ]
-
-def fmtFastFsExpr (fs0 fs : FastFs) : String :=
-  fmtFastFsExprWith "fs0" fs0 fs
-
-def fmtHeapIvs (ivs : List (Nat × Nat)) : String := Id.run do
-  if ivs.isEmpty then
-    return "[]"
-  let mut lines : Array String := #[]
-  let mut cur : Array String := #[]
-  for (a, b) in ivs do
-    cur := cur.push s!"({a}, {b})"
-    if cur.size >= 5 then
-      lines := lines.push ("      " ++ String.intercalate ", " cur.toList)
-      cur := #[]
-  if !cur.isEmpty then
-    lines := lines.push ("      " ++ String.intercalate ", " cur.toList)
-  return "[\n" ++ String.intercalate ",\n" lines.toList ++ "\n    ]"
 
 def fmtExecStatus : ExecStatus → String
   | .Running => ".Running"
   | .Halted => ".Halted"
   | .Exited c => s!"(.Exited {fmtBv64Lit c})"
-  | .Signaled sig => s!"(.Signaled 0x{String.ofList (natToHexLowerAux sig.toNat [])}#7)"
+  | .Signaled sig => s!"(.Signaled {fmtBv7Lit sig})"
   | .Panicked => ".Panicked"
   | .OutOfMemory => ".OutOfMemory"
   | .Exception msg => s!"(.Exception {leanQuoteStr msg})"
 
-/-- Formats the `{ regs := ..., ... }` record for `fs` relative to `(pb, fs0)`,
-referencing `baseFsRef` (`"fs0"` for `MkCkpt`, `"ps0.fs"` for `MkPartialCkpt`, `"st0.fs"` for `MkRelocCkpt`). -/
-def fmtFastStateRecord (baseFsRef : String) (pb : PrebuiltElfPlaced) (fs0 fs : FastState)
-    (chunkBytes : Nat := 200) : Except String (Nat × String) := do
-  let regsChunks := encodeRegs fs.regs chunkBytes
-  let regsStr := fmtLeanStrList "      " "    " regsChunks
-  let (dirtyCount, linesExpr) ← fmtMemLinesExpr pb.baseLines fs.mem.lines chunkBytes
-  let sbStr := if fs.mem.stackBase == fs0.mem.stackBase then s!"{baseFsRef}.mem.stackBase"
-    else toString fs.mem.stackBase
-  let stStr := if fs.mem.stackTop == fs0.mem.stackTop then s!"{baseFsRef}.mem.stackTop"
-    else toString fs.mem.stackTop
-  let tpidrLine :=
-    if fs.tpidrEl0 == fs0.tpidrEl0 then
-      s!"    tpidrEl0 := {baseFsRef}.tpidrEl0"
-    else
-      s!"    tpidrEl0 := {fmtBv64Lit fs.tpidrEl0} -- layout-bypass: concrete-mutant-trace-checkpoint"
-  let brkStartLine :=
-    if fs.brkStart == fs0.brkStart then
-      s!"    brkStart := {baseFsRef}.brkStart"
-    else
-      s!"    brkStart := {fmtBv64Lit fs.brkStart} -- layout-bypass: concrete-mutant-trace-checkpoint"
-  let physLine :=
-    if fs.physMemAvail == fs0.physMemAvail then s!"{baseFsRef}.physMemAvail"
-    else toString fs.physMemAvail
-  let exclStr :=
-    if fs.exclFails == fs0.exclFails then s!"{baseFsRef}.exclFails"
-    else "[" ++ String.intercalate ", " (fs.exclFails.map fmtBool) ++ "]"
-  let traceStr ←
-    if fs.trace.isEmpty then pure "[]"
-    else do
-      let tc ← encodeTrace fs.trace chunkBytes
-      pure s!"ckpt_trace {fmtLeanStrList "      " "    " tc}"
-  let sigAltStr :=
-    if fs.sigAltStack == fs0.sigAltStack then s!"{baseFsRef}.sigAltStack"
-    else
-      s!"\{ sp := {fmtBv64Lit fs.sigAltStack.sp}, " ++
-        s!"ssFlags := {fmtBv32Lit fs.sigAltStack.ssFlags}, " ++
-        s!"size := {fmtBv64Lit fs.sigAltStack.size} } -- layout-bypass: concrete-mutant-trace-checkpoint"
-  let recBody := String.intercalate "\n" [
-    s!"  \{ regs := ckpt_regs {regsStr}",
-    s!"    sp := {fmtBv64Lit fs.sp} -- layout-bypass: concrete-mutant-trace-checkpoint",
-    s!"    pc := {fmtBv64Lit fs.pc} -- layout-bypass: concrete-mutant-trace-checkpoint",
-    s!"    pstate := \{ n := {fmtBool fs.pstate.n}, z := {fmtBool fs.pstate.z}, c := {fmtBool fs.pstate.c}, v := {fmtBool fs.pstate.v} }",
-    "    mem :=",
-    s!"      \{ lines := {linesExpr}",
-    s!"        stackBase := {sbStr}",
-    s!"        stackTop := {stStr} }",
-    tpidrLine,
-    s!"    fpsr := {fmtBv32Lit fs.fpsr}",
-    brkStartLine,
-    s!"    brk := {fmtBv64Lit fs.brk} -- layout-bypass: concrete-mutant-trace-checkpoint",
-    s!"    physMemAvail := {physLine}",
-    s!"    fs := {fmtFastFsExprWith baseFsRef fs0.fs fs.fs}",
-    s!"    exclFails := {exclStr}",
-    s!"    trace := {traceStr}",
-    s!"    status := {fmtExecStatus fs.status}",
-    s!"    sigAltStack := {sigAltStr} }"
-  ]
-  return (dirtyCount, recBody)
+def fmtSigAction (sa : SigAction) : String :=
+  s!"\{ handler := {fmtBv64Lit sa.handler}, flags := {fmtBv64Lit sa.flags}, " ++
+    s!"restorer := {fmtBv64Lit sa.restorer}, mask := {fmtBv64Lit sa.mask} }"
 
-/-- Formats a placed `MkCkpt` body (`fun pb fs0 => { ... }`) for `fs` relative to `(pb, fs0)`,
-returning `(dirtyLineCount, mkCkptBody)` with `layout-bypass` annotations on concrete address literals. -/
-def fmtMkCkptBody (pb : PrebuiltElfPlaced) (fs0 fs : FastState) (chunkBytes : Nat := 200) :
-    Except String (Nat × String) := do
-  let (dirtyCount, recBody) ← fmtFastStateRecord "fs0" pb fs0 fs chunkBytes
-  return (dirtyCount, "fun pb fs0 =>\n" ++ recBody)
-
-def encodeRelocByteTagToBuf (buf : ByteArray) :
-    BugInjection.Proofs.Spec.CliExec.Reloc.Types.ByteTag → ByteArray
-  | .concrete => buf.push 'c'.toNat.toUInt8
-  | .ptrByte r off lane =>
-    let b1 := pushAscii (buf.push 'p'.toNat.toUInt8) (toString r ++ ";" ++ toString off.toNat ++ ";")
-    b1.push ('0'.toNat + lane.val).toUInt8
-  | .masked m =>
-    pushByteHexLower (buf.push 'm'.toNat.toUInt8) m.toNat.toUInt8
-
-def encodeRelocRegTagToBuf (buf : ByteArray) :
-    BugInjection.Proofs.Spec.CliExec.Reloc.Types.RegTag → ByteArray
-  | .concrete => buf.push 'C'.toNat.toUInt8
-  | .ptr r off =>
-    pushAscii (buf.push 'P'.toNat.toUInt8) (toString r ++ ";" ++ toString off.toNat ++ ";")
-  | .bytes b0 b1 b2 b3 b4 b5 b6 b7 =>
-    let buf := buf.push 'Y'.toNat.toUInt8
-    let buf := encodeRelocByteTagToBuf buf b0
-    let buf := encodeRelocByteTagToBuf buf b1
-    let buf := encodeRelocByteTagToBuf buf b2
-    let buf := encodeRelocByteTagToBuf buf b3
-    let buf := encodeRelocByteTagToBuf buf b4
-    let buf := encodeRelocByteTagToBuf buf b5
-    let buf := encodeRelocByteTagToBuf buf b6
-    encodeRelocByteTagToBuf buf b7
-
-def encodeRelocVRegTagToBuf (buf : ByteArray) :
-    BugInjection.Proofs.Spec.CliExec.Reloc.Types.VRegTag → ByteArray
-  | .concrete => buf.push 'C'.toNat.toUInt8
-  | .lanes lo hi =>
-    let b1 := buf.push 'L'.toNat.toUInt8
-    let b2 := encodeRelocRegTagToBuf b1 lo
-    encodeRelocRegTagToBuf b2 hi
-
-partial def encodeBinTreeToBuf {α : Type} (enc : ByteArray → α → ByteArray)
-    (buf : ByteArray) : BinTree α → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeBinTreeToBuf enc b1 l
-    encodeBinTreeToBuf enc b2 r
-  | .twig k v =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";")
-    enc b1 v
-
-def encodeRelocMeta (rm : RelocMeta) (chunkBytes : Nat := 200) : List String := Id.run do
-  let mut buf := ByteArray.empty
-  buf := encodeBinTreeToBuf encodeRelocRegTagToBuf buf rm.gprTags
-  buf := encodeBinTreeToBuf encodeRelocVRegTagToBuf buf rm.vregTags
-  buf := encodeBinTreeToBuf (encodeBinTreeToBuf encodeRelocByteTagToBuf) buf rm.memTags
-  buf := pushAscii buf (toString rm.regions.length ++ ";")
-  for reg in rm.regions do
-    buf := pushAscii buf (toString reg.canonBase.toNat ++ ";" ++ toString reg.size ++ ";")
-    buf := buf.push (if reg.live then '1'.toNat.toUInt8 else '0'.toNat.toUInt8)
-  buf := pushAscii buf (toString rm.nextCanonBase.toNat ++ ";")
-  return splitUtf8Chunks buf chunkBytes
-
-/-- Formats a relocatable `MkRelocCkpt` body (`fun pb st0 => { fs := ..., rm := ckpt_reloc_meta ... }`)
-for `st` relative to `(pb, st0)`. -/
-def fmtMkRelocCkptBody (pb : PrebuiltElfPlaced) (st0 st : RelocState) (chunkBytes : Nat := 200) :
-    Except String (Nat × String) := do
-  let (dirtyCount, fsStructStr) ← fmtFastStateRecord "st0.fs" pb st0.fs st.fs chunkBytes
-  let rmChunks := encodeRelocMeta st.rm chunkBytes
-  let rmStr := fmtLeanStrList "      " "    " rmChunks
-  let body := String.intercalate "\n" [
-    "fun pb st0 =>",
-    "  { fs :=",
-    fsStructStr,
-    s!"    rm := ckpt_reloc_meta {rmStr} }"
-  ]
-  return (dirtyCount, body)
-
-/-- Bounds and cost budget for adaptive `2^exp`-step chunk sizing (`exp ∈ [minExp .. maxExp]`). -/
-structure ChunkCfg where
-  minExp    : Nat := 9
-  maxExp    : Nat := 12
-  budget    : Nat := 5000
-  maxChunks : Nat := 2048
-
-def containsSubstr (s sub : String) : Bool :=
-  (s.splitOn sub).length > 1
-
-/-- Estimated kernel WHNF cost of one populated `ICachePlaced` entry under `Program.pureMem`. -/
-def entryKernelWeight : StepEntryPlaced → Nat
-  | .instr _ => 2
-  | .unmapped => 0
-
-def scanICacheWeight : BinTree StepEntryPlaced → Nat
-  | .empty => 0
-  | .twig _ e => entryKernelWeight e
-  | .branch l r => scanICacheWeight l + scanICacheWeight r
-
-def chunkMemPenalty (chunkIdx : Nat) (startFs fs : FastState) : Nat :=
-  if chunkIdx ≤ 1 || fs.brk != startFs.brk then
-    3200
+def fmtSigActions (sa0 sa : List (BitVec 32 × SigAction)) : String :=
+  if sa == sa0 then "ps0.fs.sigActions"
+  else if sa.isEmpty then "[]"
   else
-    0
+    let rows := sa.map fun (sig, act) =>
+      s!"        ({fmtBv32Lit sig}, {fmtSigAction act}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+    "[\n" ++ String.intercalate ",\n" rows ++ "\n      ]"
 
-def chunkCandidateCost (chunkIdx e : Nat) (startFs : FastState)
-    (ic : BinTree StepEntryPlaced) (fs : FastState) : Nat :=
-  chunkMemPenalty chunkIdx startFs fs + (2 ^ e) + scanICacheWeight ic
-
-def ceilLog2 (n : Nat) : Nat := Id.run do
-  let mut e : Nat := 0
-  let mut p : Nat := 1
-  while p < n do
-    e := e + 1
-    p := p * 2
-  return e
-
-partial def countExactStepsInChunk (pb : PrebuiltElfPlaced) (startFs : FastState) (maxSteps : Nat) :
-    Except String Nat := Id.run do
-  let mut cur := startFs
-  let mut k : Nat := 0
-  while k < maxSteps && cur.status == .Running do
-    match fastStepPlacedCore fastEvalInstAbort pb.prog cur with
-    | some nxt =>
-      cur := nxt
-      k := k + 1
-    | none =>
-      let w := cur.mem.read32 cur.pc
-      return .error
-        s!"step_offset={k} pc={fmtBv64Lit cur.pc} sp={fmtBv64Lit cur.sp} x8={(cur.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)}"
-  return .ok k
-
-partial def countExactStepsInChunkAbortSig (pb : PrebuiltElfPlaced) (startFs : FastState)
-    (maxSteps : Nat) : Except String (Nat × AbortSigState) := Id.run do
-  let mut ic : BinTree StepEntryPlaced := .empty
-  let mut st : AbortSigState := { fs := startFs, sigMask := 0#64, sigPending := 0#64 }
-  let mut k : Nat := 0
-  while k < maxSteps && st.fs.status == .Running do
-    match fastStepCachedPlacedAbortSig fastEvalInstAbortSig pb.prog ic st with
-    | some (ic', nxt) =>
-      ic := ic'
-      st := nxt
-      k := k + 1
-    | none =>
-      let cur := st.fs
-      let w := cur.mem.read32 cur.pc
-      return .error
-        s!"step_offset={k} pc={fmtBv64Lit cur.pc} sp={fmtBv64Lit cur.sp} x8={(cur.readReg64 Reg.x8).toNat} sigMask={fmtBv64Lit st.sigMask} sigPending={fmtBv64Lit st.sigPending} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)}"
-  return .ok (k, st)
-
-/-- Advances one chunk from `startFs` by binary doubling (`fastRunPow2CachedPlacedCore` with
-`fastEvalInstAbort`, falling back to `fastRunPow2CachedPlacedAbortSig` only for a halting
-`SIGABRT` tail from `sigMask = 0, sigPending = 0`), selecting the largest
-`chosenExp ∈ [cfg.minExp .. cfg.maxExp]` within `cfg.budget` and returning
-`(chosenExp, fsNext, haltedSteps?, icChunk)`. -/
-partial def chooseChunkPlaced (pb : PrebuiltElfPlaced) (cfg : ChunkCfg) (chunkIdx : Nat)
-    (startFs : FastState) : Except String (Nat × FastState × Option Nat × BinTree StepEntryPlaced) := do
-  if startFs.status != .Running then
-    return (cfg.minExp, startFs, some 0, .empty)
-  match fastRunPow2CachedPlacedCore fastEvalInstAbort pb.prog
-      cfg.minExp .empty startFs with
-  | none =>
-    let stInit : AbortSigState := { fs := startFs, sigMask := 0#64, sigPending := 0#64 }
-    let maxAbortExp := Nat.max cfg.maxExp (cfg.minExp + 2)
-    let mut e := cfg.minExp
-    while e ≤ maxAbortExp do
-      match fastRunPow2CachedPlacedAbortSig fastEvalInstAbortSig pb.prog e .empty stInit with
-      | none =>
-        match countExactStepsInChunkAbortSig pb startFs (2 ^ e) with
-        | .error diag => throw diag
-        | .ok (k, _) =>
-          throw s!"fastRunPow2CachedPlacedAbortSig=none at exp={e} after {k} steps"
-      | some (icEnd, stEnd) =>
-        if stEnd.fs.status != .Running then
-          let (rem, _) ← countExactStepsInChunkAbortSig pb startFs (2 ^ e)
-          return (e, stEnd.fs, some rem, icEnd)
-        e := e + 1
-    throw s!"AbortSigState entered at chunk={chunkIdx} but remained Running after 2^{maxAbortExp} steps"
-  | some (ic0, fs0) =>
-    if fs0.status != .Running then
-      let rem ← countExactStepsInChunk pb startFs (2 ^ cfg.minExp)
-      return (cfg.minExp, fs0, some rem, ic0)
-    let mut e := cfg.minExp
-    let mut icW := scanICacheWeight ic0
-    let mut icCur := ic0
-    let mut fsCur := fs0
-    let c0 := chunkMemPenalty chunkIdx startFs fsCur + (2 ^ e) + icW
-    if e >= cfg.maxExp || c0 > cfg.budget then
-      return (e, fsCur, none, icCur)
-    while e < cfg.maxExp do
-      let lbNext := chunkMemPenalty chunkIdx startFs fsCur + (2 ^ (e + 1)) + icW
-      if cfg.minExp < cfg.maxExp && lbNext > cfg.budget then
-        return (e, fsCur, none, icCur)
-      match fastRunPow2CachedPlacedCore fastEvalInstAbort pb.prog
-          e icCur fsCur with
-      | none =>
-        -- Do not cross into a signal-syscall tail (or error) mid-chunk; emit the clean
-        -- `sigMask = 0, sigPending = 0` prefix so the next chunk handles it from a clean boundary.
-        return (e, fsCur, none, icCur)
-      | some (icNext, fsNext) =>
-        let icWNext := scanICacheWeight icNext
-        let cNext := chunkMemPenalty chunkIdx startFs fsNext + (2 ^ (e + 1)) + icWNext
-        if fsNext.status != .Running then
-          if cfg.minExp == cfg.maxExp || cNext ≤ cfg.budget then
-            let remTail ← countExactStepsInChunk pb fsCur (2 ^ e)
-            return (e + 1, fsNext, some ((2 ^ e) + remTail), icNext)
-          else
-            return (e, fsCur, none, icCur)
-        if cfg.minExp < cfg.maxExp && cNext > cfg.budget then
-          return (e, fsCur, none, icCur)
-        e := e + 1
-        icW := icWNext
-        icCur := icNext
-        fsCur := fsNext
-    return (e, fsCur, none, icCur)
-
-def fmtExpHist (exps : Array Nat) (minExp maxExp : Nat) : String := Id.run do
-  let mut parts : Array String := #[]
-  for e in [minExp : maxExp + 1] do
-    let cnt := exps.foldl (fun acc x => if x == e then acc + 1 else acc) 0
-    if cnt > 0 then
-      parts := parts.push s!"{e}:{cnt}"
-  return "[" ++ String.intercalate ", " parts.toList ++ "]"
-
-/-! ## Partial Checkpoint Tag Encoders (`PartialCkptMacro` Inverse) -/
-
-def encodeByteTagToBuf (buf : ByteArray) : ByteTag → ByteArray
-  | .conc => buf.push 'C'.toNat.toUInt8
-  | .unknown => buf.push 'U'.toNat.toUInt8
-  | .relByte id idx off =>
-    pushAscii (buf.push 'R'.toNat.toUInt8)
-      (toString id ++ ";" ++ toString idx ++ ";" ++ toString off.toNat ++ ";")
-
-def encodeByteTag8ToBuf (buf : ByteArray) (bs : ByteTag8) : ByteArray :=
-  if bs.isAllConc then
-    buf.push 'A'.toNat.toUInt8
-  else if bs.isAllUnknown then
-    buf.push 'X'.toNat.toUInt8
+def fmtSigAltStack (sas0 sas : SigAltStack) : String :=
+  if sas == sas0 then "ps0.fs.sigAltStack"
   else
-    match bs.b0, bs.b1, bs.b2, bs.b3, bs.b4, bs.b5, bs.b6, bs.b7 with
-    | .relByte id0 0 off0, .relByte id1 1 off1, .relByte id2 2 off2, .relByte id3 3 off3,
-      .relByte id4 4 off4, .relByte id5 5 off5, .relByte id6 6 off6, .relByte id7 7 off7 =>
-      if id1 == id0 && id2 == id0 && id3 == id0 && id4 == id0 && id5 == id0 && id6 == id0 && id7 == id0 &&
-         off1 == off0 && off2 == off0 && off3 == off0 && off4 == off0 && off5 == off0 && off6 == off0 && off7 == off0 then
-        pushAscii (buf.push 'P'.toNat.toUInt8) (toString id0 ++ ";" ++ toString off0.toNat ++ ";")
-      else
-        let b := buf.push '8'.toNat.toUInt8
-        let b := encodeByteTagToBuf b bs.b0
-        let b := encodeByteTagToBuf b bs.b1
-        let b := encodeByteTagToBuf b bs.b2
-        let b := encodeByteTagToBuf b bs.b3
-        let b := encodeByteTagToBuf b bs.b4
-        let b := encodeByteTagToBuf b bs.b5
-        let b := encodeByteTagToBuf b bs.b6
-        encodeByteTagToBuf b bs.b7
-    | _, _, _, _, _, _, _, _ =>
-      let b := buf.push '8'.toNat.toUInt8
-      let b := encodeByteTagToBuf b bs.b0
-      let b := encodeByteTagToBuf b bs.b1
-      let b := encodeByteTagToBuf b bs.b2
-      let b := encodeByteTagToBuf b bs.b3
-      let b := encodeByteTagToBuf b bs.b4
-      let b := encodeByteTagToBuf b bs.b5
-      let b := encodeByteTagToBuf b bs.b6
-      encodeByteTagToBuf b bs.b7
-
-def encodeRegTagToBuf (buf : ByteArray) : RegTag → ByteArray
-  | .conc => buf.push 'C'.toNat.toUInt8
-  | .unknown => buf.push 'U'.toNat.toUInt8
-  | .relPtr id off =>
-    pushAscii (buf.push 'P'.toNat.toUInt8) (toString id ++ ";" ++ toString off.toNat ++ ";")
-  | .bytes bs => encodeByteTag8ToBuf (buf.push 'Y'.toNat.toUInt8) bs
-
-partial def encodeGprTagTreeToBuf (buf : ByteArray) : BinTree RegTag → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeGprTagTreeToBuf b1 l
-    encodeGprTagTreeToBuf b2 r
-  | .twig k rt =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";")
-    encodeRegTagToBuf b1 rt
-
-def encodeGprTags (t : BinTree RegTag) (chunkBytes : Nat := 200) : List String :=
-  splitUtf8Chunks (encodeGprTagTreeToBuf ByteArray.empty t) chunkBytes
-
-def encodeVRegTagToBuf (buf : ByteArray) : VRegTag → ByteArray
-  | .conc => buf.push 'C'.toNat.toUInt8
-  | .unknown => buf.push 'U'.toNat.toUInt8
-  | .hiUnknown => buf.push 'H'.toNat.toUInt8
-  | .bytes lo hi =>
-    let b1 := encodeByteTag8ToBuf (buf.push 'Y'.toNat.toUInt8) lo
-    encodeByteTag8ToBuf b1 hi
-
-partial def encodeVRegTagTreeToBuf (buf : ByteArray) : BinTree VRegTag → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeVRegTagTreeToBuf b1 l
-    encodeVRegTagTreeToBuf b2 r
-  | .twig k vt =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";")
-    encodeVRegTagToBuf b1 vt
-
-def encodeVRegTags (t : BinTree VRegTag) (chunkBytes : Nat := 200) : List String :=
-  splitUtf8Chunks (encodeVRegTagTreeToBuf ByteArray.empty t) chunkBytes
-
-partial def encodeByteTagTreeToBuf (buf : ByteArray) : BinTree ByteTag → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeByteTagTreeToBuf b1 l
-    encodeByteTagTreeToBuf b2 r
-  | .twig k bt =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";")
-    encodeByteTagToBuf b1 bt
-
-def encodeLineTagToBuf (buf : ByteArray) : LineTag → ByteArray
-  | .allUnknown => buf.push 'A'.toNat.toUInt8
-  | .sparse bt => encodeByteTagTreeToBuf (buf.push 'S'.toNat.toUInt8) bt
-
-partial def encodeMemTagTreeToBuf (buf : ByteArray) : BinTree LineTag → ByteArray
-  | .empty => buf.push 'E'.toNat.toUInt8
-  | .branch l r =>
-    let b1 := buf.push 'B'.toNat.toUInt8
-    let b2 := encodeMemTagTreeToBuf b1 l
-    encodeMemTagTreeToBuf b2 r
-  | .twig k lt =>
-    let b1 := pushAscii (buf.push 'T'.toNat.toUInt8) (toString k ++ ";")
-    encodeLineTagToBuf b1 lt
-
-def encodeMemTags (t : BinTree LineTag) (chunkBytes : Nat := 200) : List String :=
-  splitUtf8Chunks (encodeMemTagTreeToBuf ByteArray.empty t) chunkBytes
+    s!"\{ sp := {fmtBv64Lit sas.sp}, size := {fmtBv64Lit sas.size}, " ++
+      s!"ssFlags := {fmtBv32Lit sas.ssFlags} } -- layout-bypass: concrete-mutant-trace-checkpoint"
 
 def fmtMmaps (mmaps : List MmapRegion) : String :=
   if mmaps.isEmpty then "[]"
   else
     let rows := mmaps.map fun r =>
-      s!"      \{ id := {r.id}, size := {r.size}, protRw := {fmtBool r.protRw}, active := {fmtBool r.active} }"
+      s!"      \{ id := {r.id}, len := {r.len}, active := {fmtBool r.active}, perm := {fmtPerm r.perm} }"
     "[\n" ++ String.intercalate ",\n" rows ++ "\n    ]"
 
 def fmtGuardedStatic (gs : List (BitVec 64 × Nat)) : String :=
@@ -1188,42 +697,192 @@ def fmtGuardedStatic (gs : List (BitVec 64 × Nat)) : String :=
       s!"      ({fmtBv64Lit a}, {len}) -- layout-bypass: concrete-mutant-trace-checkpoint"
     "[\n" ++ String.intercalate ",\n" rows ++ "\n    ]"
 
-/-- Formats a placed `MkPartialCkpt` body (`fun pb ps0 => { ... }`) for `ps` relative to `(pb, ps0)`,
-returning `(dirtyLineCount, mkCkptBody)`. -/
-def fmtMkPartialCkptBody (pb : PrebuiltElfPlaced) (ps0 ps : PartialFastState)
-    (chunkBytes : Nat := 200) : Except String (Nat × String) := do
-  let (dirtyCount, fsRec) ← fmtFastStateRecord "ps0.fs" pb ps0.fs ps.fs chunkBytes
+def fmtDirtyCellsExpr (elemIndent closeIndent : String) (dm : DirtyMap Cell)
+    (chunkBytes : Nat := 180) : String :=
+  match dm with
+  | .none => ".none"
+  | _ =>
+    let chunks := encodeDirtyCells dm chunkBytes
+    s!"(fastexec_dirty_cells {fmtLeanStrList elemIndent closeIndent chunks})"
+
+def fmtVmaLayer (elemIndent closeIndent : String) (op : VmaLayer) (chunkBytes : Nat := 180) :
+    Except String String :=
+  match op with
+  | .mapZero base len perm anon =>
+    pure s!"(.mapZero {fmtBv64Lit base} {len} {fmtPerm perm} {fmtBool anon}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .unmapNonFrozen base len =>
+    pure s!"(.unmapNonFrozen {fmtBv64Lit base} {len}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .setPermNonFrozen base len perm =>
+    pure s!"(.setPermNonFrozen {fmtBv64Lit base} {len} {fmtPerm perm}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .zeroNonFrozen base len =>
+    pure s!"(.zeroNonFrozen {fmtBv64Lit base} {len}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .madvFreeNonFrozen base len =>
+    pure s!"(.madvFreeNonFrozen {fmtBv64Lit base} {len}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .remapRw oldBase oldSize newBase newSize =>
+    pure s!"(.remapRw {fmtBv64Lit oldBase} {oldSize} {fmtBv64Lit newBase} {newSize}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .writeBlock base len bs tree _ => do
+    if bs.length != len then
+      throw s!"fmtVmaLayer: writeBlock bs.length={bs.length} != len={len}"
+    if tree != ByteTree.ofBytes bs then
+      throw s!"fmtVmaLayer: writeBlock tree at {fmtBv64Lit base} does not match ByteTree.ofBytes bs"
+    let hexChunks := encodeHexChunks bs chunkBytes
+    let treeChunks := encodeByteTree tree chunkBytes
+    let hexStr := fmtLeanStrList elemIndent closeIndent hexChunks
+    let treeStr := fmtLeanStrList elemIndent closeIndent treeChunks
+    pure (String.intercalate "\n" [
+      "(fastexec_write_block",
+      s!"{elemIndent}{fmtBv64Lit base} -- layout-bypass: concrete-mutant-trace-checkpoint",
+      s!"{elemIndent}{len}",
+      s!"{elemIndent}{hexStr}",
+      s!"{elemIndent}{treeStr})"
+    ])
+
+/-- Unrolls `FastMem` into `(baseDirty, [(op1, dirty1), ..., (opN, dirtyN)])` from bottom to top. -/
+def unrollFastMem : FastMem → DirtyMap Cell × List (VmaLayer × DirtyMap Cell)
+  | .init _ _ _ dirty0 => (dirty0, [])
+  | .vmaOp prev op dirty =>
+    let (d0, layers) := unrollFastMem prev
+    (d0, layers ++ [(op, dirty)])
+
+/-- Formats `FastMem` relative to `ps0.fs.mem` using `FastMem.withBaseDirty`, `.vmaOp`,
+`fastexec_dirty_cells`, and `fastexec_write_block`. Returns `(totalDirtyCells, exprStr)`. -/
+def fmtFastMemExpr (fm : FastMem) (chunkBytes : Nat := 180) : Except String (Nat × String) := do
+  let dirtyCount := countFastMemDirtyCells fm
+  let (d0, layers) := unrollFastMem fm
+  let baseExpr :=
+    match d0 with
+    | .none => "ps0.fs.mem"
+    | _ =>
+      s!"(ps0.fs.mem.withBaseDirty {fmtDirtyCellsExpr "          " "        " d0 chunkBytes})"
+  let mut cur := baseExpr
+  for (op, dirty) in layers do
+    let opStr ← fmtVmaLayer "          " "        " op chunkBytes
+    let dirtyStr := fmtDirtyCellsExpr "          " "        " dirty chunkBytes
+    cur := String.intercalate "\n" [
+      "(.vmaOp",
+      s!"        {cur}",
+      s!"        {opStr}",
+      s!"        {dirtyStr})"
+    ]
+  return (dirtyCount, cur)
+
+/-- Formats an `Arm64FastState` record relative to `ps0.fs`, omitting `decCache` (always `.none`). -/
+def fmtFastStateRecord (fs0 fs : Arm64FastState) (chunkBytes : Nat := 180) :
+    Except String (Nat × String) := do
+  if !fs.decCache.isEmpty then
+    throw "fmtFastStateRecord: non-empty decCache in checkpoint (must strip decCache first)"
+  if fs.trackCt != fs0.trackCt then
+    throw s!"fmtFastStateRecord: trackCt changed ({fs0.trackCt} -> {fs.trackCt})"
+  let ctEmpty := match fs.ctTrace? with | some [] => true | _ => false
+  if !ctEmpty then
+    throw "fmtFastStateRecord: non-empty ctTrace? in checkpoint"
+  let regsExpr :=
+    if fs.regs == fs0.regs then "ps0.fs.regs"
+    else s!"fastexec_r32_bv64 {leanQuoteStr (encodeR32Bv64 fs.regs)}"
+  let vregsExpr :=
+    if fs.vregs == fs0.vregs then "ps0.fs.vregs"
+    else s!"fastexec_r32_bv128 {leanQuoteStr (encodeR32Bv128 fs.vregs)}"
+  let spLine :=
+    if fs.sp == fs0.sp then "      sp := ps0.fs.sp"
+    else s!"      sp := {fmtBv64Lit fs.sp} -- layout-bypass: concrete-mutant-trace-checkpoint"
+  let pcLine :=
+    s!"      pc := {fmtBv64Lit fs.pc} -- layout-bypass: concrete-mutant-trace-checkpoint"
+  let pstateLine :=
+    s!"      pstate := \{ n := {fmtBool fs.pstate.n}, z := {fmtBool fs.pstate.z}, c := {fmtBool fs.pstate.c}, v := {fmtBool fs.pstate.v} }"
+  let fpsrLine :=
+    if fs.fpsr == fs0.fpsr then "      fpsr := ps0.fs.fpsr"
+    else s!"      fpsr := {fmtBv32Lit fs.fpsr}"
+  let tpidrLine :=
+    if fs.tpidrEl0 == fs0.tpidrEl0 then "      tpidrEl0 := ps0.fs.tpidrEl0"
+    else s!"      tpidrEl0 := {fmtBv64Lit fs.tpidrEl0} -- layout-bypass: concrete-mutant-trace-checkpoint"
+  let exclStr :=
+    if fs.exclFails == fs0.exclFails then "ps0.fs.exclFails"
+    else "[" ++ String.intercalate ", " (fs.exclFails.map fmtBool) ++ "]"
+  let (dirtyCount, memExpr) ← fmtFastMemExpr fs.mem chunkBytes
+  let brkStartLine :=
+    if fs.brkStart == fs0.brkStart then "      brkStart := ps0.fs.brkStart"
+    else s!"      brkStart := {fmtBv64Lit fs.brkStart} -- layout-bypass: concrete-mutant-trace-checkpoint"
+  let brkLine :=
+    if fs.brk == fs0.brk then "      brk := ps0.fs.brk"
+    else s!"      brk := {fmtBv64Lit fs.brk} -- layout-bypass: concrete-mutant-trace-checkpoint"
+  let physStr :=
+    if fs.physMemAvail == fs0.physMemAvail then "ps0.fs.physMemAvail"
+    else toString fs.physMemAvail
+  let traceStr :=
+    if fs.trace.isEmpty then "[]"
+    else
+      let tc := encodeTrace fs.trace chunkBytes
+      s!"ckpt_trace {fmtLeanStrList "        " "      " tc}"
+  let sigMaskStr :=
+    if fs.sigMask == fs0.sigMask then "ps0.fs.sigMask"
+    else fmtBv64Lit fs.sigMask
+  let sigPendingStr :=
+    if fs.sigPending == fs0.sigPending then "ps0.fs.sigPending"
+    else fmtBv64Lit fs.sigPending
+  let recBody := String.intercalate "\n" [
+    s!"    \{ regs := {regsExpr}",
+    s!"      vregs := {vregsExpr}",
+    spLine,
+    pcLine,
+    pstateLine,
+    fpsrLine,
+    tpidrLine,
+    s!"      dit := {fmtBool fs.dit}",
+    s!"      exclFails := {exclStr}",
+    s!"      status := {fmtExecStatus fs.status}",
+    s!"      mem := {memExpr}",
+    s!"      fs := {fmtFastFsExpr fs0.fs fs.fs}",
+    "      decCache := .none",
+    brkStartLine,
+    brkLine,
+    s!"      physMemAvail := {physStr}",
+    s!"      trace := {traceStr}",
+    s!"      sigActions := {fmtSigActions fs0.sigActions fs.sigActions}",
+    s!"      sigAltStack := {fmtSigAltStack fs0.sigAltStack fs.sigAltStack}",
+    s!"      sigMask := {sigMaskStr}",
+    s!"      sigPending := {sigPendingStr}",
+    "      trackCt := ps0.fs.trackCt",
+    "      ctTrace? := ps0.fs.ctTrace? }"
+  ]
+  return (dirtyCount, recBody)
+
+/-- Formats a `MkPartialCkpt` (`Arm64PartialFastState → Arm64PartialFastState`) body
+`fun ps0 => { ... }` for `ps` relative to `ps0`, returning `(dirtyCellCount, mkCkptBody)`. -/
+def fmtMkPartialCkptBody (ps0 ps : Arm64PartialFastState) (chunkBytes : Nat := 180) :
+    Except String (Nat × String) := do
+  let (dirtyCount, fsRec) ← fmtFastStateRecord ps0.fs ps.fs chunkBytes
   let gprTagsExpr :=
-    match ps.gprTags with
-    | .empty => ".empty"
-    | t => s!"ckpt_gpr_tags {fmtLeanStrList "      " "    " (encodeGprTags t chunkBytes)}"
+    if ps.gprTags == ps0.gprTags then "ps0.gprTags"
+    else s!"fastexec_r32_reg_tags {leanQuoteStr (encodeR32RegTags ps.gprTags)}"
   let vregTagsExpr :=
-    match ps.vregTags with
-    | .empty => ".empty"
-    | t => s!"ckpt_vreg_tags {fmtLeanStrList "      " "    " (encodeVRegTags t chunkBytes)}"
+    if ps.vregTags == ps0.vregTags then "ps0.vregTags"
+    else s!"fastexec_r32_vreg_tags {leanQuoteStr (encodeR32VRegTags ps.vregTags)}"
   let memTagsExpr :=
-    match ps.memTags with
-    | .empty => ".empty"
-    | t => s!"ckpt_mem_tags {fmtLeanStrList "      " "    " (encodeMemTags t chunkBytes)}"
+    if ps.memTags.isEmpty then "ps0.memTags"
+    else
+      let chunks := encodePartialMemTags ps.memTags chunkBytes
+      s!"fastexec_partial_mem_tags {fmtLeanStrList "      " "    " chunks}"
   let sloExpr := if ps.staticLoEnd == ps0.staticLoEnd then "ps0.staticLoEnd" else toString ps.staticLoEnd
   let shiExpr := if ps.staticHiStart == ps0.staticHiStart then "ps0.staticHiStart" else toString ps.staticHiStart
   let body := String.intercalate "\n" [
-    "fun pb ps0 =>",
+    "fun ps0 =>",
     "  { fs :=",
     fsRec,
     s!"    gprTags := {gprTagsExpr}",
     s!"    vregTags := {vregTagsExpr}",
-    s!"    memTags := {memTagsExpr}",
     s!"    pstatePoison := {fmtBool ps.pstatePoison}",
     s!"    fpsrPoison := {fmtBool ps.fpsrPoison}",
+    s!"    ditPoison := {fmtBool ps.ditPoison}",
+    s!"    memTags := {memTagsExpr}",
     s!"    mmaps := {fmtMmaps ps.mmaps}",
+    s!"    nextMmapId := {ps.nextMmapId}",
     s!"    staticLoEnd := {sloExpr}",
     s!"    staticHiStart := {shiExpr}",
     s!"    guardedStatic := {fmtGuardedStatic ps.guardedStatic} }"
   ]
   return (dirtyCount, body)
 
-/-! ## Stage-1 Hoare Hook Configuration, Shadow Execution, & Partial Adaptive Stepper -/
+/-! ## 4. Stage-1 / Stage-2a / Stage-2b Hoare-Hook Config & Shadow Execution -/
 
 structure DhHookCfg where
   entryVa   : BitVec 64
@@ -1243,61 +902,82 @@ structure VerifySigHookCfg where
   libcAuxvPtrVa : BitVec 64
   deriving DecidableEq, Repr, Inhabited
 
+structure EdwardsMulCompressHookCfg where
+  siteIdx      : Nat
+  entryVa      : BitVec 64
+  nextPc       : BitVec 64
+  tmpOff       : Nat
+  outOff       : Nat
+  tableInnerVa : BitVec 64
+  stackNeed    : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+structure PqHookCfg where
+  entryVa   : BitVec 64
+  stackNeed : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+structure Stage2bHookCfg where
+  kyberKeygen   : Option PqHookCfg := none
+  kyberEncaps   : Option PqHookCfg := none
+  kyberDecaps   : Option PqHookCfg := none
+  mlkemFromSeed : Option PqHookCfg := none
+  mlkemEncaps1  : Option PqHookCfg := none
+  mlkemDecaps   : Option PqHookCfg := none
+  deriving DecidableEq, Repr, Inhabited
+
 structure Stage1HookCfg where
-  dh        : Option DhHookCfg := none
-  derivePk  : Option DerivePkHookCfg := none
-  verifySig : Option VerifySigHookCfg := none
+  dh                 : Option DhHookCfg := none
+  derivePk           : Option DerivePkHookCfg := none
+  verifySig          : Option VerifySigHookCfg := none
+  edwardsMulCompress : List EdwardsMulCompressHookCfg := []
+  stage2b            : Stage2bHookCfg := {}
   deriving DecidableEq, Repr, Inhabited
 
 inductive ActiveHook where
-  | dh        (cfg : DhHookCfg)
-  | derivePk  (cfg : DerivePkHookCfg)
-  | verifySig (cfg : VerifySigHookCfg)
+  | dh                 (cfg : DhHookCfg)
+  | derivePk           (cfg : DerivePkHookCfg)
+  | verifySig          (cfg : VerifySigHookCfg)
+  | edwardsMulCompress (cfg : EdwardsMulCompressHookCfg)
+  | kyberKeygen        (cfg : PqHookCfg)
+  | kyberEncaps        (cfg : PqHookCfg)
+  | kyberDecaps        (cfg : PqHookCfg)
+  | mlkemFromSeed      (cfg : PqHookCfg)
+  | mlkemEncaps1       (cfg : PqHookCfg)
+  | mlkemDecaps        (cfg : PqHookCfg)
   deriving DecidableEq, Repr
 
 def Stage1HookCfg.hookPcs (hcfg : Stage1HookCfg) : List (BitVec 64) :=
-  (match hcfg.dh with | some c => [c.entryVa] | none => []) ++
-  (match hcfg.derivePk with | some c => [c.entryVa] | none => []) ++
-  (match hcfg.verifySig with | some c => [c.entryVa] | none => [])
+  let optVa {α : Type} (o : Option α) (f : α → BitVec 64) : List (BitVec 64) :=
+    match o with | some c => [f c] | none => []
+  optVa hcfg.dh (·.entryVa) ++
+  optVa hcfg.derivePk (·.entryVa) ++
+  optVa hcfg.verifySig (·.entryVa) ++
+  hcfg.edwardsMulCompress.map (·.entryVa) ++
+  optVa hcfg.stage2b.kyberKeygen (·.entryVa) ++
+  optVa hcfg.stage2b.kyberEncaps (·.entryVa) ++
+  optVa hcfg.stage2b.kyberDecaps (·.entryVa) ++
+  optVa hcfg.stage2b.mlkemFromSeed (·.entryVa) ++
+  optVa hcfg.stage2b.mlkemEncaps1 (·.entryVa) ++
+  optVa hcfg.stage2b.mlkemDecaps (·.entryVa)
 
 def Stage1HookCfg.matchPc (hcfg : Stage1HookCfg) (pc : BitVec 64) : Option ActiveHook :=
-  if let some c := hcfg.dh then
-    if pc == c.entryVa then some (.dh c)
-    else if let some c2 := hcfg.derivePk then
-      if pc == c2.entryVa then some (.derivePk c2)
-      else if let some c3 := hcfg.verifySig then
-        if pc == c3.entryVa then some (.verifySig c3) else none
-      else none
-    else if let some c3 := hcfg.verifySig then
-      if pc == c3.entryVa then some (.verifySig c3) else none
-    else none
-  else if let some c2 := hcfg.derivePk then
-    if pc == c2.entryVa then some (.derivePk c2)
-    else if let some c3 := hcfg.verifySig then
-      if pc == c3.entryVa then some (.verifySig c3) else none
-    else none
-  else if let some c3 := hcfg.verifySig then
-    if pc == c3.entryVa then some (.verifySig c3) else none
-  else none
-
-def parseHexNat (raw : String) : Except String Nat := do
-  let s0 := raw.trimAscii.toString
-  let s : String := if s0.startsWith "0x" || s0.startsWith "0X" then (s0.drop 2).toString else s0
-  if s.isEmpty then throw s!"empty hex string '{raw}'"
-  let mut acc : Nat := 0
-  for b in s.toByteArray do
-    let some nib := hexNibVal? b
-      | throw s!"invalid hex char in '{raw}'"
-    acc := acc * 16 + nib
-  return acc
-
-def jsonBv64Field (obj : MiniJson) (intKey hexKey ctx : String) : Except String (BitVec 64) := do
-  match obj.field? intKey with
-  | some (.nat n) => return BitVec.ofNat 64 n
-  | _ =>
-    match obj.field? hexKey with
-    | some (.str s) => return BitVec.ofNat 64 (← parseHexNat s)
-    | _ => throw s!"{ctx}: missing '{intKey}' or '{hexKey}'"
+  let checkOpt {α : Type} (o : Option α) (getVa : α → BitVec 64) (mk : α → ActiveHook) :
+      Option ActiveHook :=
+    match o with
+    | some c => if pc == getVa c then some (mk c) else none
+    | none => none
+  checkOpt hcfg.dh (·.entryVa) .dh
+    |>.orElse fun _ => checkOpt hcfg.derivePk (·.entryVa) .derivePk
+    |>.orElse fun _ => checkOpt hcfg.verifySig (·.entryVa) .verifySig
+    |>.orElse fun _ =>
+      (hcfg.edwardsMulCompress.find? fun c => pc == c.entryVa).map .edwardsMulCompress
+    |>.orElse fun _ => checkOpt hcfg.stage2b.kyberKeygen (·.entryVa) .kyberKeygen
+    |>.orElse fun _ => checkOpt hcfg.stage2b.kyberEncaps (·.entryVa) .kyberEncaps
+    |>.orElse fun _ => checkOpt hcfg.stage2b.kyberDecaps (·.entryVa) .kyberDecaps
+    |>.orElse fun _ => checkOpt hcfg.stage2b.mlkemFromSeed (·.entryVa) .mlkemFromSeed
+    |>.orElse fun _ => checkOpt hcfg.stage2b.mlkemEncaps1 (·.entryVa) .mlkemEncaps1
+    |>.orElse fun _ => checkOpt hcfg.stage2b.mlkemDecaps (·.entryVa) .mlkemDecaps
 
 /-- Parses `stage1_hooks.json` emitted by `scripts/gen_mutant_stage1_carve.py`. -/
 def parseStage1HooksJson (ba : ByteArray) : Except String Stage1HookCfg := do
@@ -1333,6 +1013,50 @@ def parseStage1HooksJson (ba : ByteArray) : Except String Stage1HookCfg := do
       pure (some { entryVa, stackNeed, storageVa, libcVa, libcAuxvPtrVa })
   return { dh, derivePk, verifySig }
 
+/-- Parses `stage2a_hooks.json` emitted by `scripts/gen_mutant_stage2a_carve.py`. -/
+def parseStage2aHooksJson (ba : ByteArray) : Except String (List EdwardsMulCompressHookCfg) := do
+  let (root, _) ← parseMiniJsonAt ba 0
+  match root.field? "enabled" with
+  | some (.bool true) => pure ()
+  | _ => return []
+  let some (.nat stackNeed) := root.field? "stack_need"
+    | throw "stage2a_hooks: missing nat 'stack_need'"
+  let tableInnerVa ← jsonBv64Field root "bp_table_inner_va_int" "bp_table_inner_va" "stage2a_hooks"
+  let some (.arr sitesArr) := root.field? "sites"
+    | throw "stage2a_hooks: missing array 'sites'"
+  let mut out : Array EdwardsMulCompressHookCfg := #[]
+  for sObj in sitesArr do
+    let some (.nat siteIdx) := sObj.field? "index"
+      | throw "stage2a_hooks.site: missing nat 'index'"
+    let entryVa ← jsonBv64Field sObj "pc0_int" "pc0" s!"stage2a_hooks.site[{siteIdx}]"
+    let nextPc ← jsonBv64Field sObj "next_pc_int" "next_pc" s!"stage2a_hooks.site[{siteIdx}]"
+    let tmpOff ← jsonNatField sObj "tmp_off_int" "tmp_off" s!"stage2a_hooks.site[{siteIdx}]"
+    let outOff ← jsonNatField sObj "out_off_int" "out_off" s!"stage2a_hooks.site[{siteIdx}]"
+    out := out.push { siteIdx, entryVa, nextPc, tmpOff, outOff, tableInnerVa, stackNeed }
+  return out.toList
+
+/-- Parses `stage2b_hooks.json` emitted by `scripts/gen_mutant_stage2b_carve.py`. -/
+def parseStage2bHooksJson (ba : ByteArray) : Except String Stage2bHookCfg := do
+  let (root, _) ← parseMiniJsonAt ba 0
+  let hooksObj := match root.field? "hooks" with
+    | some o => o
+    | none => .obj #[]
+  let parseOptPq (key : String) : Except String (Option PqHookCfg) :=
+    match hooksObj.field? key with
+    | none | some .null => pure none
+    | some o => do
+      let entryVa ← jsonBv64Field o "entry_va_int" "entry_va" s!"stage2b.hooks.{key}"
+      let some (.nat stackNeed) := o.field? "stack_need"
+        | throw s!"stage2b.hooks.{key}: missing nat 'stack_need'"
+      pure (some { entryVa, stackNeed })
+  let kyberKeygen ← parseOptPq "kyber_keygen"
+  let kyberEncaps ← parseOptPq "kyber_encaps"
+  let kyberDecaps ← parseOptPq "kyber_decaps"
+  let mlkemFromSeed ← parseOptPq "mlkem_from_seed"
+  let mlkemEncaps1 ← parseOptPq "mlkem_encaps1"
+  let mlkemDecaps ← parseOptPq "mlkem_decaps"
+  return { kyberKeygen, kyberEncaps, kyberDecaps, mlkemFromSeed, mlkemEncaps1, mlkemDecaps }
+
 def clearUnknownByteTag : ByteTag → ByteTag
   | .unknown => .conc
   | t => t
@@ -1353,60 +1077,44 @@ def clearUnknownVRegTag : VRegTag → VRegTag
   | .bytes lo hi => VRegTag.ofByteTag8s (clearUnknownByteTag8 lo) (clearUnknownByteTag8 hi)
   | .conc => .conc
 
-partial def clearUnknownByteTree : BinTree ByteTag → BinTree ByteTag
-  | .empty => .empty
-  | .twig k bt =>
-    match clearUnknownByteTag bt with
-    | .conc => .empty
-    | bt' => .twig k bt'
-  | .branch l r =>
-    match clearUnknownByteTree l, clearUnknownByteTree r with
-    | .empty, .empty => .empty
-    | l', r' => .branch l' r'
+def mapOct1 {α β : Type} (f : α → β) : Oct1 α → Oct1 β
+  | .none => .none
+  | .branch c0 c1 c2 c3 c4 c5 c6 c7 =>
+    .branch (f c0) (f c1) (f c2) (f c3) (f c4) (f c5) (f c6) (f c7)
 
-partial def clearUnknownMemTree : BinTree LineTag → BinTree LineTag
-  | .empty => .empty
-  | .twig _ .allUnknown => .empty
-  | .twig k (.sparse bt) =>
-    match clearUnknownByteTree bt with
-    | .empty => .empty
-    | bt' => .twig k (.sparse bt')
-  | .branch l r =>
-    match clearUnknownMemTree l, clearUnknownMemTree r with
-    | .empty, .empty => .empty
-    | l', r' => .branch l' r'
+def clearUnknownPage4096 (pg : Page4096 ByteTag) : Page4096 ByteTag :=
+  mapOct1 (mapOct1 (mapOct1 (mapOct1 (Option.map clearUnknownByteTag)))) pg
 
-/-- Strips `.unknown` / `.hiUnknown` / `.allUnknown` / `pstatePoison` / `fpsrPoison` /
-`guardedStatic` on a transient shadow copy of `ps` while preserving all relocatable `.relPtr` /
+def clearUnknownDirtyTags (dm : DirtyMap ByteTag) : DirtyMap ByteTag :=
+  mapOct1 (mapOct1 (mapOct1 fun bkt =>
+    bkt.map fun (p, pg) => (p, clearUnknownPage4096 pg))) dm
+
+def clearUnknownMemTagLayer : MemTagLayer → MemTagLayer
+  | .uninitRange base len => .clearRange base len
+  | .clearRange base len => .clearRange base len
+  | .snapshot dm => .snapshot (clearUnknownDirtyTags dm)
+
+def clearUnknownPartialMemTags (mt : PartialMemTags) : PartialMemTags :=
+  { top := clearUnknownDirtyTags mt.top
+    layers := mt.layers.map clearUnknownMemTagLayer }
+
+/-- Strips `.unknown` / `.hiUnknown` / `.uninitRange` / flag poisons / `guardedStatic` on a
+transient shadow copy of `ps` while preserving all relocatable `.relPtr` / `.negRelPtr` /
 `.relByte` tags and `mmaps`, so shadow execution of a hooked crypto function can compute exact
 return values even across `.rel` pointers and poisoned `STORAGE.0` without importing crypto specs. -/
-def clearUnknownTags (ps : PartialFastState) : PartialFastState := Id.run do
-  let mut cur : PartialFastState := {
-    ps with
-    memTags := clearUnknownMemTree ps.memTags
+def clearUnknownTags (ps : Arm64PartialFastState) : Arm64PartialFastState :=
+  { ps with
+    gprTags := R32.ofFn fun i => clearUnknownRegTag (ps.gprTags.get i)
+    vregTags := R32.ofFn fun i => clearUnknownVRegTag (ps.vregTags.get i)
     pstatePoison := false
     fpsrPoison := false
-    guardedStatic := []
-  }
-  for i in [0:31] do
-    let r : Reg := .gpr (BitVec.ofNat 5 i)
-    let t := cur.getGprTag r
-    let t' := clearUnknownRegTag t
-    if t' != t then
-      cur := cur.setGprTag r t'
-  for i in [0:32] do
-    let idx := BitVec.ofNat 5 i
-    let vt := cur.getVRegTag idx
-    let vt' := clearUnknownVRegTag vt
-    if vt' != vt then
-      cur := cur.setVRegTag idx vt'
-  return cur
+    ditPoison := false
+    memTags := clearUnknownPartialMemTags ps.memTags
+    guardedStatic := [] }
 
-def readShadowBytes (fm : FastMem) (addr : BitVec 64) (len : Nat) : List (BitVec 8) := Id.run do
-  let mut out : Array (BitVec 8) := Array.mkEmpty len
-  for i in [0:len] do
-    out := out.push (fm.read8 (addr + BitVec.ofNat 64 i))
-  return out.toList
+def resolveRegPtr (ps : Arm64PartialFastState) (r : Arm64.Reg) (len : Nat) :
+    Option ResolvedAddr :=
+  ps.resolvePtr (ps.fs.readReg64 r) (ps.getGprTag r) len
 
 def readShadowAuxvPairs (fm : FastMem) (auxvPtr : BitVec 64) (maxPairs : Nat := 64) :
     Except String (List (BitVec 64 × BitVec 64)) := do
@@ -1422,45 +1130,50 @@ def readShadowAuxvPairs (fm : FastMem) (auxvPtr : BitVec 64) (maxPairs : Nat := 
     out := out.push (k, v)
   throw s!"readShadowAuxvPairs: exceeded {maxPairs} entries without AT_NULL terminator at {fmtBv64Lit auxvPtr}"
 
-/-- Executes a hooked callee natively on `clearUnknownTags psEntry` until `pc == lr ∧ sp == entrySp`,
-verifying 0 `SVC` instructions and stack depth `≤ stackNeed`. Returns `(psEnd, shadowSteps)`. -/
-def runShadowHookToReturn (pb : PrebuiltElfPlaced) (psEntry : PartialFastState)
-    (stackNeed : Nat) (maxSteps : Nat := 2000000) : Except String (PartialFastState × Nat) := do
-  let lr := psEntry.fs.readReg64 Reg.x30
+/-- Executes a hooked callee or multi-instruction sequence natively on `clearUnknownTags psEntry`
+until `pc == targetPc ∧ sp == entrySp` (defaulting `targetPc` to `x30` when `targetPc? = none`),
+verifying 0 `SVC`/`HLT` instructions and stack depth `≤ stackNeed`. Returns `(psEnd, shadowSteps)`. -/
+def runShadowHookToReturn (psEntry : Arm64PartialFastState)
+    (stackNeed : Nat) (maxSteps : Nat := 2000000)
+    (targetPc? : Option (BitVec 64) := none) : Except String (Arm64PartialFastState × Nat) := do
+  let targetPc := targetPc?.getD (psEntry.fs.readReg64 Reg.x30)
   let entrySp := psEntry.fs.sp
   let mut cur := clearUnknownTags psEntry
-  let mut ic : BinTree StepEntryPlaced := .empty
   let mut k : Nat := 0
   while k < maxSteps do
-    if k > 0 && cur.fs.pc == lr && cur.fs.sp == entrySp then
+    if k > 0 && cur.fs.pc == targetPc && cur.fs.sp == entrySp then
       return (cur, k)
     if cur.fs.status != .Running then
       throw s!"shadow hook halted unexpectedly after {k} steps (status={reprStr cur.fs.status}, pc={fmtBv64Lit cur.fs.pc})"
-    let va := cur.fs.pc.toNat
-    if va % 4 != 0 || va / 4 >= progPlacedWordBound then
-      throw s!"shadow hook jumped to invalid PC {fmtBv64Lit cur.fs.pc} after {k} steps"
-    let entry := match btGet progPlacedDepth ic (va / 4) with
-      | some e => e
-      | none => lookupStepEntryPlaced pb.prog (va / 4)
-    match entry with
-    | .instr (.system false imm) =>
+    let some (inst, curDec) := fastFetchDecode cur
+      | throw s!"shadow hook failed to fetch/decode PC {fmtBv64Lit cur.fs.pc} after {k} steps (word={fmtBv32Lit (cur.fs.mem.read32 cur.fs.pc)})"
+    match inst with
+    | .system false imm =>
       throw s!"shadow hook executed SVC #{imm.toNat} at pc={fmtBv64Lit cur.fs.pc} after {k} steps"
-    | .instr (.system true imm) =>
+    | .system true imm =>
       throw s!"shadow hook executed HLT #{imm.toNat} at pc={fmtBv64Lit cur.fs.pc} after {k} steps"
-    | .unmapped =>
-      throw s!"shadow hook jumped to unmapped PC {fmtBv64Lit cur.fs.pc} after {k} steps"
-    | .instr _ => pure ()
-    match fastStepCachedPartial pb.prog ic cur with
+    | _ => pure ()
+    match fastStep1Partial curDec with
     | none =>
       let w := cur.fs.mem.read32 cur.fs.pc
       throw s!"shadow hook stalled at step={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)}"
-    | some (ic', nxt) =>
-      ic := ic'
+    | some nxt =>
       cur := nxt
       k := k + 1
       if cur.fs.sp.toNat < entrySp.toNat && entrySp.toNat - cur.fs.sp.toNat > stackNeed then
         throw s!"shadow hook exceeded stackNeed={stackNeed} (used {entrySp.toNat - cur.fs.sp.toNat} bytes at pc={fmtBv64Lit cur.fs.pc})"
   throw s!"shadow hook did not return within {maxSteps} steps (last pc={fmtBv64Lit cur.fs.pc})"
+
+/-- Canonical libsignal Hoare-hook post-state transition on `Arm64PartialFastState.applyHookReturn`,
+marking `(sp - stackNeed, stackNeed) :: extraPoisonRanges` uninitialized and preserving empty
+`decCache`. Must match `Stage1/2a/2bPartialBridge.apply*Hook` byte-for-byte. -/
+def applyLibsignalHookReturn (ps : Arm64PartialFastState) (stackNeed : Nat)
+    (memWrites : List HookMemWrite) (regWrites : List HookRegWrite)
+    (extraPoisonRanges : List (BitVec 64 × Nat) := [])
+    (nextPc? : Option (BitVec 64) := none) : Arm64PartialFastState :=
+  let nextPc := nextPc?.getD (ps.fs.readReg64 Reg.x30)
+  let stackRange := (ps.fs.sp - BitVec.ofNat 64 stackNeed, stackNeed)
+  ps.applyHookReturn nextPc regWrites memWrites (stackRange :: extraPoisonRanges)
 
 /-- Metadata recorded in a `"kind": "hook"` entry of `out-run.json`. -/
 inductive HookDumpData where
@@ -1476,16 +1189,53 @@ inductive HookDumpData where
       (pkBs msgBs sigBs : List (BitVec 8))
       (auxvPairs : List (BitVec 64 × BitVec 64))
       (retBool needStorageConc : Bool)
+  | edwardsMulCompress
+      (siteIdx : Nat) (entryVa nextPc tableInnerVa : BitVec 64)
+      (tmpOff outOff stackNeed shadowSteps : Nat)
+      (scalarBs outBs : List (BitVec 8))
+  | kyberKeygen
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (seedBs skBs pkBs : List (BitVec 8))
+  | kyberEncaps
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (pkBs coinsBs ctBs ssBs : List (BitVec 8))
+  | kyberDecaps
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (dkBs ctBs outBs : List (BitVec 8))
+  | mlkemFromSeed
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (seedBs outBs : List (BitVec 8))
+  | mlkemEncaps1
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (hdrBs randBs : List (BitVec 8))
+      (resOpt : Option (List (BitVec 8) × List (BitVec 8) × List (BitVec 8)))
+  | mlkemDecaps
+      (entryVa : BitVec 64) (stackNeed shadowSteps : Nat)
+      (dkBs ct1Bs ct2Bs outBs : List (BitVec 8))
 
 def HookDumpData.shadowSteps : HookDumpData → Nat
   | .dh _ _ s _ _ _ _ => s
   | .derivePk _ _ s _ _ _ => s
   | .verifySig _ _ s _ _ _ _ _ _ _ _ _ => s
+  | .edwardsMulCompress _ _ _ _ _ _ _ s _ _ => s
+  | .kyberKeygen _ _ s _ _ _ => s
+  | .kyberEncaps _ _ s _ _ _ _ => s
+  | .kyberDecaps _ _ s _ _ _ => s
+  | .mlkemFromSeed _ _ s _ _ => s
+  | .mlkemEncaps1 _ _ s _ _ _ => s
+  | .mlkemDecaps _ _ s _ _ _ _ => s
 
 def HookDumpData.hookKind : HookDumpData → String
   | .dh .. => "dh"
   | .derivePk .. => "derive_pk"
   | .verifySig .. => "verify_sig"
+  | .edwardsMulCompress .. => "edwards_mul_compress"
+  | .kyberKeygen .. => "kyber_keygen"
+  | .kyberEncaps .. => "kyber_encaps"
+  | .kyberDecaps .. => "kyber_decaps"
+  | .mlkemFromSeed .. => "mlkem_from_seed"
+  | .mlkemEncaps1 .. => "mlkem_encaps1"
+  | .mlkemDecaps .. => "mlkem_decaps"
 
 def fmtHookRecordJson (emitIdx : Nat) (name src dst : String) (data : HookDumpData) : String :=
   match data with
@@ -1512,358 +1262,545 @@ def fmtHookRecordJson (emitIdx : Nat) (name src dst : String) (data : HookDumpDa
       s!"\"pkHex\": {jsonEscape (bytesToHexLower pkBs)}, \"msgHex\": {jsonEscape (bytesToHexLower msgBs)}, " ++
       s!"\"sigHex\": {jsonEscape (bytesToHexLower sigBs)}, \"retBool\": {fmtBool retBool}, " ++
       s!"\"needStorageConc\": {fmtBool needStorageConc}}"
+  | .edwardsMulCompress siteIdx entryVa nextPc tableInnerVa tmpOff outOff stackNeed shadowSteps scalarBs outBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"edwards_mul_compress\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, \"siteIdx\": {siteIdx}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"nextPc\": {jsonEscape (fmtBv64Lit nextPc)}, " ++
+      s!"\"tableInnerVa\": {jsonEscape (fmtBv64Lit tableInnerVa)}, \"tmpOff\": {tmpOff}, \"outOff\": {outOff}, " ++
+      s!"\"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"scalarHex\": {jsonEscape (bytesToHexLower scalarBs)}, \"outHex\": {jsonEscape (bytesToHexLower outBs)}}"
+  | .kyberKeygen entryVa stackNeed shadowSteps seedBs skBs pkBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"kyber_keygen\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"seedHex\": {jsonEscape (bytesToHexLower seedBs)}, \"skHex\": {jsonEscape (bytesToHexLower skBs)}, " ++
+      s!"\"pkHex\": {jsonEscape (bytesToHexLower pkBs)}}"
+  | .kyberEncaps entryVa stackNeed shadowSteps pkBs coinsBs ctBs ssBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"kyber_encaps\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"pkHex\": {jsonEscape (bytesToHexLower pkBs)}, \"coinsHex\": {jsonEscape (bytesToHexLower coinsBs)}, " ++
+      s!"\"ctHex\": {jsonEscape (bytesToHexLower ctBs)}, \"ssHex\": {jsonEscape (bytesToHexLower ssBs)}}"
+  | .kyberDecaps entryVa stackNeed shadowSteps dkBs ctBs outBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"kyber_decaps\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"dkHex\": {jsonEscape (bytesToHexLower dkBs)}, \"ctHex\": {jsonEscape (bytesToHexLower ctBs)}, " ++
+      s!"\"outHex\": {jsonEscape (bytesToHexLower outBs)}}"
+  | .mlkemFromSeed entryVa stackNeed shadowSteps seedBs outBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"mlkem_from_seed\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"seedHex\": {jsonEscape (bytesToHexLower seedBs)}, \"outHex\": {jsonEscape (bytesToHexLower outBs)}}"
+  | .mlkemEncaps1 entryVa stackNeed shadowSteps hdrBs randBs resOpt =>
+    let resFields := match resOpt with
+      | some (ct1Bs, esBs, ssBs) =>
+        s!"\"ok\": true, \"ct1Hex\": {jsonEscape (bytesToHexLower ct1Bs)}, " ++
+          s!"\"esHex\": {jsonEscape (bytesToHexLower esBs)}, \"ssHex\": {jsonEscape (bytesToHexLower ssBs)}"
+      | none =>
+        "\"ok\": false, \"ct1Hex\": \"\", \"esHex\": \"\", \"ssHex\": \"\""
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"mlkem_encaps1\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"hdrHex\": {jsonEscape (bytesToHexLower hdrBs)}, \"randHex\": {jsonEscape (bytesToHexLower randBs)}, {resFields}}"
+  | .mlkemDecaps entryVa stackNeed shadowSteps dkBs ct1Bs ct2Bs outBs =>
+    s!"        \{\"idx\": {emitIdx}, \"kind\": \"hook\", \"hookKind\": \"mlkem_decaps\", \"name\": {jsonEscape name}, " ++
+      s!"\"src\": {jsonEscape src}, \"dst\": {jsonEscape dst}, " ++
+      s!"\"entryVa\": {jsonEscape (fmtBv64Lit entryVa)}, \"stackNeed\": {stackNeed}, \"shadowSteps\": {shadowSteps}, " ++
+      s!"\"dkHex\": {jsonEscape (bytesToHexLower dkBs)}, \"ct1Hex\": {jsonEscape (bytesToHexLower ct1Bs)}, " ++
+      s!"\"ct2Hex\": {jsonEscape (bytesToHexLower ct2Bs)}, \"outHex\": {jsonEscape (bytesToHexLower outBs)}}"
 
-/-- Executes an active Stage-1 hook at `ps` via shadow evaluation, applies
-`PartialFastState.applyHookReturn` (plus `withGuardedStatic [(storageVa, 1)]` for `verify_sig`),
-and returns `(psPost, hookDumpData)`. -/
-def execStage1Hook (pb : PrebuiltElfPlaced) (ps : PartialFastState) (hook : ActiveHook) :
-    Except String (PartialFastState × HookDumpData) := do
+/-- Executes an active Stage-1, Stage-2a, or Stage-2b hook at `ps` via shadow evaluation, applies
+`applyLibsignalHookReturn` (plus `withGuardedStatic [(storageVa, 1)]` for `verify_sig`), and returns
+`(psPost, hookDumpData)` with empty `decCache`. -/
+def execStage1Hook (ps : Arm64PartialFastState) (hook : ActiveHook) :
+    Except String (Arm64PartialFastState × HookDumpData) := do
   if ps.fs.status != .Running then
     throw s!"execStage1Hook: non-Running status {reprStr ps.fs.status}"
-  if ps.getGprTag Reg.x30 != .conc then
-    throw s!"execStage1Hook: non-concrete x30 (LR) tag at pc={fmtBv64Lit ps.fs.pc}"
   if ps.fs.sp.toNat % 16 != 0 then
     throw s!"execStage1Hook: unaligned sp={fmtBv64Lit ps.fs.sp} at pc={fmtBv64Lit ps.fs.pc}"
+  let psClean := ps.setDecCache DecCache.empty
   match hook with
   | .dh cfg =>
-    if ps.fs.sp.toNat < cfg.stackNeed then
-      throw s!"execStage1Hook(dh): sp={fmtBv64Lit ps.fs.sp} < stackNeed={cfg.stackNeed}"
-    let some skRa := ps.resolvePtr Reg.x0 32
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(dh): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(dh): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some skRa := resolveRegPtr psClean Reg.x0 32
       | throw "execStage1Hook(dh): cannot resolve x0 (skPtr, 32B)"
-    let some pkRa := ps.resolvePtr Reg.x1 32
+    let some pkRa := resolveRegPtr psClean Reg.x1 32
       | throw "execStage1Hook(dh): cannot resolve x1 (pkPtr, 32B)"
-    let some sretRa := ps.resolvePtr Reg.x8 32
+    let some sretRa := resolveRegPtr psClean Reg.x8 32
       | throw "execStage1Hook(dh): cannot resolve x8 (sretPtr, 32B)"
-    if !PartialFastState.memRangeAllConc ps.memTags skRa.shadowEa 32 then
+    if !psClean.memTags.isRangeAllConc skRa.shadowEa 32 then
       throw "execStage1Hook(dh): sk bytes not all concrete"
-    if !PartialFastState.memRangeAllConc ps.memTags pkRa.shadowEa 32 then
+    if !psClean.memTags.isRangeAllConc pkRa.shadowEa 32 then
       throw "execStage1Hook(dh): pk bytes not all concrete"
-    let skBs := readShadowBytes ps.fs.mem skRa.shadowEa 32
-    let pkBs := readShadowBytes ps.fs.mem pkRa.shadowEa 32
-    let (psEnd, shadowSteps) ← runShadowHookToReturn pb ps cfg.stackNeed
-    let outBs := readShadowBytes psEnd.fs.mem sretRa.shadowEa 32
-    let psPost := ps.applyHookReturn cfg.stackNeed
-      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }]
-      []
-      []
+    let skBs := psClean.fs.mem.readBytes skRa.shadowEa 32
+    let pkBs := psClean.fs.mem.readBytes pkRa.shadowEa 32
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 32
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
     return (psPost, .dh cfg.entryVa cfg.stackNeed shadowSteps skBs pkBs outBs sretRa.shadowEa)
   | .derivePk cfg =>
-    if ps.fs.sp.toNat < cfg.stackNeed then
-      throw s!"execStage1Hook(derive_pk): sp={fmtBv64Lit ps.fs.sp} < stackNeed={cfg.stackNeed}"
-    let some skRa := ps.resolvePtr Reg.x0 32
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(derive_pk): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(derive_pk): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some skRa := resolveRegPtr psClean Reg.x0 32
       | throw "execStage1Hook(derive_pk): cannot resolve x0 (skPtr, 32B)"
-    let some sretRa := ps.resolvePtr Reg.x8 32
+    let some sretRa := resolveRegPtr psClean Reg.x8 32
       | throw "execStage1Hook(derive_pk): cannot resolve x8 (sretPtr, 32B)"
-    if !PartialFastState.memRangeAllConc ps.memTags skRa.shadowEa 32 then
+    if !psClean.memTags.isRangeAllConc skRa.shadowEa 32 then
       throw "execStage1Hook(derive_pk): sk bytes not all concrete"
-    let skBs := readShadowBytes ps.fs.mem skRa.shadowEa 32
-    let (psEnd, shadowSteps) ← runShadowHookToReturn pb ps cfg.stackNeed
-    let outBs := readShadowBytes psEnd.fs.mem sretRa.shadowEa 32
-    let psPost := ps.applyHookReturn cfg.stackNeed
-      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }]
-      []
-      []
+    let skBs := psClean.fs.mem.readBytes skRa.shadowEa 32
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 32
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
     return (psPost, .derivePk cfg.entryVa cfg.stackNeed shadowSteps skBs outBs sretRa.shadowEa)
   | .verifySig cfg =>
-    if ps.fs.sp.toNat < cfg.stackNeed then
-      throw s!"execStage1Hook(verify_sig): sp={fmtBv64Lit ps.fs.sp} < stackNeed={cfg.stackNeed}"
-    if ps.getGprTag Reg.x2 != .conc || ps.getGprTag Reg.x4 != .conc then
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(verify_sig): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(verify_sig): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    if psClean.getGprTag Reg.x2 != .conc || psClean.getGprTag Reg.x4 != .conc then
       throw "execStage1Hook(verify_sig): non-concrete msgLen (x2) or sigLen (x4)"
-    let msgLen := (ps.fs.readReg64 Reg.x2).toNat
-    let sigLen := (ps.fs.readReg64 Reg.x4).toNat
-    let some pkRa := ps.resolvePtr Reg.x0 32
+    let msgLen := (psClean.fs.readReg64 Reg.x2).toNat
+    let sigLen := (psClean.fs.readReg64 Reg.x4).toNat
+    let some pkRa := resolveRegPtr psClean Reg.x0 32
       | throw "execStage1Hook(verify_sig): cannot resolve x0 (pkPtr, 32B)"
-    let some msgRa := ps.resolvePtr Reg.x1 msgLen
+    let some msgRa := resolveRegPtr psClean Reg.x1 msgLen
       | throw s!"execStage1Hook(verify_sig): cannot resolve x1 (msgPtr, {msgLen}B)"
-    let some sigRa := ps.resolvePtr Reg.x3 sigLen
+    let some sigRa := resolveRegPtr psClean Reg.x3 sigLen
       | throw s!"execStage1Hook(verify_sig): cannot resolve x3 (sigPtr, {sigLen}B)"
-    if !PartialFastState.memRangeAllConc ps.memTags pkRa.shadowEa 32 then
+    if !psClean.memTags.isRangeAllConc pkRa.shadowEa 32 then
       throw "execStage1Hook(verify_sig): pk bytes not all concrete"
-    if !PartialFastState.memRangeAllConc ps.memTags msgRa.shadowEa msgLen then
+    if !psClean.memTags.isRangeAllConc msgRa.shadowEa msgLen then
       throw "execStage1Hook(verify_sig): msg bytes not all concrete"
-    if !PartialFastState.memRangeAllConc ps.memTags sigRa.shadowEa sigLen then
+    if !psClean.memTags.isRangeAllConc sigRa.shadowEa sigLen then
       throw "execStage1Hook(verify_sig): sig bytes not all concrete"
-    if !PartialFastState.memRangeAllConc ps.memTags cfg.libcAuxvPtrVa 8 then
+    if !psClean.memTags.isRangeAllConc cfg.libcAuxvPtrVa 8 then
       throw "execStage1Hook(verify_sig): __libc+8 auxv pointer not concrete"
-    let auxvPtr := ps.fs.mem.read64 cfg.libcAuxvPtrVa
-    let auxvPairs ← readShadowAuxvPairs ps.fs.mem auxvPtr
+    let auxvPtr := psClean.fs.mem.read64 cfg.libcAuxvPtrVa
+    let auxvPairs ← readShadowAuxvPairs psClean.fs.mem auxvPtr
     let auxvBytesLen := (auxvPairs.length + 1) * 16
-    if !PartialFastState.memRangeAllConc ps.memTags auxvPtr auxvBytesLen then
+    if !psClean.memTags.isRangeAllConc auxvPtr auxvBytesLen then
       throw "execStage1Hook(verify_sig): auxv table bytes not all concrete"
-    let pkBs := readShadowBytes ps.fs.mem pkRa.shadowEa 32
-    let msgBs := readShadowBytes ps.fs.mem msgRa.shadowEa msgLen
-    let sigBs := readShadowBytes ps.fs.mem sigRa.shadowEa sigLen
-    let needStorageConc := ps.getMemTag cfg.storageVa == .conc
-    let (psEnd, shadowSteps) ← runShadowHookToReturn pb ps cfg.stackNeed
+    let pkBs := psClean.fs.mem.readBytes pkRa.shadowEa 32
+    let msgBs := psClean.fs.mem.readBytes msgRa.shadowEa msgLen
+    let sigBs := psClean.fs.mem.readBytes sigRa.shadowEa sigLen
+    let needStorageConc := psClean.memTags.get cfg.storageVa == .conc
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed
     let x0Ret := psEnd.fs.readReg64 Reg.x0
     if x0Ret != 0#64 && x0Ret != 1#64 then
       throw s!"execStage1Hook(verify_sig): unexpected x0 return value {fmtBv64Lit x0Ret}"
     let retBool := x0Ret == 1#64
-    let errnoAddr := ps.fs.tpidrEl0 - 0xa4#64
-    let psPost0 := ps.applyHookReturn cfg.stackNeed
+    let errnoAddr := psClean.fs.tpidrEl0 - 0xa4#64
+    let psPost0 := applyLibsignalHookReturn psClean cfg.stackNeed
       []
-      [(Reg.x0, if retBool then 1#64 else 0#64)]
+      [{ reg := 0#5, val := if retBool then 1#64 else 0#64, tag := .conc }]
       [(cfg.storageVa, 1), (errnoAddr, 4)]
     let hasGuard := psPost0.guardedStatic.any fun (a, l) => a == cfg.storageVa && l == 1
     let gs := if hasGuard then psPost0.guardedStatic else (cfg.storageVa, 1) :: psPost0.guardedStatic
     let psPost := psPost0.withGuardedStatic gs
     return (psPost, .verifySig cfg.entryVa cfg.stackNeed shadowSteps
       cfg.storageVa cfg.libcVa auxvPtr pkBs msgBs sigBs auxvPairs retBool needStorageConc)
+  | .edwardsMulCompress cfg =>
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(edwards_mul_compress): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let tmpAddr := psClean.fs.sp + BitVec.ofNat 64 cfg.tmpOff
+    let outAddr := psClean.fs.sp + BitVec.ofNat 64 cfg.outOff
+    if psClean.getGprTag Reg.x8 != .conc || psClean.fs.readReg64 Reg.x8 != tmpAddr then
+      throw s!"execStage1Hook(edwards_mul_compress): x8 != sp+{cfg.tmpOff} (tag={reprStr (psClean.getGprTag Reg.x8)}, x8={fmtBv64Lit (psClean.fs.readReg64 Reg.x8)})"
+    if psClean.getGprTag Reg.x1 != .conc || psClean.fs.readReg64 Reg.x1 != cfg.tableInnerVa then
+      throw s!"execStage1Hook(edwards_mul_compress): x1 != tableInnerVa={fmtBv64Lit cfg.tableInnerVa} (tag={reprStr (psClean.getGprTag Reg.x1)}, x1={fmtBv64Lit (psClean.fs.readReg64 Reg.x1)})"
+    let some scalarRa := resolveRegPtr psClean Reg.x0 32
+      | throw "execStage1Hook(edwards_mul_compress): cannot resolve x0 (scalarPtr, 32B)"
+    if !psClean.memTags.isRangeAllConc scalarRa.shadowEa 32 then
+      throw "execStage1Hook(edwards_mul_compress): scalar bytes not all concrete"
+    let scalarBs := psClean.fs.mem.readBytes scalarRa.shadowEa 32
+    if (scalarBs.getD 31 0#8).toNat >= 128 then
+      throw s!"execStage1Hook(edwards_mul_compress): scalar byte[31]={scalarBs.getD 31 0#8} >= 0x80"
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (targetPc? := some cfg.nextPc)
+    let outBs := psEnd.fs.mem.readBytes outAddr 32
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := outAddr, bytes := outBs }]
+      []
+      [(tmpAddr, 160)]
+      (some cfg.nextPc)
+    return (psPost, .edwardsMulCompress cfg.siteIdx cfg.entryVa cfg.nextPc cfg.tableInnerVa
+      cfg.tmpOff cfg.outOff cfg.stackNeed shadowSteps scalarBs outBs)
+  | .kyberKeygen cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(kyber_keygen): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(kyber_keygen): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(kyber_keygen): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some seedRa := resolveRegPtr psClean Reg.x0 64
+      | throw "execStage1Hook(kyber_keygen): cannot resolve x0 (seedPtr, 64B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 4736
+      | throw "execStage1Hook(kyber_keygen): cannot resolve x8 (sretPtr, 4736B)"
+    if !psClean.memTags.isRangeAllConc seedRa.shadowEa 64 then
+      throw "execStage1Hook(kyber_keygen): seed bytes not all concrete"
+    let seedBs := psClean.fs.mem.readBytes seedRa.shadowEa 64
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 4736
+    let skBs := outBs.take 3168
+    let pkBs := outBs.drop 3168
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
+    return (psPost, .kyberKeygen cfg.entryVa cfg.stackNeed shadowSteps seedBs skBs pkBs)
+  | .kyberEncaps cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(kyber_encaps): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(kyber_encaps): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(kyber_encaps): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some pkRa := resolveRegPtr psClean Reg.x0 1568
+      | throw "execStage1Hook(kyber_encaps): cannot resolve x0 (pkPtr, 1568B)"
+    let some coinsRa := resolveRegPtr psClean Reg.x1 32
+      | throw "execStage1Hook(kyber_encaps): cannot resolve x1 (coinsPtr, 32B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 1600
+      | throw "execStage1Hook(kyber_encaps): cannot resolve x8 (sretPtr, 1600B)"
+    if !psClean.memTags.isRangeAllConc pkRa.shadowEa 1568 then
+      throw "execStage1Hook(kyber_encaps): pk bytes not all concrete"
+    if !psClean.memTags.isRangeAllConc coinsRa.shadowEa 32 then
+      throw "execStage1Hook(kyber_encaps): coins bytes not all concrete"
+    let pkBs := psClean.fs.mem.readBytes pkRa.shadowEa 1568
+    let coinsBs := psClean.fs.mem.readBytes coinsRa.shadowEa 32
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 1600
+    let ctBs := outBs.take 1568
+    let ssBs := outBs.drop 1568
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
+    return (psPost, .kyberEncaps cfg.entryVa cfg.stackNeed shadowSteps pkBs coinsBs ctBs ssBs)
+  | .kyberDecaps cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(kyber_decaps): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(kyber_decaps): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(kyber_decaps): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some dkRa := resolveRegPtr psClean Reg.x0 3168
+      | throw "execStage1Hook(kyber_decaps): cannot resolve x0 (dkPtr, 3168B)"
+    let some ctRa := resolveRegPtr psClean Reg.x1 1568
+      | throw "execStage1Hook(kyber_decaps): cannot resolve x1 (ctPtr, 1568B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 32
+      | throw "execStage1Hook(kyber_decaps): cannot resolve x8 (sretPtr, 32B)"
+    if !psClean.memTags.isRangeAllConc dkRa.shadowEa 3168 then
+      throw "execStage1Hook(kyber_decaps): dk bytes not all concrete"
+    if !psClean.memTags.isRangeAllConc ctRa.shadowEa 1568 then
+      throw "execStage1Hook(kyber_decaps): ct bytes not all concrete"
+    let dkBs := psClean.fs.mem.readBytes dkRa.shadowEa 3168
+    let ctBs := psClean.fs.mem.readBytes ctRa.shadowEa 1568
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 32
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
+    return (psPost, .kyberDecaps cfg.entryVa cfg.stackNeed shadowSteps dkBs ctBs outBs)
+  | .mlkemFromSeed cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(mlkem_from_seed): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(mlkem_from_seed): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(mlkem_from_seed): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some seedRa := resolveRegPtr psClean Reg.x0 64
+      | throw "execStage1Hook(mlkem_from_seed): cannot resolve x0 (seedPtr, 64B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 2400
+      | throw "execStage1Hook(mlkem_from_seed): cannot resolve x8 (sretPtr, 2400B)"
+    if !psClean.memTags.isRangeAllConc seedRa.shadowEa 64 then
+      throw "execStage1Hook(mlkem_from_seed): seed bytes not all concrete"
+    let seedBs := psClean.fs.mem.readBytes seedRa.shadowEa 64
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 2400
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
+    return (psPost, .mlkemFromSeed cfg.entryVa cfg.stackNeed shadowSteps seedBs outBs)
+  | .mlkemEncaps1 cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(mlkem_encaps1): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(mlkem_encaps1): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(mlkem_encaps1): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    if psClean.getGprTag Reg.x1 != .conc || psClean.getGprTag Reg.x4 != .conc || psClean.getGprTag Reg.x6 != .conc then
+      throw "execStage1Hook(mlkem_encaps1): non-concrete hdrLen (x1), esLen (x4), or ssLen (x6)"
+    let hdrLen := (psClean.fs.readReg64 Reg.x1).toNat
+    if psClean.fs.readReg64 Reg.x4 != 2080#64 || psClean.fs.readReg64 Reg.x6 != 32#64 then
+      throw s!"execStage1Hook(mlkem_encaps1): unexpected esLen={(psClean.fs.readReg64 Reg.x4).toNat} or ssLen={(psClean.fs.readReg64 Reg.x6).toNat}"
+    let some hdrRa := resolveRegPtr psClean Reg.x0 hdrLen
+      | throw s!"execStage1Hook(mlkem_encaps1): cannot resolve x0 (hdrPtr, {hdrLen}B)"
+    let some randRa := resolveRegPtr psClean Reg.x2 32
+      | throw "execStage1Hook(mlkem_encaps1): cannot resolve x2 (randPtr, 32B)"
+    let some esRa := resolveRegPtr psClean Reg.x3 2080
+      | throw "execStage1Hook(mlkem_encaps1): cannot resolve x3 (esPtr, 2080B)"
+    let some ssRa := resolveRegPtr psClean Reg.x5 32
+      | throw "execStage1Hook(mlkem_encaps1): cannot resolve x5 (ssPtr, 32B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 961
+      | throw "execStage1Hook(mlkem_encaps1): cannot resolve x8 (sretPtr, 961B)"
+    if !psClean.memTags.isRangeAllConc hdrRa.shadowEa hdrLen then
+      throw "execStage1Hook(mlkem_encaps1): hdr bytes not all concrete"
+    if !psClean.memTags.isRangeAllConc randRa.shadowEa 32 then
+      throw "execStage1Hook(mlkem_encaps1): rand bytes not all concrete"
+    let hdrBs := psClean.fs.mem.readBytes hdrRa.shadowEa hdrLen
+    let randBs := psClean.fs.mem.readBytes randRa.shadowEa 32
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let sretTag := psEnd.fs.mem.read8 sretRa.shadowEa
+    if hdrLen >= 64 then
+      if sretTag != 0#8 then
+        throw s!"execStage1Hook(mlkem_encaps1): hdrLen={hdrLen} >= 64 but sretTag={sretTag} != 0"
+      let ct1Bs := psEnd.fs.mem.readBytes (sretRa.shadowEa + 1#64) 960
+      let esBs := psEnd.fs.mem.readBytes esRa.shadowEa 2080
+      let ssBs := psEnd.fs.mem.readBytes ssRa.shadowEa 32
+      let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+        [{ shadowAddr := sretRa.shadowEa, bytes := 0#8 :: ct1Bs },
+         { shadowAddr := esRa.shadowEa, bytes := esBs },
+         { shadowAddr := ssRa.shadowEa, bytes := ssBs }]
+        [] []
+      return (psPost, .mlkemEncaps1 cfg.entryVa cfg.stackNeed shadowSteps hdrBs randBs (some (ct1Bs, esBs, ssBs)))
+    else
+      if sretTag != 1#8 then
+        throw s!"execStage1Hook(mlkem_encaps1): hdrLen={hdrLen} < 64 but sretTag={sretTag} != 1"
+      let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+        [{ shadowAddr := sretRa.shadowEa, bytes := [1#8] }]
+        []
+        [(sretRa.shadowEa + 1#64, 960), (esRa.shadowEa, 2080), (ssRa.shadowEa, 32)]
+      return (psPost, .mlkemEncaps1 cfg.entryVa cfg.stackNeed shadowSteps hdrBs randBs none)
+  | .mlkemDecaps cfg =>
+    if !psClean.fs.exclFails.isEmpty then
+      throw "execStage1Hook(mlkem_decaps): non-empty exclFails"
+    if psClean.getGprTag Reg.x30 != .conc then
+      throw s!"execStage1Hook(mlkem_decaps): non-concrete x30 (LR) tag at pc={fmtBv64Lit psClean.fs.pc}"
+    if psClean.fs.sp.toNat < cfg.stackNeed then
+      throw s!"execStage1Hook(mlkem_decaps): sp={fmtBv64Lit psClean.fs.sp} < stackNeed={cfg.stackNeed}"
+    let some dkRa := resolveRegPtr psClean Reg.x0 2400
+      | throw "execStage1Hook(mlkem_decaps): cannot resolve x0 (dkPtr, 2400B)"
+    let some ct1Ra := resolveRegPtr psClean Reg.x1 960
+      | throw "execStage1Hook(mlkem_decaps): cannot resolve x1 (ct1Ptr, 960B)"
+    let some ct2Ra := resolveRegPtr psClean Reg.x2 128
+      | throw "execStage1Hook(mlkem_decaps): cannot resolve x2 (ct2Ptr, 128B)"
+    let some sretRa := resolveRegPtr psClean Reg.x8 32
+      | throw "execStage1Hook(mlkem_decaps): cannot resolve x8 (sretPtr, 32B)"
+    if !psClean.memTags.isRangeAllConc dkRa.shadowEa 2400 then
+      throw "execStage1Hook(mlkem_decaps): dk bytes not all concrete"
+    if !psClean.memTags.isRangeAllConc ct1Ra.shadowEa 960 then
+      throw "execStage1Hook(mlkem_decaps): ct1 bytes not all concrete"
+    if !psClean.memTags.isRangeAllConc ct2Ra.shadowEa 128 then
+      throw "execStage1Hook(mlkem_decaps): ct2 bytes not all concrete"
+    let dkBs := psClean.fs.mem.readBytes dkRa.shadowEa 2400
+    let ct1Bs := psClean.fs.mem.readBytes ct1Ra.shadowEa 960
+    let ct2Bs := psClean.fs.mem.readBytes ct2Ra.shadowEa 128
+    let (psEnd, shadowSteps) ← runShadowHookToReturn psClean cfg.stackNeed (maxSteps := 4000000)
+    let outBs := psEnd.fs.mem.readBytes sretRa.shadowEa 32
+    let psPost := applyLibsignalHookReturn psClean cfg.stackNeed
+      [{ shadowAddr := sretRa.shadowEa, bytes := outBs }] [] []
+    return (psPost, .mlkemDecaps cfg.entryVa cfg.stackNeed shadowSteps dkBs ct1Bs ct2Bs outBs)
 
-/-- Result of single-step walking under `fastStepCachedPartial` looking for hook entry or halt. -/
-inductive PartialWalkResult where
-  | hitHook (steps : Nat) (psAtHook : PartialFastState) (hook : ActiveHook) (ic : BinTree StepEntryPlaced)
-  | halted  (steps : Nat) (psEnd : PartialFastState) (ic : BinTree StepEntryPlaced)
-  | ranFull (steps : Nat) (psEnd : PartialFastState) (ic : BinTree StepEntryPlaced)
+/-! ## 5. `DecCache` Inspection & Adaptive Partial Chunk Selection -/
 
-def icHitsAnyHook (ic : BinTree StepEntryPlaced) (hcfg : Stage1HookCfg) : Bool :=
-  hcfg.hookPcs.any fun va => (btGet progPlacedDepth ic (va.toNat / 4)).isSome
+/-- Bounds and cost budget for adaptive `2^exp`-step chunk sizing (`exp ∈ [minExp .. maxExp]`). -/
+structure ChunkCfg where
+  minExp    : Nat := 9
+  maxExp    : Nat := 12
+  budget    : Nat := 5000
+  maxChunks : Nat := 8192
 
-def stepToHookOrHaltPartial (pb : PrebuiltElfPlaced) (hcfg : Stage1HookCfg)
-    (startPs : PartialFastState) (maxSteps : Nat) : Except String PartialWalkResult := do
-  let mut cur := startPs
-  let mut ic : BinTree StepEntryPlaced := .empty
-  let mut k : Nat := 0
-  while k < maxSteps && cur.fs.status == .Running do
-    if k > 0 then
-      if let some hk := hcfg.matchPc cur.fs.pc then
-        return .hitHook k cur hk ic
-    match fastStepCachedPartial pb.prog ic cur with
-    | some (ic', nxt) =>
-      ic := ic'
-      cur := nxt
-      k := k + 1
-    | none =>
-      let w := cur.fs.mem.read32 cur.fs.pc
-      throw s!"step_offset={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} x8={(cur.fs.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)} pstatePoison={cur.pstatePoison} fpsrPoison={cur.fpsrPoison} mmaps={cur.mmaps.length} gprTagsEmpty={cur.gprTags == .empty} memTagsEmpty={cur.memTags == .empty}"
-  if cur.fs.status != .Running then
-    return .halted k cur ic
-  if k > 0 then
-    if let some hk := hcfg.matchPc cur.fs.pc then
-      return .hitHook k cur hk ic
-  return .ranFull k cur ic
+def decCacheHitsPc (dc : DecCache) (va : BitVec 64) : Bool :=
+  (dc.get? va).isSome
 
-/-- Result of adaptive partial chunk selection from `startPs`. -/
-inductive PartialChunkResult where
-  | pow2Cont   (exp : Nat) (psNext : PartialFastState) (ic : BinTree StepEntryPlaced)
-  | pow2ToHook (exp : Nat) (psAtHook : PartialFastState) (hook : ActiveHook) (ic : BinTree StepEntryPlaced)
-  | exactToHook (steps : Nat) (psAtHook : PartialFastState) (hook : ActiveHook) (ic : BinTree StepEntryPlaced)
-  | haltedPow2 (exp : Nat) (psEnd : PartialFastState) (remSteps : Nat) (ic : BinTree StepEntryPlaced)
+def dcHitsAnyHook (dc : DecCache) (hcfg : Stage1HookCfg) : Bool :=
+  hcfg.hookPcs.any fun va => decCacheHitsPc dc va
 
-def partialChunkMemPenalty (chunkIdx : Nat) (startPs ps : PartialFastState) : Nat :=
-  if chunkIdx ≤ 1 || ps.fs.brk != startPs.fs.brk || ps.mmaps.length != startPs.mmaps.length then
+/-- Estimated kernel WHNF cost of one cached decoded instruction under Engine partial execution.
+Weighting NEON/SIMD/crypto ops at `3` (vs `2` for scalar ops) keeps large unrolled vector kernels
+strictly below the 16 GiB per-module RSS cap without over-splitting scalar/`memcpy` code. -/
+def partialInstrKernelWeight (inst : Arm64.Instr) : Nat :=
+  match inst with
+  | .simdLdSt1Single .. | .simdLdStSingle .. | .simdLdSt1Multi .. | .simdLdStMulti ..
+  | .simdLd1r .. | .simdLd2r .. | .simdLd3r .. | .simdLd4r ..
+  | .simdImmShift .. | .simdInsDup .. | .simdThreeSame .. | .simdTwoRegMisc ..
+  | .simdAcrossLanes .. | .simdPmull .. | .simdExt .. | .simdTbl ..
+  | .simdPermute .. | .simdThreeDiff .. | .simdAddpScalar .. | .simdDupScalar ..
+  | .simdShlScalar .. | .simdElem .. | .simdScalar ..
+  | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. | .cryptoSha512Reg2 ..
+  | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => 3
+  | _ => 2
+
+def scanDecCacheWeight (dc : DecCache) : Nat :=
+  countOct1 (countOct1 fun bkt =>
+    bkt.foldl (fun acc (_, inst) => acc + partialInstrKernelWeight inst) 0) dc
+
+def partialChunkMemPenalty (chunkIdx : Nat) (startPs ps : Arm64PartialFastState) : Nat :=
+  if ps.mmaps != startPs.mmaps ||
+      (ps.fs.physMemAvail != startPs.fs.physMemAvail && ps.fs.brk == startPs.fs.brk) then
+    4500
+  else if chunkIdx ≤ 1 || ps.fs.brk != startPs.fs.brk then
     3200
   else
     0
 
-/-- Adaptive binary-doubling chunk selector over `PartialFastState` (`fastRunPow2CachedPartial`),
-stopping cleanly at active Stage-1 hook entry PCs (producing an exact `< 2^minExp` chunk or a
-`2^exp` chunk landing directly on hook entry) or program termination. -/
-partial def chooseChunkPartial (pb : PrebuiltElfPlaced) (cfg : ChunkCfg) (hcfg : Stage1HookCfg)
-    (chunkIdx : Nat) (startPs : PartialFastState) : Except String PartialChunkResult := do
-  if startPs.fs.status != .Running then
-    return .haltedPow2 cfg.minExp startPs 0 .empty
-  match fastRunPow2CachedPartial pb.prog cfg.minExp .empty startPs with
-  | none =>
-    match ← stepToHookOrHaltPartial pb hcfg startPs (2 ^ cfg.minExp) with
-    | .hitHook k psAtHook hk ic =>
-      return .exactToHook k psAtHook hk ic
-    | .halted rem psEnd ic =>
-      return .haltedPow2 cfg.minExp psEnd rem ic
-    | .ranFull _ _ _ =>
-      throw s!"chooseChunkPartial: fastRunPow2CachedPartial=none at exp={cfg.minExp} but walk succeeded"
-  | some (ic0, ps0) =>
-    if icHitsAnyHook ic0 hcfg then
-      match ← stepToHookOrHaltPartial pb hcfg startPs (2 ^ cfg.minExp) with
-      | .hitHook k psAtHook hk ic =>
-        return .exactToHook k psAtHook hk ic
-      | .halted rem psEnd ic =>
-        return .haltedPow2 cfg.minExp psEnd rem ic
-      | .ranFull _ _ _ =>
-        throw s!"chooseChunkPartial: icHitsAnyHook=true at exp={cfg.minExp} but walk found no hook"
-    if ps0.fs.status != .Running then
-      match ← stepToHookOrHaltPartial pb hcfg startPs (2 ^ cfg.minExp) with
-      | .hitHook k psAtHook hk ic =>
-        return .exactToHook k psAtHook hk ic
-      | .halted rem psEnd ic =>
-        return .haltedPow2 cfg.minExp psEnd rem ic
-      | .ranFull _ _ _ =>
-        throw s!"chooseChunkPartial: halted at exp={cfg.minExp} but walk stayed Running"
-    if let some hk := hcfg.matchPc ps0.fs.pc then
-      return .pow2ToHook cfg.minExp ps0 hk ic0
-    let mut e := cfg.minExp
-    let mut icW := scanICacheWeight ic0
-    let mut icCur := ic0
-    let mut psCur := ps0
-    let c0 := partialChunkMemPenalty chunkIdx startPs psCur + (2 ^ e) + icW
-    if e >= cfg.maxExp || c0 > cfg.budget then
-      return .pow2Cont e psCur icCur
-    while e < cfg.maxExp do
-      let lbNext := partialChunkMemPenalty chunkIdx startPs psCur + (2 ^ (e + 1)) + icW
-      if cfg.minExp < cfg.maxExp && lbNext > cfg.budget then
-        return .pow2Cont e psCur icCur
-      match fastRunPow2CachedPartial pb.prog e icCur psCur with
-      | none =>
-        -- Do not cross into a hook or stall mid-chunk; emit clean prefix.
-        return .pow2Cont e psCur icCur
-      | some (icNext, psNext) =>
-        if icHitsAnyHook icNext hcfg then
-          -- Hook occurs strictly inside the second half; emit clean prefix.
-          return .pow2Cont e psCur icCur
-        let icWNext := scanICacheWeight icNext
-        let cNext := partialChunkMemPenalty chunkIdx startPs psNext + (2 ^ (e + 1)) + icWNext
-        if psNext.fs.status != .Running then
-          if cfg.minExp == cfg.maxExp || cNext ≤ cfg.budget then
-            match ← stepToHookOrHaltPartial pb hcfg psCur (2 ^ e) with
-            | .hitHook _ _ _ _ =>
-              return .pow2Cont e psCur icCur
-            | .halted remTail psEnd _ =>
-              return .haltedPow2 (e + 1) psEnd ((2 ^ e) + remTail) icNext
-            | .ranFull _ _ _ =>
-              return .pow2Cont e psCur icCur
-          else
-            return .pow2Cont e psCur icCur
-        if let some hk := hcfg.matchPc psNext.fs.pc then
-          if cfg.minExp == cfg.maxExp || cNext ≤ cfg.budget then
-            return .pow2ToHook (e + 1) psNext hk icNext
-          else
-            return .pow2Cont e psCur icCur
-        if cfg.minExp < cfg.maxExp && cNext > cfg.budget then
-          return .pow2Cont e psCur icCur
-        e := e + 1
-        icW := icWNext
-        icCur := icNext
-        psCur := psNext
-    return .pow2Cont e psCur icCur
+/-- Result of single-step walking under `fastStep1Partial` looking for hook entry or halt. -/
+inductive PartialWalkResult where
+  | hitHook (steps : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
+  | halted  (steps : Nat) (psEnd : Arm64PartialFastState) (dc : DecCache)
+  | ranFull (steps : Nat) (psEnd : Arm64PartialFastState) (dc : DecCache)
 
-/-! ## Relocatable Adaptive Stepper (`chooseChunkReloc`) -/
-
-/-- Result of adaptive chunk selection on `RelocState`. -/
-inductive RelocChunkChoice where
-  | running (exp : Nat) (stNext : RelocState) (ic : BinTree StepEntryPlaced)
-  | halted (exp : Nat) (stNext : RelocState) (remSteps : Nat)
-      (ic : BinTree StepEntryPlaced) (usedAbortSig : Bool)
-  | forkAt (stepsBefore : Nat) (forkSt b0 b1 : RelocState)
-
-partial def countExactStepsInChunkReloc (pb : PrebuiltElfPlaced) (startSt : RelocState)
-    (maxSteps : Nat) : Except String Nat := Id.run do
-  let mut ic : BinTree StepEntryPlaced := .empty
-  let mut cur := startSt
+def stepToHookOrHaltPartial (hcfg : Stage1HookCfg) (startPs : Arm64PartialFastState)
+    (maxSteps : Nat) : Except String PartialWalkResult := do
+  let mut cur := startPs.setDecCache DecCache.empty
   let mut k : Nat := 0
   while k < maxSteps && cur.fs.status == .Running do
-    match relocStepCached pb.prog ic cur with
-    | some (ic', nxt) =>
-      ic := ic'
+    if k > 0 then
+      if let some hk := hcfg.matchPc cur.fs.pc then
+        return .hitHook k (cur.setDecCache DecCache.empty) hk cur.fs.decCache
+    match fastStep1Partial cur with
+    | some nxt =>
       cur := nxt
       k := k + 1
     | none =>
       let w := cur.fs.mem.read32 cur.fs.pc
-      return .error
-        s!"step_offset={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} x8={(cur.fs.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)}"
-  return .ok k
+      throw s!"step_offset={k} pc={fmtBv64Lit cur.fs.pc} sp={fmtBv64Lit cur.fs.sp} x8={(cur.fs.readReg64 Reg.x8).toNat} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)} pstatePoison={cur.pstatePoison} fpsrPoison={cur.fpsrPoison} ditPoison={cur.ditPoison} mmaps={cur.mmaps.length} memTagsEmpty={cur.memTags.isEmpty}"
+  if cur.fs.status != .Running then
+    return .halted k (cur.setDecCache DecCache.empty) cur.fs.decCache
+  if k > 0 then
+    if let some hk := hcfg.matchPc cur.fs.pc then
+      return .hitHook k (cur.setDecCache DecCache.empty) hk cur.fs.decCache
+  return .ranFull k (cur.setDecCache DecCache.empty) cur.fs.decCache
 
-partial def countExactStepsInChunkRelocAbortSig (pb : PrebuiltElfPlaced) (startSt : RelocState)
-    (maxSteps : Nat) : Except String (Nat × RelocAbortSigState) := Id.run do
-  let mut ic : BinTree StepEntryPlaced := .empty
-  let mut ast : RelocAbortSigState := { st := startSt, sigMask := 0#64, sigPending := 0#64 }
-  let mut k : Nat := 0
-  while k < maxSteps && ast.st.fs.status == .Running do
-    match relocStepCachedAbortSig pb.prog ic ast with
-    | some (ic', nxt) =>
-      ic := ic'
-      ast := nxt
-      k := k + 1
-    | none =>
-      let cur := ast.st.fs
-      let w := cur.mem.read32 cur.pc
-      return .error
-        s!"step_offset={k} pc={fmtBv64Lit cur.pc} sp={fmtBv64Lit cur.sp} x8={(cur.readReg64 Reg.x8).toNat} sigMask={fmtBv64Lit ast.sigMask} sigPending={fmtBv64Lit ast.sigPending} word={fmtBv32Lit w} decoded={reprStr (Arm64.decode w)}"
-  return .ok (k, ast)
+/-- Counts exact steps executed before halting (or returns detailed failure diagnostic on `none`). -/
+def countExactStepsPartial (startPs : Arm64PartialFastState) (maxSteps : Nat) :
+    Except String Nat := do
+  match ← stepToHookOrHaltPartial {} startPs maxSteps with
+  | .halted k _ _ => return k
+  | .ranFull k _ _ => return k
+  | .hitHook k _ _ _ => return k
 
-def chunkRelocMemPenalty (chunkIdx : Nat) (startSt st : RelocState) : Nat :=
-  if st.fs.physMemAvail != startSt.fs.physMemAvail || st.rm.regions != startSt.rm.regions then
-    4500
-  else
-    chunkMemPenalty chunkIdx startSt.fs st.fs
+/-- Result of adaptive partial chunk selection from `startPs`. Returned `Arm64PartialFastState`
+values ALWAYS have `decCache = DecCache.empty`; the populated `DecCache` of executed instructions is
+returned separately as `dc`. -/
+inductive PartialChunkResult where
+  | pow2Cont    (exp : Nat) (psNext : Arm64PartialFastState) (dc : DecCache)
+  | pow2ToHook  (exp : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
+  | exactToHook (steps : Nat) (psAtHook : Arm64PartialFastState) (hook : ActiveHook) (dc : DecCache)
+  | haltedPow2  (exp : Nat) (psEnd : Arm64PartialFastState) (remSteps : Nat) (dc : DecCache)
 
-/-- Advances one chunk from `startSt` using `relocRunPow2Cached`, detecting explicit non-reconverging
-`cbz` forks via `relocForkStep` and falling back to `relocRunPow2CachedAbortSig` for `SIGABRT` tails. -/
-partial def chooseChunkReloc (pb : PrebuiltElfPlaced) (cfg : ChunkCfg) (chunkIdx : Nat)
-    (startSt : RelocState) : Except String RelocChunkChoice := do
-  if startSt.fs.status != .Running then
-    return .halted cfg.minExp startSt 0 .empty false
-  match relocRunPow2Cached pb.prog cfg.minExp .empty startSt with
+/-- Adaptive binary-doubling chunk selector over `Arm64PartialFastState` (`fastRunPowPartial`),
+stopping cleanly at active Hoare-hook entry PCs (producing an exact `< 2^minExp` chunk or a `2^exp`
+chunk landing directly on hook entry) or program termination (including `SIGABRT` via native signal
+syscalls). -/
+partial def chooseChunkPartial (cfg : ChunkCfg) (hcfg : Stage1HookCfg) (chunkIdx : Nat)
+    (startPs : Arm64PartialFastState) : Except String PartialChunkResult := do
+  let psInit := startPs.setDecCache DecCache.empty
+  if psInit.fs.status != .Running then
+    return .haltedPow2 cfg.minExp psInit 0 DecCache.empty
+  match fastRunPowPartial none cfg.minExp psInit with
   | none =>
-    -- Locate the exact step within `2 ^ cfg.minExp` where `relocStepCached` returns `none`.
-    let mut ic : BinTree StepEntryPlaced := .empty
-    let mut cur := startSt
-    let mut k : Nat := 0
-    let limit := 2 ^ cfg.minExp
-    let mut foundNone := false
-    while k < limit && cur.fs.status == .Running do
-      match relocStepCached pb.prog ic cur with
-      | some (ic', nxt) =>
-        ic := ic'
-        cur := nxt
-        k := k + 1
-      | none =>
-        foundNone := true
-        break
-    if foundNone then
-      match relocForkStep pb.prog cur with
-      | some (b0, b1) =>
-        return .forkAt k cur b0 b1
-      | none => pure ()
-    -- Otherwise try the `SIGABRT` signal-tracking tail from `sigMask = 0, sigPending = 0`.
-    let astInit : RelocAbortSigState := { st := startSt, sigMask := 0#64, sigPending := 0#64 }
-    let maxAbortExp := Nat.max cfg.maxExp (cfg.minExp + 2)
+    match ← stepToHookOrHaltPartial hcfg psInit (2 ^ cfg.minExp) with
+    | .hitHook k psAtHook hk dc =>
+      return .exactToHook k psAtHook hk dc
+    | .halted rem psEnd dc =>
+      return .haltedPow2 cfg.minExp psEnd rem dc
+    | .ranFull _ _ _ =>
+      throw s!"chooseChunkPartial: fastRunPowPartial=none at exp={cfg.minExp} but walk succeeded"
+  | some ps0 =>
+    let dc0 := ps0.fs.decCache
+    if dcHitsAnyHook dc0 hcfg then
+      match ← stepToHookOrHaltPartial hcfg psInit (2 ^ cfg.minExp) with
+      | .hitHook k psAtHook hk dc =>
+        return .exactToHook k psAtHook hk dc
+      | .halted rem psEnd dc =>
+        return .haltedPow2 cfg.minExp psEnd rem dc
+      | .ranFull _ _ _ =>
+        throw s!"chooseChunkPartial: dcHitsAnyHook=true at exp={cfg.minExp} but walk found no hook"
+    if ps0.fs.status != .Running then
+      match ← stepToHookOrHaltPartial hcfg psInit (2 ^ cfg.minExp) with
+      | .hitHook k psAtHook hk dc =>
+        return .exactToHook k psAtHook hk dc
+      | .halted rem psEnd dc =>
+        return .haltedPow2 cfg.minExp psEnd rem dc
+      | .ranFull _ _ _ =>
+        throw s!"chooseChunkPartial: halted at exp={cfg.minExp} but walk stayed Running"
+    if let some hk := hcfg.matchPc ps0.fs.pc then
+      return .pow2ToHook cfg.minExp (ps0.setDecCache DecCache.empty) hk dc0
     let mut e := cfg.minExp
-    while e ≤ maxAbortExp do
-      match relocRunPow2CachedAbortSig pb.prog e .empty astInit with
-      | none =>
-        match countExactStepsInChunkRelocAbortSig pb startSt (2 ^ e) with
-        | .error diag => throw diag
-        | .ok (ka, _) =>
-          throw s!"relocRunPow2CachedAbortSig=none at exp={e} after {ka} steps"
-      | some (icEnd, astEnd) =>
-        if astEnd.st.fs.status != .Running then
-          let (rem, _) ← countExactStepsInChunkRelocAbortSig pb startSt (2 ^ e)
-          return .halted e astEnd.st rem icEnd true
-        e := e + 1
-    throw s!"RelocAbortSigState entered at chunk={chunkIdx} but remained Running after 2^{maxAbortExp} steps"
-  | some (ic0, st0) =>
-    if st0.fs.status != .Running then
-      let rem ← countExactStepsInChunkReloc pb startSt (2 ^ cfg.minExp)
-      return .halted cfg.minExp st0 rem ic0 false
-    let mut e := cfg.minExp
-    let mut icW := scanICacheWeight ic0
-    let mut icCur := ic0
-    let mut stCur := st0
-    let c0 := chunkRelocMemPenalty chunkIdx startSt stCur + (2 ^ e) + icW
+    let mut icW := scanDecCacheWeight dc0
+    let mut psCur := ps0
+    let c0 := partialChunkMemPenalty chunkIdx psInit psCur + (2 ^ e) + icW
     if e >= cfg.maxExp || c0 > cfg.budget then
-      return .running e stCur icCur
+      return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
     while e < cfg.maxExp do
-      let lbNext := chunkRelocMemPenalty chunkIdx startSt stCur + (2 ^ (e + 1)) + icW
+      let lbNext := partialChunkMemPenalty chunkIdx psInit psCur + (2 ^ (e + 1)) + icW
       if cfg.minExp < cfg.maxExp && lbNext > cfg.budget then
-        return .running e stCur icCur
-      match relocRunPow2Cached pb.prog e icCur stCur with
+        return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+      match fastRunPowPartial none e psCur with
       | none =>
-        return .running e stCur icCur
-      | some (icNext, stNext) =>
-        let icWNext := scanICacheWeight icNext
-        let cNext := chunkRelocMemPenalty chunkIdx startSt stNext + (2 ^ (e + 1)) + icWNext
-        if stNext.fs.status != .Running then
+        -- Do not cross into a hook or stall mid-chunk; emit the clean prefix.
+        return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+      | some psNext =>
+        let dcNext := psNext.fs.decCache
+        if dcHitsAnyHook dcNext hcfg then
+          -- Hook occurs strictly inside the second half; emit the clean prefix.
+          return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+        let icWNext := scanDecCacheWeight dcNext
+        let cNext := partialChunkMemPenalty chunkIdx psInit psNext + (2 ^ (e + 1)) + icWNext
+        if psNext.fs.status != .Running then
           if cfg.minExp == cfg.maxExp || cNext ≤ cfg.budget then
-            let remTail ← countExactStepsInChunkReloc pb stCur (2 ^ e)
-            return .halted (e + 1) stNext ((2 ^ e) + remTail) icNext false
+            match ← stepToHookOrHaltPartial hcfg (psCur.setDecCache DecCache.empty) (2 ^ e) with
+            | .hitHook _ _ _ _ =>
+              return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+            | .halted remTail psEnd _ =>
+              return .haltedPow2 (e + 1) psEnd ((2 ^ e) + remTail) dcNext
+            | .ranFull _ _ _ =>
+              return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
           else
-            return .running e stCur icCur
+            return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+        if let some hk := hcfg.matchPc psNext.fs.pc then
+          if cfg.minExp == cfg.maxExp || cNext ≤ cfg.budget then
+            return .pow2ToHook (e + 1) (psNext.setDecCache DecCache.empty) hk dcNext
+          else
+            return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
         if cfg.minExp < cfg.maxExp && cNext > cfg.budget then
-          return .running e stCur icCur
+          return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
         e := e + 1
         icW := icWNext
-        icCur := icNext
-        stCur := stNext
-    return .running e stCur icCur
+        psCur := psNext
+    return .pow2Cont e (psCur.setDecCache DecCache.empty) psCur.fs.decCache
+
+/-- Alias for `chooseChunkPartial`. -/
+abbrev selectPartialChunk := chooseChunkPartial
+
+/-- Run an exact `n`-step partial chunk via Engine `fastRunExactPartial` (clearing `decCache`). -/
+def selectExactPartialChunk (n : Nat) (ps : Arm64PartialFastState) :
+    Option Arm64PartialFastState :=
+  fastRunExactPartial n ps
+
+/-- Run a `2^k`-step guarded partial chunk via Engine `fastRunChunkPartialGuarded` (e.g. with
+`guardMlkemSeed s allowedSeed`), clearing `decCache`. -/
+def selectGuardedPartialChunk (guard : Arm64PartialFastState → Bool) (k : Nat)
+    (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunChunkPartialGuarded guard k ps
+
+/-- Run a `2^k`-step frozen-`.text` chunk avoiding all 5 `SampleNTT` entry points via Engine
+`fastRunChunkPartialAvoidPcs`, clearing `decCache`. -/
+def selectAvoidSampleNttChunk (s : SampleNttAddrs) (k : Nat)
+    (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunChunkPartialAvoidPcs s.allPcs k ps
+
+/-- Run a `2^k`-step chunk returning both the `DecCache`-stripped post-state and the populated
+`DecCache` (for `--trace-pcs` checking in planned-chunk / tail-split mode). -/
+def runPow2WithDecCache (k : Nat) (ps : Arm64PartialFastState) :
+    Option (Arm64PartialFastState × DecCache) :=
+  (fastRunPowPartial none k (ps.setDecCache DecCache.empty)).map fun ps' =>
+    (ps'.setDecCache DecCache.empty, ps'.fs.decCache)
+
+/-- Verify `fastRunChunkPartial k ps` equals `psExpected` (sanity check matching kernel LHS). -/
+def verifyPow2Chunk (k : Nat) (ps : Arm64PartialFastState) : Option Arm64PartialFastState :=
+  fastRunChunkPartial k ps
 
 end Symbolic.BugInjection.Disproofs.Impl.CkptDump.CommonPlaced

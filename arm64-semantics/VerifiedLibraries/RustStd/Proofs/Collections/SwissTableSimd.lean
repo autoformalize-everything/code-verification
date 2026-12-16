@@ -71,30 +71,30 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 theorem evalInst_cmltZero8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
     execInstPure (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
-      (((MachineRegs.ofState s).writeVReg128 rd
-        (evalCmltZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
-          (pc + 4#64) := by
-  rw [MachineRegs.readVReg128_ofState]
+      ((((MachineRegs.ofState s).writeVReg128 rd
+        (evalCmltZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setSve
+          (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  rw [MachineRegs.readVReg128_ofState, MachineRegs.applyToState_writeVReg128, MachineRegs.applyToState_ofState]
   dsimp (config := { proj := false }) only [execInstPure, evalCmltZero8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
 theorem evalInst_cmgeZero8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
     execInstPure (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
-      (((MachineRegs.ofState s).writeVReg128 rd
-        (evalCmgeZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
-          (pc + 4#64) := by
-  rw [MachineRegs.readVReg128_ofState]
+      ((((MachineRegs.ofState s).writeVReg128 rd
+        (evalCmgeZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setSve
+          (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  rw [MachineRegs.readVReg128_ofState, MachineRegs.applyToState_writeVReg128, MachineRegs.applyToState_ofState]
   dsimp (config := { proj := false }) only [execInstPure, evalCmgeZero8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
 theorem evalInst_umaxv8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
     execInstPure (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
-      (((MachineRegs.ofState s).writeVReg128 rd
-        (evalUmaxv8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
-          (pc + 4#64) := by
-  rw [MachineRegs.readVReg128_ofState]
+      ((((MachineRegs.ofState s).writeVReg128 rd
+        (evalUmaxv8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setSve
+          (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  rw [MachineRegs.readVReg128_ofState, MachineRegs.applyToState_writeVReg128, MachineRegs.applyToState_ofState]
   dsimp (config := { proj := false }) only [execInstPure, evalUmaxv8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
@@ -116,13 +116,14 @@ theorem step_cmlt8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     generalize hrb' : rb.writeVReg128 rd (evalCmltZero8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
     have heq : execInstPure (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
-        (rb'.applyToState s).setPC (pc + 4#64) := by
+        ((rb'.applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
       exact evalInst_cmltZero8b hpc rn rd
     dsimp only
     rw [heq]
-    simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
-      CpuState.trace, CpuState.sigActions, CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
+    simp [hrun, MachineRegs.ofState_applyToState, CpuState.brkStart, CpuState.brk,
+      CpuState.physMemAvail, CpuState.fs, CpuState.trace, CpuState.sigActions,
+      CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
   have hpre :
       (ctx ∗ regsOwn rb ∗ R) =
         ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by
@@ -150,13 +151,14 @@ theorem step_cmge8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     generalize hrb' : rb.writeVReg128 rd (evalCmgeZero8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
     have heq : execInstPure (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
-        (rb'.applyToState s).setPC (pc + 4#64) := by
+        ((rb'.applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
       exact evalInst_cmgeZero8b hpc rn rd
     dsimp only
     rw [heq]
-    simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
-      CpuState.trace, CpuState.sigActions, CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
+    simp [hrun, MachineRegs.ofState_applyToState, CpuState.brkStart, CpuState.brk,
+      CpuState.physMemAvail, CpuState.fs, CpuState.trace, CpuState.sigActions,
+      CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
   have hpre :
       (ctx ∗ regsOwn rb ∗ R) =
         ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by
@@ -184,13 +186,14 @@ theorem step_umaxv8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     generalize hrb' : rb.writeVReg128 rd (evalUmaxv8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
     have heq : execInstPure (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
-        (rb'.applyToState s).setPC (pc + 4#64) := by
+        ((rb'.applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
       exact evalInst_umaxv8b hpc rn rd
     dsimp only
     rw [heq]
-    simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
-      CpuState.trace, CpuState.sigActions, CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
+    simp [hrun, MachineRegs.ofState_applyToState, CpuState.brkStart, CpuState.brk,
+      CpuState.physMemAvail, CpuState.fs, CpuState.trace, CpuState.sigActions,
+      CpuState.sigAltStack, CpuState.sigMask, CpuState.sigPending]
   have hpre :
       (ctx ∗ regsOwn rb ∗ R) =
         ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ R)) := by

@@ -27,12 +27,14 @@
 //! | Pattern | Sample Path | Trust Bucket | Lean Role / Tier | Notes |
 //! | --- | --- | --- | --- | --- |
 //! | `**/*.md` | `README.md` | `doc` | `-` | All Markdown documentation across the repository |
-//! | `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core (`SepLogic.lean` is the sole notation allowlist entry) |
+//! | `AsmCore/{Pure,Linux,Syscalls,Process,Spec}/**.lean`, `AsmCore/{ExecStatus,Memory,Pure,Syscalls}.lean` | `AsmCore/Memory.lean` | `tcb` | `AsmCore:Spec` (`CoreInitOnly`) | ISA-agnostic `Init`-only semantic core |
+//! | `AsmCore/Surface/**.lean`, `AsmCore.lean` | `AsmCore/Surface/Ascii.lean` | `tcb` | `AsmCore:Spec` (`SurfaceMacro`) | ISA-agnostic surface literal/file-bytes macros and package barrel |
+//! | `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core (`SepLogic.lean` is the sole notation allowlist entry) |
 //! | `Arm64/Trusted/Surface/**.lean`, `Arm64.lean`, `Arm64/Trusted.lean`, `Arm64/Trusted/Process.lean` | `Arm64/Trusted/Surface/Abi.lean` | `tcb` | `Arm64:Spec` (`SurfaceMacro`) | Surface DSL macros/elaborators and package barrels |
 //! | `Arm64/Legacy.lean`, `Arm64/Legacy/**.lean` | `Arm64/Legacy/Object/LinkedImage.lean` | `proof` | `Arm64:Proof` | Deprecated `[OUTSIDE TCB]` `LinkedImage` compatibility modules (shrinking importer allowlist) |
 //! | `Arm64/Testing/**.lean` (`.Fixtures` at depth >= 4) | `Arm64/Testing/Audit/AxiomAudit/Fixtures.lean` | `testing` | `Arm64Testing:Fixture` | Deliberately unsound audit fixtures (importable only by parent module) |
 //! | `Arm64/Testing/**` (other `.lean` and non-Lake assets) | `Arm64/Testing/AsciiTests.lean` | `testing` | `Arm64Testing:Test` | Engine-level tests decoupled from `VerifiedLibraries` and `CaseStudies` |
-//! | `ProofLib.lean`, `ProofLib/**.lean` (outside `Testing/` and `TRUST_ENFORCEMENT_LEAN_FILES`) | `ProofLib/SimpAttrs.lean` | `proof` | `ProofLib:Proof` | Untrusted reusable proof automation and lemmas |
+//! | `ProofLib.lean`, `ProofLib/**.lean` (outside `Testing/` and `TRUST_ENFORCEMENT_LEAN_FILES`) | `ProofLib/SimpAttrs.lean` | `proof` | `ProofLib:Proof` | Untrusted reusable shared (`ProofLib/Core`) and AArch64 (`ProofLib/Arm64`) proof automation and lemmas |
 //! | `ProofLib/TrustedClosure.lean` | `ProofLib/TrustedClosure.lean` | `testing` | `ProofLib:Proof` | Trust-model enforcement: `#trusted_closure` statement-integrity checks run by `scripts/axiom-audit --strict` (`TRUST_ENFORCEMENT_LEAN_FILES`) |
 //! | `Equivalence/Spec/**.lean` | `Equivalence/Spec/Basic.lean` | `case-studies-tcb` | `Equivalence:Spec` | Definition-only trusted program-equivalence vocabulary |
 //! | `Equivalence/Proofs/**.lean` | `Equivalence/Proofs/Basic.lean` | `proof` | `Equivalence:Proof` | Untrusted kernel-checked equivalence lemmas (adequacy, driver linking) |
@@ -49,15 +51,15 @@
 //! | `VerifiedLibraries/Theorems[.lean]`, `{VerifiedLibraries,CaseStudies}/<Pkg>/Theorems[.lean]` | `CaseStudies/Alpha/Theorems/Top.lean` | `case-studies-tcb` | `Theorems:Theorems` | Closed `theorem`-only end-to-end statements (`Theorems` sink) |
 //! | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (Rust unit/integration tests) | `CaseStudies/Alpha/Implementation/src/tests.rs` | `testing` | `-` | Only `*.rs` files matching `is_test_path` (including `tests/`; never linked into verified objects); `.c`/`.h` under `tests/` stay `case-studies-tcb` |
 //! | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (target sources & build configs) | `CaseStudies/Alpha/Implementation/src/lib.rs` | `case-studies-tcb` | `-` | Verified C/Rust target inputs, translation configs, and linked ELFs |
-//! | `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/iris-lean-391b22c6/Iris/Algebra/Auth.lean` | `proof` | `ProofLib:Proof` | Vendored third-party Lean proof libraries (algebra/BI/list lemmas; kernel-checked, outside TCB) |
-//! | `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/iris-lean-391b22c6/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
+//! | `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/iris-lean-675fa39d/Iris/Algebra/Auth.lean` | `proof` | `ProofLib:Proof` | Vendored third-party Lean proof libraries (algebra/BI/list lemmas; kernel-checked, outside TCB) |
+//! | `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/iris-lean-675fa39d/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
 //! | `third_party/<case-study-pkg>-*/**` (`VENDORED_CASE_STUDY_DIR_PREFIXES`) | `third_party/hashbrown-0.17.1/src/lib.rs` | `case-studies-tcb` | `-` | Allowlisted vendored C/Rust upstream sources compiled into case studies (unknown `third_party/<dir>` fails closed) |
-//! | `tools/rust-obj2lean/src/{trusted_*,lib.rs}` | `tools/rust-obj2lean/src/lib.rs` | `tcb` | `-` | Core ELF extraction TCB (`tcb-rust-import` enforced) |
-//! | `tools/rust-obj2lean/src/untrusted_atoms/**` (non-test) | `tools/rust-obj2lean/src/untrusted_atoms/mod.rs` | `proof` | `-` | Untrusted `AtomSep.ObjLink` atom, ELF64 placement, and `PT_LOAD` slice witness emitter |
-//! | `tools/{arm64-decompile,bv-smt}/**` | `tools/arm64-decompile/src/lib.rs` | `proof` | `-` | Untrusted proof automation: AArch64-to-LowIR decompiler and proof-producing bit-vector SMT solver (all outputs kernel-checked in Lean) |
+//! | `tools/elf2lean/src/{trusted_*,lib.rs}` | `tools/elf2lean/src/lib.rs` | `tcb` | `-` | Core ELF extraction TCB (`tcb-rust-import` enforced) |
+//! | `tools/elf2lean/src/untrusted_atoms/**` (non-test) | `tools/elf2lean/src/untrusted_atoms/mod.rs` | `proof` | `-` | Untrusted `AtomSep.ObjLink` atom, ELF64 placement, and `PT_LOAD` slice witness emitter |
+//! | `tools/{arm64-decompile,bv-smt,vdec}/**` | `tools/arm64-decompile/src/lib.rs` | `proof` | `-` | Untrusted proof automation: unified VDec decompiler (`vdec-core` + ISA frontends), AArch64-to-LowIR decompiler, and proof-producing bit-vector SMT solver (all outputs kernel-checked in Lean) |
 //! | `tools/proc-snapshot/src/**` (trusted modules) | `tools/proc-snapshot/src/lib.rs` | `case-studies-tcb` | `-` | Process-snapshot dumper (`tcb-rust-import` enforced) |
-//! | `tools/{rust-obj2lean,proc-snapshot}/**` (`tests`, `*_test.rs`, `test_infra`) | `tools/rust-obj2lean/src/tests.rs` | `testing` | `-` | Separated unit/integration tests of `[tcb]`/`[case-studies-tcb]` crates |
-//! | `tools/{rust-obj2lean,proc-snapshot}/**` (`untrusted_*`, `src/main.rs`, `Cargo.toml`) | `tools/rust-obj2lean/src/main.rs` | `infra` | `-` | Untrusted CLI/driver orchestration and crate manifests |
+//! | `tools/{elf2lean,proc-snapshot}/**` (`tests`, `*_test.rs`, `test_infra`) | `tools/elf2lean/src/tests.rs` | `testing` | `-` | Separated unit/integration tests of `[tcb]`/`[case-studies-tcb]` crates |
+//! | `tools/{elf2lean,proc-snapshot}/**` (`untrusted_*`, `src/main.rs`, `Cargo.toml`) | `tools/elf2lean/src/main.rs` | `infra` | `-` | Untrusted CLI/driver orchestration and crate manifests |
 //! | `tools/{isa-oracle,run-trusted-tests,sail-aarch64,unicorn-aarch64,tcb-map}/**` | `tools/tcb-map/src/lib.rs` | `testing` | `-` | Differential ISA/loader harnesses and self-contained TCB auditor |
 //! | `tools/snapshot-link/**`, `tools/Cargo.{toml,lock}`, `tools/dev/**` | `tools/dev/repo-lints/src/lib.rs` | `infra` | `-` | Snapshot linker, workspace manifests, and developer/CI/review tools |
 //! | `scripts/tcb-map`, `scripts/dev/check-trust-guards.sh` | `scripts/tcb-map` | `testing` | `-` | Trust-guard entrypoints |
@@ -84,11 +86,19 @@ pub use crate::discovery::{
 
 /// Internal heap-model modules that may ONLY be imported by `Arm64.*`, `ProofLib.*`, or
 /// `Arm64.Testing.*` (and never by `VerifiedLibraries/**`, `CaseStudies/**`, or `Theorems/**`).
-pub const ENGINE_INTERNAL_IMPORTS: &[&str] = &["ProofLib.Core.Model", "ProofLib.Core.GroundBridge"];
+pub const ENGINE_INTERNAL_IMPORTS: &[&str] = &[
+    "ProofLib.Core.Model",
+    "ProofLib.Core.ModelProg",
+    "ProofLib.Core.GroundBridge",
+];
 
 /// Engine-internal modules that must only be imported privately (never `public import`), so their
 /// declarations never become visible to the importer's own importers.
-pub const PRIVATE_ONLY_IMPORTS: &[&str] = &["ProofLib.Core.Model", "ProofLib.Core.GroundBridge"];
+pub const PRIVATE_ONLY_IMPORTS: &[&str] = &[
+    "ProofLib.Core.Model",
+    "ProofLib.Core.ModelProg",
+    "ProofLib.Core.GroundBridge",
+];
 
 /// Shrinking Stage 3a allowlist of non-`Arm64.Legacy` Lean modules permitted to directly
 /// `import Arm64.Legacy[.*]` while `ProofLib/` and `Arm64/Testing/` preserve temporary bump
@@ -112,20 +122,38 @@ pub enum TrustedTcbTier {
     SurfaceMacro,
 }
 
-/// Classify an `Arm64` `[tcb]` module by directory convention into its [`TrustedTcbTier`],
-/// returning `None` (fail-closed) for any unclassified `Arm64` module path:
-/// - `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls}/**` and the barrels
-///   `Arm64/Trusted/{ISA,Linux,Pure,Syscalls}.lean`
-///   $\to$ [`TrustedTcbTier::CoreInitOnly`] (`Init`-only semantic core).
-/// - `Arm64/Trusted/Surface/**` and the barrel modules `Arm64.lean`, `Arm64/Trusted.lean`, and
+/// Classify an `AsmCore` or `Arm64` `[tcb]` module by directory convention into its
+/// [`TrustedTcbTier`], returning `None` (fail-closed) for any unclassified module path:
+/// - `AsmCore/{ExecStatus,Memory,Pure,Syscalls}.lean` and
+///   `AsmCore/{Pure,Linux,Syscalls,Process,Spec}/**` $\to$ [`TrustedTcbTier::CoreInitOnly`];
+///   `AsmCore.lean` and `AsmCore/Surface/**` $\to$ [`TrustedTcbTier::SurfaceMacro`].
+/// - `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**` and the barrels
+///   `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean`
+///   $\to$ [`TrustedTcbTier::CoreInitOnly`] (`Init`-only semantic core);
+///   `Arm64/Trusted/Surface/**` and barrels `Arm64.lean`, `Arm64/Trusted.lean`,
 ///   `Arm64/Trusted/Process.lean` $\to$ [`TrustedTcbTier::SurfaceMacro`].
 pub fn classify_trusted_tcb_module(module: &str) -> Option<TrustedTcbTier> {
-    if module == "Arm64.Trusted.Syscalls"
-        || module == "Arm64.Trusted.Pure"
-        || module == "Arm64.Trusted.ISA"
-        || module == "Arm64.Trusted.Linux"
+    if matches!(
+        module,
+        "AsmCore.ExecStatus"
+            | "AsmCore.Memory"
+            | "AsmCore.Pure"
+            | "AsmCore.Linux"
+            | "AsmCore.Syscalls"
+            | "AsmCore.Process"
+            | "Arm64.Trusted.Syscalls"
+            | "Arm64.Trusted.Pure"
+            | "Arm64.Trusted.ISA"
+            | "Arm64.Trusted.SystemISA"
+            | "Arm64.Trusted.Linux"
+    ) || module.starts_with("AsmCore.Pure.")
+        || module.starts_with("AsmCore.Linux.")
+        || module.starts_with("AsmCore.Syscalls.")
+        || module.starts_with("AsmCore.Process.")
+        || module.starts_with("AsmCore.Spec.")
         || module.starts_with("Arm64.Trusted.Pure.")
         || module.starts_with("Arm64.Trusted.ISA.")
+        || module.starts_with("Arm64.Trusted.SystemISA.")
         || module.starts_with("Arm64.Trusted.Linux.")
         || module.starts_with("Arm64.Trusted.Object.")
         || module.starts_with("Arm64.Trusted.Process.")
@@ -133,7 +161,10 @@ pub fn classify_trusted_tcb_module(module: &str) -> Option<TrustedTcbTier> {
         || module.starts_with("Arm64.Trusted.Spec.")
     {
         Some(TrustedTcbTier::CoreInitOnly)
-    } else if matches!(module, "Arm64" | "Arm64.Trusted" | "Arm64.Trusted.Process")
+    } else if matches!(
+        module,
+        "AsmCore" | "Arm64" | "Arm64.Trusted" | "Arm64.Trusted.Process"
+    ) || module.starts_with("AsmCore.Surface.")
         || module.starts_with("Arm64.Trusted.Surface.")
     {
         Some(TrustedTcbTier::SurfaceMacro)
@@ -160,12 +191,13 @@ pub const WHOLE_PROCESS_PACKAGES: &[&str] = &["Hashbrown"];
 
 /// Opt-in library specification DSL modules (`Specs.Dsl[.*]`) that define ground separation logic,
 /// subroutine Hoare triples, and `c_spec`/`rust_spec` surface macros. Whole-process
-/// packages ([`WHOLE_PROCESS_PACKAGES`]) and `FormalRfcs` are mechanically forbidden from importing
+/// packages ([`WHOLE_PROCESS_PACKAGES`]) are mechanically forbidden from importing
 /// these modules (`whole-process-no-library-specs`), keeping their TCB expansion at zero.
 pub const LIBRARY_SPEC_MODULES: &[&str] = &[
     "Specs.Dsl",
     "Specs.Dsl.Abi",
     "Specs.Dsl.Core",
+    "Specs.Dsl.Ct",
     "Specs.Dsl.Linux",
     "Specs.Dsl.RustAbi",
     "Specs.Dsl.RustDemangle",
@@ -173,7 +205,7 @@ pub const LIBRARY_SPEC_MODULES: &[&str] = &[
     "Specs.Dsl.Types",
 ];
 
-/// The fixed `public import` header that `rust-obj2lean` emits for a `Spec`-role generated object
+/// The fixed `public import` header that `elf2lean` emits for a `Spec`-role generated object
 /// module (`*ElfObj`, `*PlacedObj[Shard<k>]`, `*ExtractedObj`). Generated modules are build
 /// products that [`Workspace::load`](crate::Workspace) does not read, so trusted-closure walks
 /// follow these edges instead. Returns `None` for modules that are not generated objects.
@@ -208,7 +240,7 @@ pub enum TrustCategory {
     /// Core engine Trusted Computing Base (`[tcb]`): code whose bug could make a false claim be
     /// accepted — the Lean definitions every theorem is stated against (`Arm64/Trusted/`) and the
     /// ELF `.o` extraction that produces the relocatable object bytes the theorems are about
-    /// (`tools/rust-obj2lean/src/{trusted_*,lib.rs}`). Inside that crate, test files
+    /// (`tools/elf2lean/src/{trusted_*,lib.rs}`). Inside that crate, test files
     /// ([`is_test_path`]) are `testing`, `untrusted_atoms/`
     /// (non-test) is `proof`, and other `untrusted_*` modules plus the `src/main.rs` entry
     /// stub ([`is_untrusted_module_path`]) are `infra`. Trusted host-tool Rust files (`tcb` and
@@ -232,7 +264,7 @@ pub enum TrustCategory {
     /// `{VerifiedLibraries,CaseStudies}/<Pkg>/Proofs/`, `Generated/` Lean modules other than
     /// `*PlacedObj` / `*PlacedObjShard<k>` / `*ExtractedObj` / `*ElfObj` (including legacy `*Obj`
     /// proof-cache modules and `.code.bin`/`.data.bin` sidecars),
-    /// `tools/rust-obj2lean/src/untrusted_atoms/`, and `tools/{arm64-decompile,bv-smt}/`.
+    /// `tools/elf2lean/src/untrusted_atoms/`, and `tools/{arm64-decompile,bv-smt,vdec,vdec-ir}/`.
     Proof,
     /// Validation suites and trust-model enforcement (`[testing]`):
     /// `{Arm64,ProofLib,VerifiedLibraries}/Testing/`,
@@ -284,7 +316,7 @@ impl fmt::Display for TrustCategory {
 }
 
 /// Map a classified Lean module to its [`TrustCategory`]: `Equivalence` / `VerifiedLibraries` /
-/// `FormalRfcs` / `Examples` specs and `Theorems` are `case-studies-tcb`; other specs (`Arm64`)
+/// `Examples` specs and `Theorems` are `case-studies-tcb`; other specs (`Arm64`)
 /// are core `tcb`.
 pub const fn trust_category_of_class(class: ModuleClass) -> TrustCategory {
     match class.role {
@@ -295,7 +327,6 @@ pub const fn trust_category_of_class(class: ModuleClass) -> TrustCategory {
                 Lib::Specs
                     | Lib::Equivalence
                     | Lib::VerifiedLibraries
-                    | Lib::FormalRfcs
                     | Lib::Examples
             ) =>
         {
@@ -401,21 +432,29 @@ pub fn classify_path(rel_path: &str) -> Option<TrustCategory> {
         let module = module_name_of_path(rel);
         return classify(&module).map(trust_category_of_class);
     }
-    // Per-package Lake configuration (`Arm64/lakefile.toml`, `Arm64/Testing/lakefile.toml`,
-    // `ProofLib/lake-manifest.json`, ...) is build configuration, like the root
-    // `lakefile.lean` / `lake-manifest.json`.
+    // Per-package Lake configuration (`AsmCore/lakefile.toml`, `Arm64/lakefile.toml`,
+    // `Arm64/Testing/lakefile.toml`, `ProofLib/lakefile.toml`,
+    // `ProofLib/{Core,Arm64}/lakefile.toml`, ...) is build configuration,
+    // like the root `lakefile.lean` / `lake-manifest.json`.
     if matches!(
         parts[..],
-        ["Arm64" | "ProofLib", "lakefile.toml" | "lake-manifest.json"]
-            | [
-                "Arm64",
-                "Testing",
-                "lakefile.toml" | "lakefile.lean" | "lake-manifest.json"
-            ]
+        [
+            "AsmCore" | "Arm64" | "ProofLib",
+            "lakefile.toml" | "lakefile.lean" | "lake-manifest.json"
+        ] | [
+            "Arm64",
+            "Testing",
+            "lakefile.toml" | "lakefile.lean" | "lake-manifest.json"
+        ] | [
+            "ProofLib",
+            "Core" | "Arm64",
+            "lakefile.toml" | "lakefile.lean" | "lake-manifest.json"
+        ]
     ) {
         return Some(TrustCategory::Infra);
     }
     match parts[0] {
+        "AsmCore" => Some(TrustCategory::Tcb),
         "Arm64" => {
             if parts.get(1) == Some(&"Testing") {
                 Some(TrustCategory::Testing)
@@ -456,14 +495,16 @@ pub fn classify_path(rel_path: &str) -> Option<TrustCategory> {
         }
         "tools" => {
             let category = match parts.get(1).copied() {
-                Some("rust-obj2lean") => match (parts.get(2).copied(), parts.get(3).copied()) {
+                Some("elf2lean") => match (parts.get(2).copied(), parts.get(3).copied()) {
                     (Some("src"), Some("untrusted_atoms")) if !is_test_path(&parts[2..]) => {
                         Some(TrustCategory::Proof)
                     }
                     (Some("src"), _) => Some(TrustCategory::Tcb),
                     _ => Some(TrustCategory::Infra),
                 },
-                Some("arm64-decompile" | "bv-smt") => Some(TrustCategory::Proof),
+                Some("arm64-decompile" | "bv-smt" | "vdec" | "vdec-ir") => {
+                    Some(TrustCategory::Proof)
+                }
                 Some("proc-snapshot") => Some(TrustCategory::CaseStudiesTcb),
                 Some(
                     "isa-oracle"
@@ -615,14 +656,13 @@ impl Scope {
                 Lib::Specs
                     | Lib::Equivalence
                     | Lib::VerifiedLibraries
-                    | Lib::FormalRfcs
                     | Lib::Examples
                     | Lib::Theorems
             ),
             Scope::ExamplesProof => {
                 matches!(
                     class.lib,
-                    Lib::Equivalence | Lib::VerifiedLibraries | Lib::FormalRfcs | Lib::Examples
+                    Lib::Equivalence | Lib::VerifiedLibraries | Lib::Examples
                 ) && class.role == Role::Proof
             }
         }
@@ -757,13 +797,20 @@ pub const SPEC_MACRO_SYNTAX_ALLOWLIST: &[&str] = &[
 ];
 
 /// Whether `path` (repo-relative) is allowed to define surface syntax, macros, elaborators, or
-/// notations: direct children `Arm64/Trusted/Surface/<Name>.lean` by directory convention (nested
-/// `Arm64/Trusted/Surface/<Dir>/**` files are **not** exempt, so every exempt file is enumerated by
-/// the non-recursive self-audit in `tests.rs`), plus [`SPEC_MACRO_SYNTAX_ALLOWLIST`].
+/// notations: direct children `AsmCore/Surface/<Name>.lean` and
+/// `Arm64/Trusted/Surface/<Name>.lean` by directory convention (nested subdirectories are
+/// **not** exempt, so every exempt file is enumerated by the non-recursive self-audit in
+/// `tests.rs`), plus [`SPEC_MACRO_SYNTAX_ALLOWLIST`].
 pub fn is_spec_macro_syntax_allowed(path: &str) -> bool {
-    path.strip_prefix("Arm64/Trusted/Surface/")
-        .is_some_and(|rest| rest.ends_with(".lean") && !rest.contains('/'))
-        || SPEC_MACRO_SYNTAX_ALLOWLIST.contains(&path)
+    for prefix in ["AsmCore/Surface/", "Arm64/Trusted/Surface/"] {
+        if path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.ends_with(".lean") && !rest.contains('/'))
+        {
+            return true;
+        }
+    }
+    SPEC_MACRO_SYNTAX_ALLOWLIST.contains(&path)
 }
 
 pub static LINE_RULES: LazyLock<Vec<LineRule>> = LazyLock::new(|| {

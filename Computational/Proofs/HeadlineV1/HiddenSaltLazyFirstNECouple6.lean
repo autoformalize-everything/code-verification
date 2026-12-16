@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple4 -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Party

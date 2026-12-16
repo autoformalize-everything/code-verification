@@ -35,6 +35,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
   ptsTo ptsToU64 ptsToU128 ptsToUninit ptsTo_append sepExists_intro pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
@@ -92,13 +93,13 @@ attribute [local simp]
       DECIMAL_SLOTS + DIR_GET_SLOTS + codecSlots ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 56 ∗ BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗ ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadyPreKeyResultOwn m.Block sretPtr (getPreKeyOpt entries dirBytes changed id) ∗
     BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 1#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗
     ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (DECIMAL_PHYS + DIR_GET_PHYS + codecPhys))
       (slotsAvail - (DECIMAL_SLOTS + DIR_GET_SLOTS + codecSlots))
 
@@ -505,12 +506,12 @@ theorem one_time_pre_key_files_get_pre_key_poll_atom_ok {onExit : ProcessOutcome
       DECIMAL_SLOTS + DIR_GET_SLOTS + DECODE_SPK_SLOTS ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 88 ∗ BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗ ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadySignedPreKeyResultOwn m.Block sretPtr (getSignedPreKeyOpt entries dirBytes changed id) ∗
     BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 1#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗ ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (DECIMAL_PHYS + DIR_GET_PHYS + DECODE_SPK_PHYS))
       (slotsAvail - (DECIMAL_SLOTS + DIR_GET_SLOTS + DECODE_SPK_SLOTS))
 

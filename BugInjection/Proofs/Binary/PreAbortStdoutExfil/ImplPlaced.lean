@@ -14,7 +14,6 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import Symbolic.Specifications.Security.Binary
 public import BugInjection.Mutants.Synthetic.Bug17.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import BugInjection.Proofs.Spec.CliExec.AbortNonEmptyStdoutSound
 public import GeneratedLean.BugInjectionMutant
@@ -47,8 +46,7 @@ open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   bundleFromPublicList not_outcomeMatchesProcess_of_abort_stdout_ne_nil
   not_signalSessionSecureKeygen_of_postboot_unmatched
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutSound (SampleNttAddrsMatch)
 open Symbolic.BugInjection.Disproofs.Impl.PreAbortStdoutExfil.Files (
   paFastKgInpA paKgFilesA paFastKgInpB paKgFilesB

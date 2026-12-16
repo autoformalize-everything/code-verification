@@ -1,7 +1,7 @@
 # VDec V2 — Unified ABI-Abstract & IPM-Native Verification (`ProofLib/VDec/V2/`)
 
 - **Layer / Role**: Untrusted proof automation (`Role::Proof`, `0` TCB edits). This is the **canonical default workflow** for proving compiled AArch64 functions. It reuses `LowIR` syntax and `FnCert` kernel-checked lifting certificates verbatim while eliminating manual `AbiSpec`, `FrameX16`/`FrameX30`, `veneerAt` boilerplate, `CalleeAbiEnv`, and manual `sep_perm` framing.
-- **Start here:** Read the worked recipes in **[`COOKBOOK.md`](COOKBOOK.md)** and the concise cheatsheet in **[`AGENT_MEMORY.md`](AGENT_MEMORY.md)**, paired with [`ProofLib/IPM/README.md`](../../IPM/README.md), [`ProofLib/ABI/README.md`](../../ABI/README.md), and [`tools/arm64-decompile/README.md`](../../../tools/arm64-decompile/README.md).
+- **Start here:** Read the worked recipes in **[`COOKBOOK.md`](COOKBOOK.md)** and the concise cheatsheet in **`AGENT_MEMORY.md`**, paired with [`ProofLib/IPM/README.md`](../../IPM/README.md), [`ProofLib/ABI/README.md`](../../ABI/README.md), and [`tools/arm64-decompile/README.md`](../../../tools/arm64-decompile/README.md).
 
 ## Files
 
@@ -11,7 +11,7 @@
 | [`Sound.lean`](Sound.lean) | `liftFn_sound_decompiled`, `liftFn_sound_decompiled_noRelocs`, `liftFn_sound_decompiled_noCallRelocs`, `liftFn_sound_decompiled_deadBlocks`, `liftFn_sound_decompiled_withMaxCalleeStack`, `liftFn_sound_decompiled_got`, `liftFn_abiCallOk_decompiled`, `liftFn_abiCallOk_decompiled_noRelocs`, `liftFn_abiCallOk_decompiled_noCallRelocs`, `liftFn_abiCallOk_decompiled_deadBlocks`, `liftFn_abiCallOk_decompiled_withMaxCalleeStack`, `liftFn_abiCallOk_decompiled_got`, `liftFn_sound`, `liftFn_abiCallOk`, `checkFnDecompiledGotAt_of_checkFnDecompiled`, `v2CalleeEnv`, `wpBlock_sound` | Single soundness bridge proving `CalleeAbiEnvTailSpOn`, `CalleeAddrOk`, and `FnAbiBridgeSp` once for all (including `v0..v7` callee args & returns, dead/unreachable blocks, GOT slots, and symbolic `maxCalleeStack`) |
 | [`Tactics.lean`](Tactics.lean) | `v2_start [as pat]`, `wp_block`, `wp_pure`, `wp_undef`, `wp_step`, `wp_steps`, `wp_call`, `wp_jump`, `wp_branch`, `wp_switch`, `wp_ret`, `wp_ret_raw`, `wp_tail_call`, `wp_call_noret`, `wp_unreachable`, `wp_loop`, `wp_nat_loop` | IPM-native stepping (all 17 memory ops), call/branch/switch dispatch, and IPM-native loop tactics |
 | [`COOKBOOK.md`](COOKBOOK.md) | 5 worked recipes | End-to-end `arm64-decompile --v2` + V1 interop, byte slicing/uninit/`.rodata`, loops/switches/dead blocks/GOT, FP/SIMD + hybrid `sym_*`, and V1 → V2 migration map |
-| [`AGENT_MEMORY.md`](AGENT_MEMORY.md) | Engine-pinned agent craft memory (`<= 150` lines) | Decision tree, one-liners, loop recipes, and active sharp edges |
+| `AGENT_MEMORY.md` | Engine-pinned agent craft memory (`<= 150` lines) | Decision tree, one-liners, loop recipes, and active sharp edges |
 | [`../V2.lean`](../V2.lean) | Barrel import | `import ProofLib.VDec.V2` (keep as a private `import` in `Proofs/*.lean`) |
 
 ## Canonical Function Proof Shape
@@ -28,7 +28,7 @@ theorem foo_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine VDec.V2.liftFn_sound_decompiled fooAtom fooMachCFG fooHints fooIR fooSpec
     hcode hven foo_decompiled ?_
   v2_start as [#hctx hpre]
-  iDestruct (hbar) with [#hctx] as #hbar'
+  ipm have pers hbar' borrowing hctx by hbar
   wp_steps
   wp_call barSpec
   wp_steps

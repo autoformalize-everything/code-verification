@@ -53,6 +53,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent
   SepProp StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8
   ptsToUninit ptsTo_append pure_sepConj_elim_left regsOwn sepConj_assoc
@@ -201,14 +202,14 @@ private theorem dec_prologue_to_0090 {onExit : ProcessOutcome → Prop} {pl : Li
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
           CliAddressRef m.Block remotePtr dqR rName rDev ∗
           (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Frame) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Frame) post) :
     Reaches onExit (pl.atomAddr decryptSignalAtom.id)
       (ctx ∗ regsOwn { rb0 with
           x0 := smPtr, x1 := remotePtr, x2 := localPtr, x3 := sessPtr,
           x4 := pl.atomAddr sessionStoreVtAtom.id, x5 := idPtr, x6 := pl.atomAddr identityStoreVtAtom.id, x8 := sretPtr } ∗
         StackBelow rb0.sp (3856 + rem) ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ Frame) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ Frame) post := by
   let spF := rb0.sp - 3856#64
   have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
   have _ := hrem
@@ -353,7 +354,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ (if res.isPanic then abortEnv else emp))
       (DecExitPost rb0 rem Out) by
     refine Eq.mp ?_ h; congr 1
@@ -396,7 +397,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
           DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-          CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+          CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
         hpl hctx hm hspF_al hf_bnd (by omega) (by decide) (by simp [hl40]) htl312 l2_sp l2_19 l2_27 hs_l2
         fun r13c q_sp q_20 q_21 _ q_25 q_27 hsD => ?_)
     split_seg (spF + 0x4a4#64) [0xfc, 16, 16, 4, 0x4c]
@@ -427,7 +428,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
           DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-          CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paL saL)
+          CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL)
         hpl hctx hsp0 hf_le hsret_al hsret_48 hl40 rfl rfl hwSpe.2 hbfi (simdV10To15Eq_upd hsD)
         (by rw [show rExit.x25 = wSpe from rfl]
             let rest := SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗
@@ -435,7 +436,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
               DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paL saL
+              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL
             refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
               ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full bs40) ∗
                 ((ptsToU64 sretPtr .full wSpe ∗ ptsTo (sretPtr + 8#64) .full bs40) -∗ SignalProtocolErrorAnyOwn m.Block sretPtr .full)) ∗ rest) ?_
@@ -481,7 +482,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
           hpl hctx hm hspF_al hf_bnd (by omega) (by decide) (by simp [htl360]) (by simp [htl360]) l2_sp l2_19 l2_27 hs_l2
           fun r13c q_sp q_20 _ q_23 _ q_27 hsD => ?_)
       refine reaches_forget_ptsTo_len (spF + 0x348#64) 312 (bs := tail360.drop 48) (by simp [htl360]) (by sep_frame; exact Entails.rfl)
@@ -507,14 +508,14 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
           hpl hctx hm hsp0 hf_le (by omega) hsret_al hsret_48 hrem_ne hrem_al hrName_le (by omega) (by omega) rfl rfl rfl rfl (simdV10To15Eq_upd hsD)
           fun pa' sa' hpa' hsa' => by
             let rest := PollReadyVecResultOwn m.Block sretPtr none ∗ SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗
               CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa'
+              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa'
             refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
               (CliAddressRef m.Block remotePtr dqR rName rDev ∗
                 (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev)) ∗ rest) ?_
@@ -590,7 +591,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
             fsEntries dqFs entries ∗ (if res.isPanic then abortEnv else emp))
           hpl hctx hm hspF_al hf_bnd (by omega) hpv_ne3 (by simp [hl348]) (by simp [hl348]) l2_sp l2_19 l2_27 hs_l2
           fun r13c q_sp q_20 q_21 q_23 q_25 q_27 hsD => ?_)

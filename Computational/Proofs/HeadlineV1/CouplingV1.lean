@@ -12,28 +12,9 @@ module
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.EvictedMismatch.ProbeBound -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.HiddenSaltBound -- proof-setup: allow-public-import
 public import Computational.Proofs.SpqrV1Sync.SendTotalExtras -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopSend
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecvEqual
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Msg
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.Varint
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Assembly
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidPhi
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvCt
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidRecvEk
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidSendClosed
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidSize
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainDir
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainPrev
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainRecv
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainSmall
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Erasure
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecAdd
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ErasureDecMsg
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopBytesSize
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecv
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.StateInv -- shake: keep
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
@@ -64,6 +45,13 @@ open CryptoVerification.SpqrV1Sync
 open CryptoVerification.SpqrV1Sync.InSync
 open CryptoVerification.SpqrV1Sync.Braid
 open HMAC HKDF CBC LibsignalAead WireAEAD FSAEAD
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (sendKey_ok chainOk_congr decodeState_topBytes
+  braidOf_topBytes msg_roundtrip send_facts chainCur_send_key epoch_sub_one_le_chainCur
+  send_topBytes recv_topBytes)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (st_bCodec st_bRecvCt st_bRecvEk
+  st_bSendClosed st_decFresh st_encNext st_encNew st_decAdd st_decMsg treq_recv_epoch_le
+  treq_spqrDeps_statesFromPb treq_statesRecv_ok tsnd_messageKeyToSalt_keyAt tsnd_sendAfterStates_ok
+  tsnd_send_addEpoch)
 
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
   [SampleableType PQC]

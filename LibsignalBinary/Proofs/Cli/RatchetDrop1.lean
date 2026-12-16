@@ -19,6 +19,7 @@ public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.ExtDepsPlacement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ExtDepsTypes -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.StoresDrop1 -- proof-setup: allow-public-import
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.Placement
@@ -101,8 +102,19 @@ theorem dealloc_no_refund_in_hrm_ctx {onExit : ProcessOutcome → Prop} {pl : Li
       (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) :=
   dealloc_no_refund_in_rt_ctx m ptr req pa sa hpl.runtime hrt hm
 
-theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+export LibsignalBinary.Proofs.Cli.StoresDrop1 (
+  pure_eq_true reaches_bind_framed reaches_finish_tail_dealloc_gen
+  reaches_forget_ptsTo reaches_merge_uninit
+)
+export LibsignalBinary.Proofs.Cli.StoresDrop1 (
+  uninit_of_vecHdr24 reaches_forget_vecHdr24 uninit_of_pair16
+  reaches_forget_pair16 reaches_forget_vec_data
+)
+export LibsignalBinary.Proofs.Cli.StoresDrop1 (
+  reaches_forget_niche_tail reaches_forget_u32_pad4
+  ofNat64_eq_zero_iff ofNat64_eq_one_iff ofNat64_sub_one
+)
+export LibsignalBinary.Proofs.Cli.StoresDrop1 (CsAboveX22 CsAboveX19)
 
 theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp :=
   (pure_eq_true h).trans pure_true
@@ -115,9 +127,8 @@ theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec
 theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
     (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ rest) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) post := by
-  have h : (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) = (⌜P⌝ ∗ (A ∗ B ∗ C ∗ rest)) := by sep_perm
-  rw [h]; exact Reaches.pure_left hk
+    Reaches onExit pc (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) post :=
+  Reaches.mono_pre (by sep_perm) (Reaches.pure_left hk)
 
 theorem reaches_mat_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (addr : BitVec 64) (len : Nat) {post : BitVec 64 → SepProp}
@@ -126,35 +137,6 @@ theorem reaches_mat_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       Reaches onExit pc (ptsTo addr .full pad ∗ R) post) :
     Reaches onExit pc P post :=
   Reaches.mono_pre hperm (Reaches.materialize_uninit addr len hk)
-
-theorem reaches_bind_framed {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
-    {P A Q Frame : SepProp} {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ A ∗ Frame) (hstep : ReachesAt onExit pc nextPc A Q)
-    (hcont : Reaches onExit nextPc (Q ∗ Frame) post) : Reaches onExit pc P post :=
-  Reaches.mono_pre hperm (ReachesAt.to_reaches (ReachesAt.frame Frame hstep) hcont)
-
-theorem reaches_finish_tail_dealloc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx P R : SepProp} [SepPersistent ctx]
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (freeStackNeed : Nat)
-    (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat)
-    (hdealloc : AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
-      (freeBlockNoRefundSpec heap block ptr req pa sa freeStackNeed))
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : freeStackNeed ≤ stackCap)
-    (hx30 : rb1.x30 = rb0.x30) (hcs01 : CalleeSavedPreserved rb0 rb1)
-    (hpre : ptr ≠ 0#64 ∧ rb1.x0 = ptr)
-    (hframe : P ⊢ ctx ∗ regsOwn rb1 ∗ StackBelow rb0.sp stackCap ∗
-      ((ptsToUninit ptr req ∗ block ptr req ∗ heap pa sa) ∗ R)) :
-    Reaches onExit (pl.symAddr rustDeallocSym) P
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ heap pa sa)) := by
-  have hsp1 : rb1.sp = rb0.sp := hcs01.sp_eq
-  have hcall := (hdealloc.frame R) rb1 stackCap (hsp1 ▸ hsp0) hcap
-  dsimp only [AbiSpec.frame, freeBlockNoRefundSpec] at hcall
-  rw [hsp1, hx30, pure_eq_true ⟨hpre.2, hpre.1⟩] at hcall
-  refine Reaches.mono_pre (Entails.trans hframe (by sep_frame)) (Reaches.mono_post ?_ hcall)
-  intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb2 => ?_)
-  exact pure_sepConj_elim_left fun hcs12 =>
-    pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs01 hcs12) (by sep_perm)
 
 theorem reaches_finish_tail_dealloc_rt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -186,117 +168,21 @@ theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : Lin
   reaches_finish_tail_dealloc_rt m rb0 rb1 ptr req pa sa stackCap hpl.runtime hrt hm
     hsp0 hcap hx30 hcs01 hpre hframe
 
-theorem reaches_forget_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} {bs : List (BitVec 8)} (p : BitVec 64) (n : Nat)
-    (hperm : P ⊢ ptsTo p .full bs ∗ R) (hlen : bs.length = n) {post : BitVec 64 → SepProp}
-    (hk : Reaches onExit pc (ptsToUninit p n ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.bupd_left
-    (Entails.trans hperm (Entails.trans (sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full p bs))
-      (bupd_frame_r _ R))) hk
-
-theorem reaches_merge_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (addr : BitVec 64) (m n : Nat) (h : m + n ≤ 2 ^ 64)
-    {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ (ptsToUninit addr m ∗ ptsToUninit (addr + BitVec.ofNat 64 m) n) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit addr (m + n) ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.mono_pre (Entails.trans hperm (by rw [← ptsToUninit_add h]; exact Entails.rfl)) hk
-
-theorem uninit_of_vecHdr24 (p w0 w1 w2 : BitVec 64) :
-    (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ⊢
-      |==> ptsToUninit p 24 := by
-  have h16 : (ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) =
-      ptsTo (p + 8#64) .full (leBytes64 w1 ++ leBytes64 w2) := by
-    have h := ptsTo_append (addr := p + 8#64) (dq := .full) (bs1 := leBytes64 w1) (bs2 := leBytes64 w2) (by simp)
-    rw [show (leBytes64 w1).length = 8 by simp, show (p + 8#64) + 8#64 = p + 16#64 by bv_omega] at h
-    exact h.symm
-  have h24 : (ptsToU64 p .full w0 ∗ ptsTo (p + 8#64) .full (leBytes64 w1 ++ leBytes64 w2)) =
-      ptsTo p .full (leBytes64 w0 ++ (leBytes64 w1 ++ leBytes64 w2)) := by
-    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 w0) (bs2 := leBytes64 w1 ++ leBytes64 w2) (by simp)
-    rw [show (leBytes64 w0).length = 8 by simp] at h; exact h.symm
-  rw [h16, h24]
-  exact (show (leBytes64 w0 ++ (leBytes64 w1 ++ leBytes64 w2)).length = 24 by simp) ▸
-    ptsTo_uninit_of_full p _
-
-theorem reaches_forget_vecHdr24 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (p w0 w1 w2 : BitVec 64) {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit p 24 ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.bupd_left
-    (Entails.trans hperm (Entails.trans (sepConj_mono_left R (uninit_of_vecHdr24 p w0 w1 w2))
-      (bupd_frame_r _ R))) hk
-
-theorem uninit_of_pair16 (p w0 w1 : BitVec 64) :
-    (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1) ⊢ |==> ptsToUninit p 16 := by
-  have h16 : (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1) =
-      ptsTo p .full (leBytes64 w0 ++ leBytes64 w1) := by
-    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 w0) (bs2 := leBytes64 w1) (by simp)
-    rw [show (leBytes64 w0).length = 8 by simp] at h; exact h.symm
-  rw [h16]; exact (show (leBytes64 w0 ++ leBytes64 w1).length = 16 by simp) ▸ ptsTo_uninit_of_full p _
-
-theorem reaches_forget_pair16 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (p w0 w1 : BitVec 64) {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit p 16 ∗ R) post) : Reaches onExit pc P post :=
-  Reaches.bupd_left
-    (Entails.trans hperm (Entails.trans (sepConj_mono_left R (uninit_of_pair16 p w0 w1))
-      (bupd_frame_r _ R))) hk
-
-theorem reaches_forget_vec_data {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8))
-    (hle : bs.length ≤ cap) (hbnd : cap ≤ 2 ^ 64) {post : BitVec 64 → SepProp}
-    (hperm : P ⊢ (ptsTo bufPtr .full bs ∗
-      ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length)) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit bufPtr cap ∗ R) post) : Reaches onExit pc P post := by
-  refine Reaches.mono_pre hperm (reaches_forget_ptsTo bufPtr bs.length (by sep_frame; exact Entails.rfl) rfl ?_)
-  refine reaches_merge_uninit bufPtr bs.length (cap - bs.length) (by omega) (by sep_frame; exact Entails.rfl) ?_
-  rwa [show bs.length + (cap - bs.length) = cap by omega]
-
-theorem reaches_forget_niche_tail {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} {tail : List (BitVec 8)} (p w0 : BitVec 64) (n : Nat)
-    (hperm : P ⊢ (ptsToU64 p .full w0 ∗ ptsTo (p + 8#64) .full tail) ∗ R)
-    (htail : tail.length + 8 = n) {post : BitVec 64 → SepProp}
-    (hk : Reaches onExit pc (ptsToUninit p n ∗ R) post) (hn : n ≤ 2 ^ 64 := by decide) :
-    Reaches onExit pc P post := by
-  have heq : (ptsToU64 p .full w0 ∗ ptsTo (p + 8#64) .full tail) =
-      ptsTo p .full (leBytes64 w0 ++ tail) := by
-    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 w0) (bs2 := tail) (by simp; omega)
-    rw [show (leBytes64 w0).length = 8 by simp] at h; exact h.symm
-  exact Reaches.mono_pre (Entails.trans hperm (by rw [heq]; exact Entails.rfl))
-    (reaches_forget_ptsTo p n Entails.rfl (by simp; omega) hk)
-
-theorem reaches_forget_u32_pad4 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (p : BitVec 64) (idx : BitVec 32) {pad : List (BitVec 8)} (hpad : pad.length = 4)
-    {post : BitVec 64 → SepProp} (hperm : P ⊢ (ptsToU32 p .full idx ∗ ptsTo (p + 4#64) .full pad) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit p 8 ∗ R) post) : Reaches onExit pc P post := by
-  have heq : (ptsToU32 p .full idx ∗ ptsTo (p + 4#64) .full pad) =
-      ptsTo p .full (leBytes32 idx ++ pad) := by
-    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 idx) (bs2 := pad) (by simp [hpad])
-    rw [show (leBytes32 idx).length = 4 by simp] at h; exact h.symm
-  exact Reaches.mono_pre (Entails.trans hperm (by rw [heq]; exact Entails.rfl))
-    (reaches_forget_ptsTo p 8 Entails.rfl (by simp [hpad]) hk)
-
 theorem reaches_forget_u32_u32_u8_pad7 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (p : BitVec 64) (a b : BitVec 32) (c : BitVec 8) {pad : List (BitVec 8)}
     (hpad : pad.length = 7) {post : BitVec 64 → SepProp}
     (hperm : P ⊢ (ptsToU32 p .full a ∗ ptsToU32 (p + 4#64) .full b ∗
       ptsToU8 (p + 8#64) .full c ∗ ptsTo (p + 9#64) .full pad) ∗ R)
     (hk : Reaches onExit pc (ptsToUninit p 16 ∗ R) post) : Reaches onExit pc P post := by
-  have h8 : (ptsToU8 (p + 8#64) .full c ∗ ptsTo (p + 9#64) .full pad) =
-      ptsTo (p + 8#64) .full (c :: pad) := by
+  have h8 : (ptsToU8 (p + 8#64) .full c ∗ ptsTo (p + 9#64) .full pad) = ptsTo (p + 8#64) .full (c :: pad) := by
     have h := ptsTo_append (addr := p + 8#64) (dq := .full) (bs1 := [c]) (bs2 := pad) (by simp [hpad])
-    rw [show ([c] : List (BitVec 8)).length = 1 by rfl, show (p + 8#64) + 1#64 = p + 9#64 by bv_omega] at h
-    exact h.symm
-  have h12 : (ptsToU32 (p + 4#64) .full b ∗ ptsTo (p + 8#64) .full (c :: pad)) =
-      ptsTo (p + 4#64) .full (leBytes32 b ++ (c :: pad)) := by
+    rw [show ([c] : List (BitVec 8)).length = 1 by rfl, show (p + 8#64) + 1#64 = p + 9#64 by bv_omega] at h; exact h.symm
+  have h12 : (ptsToU32 (p + 4#64) .full b ∗ ptsTo (p + 8#64) .full (c :: pad)) = ptsTo (p + 4#64) .full (leBytes32 b ++ (c :: pad)) := by
     have h := ptsTo_append (addr := p + 4#64) (dq := .full) (bs1 := leBytes32 b) (bs2 := c :: pad) (by simp [hpad])
-    rw [show (leBytes32 b).length = 4 by simp, show (p + 4#64) + 4#64 = p + 8#64 by bv_omega] at h
-    exact h.symm
-  have h16 : (ptsToU32 p .full a ∗ ptsTo (p + 4#64) .full (leBytes32 b ++ (c :: pad))) =
-      ptsTo p .full (leBytes32 a ++ (leBytes32 b ++ (c :: pad))) := by
-    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 a)
-      (bs2 := leBytes32 b ++ (c :: pad)) (by simp [hpad])
-    rw [show (leBytes32 a).length = 4 by simp] at h
-    exact h.symm
+    rw [show (leBytes32 b).length = 4 by simp, show (p + 4#64) + 4#64 = p + 8#64 by bv_omega] at h; exact h.symm
+  have h16 : (ptsToU32 p .full a ∗ ptsTo (p + 4#64) .full (leBytes32 b ++ (c :: pad))) = ptsTo p .full (leBytes32 a ++ (leBytes32 b ++ (c :: pad))) := by
+    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 a) (bs2 := leBytes32 b ++ (c :: pad)) (by simp [hpad])
+    rw [show (leBytes32 a).length = 4 by simp] at h; exact h.symm
   exact Reaches.mono_pre (Entails.trans hperm (by rw [h8, h12, h16]; exact Entails.rfl))
     (reaches_forget_ptsTo p 16 Entails.rfl (by simp [hpad]) hk)
 
@@ -306,23 +192,15 @@ private theorem uninit_of_opt_pre_key_id (p : BitVec 64) (opt : Option (BitVec 3
   | none =>
     dsimp only [OptPreKeyIdAt]
     refine AtomSep.sepExists_elim fun tail4 => AtomSep.pure_sepConj_elim_left fun ⟨_, hlen⟩ => ?_
-    have heq : (ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full tail4) =
-        ptsTo p .full (leBytes32 0#32 ++ tail4) := by
-      have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 0#32) (bs2 := tail4) (by simp [hlen])
-      rw [show (leBytes32 0#32).length = 4 by simp] at h; exact h.symm
-    rw [heq]
-    have hu := ptsTo_uninit_of_full p (leBytes32 0#32 ++ tail4)
-    rwa [show (leBytes32 0#32 ++ tail4).length = 8 by simp [hlen]] at hu
+    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 0#32) (bs2 := tail4) (by simp [hlen])
+    rw [show (leBytes32 0#32).length = 4 by simp] at h; dsimp only [ptsToU32]; rw [← h]
+    simpa [show (leBytes32 0#32 ++ tail4).length = 8 by simp [hlen]] using ptsTo_uninit_of_full p (leBytes32 0#32 ++ tail4)
   | some id =>
     dsimp only [OptPreKeyIdAt]
     refine AtomSep.pure_sepConj_elim_left fun _ => ?_
-    have heq : (ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full id) =
-        ptsTo p .full (leBytes32 1#32 ++ leBytes32 id) := by
-      have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 1#32) (bs2 := leBytes32 id) (by simp)
-      rw [show (leBytes32 1#32).length = 4 by simp] at h; exact h.symm
-    rw [heq]
-    have hu := ptsTo_uninit_of_full p (leBytes32 1#32 ++ leBytes32 id)
-    rwa [show (leBytes32 1#32 ++ leBytes32 id).length = 8 by simp] at hu
+    have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 1#32) (bs2 := leBytes32 id) (by simp)
+    rw [show (leBytes32 1#32).length = 4 by simp] at h; dsimp only [ptsToU32]; rw [← h]
+    simpa [show (leBytes32 1#32 ++ leBytes32 id).length = 8 by simp] using ptsTo_uninit_of_full p (leBytes32 1#32 ++ leBytes32 id)
 
 theorem reaches_forget_opt_pre_key_id {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (p : BitVec 64) (opt : Option (BitVec 32)) {post : BitVec 64 → SepProp}
@@ -335,25 +213,6 @@ theorem reaches_forget_opt_pre_key_id {onExit : ProcessOutcome → Prop} {pc : B
 theorem ofNat64_toNat {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
-theorem ofNat64_eq_zero_iff {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n == 0#64) = true ↔ n = 0 := by
-  simp only [beq_iff_eq]; refine ⟨fun heq => ?_, fun h0 => h0 ▸ rfl⟩
-  have ht := congrArg BitVec.toNat heq; rwa [ofNat64_toNat h] at ht
-
-theorem ofNat64_eq_one_iff {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n == 1#64) = true ↔ n = 1 := by
-  simp only [beq_iff_eq]; refine ⟨fun heq => ?_, fun h1 => h1 ▸ rfl⟩
-  have ht := congrArg BitVec.toNat heq
-  rwa [ofNat64_toNat h, show (1#64 : BitVec 64).toNat = 1 from rfl] at ht
-
-theorem ofNat64_sub_one {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 63) :
-    BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
-  apply BitVec.eq_of_toNat_eq
-  have htn := ofNat64_toNat (n := n) (by omega)
-  have hle : 1#64 ≤ BitVec.ofNat 64 n := by rw [BitVec.le_def, htn]; exact h1
-  rw [BitVec.toNat_sub_of_le hle, htn, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    ofNat64_toNat (by omega)]
-
 theorem slt_one_eq_true_iff {cap : Nat} (h63 : cap < 2 ^ 63) :
     BitVec.slt (BitVec.ofNat 64 cap) 1#64 = true ↔ cap = 0 := by
   have htn := ofNat64_toNat (n := cap) (by omega)
@@ -365,19 +224,11 @@ theorem ofNat64_add_one_ne_zero {n : Nat} (h : n < 2 ^ 63) :
   rw [Bool.eq_false_iff]; intro heq; rw [beq_iff_eq] at heq
   have ht := congrArg BitVec.toNat heq
   rw [BitVec.toNat_add, ofNat64_toNat (by omega), show (1#64 : BitVec 64).toNat = 1 from rfl,
-    show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht
-  omega
-
-@[expose] def CsAboveX22 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22, x29 := rb.x29, sp := rb.sp } rb
+    show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
 
 @[expose] def CsAboveX20 (rb0 rb : MachineRegs) : Prop :=
   CalleeSavedPreserved
     { rb0 with x19 := rb.x19, x20 := rb.x20, x29 := rb.x29, sp := rb.sp } rb
-
-@[expose] def CsAboveX19 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved { rb0 with x19 := rb.x19, x29 := rb.x29, sp := rb.sp } rb
 
 /-! ## 2. `try_decrypt_from_record<Coins>::{closure#0}` (`closure0Atom`) -/
 
@@ -470,7 +321,6 @@ private theorem reaches_strip_alloc_pure {onExit : ProcessOutcome → Prop} {pc 
     Reaches onExit pc P post :=
   Reaches.mono_pre hperm (Reaches.pure_left fun ⟨h1, h2, _, h4⟩ => hk h1 h2 h4)
 
-set_option maxHeartbeats 400000 in
 theorem opt_map_kyber_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (sretPtr srcPtr : BitVec 64) (dqSrc dqSlice : Dfrac)

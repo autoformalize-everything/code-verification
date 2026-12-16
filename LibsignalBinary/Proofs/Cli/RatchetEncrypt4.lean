@@ -47,6 +47,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches ReachesAt SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r bupd_intro bupd_mono emp emp_sepConj fdCredit fsEntries pers_dup ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsToUninit_add ptsTo_append pure_intro pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepImp sepImp_intro sepImp_mp)
 open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (ShaCompress IdentityKey OutgoingTripleRatchet)
@@ -566,11 +567,11 @@ theorem encrypt_store_session_from_e04 {onExit : ProcessOutcome → Prop} {pl : 
     (hwandOk : ∀ (pa' sa' : Nat) (serBs : List (BitVec 8)), sops.sessEnc [] (some sdAfter) = some serBs → paOrig ≤ pa' → saOrig ≤ sa' →
       PollReadyCiphertextResultOwn m.Block sretPtr (some cm) ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
-      DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
+      DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
     (hwandErr : ∀ (pa' sa' : Nat) (c3 : DirChanges), sops.sessEnc [] (some sdAfter) = none → paOrig ≤ pa' → saOrig ≤ sa' →
       PollReadyCiphertextResultOwn m.Block sretPtr none ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
-      DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
+      DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 3040#64
     Reaches onExit (pl.atomAddr encryptAtom.id + 0xe04#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit sretPtr 248 ∗ ptsToUninit spF 0x38 ∗ ptsToU64 (spF + 0x38#64) .full w38 ∗
@@ -581,7 +582,7 @@ theorem encrypt_store_session_from_e04 {onExit : ProcessOutcome → Prop} {pl : 
         EncryptPollSlots spF 0#8 futPtr1 (pl.atomAddr saveIdentityFutVtAtom.id) wakerVt ∗ ptsToUninit (spF + 0x4a0#64) 216 ∗ ptsToUninit (spF + 0x578#64) 8 ∗
         ptsToUninit (spF + 0x580#64) 0x600 ∗ SavedRegs96 (spF + 0xb80#64) rb0 ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
-        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Frame)
+        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3040) ∗ Out) := by
   have hcode := ctx_encrypt_code hctx; have _ := hcode; intro spF
   have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
@@ -649,7 +650,7 @@ theorem encrypt_store_session_from_e04 {onExit : ProcessOutcome → Prop} {pl : 
         (futPtr2 := rRet3.x0) (wakerVt := wakerVt) (w38 := w38) (sdAfter := sdAfter) (remoteIk := remoteIk) (cm := cm)
         (Frame := CliAddressRef m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
-          DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+          DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame)
         hpl hctx hm hs hsp0 hf_le (by omega) hsret_al hsret_248 rfl rfl rfl rfl rfl (by dsimp only [SimdCsEq]; exact hsimd_chain)
         (Entails.trans (by sep_perm) (hwandOk pa2 sa2 serBs hsess (by omega) (by omega))))
   | none =>
@@ -660,7 +661,7 @@ theorem encrypt_store_session_from_e04 {onExit : ProcessOutcome → Prop} {pl : 
         (futPtr2 := rRet3.x0) (wakerVt := wakerVt) (w38 := w38) (sdAfter := sdAfter) (remoteIk := remoteIk) (cm := cm)
         (Frame := CliAddressRef m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
-          DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+          DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame)
         hpl hctx hm hs hsp0 hf_le (by omega) hsret_al hsret_248 rfl rfl rfl rfl rfl (by dsimp only [SimdCsEq]; exact hsimd_chain)
         (Entails.trans (by sep_perm) (hwandErr pa2 sa2 chSess hsess (by omega) (by omega))))
 

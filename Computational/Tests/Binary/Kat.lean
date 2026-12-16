@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.E2E.InMem.SipHashModel.Lemmas
+public import LibsignalBinary.UntrustedSpecs.E2E.SipHash
 
 /-!
 # SipHash-1-3 and `ProtocolAddress` Hash Known-Answer Tests

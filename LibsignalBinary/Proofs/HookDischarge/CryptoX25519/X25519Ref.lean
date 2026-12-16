@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Specifications.Curve25519
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519
+public import LibsignalBinary.UntrustedSpecs.Crypto.X25519Defs
 
 /-!
 # RFC 7748 X25519 Reference and Test Vectors
@@ -40,10 +41,8 @@ open CryptoGames.LibsignalSession (PubKeyFn)
 export CryptoGames.RFC7748 (a24 decodeU255 MontProjPoint montDiffAddAndDouble montLadderLoop)
 export CryptoGames.RFC7748 (x25519Ladder x25519 x25519Basepoint x25519Pubkey x25519Ref)
 export CryptoGames.RFC7748 (x25519PubFromSecretRef)
-
-/-- Clamped X25519 scalar integer $k \in [2^{254}, 2^{255} - 8] \cap 8\mathbb{Z}$ from 32 LE bytes. -/
-abbrev clampScalar25519 (bs : List (BitVec 8)) : Nat :=
-  clampScalar bs
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (
+  clampScalar25519 montToEdwards isCanonicalX25519 lowOrderUs)
 
 theorem x25519_length (scalar uBytes : List (BitVec 8)) :
     (x25519 scalar uBytes).length = 32 := by
@@ -103,46 +102,7 @@ theorem x25519PubFromSecretRef_clampScalar_eq (sec : List.Vector (BitVec 8) 32) 
   apply Subtype.ext
   simp [x25519PubFromSecretRef, x25519Pubkey, x25519, clampScalar_ratchet_clampScalar]
 
-/-! ## 3. Montgomery–Edwards Lift, Canonicality, & Low-Order $u$-Coordinates -/
-
-/-- Lift a 32-byte Montgomery $u$-coordinate and sign bit `sign ∈ {0, 1}` to an affine twisted
-    Edwards point (`MontgomeryPoint::to_edwards`): decodes $u = \text{decodeU255}(\text{bs}) \bmod p$,
-    rejects $u = p - 1$, computes $y = (u - 1) \cdot (u + 1)^{-1} \bmod p$, recovers $x_{\text{even}}$
-    via `recoverXEven y`, and negates $x_{\text{even}}$ when `sign % 2 == 1`. -/
-@[expose] def montToEdwards (bs : List (BitVec 8)) (sign : Nat) : Option EdPoint :=
-  let u := decodeU255 bs % p25519
-  if u == p25519 - 1 then none
-  else
-    let y := fpMul (fpSub u 1) (fpInv (fpAdd u 1))
-    match recoverXEven y with
-    | none => none
-    | some xEven =>
-      let x := if sign % 2 == 1 then fpNeg xEven else xEven
-      some ⟨x, y⟩
-
-/-- Exact `libsignal-core` `PublicKey::is_canonical` predicate (`curve.rs:165-190`):
-    `true` iff `bs` is a 32-byte canonical integer `< p25519` whose Montgomery lift
-    `montToEdwards bs 0` lies on $E(\mathbb{F}_p)$ and has prime order dividing $\ell$
-    (`[ℓ]P = edZero`, `EdwardsPoint::is_torsion_free`). -/
-@[expose] def isCanonicalX25519 (bs : List (BitVec 8)) : Bool :=
-  bs.length == 32 &&
-  leBytesToNat bs < p25519 &&
-  match montToEdwards bs 0 with
-  | none => false
-  | some P => edSmul edOrderL P == edZero
-
-/-- The 5 canonical elements $u \in \mathbb{F}_p$ for which `X25519(s, u)` produces the all-zero
-    output for every clamped scalar $k \in 8\mathbb{Z}$ (RFC 7748 §6.1): the four $u$-coordinates
-    on $E(\mathbb{F}_p)[8]$ (`0`, `1`, and the two order-8 $u$-coordinates) together with
-    `p25519 - 1`, the order-4 point on the quadratic twist $E'(\mathbb{F}_p)$. -/
-@[expose] def lowOrderUs : List Nat :=
-  [ 0,
-    1,
-    325606250916557431795983626356110631294008115727848805560023387167927233504,
-    39382357235489614581723060781553021112529911719440698176882885853963445705823,
-    p25519 - 1 ]
-
-/-! ## 4. Kernel-Checked RFC 7748 §5.2, §6.1, Low-Order/Twist, & `libsignal` Test Vectors -/
+/-! ## 3. Kernel-Checked RFC 7748 §5.2, §6.1, Low-Order/Twist, & `libsignal` Test Vectors -/
 
 section TestVectors
 

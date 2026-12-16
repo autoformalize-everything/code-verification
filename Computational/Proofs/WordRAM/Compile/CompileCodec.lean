@@ -184,18 +184,6 @@ variable {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
       Rel (Computational.Proofs.WordRAM.Compile.PhaseSim.haltOut w pc.ptr pc.len (gS c'),
         haltSnap w pc.ptr pc.len (gS c')) (m v)
 
-theorem desSerOK_of_desSerOKP {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
-    {pc : PhaseCode} {p : RAMProgram numRegs} {lB tB : Nat}
-    {snap : RAMSnapshot numRegs} {bs : List Bool} {Γ : List (Ty S)} {t : Ty S} {ρ : Env Γ}
-    {β : Type} {m : t.denote → β} {Rel : List Bool × RAMSnapshot numRegs → β → Prop}
-    (h : DesSerOKP I w M enc pc p lB tB snap bs t ρ (fun _ => True) m Rel) :
-    DesSerOK I w M enc pc p lB tB snap bs t ρ m Rel := by
-  obtain ⟨c0, tP, tS, hw, gP, gS, hb, PreS, h1, h2, h3, h4, h5, h6, h7⟩ := h
-  exact ⟨c0, tP, tS, hw, gP, gS, hb, PreS, h1, h2, h3, h4, h5, h6,
-    fun tm htm v c' hpc hD => h7 tm htm v c' hpc hD trivial⟩
-
-/-- Shared `des ++ stStoreCode FB` prefix builder for handle/finish phases: builds `ramLoad`,
-the prefix `BlockSpec`, `FramePre` on `[σ, Qt]`, and the post-prefix frame/heap facts. -/
 theorem desStore_framePre2 (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (P : RAMProgram numRegs) (lD tD FB HB dst room tB H_in H_cap Hm : Nat) {σ Qt : Ty S}
     (InD : List Bool → Qt.denote → Prop)
@@ -383,51 +371,6 @@ theorem desSerOK_handle_gen (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.
   obtain ⟨hpre, hfit, hhw, ho, hh1, hh2, hh3⟩ := hsuf tm htm v c' hpc hvD hvG
   exact ⟨hpre, hfit, hhw, hOut _ _ v hvG ho ⟨hh1, hh2, hh3⟩⟩
 
-/-- **Codec obligation of the handle phase.** For any body of length `lB`, from `InvN (n + 1)` on
-input `bs` deserializing to `q`, the handle phase code meets `DesSerOK` with relation
-`dec = rd ∘ fst` and `InvN n` on the new snapshot. -/
-theorem desSerOK_handle (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
-    (cc : CodecCode S) (FB HB dst room Δ qFuel xMax lB tB : Nat) {σ Qt Rt : Ty S}
-    (body : RAMProgram numRegs) (hlB : body.length = lB)
-    (InD : List Bool → Qt.denote → Prop) {β : Type} (rd : Rt.denote → β) (dec : List Bool → β)
-    (Out : List Bool → Rt.denote → Prop)
-    (hW : WidthOK w HB Δ qFuel cc.tS) (hL : LayoutOK FB HB dst room) (hΔ : cc.tD + tB ≤ Δ)
-    (hDes : DesOK (spec := wireSpec I) w M enc
-      (phaseProg (handlePC cc w FB dst room xMax lB Qt Rt) body) 0 (cc.desLen Qt) HB cc.tD Qt InD)
-    (hser : SerOK (spec := wireSpec I) w M enc
-      (phaseProg (handlePC cc w FB dst room xMax lB Qt Rt) body)
-      (cc.desLen Qt + 5 + lB + 7 + 2) (cc.serLen Rt) HB (Hmax HB Δ qFuel) cc.tS Rt Out)
-    (hOut : ∀ bs r, Out bs r → dec bs = rd r)
-    (n : Nat) (hn : n < qFuel) (snap : RAMSnapshot numRegs) (s : σ.denote)
-    (hinv : InvN w enc HB Δ qFuel σ (n + 1) snap s)
-    (bs : List Bool) (q : Qt.denote) (hin : InOK w HB bs) (hq : InD bs q) :
-    DesSerOK I w M enc (handlePC cc w FB dst room xMax lB Qt Rt)
-      (phaseProg (handlePC cc w FB dst room xMax lB Qt Rt) body) lB tB snap bs (.prod Rt σ)
-      (.cons s (.cons q .nil) : Env [σ, Qt]) (fun v => (rd v.1, v.2))
-      (fun (p : List Bool × RAMSnapshot numRegs) (z : β × σ.denote) =>
-        dec p.1 = z.1 ∧ InvN w enc HB Δ qFuel σ n p.2 z.2) := by
-  set P := phaseProg (handlePC cc w FB dst room xMax lB Qt Rt) body
-  set lD := cc.desLen Qt; set lS := cc.serLen Rt
-  have h0 : BlockAt P 0 (cc.des Qt 0 ++ (stStoreCode FB ++ (body ++ (pairLoadCode dst ++
-      (serPreCode ++ (cc.ser Rt (lD + 5 + lB + 7 + 2) ++ (serPostCode w ++
-        [.halt regOut regLen]))))))) := by
-    simp only [P, phaseProg, handlePC, List.append_assoc]; exact blockAt_whole _
-  have h4 := blockAt_cons_right (blockAt_cons_right (blockAt_cons_right (blockAt_cons_right h0
-    (o' := lD) (by simp [lD, cc.des_length])) (o' := lD + 5) (by simp [stStoreCode]))
-    (o' := lD + 5 + lB) (by simp [hlB])) (o' := lD + 5 + lB + 7) (by simp [pairLoadCode])
-  have h6 := blockAt_cons_right (blockAt_cons_right h4 (o' := lD + 5 + lB + 7 + 2)
-    (by simp [serPreCode])) (o' := lD + 5 + lB + 7 + (2 + lS)) (by simp [lS, cc.ser_length]; omega)
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHalt_spec (spec := wireSpec I) w hW.1 M enc P
-    (lD + 5 + lB + 7) lS HB (Hmax HB Δ qFuel) cc.tS Rt Out h4.left hser h6.left
-  exact desSerOK_of_desSerOKP (desSerOK_handle_gen (I := I) w M enc cc FB HB dst room Δ qFuel xMax
-    lB tB body hlB InD (fun v => (rd v.1, v.2)) (fun _ => True) (fun _ => True) Out
-    (fun p z => dec p.1 = z.1 ∧ InvN w enc HB Δ qFuel σ n p.2 z.2)
-    hW hL hΔ hDes n hn snap s hinv bs q hin hq (fun _ _ => trivial) hSH_le
-    (block_mono hH (fun _ _ ⟨r, _, hr⟩ => ⟨r, hr⟩) (fun _ _ _ _ _ hp r _ hr => hp r hr) le_rfl)
-    (fun bs' snap' v _ ho hi => ⟨hOut bs' v.1 ho, hi⟩))
-
-/-- Unified predicate-guarded finish codec obligation (discharges both `desSerOK_finish` and
-`CompileSim.desSerOK_finish_gsupp_rel`). -/
 theorem desSerOK_finish_gen (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (cc : CodecCode S) (FB HB dst room Δ qFuel xMax lB tB : Nat) {σ Bt Ot : Ty S}
     (body : RAMProgram numRegs) (hlB : body.length = lB)
@@ -513,49 +456,6 @@ theorem desSerOK_finish_gen (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.
   obtain ⟨o1, o2, -, -, -, -, o7⟩ := hHpost v (hG v hvG) hSH
   exact ⟨⟨v, hvD', hvG⟩, o2, o7, hOut _ v hvG o1⟩
 
-/-- **Codec obligation of the finish phase.** For any body of length `lB`, from `InvN n` on input
-`bs` deserializing to `b`, the finish phase code meets `DesSerOK` with relation `dec`. -/
-theorem desSerOK_finish (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
-    (cc : CodecCode S) (FB HB dst room Δ qFuel xMax lB tB : Nat) {σ Bt Ot : Ty S}
-    (body : RAMProgram numRegs) (hlB : body.length = lB)
-    (InD : List Bool → Bt.denote → Prop) (dec : List Bool → Ot.denote)
-    (Out : List Bool → Ot.denote → Prop)
-    (hW : WidthOK w HB Δ qFuel cc.tS) (hL : LayoutOK FB HB dst room) (hΔ : cc.tD + tB ≤ Δ)
-    (hDes : DesOK (spec := wireSpec I) w M enc
-      (phaseProg (finishPC cc w FB dst room xMax lB Bt Ot) body) 0 (cc.desLen Bt) HB cc.tD Bt InD)
-    (hser : SerOK (spec := wireSpec I) w M enc
-      (phaseProg (finishPC cc w FB dst room xMax lB Bt Ot) body)
-      (cc.desLen Bt + 5 + lB + 3 + 2) (cc.serLen Ot) HB (Hmax HB Δ qFuel) cc.tS Ot Out)
-    (hOut : ∀ bs r, Out bs r → dec bs = r)
-    (n : Nat) (hn : n ≤ qFuel) (snap : RAMSnapshot numRegs) (s : σ.denote)
-    (hinv : InvN w enc HB Δ qFuel σ n snap s)
-    (bs : List Bool) (b : Bt.denote) (hin : InOK w HB bs) (hb : InD bs b) :
-    DesSerOK I w M enc (finishPC cc w FB dst room xMax lB Bt Ot)
-      (phaseProg (finishPC cc w FB dst room xMax lB Bt Ot) body) lB tB snap bs Ot
-      (.cons s (.cons b .nil) : Env [σ, Bt]) id
-      (fun (p : List Bool × RAMSnapshot numRegs) (o : Ot.denote) => dec p.1 = o) := by
-  set P := phaseProg (finishPC cc w FB dst room xMax lB Bt Ot) body
-  set lD := cc.desLen Bt; set lS := cc.serLen Ot
-  have h0 : BlockAt P 0 (cc.des Bt 0 ++ (stStoreCode FB ++ (body ++ (finLoadCode dst ++
-      (serPreCode ++ (cc.ser Ot (lD + 5 + lB + 3 + 2) ++ (serPostCode w ++
-        [.halt regOut regLen]))))))) := by
-    simp only [P, phaseProg, finishPC, List.append_assoc]; exact blockAt_whole _
-  have h4 := blockAt_cons_right (blockAt_cons_right (blockAt_cons_right (blockAt_cons_right h0
-    (o' := lD) (by simp [lD, cc.des_length])) (o' := lD + 5) (by simp [stStoreCode]))
-    (o' := lD + 5 + lB) (by simp [hlB])) (o' := lD + 5 + lB + 3) (by simp [finLoadCode])
-  have h6 := blockAt_cons_right (blockAt_cons_right h4 (o' := lD + 5 + lB + 3 + 2)
-    (by simp [serPreCode])) (o' := lD + 5 + lB + 3 + (2 + lS)) (by simp [lS, cc.ser_length]; omega)
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHalt_spec (spec := wireSpec I) w hW.1 M enc P
-    (lD + 5 + lB + 3) lS HB (Hmax HB Δ qFuel) cc.tS Ot Out h4.left hser h6.left
-  exact desSerOK_of_desSerOKP (desSerOK_finish_gen (I := I) w M enc cc FB HB dst room Δ qFuel xMax
-    lB tB body hlB InD (fun _ => True) (fun _ => True) Out (fun bs' o => dec bs' = o)
-    hW hL hΔ hDes n hn snap s hinv bs b hin hb (fun _ _ => trivial) hSH_le
-    (block_mono hH (fun _ _ ⟨r, _, hr⟩ => ⟨r, hr⟩) (fun _ _ _ _ _ hp r _ hr => hp r hr) le_rfl)
-    (fun bs' v _ ho => hOut bs' v ho))
-
-/-- **Codec obligation of the init phase.** For any body of length `lB`, from the empty snapshot
-on input `bs` deserializing to `x`, the init phase code meets `DesSerOK` with relation
-`dec = ra ∘ fst` and `InvN qFuel` on the new snapshot. -/
 theorem desSerOK_init (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (cc : CodecCode S) (FB HB dst room Δ qFuel xMax lB tB : Nat) {σ Xt At : Ty S}
     (body : RAMProgram numRegs) (hlB : body.length = lB)

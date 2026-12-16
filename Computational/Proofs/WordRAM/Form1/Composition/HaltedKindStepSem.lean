@@ -10,12 +10,9 @@ limitations under the License.
 module
 
 -- proof-setup: allow-public-import (`KindStepAnsReachSem`, `KindStepSem`, `KindStepAnsSem`, `DrReceiveSemNF`, `RAMWidthOK` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepAnsParts
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPrepGhostSem
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSendArmAns
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepTrackWF
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrChReach
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp
 import Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter
 import Computational.Proofs.E2E.Dsl.LocalSessionStepAux
 
@@ -56,25 +53,25 @@ open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPre
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (mpArgsOfBundle)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (ghostSnapWFW_mono)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit (KindAnsSemSm KindReachSem)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (KindAnsSemSm KindReachSem)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindQTot)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KSuppNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (KESuppNF.of_qFree)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPrepGhostSem (appLiftPrep_inr_ghostWFW)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem (DrReceiveSemNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvTailSem (GsWFW ShTrackWF
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KSuppNF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.of_qFree)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (appLiftPrep_inr_ghostWFW)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (DrReceiveSemNF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (GsWFW ShTrackWF
   drRecvTailReachNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSendArmAns (chArmC_ans_none
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (chArmC_ans_none
   trArmC_ans_none)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrChReach (haltedDrChStep_gs_cl5
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (haltedDrChStep_gs_cl5
   haltedDrTrStep_gs_cl5)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepTrackWF (trackE_shTrackWF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (trackE_shTrackWF)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk (KO StepArmPre armCtx
   finRetE inlRetE nInstOf prepE prepOutAT stOps stepArmPre_cons stepCtx stepGenC_KSuppNF_of_arms
   stepOutT topE topT)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindStepAnsSem
   KindStepSem kindQh)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepAnsParts (KindStepAnsReachSem
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindStepAnsReachSem
   finRetE_eval_fst kindAnsSemSm_of_none kindAnsSemSm_of_recvAnsWF kindStepAnsSem_of_ansReach
   kindStepSem_of_ansReach p6SmStep_stepC_eq stepAns_inl)
 

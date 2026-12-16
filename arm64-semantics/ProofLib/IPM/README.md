@@ -12,7 +12,7 @@
 | [`Engine.lean`](Engine.lean) | `pullEnvBy?`, `frameStep`, `iFrameCore`, `@[app_delab EnvsEntails]` | Two-tier deterministic framing engine, pure side-goal solver, and Iris-style goal pretty-printer |
 | [`CoreOps.lean`](CoreOps.lean) | `IPat`, `SpecArg`, `forwardLemmaCore`, `modLemmaCore`, `specializeHypCore`, `combineHypsCore` | Syntax-agnostic semantic operations with premise-directed lemma elaboration and auto `Prop` discharge |
 | [`Dsl.lean`](Dsl.lean) | `ipm enter`/`exit`/`intro`, `ipm have`, `ipm update`, `ipm goal`, `ipm frame`, `ipm ctx` | Canonical structured keyword-clause IPM DSL (1 top-level prefix, 6 orthogonal verbs) |
-| [`Tactics.lean`](Tactics.lean) | `iStart`, `iIntros`, `iDestruct`, `iFrame`, ... | Legacy `i*` tactics retained for backwards compatibility during incremental migration |
+| [`Tactics.lean`](Tactics.lean) | `iStart`, `iIntros`, `iDestruct`, `iFrame`, ... | Deprecated legacy `i*` tactics (`deprecated_syntax`; tracked in `scripts/ci/deprecated-prooflib.txt`) |
 
 ## Structured `ipm <verb>` DSL Reference (`Dsl.lean`)
 
@@ -52,4 +52,4 @@ ipm frame
 
 ## Legacy `i*` Tactics (`Tactics.lean`)
 
-Existing `iStart` / `iIntros` / `iDestruct` / `iMod` / `iSplit*` / `iFrame*` / `iApply` / `iSpecialize` / `iApplyWand` / `iPure` / `iFocus*` tactics remain available in [`Tactics.lean`](Tactics.lean) during incremental migration of existing proofs and will be retired in a follow-up migration PR.
+The legacy `i*` tactics (`iStart`, `iStop`, `iIntros`, `iDestruct`, `iMod`, `iModIntro`, `iMaterialize`, `iSplit*`, `iFrame*`, `iApply`, `iExact`, `iAssumption`, `iPureIntro`, `iSpecialize`, `iApplyWand`, `iPure`, `iFocus*`, `iCombine`, `iClear`, `iRename`, `iNorm`, `iUnfold`) in [`Tactics.lean`](Tactics.lean) are deprecated via Lean 4's native `deprecated_syntax` (`linter.deprecated.syntax`) and tracked in `scripts/ci/deprecated-prooflib.txt`. Use the canonical `ipm <verb>` DSL ([`Dsl.lean`](Dsl.lean)) and [`Memory.lean`](Memory.lean) for all new and updated proofs; downstream repositories mid-migration can pass `-Dweak.linter.deprecated.syntax=false` during transition.

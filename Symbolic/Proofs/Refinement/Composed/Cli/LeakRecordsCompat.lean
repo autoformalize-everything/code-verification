@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.LegacyFromInit.Statement
 public import Symbolic.Proofs.SpecLemmas.LeakableSecretProofDefs
 
 /-!
@@ -29,8 +28,7 @@ namespace DY.Libsignal.Composed.Refinement.Cli
 open DY (Participant)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup HonestBundle LeakableSecret preKeyWire ecKey PqFromHonest parsePreKeyWire)
+open DY.Libsignal.Composed.Refinement (ProtocolSetup HonestBundle LeakableSecret preKeyWire ecKey)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open CryptoVerification.SignalSession (PublicBundle)
 

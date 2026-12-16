@@ -11,31 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Compile.Interface  -- proof-setup: allow-public-import
 
-/-!
-# Finite Abstract Domain for Generic Reduction-DSL Static Analysis (`Compile/Auto/AbsDomain`)
-
-Untrusted, proof-only, generic over any Reduction-DSL signature `S : Sig`.
-
-Defines a finite, path-sensitive abstract value and environment lattice (`AbsVal B t`, `AbsEnv B Γ`)
-parametric over a user-supplied base-sort abstract domain `B : BaseAbs S`:
-
-* **Base sorts (`BaseAbs S`)**: user-customizable abstract domain per base sort `b : S.Base`
-  tracking block-size cap (`szCap`), bit-encoding length cap (`encCap`), and an optional
-  short-key / boundedness flag (`shortFlag`), together with a ready-made standard instantiation
-  `stdBaseAbs S` (`StdBaseDom`: `(szCap, encCap, lenCap, shortKey)`).
-* **Path-sensitive tags & flags**:
-  - `BoolAbs` (`bot | ff | tt | top`) for dead-branch elimination on `ite`,
-  - `NatAbs` (`cap : ℕ`, `short : Bool`) for bit-width caps and short-key flags,
-  - `OptTag` (`bot | none | some | any`) for path-sensitive `caseOpt`,
-  - `SumTag` (`bot | inl | inr | any`) for path-sensitive `caseSum`,
-  - `ListAbs` (`len : ℕ`, `elem : AbsVal B t`) for list-length and element bounds,
-  - `TblAbs` (`AbsVal B t`) guarded on `Fits w i` indices (matching both `ValFitsW` and table
-    invariants such as `InstTblBytesBounded`, `Composition` tables, and `Session` slot tables).
-* **Lattice & affine growth operations**: `bot`, `join`, `sub`, `addMul`, `Le`, `Caps`, `Sat`,
-  and the unified post-fixpoint / `K·δ` loop-invariant family (`loopVal`, `loopOk`, `loopFamily`).
-* **Width soundness**: `valFitsW_of_sat` and `envFitsW_of_sat` derive `ValFitsW` / `EnvFitsW`
-  directly from `Caps` and `Sat` in `std3` axioms only.
--/
+/-! # Finite Abstract Domain for Generic Reduction-DSL Static Analysis (`AbsDomain`) -/
 
 public section
 
@@ -47,168 +23,87 @@ open _root_.MainSecurity (Fits)
 open _root_.ReductionDsl (Sig Ty Var Env)
 open Computational.Proofs.WordRAM.Compile.Interface (ValFitsW EnvFitsW)
 
-/-! ## §1. Tag & Flag Sub-Domains (`BoolAbs`, `NatAbs`, `OptTag`, `SumTag`) -/
-
-/-- Four-point boolean abstract domain (`bot < ff, tt < top`). -/
-inductive BoolAbs where
-  | bot | ff | tt | top
-  deriving DecidableEq, Repr
+inductive BoolAbs where | bot | ff | tt | top deriving DecidableEq, Repr
 
 @[expose] def BoolAbs.Sat : BoolAbs → Bool → Prop
-  | .bot, _ => False
-  | .ff, b => b = false
-  | .tt, b => b = true
-  | .top, _ => True
+  | .bot, _ => False | .ff, b => b = false | .tt, b => b = true | .top, _ => True
 
 @[expose] def BoolAbs.Le : BoolAbs → BoolAbs → Prop
-  | .bot, _ => True
-  | _, .top => True
-  | .ff, .ff => True
-  | .tt, .tt => True
-  | _, _ => False
+  | .bot, _ | _, .top | .ff, .ff | .tt, .tt => True | _, _ => False
 
 @[expose] def BoolAbs.join : BoolAbs → BoolAbs → BoolAbs
-  | .bot, y => y
-  | x, .bot => x
-  | .ff, .ff => .ff
-  | .tt, .tt => .tt
-  | _, _ => .top
+  | .bot, y => y | x, .bot => x | .ff, .ff => .ff | .tt, .tt => .tt | _, _ => .top
 
-@[expose] def BoolAbs.ofBool : Bool → BoolAbs
-  | false => .ff
-  | true => .tt
+@[expose] def BoolAbs.ofBool : Bool → BoolAbs | false => .ff | true => .tt
 
 @[expose] def BoolAbs.not : BoolAbs → BoolAbs
-  | .bot => .bot
-  | .ff => .tt
-  | .tt => .ff
-  | .top => .top
+  | .bot => .bot | .ff => .tt | .tt => .ff | .top => .top
 
 @[expose] def BoolAbs.and : BoolAbs → BoolAbs → BoolAbs
-  | .bot, _ | _, .bot => .bot
-  | .ff, _ | _, .ff => .ff
-  | .tt, y => y
-  | x, .tt => x
-  | .top, .top => .top
+  | .bot, _ | _, .bot => .bot | .ff, _ | _, .ff => .ff
+  | .tt, y => y | x, .tt => x | .top, .top => .top
 
 theorem BoolAbs.le_refl (a : BoolAbs) : a.Le a := by cases a <;> trivial
-
 theorem BoolAbs.le_trans {a b c : BoolAbs} (h1 : a.Le b) (h2 : b.Le c) : a.Le c := by
   cases a <;> cases b <;> cases c <;> simp [BoolAbs.Le] at h1 h2 ⊢
-
-theorem BoolAbs.le_join_left (a b : BoolAbs) : a.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
-theorem BoolAbs.le_join_right (a b : BoolAbs) : b.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
+theorem BoolAbs.le_join_left (a b : BoolAbs) : a.Le (a.join b) := by cases a <;> cases b <;> trivial
+theorem BoolAbs.le_join_right (a b : BoolAbs) : b.Le (a.join b) := by cases a <;> cases b <;> trivial
 theorem BoolAbs.sat_mono {a b : BoolAbs} {v : Bool} (h : a.Le b) (hv : a.Sat v) : b.Sat v := by
   cases a <;> cases b <;> simp [BoolAbs.Le, BoolAbs.Sat] at h hv ⊢ <;> exact hv
-
-theorem BoolAbs.sat_ofBool (b : Bool) : (BoolAbs.ofBool b).Sat b := by
-  cases b <;> rfl
-
+theorem BoolAbs.sat_ofBool (b : Bool) : (BoolAbs.ofBool b).Sat b := by cases b <;> rfl
 theorem BoolAbs.sat_not {a : BoolAbs} {b : Bool} (h : a.Sat b) : a.not.Sat (!b) := by
   cases a <;> cases b <;> simp [BoolAbs.Sat, BoolAbs.not] at h ⊢
-
 theorem BoolAbs.sat_and {a₁ a₂ : BoolAbs} {b₁ b₂ : Bool} (h₁ : a₁.Sat b₁) (h₂ : a₂.Sat b₂) :
     (a₁.and a₂).Sat (b₁ && b₂) := by
   cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;> simp [BoolAbs.Sat, BoolAbs.and] at h₁ h₂ ⊢
 
-/-- Optional constructor tag abstract domain (`bot < none, some < any`). -/
-inductive OptTag where
-  | bot | none | some | any
-  deriving DecidableEq, Repr
+inductive OptTag where | bot | none | some | any deriving DecidableEq, Repr
 
 @[expose] def OptTag.Le : OptTag → OptTag → Prop
-  | .bot, _ => True
-  | _, .any => True
-  | .none, .none => True
-  | .some, .some => True
-  | _, _ => False
+  | .bot, _ | _, .any | .none, .none | .some, .some => True | _, _ => False
 
 @[expose] def OptTag.join : OptTag → OptTag → OptTag
-  | .bot, y => y
-  | x, .bot => x
-  | .none, .none => .none
-  | .some, .some => .some
-  | _, _ => .any
+  | .bot, y => y | x, .bot => x | .none, .none => .none | .some, .some => .some | _, _ => .any
 
 theorem OptTag.le_refl (a : OptTag) : a.Le a := by cases a <;> trivial
-
 theorem OptTag.le_trans {a b c : OptTag} (h1 : a.Le b) (h2 : b.Le c) : a.Le c := by
   cases a <;> cases b <;> cases c <;> simp [OptTag.Le] at h1 h2 ⊢
+theorem OptTag.le_join_left (a b : OptTag) : a.Le (a.join b) := by cases a <;> cases b <;> trivial
+theorem OptTag.le_join_right (a b : OptTag) : b.Le (a.join b) := by cases a <;> cases b <;> trivial
 
-theorem OptTag.le_join_left (a b : OptTag) : a.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
-theorem OptTag.le_join_right (a b : OptTag) : b.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
-/-- Sum constructor tag abstract domain (`bot < inl, inr < any`). -/
-inductive SumTag where
-  | bot | inl | inr | any
-  deriving DecidableEq, Repr
+inductive SumTag where | bot | inl | inr | any deriving DecidableEq, Repr
 
 @[expose] def SumTag.Le : SumTag → SumTag → Prop
-  | .bot, _ => True
-  | _, .any => True
-  | .inl, .inl => True
-  | .inr, .inr => True
-  | _, _ => False
+  | .bot, _ | _, .any | .inl, .inl | .inr, .inr => True | _, _ => False
 
 @[expose] def SumTag.join : SumTag → SumTag → SumTag
-  | .bot, y => y
-  | x, .bot => x
-  | .inl, .inl => .inl
-  | .inr, .inr => .inr
-  | _, _ => .any
+  | .bot, y => y | x, .bot => x | .inl, .inl => .inl | .inr, .inr => .inr | _, _ => .any
 
 theorem SumTag.le_refl (a : SumTag) : a.Le a := by cases a <;> trivial
-
 theorem SumTag.le_trans {a b c : SumTag} (h1 : a.Le b) (h2 : b.Le c) : a.Le c := by
   cases a <;> cases b <;> cases c <;> simp [SumTag.Le] at h1 h2 ⊢
+theorem SumTag.le_join_left (a b : SumTag) : a.Le (a.join b) := by cases a <;> cases b <;> trivial
+theorem SumTag.le_join_right (a b : SumTag) : b.Le (a.join b) := by cases a <;> cases b <;> trivial
 
-theorem SumTag.le_join_left (a b : SumTag) : a.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
-theorem SumTag.le_join_right (a b : SumTag) : b.Le (a.join b) := by
-  cases a <;> cases b <;> trivial
-
-/-- Natural-number abstract value: upper bound `cap` and optional short-key flag `short`
-(`short = true` marks a small/fixed-width index or tag; `false` is top). -/
 structure NatAbs where
   cap : Nat
   short : Bool := false
   deriving DecidableEq, Repr
 
-@[expose] def NatAbs.Le (a b : NatAbs) : Prop :=
-  a.cap ≤ b.cap ∧ (b.short = true → a.short = true)
-
-@[expose] def NatAbs.join (a b : NatAbs) : NatAbs :=
-  ⟨max a.cap b.cap, a.short && b.short⟩
-
-@[expose] def NatAbs.sub (a b : NatAbs) : NatAbs :=
-  ⟨a.cap - b.cap, a.short && b.short⟩
-
+@[expose] def NatAbs.Le (a b : NatAbs) : Prop := a.cap ≤ b.cap ∧ (b.short = true → a.short = true)
+@[expose] def NatAbs.join (a b : NatAbs) : NatAbs := ⟨max a.cap b.cap, a.short && b.short⟩
+@[expose] def NatAbs.sub (a b : NatAbs) : NatAbs := ⟨a.cap - b.cap, a.short && b.short⟩
 @[expose] def NatAbs.addMul (a : NatAbs) (n : Nat) (d : NatAbs) : NatAbs :=
   ⟨a.cap + n * d.cap, a.short && d.short⟩
 
-theorem NatAbs.le_refl (a : NatAbs) : a.Le a := ⟨Nat.le_refl _, id⟩
-
+theorem NatAbs.le_refl (a : NatAbs) : a.Le a := ⟨le_rfl, id⟩
 theorem NatAbs.le_trans {a b c : NatAbs} (h1 : a.Le b) (h2 : b.Le c) : a.Le c :=
-  ⟨Nat.le_trans h1.1 h2.1, fun hc => h1.2 (h2.2 hc)⟩
-
+  ⟨h1.1.trans h2.1, fun hc => h1.2 (h2.2 hc)⟩
 theorem NatAbs.le_join_left (a b : NatAbs) : a.Le (a.join b) :=
-  ⟨Nat.le_max_left _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).1⟩
-
+  ⟨le_max_left _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).1⟩
 theorem NatAbs.le_join_right (a b : NatAbs) : b.Le (a.join b) :=
-  ⟨Nat.le_max_right _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).2⟩
+  ⟨le_max_right _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).2⟩
 
-/-! ## §2. Parametric Base-Sort Abstract Domain (`BaseAbs`) & Standard Instance -/
-
-/-- Abstract domain for base sorts `S.Base`, equipped with lattice and affine-growth operations
-plus an encoding-length cap `encCap` so `Caps` implies `ValFitsW`. -/
 structure BaseAbs (S : Sig) (enc : (b : S.Base) → S.den b → List Bool) where
   Dom : S.Base → Type
   bot : (b : S.Base) → Dom b
@@ -227,131 +122,41 @@ structure BaseAbs (S : Sig) (enc : (b : S.Base) → S.den b → List Bool) where
   sat_mono : ∀ b x y v, Le b x y → Sat b x v → Sat b y v
   enc_le : ∀ b x v, Sat b x v → (enc b v).length ≤ encCap b x
 
-/-- Standard base-sort abstract value: `(szCap, encCap, shortKey)`. -/
-structure StdBaseDom where
-  szCap : Nat
-  encCap : Nat
-  shortKey : Bool := false
-  deriving DecidableEq, Repr
-
-/-- Standard base-sort abstract domain for any signature `S` and encoding `enc` (with optional
-short-key predicate `shortPred`). -/
-@[expose] def stdBaseAbs (S : Sig) (enc : (b : S.Base) → S.den b → List Bool)
-    (shortPred : (b : S.Base) → S.den b → Prop := fun _ _ => True) : BaseAbs S enc where
-  Dom := fun _ => StdBaseDom
-  bot := fun _ => ⟨0, 0, false⟩
-  join := fun _ a b => ⟨max a.szCap b.szCap, max a.encCap b.encCap, a.shortKey && b.shortKey⟩
-  sub := fun _ a b => ⟨a.szCap - b.szCap, a.encCap - b.encCap, a.shortKey && b.shortKey⟩
-  addMul := fun _ a n d =>
-    ⟨a.szCap + n * d.szCap, a.encCap + n * d.encCap, a.shortKey && d.shortKey⟩
-  Le := fun _ a b =>
-    a.szCap ≤ b.szCap ∧ a.encCap ≤ b.encCap ∧ (b.shortKey = true → a.shortKey = true)
-  encCap := fun _ a => a.encCap
-  Sat := fun b a v =>
-    S.sz b v ≤ a.szCap ∧ (enc b v).length ≤ a.encCap ∧ (a.shortKey = true → shortPred b v)
-  le_refl := fun _ _ => ⟨Nat.le_refl _, Nat.le_refl _, id⟩
-  le_trans := fun _ _ _ _ h1 h2 =>
-    ⟨Nat.le_trans h1.1 h2.1, Nat.le_trans h1.2.1 h2.2.1, fun h => h1.2.2 (h2.2.2 h)⟩
-  le_join_left := fun _ _ _ =>
-    ⟨Nat.le_max_left _ _, Nat.le_max_left _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).1⟩
-  le_join_right := fun _ _ _ =>
-    ⟨Nat.le_max_right _ _, Nat.le_max_right _ _, fun h => (Bool.and_eq_true _ _ |>.mp h).2⟩
-  addMul_mono := fun _ _ d _ _ h =>
-    ⟨Nat.add_le_add_left (Nat.mul_le_mul_right d.szCap h) _,
-     Nat.add_le_add_left (Nat.mul_le_mul_right d.encCap h) _, id⟩
-  le_addMul := fun _ a _ _ =>
-    ⟨Nat.le_add_right a.szCap _, Nat.le_add_right a.encCap _,
-     fun h => (Bool.and_eq_true _ _ |>.mp h).1⟩
-  sat_mono := fun _ _ _ _ h hv =>
-    ⟨Nat.le_trans hv.1 h.1, Nat.le_trans hv.2.1 h.2.1, fun hs => hv.2.2 (h.2.2 hs)⟩
-  enc_le := fun _ _ _ hv => hv.2.1
-
-/-! ## §3. Recursive Abstract Values (`AbsVal`) & Environments (`AbsEnv`) -/
-
 section AbsValSec
 
 variable {S : Sig} {enc : (b : S.Base) → S.den b → List Bool} (B : BaseAbs S enc)
 
-/-- Path-sensitive abstract value for `Ty S`. -/
 @[expose, reducible] def AbsVal : Ty S → Type
-  | .base b => B.Dom b
-  | .unit => Unit
-  | .bool => BoolAbs
-  | .nat => NatAbs
-  | .opt t => OptTag × AbsVal t
-  | .prod t u => AbsVal t × AbsVal u
-  | .sum t u => SumTag × AbsVal t × AbsVal u
-  | .list t => Nat × AbsVal t
-  | .tbl t => AbsVal t
+  | .base b => B.Dom b | .unit => Unit | .bool => BoolAbs | .nat => NatAbs
+  | .opt t => OptTag × AbsVal t | .prod t u => AbsVal t × AbsVal u
+  | .sum t u => SumTag × AbsVal t × AbsVal u | .list t => Nat × AbsVal t | .tbl t => AbsVal t
 
-/-- Bottom/minimal abstract value. -/
 @[expose] def AbsVal.bot : (t : Ty S) → AbsVal B t
-  | .base b => B.bot b
-  | .unit => ()
-  | .bool => BoolAbs.bot
-  | .nat => ⟨0, false⟩
-  | .opt t => (OptTag.bot, AbsVal.bot t)
-  | .prod t u => (AbsVal.bot t, AbsVal.bot u)
-  | .sum t u => (SumTag.bot, AbsVal.bot t, AbsVal.bot u)
-  | .list t => ((0 : Nat), AbsVal.bot t)
+  | .base b => B.bot b | .unit => () | .bool => BoolAbs.bot | .nat => ⟨0, false⟩
+  | .opt t => (.bot, AbsVal.bot t) | .prod t u => (AbsVal.bot t, AbsVal.bot u)
+  | .sum t u => (.bot, AbsVal.bot t, AbsVal.bot u) | .list t => ((0 : Nat), AbsVal.bot t)
   | .tbl t => AbsVal.bot t
 
-/-- Pointwise join of abstract values. -/
 @[expose] def AbsVal.join : (t : Ty S) → AbsVal B t → AbsVal B t → AbsVal B t
-  | .base b, a, c => B.join b a c
-  | .unit, _, _ => ()
-  | .bool, a, c => BoolAbs.join a c
-  | .nat, a, c => NatAbs.join a c
+  | .base b, a, c => B.join b a c | .unit, _, _ => ()
+  | .bool, a, c => BoolAbs.join a c | .nat, a, c => NatAbs.join a c
   | .opt t, a, c => (OptTag.join a.1 c.1, AbsVal.join t a.2 c.2)
   | .prod t u, a, c => (AbsVal.join t a.1 c.1, AbsVal.join u a.2 c.2)
   | .sum t u, a, c => (SumTag.join a.1 c.1, AbsVal.join t a.2.1 c.2.1, AbsVal.join u a.2.2 c.2.2)
   | .list t, a, c => ((max (show Nat from a.1) (show Nat from c.1) : Nat), AbsVal.join t a.2 c.2)
   | .tbl t, a, c => AbsVal.join t a c
 
-/-- Pointwise truncated difference (`δ := body(inv) ∸ inv` for affine loop growth). -/
-@[expose] def AbsVal.sub : (t : Ty S) → AbsVal B t → AbsVal B t → AbsVal B t
-  | .base b, a, c => B.sub b a c
-  | .unit, _, _ => ()
-  | .bool, a, c => BoolAbs.join a c
-  | .nat, a, c => NatAbs.sub a c
-  | .opt t, a, c => (OptTag.join a.1 c.1, AbsVal.sub t a.2 c.2)
-  | .prod t u, a, c => (AbsVal.sub t a.1 c.1, AbsVal.sub u a.2 c.2)
-  | .sum t u, a, c => (SumTag.join a.1 c.1, AbsVal.sub t a.2.1 c.2.1, AbsVal.sub u a.2.2 c.2.2)
-  | .list t, a, c => (((show Nat from a.1) - (show Nat from c.1) : Nat), AbsVal.sub t a.2 c.2)
-  | .tbl t, a, c => AbsVal.sub t a c
-
-/-- Pointwise affine scaling `a + n·d` (the `K·δ` loop invariant). -/
-@[expose] def AbsVal.addMul : (t : Ty S) → AbsVal B t → Nat → AbsVal B t → AbsVal B t
-  | .base b, a, n, d => B.addMul b a n d
-  | .unit, _, _, _ => ()
-  | .bool, a, _, d => BoolAbs.join a d
-  | .nat, a, n, d => NatAbs.addMul a n d
-  | .opt t, a, n, d => (OptTag.join a.1 d.1, AbsVal.addMul t a.2 n d.2)
-  | .prod t u, a, n, d => (AbsVal.addMul t a.1 n d.1, AbsVal.addMul u a.2 n d.2)
-  | .sum t u, a, n, d =>
-    (SumTag.join a.1 d.1, AbsVal.addMul t a.2.1 n d.2.1, AbsVal.addMul u a.2.2 n d.2.2)
-  | .list t, a, n, d =>
-    (((show Nat from a.1) + n * (show Nat from d.1) : Nat), AbsVal.addMul t a.2 n d.2)
-  | .tbl t, a, n, d => AbsVal.addMul t a n d
-
-/-- Pointwise partial order on abstract values. -/
 @[expose] def AbsVal.Le : (t : Ty S) → AbsVal B t → AbsVal B t → Prop
-  | .base b, a, c => B.Le b a c
-  | .unit, _, _ => True
-  | .bool, a, c => BoolAbs.Le a c
-  | .nat, a, c => NatAbs.Le a c
+  | .base b, a, c => B.Le b a c | .unit, _, _ => True
+  | .bool, a, c => BoolAbs.Le a c | .nat, a, c => NatAbs.Le a c
   | .opt t, a, c => OptTag.Le a.1 c.1 ∧ AbsVal.Le t a.2 c.2
   | .prod t u, a, c => AbsVal.Le t a.1 c.1 ∧ AbsVal.Le u a.2 c.2
   | .sum t u, a, c => SumTag.Le a.1 c.1 ∧ AbsVal.Le t a.2.1 c.2.1 ∧ AbsVal.Le u a.2.2 c.2.2
   | .list t, a, c => (show Nat from a.1) ≤ (show Nat from c.1) ∧ AbsVal.Le t a.2 c.2
   | .tbl t, a, c => AbsVal.Le t a c
 
-/-- Word-width capacity check: every growable bound inside `a` fits a `w`-bit word. -/
 @[expose] def AbsVal.Caps (w : Nat) : (t : Ty S) → AbsVal B t → Prop
-  | .base b, a => Fits w (B.encCap b a)
-  | .unit, _ => True
-  | .bool, _ => True
-  | .nat, a => Fits w a.cap
+  | .base b, a => Fits w (B.encCap b a) | .unit, _ | .bool, _ => True | .nat, a => Fits w a.cap
   | .opt t, a => a.1 = .bot ∨ a.1 = .none ∨ AbsVal.Caps w t a.2
   | .prod t u, a => AbsVal.Caps w t a.1 ∧ AbsVal.Caps w u a.2
   | .sum t u, a =>
@@ -360,224 +165,100 @@ variable {S : Sig} {enc : (b : S.Base) → S.den b → List Bool} (B : BaseAbs S
   | .list t, a => Fits w (show Nat from a.1) ∧ AbsVal.Caps w t a.2
   | .tbl t, a => AbsVal.Caps w t a
 
-/-- Concrete satisfaction of an abstract value at word width `w`. Note that `.tbl t` quantifies
-only over fitting indices `Fits w i`, matching `ValFitsW` and table invariants across all lanes. -/
 @[expose] def AbsVal.Sat (w : Nat) : (t : Ty S) → AbsVal B t → t.denote → Prop
-  | .base b, a, v => B.Sat b a v
-  | .unit, _, _ => True
-  | .bool, a, v => BoolAbs.Sat a v
-  | .nat, a, n => n ≤ a.cap
-  | .opt _, (.bot, _), _ => False
-  | .opt _, (.none, _), none => True
-  | .opt _, (.none, _), some _ => False
-  | .opt _, (.some, _), none => False
-  | .opt t, (.some, a), some x => AbsVal.Sat w t a x
-  | .opt _, (.any, _), none => True
-  | .opt t, (.any, a), some x => AbsVal.Sat w t a x
+  | .base b, a, v => B.Sat b a v | .unit, _, _ => True
+  | .bool, a, v => BoolAbs.Sat a v | .nat, a, n => n ≤ a.cap
+  | .opt _, (.bot, _), _ | .opt _, (.none, _), some _ | .opt _, (.some, _), none => False
+  | .opt _, (.none, _), none | .opt _, (.any, _), none => True
+  | .opt t, (.some, a), some x | .opt t, (.any, a), some x => AbsVal.Sat w t a x
   | .prod t u, a, v => AbsVal.Sat w t a.1 v.1 ∧ AbsVal.Sat w u a.2 v.2
-  | .sum _ _, (.bot, _, _), _ => False
-  | .sum t _, (.inl, a, _), .inl x => AbsVal.Sat w t a x
-  | .sum _ _, (.inl, _, _), .inr _ => False
-  | .sum _ _, (.inr, _, _), .inl _ => False
-  | .sum _ u, (.inr, _, b), .inr y => AbsVal.Sat w u b y
-  | .sum t _, (.any, a, _), .inl x => AbsVal.Sat w t a x
-  | .sum _ u, (.any, _, b), .inr y => AbsVal.Sat w u b y
+  | .sum _ _, (.bot, _, _), _ | .sum _ _, (.inl, _, _), .inr _ | .sum _ _, (.inr, _, _), .inl _ => False
+  | .sum t _, (.inl, a, _), .inl x | .sum t _, (.any, a, _), .inl x => AbsVal.Sat w t a x
+  | .sum _ u, (.inr, _, b), .inr y | .sum _ u, (.any, _, b), .inr y => AbsVal.Sat w u b y
   | .list t, a, l => l.length ≤ (show Nat from a.1) ∧ ∀ x ∈ l, AbsVal.Sat w t a.2 x
   | .tbl t, a, m => ∀ i, Fits w i → AbsVal.Sat w t a (m i)
 
 theorem AbsVal.le_refl : ∀ (t : Ty S) (a : AbsVal B t), AbsVal.Le B t a a
-  | .base b, a => B.le_refl b a
-  | .unit, _ => trivial
-  | .bool, a => BoolAbs.le_refl a
-  | .nat, a => NatAbs.le_refl a
+  | .base b, a => B.le_refl b a | .unit, _ => trivial
+  | .bool, a => BoolAbs.le_refl a | .nat, a => NatAbs.le_refl a
   | .opt t, a => ⟨OptTag.le_refl a.1, AbsVal.le_refl t a.2⟩
   | .prod t u, a => ⟨AbsVal.le_refl t a.1, AbsVal.le_refl u a.2⟩
   | .sum t u, a => ⟨SumTag.le_refl a.1, AbsVal.le_refl t a.2.1, AbsVal.le_refl u a.2.2⟩
-  | .list t, a => ⟨Nat.le_refl _, AbsVal.le_refl t a.2⟩
-  | .tbl t, a => AbsVal.le_refl t a
+  | .list t, a => ⟨le_rfl, AbsVal.le_refl t a.2⟩ | .tbl t, a => AbsVal.le_refl t a
 
 theorem AbsVal.le_trans : ∀ (t : Ty S) (a b c : AbsVal B t),
     AbsVal.Le B t a b → AbsVal.Le B t b c → AbsVal.Le B t a c
-  | .base b₀, a, b, c, h1, h2 => B.le_trans b₀ a b c h1 h2
-  | .unit, _, _, _, _, _ => trivial
-  | .bool, _, _, _, h1, h2 => BoolAbs.le_trans h1 h2
-  | .nat, _, _, _, h1, h2 => NatAbs.le_trans h1 h2
+  | .base b₀, a, b, c, h1, h2 => B.le_trans b₀ a b c h1 h2 | .unit, _, _, _, _, _ => trivial
+  | .bool, _, _, _, h1, h2 => BoolAbs.le_trans h1 h2 | .nat, _, _, _, h1, h2 => NatAbs.le_trans h1 h2
   | .opt t, _, _, _, h1, h2 => ⟨OptTag.le_trans h1.1 h2.1, AbsVal.le_trans t _ _ _ h1.2 h2.2⟩
-  | .prod t u, _, _, _, h1, h2 =>
-      ⟨AbsVal.le_trans t _ _ _ h1.1 h2.1, AbsVal.le_trans u _ _ _ h1.2 h2.2⟩
+  | .prod t u, _, _, _, h1, h2 => ⟨AbsVal.le_trans t _ _ _ h1.1 h2.1, AbsVal.le_trans u _ _ _ h1.2 h2.2⟩
   | .sum t u, _, _, _, h1, h2 =>
-      ⟨SumTag.le_trans h1.1 h2.1, AbsVal.le_trans t _ _ _ h1.2.1 h2.2.1,
-       AbsVal.le_trans u _ _ _ h1.2.2 h2.2.2⟩
-  | .list t, _, _, _, h1, h2 => ⟨Nat.le_trans h1.1 h2.1, AbsVal.le_trans t _ _ _ h1.2 h2.2⟩
+      ⟨SumTag.le_trans h1.1 h2.1, AbsVal.le_trans t _ _ _ h1.2.1 h2.2.1, AbsVal.le_trans u _ _ _ h1.2.2 h2.2.2⟩
+  | .list t, _, _, _, h1, h2 => ⟨h1.1.trans h2.1, AbsVal.le_trans t _ _ _ h1.2 h2.2⟩
   | .tbl t, _, _, _, h1, h2 => AbsVal.le_trans t _ _ _ h1 h2
 
 theorem AbsVal.le_join_left : ∀ (t : Ty S) (a b : AbsVal B t),
     AbsVal.Le B t a (AbsVal.join B t a b)
-  | .base b₀, a, b => B.le_join_left b₀ a b
-  | .unit, _, _ => trivial
-  | .bool, a, b => BoolAbs.le_join_left a b
-  | .nat, a, b => NatAbs.le_join_left a b
+  | .base b₀, a, b => B.le_join_left b₀ a b | .unit, _, _ => trivial
+  | .bool, a, b => BoolAbs.le_join_left a b | .nat, a, b => NatAbs.le_join_left a b
   | .opt t, a, b => ⟨OptTag.le_join_left a.1 b.1, AbsVal.le_join_left t a.2 b.2⟩
   | .prod t u, a, b => ⟨AbsVal.le_join_left t a.1 b.1, AbsVal.le_join_left u a.2 b.2⟩
   | .sum t u, a, b =>
-      ⟨SumTag.le_join_left a.1 b.1, AbsVal.le_join_left t a.2.1 b.2.1,
-       AbsVal.le_join_left u a.2.2 b.2.2⟩
-  | .list t, a, b => ⟨Nat.le_max_left _ _, AbsVal.le_join_left t a.2 b.2⟩
+      ⟨SumTag.le_join_left a.1 b.1, AbsVal.le_join_left t a.2.1 b.2.1, AbsVal.le_join_left u a.2.2 b.2.2⟩
+  | .list t, a, b => ⟨le_max_left _ _, AbsVal.le_join_left t a.2 b.2⟩
   | .tbl t, a, b => AbsVal.le_join_left t a b
 
 theorem AbsVal.le_join_right : ∀ (t : Ty S) (a b : AbsVal B t),
     AbsVal.Le B t b (AbsVal.join B t a b)
-  | .base b₀, a, b => B.le_join_right b₀ a b
-  | .unit, _, _ => trivial
-  | .bool, a, b => BoolAbs.le_join_right a b
-  | .nat, a, b => NatAbs.le_join_right a b
+  | .base b₀, a, b => B.le_join_right b₀ a b | .unit, _, _ => trivial
+  | .bool, a, b => BoolAbs.le_join_right a b | .nat, a, b => NatAbs.le_join_right a b
   | .opt t, a, b => ⟨OptTag.le_join_right a.1 b.1, AbsVal.le_join_right t a.2 b.2⟩
   | .prod t u, a, b => ⟨AbsVal.le_join_right t a.1 b.1, AbsVal.le_join_right u a.2 b.2⟩
   | .sum t u, a, b =>
-      ⟨SumTag.le_join_right a.1 b.1, AbsVal.le_join_right t a.2.1 b.2.1,
-       AbsVal.le_join_right u a.2.2 b.2.2⟩
-  | .list t, a, b => ⟨Nat.le_max_right _ _, AbsVal.le_join_right t a.2 b.2⟩
+      ⟨SumTag.le_join_right a.1 b.1, AbsVal.le_join_right t a.2.1 b.2.1, AbsVal.le_join_right u a.2.2 b.2.2⟩
+  | .list t, a, b => ⟨le_max_right _ _, AbsVal.le_join_right t a.2 b.2⟩
   | .tbl t, a, b => AbsVal.le_join_right t a b
-
-theorem AbsVal.addMul_mono : ∀ (t : Ty S) (a d : AbsVal B t) (j n : Nat), j ≤ n →
-    AbsVal.Le B t (AbsVal.addMul B t a j d) (AbsVal.addMul B t a n d)
-  | .base b₀, a, d, j, n, h => B.addMul_mono b₀ a d j n h
-  | .unit, _, _, _, _, _ => trivial
-  | .bool, a, d, _, _, _ => BoolAbs.le_refl (BoolAbs.join a d)
-  | .nat, _, d, _, _, h =>
-      ⟨Nat.add_le_add_left (Nat.mul_le_mul_right d.cap h) _, id⟩
-  | .opt t, a, d, j, n, h =>
-      ⟨OptTag.le_refl _, AbsVal.addMul_mono t a.2 d.2 j n h⟩
-  | .prod t u, a, d, j, n, h =>
-      ⟨AbsVal.addMul_mono t a.1 d.1 j n h, AbsVal.addMul_mono u a.2 d.2 j n h⟩
-  | .sum t u, a, d, j, n, h =>
-      ⟨SumTag.le_refl _, AbsVal.addMul_mono t a.2.1 d.2.1 j n h,
-       AbsVal.addMul_mono u a.2.2 d.2.2 j n h⟩
-  | .list t, _, d, j, n, h =>
-      ⟨Nat.add_le_add_left (Nat.mul_le_mul_right (show Nat from d.1) h) _,
-       AbsVal.addMul_mono t _ d.2 j n h⟩
-  | .tbl t, a, d, j, n, h => AbsVal.addMul_mono t a d j n h
-
-theorem AbsVal.le_addMul : ∀ (t : Ty S) (a d : AbsVal B t) (n : Nat),
-    AbsVal.Le B t a (AbsVal.addMul B t a n d)
-  | .base b₀, a, d, n => B.le_addMul b₀ a d n
-  | .unit, _, _, _ => trivial
-  | .bool, a, d, _ => BoolAbs.le_join_left a d
-  | .nat, a, _, _ => ⟨Nat.le_add_right a.cap _, fun h => (Bool.and_eq_true _ _ |>.mp h).1⟩
-  | .opt t, a, d, n => ⟨OptTag.le_join_left a.1 d.1, AbsVal.le_addMul t a.2 d.2 n⟩
-  | .prod t u, a, d, n => ⟨AbsVal.le_addMul t a.1 d.1 n, AbsVal.le_addMul u a.2 d.2 n⟩
-  | .sum t u, a, d, n =>
-      ⟨SumTag.le_join_left a.1 d.1, AbsVal.le_addMul t a.2.1 d.2.1 n,
-       AbsVal.le_addMul u a.2.2 d.2.2 n⟩
-  | .list t, a, d, n => ⟨Nat.le_add_right (show Nat from a.1) _, AbsVal.le_addMul t a.2 d.2 n⟩
-  | .tbl t, a, d, n => AbsVal.le_addMul t a d n
 
 theorem AbsVal.sat_mono (w : Nat) : ∀ (t : Ty S) (a b : AbsVal B t) (v : t.denote),
     AbsVal.Le B t a b → AbsVal.Sat B w t a v → AbsVal.Sat B w t b v
-  | .base b₀, a, b, v, h, hv => B.sat_mono b₀ a b v h hv
-  | .unit, _, _, _, _, _ => trivial
-  | .bool, _, _, _, h, hv => BoolAbs.sat_mono h hv
-  | .nat, _, _, _, h, hv => Nat.le_trans hv h.1
+  | .base b₀, a, b, v, h, hv => B.sat_mono b₀ a b v h hv | .unit, _, _, _, _, _ => trivial
+  | .bool, _, _, _, h, hv => BoolAbs.sat_mono h hv | .nat, _, _, _, h, hv => Nat.le_trans hv h.1
   | .opt t, (t1, a), (t2, b), v, h, hv => by
-      cases t1 <;> cases t2 <;> cases v <;>
-        simp [AbsVal.Le, OptTag.Le, AbsVal.Sat] at h hv ⊢
+      cases t1 <;> cases t2 <;> cases v <;> simp [AbsVal.Le, OptTag.Le, AbsVal.Sat] at h hv ⊢
       all_goals exact AbsVal.sat_mono w t a b _ h hv
   | .prod t u, a, b, v, h, hv =>
       ⟨AbsVal.sat_mono w t a.1 b.1 v.1 h.1 hv.1, AbsVal.sat_mono w u a.2 b.2 v.2 h.2 hv.2⟩
   | .sum t u, (t1, a1, a2), (t2, b1, b2), v, h, hv => by
-      cases t1 <;> cases t2 <;> cases v <;>
-        simp [AbsVal.Le, SumTag.Le, AbsVal.Sat] at h hv ⊢
-      · exact AbsVal.sat_mono w t a1 b1 _ h.1 hv
-      · exact AbsVal.sat_mono w t a1 b1 _ h.1 hv
-      · exact AbsVal.sat_mono w u a2 b2 _ h.2 hv
-      · exact AbsVal.sat_mono w u a2 b2 _ h.2 hv
-      · exact AbsVal.sat_mono w t a1 b1 _ h.1 hv
-      · exact AbsVal.sat_mono w u a2 b2 _ h.2 hv
-  | .list t, a, b, l, h, hv =>
-      ⟨Nat.le_trans hv.1 h.1, fun x hx => AbsVal.sat_mono w t a.2 b.2 x h.2 (hv.2 x hx)⟩
+      cases t1 <;> cases t2 <;> cases v <;> simp [AbsVal.Le, SumTag.Le, AbsVal.Sat] at h hv ⊢
+      all_goals first | exact AbsVal.sat_mono w t a1 b1 _ h.1 hv | exact AbsVal.sat_mono w u a2 b2 _ h.2 hv
+  | .list t, a, b, _, h, hv =>
+      ⟨hv.1.trans h.1, fun x hx => AbsVal.sat_mono w t a.2 b.2 x h.2 (hv.2 x hx)⟩
   | .tbl t, a, b, m, h, hv => fun i hi => AbsVal.sat_mono w t a b (m i) h (hv i hi)
 
-theorem AbsVal.sat_join_left (w : Nat) (t : Ty S) (a b : AbsVal B t) (v : t.denote)
-    (h : AbsVal.Sat B w t a v) : AbsVal.Sat B w t (AbsVal.join B t a b) v :=
-  AbsVal.sat_mono B w t a _ v (AbsVal.le_join_left B t a b) h
-
-theorem AbsVal.sat_join_right (w : Nat) (t : Ty S) (a b : AbsVal B t) (v : t.denote)
-    (h : AbsVal.Sat B w t b v) : AbsVal.Sat B w t (AbsVal.join B t a b) v :=
-  AbsVal.sat_mono B w t b _ v (AbsVal.le_join_right B t a b) h
-
-/-- **Soundness of width caps:** `AbsVal.Caps` + `AbsVal.Sat` yields `ValFitsW`. -/
 theorem valFitsW_of_sat (w : Nat) : ∀ (t : Ty S) (a : AbsVal B t) (v : t.denote),
     AbsVal.Caps B w t a → AbsVal.Sat B w t a v → ValFitsW w enc t v
   | .base b₀, a, v, hc, hv => Nat.lt_of_le_of_lt (B.enc_le b₀ a v hv) hc
-  | .unit, _, _, _, _ => trivial
-  | .bool, _, _, _, _ => trivial
-  | .nat, a, n, hc, hv => Nat.lt_of_le_of_lt hv hc
+  | .unit, _, _, _, _ | .bool, _, _, _, _ => trivial
+  | .nat, _, _, hc, hv => Nat.lt_of_le_of_lt hv hc
   | .opt t, (tg, a), v, hc, hv => by
       cases tg <;> cases v <;> simp [AbsVal.Caps, AbsVal.Sat, ValFitsW] at hc hv ⊢
-      · exact valFitsW_of_sat w t a _ hc hv
-      · exact valFitsW_of_sat w t a _ hc hv
+      all_goals exact valFitsW_of_sat w t a _ hc hv
   | .prod t u, a, v, hc, hv =>
       ⟨valFitsW_of_sat w t a.1 v.1 hc.1 hv.1, valFitsW_of_sat w u a.2 v.2 hc.2 hv.2⟩
   | .sum t u, (tg, a1, a2), v, hc, hv => by
       cases tg <;> cases v <;> simp [AbsVal.Caps, AbsVal.Sat, ValFitsW] at hc hv ⊢
-      · exact valFitsW_of_sat w t a1 _ hc hv
-      · exact valFitsW_of_sat w u a2 _ hc hv
-      · exact valFitsW_of_sat w t a1 _ hc.1 hv
-      · exact valFitsW_of_sat w u a2 _ hc.2 hv
-  | .list t, a, l, hc, hv =>
+      all_goals first | exact valFitsW_of_sat w t a1 _ hc hv | exact valFitsW_of_sat w u a2 _ hc hv
+                      | exact valFitsW_of_sat w t a1 _ hc.1 hv | exact valFitsW_of_sat w u a2 _ hc.2 hv
+  | .list t, a, _, hc, hv =>
       ⟨Nat.lt_of_le_of_lt hv.1 hc.1, fun x hx => valFitsW_of_sat w t a.2 x hc.2 (hv.2 x hx)⟩
   | .tbl t, a, m, hc, hv => fun i hi => valFitsW_of_sat w t a (m i) hc (hv i hi)
 
-/-! ### Loop-invariant family (post-fixpoint or `K·δ` affine growth) -/
-
-/-- Output abstract value of the affine loop rule (`inv + m·δ`). -/
-@[expose] def loopVal (u : Ty S) (bodyVal : AbsVal B u → AbsVal B u) (z : AbsVal B u) (m : Nat) :
-    AbsVal B u :=
-  let inv := AbsVal.join B u z (bodyVal z)
-  AbsVal.addMul B u inv m (AbsVal.sub B u (bodyVal inv) inv)
-
-/-- Obligation of the loop rule: either post-fixpoint at `inv` or `K·δ` growth at `inv + j·δ`. -/
-@[expose] def loopOk (u : Ty S) (body : AbsVal B u → AbsVal B u × Nat × Prop)
-    (z : AbsVal B u) (m : Nat) (C : AbsVal B u → Prop) (stepWork : Nat) : Prop :=
-  let inv := AbsVal.join B u z (body z).1
-  let δ := AbsVal.sub B u (body inv).1 inv
-  (C inv ∧ (body inv).2.2 ∧ AbsVal.Le B u (body inv).1 inv ∧ (body inv).2.1 ≤ stepWork) ∨
-  (C (AbsVal.addMul B u inv m δ) ∧ ∀ j, j < m →
-    let sj := AbsVal.addMul B u inv j δ
-    (body sj).2.2 ∧ AbsVal.Le B u (body sj).1 (AbsVal.addMul B u inv (j + 1) δ) ∧
-      (body sj).2.1 ≤ stepWork)
-
-/-- Extract an indexed invariant family `sh : Nat → AbsVal B u` from `loopOk`. -/
-theorem loopFamily (u : Ty S) (body : AbsVal B u → AbsVal B u × Nat × Prop)
-    (z : AbsVal B u) (m : Nat) (C : AbsVal B u → Prop) (stepWork : Nat)
-    (h : loopOk B u body z m C stepWork) :
-    ∃ (sh : Nat → AbsVal B u) (c : AbsVal B u),
-      AbsVal.Le B u z (sh 0) ∧
-      (∀ j, j < m → (body (sh j)).2.2 ∧ AbsVal.Le B u (body (sh j)).1 (sh (j + 1)) ∧
-        (body (sh j)).2.1 ≤ stepWork) ∧
-      (∀ j, j ≤ m → AbsVal.Le B u (sh j) (loopVal B u (fun s => (body s).1) z m)) ∧
-      C c ∧ (∀ j, j ≤ m → AbsVal.Le B u (sh j) c) := by
-  let inv := AbsVal.join B u z (body z).1
-  let δ := AbsVal.sub B u (body inv).1 inv
-  rcases h with ⟨hc, hb, hle, hw⟩ | ⟨hc, hj⟩
-  · exact ⟨fun _ => inv, inv, AbsVal.le_join_left B u _ _,
-      fun _ _ => ⟨hb, hle, hw⟩,
-      fun _ _ => AbsVal.le_addMul B u inv δ m, hc, fun _ _ => AbsVal.le_refl B u inv⟩
-  · exact ⟨fun j => AbsVal.addMul B u inv j δ, AbsVal.addMul B u inv m δ,
-      AbsVal.le_trans B u _ _ _ (AbsVal.le_join_left B u _ _) (AbsVal.le_addMul B u inv δ 0),
-      hj, fun j hj' => AbsVal.addMul_mono B u inv δ j m hj', hc,
-      fun j hj' => AbsVal.addMul_mono B u inv δ j m hj'⟩
-
-/-! ### Abstract environments -/
-
-/-- Abstract environment matching a typed DSL context `Γ`. -/
 inductive AbsEnv : List (Ty S) → Type
   | nil : AbsEnv []
   | cons {Γ : List (Ty S)} {t : Ty S} : AbsVal B t → AbsEnv Γ → AbsEnv (t :: Γ)
 
 @[expose] def AbsEnv.get : {Γ : List (Ty S)} → {t : Ty S} → AbsEnv B Γ → Var Γ t → AbsVal B t
-  | _, _, .cons a _, .zero => a
-  | _, _, .cons _ ε, .succ v => AbsEnv.get ε v
+  | _, _, .cons a _, .zero => a | _, _, .cons _ ε, .succ v => AbsEnv.get ε v
 
 @[simp] theorem AbsEnv.get_zero {Γ : List (Ty S)} {t : Ty S} (a : AbsVal B t) (ε : AbsEnv B Γ) :
     AbsEnv.get B (AbsEnv.cons a ε) .zero = a := rfl
@@ -585,24 +266,19 @@ inductive AbsEnv : List (Ty S) → Type
 @[simp] theorem AbsEnv.get_succ {Γ : List (Ty S)} {t u : Ty S} (a : AbsVal B u) (ε : AbsEnv B Γ)
     (v : Var Γ t) : AbsEnv.get B (AbsEnv.cons a ε) (.succ v) = AbsEnv.get B ε v := rfl
 
-/-- Pointwise order on abstract environments. -/
 @[expose] def AbsEnv.Le : {Γ : List (Ty S)} → AbsEnv B Γ → AbsEnv B Γ → Prop
   | [], .nil, .nil => True
   | t :: _, .cons a ε₁, .cons b ε₂ => AbsVal.Le B t a b ∧ AbsEnv.Le ε₁ ε₂
 
-/-- Word-width capacity check on every variable in an abstract environment. -/
 @[expose] def AbsEnv.Caps (w : Nat) : {Γ : List (Ty S)} → AbsEnv B Γ → Prop
-  | [], .nil => True
-  | t :: _, .cons a ε => AbsVal.Caps B w t a ∧ AbsEnv.Caps w ε
+  | [], .nil => True | t :: _, .cons a ε => AbsVal.Caps B w t a ∧ AbsEnv.Caps w ε
 
-/-- Concrete environment satisfaction. -/
 @[expose] def AbsEnv.Sat (w : Nat) : {Γ : List (Ty S)} → AbsEnv B Γ → Env Γ → Prop
   | [], .nil, .nil => True
   | t :: _, .cons a ε, .cons v ρ => AbsVal.Sat B w t a v ∧ AbsEnv.Sat w ε ρ
 
 theorem AbsEnv.le_refl : ∀ {Γ : List (Ty S)} (ε : AbsEnv B Γ), AbsEnv.Le B ε ε
-  | [], .nil => trivial
-  | t :: _, .cons a ε => ⟨AbsVal.le_refl B t a, AbsEnv.le_refl ε⟩
+  | [], .nil => trivial | t :: _, .cons a ε => ⟨AbsVal.le_refl B t a, AbsEnv.le_refl ε⟩
 
 theorem AbsEnv.sat_mono (w : Nat) :
     ∀ {Γ : List (Ty S)} {ε₁ ε₂ : AbsEnv B Γ} {ρ : Env Γ},
@@ -616,11 +292,6 @@ theorem AbsEnv.sat_get (w : Nat) :
       AbsEnv.Sat B w ε ρ → AbsVal.Sat B w t (AbsEnv.get B ε v) (ρ.get v)
   | _, _, .cons _ _, .cons _ _, .zero, h => h.1
   | _, _, .cons _ ε, .cons _ ρ, .succ v, h => AbsEnv.sat_get w ε ρ v h.2
-
-theorem AbsEnv.sat_cons {w : Nat} {Γ : List (Ty S)} {t : Ty S}
-    {a : AbsVal B t} {ε : AbsEnv B Γ} {v : t.denote} {ρ : Env Γ}
-    (hv : AbsVal.Sat B w t a v) (hρ : AbsEnv.Sat B w ε ρ) :
-    AbsEnv.Sat B w (.cons a ε) (.cons v ρ) := ⟨hv, hρ⟩
 
 theorem envFitsW_of_sat (w : Nat) :
     ∀ {Γ : List (Ty S)} (ε : AbsEnv B Γ) (ρ : Env Γ),

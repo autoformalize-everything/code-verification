@@ -21,8 +21,8 @@ Any change to a headline theorem statement in `Computational/Theorems/` or `Symb
 
 1. **Challenge-first build and export:** builds `ComparatorChallenge.*` first and exports every referenced challenge module via official `leanexport` inside a read-only `bwrap` sandbox before building `ComparatorSolution.*`.
 2. **Dynamic zero-cut sharding (`ShardConfigs.lean`):** inspects compiled `.olean` headers to resolve theorem locations, validates config schemas strictly, and partitions each config into zero-cut shards by largest-first module containment (`--overlap 0.80` default) without introducing cut axioms or synthetic stubs.
-3. **Solution export (`olean-export` default, `leanexport` opt-in):** exports each solution shard inside read-only `bwrap` via [`sdiehl/olean-export`](https://github.com/sdiehl/olean-export) (`v0.6.0`, `unsafe_code = "deny"`, with `comparator/patches/olean-export-mdata.patch`), or official `leanexport` when `COMPARATOR_SOLUTION_EXPORTER=leanexport` is set. Because every solution stream is compared against official `leanexport` challenge output and replayed by `leanchecker`, a corrupted export causes rejection rather than a false pass.
-4. **Kernel selection:** `run.sh` defaults to `--kernel=official` (official `leanchecker` only). Passing `--kernel=con-ron` runs `con-ron --verified` on the exported NDJSON stream inside read-only `bwrap` first as a fast-fail pre-screen (verified end-to-end via `run.sh` on `symbolic.json`; after resolving WordRAM arena/WHNF hotspots and keygen RSS bottlenecks, the 7-headline `computational.json` build also passes standalone `con-ron --verified --olean --jobs=4`, see table below). `con-ron` is built at pinned commit `de06320fcd` with a 1-line outer CLI worker-stack increase (`STACK_BYTES = 32 GiB`, zero diff in `crates/con-ron-core`) to handle deep ARM64 separation-logic term DAGs.
+3. **Solution export (`olean-export` default, `leanexport` opt-in):** exports each solution shard inside read-only `bwrap` via [`sdiehl/olean-export`](https://github.com/sdiehl/olean-export) (`v0.9.1`, `unsafe_code = "deny"`, with `comparator/patches/olean-export-mdata.patch`), or official `leanexport` when `COMPARATOR_SOLUTION_EXPORTER=leanexport` is set. Because every solution stream is compared against official `leanexport` challenge output and replayed by `leanchecker`, a corrupted export causes rejection rather than a false pass.
+4. **Kernel selection:** `run.sh` defaults to `--kernel=official` (official `leanchecker` only). Passing `--kernel=con-ron` runs `con-ron --verified` on the exported NDJSON stream inside read-only `bwrap` first as a fast-fail pre-screen (verified end-to-end via `run.sh` on both `symbolic.json` and the full 9-headline `computational.json`, see table below). `con-ron` is built at pinned commit `de06320fcd` with a 1-line outer CLI worker-stack increase (`STACK_BYTES = 32 GiB`, zero diff in `crates/con-ron-core`) to handle deep ARM64 separation-logic term DAGs.
 5. **Sandbox and telemetry:** requires strict `bwrap --unshare-all --proc /proc` by default (`COMPARATOR_SANDBOX_MODE=strict`), wrapping kernel invocations with `/usr/bin/time -v`. Containerized CI runners that forbid nested `procfs` mounts must opt in explicitly via `COMPARATOR_ALLOW_DEGRADED_SANDBOX=1` (recorded in logs and `timing_summary.json`). Host system package/sysctl changes require `COMPARATOR_INSTALL_SYSTEM_DEPS=1`.
 6. **Post-run coverage audit:** verifies 100% disjoint theorem coverage, `definition_names` coverage, `ComparatorChallenge.` prefixes, and standard axioms across the actual shard configs passed to `lake comparator`.
 
@@ -57,12 +57,12 @@ Statements live in `Computational/Specifications/` (`Pqxdh/Security/ReadableHead
 
 ### Full-suite baseline (128 vCPU / 236 GiB Linux workstation)
 
-*(Measured on a 21-theorem snapshot—7 computational + 14 symbolic; both configs currently shard into 1 shard each.)*
+*(Measured on all 23 headlines—9 computational + 14 symbolic; both configs currently shard into 1 shard each.)*
 
-| Config | Headlines (current / measured) | Exported Decls / NDJSON | `olean-export` (`bwrap`) | Parse + Compare + Axioms | `con-ron --verified` (`--jobs=8`) | Official `leanchecker` (`bwrap`) | Verdict |
+| Config | Headlines | Exported Decls / NDJSON | `olean-export` (`bwrap`) | Parse + Compare + Axioms | `con-ron --verified` (`--jobs=8`) | Official `leanchecker` (`bwrap`) | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `comparator/symbolic.json` | 14 / 14 | `247,569` (`17.4 GiB`) | `235s` (`3.9m`) | `1,651s` / `23.8 GiB` | `5,510s` (`1h 32m`) / `24.2 GiB` PASS | `37,522s` (`10h 25m`) / `35.6 GiB` PASS | PASS |
-| `comparator/computational.json` | 9 / 7 | `562,160` (`32.0 GiB`) | `392s–555s` (`6.5–9.3m`) | `5,146s` (`1h 26m`) / `45.3 GiB` PASS | `2h 15m 18s` / `33.1 GiB` PASS (standalone `--olean --jobs=4`, `573,324` decls) | Exceeded 24h watchdog (`86,437s`, `45.6 GiB` RSS) | Statement + axiom PASS; standalone `con-ron --olean` PASS; official `leanchecker` >24h single-threaded |
+| `comparator/symbolic.json` | 14 | `274,457` (`12,770 MiB`) | `121s` (`2.0m`) | `9m 38s` PASS | `18m 07s` / `24.73 GiB` PASS | `6h 15m 49s` / `19.01 GiB` PASS | PASS |
+| `comparator/computational.json` | 9 | `579,235` (`27,036 MiB`) | `232s` (`3.9m`) | `22m 27s` PASS | `53m 38s` / `52.47 GiB` PASS | Exceeded 24h watchdog (single-threaded) | Statement + axiom + `con-ron` PASS; official `leanchecker` >24h single-threaded |
 
 ### Exporter comparison (`leanexport` vs `olean-export`)
 
@@ -108,7 +108,7 @@ ulimit -S -s 524288
 lake build --no-ansi CliElfLib ComparatorChallenge ComparatorSolution
 COMPARATOR_LOG_DIR=.lake/comparator-logs comparator/run.sh
 
-# 4. Optional: add fast-fail con-ron --verified pre-screen (verified via run.sh on symbolic.json; standalone --olean verified on 7-headline computational.json):
+# 4. Optional: add fast-fail con-ron --verified pre-screen (verified via run.sh on symbolic.json and 9-headline computational.json):
 COMPARATOR_LOG_DIR=.lake/comparator-logs-sym comparator/run.sh --kernel=con-ron comparator/symbolic.json
 
 # 5. Optional: export solution closures with official leanexport instead of olean-export:

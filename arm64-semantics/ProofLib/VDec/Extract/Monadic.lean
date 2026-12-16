@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Extract.State
-public import ProofLib.BV.EvalPureSimdExt
 
 /-!
 # Effect-Polymorphic Monadic Extractor over `LowIR` (`VDec.Extract.Monadic`)
@@ -28,16 +27,9 @@ public section
 
 set_option autoImplicit false
 
-/-- Bridge `VDec.IR.evalSimdTblVal` directly to `AtomSep.evalSimdTblVal` (definitionally identical)
-    so `AtomSep.evalSimdTblVal_tbl1` and other `ProofLib.BV` table-lookup lemmas apply directly. -/
-@[simp] theorem VDec.IR.evalSimdTblVal_eq_atomsep (q : Bool) (len : BitVec 2) (isTbx : Bool)
-    (t0 t1 t2 t3 idxV vd : BitVec 128) :
-    VDec.IR.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd =
-      AtomSep.evalSimdTblVal q len isTbx t0 t1 t2 t3 idxV vd := rfl
-
 namespace VDec.Extract
 
-open Arm64 VDec.IR
+open AsmCore VDec.IR
 
 /-! ## Effect-Polymorphic Free Monad `MProg` -/
 
@@ -1143,21 +1135,21 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
   | .loadPair64 addrIdx :: rest, env =>
       .readMem16 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-           .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env)
+          (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+           .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env)
   | .loadD addrIdx :: rest, env =>
       .readMem (envGet env addrIdx).as64 .X64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env)
+          (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env)
   | .loadQ addrIdx :: rest, env =>
       .readMem16 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 (Arm64.word128OfBytesLE bs 0) :: env)
+          (.v128 (AsmCore.word128OfBytesLE bs 0) :: env)
   | .loadPairQ addrIdx :: rest, env =>
       .readMem32 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 (Arm64.word128OfBytesLE (bs.drop 16) 0) ::
-           .v128 (Arm64.word128OfBytesLE (bs.take 16) 0) :: env)
+          (.v128 (AsmCore.word128OfBytesLE (bs.drop 16) 0) ::
+           .v128 (AsmCore.word128OfBytesLE (bs.take 16) 0) :: env)
   | .loadVecN q n addrIdx :: rest, env =>
       .readMemN (envGet env addrIdx).as64 (n * (if q then 16 else 8)) fun bs =>
         evalMonadicOps symAddr allocaBase rest ((decodeVecN q n bs).reverse ++ env)
@@ -1166,19 +1158,19 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
         (evalMonadicOps symAddr allocaBase rest env)
   | .storePair64 addrIdx val1Idx val2Idx :: rest, env =>
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes64 (envGet env val1Idx).as64 ++ Arm64.leBytes64 (envGet env val2Idx).as64)
+        (AsmCore.leBytes64 (envGet env val1Idx).as64 ++ AsmCore.leBytes64 (envGet env val2Idx).as64)
         (evalMonadicOps symAddr allocaBase rest env)
   | .storeD addrIdx valIdx :: rest, env =>
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes64 ((envGet env valIdx).as128.truncate 64))
+        (AsmCore.leBytes64 ((envGet env valIdx).as128.truncate 64))
         (evalMonadicOps symAddr allocaBase rest env)
   | .storeQ addrIdx valIdx :: rest, env =>
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes128 (envGet env valIdx).as128)
+        (AsmCore.leBytes128 (envGet env valIdx).as128)
         (evalMonadicOps symAddr allocaBase rest env)
   | .storePairQ addrIdx val1Idx val2Idx :: rest, env =>
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes128 (envGet env val1Idx).as128 ++ Arm64.leBytes128 (envGet env val2Idx).as128)
+        (AsmCore.leBytes128 (envGet env val1Idx).as128 ++ AsmCore.leBytes128 (envGet env val2Idx).as128)
         (evalMonadicOps symAddr allocaBase rest env)
   | .storeVecN q addrIdx valIdxs :: rest, env =>
       .writeMem (envGet env addrIdx).as64
@@ -1329,30 +1321,30 @@ theorem evalMonadicOps_loadPair64_step {symAddr : SymId → BitVec 64}
     evalMonadicOps symAddr allocaBase (.loadPair64 addrIdx :: rest) env =
       .readMem16 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-           .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env) := rfl
+          (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+           .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env) := rfl
 
 theorem evalMonadicOps_loadD_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {addrIdx : Nat} {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.loadD addrIdx :: rest) env =
       .readMem (envGet env addrIdx).as64 .X64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) := rfl
+          (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) := rfl
 
 theorem evalMonadicOps_loadQ_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {addrIdx : Nat} {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.loadQ addrIdx :: rest) env =
       .readMem16 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 (Arm64.word128OfBytesLE bs 0) :: env) := rfl
+          (.v128 (AsmCore.word128OfBytesLE bs 0) :: env) := rfl
 
 theorem evalMonadicOps_loadPairQ_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {addrIdx : Nat} {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.loadPairQ addrIdx :: rest) env =
       .readMem32 (envGet env addrIdx).as64 fun bs =>
         evalMonadicOps symAddr allocaBase rest
-          (.v128 (Arm64.word128OfBytesLE (bs.drop 16) 0) ::
-           .v128 (Arm64.word128OfBytesLE (bs.take 16) 0) :: env) := rfl
+          (.v128 (AsmCore.word128OfBytesLE (bs.drop 16) 0) ::
+           .v128 (AsmCore.word128OfBytesLE (bs.take 16) 0) :: env) := rfl
 
 theorem evalMonadicOps_loadVecN_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {q : Bool} {n addrIdx : Nat}
@@ -1373,7 +1365,7 @@ theorem evalMonadicOps_storePair64_step {symAddr : SymId → BitVec 64}
     {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.storePair64 addrIdx val1Idx val2Idx :: rest) env =
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes64 (envGet env val1Idx).as64 ++ Arm64.leBytes64 (envGet env val2Idx).as64)
+        (AsmCore.leBytes64 (envGet env val1Idx).as64 ++ AsmCore.leBytes64 (envGet env val2Idx).as64)
         (evalMonadicOps symAddr allocaBase rest env) := rfl
 
 theorem evalMonadicOps_storeD_step {symAddr : SymId → BitVec 64}
@@ -1381,7 +1373,7 @@ theorem evalMonadicOps_storeD_step {symAddr : SymId → BitVec 64}
     {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.storeD addrIdx valIdx :: rest) env =
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes64 ((envGet env valIdx).as128.truncate 64))
+        (AsmCore.leBytes64 ((envGet env valIdx).as128.truncate 64))
         (evalMonadicOps symAddr allocaBase rest env) := rfl
 
 theorem evalMonadicOps_storeQ_step {symAddr : SymId → BitVec 64}
@@ -1389,7 +1381,7 @@ theorem evalMonadicOps_storeQ_step {symAddr : SymId → BitVec 64}
     {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.storeQ addrIdx valIdx :: rest) env =
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes128 (envGet env valIdx).as128)
+        (AsmCore.leBytes128 (envGet env valIdx).as128)
         (evalMonadicOps symAddr allocaBase rest env) := rfl
 
 theorem evalMonadicOps_storePairQ_step {symAddr : SymId → BitVec 64}
@@ -1397,7 +1389,7 @@ theorem evalMonadicOps_storePairQ_step {symAddr : SymId → BitVec 64}
     {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.storePairQ addrIdx val1Idx val2Idx :: rest) env =
       .writeMem (envGet env addrIdx).as64
-        (Arm64.leBytes128 (envGet env val1Idx).as128 ++ Arm64.leBytes128 (envGet env val2Idx).as128)
+        (AsmCore.leBytes128 (envGet env val1Idx).as128 ++ AsmCore.leBytes128 (envGet env val2Idx).as128)
         (evalMonadicOps symAddr allocaBase rest env) := rfl
 
 theorem evalMonadicOps_storeVecN_step {symAddr : SymId → BitVec 64}
@@ -1533,8 +1525,8 @@ theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
           simp only [evalStateOps, Bind.bind, Option.bind] at h
           simp only [evalMonadicOps, evalMProgPure]
           cases hw : writeRWRegions rw (envGet env addrIdx).as64
-              (Arm64.leBytes64 (envGet env val1Idx).as64 ++
-               Arm64.leBytes64 (envGet env val2Idx).as64) with
+              (AsmCore.leBytes64 (envGet env val1Idx).as64 ++
+               AsmCore.leBytes64 (envGet env val2Idx).as64) with
           | none => simp [hw] at h
           | some rw' =>
               simp only [hw] at h

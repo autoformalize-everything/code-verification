@@ -228,15 +228,84 @@ mapfile -t solution_build_targets < <(python3 -c 'import json,sys; print("\n".jo
 [[ ${#challenge_build_targets[@]} -gt 0 ]] || { echo "::error::no challenge_modules resolved" >&2; exit 1; }
 [[ ${#solution_build_targets[@]} -gt 0 ]] || { echo "::error::no solution_modules resolved" >&2; exit 1; }
 
+# Merge split `Arm64` (`Arm64/` + `Arm64/Testing/`) and `ProofLib` (`ProofLib/Core/` +
+# `ProofLib/Arm64/`) `.olean` trees into `$work_dir/merged_lean_path` (already `--ro-bind`
+# mounted inside `run_bwrap_ro`) so `ShardConfigs.lean`, `leanexport`, and `olean-export`
+# resolve modules across both halves of each split package root.
+merge_split_root() {
+  local merged="$1" root="$2"
+  shift 2
+  python3 - "$merged" "$root" "$@" <<'PY'
+import os, sys
+
+merged, root, *dirs = sys.argv[1:]
+dirs = [os.path.abspath(d) for d in dirs]
+
+def link_checked(src: str, dst: str, label: str) -> None:
+    if os.path.lexists(dst):
+        if os.path.realpath(dst) == os.path.realpath(src):
+            return
+        sys.exit(f"comparator/run.sh: multiple halves of `{root}` contain {label}")
+    os.symlink(src, dst)
+
+has_any = False
+for d in dirs:
+    if os.path.isdir(os.path.join(d, root)):
+        has_any = True
+        break
+    if os.path.isdir(d) and any(e.startswith(f"{root}.") for e in os.listdir(d)):
+        has_any = True
+        break
+
+if not has_any:
+    sys.exit(0)
+
+os.makedirs(os.path.join(merged, root), exist_ok=True)
+for d in dirs:
+    if os.path.isdir(d):
+        for name in os.listdir(d):
+            if name.startswith(f"{root}."):
+                link_checked(os.path.join(d, name), os.path.join(merged, name), name)
+    sub_root = os.path.join(d, root)
+    if os.path.isdir(sub_root):
+        for dirpath, _dirnames, filenames in os.walk(sub_root):
+            rel_dir = os.path.relpath(dirpath, sub_root)
+            dst_dir = os.path.join(merged, root) if rel_dir == "." else os.path.join(merged, root, rel_dir)
+            os.makedirs(dst_dir, exist_ok=True)
+            for fn in filenames:
+                rel_file = fn if rel_dir == "." else os.path.join(rel_dir, fn)
+                link_checked(os.path.join(dirpath, fn), os.path.join(dst_dir, fn), rel_file)
+PY
+}
+
+build_merged_lean_path() {
+  local raw_lp merged="$work_dir/merged_lean_path"
+  raw_lp="$(env HOME="$comparator_home" lake env printenv LEAN_PATH)"
+  rm -rf "$merged"
+  mkdir -p "$merged"
+  merge_split_root "$merged" Arm64 \
+    "$repo_root/arm64-semantics/Arm64/.lake/build/lib/lean" \
+    "$repo_root/arm64-semantics/Arm64/Testing/.lake/build/lib/lean"
+  merge_split_root "$merged" ProofLib \
+    "$repo_root/arm64-semantics/ProofLib/Core/.lake/build/lib/lean" \
+    "$repo_root/arm64-semantics/ProofLib/Arm64/.lake/build/lib/lean"
+  lean_path="$merged:$raw_lp"
+}
+
+run_shard_configs() {
+  env HOME="$comparator_home" COMPARATOR_MERGED_LEAN_PATH="$lean_path" \
+    lake env bash -c 'LEAN_PATH="$COMPARATOR_MERGED_LEAN_PATH" exec lean --run "$@"' \
+    comparator-shard-configs "$repo_root/comparator/ShardConfigs.lean" "$@"
+}
+
 # 1. Build ONLY `challenge_module`s FIRST, then immediately export every referenced challenge module
 #    via official Lean 4.35 `leanexport` inside read-only `bwrap` BEFORE building any solution modules.
 echo "[$(printf '%4ds' "$((SECONDS - t_suite0))") challenge-build] pre-warming ${challenge_build_targets[*]}..."
 env -i "${build_env[@]}" lake build --no-ansi "${challenge_build_targets[@]}"
-lean_path="$(env HOME="$comparator_home" lake env printenv LEAN_PATH)"
+build_merged_lean_path
 
 challenge_plan="$work_dir/challenge_plan.json"
-env HOME="$comparator_home" lake env lean --run "$repo_root/comparator/ShardConfigs.lean" \
-  --challenge-plan --out "$challenge_plan" "${cfg_args[@]}"
+run_shard_configs --challenge-plan --out "$challenge_plan" "${cfg_args[@]}"
 
 mapfile -t chal_rows < <(python3 - "$challenge_plan" <<'PY'
 import json, pathlib, sys
@@ -261,10 +330,10 @@ done
 # 2. Build `solution_module`s and compute exact Lean-environment zero-cut shards via `ShardConfigs.lean`.
 echo "[$(printf '%4ds' "$((SECONDS - t_suite0))") solution-build] pre-warming ${solution_build_targets[*]}..."
 env -i "${build_env[@]}" lake build --no-ansi "${solution_build_targets[@]}"
-lean_path="$(env HOME="$comparator_home" lake env printenv LEAN_PATH)"
+build_merged_lean_path
 
 resolved_plan="$work_dir/resolved_plan.json"
-env HOME="$comparator_home" lake env lean --run "$repo_root/comparator/ShardConfigs.lean" \
+run_shard_configs \
   --work-dir "$work_dir" \
   --out-plan "$resolved_plan" \
   --external-kernel "$ext_kernel_mode" \

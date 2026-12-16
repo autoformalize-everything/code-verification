@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.SpecLemmas.Session.StatementComposed -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.SignalPqxdh.Game -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.Theorem8And12Statements
-import LibsignalBinary.Proofs.E2E.PqxdhSpecTestsPure
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -34,7 +34,7 @@ namespace CryptoVerification.E2E
 open CryptoGames CryptoGames.LibsignalSM Ratchet LibsignalInst LibsignalSession
   HMAC HKDF CBC LibsignalAead SM
   CryptoVerification.LibsignalProtoCodec CryptoVerification.LibsignalSession
-  CryptoVerification.E2E.PqxdhSpecTests
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (toU8_ofU8)
 
 @[simp]
 theorem ofU8_word256ToBytes (w : BitVec 256) :

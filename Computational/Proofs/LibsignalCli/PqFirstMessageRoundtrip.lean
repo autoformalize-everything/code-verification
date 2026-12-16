@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SignalSession.PqStatement
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
 import Computational.Proofs.E2E.Pqxdh.FirstMessageRoundtrip
 import Computational.Proofs.SignalWireRoundTrip
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.CBCDec
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 
 /-!
 # First-Message Roundtrip Through the CLI Models

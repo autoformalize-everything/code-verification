@@ -2762,6 +2762,7 @@ theorem wpOps_callIndirect2 {callees : CalleeEnv} {allocaBase : AllocaId → Bit
   ptsToUninit_va_bound := AtomSep.ptsToUninit_va_bound
   ptsToUninit_disjoint_ptsTo := AtomSep.ptsToUninit_disjoint_ptsTo
   ptsToUninit_disjoint_uninit := AtomSep.ptsToUninit_disjoint_uninit
+  ptsTo_agree := fun hlen => AtomSep.ptsTo_agree hlen
 
 /-- Lift an ARM64 `IRCallSpec` to `IRCallSpecW arm64VDecWorld`. -/
 @[expose, reducible] def IRCallSpec.toW (s : IRCallSpec) : IRCallSpecW arm64VDecWorld :=

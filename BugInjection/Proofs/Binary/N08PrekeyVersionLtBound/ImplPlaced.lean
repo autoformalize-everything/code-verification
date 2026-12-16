@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Natural.Bug08.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -44,8 +43,7 @@ open Symbolic.BugInjection.NaturalMutants.Witnesses.N08PrekeyVersionLtBoundCli (
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_3_calls
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.N08PrekeyVersionLtBound.Files (
   n08FastKgInpA n08KgFilesA n08FastKgInpB n08KgFilesB
   n08FastInp0 n08Files0 n08FastInp1 n08Files1 n08FastOut1 n08FastInp2 n08Files2 n08FastOut2

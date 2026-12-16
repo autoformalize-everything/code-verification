@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnRun
-import ProofLib.VDec.Lift.LeafAluSound
 
 /-!
 # Function-Level ALU Helpers, MoveWide, & Add/Sub Immediate Soundness (`VDec.Lift.FnAluArithSound`)

@@ -10,11 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.E2E.Dsl.SpqrSimHist -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecv
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TopRecvEqual
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidPhi
-import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpqrV1Sync.TopStateTight -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.Dsl.ClampsLossless
@@ -60,18 +57,20 @@ open Computational.Proofs.E2E.Dsl.SpqrSimHist (comp_eval_ret comp_eval_bind_ret
   spqrChainRecvKeyComp queries_spqrChainRecvKeyComp cost_spqrChainRecvKeyComp
   eval_spqrChainRecvKeyComp recvKey_out_empty_or_32)
 open CryptoVerification.LibsignalSpqrV1 (MlKem Direction Version V1State Chain EpochSecret States
-  Message msgPreamble MsgPreamble stateVersion spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith
-  spqrV1 spqrV1_eq spqrV1Assembled toSpqrModel recvPanicsB messageKeyToSalt? recvKeyToSalt?
+  Message msgPreamble MsgPreamble stateVersion spqrPolyApi spqrAuthApi spqrDeps spqrHkdfWith spqrV1
+  spqrV1_eq spqrV1Assembled toSpqrModel recvPanicsB messageKeyToSalt? recvKeyToSalt?
   recvKeyToSalt?_of_ne SpqrApiResult SpqrApiError spqrV1SessionUniformCoins)
 open CryptoVerification.SpqrV1Sync.InSync (St)
-open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk chainOk_congr addEpoch_ok)
-open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil decodeState_topBytes
-  recv_topBytes recvEqual chainCur chainCur_recv_none chainCur_recv_key
-  addEpoch_sendPrevNil recvKey_sendPrevNil partyTop_epoch_pos)
+open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk)
+open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil recvEqual chainCur)
 open CryptoVerification.SpqrV1Sync.SendTotal (TopWitness TopStateTight TopStateTightW
-  RecvSmallTight BPhiStmt isEkSide topStateW_length_lt st_bCodec st_bPhi
-  st_bRecvCt_tight st_bRecvEk_tight st_chainFrom_ok st_chainRecv_tight st_recvSmallAdd_tight
-  treq_recv_epoch_le treq_spqrDeps_statesFromPb treq_statesRecv_ok)
+  RecvSmallTight BPhiStmt isEkSide topStateW_length_lt)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (chainOk_congr addEpoch_ok
+  decodeState_topBytes recv_topBytes chainCur_recv_none chainCur_recv_key addEpoch_sendPrevNil
+  recvKey_sendPrevNil partyTop_epoch_pos)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (st_bCodec st_bPhi st_bRecvCt_tight
+  st_bRecvEk_tight st_chainFrom_ok st_chainRecv_tight st_recvSmallAdd_tight treq_recv_epoch_le
+  treq_spqrDeps_statesFromPb treq_statesRecv_ok)
 
 /-! ## Receive sub-computations -/
 

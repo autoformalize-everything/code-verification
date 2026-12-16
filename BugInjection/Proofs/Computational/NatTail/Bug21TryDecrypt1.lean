@@ -1058,14 +1058,13 @@ theorem bug21_td_stage1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   -- Pack `IdentityKeyAt (sp + 0x38#64) .full remoteIk`
   have hr4_6_re : leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-      (word16OfBytesLE (AtomSep.Pure.readSlice ((remoteIk.publicKey.bytes.toList.drop 4).take 2) 0 2) 0))) =
+      (word16OfBytesLE ((remoteIk.publicKey.bytes.toList.drop 4).take 2) 0))) =
       (remoteIk.publicKey.bytes.toList.drop 4).take 2 := by
-    rw [b21_trunc16_zext64, b21_readSlice_full (by simp [hrik_len]),
-      b21_leBytes16_word16 (by simp [hrik_len])]
+    rw [b21_trunc16_zext64, b21_leBytes16_word16 (by simp [hrik_len])]
   have hr23_31_re : leBytes64 (word64OfBytesLE
-      (AtomSep.Pure.readSlice ((remoteIk.publicKey.bytes.toList.drop 23).take 8) 0 8) 0) =
+      ((remoteIk.publicKey.bytes.toList.drop 23).take 8) 0) =
       (remoteIk.publicKey.bytes.toList.drop 23).take 8 := by
-    rw [b21_readSlice_full (by simp [hrik_len]), b21_leBytes64_word64 (by simp [hrik_len])]
+    rw [b21_leBytes64_word64 (by simp [hrik_len])]
   have hr6_b : (word64OfBytesLE (AtomSep.Pure.readSlice remoteIk.publicKey.bytes.toList 6 8) 0).truncate 8 =
       remoteIk.publicKey.bytes.toList.getD 6 0#8 := by
     rw [b21_word64_trunc8 (by simp [AtomSep.Pure.readSlice, hrik_len])]
@@ -1244,8 +1243,12 @@ theorem bug21_td_stage1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   rw [hq 0 (by omega), hq 16 (by omega), hq 32 (by omega), ht0_32]
   sym_steps to 0xc8
   -- Reassemble `ptsTo (sp + 0x40#64) .full tail256` from the 4 `stp` (32 B) + 8 `stur` (16 B) stores and apply wand!
-  rw [b21_ldp_stp_q_32 (by simp [htail256_len]),
-      b21_ldr_str_q_16 (by simp [htail256_len]),
+  have hq32 : leBytes128 (word128OfBytesLE (tail256.take 32) 0) ++
+      leBytes128 (word128OfBytesLE (tail256.take 32) 16) = tail256.take 32 := by
+    have hlen : (tail256.take 32).length = 32 := by simp [htail256_len]
+    simpa [AtomSep.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hlen)] using b21_ldp_stp_q_32 hlen
+  rw [hq32,
+      b21_leBytes128_word128 (by simp [htail256_len]),
       hq 48 (by omega), hq 64 (by omega), hq 80 (by omega), hq 96 (by omega),
       hq 112 (by omega), hq 128 (by omega), hq 144 (by omega), hq 160 (by omega),
       hq 176 (by omega), hq 192 (by omega), hq 208 (by omega), hq 224 (by omega),

@@ -11,9 +11,7 @@ module
 
 public import Symbolic.Proofs.SR.ModelW -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.RngFree.SpecsPure -- shake: keep
-import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 import LibsignalBinary.Specifications.LibsignalE2E.State
-import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
 import Symbolic.Proofs.Refinement.RngFree.SendSpecPure
 import Symbolic.Proofs.SpecLemmas.CliPureBytes
 

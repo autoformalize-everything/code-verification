@@ -12,6 +12,7 @@ module
 public import ProofLib.Pure.Bytes
 public import ProofLib.BV.BvSmt
 public meta import Lean
+public meta import ProofLib.BV.Addr
 meta import ProofLib.Pure.Bytes
 meta import ProofLib.BV.BvSmt
 
@@ -1384,11 +1385,13 @@ private def closeArithGoal (g : MVarId) (allowUnfoldFallback : Bool := true) : M
     pure fvs
   let (res?, _) ← simpGoal g ctx (fvarIdsToSimp := propFVars) (simplifyTarget := true)
   let some (_, g) := res? | return true
-  -- Try `rfl` / `assumption` / `omega` (restoring state on failure since `omega` mutates `g`).
+  -- Try `BitVec`-safe `rfl` / `assumption` / `omega` (restoring state on failure since `omega` mutates `g`).
+  if ← AtomSep.BV.Addr.tryFastRfl? g then
+    return true
   let s1 ← saveState
   try
     let gs ← Term.TermElabM.run' (Tactic.run g (do
-      evalTactic (← `(tactic| first | rfl | assumption | omega))))
+      evalTactic (← `(tactic| first | (with_reducible assumption) | omega))))
     if gs.isEmpty then
       return true
     restoreState s1
@@ -1414,10 +1417,12 @@ private def closeArithGoal (g : MVarId) (allowUnfoldFallback : Bool := true) : M
       pure fvs
     let (resU?, _) ← simpGoal g ctxU (fvarIdsToSimp := propFVarsU) (simplifyTarget := true)
     let some (_, gU) := resU? | return true
+    if ← AtomSep.BV.Addr.tryFastRfl? gU then
+      return true
     let s3 ← saveState
     try
       let gs ← Term.TermElabM.run' (Tactic.run gU (do
-        evalTactic (← `(tactic| first | rfl | assumption | omega))))
+        evalTactic (← `(tactic| first | (with_reducible assumption) | omega))))
       if gs.isEmpty then
         return true
       restoreState s3

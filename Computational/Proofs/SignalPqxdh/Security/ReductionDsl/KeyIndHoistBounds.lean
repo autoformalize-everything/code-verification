@@ -25,7 +25,10 @@ public section
 set_option autoImplicit false
 
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.FgGapDh
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh.LegacyCosted
 open OracleSpec OracleComp
 
@@ -62,34 +65,28 @@ open SignalPqxdh.Security.ReductionDsl.KeyInd
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
     (st : Var Γ₁ keyIndStateTy) (bu : Var Γ₂ bundleT) (ikP8 : Var Γ₃ (B 32))
     (spkP8 : Var Γ₄ (B 32)) (opkP8 : Expr pqxdhOps Δ (.opt (B 32))) :
-    (checkProvHC S K st bu ikP8 spkP8 opkP8).queriesUB wPrimBase wsZeroBase =
-      3 * (min K S.N_dh) := by
-  simp only [checkProvHC, bindV_queriesUB, letV_queriesUB, caseOptV_queriesUB,
-    anyMV_queriesUB, findHonestHC_primUB, qPow8_queriesUB, Comp.queriesUB]
-  omega
+    (checkProvHC S K st bu ikP8 spkP8 opkP8).queriesUB wPrimBase wsZeroBase = 3 * (min K S.N_dh) := by
+  simp only [checkProvHC, bindV_queriesUB, letV_queriesUB, caseOptV_queriesUB, anyMV_queriesUB,
+    findHonestHC_primUB, qPow8_queriesUB, Comp.queriesUB]; omega
 
 @[simp] theorem koskBundleOkPowsHC_primUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
     (st : Var Γ₁ keyIndStateTy) (pows : Expr pqxdhOps Δ (.list (.prod (B 32) (B 32))))
     (ikP8 : Var Γ₂ (B 32)) (spkP8 : Var Γ₃ (B 32)) (opkP8 : Var Γ₄ (.opt (B 32))) :
-    (koskBundleOkPowsHC S K st pows ikP8 spkP8 opkP8).queriesUB wPrimBase wsZeroBase =
-      3 * (min K S.N_dh) := by
+    (koskBundleOkPowsHC S K st pows ikP8 spkP8 opkP8).queriesUB wPrimBase wsZeroBase = 3 * (min K S.N_dh) := by
   simp only [koskBundleOkPowsHC, letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB,
-    findHonestHC_primUB, isGameSpkHC_primUB, isGameOpkHC_primUB, Comp.queriesUB]
-  omega
+    findHonestHC_primUB, isGameSpkHC_primUB, isGameOpkHC_primUB, Comp.queriesUB]; omega
 
 @[simp] theorem lookupSpkSkHC_primUB (S : Setup) (K : Nat) {Γ Δ : List PT} [Ext Γ Δ]
     (st : Var Γ keyIndStateTy) (pows : Expr pqxdhOps Δ (.list (.prod (B 32) (B 32))))
     (spkP8 : Expr pqxdhOps Δ (B 32)) :
     (lookupSpkSkHC S K st pows spkP8).queriesUB wPrimBase wsZeroBase = min K S.N_dh := by
-  simp only [lookupSpkSkHC, letV_queriesUB, bindV_queriesUB, findMV_queriesUB,
-    qPow8_queriesUB, Comp.queriesUB]
+  simp only [lookupSpkSkHC, letV_queriesUB, bindV_queriesUB, findMV_queriesUB, qPow8_queriesUB, Comp.queriesUB]
   omega
 
 @[simp] theorem partnerHC_primUB {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (s : Var Γ₁ keyIndSessionEntryTy) (r : Var Γ₂ keyIndRespEntryTy) :
-    (partnerHC (Δ := Δ) s r).queriesUB wPrimBase wsZeroBase = 5 := by
-  simp [partnerHC, Comp.queriesUB]
+    (partnerHC (Δ := Δ) s r).queriesUB wPrimBase wsZeroBase = 5 := by simp [partnerHC, Comp.queriesUB]
 
 @[simp] theorem recordRespHC_primUB (S : Setup) (K : Nat) {Δ : List PT}
     (p : Expr pqxdhOps Δ (.prod keyIndRespEntryTy keyIndStateTy)) :
@@ -107,7 +104,6 @@ open SignalPqxdh.Security.ReductionDsl.KeyInd
   simp [chooseInitRandHC, Comp.queriesUB, Nat.mul_comm]
 
 @[simp] theorem bundleP8C_primUB {Γ : List PT} (bu : Expr pqxdhOps Γ bundleT) :
-    (bundleP8C bu).queriesUB wPrimBase wsZeroBase = 3 := by
-  simp [bundleP8C, Comp.queriesUB]
+    (bundleP8C bu).queriesUB wPrimBase wsZeroBase = 3 := by simp [bundleP8C, Comp.queriesUB]
 
 end SignalPqxdh.Security.ReductionDsl.KeyIndGapDh

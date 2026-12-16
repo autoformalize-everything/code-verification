@@ -58,8 +58,8 @@ theorem peerOf_alice_ne_bob {r : ProtocolSetup} (hne : r.alice ≠ r.bob) :
 
 set_option linter.auxLemma false in
 private theorem splitSlash_go_cons_ne {c : Char} (cur rest : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: rest) = Arm64.splitSlash.go (c :: cur) rest := by
-  delta Arm64.splitSlash.go Arm64.splitSlash.go._f Arm64.splitSlash.go.match_1
+    AsmCore.splitSlash.go cur (c :: rest) = AsmCore.splitSlash.go (c :: cur) rest := by
+  delta AsmCore.splitSlash.go AsmCore.splitSlash.go._f AsmCore.splitSlash.go.match_1
   dsimp only [List.brecOn, List.brecOn.go, List.casesOn]
   split_ifs with h
   · exact absurd h hc
@@ -67,7 +67,7 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur rest : List Char) (hc : c 
 
 private theorem splitSlash_go_prefix :
     ∀ (pref cur sfx : List Char), '/' ∉ pref →
-      Arm64.splitSlash.go cur (pref ++ sfx) = Arm64.splitSlash.go (pref.reverse ++ cur) sfx
+      AsmCore.splitSlash.go cur (pref ++ sfx) = AsmCore.splitSlash.go (pref.reverse ++ cur) sfx
   | [], cur, sfx, _ => by simp
   | c :: pref, cur, sfx, h => by
     have hc : c ≠ '/' := fun heq => h (heq ▸ List.mem_cons_self ..)
@@ -77,13 +77,13 @@ private theorem splitSlash_go_prefix :
 
 private theorem splitSlash_go_exists_head :
     ∀ (sfx cur : List Char), ∃ tail rest,
-      Arm64.splitSlash.go cur sfx = String.ofList (cur.reverse ++ tail) :: rest
-  | [], cur => ⟨[], [], by simp [Arm64.splitSlash.go]⟩
+      AsmCore.splitSlash.go cur sfx = String.ofList (cur.reverse ++ tail) :: rest
+  | [], cur => ⟨[], [], by simp [AsmCore.splitSlash.go]⟩
   | c :: sfx, cur => by
     by_cases hc : c = '/'
     · subst hc
-      exact ⟨[], Arm64.splitSlash.go [] sfx, by
-        have h0 : Arm64.splitSlash.go cur ('/' :: sfx) = String.ofList cur.reverse :: Arm64.splitSlash.go [] sfx := rfl
+      exact ⟨[], AsmCore.splitSlash.go [] sfx, by
+        have h0 : AsmCore.splitSlash.go cur ('/' :: sfx) = String.ofList cur.reverse :: AsmCore.splitSlash.go [] sfx := rfl
         simpa using h0⟩
     · obtain ⟨tail, rest, ih⟩ := splitSlash_go_exists_head sfx (c :: cur)
       refine ⟨c :: tail, rest, ?_⟩
@@ -113,11 +113,11 @@ private theorem normalizePath_sessions_uuid_head (uuid sfxStr : String)
         "sessions" :: String.ofList (uuid.toList ++ tail) :: rest := by
   unfold Arm64.normalizePath Arm64.splitSlash
   let sfx := sfxStr.toList
-  have h1 : Arm64.splitSlash.go [] ("sessions/" ++ (uuid ++ sfxStr)).toList =
-      "sessions" :: Arm64.splitSlash.go uuid.toList.reverse sfx := by
+  have h1 : AsmCore.splitSlash.go [] ("sessions/" ++ (uuid ++ sfxStr)).toList =
+      "sessions" :: AsmCore.splitSlash.go uuid.toList.reverse sfx := by
     have hsp := splitSlash_go_prefix "sessions".toList [] ('/' :: (uuid.toList ++ sfx)) (by decide)
-    have h0 : Arm64.splitSlash.go ("sessions".toList.reverse ++ []) ('/' :: (uuid.toList ++ sfx)) =
-        "sessions" :: Arm64.splitSlash.go [] (uuid.toList ++ sfx) := rfl
+    have h0 : AsmCore.splitSlash.go ("sessions".toList.reverse ++ []) ('/' :: (uuid.toList ++ sfx)) =
+        "sessions" :: AsmCore.splitSlash.go [] (uuid.toList ++ sfx) := rfl
     have h2 := splitSlash_go_prefix uuid.toList [] sfx hslash
     simpa [sfx, String.toList_append, List.append_assoc, h0] using hsp.trans (congrArg ("sessions" :: ·) h2)
   obtain ⟨tail, rest, hg⟩ := splitSlash_go_exists_head sfx uuid.toList.reverse

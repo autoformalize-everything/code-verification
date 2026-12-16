@@ -23,7 +23,7 @@ open-state, `MallocngHeapPAt vg` (`P → Q`), amortized open-pool (`pa = 0, sa =
 -/
 
 set_option autoImplicit false
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.Mallocng
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
@@ -379,8 +379,8 @@ theorem libc_malloc_impl_req_pq_sym_ok_at {vg : VaGranularity} {onExit : Process
         unfold Pure.mallocPhysCost; simp only [Nat.not_lt.mpr hge, ↓reduceIte]; rfl
       have hcost_s : Pure.mallocSlotsCost req = 12 := by
         unfold Pure.mallocSlotsCost; simp only [Nat.not_lt.mpr hge, ↓reduceIte]
-      have hsc_le6 : vmaTokenSlotCost vg (Arm64.pageAlignUp (req + 20)) ≤ 6 :=
-        vmaTokenSlotCost_le_six vg (Arm64.pageAlignUp (req + 20))
+      have hsc_le10 : vmaTokenSlotCost vg (Arm64.pageAlignUp (req + 20)) ≤ 10 :=
+        vmaTokenSlotCost_le_ten vg (Arm64.pageAlignUp (req + 20))
       have hrem_le : physAvail - Pure.mallocPhysCost req ≤ physRem ∧
           slotsAvail - Pure.mallocSlotsCost req ≤ slotsRem := by
         rcases hout with ⟨_, _, _, rfl, rfl⟩ | ⟨_, _, _, _, _, _, hpb_lo, _, hsb_lo, _⟩ <;> omega
@@ -460,7 +460,12 @@ theorem malloc_req_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
     AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocReqStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
         (MallocngBlock γ) req physAvail slotsAvail 4880) :=
-  malloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+  malloc_wrap_v4_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+    (fun _ => by
+      dsimp only [mallocReqStepSpec, mallocNonOomSpec]
+      refine Entails.trans (sepConj_mono_right _ (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)) ?_
+      rw [sepExists_sepConj_right]; exact sepExists_mono fun _ => by sep_perm)
+    (fun _ => Entails.rfl) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (fun _ _ => Entails.rfl)
     (libc_malloc_impl_req_pq_sym_ok_at hpl deps hctx req physAvail slotsAvail hslot hmmap hreq_slot hmeta_guard hva_guard)
 
 private theorem req_le_maxMmapSlotReqAt_of_slotBytes {vg : VaGranularity} {req physAvail : Nat}
@@ -491,7 +496,7 @@ private theorem req_le_maxMmapSlotReqAt_of_slotBytes {vg : VaGranularity} {req p
     omega
   | mib64 =>
     have hs : VaGranularity.mib64.slotBytes = 2 ^ 26 := rfl
-    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
+    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 29 + 2 ^ 17 - 4096 := rfl
     omega
 
 /-- Closed full-range (`1 ≤ req ≤ Pure.MAX_MALLOC_REQ`, `mallocStepSpec`) `__libc_malloc_impl` at any `vg`. -/
@@ -619,7 +624,12 @@ theorem malloc_pq_fullrange_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutc
     AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
         (MallocngBlock γ) physAvail slotsAvail 4880) :=
-  malloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+  malloc_wrap_v4_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+    (fun _ => by
+      dsimp only [mallocStepSpec, mallocNonOomSpec]
+      refine Entails.trans (sepConj_mono_right _ (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)) ?_
+      rw [sepExists_sepConj_right]; exact sepExists_mono fun _ => by sep_perm)
+    (fun _ => Entails.rfl) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (fun _ _ => Entails.rfl)
     (libc_malloc_impl_pq_fullrange_sym_ok_at hpl deps hctx physAvail slotsAvail hslot hmmap hP_slot hmeta_guard)
 
 /-- Core closed `__libc_malloc_impl(req)` (`mallocStepSpecAt vg`) stepping `P → Q`. -/
@@ -1021,7 +1031,12 @@ theorem malloc_fullrange_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "malloc") ctx
       (mallocNonOomSpec (MallocngHeapAt vg γ pl) (MallocngBlock γ) physAvail slotsAvail 4880) :=
-  malloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+  malloc_wrap_v4_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
+    (fun _ => by
+      dsimp only [mallocNonOomSpec]
+      refine Entails.trans (sepConj_mono_right _ (mallocngHeapAt_dup_tpidr vg γ pl physAvail slotsAvail)) ?_
+      rw [sepExists_sepConj_right]; exact sepExists_mono fun _ => by sep_perm)
+    (fun _ => Entails.rfl) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (fun _ _ => Entails.rfl)
     (libc_malloc_impl_fullrange_sym_ok_at hpl deps hctx physAvail slotsAvail hpa_slot hmeta_guard)
 
 /-- Closed `__libc_malloc_impl(req)` (`mallocNonOomSpecAt vg`) over `MallocngHeapAt vg`. -/
@@ -1116,9 +1131,9 @@ theorem malloc_sym_ok {onExit : ProcessOutcome → Prop}
     (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "malloc") ctx
-      (mallocNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail 4880) :=
-  malloc_wrap_sym_ok hpl (Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame))
-    (libc_malloc_impl_sym_ok hpl deps hctx physAvail slotsAvail)
+      (mallocNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ) physAvail slotsAvail 4880) := by
+  simpa only [MallocngHeapAt_gib64] using
+    malloc_fullrange_sym_ok_at (vg := .gib64) hpl deps.toAtGib64 hctx physAvail slotsAvail
 
 end VerifiedLibraries.Mallocng
 

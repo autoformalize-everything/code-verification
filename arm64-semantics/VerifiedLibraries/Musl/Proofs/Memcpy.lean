@@ -10,452 +10,76 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
-meta import Lean
-meta import ProofLib.SymExec.Stepper
-meta import VerifiedLibraries.Musl.Proofs.Interfaces
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.Musl.Generated.MemcpyV4
+import VerifiedLibraries.Musl.Proofs.ShallowHelpers
 
 /-!
 # Musl `memcpy` Proof (`VerifiedLibraries.Musl.Proofs.Memcpy`)
 
 Verifies `memcpyAtom` across all five size paths (`n = 0`, `1 ≤ n ≤ 3`, `4 ≤ n ≤ 15`,
-`16 ≤ n ≤ 63`, and `n ≥ 64` aligned 16-byte SIMD loop) against `memcpyUninitSpec` (for arbitrary
-`dq : Dfrac`) and `memcpySpec`, and registers `@[fn_spec "memcpy"]` contracts.
+`16 ≤ n ≤ 63`, and `n ≥ 64` aligned 16-byte SIMD loop) against `memcpySpec` and
+`memcpyUninitSpec` (for arbitrary `dq : Dfrac`) using ProofLib V4's shallow layer
+(`Origins` / `MemState.ofMutImmut`, `wpOps_load_world_erased`, `wpOps_store_world_erased`,
+`v4_origin_rw`, `Shallow.RegionLiftTerm` `regionLiftTerm_loop` / `regionLiftTerm_seq`, and
+`wp_erased_*`) over the out-of-source generated `NoTpidr` certificate (`Generated/MemcpyV4`),
+and registers `@[fn_spec "memcpy"]` contracts.
 -/
 
-public section
-
-namespace VerifiedLibraries.Musl.MemcpyTac
-
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
-open VerifiedLibraries.Musl
-
-/-! ## 1. Monotonic Initialized-Prefix Invariant (`DstPrefix`) & Subslice Copy Stepper -/
-
-/-- Destination buffer `[dst, dst + srcBs.length)` whose first `k` bytes already hold
-    `srcBs.take k` and whose remaining `srcBs.length - k` bytes are `ptsToUninit`. -/
-def DstPrefix (dst : BitVec 64) (srcBs : List (BitVec 8)) (k : Nat) : SepProp :=
-  ptsTo dst .full (srcBs.take k) ∗
-    ptsToUninit (dst + BitVec.ofNat 64 k) (srcBs.length - k)
-
-theorem dstPrefix_zero (dst : BitVec 64) (srcBs : List (BitVec 8)) :
-    ptsToUninit dst srcBs.length = DstPrefix dst srcBs 0 := by
-  unfold DstPrefix
-  simp only [List.take_zero, ptsTo_nil, AtomSep.atomAddr_add_zero, Nat.sub_zero, emp_sepConj]
-
-theorem dstPrefix_full (dst : BitVec 64) (srcBs : List (BitVec 8)) :
-    DstPrefix dst srcBs srcBs.length = ptsTo dst .full srcBs := by
-  unfold DstPrefix
-  simp only [List.take_length, Nat.sub_self, ptsToUninit_zero, sepConj_emp]
-
-private theorem readSlice_take_of_le {bs : List (BitVec 8)} {k off w : Nat}
-    (hkw : off + w ≤ k) :
-    AtomSep.Pure.readSlice (bs.take k) off w = AtomSep.Pure.readSlice bs off w := by
-  unfold AtomSep.Pure.readSlice
-  rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-
-private theorem writeSlice_take_readSlice_eq {bs : List (BitVec 8)} {k off w : Nat}
-    (hk : k ≤ bs.length) (hkw : off + w ≤ k) :
-    AtomSep.Pure.writeSlice (bs.take k) off (AtomSep.Pure.readSlice bs off w) = bs.take k := by
-  have hbnd : off + w ≤ (bs.take k).length := by simp [hk]; omega
-  rw [← readSlice_take_of_le hkw]
-  unfold AtomSep.Pure.writeSlice
-  rw [AtomSep.Pure.readSlice_length hbnd]
-  exact (AtomSep.Pure.split_slice_three hbnd).symm
-
-private theorem take_append_readSlice {bs : List (BitVec 8)} {off w : Nat} :
-    bs.take off ++ AtomSep.Pure.readSlice bs off w = bs.take (off + w) :=
-  (List.take_add (l := bs) (i := off) (j := w)).symm
-
-/-- Unified destination store step over `DstPrefix dst srcBs k`: writing
-    `newBs = AtomSep.Pure.readSlice srcBs offSlice W` at `addr = dst + BitVec.ofNat 64 offSlice`
-    with `offSlice ≤ k` and `offSlice + W ≤ srcBs.length` advances `k` to
-    `Nat.max k (offSlice + W)`. -/
-private theorem step_atom_copy_chunk {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement} {off : Nat}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc dst addr : BitVec 64}
-    {srcBs newBs : List (BitVec 8)} {k offSlice W : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hoff_align : off % 4 = 0)
-    (hoff_bound : off + 4 ≤ atom.bytes.length)
-    (hnone : ObjLink.relocSiteAt atom.relocs off = none)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0)
-    (hdec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some inst)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = dst + BitVec.ofNat 64 offSlice)
-    (hnew : newBs = AtomSep.Pure.readSlice srcBs offSlice W)
-    (hdst_bound : dst.toNat + srcBs.length ≤ 2 ^ 64)
-    (hk_le : k ≤ srcBs.length)
-    (hoff_le_k : offSlice ≤ k)
-    (hbnd : offSlice + W ≤ srcBs.length)
-    (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ DstPrefix dst srcBs (max k (offSlice + W)) ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ DstPrefix dst srcBs k ∗ R) post := by
-  have hnew_len : newBs.length = W := hnew ▸ AtomSep.Pure.readSlice_length hbnd
-  by_cases hinside : offSlice + W ≤ k
-  · have hmax : max k (offSlice + W) = k := by omega
-    unfold DstPrefix
-    refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ ptsTo dst .full (srcBs.take k) ∗
-      (ptsToUninit (dst + BitVec.ofNat 64 k) (srcBs.length - k) ∗ R)) (by sep_cancel) ?_
-    have hslice_bnd : offSlice + newBs.length ≤ (srcBs.take k).length := by simp [hk_le]; omega
-    refine step_atom_memWrite_slice_noReloc hctx hoff_align hoff_bound hnone halign_atom
-      hdec hsp heval haddr hslice_bnd ?_
-    rw [hnew, writeSlice_take_readSlice_eq hk_le hinside]
-    refine Reaches.mono_pre ?_ hcont
-    rw [hmax]; unfold DstPrefix; sep_cancel
-  · have hk_lt : k ≤ offSlice + W := by omega
-    have hmax : max k (offSlice + W) = offSlice + W := by omega
-    have hlen64 : srcBs.length ≤ 2 ^ 64 :=
-      Nat.le_trans (Nat.le_add_left srcBs.length dst.toNat) hdst_bound
-    have hcarve :
-        (ctx ∗ regsOwn rb ∗ DstPrefix dst srcBs k ∗ R) ⊢
-        |==> (ctx ∗ regsOwn rb ∗
-          ptsTo dst .full (srcBs.take offSlice) ∗
-          (ptsToUninit (dst + BitVec.ofNat 64 offSlice) (k - offSlice) ∗
-            ptsToUninit (dst + BitVec.ofNat 64 k) ((offSlice + W) - k)) ∗
-          ptsToUninit (dst + BitVec.ofNat 64 (offSlice + W)) (srcBs.length - (offSlice + W)) ∗ R) := by
-      unfold DstPrefix
-      have htake_take : (srcBs.take k).take offSlice = srcBs.take offSlice := by
-        rw [List.take_take, Nat.min_eq_left hoff_le_k]
-      have hk_add : (dst + BitVec.ofNat 64 k) + BitVec.ofNat 64 ((offSlice + W) - k) =
-          dst + BitVec.ofNat 64 (offSlice + W) := by
-        rw [AtomSep.atomAddr_add_off_add, show k + (offSlice + W - k) = offSlice + W by omega]
-      have hrem_sub : (srcBs.length - k) - ((offSlice + W) - k) = srcBs.length - (offSlice + W) := by
-        omega
-      rw [← htake_take, ← hk_add, ← hrem_sub]
-      sep_frame
-    have hu_merge :
-        (ptsToUninit (dst + BitVec.ofNat 64 offSlice) (k - offSlice) ∗
-          ptsToUninit (dst + BitVec.ofNat 64 k) ((offSlice + W) - k)) =
-        ptsToUninit (dst + BitVec.ofNat 64 offSlice) W := by
-      symm
-      conv => lhs; rw [show W = (k - offSlice) + ((offSlice + W) - k) by omega]
-      rw [ptsToUninit_add (by omega), AtomSep.atomAddr_add_off_add,
-          show offSlice + (k - offSlice) = k by omega]
-    refine Reaches.bupd_left
-      (Q := ctx ∗ regsOwn rb ∗ ptsToUninit (dst + BitVec.ofNat 64 offSlice) W ∗
-        (ptsTo dst .full (srcBs.take offSlice) ∗
-          ptsToUninit (dst + BitVec.ofNat 64 (offSlice + W)) (srcBs.length - (offSlice + W)) ∗ R))
-      (Entails.trans hcarve (bupd_mono (by rw [hu_merge]; sep_cancel))) ?_
-    refine step_atom_memWrite_uninit_exact_noReloc hctx hoff_align hoff_bound hnone halign_atom
-      hdec hsp heval haddr hnew_len ?_
-    have hlen_t1 : (srcBs.take offSlice).length = offSlice := by simp [Nat.le_trans hoff_le_k hk_le]
-    have hpts_recomb :
-        (ptsTo dst .full (srcBs.take offSlice) ∗
-          ptsTo (dst + BitVec.ofNat 64 offSlice) .full newBs) =
-        ptsTo dst .full (srcBs.take (offSlice + W)) := by
-      rw [hnew]
-      have happ := ptsTo_append (addr := dst) (dq := .full)
-        (bs1 := srcBs.take offSlice) (bs2 := AtomSep.Pure.readSlice srcBs offSlice W)
-        (by rw [hlen_t1, AtomSep.Pure.readSlice_length hbnd]; omega)
-      rw [hlen_t1, take_append_readSlice] at happ
-      exact happ.symm
-    refine Reaches.mono_pre ?_ hcont
-    rw [hmax]; unfold DstPrefix; rw [← hpts_recomb]; sep_cancel
-
-/-! ## 2. Symbolic-Offset `memcpyAtom` Load & Store Steppers -/
-
-theorem encode_b8_zext {srcBs : List (BitVec 8)} {offSlice : Nat}
-    (hbnd : offSlice + 1 ≤ srcBs.length) :
-    [(((AtomSep.Pure.readSlice srcBs offSlice 1).getD 0 0#8).zeroExtend 64).truncate 8] =
-      AtomSep.Pure.readSlice srcBs offSlice 1 := by
-  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 1).length = 1 :=
-    AtomSep.Pure.readSlice_length hbnd
-  match hxs : AtomSep.Pure.readSlice srcBs offSlice 1 with
-  | [] => simp [hxs] at hlen
-  | [b] => exact congrArg (· :: []) (by apply BitVec.eq_of_toNat_eq; simp)
-  | _ :: _ :: _ => simp [hxs] at hlen
-
-theorem encode_w32_readSlice {srcBs : List (BitVec 8)} {offSlice : Nat}
-    (hbnd : offSlice + 4 ≤ srcBs.length) :
-    leBytes32 (word32OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 4) 0) =
-      AtomSep.Pure.readSlice srcBs offSlice 4 := by
-  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 4).length = 4 :=
-    AtomSep.Pure.readSlice_length hbnd
-  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega),
-      List.drop_zero, List.take_of_length_le (by omega)]
-
-theorem encode_w32_zext {srcBs : List (BitVec 8)} {offSlice : Nat}
-    (hbnd : offSlice + 4 ≤ srcBs.length) :
-    leBytes32 (((word32OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 4) 0).zeroExtend 64).truncate 32) =
-      AtomSep.Pure.readSlice srcBs offSlice 4 := by
-  simp only [AtomSep.truncate32_zeroExtend64]
-  exact encode_w32_readSlice hbnd
-
-theorem encode_q128_readSlice {srcBs : List (BitVec 8)} {offSlice : Nat}
-    (hbnd : offSlice + 16 ≤ srcBs.length) :
-    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice srcBs offSlice 16) 0) =
-      AtomSep.Pure.readSlice srcBs offSlice 16 := by
-  have hlen : (AtomSep.Pure.readSlice srcBs offSlice 16).length = 16 :=
-    AtomSep.Pure.readSlice_length hbnd
-  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      List.drop_zero, List.take_of_length_le (by omega)]
-
-theorem step_memcpy_load {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {R : SepProp}
-    {off offSlice width : Nat} {inst : Instr}
-    {pc nextPc src addr : BitVec 64}
-    {rb rb' : MachineRegs}
-    {dq : Dfrac} {srcBs : List (BitVec 8)}
-    {post : BitVec 64 → SepProp}
-    (hpc0 : pc = pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off)
-    (hoff_align : off % 4 = 0)
-    (hoff_bound : off + 4 ≤ memcpyAtom.bytes.length)
-    (hnone : ObjLink.relocSiteAt memcpyAtom.relocs off = none)
-    (hdec : Arm64.decode (Arm64.word32OfBytesLE memcpyAtom.bytes off) = some inst)
-    (hsp : checkMemSPAligned inst rb = true)
-    (had : evalMemReadAddr? (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, width))
-    (hfin : evalMemReadFinish? (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off) inst rb
-      (AtomSep.Pure.readSlice srcBs offSlice width) = some (nextPc, rb'))
-    (haddr : addr = src + BitVec.ofNat 64 offSlice)
-    (hbnd : offSlice + width ≤ srcBs.length)
-    (hcont : Reaches onExit nextPc
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb' ∗ ptsTo src dq srcBs ∗ R) post) :
-    Reaches onExit pc
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ ptsTo src dq srcBs ∗ R) post := by
-  rw [hpc0]
-  exact step_atom_memRead_slice_noReloc Entails.rfl hoff_align hoff_bound
-    hnone (by decide) hdec hsp had haddr hbnd hfin hcont
-
-theorem step_memcpy_store {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {R : SepProp}
-    {off offSlice W : Nat} {inst : Instr}
-    {pc nextPc src dst addr : BitVec 64}
-    {rb rb' : MachineRegs}
-    {dq : Dfrac} {srcBs newBs : List (BitVec 8)} {k : Nat}
-    {post : BitVec 64 → SepProp}
-    (hpc0 : pc = pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off)
-    (hoff_align : off % 4 = 0)
-    (hoff_bound : off + 4 ≤ memcpyAtom.bytes.length)
-    (hnone : ObjLink.relocSiteAt memcpyAtom.relocs off = none)
-    (hdec : Arm64.decode (Arm64.word32OfBytesLE memcpyAtom.bytes off) = some inst)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = dst + BitVec.ofNat 64 offSlice)
-    (hdst_bound : dst.toNat + srcBs.length ≤ 2 ^ 64)
-    (hk_le : k ≤ srcBs.length)
-    (hoff_le_k : offSlice ≤ k)
-    (hbnd : offSlice + W ≤ srcBs.length)
-    (hnew : newBs = AtomSep.Pure.readSlice srcBs offSlice W)
-    (hcont : Reaches onExit nextPc
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb' ∗ ptsTo src dq srcBs ∗
-        DstPrefix dst srcBs (max k (offSlice + W)) ∗ R) post) :
-    Reaches onExit pc
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ ptsTo src dq srcBs ∗
-        DstPrefix dst srcBs k ∗ R) post := by
-  rw [hpc0]
-  refine Reaches.mono_pre (P' := CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗
-    DstPrefix dst srcBs k ∗ (ptsTo src dq srcBs ∗ R)) (by sep_cancel) ?_
-  refine step_atom_copy_chunk Entails.rfl hoff_align hoff_bound hnone (by decide)
-    hdec hsp heval haddr hnew hdst_bound hk_le hoff_le_k hbnd ?_
-  exact Reaches.mono_pre (by sep_cancel) hcont
-
-end VerifiedLibraries.Musl.MemcpyTac
-
-end
-
-public meta section
-
-namespace VerifiedLibraries.Musl.MemcpyTac
-
-open Lean Meta Elab Tactic
-open Arm64 AtomSep AtomSep.ObjLink AtomSep.SymExecImpl VerifiedLibraries.Musl
-
-def decodeMemcpyAt (off : Nat) : MetaM (Expr × Expr × Expr × Expr × Expr) :=
-  withStepperRecDepth do
-    let atomC := mkConst ``memcpyAtom
-    let bytesExpr := mkApp (mkConst ``ObjLink.CodeAtom.bytes) atomC
-    let relocsExpr := mkApp (mkConst ``ObjLink.CodeAtom.relocs) atomC
-    let offLit := mkNatLit off
-    let hAlign ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
-    let hBound ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4],
-      mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bytesExpr])
-    let optRelTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``ObjLink.RelocSite)
-    let noneRel := mkApp (mkConst ``Option.none [Level.zero]) (mkConst ``ObjLink.RelocSite)
-    let hNone ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optRelTy noneRel)
-      (← mkEq (mkApp2 (mkConst ``ObjLink.relocSiteAt) relocsExpr offLit) noneRel)
-    let w0 := mkApp2 (mkConst ``Arm64.word32OfBytesLE) bytesExpr offLit
-    let some wVal ← evalClosedBitVecNat? 32 w0
-      | throwError "memcpy: failed to read word at {off}"
-    let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wVal.toNat)
-    let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type wLit) (← mkEq w0 wLit)
-    let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
-    let decW ← whnf decLitCall
-    unless decW.isAppOfArity ``Option.some 2 do
-      throwError "memcpy: failed to decode word at {off}"
-    let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
-    let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
-    let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
-    let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
-      (← mkEq decLitCall someInst)
-    let hDec ← mkEqTrans (← mkCongrArg (mkConst ``Arm64.decode) hw) hDecLit
-    return (instExpr, hAlign, hBound, hNone, hDec)
-
-def parseMemcpyGoal (mvarId : MVarId) (off : Nat) :
-    MetaM (Expr × Expr × Expr × Expr × Expr) :=
-  mvarId.withContext do
-    let gTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
-    unless gTy.isAppOfArity ``Reaches 4 do
-      throwError "memcpy: expected Reaches goal"
-    let pcOrig := gTy.getArg! 1
-    let pre := (gTy.getArg! 2).cleanupAnnotations
-    let pl := (pre.getArg! 0).cleanupAnnotations.getArg! 1
-    let r1 := (pre.getArg! 1).cleanupAnnotations
-    let rb := (r1.getArg! 0).cleanupAnnotations.getArg! 0
-    let r2 := (r1.getArg! 1).cleanupAnnotations
-    let srcBs := (r2.getArg! 0).cleanupAnnotations.getArg! 2
-    let baseExpr := mkApp2 (mkConst ``ObjLink.LinkPlacement.atomAddr) pl
-      (mkApp (mkConst ``ObjLink.CodeAtom.id) (mkConst ``memcpyAtom))
-    let targetPc ← mkAppM ``HAdd.hAdd
-      #[baseExpr, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit off)]
-    let hPc0 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type targetPc)
-      (← mkEq pcOrig targetPc)
-    return (baseExpr, targetPc, hPc0, rb, srcBs)
-
-def applyMemcpyThm (mvarId : MVarId) (thmName : Name)
-    (namedArgs : Array (Name × Expr)) : MetaM (List (Name × MVarId) × MVarId) :=
-  mvarId.withContext do
-    let info ← getConstInfo thmName
-    let us ← mkFreshLevelMVarsFor info
-    let cExpr := mkConst thmName us
-    let thmType := info.instantiateTypeLevelParams us
-    let (xs, bis, concl) ← forallMetaTelescope thmType
-    let bNames := getForallBinderNames thmType xs.size
-    let goalType ← instantiateMVars (← mvarId.getType)
-    unless (← isDefEq concl goalType) do
-      throwError "memcpy `{thmName}` conclusion mismatch:\n  concl: {← instantiateMVars concl}\n  goal:  {goalType}"
-    for (nm, val) in namedArgs do
-      for k in [0 : bNames.size] do
-        if bNames[k]! == nm && !(← xs[k]!.mvarId!.isAssigned) then
-          let xTy ← instantiateMVars (← xs[k]!.mvarId!.getType)
-          let valTy ← instantiateMVars (← inferType val)
-          unless (← isDefEq xTy valTy) do
-            throwError "memcpy `{thmName}` arg `{nm}` mismatch:\n  expected: {xTy}\n  got:      {valTy}"
-          xs[k]!.mvarId!.assign val
-          break
-    let mut sideGoals : List (Name × MVarId) := []
-    let mut contGoal? : Option MVarId := none
-    for k in [0 : xs.size] do
-      let xm := xs[k]!.mvarId!
-      if !(← xm.isAssigned) then
-        let bn := if k < bNames.size then bNames[k]! else Name.anonymous
-        if bn == `hcont then
-          xm.setKind .syntheticOpaque
-          contGoal? := some xm
-        else if bis[k]!.isInstImplicit then
-          xm.assign (← synthInstOrSepPers (← instantiateMVars (← xm.getType)))
-        else
-          xm.setKind .syntheticOpaque
-          sideGoals := sideGoals ++ [(bn, xm)]
-    mvarId.assign (← instantiateMVars (mkAppN cExpr xs))
-    let some contGoal := contGoal?
-      | throwError "memcpy `{thmName}` missing `hcont`"
-    return (sideGoals, contGoal)
-
-def closeMemcpySideGoals (w : Nat) (sideGoals : List (Name × MVarId)) (contGoal : MVarId)
-    (restGoals : List MVarId) : TacticM Unit := do
-  for (bn, sg) in sideGoals do
-    if !(← sg.isAssigned) then
-      setGoals [sg]
-      if bn == `haddr then
-        evalTactic (← `(tactic| first
-          | rfl
-          | simp only [AtomSep.atomAddr_add_zero, BitVec.add_zero]))
-      else if bn == `hdst_bound then
-        evalTactic (← `(tactic| first | assumption | omega))
-      else if bn == `hnew then
-        if w == 1 then
-          evalTactic (← `(tactic| (apply encode_b8_zext; omega)))
-        else if w == 4 then
-          evalTactic (← `(tactic| first
-            | (apply encode_w32_zext; omega)
-            | (apply encode_w32_readSlice; omega)))
-        else
-          evalTactic (← `(tactic| (apply encode_q128_readSlice; omega)))
-      else
-        evalTactic (← `(tactic| omega))
-      unless (← getUnsolvedGoals).isEmpty do
-        throwError "memcpy: unsolved side goal `{bn}`:\n{← ppGoal sg}"
-  setGoals (contGoal :: restGoals)
-
-scoped syntax (name := memcpyLoadTac) "memcpy_load " num ppSpace term:max ppSpace num : tactic
-
-@[scoped tactic memcpyLoadTac]
-def evalMemcpyLoad : Tactic
-  | `(tactic| memcpy_load $offStx:num $offSliceStx:term $wStx:num) =>
-    withMainContext do
-      let off := offStx.getNat
-      let w := wStx.getNat
-      let offSliceExpr ← elabTermEnsuringType offSliceStx (mkConst ``Nat)
-      let g :: restGoals ← getUnsolvedGoals | throwNoGoalsToBeSolved
-      let (sideGoals, contGoal) ← liftMetaM <| withStepperRecDepth do
-        let (baseExpr, targetPc, hPc0, rb, srcBs) ← parseMemcpyGoal g off
-        let (instExpr, hAlign, hBound, hNone, hDec) ← decodeMemcpyAt off
-        let hSp ← proveCheckMemSPAligned instExpr rb
-        let some (_eaNorm, wNat, hAd) ← evalMemReadAddrMeta? targetPc instExpr rb
-          | throwError "memcpy_load: evalMemReadAddr? failed at {off}"
-        unless wNat == w do
-          throwError "memcpy_load: width {wNat} ≠ expected {w}"
-        let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice) srcBs offSliceExpr (mkNatLit w)
-        let (_pcN, _rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rb rawSlice rawSlice none off
-        applyMemcpyThm g ``step_memcpy_load
-          #[(`off, mkNatLit off), (`offSlice, offSliceExpr), (`width, mkNatLit w), (`inst, instExpr),
-            (`hpc0, hPc0), (`hoff_align, hAlign), (`hoff_bound, hBound), (`hnone, hNone),
-            (`hdec, hDec), (`hsp, hSp), (`had, hAd), (`hfin, hFin)]
-      closeMemcpySideGoals w sideGoals contGoal restGoals
-  | _ => throwUnsupportedSyntax
-
-scoped syntax (name := memcpyStoreTac) "memcpy_store " num ppSpace term:max ppSpace num : tactic
-
-@[scoped tactic memcpyStoreTac]
-def evalMemcpyStore : Tactic
-  | `(tactic| memcpy_store $offStx:num $offSliceStx:term $wStx:num) =>
-    withMainContext do
-      let off := offStx.getNat
-      let w := wStx.getNat
-      let offSliceExpr ← elabTermEnsuringType offSliceStx (mkConst ``Nat)
-      let g :: restGoals ← getUnsolvedGoals | throwNoGoalsToBeSolved
-      let (sideGoals, contGoal) ← liftMetaM <| withStepperRecDepth do
-        let (baseExpr, targetPc, hPc0, rb, _srcBs) ← parseMemcpyGoal g off
-        let (instExpr, hAlign, hBound, hNone, hDec) ← decodeMemcpyAt off
-        let hSp ← proveCheckMemSPAligned instExpr rb
-        let some (_eaNorm, _bsNorm, _bsLen, _pcNorm, _rbNorm, hWrite) ←
-            evalMemWriteMeta? baseExpr targetPc instExpr rb off
-          | throwError "memcpy_store: evalMemWrite? failed at {off}"
-        applyMemcpyThm g ``step_memcpy_store
-          #[(`off, mkNatLit off), (`offSlice, offSliceExpr), (`W, mkNatLit w), (`inst, instExpr),
-            (`hpc0, hPc0), (`hoff_align, hAlign), (`hoff_bound, hBound), (`hnone, hNone),
-            (`hdec, hDec), (`hsp, hSp), (`heval, hWrite)]
-      closeMemcpySideGoals w sideGoals contGoal restGoals
-  | _ => throwUnsupportedSyntax
-
-end VerifiedLibraries.Musl.MemcpyTac
-
-end
-
-public section
+set_option autoImplicit false
 
 namespace VerifiedLibraries.Musl
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
-open MemcpyTac
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.Musl.Generated.MemcpyV4
+open VerifiedLibraries.Musl.Proofs
 
-/-! ## 3. Algebraic `BitVec 64` Offset Helpers & Small/Medium Size Cases (`1 .. 63`) -/
+/-! ## 1. Pure Slice-Overwrite & Bitvector Arithmetic Helpers -/
 
-private theorem bv64_eq_ofNat_toNat (x : BitVec 64) :
-    x = BitVec.ofNat 64 x.toNat := by
+private theorem spliceBytes_copy_prefix {curBs srcBs : Bytes} {k off w : Nat}
+    (hlen : curBs.length = srcBs.length)
+    (hpref : curBs.take k = srcBs.take k)
+    (hk_le : k ≤ srcBs.length) (hoff_le : off ≤ k) (hbnd : off + w ≤ srcBs.length) :
+    (spliceBytes curBs off w ((srcBs.drop off).take w)).take (max k (off + w)) =
+      srcBs.take (max k (off + w)) := by
+  have hrl : ((srcBs.drop off).take w).length = w := by simp; omega
+  have hlen' : (spliceBytes curBs off w ((srcBs.drop off).take w)).length = srcBs.length := by
+    rw [spliceBytes_length hrl (by omega), hlen]
+  have hmax_le : max k (off + w) ≤ srcBs.length := by omega
+  apply List.ext_getElem
+  · simp [hlen', hmax_le]
+  · intro i hi1 hi2
+    have hi : i < max k (off + w) := by simp [hmax_le] at hi2; exact hi2
+    have hcur_eq : ∀ j (hj : j < k), curBs[j]'(by omega) = srcBs[j]'(by omega) := fun j hj => by
+      have h := congrArg (fun l => l[j]?) hpref
+      simp [List.getElem?_take_of_lt hj, List.getElem?_eq_getElem (by omega : j < curBs.length),
+            List.getElem?_eq_getElem (by omega : j < srcBs.length)] at h
+      exact h
+    have htlen : (curBs.take off).length = off := by simp [hlen]; omega
+    simp only [List.getElem_take, spliceBytes]
+    by_cases h1 : i < off
+    · rw [List.getElem_append_left (by simp [htlen]; omega),
+          List.getElem_append_left (by omega), List.getElem_take]
+      exact hcur_eq i (by omega)
+    · by_cases h2 : i < off + w
+      · rw [List.getElem_append_left (by simp [htlen, hrl]; omega),
+            List.getElem_append_right (by omega)]
+        simp only [htlen, List.getElem_take, List.getElem_drop]; congr 1; omega
+      · rw [List.getElem_append_right (by simp [htlen, hrl]; omega)]
+        simp only [List.length_append, htlen, hrl, List.getElem_drop]
+        have hidx : off + w + (i - (off + w)) = i := by omega
+        simp only [hidx]; exact hcur_eq i (by omega)
+
+private theorem eq_of_take_length {curBs srcBs : Bytes}
+    (hlen : curBs.length = srcBs.length)
+    (hpref : curBs.take srcBs.length = srcBs.take srcBs.length) :
+    curBs = srcBs := by
+  have h1 : curBs.take srcBs.length = curBs := by rw [← hlen, List.take_length]
+  rw [h1, List.take_length] at hpref; exact hpref
+
+private theorem bv64_eq_ofNat_toNat (x : BitVec 64) : x = BitVec.ofNat 64 x.toNat := by
   rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 private theorem bv64_ofNat_sub {a b : Nat} (hle : b ≤ a) :
@@ -463,7 +87,28 @@ private theorem bv64_ofNat_sub {a b : Nat} (hle : b ≤ a) :
   conv => lhs; arg 1; rw [(Nat.sub_add_cancel hle).symm]
   rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
 
-private theorem ubfm_beq_self : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
+private theorem bv64_ult_const_true {c : Nat} {x : BitVec 64} {len : Nat}
+    (hc : c < 2 ^ 64) (hlen : len = x.toNat) (h : (BitVec.ofNat 64 c).ult x = true) :
+    c + 1 ≤ len := by
+  simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, decide_eq_true_eq] at h; omega
+
+private theorem bv64_ult_const_false {c : Nat} {x : BitVec 64} {len : Nat}
+    (hc : c < 2 ^ 64) (hlen : len = x.toNat) (h : (BitVec.ofNat 64 c).ult x = false) :
+    len ≤ c := by
+  simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, decide_eq_false_iff_not] at h; omega
+
+private theorem bv64_and_15_lt (x : BitVec 64) : (x &&& 15#64).toNat < 16 := by
+  rw [BitVec.toNat_and]
+  change x.toNat &&& (2 ^ 4 - 1) < 16
+  rw [Nat.and_two_pow_sub_one_eq_mod]
+  exact Nat.mod_lt x.toNat (by decide)
+
+private theorem bv64_ofNat_lsr4 {a : Nat} (ha : a < 2 ^ 64) :
+    BitVec.ofNat 64 a >>> 4 = BitVec.ofNat 64 (a / 16) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
+      Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self a _) ha)]
 
 private theorem offsets_1_3_fin :
     ∀ k : Fin 4, 1 ≤ k.val →
@@ -477,8 +122,7 @@ private theorem offsets_4_15_fin :
       let off3 := n - 4; let off2 := off3 - off1
       off1 ≤ off3 ∧ off1 ≤ 4 ∧ off1 + 4 ≤ n ∧ off2 ≤ max 4 (off1 + 4) ∧ off2 + 4 ≤ n ∧
       off3 ≤ max (max 4 (off1 + 4)) (off2 + 4) ∧ off3 + 4 ≤ n ∧
-      max (max (max (max 0 (0 + 4)) (off1 + 4)) (off2 + 4)) (off3 + 4) = n := by
-  decide
+      max (max (max (max 0 (0 + 4)) (off1 + 4)) (off2 + 4)) (off3 + 4) = n := by decide
 
 private theorem offsets_16_63_fin :
     ∀ k : Fin 64, 16 ≤ k.val →
@@ -486,369 +130,426 @@ private theorem offsets_16_63_fin :
       let off3 := n - 16; let off2 := off3 - off1
       off1 ≤ off3 ∧ off1 ≤ 16 ∧ off1 + 16 ≤ n ∧ off2 ≤ max 16 (off1 + 16) ∧ off2 + 16 ≤ n ∧
       off3 ≤ max (max 16 (off1 + 16)) (off2 + 16) ∧ off3 + 16 ≤ n ∧
-      max (max (max (max 0 (0 + 16)) (off1 + 16)) (off2 + 16)) (off3 + 16) = n := by
-  decide
-
-private theorem memcpy_case_1_3 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {srcBs : List (BitVec 8)}
-    (rb : MachineRegs) (ps : PState)
-    (hx2 : rb.x2 = BitVec.ofNat 64 srcBs.length)
-    (hdst_bound : rb.x0.toNat + srcBs.length ≤ 2 ^ 64)
-    (hn_lo : 1 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 3) :
-    Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0x14)
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn { rb with pstate := ps } ∗ ptsTo rb.x1 dq srcBs ∗
-        DstPrefix rb.x0 srcBs 0 ∗ StackBelow rb.sp 16)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
-            StackBelow rb.sp 16 ∗
-            (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗ ⌜rb'.x0 = rb.x0⌝)) := by
-  have _ := hdst_bound
-  let n := srcBs.length
-  let off1 := (BitVec.ofNat 64 n >>> 1).toNat
-  let off2 := n - 1
-  have hfin := offsets_1_3_fin ⟨n, by omega⟩ hn_lo
-  dsimp only at hfin
-  rcases hfin with ⟨hoff1_bnd, hoff2_bnd, hoff1_le, hoff2_le, hmax_end⟩
-  have hx9_eq : rb.x2 >>> 1 = BitVec.ofNat 64 off1 := hx2 ▸ bv64_eq_ofNat_toNat _
-  have hx10_eq : rb.x2 - 1#64 = BitVec.ofNat 64 off2 := hx2 ▸ bv64_ofNat_sub hn_lo
-  sym_steps 3
-  simp only [ubfm_beq_self, ↓reduceIte, hx9_eq, hx10_eq]
-  memcpy_load 0x20 off2 1
-  memcpy_store 0x24 0 1
-  memcpy_load 0x28 off1 1
-  memcpy_store 0x2c off1 1
-  memcpy_store 0x30 off2 1
-  rw [hmax_end, dstPrefix_full]
-  sym_ret
-
-private theorem memcpy_case_4_15 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {srcBs : List (BitVec 8)}
-    (rb : MachineRegs) (ps : PState)
-    (hx2 : rb.x2 = BitVec.ofNat 64 srcBs.length)
-    (hdst_bound : rb.x0.toNat + srcBs.length ≤ 2 ^ 64)
-    (hn_lo : 4 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 15) :
-    Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0x74)
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn { rb with pstate := ps } ∗ ptsTo rb.x1 dq srcBs ∗
-        DstPrefix rb.x0 srcBs 0 ∗ StackBelow rb.sp 16)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
-            StackBelow rb.sp 16 ∗
-            (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗ ⌜rb'.x0 = rb.x0⌝)) := by
-  have _ := hdst_bound
-  let n := srcBs.length
-  let off1 := ((BitVec.ofNat 64 n >>> 1) &&& 4#64).toNat
-  let off3 := n - 4
-  let off2 := off3 - off1
-  have hfin := offsets_4_15_fin ⟨n, by omega⟩ hn_lo
-  dsimp only at hfin
-  rcases hfin with ⟨hoff1_le3, hoff1_le4, hoff1_bnd, hoff2_le, hoff2_bnd, hoff3_le, hoff3_bnd, hmax_end⟩
-  have hx8_eq : (rb.x2 >>> 1) &&& 4#64 = BitVec.ofNat 64 off1 := hx2 ▸ bv64_eq_ofNat_toNat _
-  have hx10_eq : rb.x2 - 4#64 = BitVec.ofNat 64 off3 := hx2 ▸ bv64_ofNat_sub hn_lo
-  have hx9_eq : BitVec.ofNat 64 off3 - BitVec.ofNat 64 off1 = BitVec.ofNat 64 off2 :=
-    bv64_ofNat_sub hoff1_le3
-  sym_steps 4
-  simp only [ubfm_beq_self, ↓reduceIte, hx8_eq, hx10_eq]
-  memcpy_store 0x84 0 4
-  sym_steps 1
-  rw [hx9_eq]
-  memcpy_load 0x8c off1 4
-  memcpy_store 0x90 off1 4
-  memcpy_load 0x94 off2 4
-  memcpy_load 0x98 off3 4
-  memcpy_store 0x9c off2 4
-  memcpy_store 0xa0 off3 4
-  rw [hmax_end, dstPrefix_full]
-  sym_ret
-
-private theorem memcpy_case_16_63 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {srcBs : List (BitVec 8)}
-    (rb : MachineRegs) (ps : PState)
-    (hx2 : rb.x2 = BitVec.ofNat 64 srcBs.length)
-    (hdst_bound : rb.x0.toNat + srcBs.length ≤ 2 ^ 64)
-    (hn_lo : 16 ≤ srcBs.length) (hn_hi : srcBs.length ≤ 63) :
-    Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0x40)
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn { rb with pstate := ps } ∗ ptsTo rb.x1 dq srcBs ∗
-        DstPrefix rb.x0 srcBs 0 ∗ StackBelow rb.sp 16)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
-            StackBelow rb.sp 16 ∗
-            (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗ ⌜rb'.x0 = rb.x0⌝)) := by
-  have _ := hdst_bound
-  let n := srcBs.length
-  let off1 := ((BitVec.ofNat 64 n >>> 1) &&& 16#64).toNat
-  let off3 := n - 16
-  let off2 := off3 - off1
-  have hfin := offsets_16_63_fin ⟨n, by omega⟩ hn_lo
-  dsimp only at hfin
-  rcases hfin with ⟨hoff1_le3, hoff1_le16, hoff1_bnd, hoff2_le, hoff2_bnd, hoff3_le, hoff3_bnd, hmax_end⟩
-  have hx8_eq : (rb.x2 >>> 1) &&& 16#64 = BitVec.ofNat 64 off1 := hx2 ▸ bv64_eq_ofNat_toNat _
-  have hx9_eq : rb.x2 - 16#64 = BitVec.ofNat 64 off3 := hx2 ▸ bv64_ofNat_sub hn_lo
-  have hx10_eq : BitVec.ofNat 64 off3 - BitVec.ofNat 64 off1 = BitVec.ofNat 64 off2 :=
-    bv64_ofNat_sub hoff1_le3
-  sym_steps 3
-  simp only [ubfm_beq_self, ↓reduceIte, hx9_eq]
-  memcpy_load 0x4c off3 16
-  sym_steps 1
-  rw [hx8_eq]
-  memcpy_store 0x54 0 16
-  sym_steps 1
-  rw [hx10_eq]
-  memcpy_load 0x5c off1 16
-  memcpy_store 0x60 off1 16
-  memcpy_load 0x64 off2 16
-  memcpy_store 0x68 off2 16
-  memcpy_store 0x6c off3 16
-  rw [hmax_end, dstPrefix_full]
-  sym_ret
-
-/-! ## 4. Large Size Case (`64 ≤ n`): Aligned-Source 16-Byte Loop & Epilogue -/
-
-private theorem and_15_toNat_lt (x : BitVec 64) : (x &&& 15#64).toNat < 16 := by
-  rw [BitVec.toNat_and]
-  change x.toNat &&& (2 ^ 4 - 1) < 16
-  rw [Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt x.toNat (by decide)
-
-private theorem bv64_ofNat_lsr4 {a : Nat} (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a >>> 4 = BitVec.ofNat 64 (a / 16) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-      Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self a _) ha)]
-
-private theorem ofNat_ne_zero_of_lt {k : Nat} (hk0 : 0 < k) (hk : k < 2 ^ 64) :
-    BitVec.ofNat 64 k ≠ 0#64 := by
-  intro h
-  have ht := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk, Nat.zero_mod] at ht
-  exact Nat.ne_of_gt hk0 ht
+      max (max (max (max 0 (0 + 16)) (off1 + 16)) (off2 + 16)) (off3 + 16) = n := by decide
 
 private theorem ge64_arith {n low : Nat} (hn : 64 ≤ n) (hlow : low < 16) :
-    let head := 16 - low
-    let rem := n - head
-    let extra := rem / 16 - 1
+    let head := 16 - low; let rem := n - head; let extra := rem / 16 - 1
     head ≤ 16 ∧ head ≤ n ∧ rem / 16 = extra + 1 ∧
     head + 16 * (extra + 1) ≤ n ∧ n - 16 ≤ head + 16 * (extra + 1) :=
   ⟨by omega, by omega, by omega, by omega, by omega⟩
 
-private theorem memcpy_loop_ge_64 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {srcBs : List (BitVec 8)} {R : SepProp}
-    {post : BitVec 64 → SepProp}
-    (extra curOff k : Nat) (ps : PState) (v0Init : BitVec 128) (rb : MachineRegs)
-    (hdst_bound : rb.x0.toNat + srcBs.length ≤ 2 ^ 64)
-    (hk_le : k ≤ srcBs.length)
-    (hcur_le_k : curOff ≤ k)
-    (hloop_bnd : curOff + 16 * (extra + 1) ≤ srcBs.length)
-    (hcont : ∀ (k' : Nat) (ps' : PState) (v0' : BitVec 128),
-      curOff + 16 * (extra + 1) ≤ k' →
-      k' ≤ srcBs.length →
-      Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0xe4)
-        (CodeAtomLoaded memcpyAtom pl ∗
-          regsOwn { rb with x8 := 0#64,
-                            x9 := rb.x0 + BitVec.ofNat 64 (curOff + 16 * (extra + 1)),
-                            x10 := rb.x1 + BitVec.ofNat 64 (curOff + 16 * (extra + 1)),
-                            pstate := ps',
-                            simd := { rb.simd with v0 := v0' } } ∗
-          ptsTo rb.x1 dq srcBs ∗
-          DstPrefix rb.x0 srcBs k' ∗ R)
-        post) :
-    Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0xd4)
-      (CodeAtomLoaded memcpyAtom pl ∗
-        regsOwn { rb with x8 := BitVec.ofNat 64 (extra + 1),
-                          x9 := rb.x0 + BitVec.ofNat 64 curOff,
-                          x10 := rb.x1 + BitVec.ofNat 64 curOff,
-                          pstate := ps,
-                          simd := { rb.simd with v0 := v0Init } } ∗
-        ptsTo rb.x1 dq srcBs ∗
-        DstPrefix rb.x0 srcBs k ∗ R)
-      post := by
-  have _ := hdst_bound
-  induction extra generalizing curOff k ps v0Init with
-  | zero =>
-    memcpy_load 0xd4 curOff 16
-    sym_steps 1
-    memcpy_store 0xdc curOff 16
-    sym_steps 1
-    exact hcont (max k (curOff + 16)) (subPState 1#64 1#64)
-      (word128OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0)
-      (by omega) (by omega)
-  | succ extra ih =>
-    rw [BitVec.ofNat_add (extra + 1) 1]
-    memcpy_load 0xd4 curOff 16
-    sym_steps 1
-    memcpy_store 0xdc curOff 16
-    sym_branch hne
-    · refine ih (curOff + 16) (max k (curOff + 16))
-        (subPState (BitVec.ofNat 64 (extra + 1) + 1#64) 1#64)
-        (word128OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0)
-        (by omega) (by omega) (by omega)
-        fun k' ps' v0' hk'_lo hk'_hi => ?_
-      rw [show (curOff + 16) + 16 * (extra + 1) = curOff + 16 * (extra + 1 + 1) by omega]
-        at hk'_lo ⊢
-      exact hcont k' ps' v0' hk'_lo hk'_hi
-    · exfalso
-      have heq0 : BitVec.ofNat 64 (extra + 1) = 0#64 := by
-        have hsub := congrArg (fun v => v - 1#64) (bne_eq_false_iff_eq.mp hne)
-        simpa [BitVec.add_sub_cancel] using hsub
-      exact ofNat_ne_zero_of_lt (Nat.succ_pos extra) (by omega) heq0
+/-! ## 2. Shallow `Origins` Invariant, V4 Spec, & World-State Load/Store Steppers -/
 
-private theorem memcpy_case_ge_64 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {dq : Dfrac} {srcBs : List (BitVec 8)}
-    (rb : MachineRegs) (ps : PState)
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hx2 : rb.x2 = BitVec.ofNat 64 srcBs.length)
-    (hdst_bound : rb.x0.toNat + srcBs.length ≤ 2 ^ 64)
-    (hn_lo : 64 ≤ srcBs.length) (hn_lt : srcBs.length < 2 ^ 64) :
-    Reaches onExit (pl.atomAddr memcpyAtom.id + BitVec.ofNat 64 0xa8)
-      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn { rb with pstate := ps } ∗ ptsTo rb.x1 dq srcBs ∗
-        DstPrefix rb.x0 srcBs 0 ∗ StackBelow rb.sp 16)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗
-          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
-            StackBelow rb.sp 16 ∗
-            (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗ ⌜rb'.x0 = rb.x0⌝)) := by
-  let n := srcBs.length
-  let low := (rb.x1 &&& 15#64).toNat
-  let head := 16 - low
-  let rem := n - head
-  let extra := rem / 16 - 1
-  have hlow_lt : low < 16 := and_15_toNat_lt rb.x1
-  obtain ⟨hhead_le16, hhead_le_n, hiters_eq, hloop_bnd, htail_le⟩ := ge64_arith hn_lo hlow_lt
-  have hhead_bv : 16#64 - (rb.x1 &&& 15#64) = BitVec.ofNat 64 head := by
-    rw [bv64_eq_ofNat_toNat (rb.x1 &&& 15#64)]
-    exact bv64_ofNat_sub (Nat.le_of_lt hlow_lt)
-  have hrem_bv : rb.x2 - BitVec.ofNat 64 head = BitVec.ofNat 64 rem :=
-    hx2 ▸ bv64_ofNat_sub hhead_le_n
-  have hiters_bv : BitVec.ofNat 64 rem >>> 4 = BitVec.ofNat 64 (extra + 1) := by
-    rw [bv64_ofNat_lsr4 (by omega), hiters_eq]
-  sym_stack_alloc 16
-  sym_steps 10
-  have hm16 : BitVec.zeroExtend 64 (BitVec.truncate 32 16#64) = 16#64 := rfl
-  simp only [ubfm_beq_self, ↓reduceIte, hm16, hhead_bv, hrem_bv, hiters_bv]
-  refine Reaches.mono_pre
-    (P' := CodeAtomLoaded memcpyAtom pl ∗
-      regsOwn { rb with x8 := BitVec.ofNat 64 (extra + 1),
-                        x9 := rb.x0 + BitVec.ofNat 64 head,
-                        x10 := rb.x1 + BitVec.ofNat 64 head,
-                        x29 := rb.sp - 16#64, sp := rb.sp - 16#64,
-                        pstate := ps,
-                        simd := { rb.simd with
-                          v0 := word128OfBytesLE (AtomSep.Pure.readSlice srcBs 0 16) 0 } } ∗
-      ptsTo rb.x1 dq srcBs ∗
-      DstPrefix rb.x0 srcBs 0 ∗
-      (ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-        StackBelow (rb.sp - 16#64) 0))
-    (by dsimp only; sep_cancel) ?_
-  memcpy_store 0xd0 0 16
-  let rbSaved : MachineRegs := { rb with x29 := rb.sp - 16#64, sp := rb.sp - 16#64 }
-  refine memcpy_loop_ge_64 extra head (max 0 (0 + 16)) ps
-    (word128OfBytesLE (AtomSep.Pure.readSlice srcBs 0 16) 0) rbSaved
-    hdst_bound (by omega) (by omega) hloop_bnd
-    fun k' ps' v0' hk'_lo hk'_hi => ?_
-  dsimp only [rbSaved]
-  have hx8_tail : rb.x2 - 16#64 = BitVec.ofNat 64 (srcBs.length - 16) :=
-    hx2 ▸ bv64_ofNat_sub (by omega)
-  sym_steps 1
-  rw [hx8_tail]
-  memcpy_load 0xe8 (srcBs.length - 16) 16
-  memcpy_store 0xec (srcBs.length - 16) 16
-  rw [show max k' ((srcBs.length - 16) + 16) = srcBs.length by omega, dstPrefix_full]
-  sym_steps 1
-  sym_stack_free
-  sym_ret
+private def memcpyV4Spec (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) : V4CallSpec SepProp where
+  cc := 0
+  pre := fun args =>
+    match args with
+    | [.int .w64 dst, .int .w64 src, .int .w64 n] =>
+      ⌜dstBs.length = n.toNat ∧ srcBs.length = n.toNat ∧
+        dst.toNat + n.toNat ≤ 2 ^ 64 ∧ src.toNat + n.toNat ≤ 2 ^ 64⌝ ∗
+      ptsTo dst .full dstBs ∗ ptsTo src dq srcBs
+    | _ => ⌜False⌝
+  post := fun args rets =>
+    match args, rets with
+    | [.int .w64 dst, .int .w64 src, _], [.int .w64 ret0] =>
+      ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ ⌜ret0 = dst⌝
+    | _, _ => ⌜False⌝
 
-/-! ## 5. Top-Level `memcpy` Atom & `@[fn_spec "memcpy"]` Contracts -/
+/-- Two-origin shallow memory invariant (`0 := dst [.mut]`, `1 := src [.immut dq]`) recording that
+    the first `k` bytes of destination match `srcBs`. -/
+private def memcpyMemInv (dst src : BitVec 64) (dq : Dfrac) (srcBs : Bytes)
+    (k : Nat) (st : MemState) : Prop :=
+  st.origins = [some ⟨.mut, ⟨dst, srcBs.length⟩⟩, some ⟨.immut dq, ⟨src, srcBs.length⟩⟩] ∧
+  st.WellSized ∧ st.readOrigin 1 = srcBs ∧ (st.readOrigin 0).take k = srcBs.take k
 
-private theorem hi_true_to_le {c : Nat} {x : BitVec 64} {len : Nat}
-    (hc : c < 2 ^ 64) (hlen : len = x.toNat)
-    (h : decide (BitVec.ofNat 64 c < x) = true) : c + 1 ≤ len := by
-  have hlt : BitVec.ofNat 64 c < x := of_decide_eq_true h
-  rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, ← hlen] at hlt
-  exact hlt
+private theorem interp_mutImmut_eq {st : MemState} {dst src : BitVec 64} {dq : Dfrac} {len : Nat}
+    (horig : st.origins = [some ⟨.mut, ⟨dst, len⟩⟩, some ⟨.immut dq, ⟨src, len⟩⟩]) :
+    interp (L := AtomSep.IPM.instIpmLogicAtomSep) st =
+      (ptsTo dst .full (st.readOrigin 0) ∗ ptsTo src dq (st.readOrigin 1)) := by
+  simp only [interp, horig, interpFrom, Kind.dq, MemState.readOrigin,
+    ipm_atomsep_sepConj, ipm_atomsep_emp, ipm_atomsep_ptsTo, sepConj_emp]
 
-private theorem hi_false_to_le {c : Nat} {x : BitVec 64} {len : Nat}
-    (hc : c < 2 ^ 64) (hlen : len = x.toNat)
-    (h : decide (BitVec.ofNat 64 c < x) = false) : len ≤ c := by
-  have hnlt : ¬ (BitVec.ofNat 64 c < x) := of_decide_eq_false h
-  rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc, ← hlen] at hnlt
-  exact Nat.not_lt.mp hnlt
+/-- Reduce a projected `(L2.dceBlock ...).term` and step `wpTerm` (works around `wp_erased_term`
+    missing `Expr.proj` after `V4Block.term` projection reduction). -/
+local macro "step_l2_term" : tactic =>
+  `(tactic| (
+    rw [← arm64_logic_entails]
+    first
+    | refine ProofLib.V4.Tactics.wpTerm_ret_erased (A := arm64V4Arch) ?_
+    | refine ProofLib.V4.Tactics.wpTerm_br_erased (A := arm64V4Arch) ?_
+    | refine ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) ?_
+    simp only [envGetList, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, List.length_nil,
+      L2.cmpPredInvert, evalCorePureOp, evalCmpPred, argAt, Val.asInt_int, Val.asBool,
+      List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.map,
+      envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+      Val.encodeLE, W.bits, Nat.reduceAdd, arm64_logic_entails, arm64_logic_sepConj]))
 
-private theorem bne_zero_to_pos {x : BitVec 64} {len : Nat}
-    (hlen : len = x.toNat) (h : (x == 0#64) = false) : 1 ≤ len := by
-  apply Nat.pos_of_ne_zero
-  intro hz
-  have hx0 : x = 0#64 := BitVec.eq_of_toNat_eq (by rw [← hlen, hz]; rfl)
-  rw [hx0] at h
-  contradiction
+/-- Width-polymorphic shallow load from immutable source origin `1` via `wpOps_load_world_erased`. -/
+private theorem step_load_src
+    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {mw : MemW} {addrVar : VarId} {rest : List Op} {env : List Val} {kCont : List Val → SepProp}
+    {dst src : BitVec 64} {dq : Dfrac} {srcBs : Bytes} {k : Nat}
+    {w : WorldState Unit} {F : SepProp}
+    (off W : Nat) (hW : mw.bytes = W := by rfl)
+    (hInv : memcpyMemInv dst src dq srcBs k w.mem)
+    (hSrcNW : src.toNat + srcBs.length ≤ 2 ^ 64) (hbnd : off + W ≤ srcBs.length)
+    (hAddr : (envGet env addrVar).as64 = src + BitVec.ofNat 64 off)
+    (hCont : (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest
+        (Val.decodeLE mw ((srcBs.drop off).take W) :: env) kCont) :
+    (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit (.load mw addrVar :: rest) env kCont := by
+  subst hW
+  rcases hInv with ⟨horig, hws, hsrc, _⟩
+  let s : Slice := ⟨1, off, mw.bytes⟩
+  have ho : w.mem.origins[s.origin]? = some (some ⟨.immut dq, ⟨src, srcBs.length⟩⟩) := by simp [horig, s]
+  have hres : Resolves w.mem.origins (envGet env addrVar).as64 mw.bytes s :=
+    ⟨rfl, ⟨.immut dq, ⟨src, srcBs.length⟩⟩, ho, hSrcNW, by dsimp [s]; exact hbnd, hAddr⟩
+  refine wpOps_load_world_erased ho hres hws ?_
+  have hread : w.mem.readSlice s = (srcBs.drop off).take mw.bytes := by
+    simp only [MemState.readSlice, s]; change ((w.mem.readOrigin 1).drop off).take mw.bytes = _; rw [hsrc]
+  rw [hread]; exact hCont
 
-/-- `memcpyAtom` satisfies `memcpyUninitSpec dq srcBs`. -/
-theorem memcpy_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    AbiCallOk onExit (pl.atomAddr memcpyAtom.id)
-      (CodeAtomLoaded memcpyAtom pl) (memcpyUninitSpec dq srcBs) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [memcpyUninitSpec]
-  apply Reaches.assert_pure
-    (φ := srcBs.length = rb.x2.toNat ∧
-      rb.x0.toNat + rb.x2.toNat ≤ 2 ^ 64 ∧
-      rb.x1.toNat + rb.x2.toNat ≤ 2 ^ 64)
-    (by sep_cancel)
-  rintro ⟨hlen, hdst_bound, _hsrc_bound⟩
-  refine Reaches.mono_pre
-    (P' := CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ ptsTo rb.x1 dq srcBs ∗
-      ptsToUninit rb.x0 rb.x2.toNat ∗ StackBelow rb.sp 16)
-    (by sep_cancel) ?_
-  have hx2_eq : rb.x2 = BitVec.ofNat 64 srcBs.length := hlen ▸ bv64_eq_ofNat_toNat rb.x2
-  have hdst_bound' : rb.x0.toNat + srcBs.length ≤ 2 ^ 64 := by rwa [hlen]
-  have hn_lt : srcBs.length < 2 ^ 64 := hlen ▸ rb.x2.isLt
-  sym_steps 1
-  sym_branch hgt15
-  · rw [← hlen, dstPrefix_zero]
-    sym_steps 1
-    sym_branch hgt63
-    · exact memcpy_case_ge_64 rb _ hsp hx2_eq hdst_bound'
-        (hi_true_to_le (by decide) hlen hgt63) hn_lt
-    · exact memcpy_case_16_63 rb _ hx2_eq hdst_bound'
-        (hi_true_to_le (by decide) hlen hgt15) (hi_false_to_le (by decide) hlen hgt63)
-  · sym_steps 1
-    sym_branch hgt3
-    · rw [← hlen, dstPrefix_zero]
-      exact memcpy_case_4_15 rb _ hx2_eq hdst_bound'
-        (hi_true_to_le (by decide) hlen hgt3) (hi_false_to_le (by decide) hlen hgt15)
-    · sym_branch hzero
-      · have hx2 : rb.x2 = 0#64 := LawfulBEq.eq_of_beq hzero
-        have hnil : srcBs = [] := List.eq_nil_of_length_eq_zero (by simp [hlen, hx2])
-        subst hnil
-        rw [hx2]
-        simp only [BitVec.toNat_ofNat, Nat.zero_mod, ptsToUninit_zero, ptsTo_nil]
-        sym_ret
-      · rw [← hlen, dstPrefix_zero]
-        exact memcpy_case_1_3 rb _ hx2_eq hdst_bound'
-          (bne_zero_to_pos hlen hzero) (hi_false_to_le (by decide) hlen hgt3)
+/-- Width-polymorphic shallow store to mutable destination origin `0` via `wpOps_store_world_erased`,
+    framing source origin `1` by `v4_origin_rw` and advancing the copied prefix to `max k (off + W)`. -/
+private theorem step_store_dst
+    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {mw : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val} {kCont : List Val → SepProp}
+    {dst src : BitVec 64} {dq : Dfrac} {srcBs : Bytes} {k : Nat}
+    {w : WorldState Unit} {F : SepProp}
+    (off W : Nat) (hW : mw.bytes = W := by rfl)
+    (hInv : memcpyMemInv dst src dq srcBs k w.mem)
+    (hDstNW : dst.toNat + srcBs.length ≤ 2 ^ 64)
+    (hk_le : k ≤ srcBs.length) (hoff_le : off ≤ k) (hbnd : off + W ≤ srcBs.length)
+    (hAddr : (envGet env addrVar).as64 = dst + BitVec.ofNat 64 off)
+    (hVal : envGet env valVar = Val.decodeLE mw ((srcBs.drop off).take W))
+    (hCont : ∀ w' : WorldState Unit,
+      memcpyMemInv dst src dq srcBs (max k (off + W)) w'.mem →
+      (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w' ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit rest env kCont) :
+    (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab onExit
+        (.store mw addrVar valVar :: rest) env kCont := by
+  subst hW
+  rcases hInv with ⟨horig, hws, hsrc, hpref⟩
+  let s : Slice := ⟨0, off, mw.bytes⟩
+  have ho : w.mem.origins[s.origin]? = some (some ⟨.mut, ⟨dst, srcBs.length⟩⟩) := by simp [horig, s]
+  have hw : Writable w.mem.origins s := ⟨⟨.mut, ⟨dst, srcBs.length⟩⟩, ho, rfl, hDstNW, by dsimp [s]; exact hbnd⟩
+  have hres : Resolves w.mem.origins (envGet env addrVar).as64 mw.bytes s :=
+    ⟨rfl, ⟨.mut, ⟨dst, srcBs.length⟩⟩, ho, hDstNW, by dsimp [s]; exact hbnd, hAddr⟩
+  refine wpOps_store_world_erased hw hres hws ?_
+  rw [show Val.encodeLE mw (envGet env valVar) = (srcBs.drop off).take mw.bytes from
+        hVal ▸ Val.encodeLE_decodeLE mw (by simp; omega)]
+  let w' := w.withMem (w.mem.writeSlice s ((srcBs.drop off).take mw.bytes))
+  have hws' : w'.mem.WellSized :=
+    wellSized_writeSlice hws (by simp [s]; omega) fun o ho' => by
+      rw [ho] at ho'; injection ho' with ho'; injection ho' with ho'; subst ho'; exact hbnd
+  have hsrc' : w'.mem.readOrigin 1 = srcBs := by
+    dsimp only [w', WorldState.withMem, s]; v4_origin_rw; exact hsrc
+  have hlen0 : (w.mem.readOrigin 0).length = srcBs.length :=
+    hws 0 ⟨.mut, ⟨dst, srcBs.length⟩⟩ (by simp [horig])
+  have hpref' : (w'.mem.readOrigin 0).take (max k (off + mw.bytes)) = srcBs.take (max k (off + mw.bytes)) :=
+    spliceBytes_copy_prefix hlen0 hpref hk_le hoff_le hbnd
+  exact hCont w' ⟨horig, hws', hsrc', hpref'⟩
+
+/-! ## 3. `RegionLiftTerm` Verification of All Five `memcpy_l2` Size Paths -/
+
+private theorem memcpy_regionLift
+    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) (dst src n : BitVec 64)
+    (hsrc_len : srcBs.length = n.toNat)
+    (hDstNW : dst.toNat + srcBs.length ≤ 2 ^ 64) (hSrcNW : src.toNat + srcBs.length ≤ 2 ^ 64) :
+    let unitSpec := ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)
+    let post := fun rets =>
+      (memcpyV4Spec dq dstBs srcBs).post [.int .w64 dst, .int .w64 src, .int .w64 n] rets
+    let entryPre : List Val → WorldState Unit → Prop := fun args w =>
+      args = [.int .w64 dst, .int .w64 src, .int .w64 n] ∧ memcpyMemInv dst src dq srcBs 0 w.mem
+    RegionLiftTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memcpy_l2 ab
+      post post onExit unitSpec
+      { entry := 0, bodyBlocks := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], exits := [] }
+      entryPre (fun _ _ _ => False) := by
+  intro unitSpec post entryPre
+  let RLift := RegionLiftTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } memcpy_l2 ab
+    post post onExit unitSpec
+  have hn_eq : n = BitVec.ofNat 64 srcBs.length := hsrc_len ▸ bv64_eq_ofNat_toNat n
+  have hn_lt : srcBs.length < 2 ^ 64 := hsrc_len ▸ n.isLt
+  have closeRet : ∀ (w : WorldState Unit) (F : SepProp),
+      memcpyMemInv dst src dq srcBs srcBs.length w.mem →
+      (interpWorld unitSpec w ∗ F) ⊢ post [.int .w64 dst] := fun w F ⟨horig, hws, hsrc, hpref⟩ => by
+    have heq0 : w.mem.readOrigin 0 = srcBs :=
+      eq_of_take_length (hws 0 ⟨.mut, ⟨dst, srcBs.length⟩⟩ (by simp [horig])) hpref
+    simp only [unitSpec, post, memcpyV4Spec, interpWorld, ShallowState.unit,
+      ipm_atomsep_sepConj, ipm_atomsep_emp, sepConj_emp]
+    change (interp (L := AtomSep.IPM.instIpmLogicAtomSep) w.mem ∗ F) ⊢ _
+    rw [interp_mutImmut_eq horig, heq0, hsrc]
+    exact Entails.trans (sepConj_elim_left _ F)
+      (Entails.trans (pure_sepConj_intro_left trivial (Entails.refl _)) (by sep_perm))
+  let donePre : List Val → WorldState Unit → Prop := fun args w =>
+    args = [.int .w64 dst] ∧ memcpyMemInv dst src dq srcBs srcBs.length w.mem
+  -- Block 6: shared return block
+  have hBlk6 : RLift { entry := 6, bodyBlocks := [6], exits := [] } donePre (fun _ _ _ => False) := by
+    intro args w F hPre _; rcases hPre with ⟨rfl, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj]
+    wp_erased_steps; step_l2_term; exact closeRet w F hInv
+  -- Block 3: `1 ≤ n ≤ 3`
+  have hBlk3 : RLift { entry := 3, bodyBlocks := [3], exits := [] }
+      (fun args w => entryPre args w ∧ 1 ≤ srcBs.length ∧ srcBs.length ≤ 3) (fun _ _ _ => False) := by
+    intro args w F ⟨hPre, hn_lo, hn_hi⟩ _; rcases hPre with ⟨rfl, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj]
+    let off1 := (BitVec.ofNat 64 srcBs.length >>> 1).toNat
+    let off2 := srcBs.length - 1
+    have hfin := offsets_1_3_fin ⟨srcBs.length, by omega⟩ hn_lo; dsimp only at hfin
+    rcases hfin with ⟨hoff1_bnd, hoff2_bnd, hoff1_le, hoff2_le, hmax_end⟩
+    have hoff1_bv : n >>> 1 = BitVec.ofNat 64 off1 := by rw [hn_eq]; exact bv64_eq_ofNat_toNat _
+    have hoff2_bv : n - 1#64 = BitVec.ofNat 64 off2 := hn_eq ▸ bv64_ofNat_sub hn_lo
+    wp_erased_steps
+    refine step_load_src 0 1 rfl hInv hSrcNW (by omega)
+      (by simp [envGet, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux]) ?_; wp_erased_steps
+    refine step_load_src off2 1 rfl hInv hSrcNW hoff2_bnd (by simp [envGet, hoff2_bv]) ?_
+    refine step_store_dst 0 1 rfl hInv hDstNW (by omega) (by omega) (by omega) (by simp [envGet]) rfl
+      fun w1 hInv1 => ?_; wp_erased_steps
+    refine step_load_src off1 1 rfl hInv1 hSrcNW hoff1_bnd (by simp [envGet, hoff1_bv]) ?_; wp_erased_steps
+    refine step_store_dst off1 1 rfl hInv1 hDstNW (by omega) (by omega) hoff1_bnd
+      (by simp [envGet, hoff1_bv]) rfl fun w2 hInv2 => ?_; wp_erased_steps
+    refine step_store_dst off2 1 rfl hInv2 hDstNW (by omega) (by omega) hoff2_bnd
+      (by simp [envGet, hoff2_bv]) rfl fun w3 hInv3 => ?_
+    wp_erased_steps; step_l2_term; rw [hmax_end] at hInv3; exact closeRet w3 F hInv3
+  -- Block 7: `4 ≤ n ≤ 15`
+  have hBlk7 : RLift { entry := 7, bodyBlocks := [7], exits := [] }
+      (fun args w => entryPre args w ∧ 4 ≤ srcBs.length ∧ srcBs.length ≤ 15) (fun _ _ _ => False) := by
+    intro args w F ⟨hPre, hn_lo, hn_hi⟩ _; rcases hPre with ⟨rfl, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj]
+    let off1 := ((BitVec.ofNat 64 srcBs.length >>> 1) &&& 4#64).toNat
+    let off3 := srcBs.length - 4; let off2 := off3 - off1
+    have hfin := offsets_4_15_fin ⟨srcBs.length, by omega⟩ hn_lo; dsimp only at hfin
+    rcases hfin with ⟨hoff1_le3, hoff1_le4, hoff1_bnd, hoff2_le, hoff2_bnd, hoff3_le, hoff3_bnd, hmax_end⟩
+    have hoff1_bv : (n >>> 1) &&& 4#64 = BitVec.ofNat 64 off1 := by rw [hn_eq]; exact bv64_eq_ofNat_toNat _
+    have hoff3_bv : n - 4#64 = BitVec.ofNat 64 off3 := hn_eq ▸ bv64_ofNat_sub hn_lo
+    have hoff2_bv : (n - 4#64) - ((n >>> 1) &&& 4#64) = BitVec.ofNat 64 off2 := by
+      rw [hoff3_bv, hoff1_bv]; exact bv64_ofNat_sub hoff1_le3
+    wp_erased_steps
+    refine step_load_src 0 4 rfl hInv hSrcNW (by omega) (by simp [envGet]) ?_; wp_erased_steps
+    refine step_store_dst 0 4 rfl hInv hDstNW (by omega) (by omega) (by omega) (by simp [envGet]) rfl
+      fun w1 hInv1 => ?_; wp_erased_steps
+    refine step_load_src off1 4 rfl hInv1 hSrcNW hoff1_bnd (by simp [envGet, hoff1_bv]) ?_; wp_erased_steps
+    refine step_store_dst off1 4 rfl hInv1 hDstNW (by omega) (by omega) hoff1_bnd
+      (by simp [envGet, hoff1_bv]) rfl fun w2 hInv2 => ?_; wp_erased_steps
+    refine step_load_src off2 4 rfl hInv2 hSrcNW hoff2_bnd (by simp [envGet, hoff2_bv]) ?_; wp_erased_steps
+    refine step_load_src off3 4 rfl hInv2 hSrcNW hoff3_bnd (by simp [envGet, hoff3_bv]) ?_; wp_erased_steps
+    refine step_store_dst off2 4 rfl hInv2 hDstNW (by omega) (by omega) hoff2_bnd
+      (by simp [envGet, hoff2_bv]) rfl fun w3 hInv3 => ?_; wp_erased_steps
+    refine step_store_dst off3 4 rfl hInv3 hDstNW (by omega) (by omega) hoff3_bnd
+      (by simp [envGet, hoff3_bv]) rfl fun w4 hInv4 => ?_
+    wp_erased_steps; step_l2_term; rw [hmax_end] at hInv4; exact closeRet w4 F hInv4
+  -- Block 5: `16 ≤ n ≤ 63` → Block 6 via `regionLiftTerm_seq`
+  have hBlk5Step : RLift { entry := 5, bodyBlocks := [5], exits := [6] }
+      (fun args w => entryPre args w ∧ 16 ≤ srcBs.length ∧ srcBs.length ≤ 63) (fun _ => donePre) := by
+    intro args w F ⟨hPre, hn_lo, hn_hi⟩ hExit; rcases hPre with ⟨rfl, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
+    let off1 := ((BitVec.ofNat 64 srcBs.length >>> 1) &&& 16#64).toNat
+    let off3 := srcBs.length - 16; let off2 := off3 - off1
+    have hfin := offsets_16_63_fin ⟨srcBs.length, by omega⟩ hn_lo; dsimp only at hfin
+    rcases hfin with ⟨hoff1_le3, hoff1_le16, hoff1_bnd, hoff2_le, hoff2_bnd, hoff3_le, hoff3_bnd, hmax_end⟩
+    have hoff1_bv : (n >>> 1) &&& 16#64 = BitVec.ofNat 64 off1 := by rw [hn_eq]; exact bv64_eq_ofNat_toNat _
+    have hoff3_bv : n - 16#64 = BitVec.ofNat 64 off3 := hn_eq ▸ bv64_ofNat_sub hn_lo
+    have hoff2_bv : (n - 16#64) - ((n >>> 1) &&& 16#64) = BitVec.ofNat 64 off2 := by
+      rw [hoff3_bv, hoff1_bv]; exact bv64_ofNat_sub hoff1_le3
+    wp_erased_steps
+    refine step_load_src 0 16 rfl hInv hSrcNW (by omega) (by simp [envGet]) ?_; wp_erased_steps
+    refine step_load_src off3 16 rfl hInv hSrcNW hoff3_bnd (by simp [envGet, hoff3_bv]) ?_; wp_erased_steps
+    refine step_store_dst 0 16 rfl hInv hDstNW (by omega) (by omega) (by omega) (by simp [envGet]) rfl
+      fun w1 hInv1 => ?_; wp_erased_steps
+    refine step_load_src off1 16 rfl hInv1 hSrcNW hoff1_bnd (by simp [envGet, hoff1_bv]) ?_; wp_erased_steps
+    refine step_store_dst off1 16 rfl hInv1 hDstNW (by omega) (by omega) hoff1_bnd
+      (by simp [envGet, hoff1_bv]) rfl fun w2 hInv2 => ?_; wp_erased_steps
+    refine step_load_src off2 16 rfl hInv2 hSrcNW hoff2_bnd (by simp [envGet, hoff2_bv]) ?_; wp_erased_steps
+    refine step_store_dst off2 16 rfl hInv2 hDstNW (by omega) (by omega) hoff2_bnd
+      (by simp [envGet, hoff2_bv]) rfl fun w3 hInv3 => ?_; wp_erased_steps
+    refine step_store_dst off3 16 rfl hInv3 hDstNW (by omega) (by omega) hoff3_bnd
+      (by simp [envGet, hoff3_bv]) rfl fun w4 hInv4 => ?_
+    wp_erased_steps; step_l2_term; rw [hmax_end] at hInv4
+    exact hExit 6 [.int .w64 dst] w4 (by simp) ⟨rfl, hInv4⟩
+  have hBlk5 : RLift { entry := 5, bodyBlocks := [5, 6], exits := [] }
+      (fun args w => entryPre args w ∧ 16 ≤ srcBs.length ∧ srcBs.length ≤ 63) (fun _ _ _ => False) :=
+    regionLiftTerm_seq (rv₁ := { entry := 5, bodyBlocks := [5], exits := [6] }) rfl hBlk5Step
+      fun b hb => by simp only [List.mem_singleton] at hb; subst hb; exact hBlk6
+  -- Block 10: `n ≥ 64` tail (last 16 bytes + return)
+  let tailPre : List Val → WorldState Unit → Prop := fun args w =>
+    ∃ k : Nat, args = [.int .w64 dst, .int .w64 src, .int .w64 n] ∧
+      16 ≤ srcBs.length ∧ srcBs.length - 16 ≤ k ∧ k ≤ srcBs.length ∧
+      memcpyMemInv dst src dq srcBs k w.mem
+  have hBlk10 : RLift { entry := 10, bodyBlocks := [10], exits := [] } tailPre (fun _ _ _ => False) := by
+    intro args w F hPre _; rcases hPre with ⟨k, rfl, hn_lo, hk_lo, hk_hi, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj]
+    have htail_bv : n - 16#64 = BitVec.ofNat 64 (srcBs.length - 16) := hn_eq ▸ bv64_ofNat_sub hn_lo
+    wp_erased_steps
+    refine step_load_src (srcBs.length - 16) 16 rfl hInv hSrcNW (by omega)
+      (by simp [envGet, htail_bv]) ?_; wp_erased_steps
+    refine step_store_dst (srcBs.length - 16) 16 rfl hInv hDstNW hk_hi hk_lo (by omega)
+      (by simp [envGet, htail_bv]) rfl fun w' hInv' => ?_
+    wp_erased_steps; step_l2_term
+    rw [show max k (srcBs.length - 16 + 16) = srcBs.length by omega] at hInv'
+    exact closeRet w' F hInv'
+  -- Block 9: `n ≥ 64` aligned 16-byte SIMD loop via `regionLiftTerm_loop`
+  let loopInv : List Val → WorldState Unit → Prop := fun args w =>
+    ∃ extra curOff k : Nat,
+      args = [.int .w64 dst, .int .w64 src, .int .w64 n,
+              .int .w64 (BitVec.ofNat 64 (extra + 1)),
+              .int .w64 (dst + BitVec.ofNat 64 curOff),
+              .int .w64 (src + BitVec.ofNat 64 curOff)] ∧
+      16 ≤ srcBs.length ∧ k ≤ srcBs.length ∧ curOff ≤ k ∧
+      curOff + 16 * (extra + 1) ≤ srcBs.length ∧ srcBs.length - 16 ≤ curOff + 16 * (extra + 1) ∧
+      memcpyMemInv dst src dq srcBs k w.mem
+  let loopMeas : List Val → WorldState Unit → Nat := fun args _ =>
+    match args with | [_, _, _, iters, _, _] => iters.as64.toNat | _ => 0
+  have hBlk9Loop : RLift { entry := 9, bodyBlocks := [9], exits := [10] } loopInv (fun _ => tailPre) := by
+    refine regionLiftTerm_loop loopInv loopMeas (fun _ => tailPre) fun m => ?_
+    intro args w F ⟨hInv, hMeas⟩ hExit
+    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
+    rcases hInv with ⟨extra, curOff, k, rfl, hn_lo, hk_le, hcur_le, hloop_bnd, htail_le, hMem⟩
+    have hm : m = extra + 1 := by
+      have h1 : (BitVec.ofNat 64 (extra + 1)).toNat = extra + 1 := by
+        simp [Nat.mod_eq_of_lt (by omega : extra + 1 < 2 ^ 64)]
+      dsimp only [loopMeas, Val.as64] at hMeas; omega
+    wp_erased_steps
+    refine step_load_src curOff 16 rfl hMem hSrcNW (by omega) (by simp [envGet]) ?_; wp_erased_steps
+    refine step_store_dst curOff 16 rfl hMem hDstNW hk_le hcur_le (by omega) (by simp [envGet]) rfl
+      fun w' hMem' => ?_
+    wp_erased_steps; step_l2_term
+    cases extra with
+    | zero =>
+      simp only [Nat.zero_add, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+      exact hExit 10 _ w' (by simp)
+        (Or.inr ⟨by simp, max k (curOff + 16), rfl, hn_lo, by omega, by omega, hMem'⟩)
+    | succ extra' =>
+      have hne : (BitVec.ofNat 64 (extra' + 1 + 1) != 1#64) = true := by
+        simp only [bne_iff_ne, ne_eq]; intro h; have ht := congrArg BitVec.toNat h
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : extra' + 1 + 1 < 2 ^ 64)] at ht; omega
+      have hsub : BitVec.ofNat 64 (extra' + 1 + 1) - 1#64 = BitVec.ofNat 64 (extra' + 1) := by
+        simpa using bv64_ofNat_sub (a := extra' + 1 + 1) (b := 1) (by omega)
+      have hdst_next : dst + BitVec.ofNat 64 curOff + 16#64 = dst + BitVec.ofNat 64 (curOff + 16) := by simp
+      have hsrc_next : src + BitVec.ofNat 64 curOff + 16#64 = src + BitVec.ofNat 64 (curOff + 16) := by simp
+      simp only [hne, ↓reduceIte, hsub, hdst_next, hsrc_next]
+      refine hExit 9 _ w' (by simp) (Or.inl ⟨rfl, ⟨extra', curOff + 16, max k (curOff + 16), rfl,
+        hn_lo, by omega, by omega, by omega, by omega, hMem'⟩, ?_⟩)
+      dsimp only [loopMeas, Val.as64]; simp [Nat.mod_eq_of_lt (by omega : extra' + 1 < 2 ^ 64)]; omega
+  have hBlk9 : RLift { entry := 9, bodyBlocks := [9, 10], exits := [] } loopInv (fun _ _ _ => False) :=
+    regionLiftTerm_seq (rv₁ := { entry := 9, bodyBlocks := [9], exits := [10] }) rfl hBlk9Loop
+      fun b hb => by simp only [List.mem_singleton] at hb; subst hb; exact hBlk10
+  -- Block 8: `n ≥ 64` aligned prologue → Block 9 via `regionLiftTerm_seq`
+  have hBlk8Step : RLift { entry := 8, bodyBlocks := [8], exits := [9] }
+      (fun args w => entryPre args w ∧ 64 ≤ srcBs.length) (fun _ => loopInv) := by
+    intro args w F ⟨hPre, hn_lo⟩ hExit; rcases hPre with ⟨rfl, hInv⟩
+    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
+    let low := (src &&& 15#64).toNat; let head := 16 - low
+    let rem := srcBs.length - head; let extra := rem / 16 - 1
+    have hlow_lt : low < 16 := bv64_and_15_lt src
+    obtain ⟨hhead_le16, hhead_le_n, hiters_eq, hloop_bnd, htail_le⟩ := ge64_arith hn_lo hlow_lt
+    have hhead_bv : BitVec.zeroExtend 64 16#32 - (src &&& 15#64) = BitVec.ofNat 64 head := by
+      change 16#64 - (src &&& 15#64) = BitVec.ofNat 64 head
+      rw [bv64_eq_ofNat_toNat (src &&& 15#64)]; exact bv64_ofNat_sub (Nat.le_of_lt hlow_lt)
+    have hrem_bv : n - BitVec.ofNat 64 head = BitVec.ofNat 64 rem := hn_eq ▸ bv64_ofNat_sub hhead_le_n
+    have hiters_bv : (n - (BitVec.zeroExtend 64 16#32 - (src &&& 15#64))) >>> 4 =
+        BitVec.ofNat 64 (extra + 1) := by rw [hhead_bv, hrem_bv, bv64_ofNat_lsr4 (by omega), hiters_eq]
+    wp_erased_steps
+    refine step_load_src 0 16 rfl hInv hSrcNW (by omega) (by simp [envGet]) ?_; wp_erased_steps
+    refine step_store_dst 0 16 rfl hInv hDstNW (by omega) (by omega) (by omega) (by simp [envGet]) rfl
+      fun w1 hInv1 => ?_
+    wp_erased_steps; step_l2_term; rw [hiters_bv, hhead_bv]
+    exact hExit 9 _ w1 (by simp)
+      ⟨extra, head, max 0 (0 + 16), rfl, by omega, by omega, by omega, hloop_bnd, htail_le, hInv1⟩
+  have hBlk8 : RLift { entry := 8, bodyBlocks := [8, 9, 10], exits := [] }
+      (fun args w => entryPre args w ∧ 64 ≤ srcBs.length) (fun _ _ _ => False) :=
+    regionLiftTerm_seq (rv₁ := { entry := 8, bodyBlocks := [8], exits := [9] }) rfl hBlk8Step
+      fun b hb => by simp only [List.mem_singleton] at hb; subst hb; exact hBlk9
+  -- Entry dispatch tree (`0` → `{1, 4}` → `{2, 7, 5, 8}` → `{6, 3}`)
+  intro args w F hPre _; simp only [arm64_logic_entails, arm64_logic_sepConj]
+  rcases hPre with ⟨rfl, hInv⟩
+  wp_erased_steps; step_l2_term
+  wp_erased_split hgt15
+  · have hge16 : 16 ≤ srcBs.length := bv64_ult_const_true (c := 15) (by decide) hsrc_len hgt15
+    wp_erased_steps; step_l2_term
+    wp_erased_split hgt63
+    · exact hBlk8 _ w F ⟨⟨rfl, hInv⟩, bv64_ult_const_true (c := 63) (by decide) hsrc_len hgt63⟩
+        (fun _ _ _ hm => by cases hm)
+    · exact hBlk5 _ w F ⟨⟨rfl, hInv⟩, hge16, bv64_ult_const_false (c := 63) (by decide) hsrc_len hgt63⟩
+        (fun _ _ _ hm => by cases hm)
+  · have hle15 : srcBs.length ≤ 15 := bv64_ult_const_false (c := 15) (by decide) hsrc_len hgt15
+    wp_erased_steps; step_l2_term
+    wp_erased_split hgt3
+    · exact hBlk7 _ w F ⟨⟨rfl, hInv⟩, bv64_ult_const_true (c := 3) (by decide) hsrc_len hgt3, hle15⟩
+        (fun _ _ _ hm => by cases hm)
+    · have hle3 : srcBs.length ≤ 3 := bv64_ult_const_false (c := 3) (by decide) hsrc_len hgt3
+      wp_erased_steps; step_l2_term
+      wp_erased_split hzero
+      · have hlen0 : srcBs.length = 0 := by simpa [LawfulBEq.eq_of_beq hzero] using hsrc_len
+        exact hBlk6 _ w F ⟨rfl, hlen0 ▸ hInv⟩ (fun _ _ _ hm => by cases hm)
+      · have hpos : 1 ≤ srcBs.length := Nat.pos_of_ne_zero fun hz => by
+          have hn0 : n = 0#64 := BitVec.eq_of_toNat_eq (by rw [← hsrc_len, hz]; rfl)
+          rw [hn0] at hzero; contradiction
+        exact hBlk3 _ w F ⟨⟨rfl, hInv⟩, hpos, hle3⟩ (fun _ _ _ hm => by cases hm)
+
+/-! ## 4. Top-Level `memcpy` Atom & `@[fn_spec "memcpy"]` Contracts -/
+
+public section
 
 /-- `memcpyAtom` satisfies `memcpySpec dq dstBs srcBs`. -/
 theorem memcpy_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dq : Dfrac) (dstBs srcBs : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr memcpyAtom.id)
       (CodeAtomLoaded memcpyAtom pl) (memcpySpec dq dstBs srcBs) := by
+  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) memcpy_ccTable
+  have hLower := memcpy_lowerSound onExit pl (CodeAtomLoaded memcpyAtom pl) envCtx
+    (Entails.refl _) (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noRelocs rfl))
+  have hAbi : AbiCallOk onExit (pl.atomAddr memcpyAtom.id) (CodeAtomLoaded memcpyAtom pl)
+      (V4CallSpec.toAbiSpec memcpy_cc (memcpy_hints.frameSize + memcpy_hints.maxCalleeStack)
+        (memcpyV4Spec dq dstBs srcBs)) := by
+    refine abiCallOk_of_abiLowerSoundTermNoTpidr_noAllocas rfl hLower fun args ab => ?_
+    dsimp only [memcpyV4Spec]
+    split
+    · rename_i dst src n
+      refine pure_sepConj_elim_left fun ⟨hdst_len, hsrc_len, hDstNW, hSrcNW⟩ => ?_
+      have hlenEq : dstBs.length = srcBs.length := hdst_len.trans hsrc_len.symm
+      let w0 : WorldState Unit := ⟨MemState.ofMutImmut dst dstBs src dq srcBs, ()⟩
+      have hLift := memcpy_regionLift (envCtx := envCtx) (ab := ab)
+        (onExit := fun out _ => onExit out) dq dstBs srcBs dst src n
+        hsrc_len (hsrc_len ▸ hDstNW) (hsrc_len ▸ hSrcNW)
+      have hWp := wpFnTerm_of_regionLiftTerm (A := arm64V4Arch) (F := emp) rfl rfl hLift
+        (args := [.int .w64 dst, .int .w64 src, .int .w64 n]) (w := w0)
+        ⟨rfl, by simp [w0, MemState.ofMutImmut, hlenEq],
+          MemState.wellSized_ofMutImmut dst dstBs src dq srcBs, rfl, by simp⟩
+      change (interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep) ShallowState.unit w0 ∗ emp) ⊢ _ at hWp
+      rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), interp_ofMutImmut, sepConj_emp] at hWp
+      exact hWp
+    · exact pure_elim False.elim
+  exact AbiCallOk.conseq (by dsimp only [memcpySpec, memcpy_hints]; omega)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hAbi
+
+/-- `memcpyAtom` satisfies `memcpyUninitSpec dq srcBs`. -/
+theorem memcpy_uninit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (dq : Dfrac) (srcBs : List (BitVec 8)) :
+    AbiCallOk onExit (pl.atomAddr memcpyAtom.id)
+      (CodeAtomLoaded memcpyAtom pl) (memcpyUninitSpec dq srcBs) := by
   intro rb cap hsp hcap
-  dsimp only [memcpySpec]
-  apply Reaches.assert_pure
-    (φ := dstBs.length = rb.x2.toNat ∧ srcBs.length = rb.x2.toNat ∧
-      rb.x0.toNat + rb.x2.toNat ≤ 2 ^ 64 ∧ rb.x1.toNat + rb.x2.toNat ≤ 2 ^ 64)
-    (by sep_cancel)
-  rintro ⟨hdst_len, _⟩
-  exact Reaches.bupd_left
-    (Q := CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
-      (⌜srcBs.length = rb.x2.toNat ∧
+  dsimp only [memcpyUninitSpec]
+  refine Reaches.mono_pre
+    (P' := ptsToUninit rb.x0 rb.x2.toNat ∗
+      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+        ⌜srcBs.length = rb.x2.toNat ∧
           rb.x0.toNat + rb.x2.toNat ≤ 2 ^ 64 ∧ rb.x1.toNat + rb.x2.toNat ≤ 2 ^ 64⌝ ∗
-        ptsToUninit rb.x0 rb.x2.toNat ∗ ptsTo rb.x1 dq srcBs))
-    (by rw [← hdst_len]; sep_frame)
-    (memcpy_uninit_atom_ok onExit pl dq srcBs rb cap hsp hcap)
+        ptsTo rb.x1 dq srcBs)) (by sep_perm) ?_
+  refine Reaches.materialize_uninit rb.x0 rb.x2.toNat fun dstBs hdst_len => ?_
+  refine Reaches.mono_pre ?_ (memcpy_atom_ok onExit pl dq dstBs srcBs rb cap hsp hcap)
+  dsimp only [memcpySpec]
+  refine Entails.trans (Q := ⌜srcBs.length = rb.x2.toNat ∧
+        rb.x0.toNat + rb.x2.toNat ≤ 2 ^ 64 ∧ rb.x1.toNat + rb.x2.toNat ≤ 2 ^ 64⌝ ∗
+      (CodeAtomLoaded memcpyAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+        ptsTo rb.x0 .full dstBs ∗ ptsTo rb.x1 dq srcBs))
+    (by sep_perm) (pure_sepConj_elim_left fun h =>
+      Entails.trans (pure_sepConj_intro_left (And.intro hdst_len h) Entails.rfl) (by sep_perm))
 
 @[fn_spec "memcpy"]
 theorem memcpy_uninit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -856,8 +557,7 @@ theorem memcpy_uninit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (hsym : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id) :
     AbiCallOk onExit (pl.symAddr "memcpy")
       (CodeAtomLoaded memcpyAtom pl) (memcpyUninitSpec dq srcBs) := by
-  rw [hsym]
-  exact memcpy_uninit_atom_ok onExit pl dq srcBs
+  rw [hsym]; exact memcpy_uninit_atom_ok onExit pl dq srcBs
 
 @[fn_spec "memcpy"]
 theorem memcpy_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -865,7 +565,8 @@ theorem memcpy_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsym : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id) :
     AbiCallOk onExit (pl.symAddr "memcpy")
       (CodeAtomLoaded memcpyAtom pl) (memcpySpec dq dstBs srcBs) := by
-  rw [hsym]
-  exact memcpy_atom_ok onExit pl dq dstBs srcBs
+  rw [hsym]; exact memcpy_atom_ok onExit pl dq dstBs srcBs
+
+end
 
 end VerifiedLibraries.Musl

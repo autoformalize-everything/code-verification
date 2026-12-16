@@ -19,30 +19,20 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Proofs.Io.ProbeRead
 
 /-!
-# `std::io::default_read_to_end::<Stdin>` Prologue, Epilogue, & Loop (`DefaultReadToEndStep`)
+# `std::io::default_read_to_end::<Stdin>` Shared Invariants & Arithmetic Helpers (`DefaultReadToEndStep`)
 
-Proves the frame helpers and strong-induction read/grow loop (`+0x118..+0x278`) for
-`default_read_to_end::<sys::stdio::unix::Stdin>` (672 B):
-1. `default_read_prologue` / `default_read_epilogue`: 144-byte stack frame management (`sp0 = sp - 144`).
-2. `default_read_at_128`: executes one clamped `read(0, ptr + len, cap - len)` step at `+0x128`,
-   exiting to `+0x270 -> +0x248` on EOF (`rem = []`) or returning to `+0x118` with `rem'.length < rem.length`.
-3. `default_read_grow_at_1f8`: executes `RawVecInner::finish_grow` (`max(cap + 32, 2 * cap)`) at
-   `+0x1f8..+0x23c` when `len = cap`, preserving `Pure.growLoopPhysNeed` and `Pure.growLoopSlotsNeed`.
-4. `default_read_loop`: strong induction on `fuel + rem.length` from `+0x118` until `stdinStream []`.
+Shared pure/separation-logic helpers (`ReadMaxInv`, `SimdCalleeSaved`, bitvector bounds, and
+scratch-slot utilities) for `default_read_to_end::<sys::stdio::unix::Stdin>`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
-
-attribute [local simp]
-  muslStdinReadSpec_frameX16 muslStdinReadSpec_frameX30
-  finishGrowReallocSpec_frameX16 finishGrowReallocSpec_frameX30
 
 abbrev defaultReadToEndAtom : CodeAtom :=
   rINvNtCsiKaSbYLw9fL_3std2io19default_read_to_endNtNtNtNtB4_3sys5stdio4unix5StdinEB4Atom
@@ -50,10 +40,10 @@ abbrev defaultReadToEndAtom : CodeAtom :=
 abbrev defaultReadToEndSym : String :=
   "_RINvNtCsiKaSbYLw9fL_3std2io19default_read_to_endNtNtNtNtB4_3sys5stdio4unix5StdinEB4_"
 
-def HiddenSep (P : SepProp) : SepProp := P
+@[expose] def HiddenSep (P : SepProp) : SepProp := P
 
 /-- Saved callee-saved register area `sp0 + 0x30 .. sp0 + 0x90` (96 B) of `default_read_to_end`. -/
-def defaultReadSavedStack (sp0 : BitVec 64) (rb : MachineRegs) : SepProp :=
+@[expose] def defaultReadSavedStack (sp0 : BitVec 64) (rb : MachineRegs) : SepProp :=
   ptsTo (sp0 + 128#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19) ∗
   ptsTo (sp0 + 112#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
   ptsTo (sp0 + 96#64) .full (leBytes64 rb.x24 ++ leBytes64 rb.x23) ∗
@@ -63,14 +53,14 @@ def defaultReadSavedStack (sp0 : BitVec 64) (rb : MachineRegs) : SepProp :=
 
 /-- Scratch stack slots `sp0 + 0x00 .. sp0 + 0x30` (48 B) active during the read/grow loop:
     `[sp0] = 0#64` (`start_len`), `[sp0 + 8..24] = (0#64, 0#64)`, `[sp0 + 24..48]` uninit (`outPtr`). -/
-def defaultReadLoopScratch (sp0 : BitVec 64) : SepProp :=
+@[expose] def defaultReadLoopScratch (sp0 : BitVec 64) : SepProp :=
   ptsToU64 sp0 .full 0#64 ∗
   ptsTo (sp0 + 8#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
   ptsToUninit (sp0 + 24#64) 24
 
 /-- Inductive invariant on `x25` (`readMax`): either `cap ≤ 32 ∧ readMax = 8192#64` (initial probe)
     or `readMax = 0xffff_ffff_ffff_ffff#64` (after the first non-EOF `read` in the loop). -/
-def ReadMaxInv (cap : Nat) (readMax : BitVec 64) : Prop :=
+@[expose] def ReadMaxInv (cap : Nat) (readMax : BitVec 64) : Prop :=
   (cap ≤ 32 ∧ readMax = 8192#64) ∨ readMax = 0xffffffffffffffff#64
 
 theorem ReadMaxInv.spare_le {cap len : Nat} {readMax : BitVec 64}
@@ -183,120 +173,6 @@ theorem reaches_reunite_out24 {onExit : ProcessOutcome → Prop} {pc outPtr v0 v
     (ptsToUninit outPtr 8 ∗ (ptsToUninit (outPtr + 8#64) 8 ∗ ptsToUninit (outPtr + 16#64) 8) ∗ R)
     by ac_rfl, hm2, ← sepConj_assoc, hm1]
 
-set_option maxHeartbeats 400000 in
-/-- Prologue `+0x00..+0x90`: allocates 144 B stack frame (`sp0 = rb.sp - 144`), saves `x19..x30`,
-    loads empty `Vec` `(0#64, oldPtr, 0#64)` at `rb.x0`, checks `rb.x1 = 0#64`, and stops right
-    before `bl small_probe_read` at `+0x90` (`144#64`). -/
-theorem default_read_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (rb : MachineRegs) (oldPtr : BitVec 64) (stackRest : Nat)
-    (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hx1 : rb.x1 = 0#64)
-    (hk : 144 ≤ rb.sp.toNat →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 144#64)
-        (ctx ∗
-          regsOwn { rb with
-            x0 := rb.x0
-            x1 := 0#64
-            x8 := 0#64
-            x19 := rb.x0
-            x25 := 8192#64
-            x26 := 0#64
-            x27 := 0#64
-            x28 := 0#64
-            x29 := (rb.sp - 144#64) + 48#64
-            sp := rb.sp - 144#64
-            pstate := subPState 0#64 32#64 } ∗
-          ptsToUninit (rb.sp - 144#64) 48 ∗
-          HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-          StackBelow (rb.sp - 144#64) stackRest ∗
-          ptsToU64 rb.x0 .full 0#64 ∗
-          ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-          ptsToU64 (rb.x0 + 16#64) .full 0#64 ∗
-          Frame)
-        post) :
-    Reaches onExit (pl.atomAddr defaultReadToEndAtom.id)
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (144 + stackRest) ∗
-        ptsToU64 rb.x0 .full 0#64 ∗ ptsToU64 (rb.x0 + 8#64) .full oldPtr ∗
-        ptsToU64 (rb.x0 + 16#64) .full 0#64 ∗ Frame)
-      post := by
-  sym_stack_alloc 144
-  rw [show 144 + stackRest - 144 = stackRest by omega]
-  have hsp0_al : (rb.sp - 144#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
-  sym_step
-  generalize hsp0_eq : rb.sp - 144#64 = sp0 at hsp0_al ⊢
-  have hsp0_saved : True → rb.sp - 144#64 = sp0 := fun _ => hsp0_eq
-  clear hsp0_eq
-  have hregs_x1 :
-      regsOwn { rb with sp := sp0 } = regsOwn { rb with x1 := 0#64, sp := sp0 } := by
-    cases rb; dsimp at hx1; subst hx1; rfl
-  conv => arg 3; rw [hregs_x1]
-  clear hregs_x1
-  sym_steps
-  rw [← hsp0_saved trivial]
-  clear hsp0_saved hsp0_al
-  refine Reaches.mono_pre ?_ (hk hsp_bound)
-  dsimp only [HiddenSep, defaultReadSavedStack]
-  simp only [sepConj_assoc, BitVec.add_assoc]
-  cases rb; dsimp at hx1; subst hx1; rename_i simd; cases simd
-  sep_cancel
-
-/-- Epilogue `+0x248..+0x268` (`584#64` to `616#64`): sets `x1 := r.x24`, restores `x19..x30`
-    from `defaultReadSavedStack`, frees the 144 B stack frame, and stops at `ret` (`+0x268`). -/
-theorem default_read_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (rb r : MachineRegs) (stackRest : Nat) (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hsp_bound : 144 ≤ rb.sp.toNat)
-    (hr_sp : r.sp = rb.sp - 144#64)
-    (hk : Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 616#64)
-      (ctx ∗
-        regsOwn { r with
-          x1 := r.x24
-          x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22
-          x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26
-          x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, x30 := rb.x30
-          sp := rb.sp } ∗
-        StackBelow rb.sp (stackRest + 144) ∗
-        Frame)
-      post) :
-    Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 584#64)
-      (ctx ∗ regsOwn r ∗ HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-        ptsToUninit (rb.sp - 144#64) 48 ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗ Frame)
-      post := by
-  have hsp0_al : (rb.sp - 144#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
-  cases r; dsimp at hr_sp; subst hr_sp; rename_i simd; cases simd
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn _ ∗
-      defaultReadSavedStack (rb.sp - 144#64) rb ∗
-      HiddenSep (ptsToUninit (rb.sp - 144#64) 48 ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗ Frame))
-    (by dsimp only [HiddenSep]; sep_cancel) ?_
-  dsimp only [defaultReadSavedStack]
-  generalize hsp0_eq : rb.sp - 144#64 = sp0 at hsp0_al ⊢
-  have hsp0_saved : True → rb.sp - 144#64 = sp0 := fun _ => hsp0_eq
-  clear hsp0_eq
-  conv => arg 3; simp only [sepConj_assoc]
-  sym_step
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step; refine reaches_drop_slot 16 rfl ?_
-  sym_step
-  dsimp only [HiddenSep]
-  conv => arg 3; simp only [sepConj_assoc]
-  rw [← hsp0_saved trivial]
-  clear hsp0_saved hsp0_al
-  sym_stack_free
-  conv => arg 3; simp only [BitVec.sub_add_cancel]
-  exact Reaches.mono_pre (by sep_cancel) hk
-
 /-! ## 2. BitVec Arithmetic Helpers for Loop Read & Grow Steps -/
 
 theorem bv64_ne_of_lt_max {a b : Nat} (ha : a ≤ Mallocng.Pure.MAX_MALLOC_REQ)
@@ -387,7 +263,7 @@ theorem chunk_nonempty_facts {spare : Nat} {rem : List (BitVec 8)}
 
 /-- Preserves callee-saved SIMD low halves `d8..d15` across `default_read_to_end` while GPRs
     `x19..x30` live on `defaultReadSavedStack`. -/
-def SimdCalleeSaved (rb r : MachineRegs) : Prop :=
+@[expose] def SimdCalleeSaved (rb r : MachineRegs) : Prop :=
   r.simd.v8.truncate 64 = rb.simd.v8.truncate 64 ∧
   r.simd.v9.truncate 64 = rb.simd.v9.truncate 64 ∧
   r.simd.v10.truncate 64 = rb.simd.v10.truncate 64 ∧

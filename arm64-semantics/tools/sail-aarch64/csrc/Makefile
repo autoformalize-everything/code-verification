@@ -26,7 +26,12 @@ WEAKEN_FLAGS := \
 	-W sail_assert \
 	-W sail_match_failure \
 	-W z_get_SCTLR_EL1_Type_EE \
-	-W z_get_HCR_EL2_Type_DC
+	-W z_get_HCR_EL2_Type_DC \
+	-W emulator_read_mem \
+	-W emulator_read_mem_exclusive \
+	-W emulator_write_mem \
+	-W emulator_write_mem_exclusive \
+	-W zHint_Prefetch
 
 .PHONY: all sail-lib ffi-lib regen-armv9-c
 

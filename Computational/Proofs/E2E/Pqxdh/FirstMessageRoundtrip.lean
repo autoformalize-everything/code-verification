@@ -16,13 +16,12 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RoundTrip -- shake
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSpqrCorrect -- shake: keep
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.SignalWireRoundTrip
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
-import LibsignalBinary.Proofs.SpqrV1.InitFacts
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.CBCDec
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+import LibsignalBinary.UntrustedSpecs.SpqrV1.Init
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 public import Computational.Proofs.E2E.PqxdhSessionModelProofDefs
 public import Computational.Proofs.E2E.ComposedBinaryLinkV1 -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
-import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhCorrectModelProofDefs
 
 public section
 
@@ -97,8 +96,8 @@ theorem cbcDecRaw_correct' {E D : CBC.AesKey → CBC.Block → CBC.Block}
       simp [CBC.nBlocks] at this
     · simp at h
   simp only [CBC.cbcDecRaw, hne, ↓reduceIte]
-  rw [CBC.chunks16_flatMap, CBC.cbcDecryptBlocks_cbcEncrypt (hD k), flatMap_pkcs7Blocks',
-    CBC.pkcs7Unpad_pkcs7Bytes]
+  rw [LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.chunks16_flatMap, LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.cbcDecryptBlocks_cbcEncrypt (hD k), flatMap_pkcs7Blocks',
+    LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.pkcs7Unpad_pkcs7Bytes]
 
 theorem aesCbcDecrypt_aesCbcEncrypt' {E D : CBC.AesKey → CBC.Block → CBC.Block}
     (hD : ∀ k x, D k (E k x) = x) (key : CBC.AesKey) (iv : CBC.Block)
@@ -364,7 +363,7 @@ theorem initiateKeys_acceptKeys_roundtrip (X : UnreachedPqxdhPrimitives) (W : PE
     rw [hEq, hBaseEq]
     exact hCanon (u8Vec 32 e)
   obtain ⟨drKey, hdr', rk1, ck1_1, msg, hInit', hAcc', -, -⟩ :=
-    SignalPqxdh.pqxdh_handshake_roundtrip P
+    LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.pqxdh_handshake_roundtrip P
       (modelPrims_x25519_comm X W hXcomm)
       hCanonP
       (fun _ => vecU8_length _)

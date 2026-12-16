@@ -21,7 +21,7 @@ import ProofLib.Sep.Tactics
 # VDec Wave 7.4 Real Clang `-O2` Jump-Table End-to-End Tests (`ProofLib.Testing.VDec.JumpTableTests`)
 
 End-to-end verification tests for real Clang `-O2` (`zig cc -target aarch64-linux-musl -O2`)
-`.rodata` jump-table `switch` functions compiled through `rust-obj2lean` and decompiled verbatim
+`.rodata` jump-table `switch` functions compiled through `elf2lean` and decompiled verbatim
 with `arm64-decompile --emit-high`, verified all the way to closed `AtomSep.AbiCallOk` theorems
 with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 1. **`dispatch(op, a, b)`**: 10-arm `.rodata` byte jump table (`ADR` anchor + `LDRB` + `ADD` +

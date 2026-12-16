@@ -35,8 +35,9 @@ open CryptoProofLib.Refinement (ByteString ExternInterpretation)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (CliEvent)
 open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Refinement (sha256CompressFunction sha256CompressSymbol x25519AgreementSymbol
-  x25519PublicKeySymbol aesCbcEncryptSymbol aesCbcDecryptSymbol)
+open DY.Libsignal.Refinement
+  (sha256CompressFunction x25519AgreementSymbol x25519PublicKeySymbol aesCbcEncryptSymbol
+   aesCbcDecryptSymbol)
 open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol kyberDecapsSymbol)
 open CryptoVerification.SignalSession (CliHooks CliReachesSampleNttStuck Inputs Outcome cliRun
   realCrypto realPqxdhPrims)

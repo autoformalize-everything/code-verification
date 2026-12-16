@@ -52,6 +52,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok)
@@ -112,7 +113,7 @@ private abbrev StageB2Pre {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   ptsTo kPtr .full kpkFile ∗ VecU8Tail m.Block kCap kPtr .full kpkFile ∗ RawHeapBuf m.Block sCap sPtr ∗
   ptsTo spkSigPtr .full spkSig ∗ m.Block spkSigPtr 64 ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
   RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗
-  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paM saM ∗ (if pan then abortEnv else emp)
+  CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paM saM ∗ (if pan then abortEnv else emp)
 
 set_option maxHeartbeats 400000 in
 private theorem run_init_24ec_to_2584_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx abortEnv abortPre Q : SepProp} [SepPersistent ctx]
@@ -190,7 +191,7 @@ private theorem run_init_24ec_to_2584_at {onExit : ProcessOutcome → Prop} {pl 
             ptsToUninit (spF + 0x1d0#64) 16 ∗ ptsToU128 (spF + 0x260#64) .full qTail ∗ CliAddressOwn m.Block (spF + 0x2a0#64) .full rName rDev ∗ ptsToUninit (spF + 0x4d0#64) 48 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗
             ptsToUninit (spF + 0x23b0#64) 48 ∗ InitGapMidCarved spF ∗ RawHeapBuf m.Block kCap kPtr ∗ RawHeapBuf m.Block sCap sPtr ∗ RawHeapBuf m.Block rCap rPtr ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
             RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa6 sa6 ∗ (if pan then abortEnv else emp))
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa6 sa6 ∗ (if pan then abortEnv else emp))
           (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗ Q) := by
       intro tag rbJ hcopy hspJ hx12J hx19J hx20J hx21J hsimdJ
       have hrbJ : rbJ = { rbJ with sp := spF, x12 := speTagBaseWord + BitVec.ofNat 64 tag, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap } := by cases rbJ; dsimp only at *; rw [hspJ, hx12J, hx19J, hx20J, hx21J]
@@ -475,7 +476,7 @@ theorem run_init_to_2744_at {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (ctx ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗ ptsToUninit spF 0x1d0 ∗ ptsToU128 (spF + 0x1d0#64) .full qTail ∗
         ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗ ptsToUninit sretPtr 344 ∗
         CliCallOwn m.Block callPtr .full (.init rName rDev bundleDir) ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if pan then abortEnv else emp)) Q := by
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗ (if pan then abortEnv else emp)) Q := by
   refine run_init_to_1318_at m F K ops ext deps pan rb0 rb spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr lCap qTail dqIn dqFs dqTape entries rName bundleDir lName input tape rDev st paCur saCur physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hstack hbv hb_panic (by omega) (by omega) (by omega) (by omega) hsp hx19 hx20 hx21 hx25 hx28 hsimd herr ?_
   intro bCap rCap sCap kCap oCap bPtr rPtr sPtr kPtr oPtr idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile ik regId spkId kpkId pa5 sa5 rb5 hidRead hidDec hregRead hru_ok hspkRead hspkSplit hkpkRead hkpkSplit hopkRead hb63 hr63 hs_le hs63 hs_ne hs_bnd hk_le hk63 hk_ne hk_bnd ho_le ho63 ho_ne ho_bnd hpa5 hsa5 hsp5 hx1_5 hx14_5 hx19_5 hx20_5 hx21_5 hx22_5 hx23_5 hx24_5 hx25_5 hx26_5 hx27_5 hsimd5
   refine run_init_1318_to_24ec_at m F K ops ext pan rb0 rb5 spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr bPtr rPtr sPtr kPtr oPtr lCap bCap rCap sCap kCap oCap qTail dqIn dqFs dqTape entries rName bundleDir lName idBs regBs spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile input tape rDev ik regId spkId kpkId st pa5 sa5 physFloor slotsFloor remCap hpl hctx hrt hm hsp_nz hsp_al hsp_bnd hsret hl_le hl63 hl_ne hl_bnd hb63 hr63 hs_le hs63 hs_ne hs_bnd hk_le hk63 hk_ne hk_bnd ho_le ho63 ho_ne ho_bnd (by omega) hb_panic hidRead hidDec hregRead hru_ok hspkRead hspkSplit hkpkRead hkpkSplit hopkRead (by omega) (by omega) (by omega) (by omega) hsp5 hx1_5 hx14_5 hx19_5 hx20_5 hx21_5 hx22_5 hx23_5 hx24_5 hx25_5 hx26_5 hx27_5 hsimd5 herr ?_

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Field -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPointDefs
 
 /-!
 # Twisted Edwards Curve Completeness, Group Laws, & Extended Coordinates (`LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards`)
@@ -47,15 +48,16 @@ attribute [local irreducible] fpInv
 
 /-! ## 1. Prime Field Type `Fp` ($\mathbb{F}_{p_{25519}}$) with `Lean.Grind.Field` Instance -/
 
-structure Fp where
-  val : Nat
-  isLt : val < p25519
-  deriving DecidableEq
-
-@[ext] theorem Fp.ext {a b : Fp} (h : a.val = b.val) : a = b := by
-  cases a; cases b; cases h; rfl
-
-@[expose] def Fp.ofNat (n : Nat) : Fp := ⟨n % p25519, Nat.mod_lt n p25519_pos⟩
+abbrev Fp := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp
+abbrev Fp.val (x : Fp) : Nat := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.val x
+abbrev Fp.isLt (x : Fp) : x.val < p25519 := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.isLt x
+abbrev Fp.mk (val : Nat) (isLt : val < p25519) : Fp := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.mk val isLt
+@[ext] theorem Fp.ext {a b : Fp} (h : a.val = b.val) : a = b :=
+  LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.ext h
+abbrev Fp.ofNat (n : Nat) : Fp := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.ofNat n
+abbrev Fp.npow (a : Fp) (n : Nat) : Fp := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.npow a n
+abbrev Fp.zpow (a : Fp) (i : Int) : Fp := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.Fp.zpow a i
+export LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edNatSmul)
 
 @[simp] theorem Fp.val_ofNat (n : Nat) : (Fp.ofNat n).val = n % p25519 := rfl
 
@@ -76,53 +78,6 @@ theorem Fp.eq_of_ofNat_eq {a b : Nat} (ha : a < p25519) (hb : b < p25519)
   have h1 := congrArg Fp.val h
   dsimp only [Fp.val_ofNat] at h1
   rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h1
-
-instance : Add Fp where
-  add a b := ⟨fpAdd a.val b.val, fpAdd_lt a.val b.val⟩
-
-instance : Sub Fp where
-  sub a b := ⟨fpSub a.val b.val, fpSub_lt a.val b.val⟩
-
-instance : Neg Fp where
-  neg a := ⟨fpNeg a.val, fpNeg_lt a.val⟩
-
-instance : Mul Fp where
-  mul a b := ⟨fpMul a.val b.val, fpMul_lt a.val b.val⟩
-
-instance : Inv Fp where
-  inv a := ⟨fpInv a.val, fpInv_lt a.val⟩
-
-instance : Div Fp where
-  div a b := a * b⁻¹
-
-instance (n : Nat) : OfNat Fp n where
-  ofNat := Fp.ofNat n
-
-instance : NatCast Fp where
-  natCast := Fp.ofNat
-
-instance : IntCast Fp where
-  intCast i := if i ≥ 0 then Fp.ofNat i.toNat else -Fp.ofNat (-i).toNat
-
-instance : SMul Nat Fp where
-  smul n a := Fp.ofNat n * a
-
-instance : SMul Int Fp where
-  smul i a := (Int.cast i : Fp) * a
-
-@[expose] def Fp.npow (a : Fp) : Nat → Fp
-  | 0 => 1
-  | n + 1 => Fp.npow a n * a
-
-instance : HPow Fp Nat Fp where
-  hPow := Fp.npow
-
-@[expose] def Fp.zpow (a : Fp) : Int → Fp
-  | .ofNat n => a ^ n
-  | .negSucc n => (a ^ (n + 1))⁻¹
-
-instance : HPow Fp Int Fp where
-  hPow := Fp.zpow
 
 @[simp] theorem Fp.val_zero : (0 : Fp).val = 0 := rfl
 @[simp] theorem Fp.val_one : (1 : Fp).val = 1 := by change 1 % p25519 = 1; unfold p25519; decide
@@ -760,11 +715,6 @@ theorem edExtValid_edExtAdd {P Q : EdExtPoint}
     exact edOnCurve_edAdd hP.on_curve hQ.on_curve
 
 /-! ## 5. Scalar Multiplication Homomorphism & Basepoint Order ($\ell B = \mathcal{O}$) -/
-
-/-- Peano scalar multiplication $[n]P$ on affine twisted Edwards points for arbitrary $n \in \mathbb{N}$. -/
-@[expose] def edNatSmul : Nat → EdPoint → EdPoint
-  | 0, _ => edZero
-  | n + 1, P => edAdd P (edNatSmul n P)
 
 @[simp] theorem edNatSmul_zero (P : EdPoint) : edNatSmul 0 P = edZero := rfl
 @[simp] theorem edNatSmul_succ (n : Nat) (P : EdPoint) :

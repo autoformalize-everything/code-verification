@@ -14,24 +14,43 @@ public import VerifiedLibraries.Mallocng.Proofs.AllocSlotDequeue
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotRingBase
 public import VerifiedLibraries.Mallocng.Proofs.Pure.GroupInsertPure
 public import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotNewPure
+public import VerifiedLibraries.Mallocng.Generated.MallocImplDecomp
+public import VerifiedLibraries.Mallocng.Generated.MallocDecomp
+import VerifiedLibraries.Mallocng.Proofs.CcTable
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Core.V4.Tactics
+import ProofLib.Pure.Align
+import ProofLib.Sep.Tactics
 
 /-!
-# Slotted Path Helpers & `size_to_class` (`MallocImplFast`)
+# V4 Slotted Path Helpers, Prologue, `size_to_class`, & `get_stride` (`MallocImplFast`)
 
-Consolidation invariants (`hsc0_act`, `hlast0_sc`, `hsc48_stride`), `MallocImplFrame`, `packMetaFlags`
-bitfield lemmas, `groupSep` enframe decomposition, `get_stride` (`0x32c .. 0x344`), and FVar-abstracted
-`size_to_class` (`0x03c .. 0x0c4`) for `__libc_malloc_impl`.
+Consolidation invariants (`hsc0_act`, `hlast0_sc`, `hsc48_stride`), `packMetaFlags` bitfield
+lemmas, `groupSep` enframe decomposition, shared V4 `wpBlockTerm` helpers (`MallocImplEnvOk`,
+`miWp`, `sep_dup_pers_extract`, `abiCallOk_of_ctx_in_pre`), and V4 block steppers for
+`__libc_malloc_impl`:
+- `step_prologue_blk0`: entry blocks `0 -> 1` (`0x00 .. 0x38`) dispatching to block `24` (`mmap`)
+  or block `2` (`size_to_class`).
+- `step_sizeToClass_blk2`: blocks `2 -> 3/4/5 -> 6` (`0x3c .. 0xc4`).
+- `step_stride_blk40`: block `40 -> 41` (`0x32c .. 0x344`).
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open VerifiedLibraries.Mallocng.CcTable VerifiedLibraries.Mallocng.ShallowHelpers
 
-/-! ## 1. Consolidation Invariants (`hsc0_act`, `hlast0_sc`), Frame & `packMetaFlags` Helpers -/
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.ErasedSteps
+open VerifiedLibraries.Mallocng.Generated.MallocImplDecomp
+open VerifiedLibraries.Mallocng.Generated.MallocDecomp
+
+/-! ## 1. Consolidation Invariants (`hsc0_act`, `hlast0_sc`), `packMetaFlags`, & `groupSep` Helpers -/
 
 theorem commitUserAllocState_sc0_act {st : Pure.MallocngState} {gPos : Nat} {g' : Pure.GroupDesc}
     (hgPos : gPos < st.groups.length) (hsc_eq : g'.sc = (st.groups[gPos]'hgPos).sc)
@@ -116,44 +135,6 @@ theorem commitTrimmedRootUserAlloc_sc48_stride {st₁ : Pure.MallocngState}
     · exact hstr grp hin1 h48
     · simp only [List.mem_singleton] at hnew; subst hnew; exact hnew_str
   · exact hnew_str
-
-/-- Callee-saved register preservation invariant across `__libc_malloc_impl` (`sp' = rb0.sp - 0x50#64`). -/
-structure MallocImplFrame (rb0 rb : MachineRegs) : Prop where
-  sp_eq : rb.sp = rb0.sp - 0x50#64
-  x26_eq : rb.x26 = rb0.x26
-  x27_eq : rb.x27 = rb0.x27
-  x28_eq : rb.x28 = rb0.x28
-  d8_eq : rb.simd.v8.truncate 64 = rb0.simd.v8.truncate 64
-  d9_eq : rb.simd.v9.truncate 64 = rb0.simd.v9.truncate 64
-  d10_eq : rb.simd.v10.truncate 64 = rb0.simd.v10.truncate 64
-  d11_eq : rb.simd.v11.truncate 64 = rb0.simd.v11.truncate 64
-  d12_eq : rb.simd.v12.truncate 64 = rb0.simd.v12.truncate 64
-  d13_eq : rb.simd.v13.truncate 64 = rb0.simd.v13.truncate 64
-  d14_eq : rb.simd.v14.truncate 64 = rb0.simd.v14.truncate 64
-  d15_eq : rb.simd.v15.truncate 64 = rb0.simd.v15.truncate 64
-
-theorem MallocImplFrame.of_call {rb0 rb rb' : MachineRegs}
-    (hf : MallocImplFrame rb0 rb) (hcs : CalleeSavedPreserved rb rb') :
-    MallocImplFrame rb0 rb' :=
-  ⟨hcs.sp_eq.trans hf.sp_eq, hcs.x26_eq.trans hf.x26_eq, hcs.x27_eq.trans hf.x27_eq,
-    hcs.x28_eq.trans hf.x28_eq, hcs.d8_eq.trans hf.d8_eq, hcs.d9_eq.trans hf.d9_eq,
-    hcs.d10_eq.trans hf.d10_eq, hcs.d11_eq.trans hf.d11_eq, hcs.d12_eq.trans hf.d12_eq,
-    hcs.d13_eq.trans hf.d13_eq, hcs.d14_eq.trans hf.d14_eq, hcs.d15_eq.trans hf.d15_eq⟩
-
-def mallocImplStackSep (rb0 : MachineRegs) (sp' : BitVec 64) (stackNeed : Nat) : SepProp :=
-  ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-  ptsTo (sp' + 0x20#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-  ptsTo (sp' + 0x30#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-  ptsToU64 (sp' + 0x40#64) .full rb0.x25 ∗
-  ptsToUninit (sp' + 0x48#64) 8 ∗
-  StackBelow sp' (stackNeed - 80)
-
-theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (h : ∀ rb' : MachineRegs, rb' = rb → Reaches onExit pc (ctx ∗ regsOwn rb' ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
-  h rb rfl
 
 theorem mi_ptsToU64_eq_u8_rest (addr : BitVec 64) (dq : Dfrac) (v : BitVec 64) :
     ptsToU64 addr dq v =
@@ -271,7 +252,7 @@ theorem slotSep_with_slots (g : Pure.GroupDesc) (s : List Pure.SlotStatus) :
     slotSep { g with slots := s } = slotSep g := by
   funext ⟨sl, _⟩; cases sl <;> rfl
 
-def groupSepEnframeRestAt (vg : VaGranularity) (g : Pure.GroupDesc) (idx : Nat) : SepProp :=
+@[expose] def groupSepEnframeRestAt (vg : VaGranularity) (g : Pure.GroupDesc) (idx : Nat) : SepProp :=
   let cnt := g.lastIdx + 1
   let endAll := g.groupAddr + BitVec.ofNat 64 (12 + cnt * g.stride)
   ptsToU64 g.metaAddr .full g.prevMeta ∗ ptsToU64 (g.metaAddr + 8#64) .full g.nextMeta ∗
@@ -316,36 +297,17 @@ theorem groupSepAt_set_slot (vg : VaGranularity) (g : Pure.GroupDesc) {idx : Nat
     rw [slotSep_with_slots, hzset, ← sepList_set (slotSep g) g.slots.zipIdx idx hzlen (sl', idx)]
   unfold groupSepAt groupSepEnframeRestAt; dsimp only [Pure.GroupDesc.stride] at hss ⊢; rw [hss]; sep_perm
 
-def groupSepEnframeRest (g : Pure.GroupDesc) (idx : Nat) : SepProp :=
-  let cnt := g.lastIdx + 1
-  let endAll := g.groupAddr + BitVec.ofNat 64 (12 + cnt * g.stride)
-  ptsToU64 g.metaAddr .full g.prevMeta ∗ ptsToU64 (g.metaAddr + 8#64) .full g.nextMeta ∗
-  ptsToU32 (g.metaAddr + 24#64) .full g.availMask ∗ ptsToU32 (g.metaAddr + 28#64) .full g.freedMask ∗
-  ptsToU64 g.groupAddr .full g.metaAddr ∗
-  (∃ₛ activeByte : BitVec 8,
-    ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (g.activeIdx % 32)⌝ ∗
-    ptsTo (g.groupAddr + 8#64) .full [activeByte]) ∗
-  ptsToUninit (g.groupAddr + 9#64) 3 ∗
-  sepList (slotSep g) (g.slots.zipIdx.take idx ++ g.slots.zipIdx.drop (idx + 1)) ∗
-  (if 0 < g.mapPages then
-     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
-     anonRange g.groupAddr (g.mapPages * 4096) ∗ vmaToken g.groupAddr (g.mapPages * 4096)
-   else if 12 + cnt * g.stride < g.nestedBytes then
-     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.nestedBytes - (13 + cnt * g.stride))
-   else emp)
+@[expose] def groupSepEnframeRest (g : Pure.GroupDesc) (idx : Nat) : SepProp :=
+  groupSepEnframeRestAt .gib64 g idx
 
-@[simp] theorem groupSepEnframeRestAt_gib64 : groupSepEnframeRestAt .gib64 = groupSepEnframeRest := by
-  funext g idx; unfold groupSepEnframeRestAt groupSepEnframeRest; simp [vmaTokenAt_gib64]
+@[simp] theorem groupSepEnframeRestAt_gib64 : groupSepEnframeRestAt .gib64 = groupSepEnframeRest := rfl
 
 theorem groupSep_eq_enframe (g : Pure.GroupDesc) {idx : Nat} (hidx : idx < g.slots.length) :
     groupSep g =
       (ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗
         ptsToU64 (g.metaAddr + 32#64) .full (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗
         slotSep g (g.slots[idx]'hidx, idx) ∗ groupSepEnframeRest g idx) := by
-  have hzlen : idx < g.slots.zipIdx.length := by simp [hidx]
-  have hget : g.slots.zipIdx[idx]'hzlen = (g.slots[idx]'hidx, idx) := by simp
-  unfold groupSep groupSepEnframeRest; dsimp only
-  rw [sepList_extract (slotSep g) g.slots.zipIdx idx hzlen, hget]; sep_perm
+  simpa [groupSepAt_gib64, groupSepEnframeRestAt_gib64] using groupSepAt_eq_enframe .gib64 g hidx
 
 theorem groupSep_set_slot (g : Pure.GroupDesc) {idx : Nat} (hidx : idx < g.slots.length)
     (sl' : Pure.SlotStatus) :
@@ -353,15 +315,7 @@ theorem groupSep_set_slot (g : Pure.GroupDesc) {idx : Nat} (hidx : idx < g.slots
       ptsToU64 (g.metaAddr + 32#64) .full (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗
       slotSep g (sl', idx) ∗ groupSepEnframeRest g idx) =
     groupSep { g with slots := g.slots.set idx sl' } := by
-  have hzlen : idx < g.slots.zipIdx.length := by simp [hidx]
-  have hzset : (g.slots.set idx sl').zipIdx = g.slots.zipIdx.set idx (sl', idx) := by
-    simpa using zipIdx_set_aux g.slots idx 0 hidx sl'
-  have hss :
-      sepList (slotSep { g with slots := g.slots.set idx sl' }) ((g.slots.set idx sl').zipIdx) =
-        (slotSep g (sl', idx) ∗
-          sepList (slotSep g) (g.slots.zipIdx.take idx ++ g.slots.zipIdx.drop (idx + 1))) := by
-    rw [slotSep_with_slots, hzset, ← sepList_set (slotSep g) g.slots.zipIdx idx hzlen (sl', idx)]
-  unfold groupSep groupSepEnframeRest; dsimp only [Pure.GroupDesc.stride] at hss ⊢; rw [hss]; sep_perm
+  simpa [groupSepAt_gib64, groupSepEnframeRestAt_gib64] using groupSepAt_set_slot .gib64 g hidx sl'
 
 theorem slotSep_free_bupd_uninit (g : Pure.GroupDesc) (idx : Nat)
     (hdr3 : Option (BitVec 8 × BitVec 16)) :
@@ -397,316 +351,672 @@ theorem slotSep_free_bupd_uninit (g : Pure.GroupDesc) (idx : Nat)
     refine Entails.trans (sepConj_mono_right _ (Entails.trans (sepConj_mono_left _ hbu) (bupd_frame_r _ _))) ?_
     refine Entails.trans (bupd_frame_l _ _) (bupd_mono ?_); rw [hu3]; sep_perm
 
-/-! ## 2. Shared `0x19c .. 0x454` Tail (`__unlock`, `get_stride`, `enframe`, Epilogue) -/
+/-! ## 2. Shared V4 Infrastructure for `mallocImpl_l2` (`MallocImplDecomp`) -/
 
-theorem sp_sub80_al16 {sp0 : BitVec 64}
-    (h16 : sp0.toNat % 16 = 0) (hbnd : 80 ≤ sp0.toNat) :
-    (sp0 - 0x50#64).toNat % 16 = 0 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 80 ≤ sp0.toNat; omega))]
-  change (sp0.toNat - 80) % 16 = 0; omega
+abbrev miSymDebruijn4681 : SymId := 0
+abbrev miSymSizeClasses : SymId := 1
+abbrev miSymLibc : SymId := 2
+abbrev miSymMallocLock : SymId := 3
+abbrev miSymMallocContext : SymId := 4
+abbrev miSymUnlock : SymId := 5
+abbrev miSymErrnoLoc : SymId := 6
+abbrev miSymMmap : SymId := 7
+abbrev miSymAllocMeta : SymId := 8
+abbrev miSymLock : SymId := 9
+abbrev miSymMunmap : SymId := 10
+abbrev miSymAllocSlot : SymId := 11
 
-theorem step_stride_32c_to_344 {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb : MachineRegs}
-    {g : Pure.GroupDesc}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
+abbrev miCcUnlock : CallConvId := 1
+abbrev miCcErrnoLoc : CallConvId := 2
+abbrev miCcMmap : CallConvId := 3
+abbrev miCcAllocMeta : CallConvId := 2
+abbrev miCcLock : CallConvId := 1
+abbrev miCcMunmap : CallConvId := 4
+abbrev miCcAllocSlot : CallConvId := 4
+
+abbrev mwSymLibcMallocImpl : SymId := 0
+abbrev mwCcLibcMallocImpl : CallConvId := 1
+
+abbrev mallocImplV4L2 : V4Fn := mallocImpl_l2
+abbrev mallocImplV4Chunks : List FrameChunk := mallocImpl_hints.chunks
+abbrev mallocImplV4Callees : List Arm64AtomCalleeDesc := mallocImpl_hints.callees
+abbrev mallocWrapV4L2 : V4Fn := malloc_l2
+
+private theorem mallocImplV4_call_reloc_offs :
+    ∀ r ∈ mallocng_malloc_libc_malloc_implAtom.relocs,
+      (r.kind = .call26 ∨ r.kind = .jump26) →
+      r.offset ∈ ([0x1a0, 0x1c8, 0x1fc, 0x240, 0x290, 0x2c0, 0x2cc, 0x2ec, 0x2fc, 0x324] : List Nat) := by
+  decide
+
+private theorem mallocImplV4_veneers_loaded {pl : LinkPlacement} (hpl : MallocngPlacement pl) :
+    emp ⊢ ABI.V2.AtomVeneersLoaded mallocng_malloc_libc_malloc_implAtom pl := by
+  refine ABI.V2.atomVeneersLoaded_of_relocs ?_
+  intro r hr hk
+  have hoff := mallocImplV4_call_reloc_offs r hr hk
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+  rcases hoff with h | h | h | h | h | h | h | h | h | h <;> rw [h]
+  · exact hpl.ven_mi_unlock1
+  · exact hpl.ven_mi_errno
+  · exact hpl.ven_mi_mmap
+  · exact hpl.ven_mi_am
+  · exact hpl.ven_mi_lock1
+  · exact hpl.ven_mi_unlock2
+  · exact hpl.ven_mi_munmap
+  · exact hpl.ven_mi_lock2
+  · exact hpl.ven_mi_as
+  · exact hpl.ven_mi_unlock3
+
+private theorem mallocWrap_reloc_offs_malloc :
+    ∀ r ∈ mallocAtom.relocs,
+      (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x0 := by
+  decide
+
+theorem mallocImplV4_lower_l2_noTpidr
+    (onExit : Arm64.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (hpl : MallocngPlacement pl)
+    (hCode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
+    (hLe : ∀ d ∈ mallocImplV4Callees, calleeStack d ≤ maxCalleeStack)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : ABI.V2.CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ mallocImplV4Callees →
+      mallocImpl_ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ ABI.V2.FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpec sig spec)))
+    (hSymDeb : envCtx.symAddr miSymDebruijn4681 = pl.atomAddr debruijn32_4681AtomId)
+    (hSymSc : envCtx.symAddr miSymSizeClasses = pl.atomAddr malloc_size_classesAtomId)
+    (hSymLibc : envCtx.symAddr miSymLibc = pl.symAddr "__libc")
+    (hSymLock : envCtx.symAddr miSymMallocLock = pl.symAddr "__malloc_lock")
+    (hSymCtx : envCtx.symAddr miSymMallocContext = pl.atomAddr malloc_contextAtomId) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id)
+      ctx envCtx mallocImpl_cc (80 + maxCalleeStack) .sysv (FrameChunksAbLayout 80 mallocImplV4Chunks)
+      mallocImplV4L2 := by
+  have hVen : ctx ⊢ ABI.V2.AtomVeneersLoaded mallocng_malloc_libc_malloc_implAtom pl :=
+    Entails.trans (affine_elim ctx) (mallocImplV4_veneers_loaded hpl)
+  refine mallocImpl_lowerSoundWith onExit pl ctx envCtx maxCalleeStack calleeStack
+    hCode hVen hLe hCalls ?_ ?_
+  · intro desc hd
+    simp only [mallocImpl_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymSc]
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymLibc]
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymDeb]
+  · intro desc hd
+    simp only [mallocImpl_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymDeb]
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymLock]
+    · simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, hSymCtx]
+
+theorem mallocImplV4_lower_l2
+    (onExit : Arm64.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (hpl : MallocngPlacement pl)
+    (hCode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
+    (hLe : ∀ d ∈ mallocImplV4Callees, calleeStack d ≤ maxCalleeStack)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : ABI.V2.CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ mallocImplV4Callees →
+      mallocImpl_ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      (ctx ⊢ ABI.V2.FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+        (V4CallSpec.toCallSpec sig spec)))
+    (hSymDeb : envCtx.symAddr miSymDebruijn4681 = pl.atomAddr debruijn32_4681AtomId)
+    (hSymSc : envCtx.symAddr miSymSizeClasses = pl.atomAddr malloc_size_classesAtomId)
+    (hSymLibc : envCtx.symAddr miSymLibc = pl.symAddr "__libc")
+    (hSymLock : envCtx.symAddr miSymMallocLock = pl.symAddr "__malloc_lock")
+    (hSymCtx : envCtx.symAddr miSymMallocContext = pl.atomAddr malloc_contextAtomId) :
+    Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id)
+      ctx envCtx mallocImpl_cc (80 + maxCalleeStack) .sysv (FrameChunksAbLayout 80 mallocImplV4Chunks)
+      mallocImplV4L2 :=
+  (mallocImplV4_lower_l2_noTpidr onExit pl ctx envCtx maxCalleeStack calleeStack
+    hpl hCode hLe hCalls hSymDeb hSymSc hSymLibc hSymLock hSymCtx).to_tpidr
+
+theorem malloc_lower_l2_noTpidr
+    (onExit : Arm64.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx) (calleeStackNeed : Nat)
+    (hpl : MallocngPlacement pl)
+    (hCode : ctx ⊢ CodeAtomLoaded mallocAtom pl)
+    (hCallImpl : ∀ (spec : V4CallSpec SepProp),
+      envCtx.calls mwSymLibcMallocImpl mwCcLibcMallocImpl spec →
+      ctx ⊢ ABI.V2.FnSpecAt onExit (pl.symAddr "__libc_malloc_impl")
+        (V4CallSpec.toCallSpec (ABI.V2.CallSig.c 1 1 calleeStackNeed .sysv) spec)) :
+    Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr mallocAtom.id)
+      ctx envCtx malloc_cc calleeStackNeed .sysv (FrameChunksAbLayout 0 []) mallocWrapV4L2 := by
+  have hVen : ctx ⊢ ABI.V2.AtomVeneersLoaded mallocAtom pl :=
+    Entails.trans (affine_elim ctx) (ABI.V2.atomVeneersLoaded_of_relocs (fun r hr hk => by
+      rw [mallocWrap_reloc_offs_malloc r hr hk]; exact hpl.ven_malloc))
+  have hLower := malloc_lowerSoundWith onExit pl ctx envCtx calleeStackNeed (fun _ => calleeStackNeed)
+    hCode hVen (fun _ _ => Nat.le_refl _) (by
+      intro desc calleeCc sig spec hd hlu hsig hcall
+      simp only [malloc_hints, List.mem_singleton] at hd
+      subst hd
+      have hcc : calleeCc = cc1_1 := Option.some.inj (hlu.symm.trans rfl)
+      subst hcc
+      have hsig_eq : sig = ABI.V2.CallSig.c 1 1 calleeStackNeed .sysv := Option.some.inj (hsig.symm.trans rfl)
+      subst hsig_eq
+      refine ⟨by simp [LinkPlacement.isUndefWeakTarget, hpl.ndef_libc_malloc_impl], ?_⟩
+      simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using hCallImpl spec hcall)
+  simpa only [show malloc_hints.frameSize = 0 from rfl, show malloc_hints.chunks = [] from rfl,
+    Nat.zero_add] using hLower
+
+theorem malloc_lower_l2
+    (onExit : Arm64.Process.ProcessOutcome → Prop)
+    (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (envCtx : Arm64EnvCtx) (calleeStackNeed : Nat)
+    (hpl : MallocngPlacement pl)
+    (hCode : ctx ⊢ CodeAtomLoaded mallocAtom pl)
+    (hCallImpl : ∀ (spec : V4CallSpec SepProp),
+      envCtx.calls mwSymLibcMallocImpl mwCcLibcMallocImpl spec →
+      ctx ⊢ ABI.V2.FnSpecAt onExit (pl.symAddr "__libc_malloc_impl")
+        (V4CallSpec.toCallSpec (ABI.V2.CallSig.c 1 1 calleeStackNeed .sysv) spec)) :
+    Arm64AbiLowerSoundTermTpidrWith onExit (pl.atomAddr mallocAtom.id)
+      ctx envCtx malloc_cc calleeStackNeed .sysv (FrameChunksAbLayout 0 []) mallocWrapV4L2 :=
+  (malloc_lower_l2_noTpidr onExit pl ctx envCtx calleeStackNeed hpl hCode hCallImpl).to_tpidr
+
+/-- Symbol-address assumptions on `envCtx` matching `mallocImpl_hints`. -/
+structure MallocImplEnvOk (pl : LinkPlacement) (envCtx : Arm64EnvCtx) : Prop where
+  symDeb : envCtx.symAddr miSymDebruijn4681 = pl.atomAddr debruijn32_4681AtomId
+  symSc : envCtx.symAddr miSymSizeClasses = pl.atomAddr malloc_size_classesAtomId
+  symLibc : envCtx.symAddr miSymLibc = pl.symAddr "__libc"
+  symLock : envCtx.symAddr miSymMallocLock = pl.symAddr "__malloc_lock"
+  symCtx : envCtx.symAddr miSymMallocContext = pl.atomAddr malloc_contextAtomId
+
+/-- Shorthand for `wpBlockTerm` over `mallocImplV4L2` in `.erased` mode. -/
+abbrev miWp (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
+    (post tailPost : List Val → SepProp)
+    (onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (blkId : BlockId) (args : List Val) : SepProp :=
+  wpBlockTerm arm64V4Arch .erased envCtx cfg mallocImplV4L2 ab post tailPost onExit blkId args
+
+/-- Duplicate persistent `ctx` and extract a persistent fact `A` into `ctx ∗ A ∗ P`. -/
+theorem sep_dup_pers_extract {ctx A P Q : SepProp} [SepPersistent ctx]
+    (hA : ctx ⊢ A) (hCont : (ctx ∗ A ∗ P) ⊢ Q) : (ctx ∗ P) ⊢ Q :=
+  Entails.trans (show (ctx ∗ P) ⊢ (ctx ∗ ctx ∗ P) by sep_frame)
+    (Entails.trans (sepConj_mono_right ctx (sepConj_mono_left P hA)) hCont)
+
+/-- Lift an `AbiCallOk` whose precondition includes persistent `ctx` to one without `ctx` in `pre`. -/
+theorem abiCallOk_of_ctx_in_pre {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {spec : AbiSpec}
+    (h : AbiCallOk onExit entry ctx { spec with pre := fun rb => ctx ∗ spec.pre rb }) :
+    AbiCallOk onExit entry ctx spec := by
+  intro rb cap hsp hcap
+  refine Reaches.dupl_pers (Reaches.mono_pre ?_ (h rb cap hsp hcap))
+  dsimp only
+  sep_frame
+
+/-- `ADRP` page-aligned base plus `:lo12:` offset reconstructs the original 64-bit address. -/
+theorem bv64_add_page_lo12 (a : BitVec 64) :
+    (a &&& 0xfffffffffffff000#64) + (a &&& 0x0000000000000fff#64) = a :=
+  AtomSep.Pure.pageOf_add_lo12Of a
+
+/-- Run a `|==>` ghost update right before a `.store` op that writes to initialized `ptsTo` bytes. -/
+theorem wpOps_store_bupd_full {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar valVar : VarId} {addr : BitVec 64} {oldBs : List (BitVec 8)}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hLen : oldBs.length = w.bytes)
+    (hBupd : P ⊢ |==> (ptsTo addr .full oldBs ∗ R))
+    (hCont : (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
+  refine Entails.trans (Entails.of_eq (emp_sepConj P).symm) ?_
+  refine wpOp_store_bupd_intro arm64V4Arch .erased envCtx cfg ab onExit w addrVar valVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k) ?_
+  rw [hAddr]
+  refine Entails.trans hBupd (bupd_mono ?_)
+  refine Entails.trans (sepConj_mono_left R (show ptsTo addr .full oldBs ⊢ wpWritable arm64V4Arch.logic addr w.bytes by
+    unfold wpWritable
+    refine Entails.trans ?_ (sepOr_intro_right _ _)
+    refine Entails.trans ?_ (sepExists_intro _ oldBs)
+    exact pure_sepConj_intro_left hLen Entails.rfl)) ?_
+  refine sepConj_mono_right _ (sepImp_intro ?_)
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont
+
+/-- Run a `|==>` ghost update right before a `.store` op that writes to `ptsToUninit` bytes. -/
+theorem wpOps_store_bupd_uninit {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {w : MemW} {addrVar valVar : VarId} {addr : BitVec 64}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hBupd : P ⊢ |==> (ptsToUninit addr w.bytes ∗ R))
+    (hCont : (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
+  refine wpOps_cons_store_bupd_erased envCtx cfg ab onExit w addrVar valVar rest env k P R addr
+    hAddr hBupd ?_
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont
+
+/-- Run a `|==>` ghost update right before a `.store .w8` op writing `newV` to `ptsToUninit addr 1`. -/
+theorem wpOps_store_bupd_uninit_w8 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {addr : BitVec 64} {newV : BitVec 8}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w8 newV)
+    (hBupd : P ⊢ |==> (ptsToUninit addr 1 ∗ R))
+    (hCont : (ptsToU8 addr .full newV ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w8 addrVar valVar :: rest) env k := by
+  refine wpOps_store_bupd_uninit (w := .w8) hAddr hBupd ?_
+  rw [hVal]; exact hCont
+
+/-- Run a `|==>` ghost update right before a `.store .w8` op writing `newV` to `ptsToU8 addr .full oldV`. -/
+theorem wpOps_store_bupd_w8 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {addr : BitVec 64} {oldV newV : BitVec 8}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w8 newV)
+    (hBupd : P ⊢ |==> (ptsToU8 addr .full oldV ∗ R))
+    (hCont : (ptsToU8 addr .full newV ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w8 addrVar valVar :: rest) env k := by
+  refine wpOps_store_bupd_full (w := .w8) (oldBs := [oldV]) hAddr rfl hBupd ?_
+  rw [hVal]; exact hCont
+
+/-- Run a `|==>` ghost update right before a `.store .w64` op writing `newV` to `ptsToUninit addr 8`. -/
+theorem wpOps_store_bupd_uninit_w64 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {addr : BitVec 64} {newV : BitVec 64}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp} {P R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hVal : envGet env valVar = .int .w64 newV)
+    (hBupd : P ⊢ |==> (ptsToUninit addr 8 ∗ R))
+    (hCont : (ptsToU64 addr .full newV ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w64 addrVar valVar :: rest) env k := by
+  refine wpOps_store_bupd_uninit (w := .w64) hAddr hBupd ?_
+  rw [hVal]; exact hCont
+
+theorem mi_envGet_zero (v : Val) (env : List Val) : envGet (v :: env) 0 = v := rfl
+theorem mi_envGet_succ (v : Val) (env : List Val) (n : Nat) : envGet (v :: env) (n + 1) = envGet env n := rfl
+theorem mi_argAt_zero (v : Val) (xs : List Val) : argAt (v :: xs) 0 = v := rfl
+theorem mi_argAt_succ (v : Val) (xs : List Val) (n : Nat) : argAt (v :: xs) (n + 1) = argAt xs n := rfl
+theorem mi_val_asInt_same (w : W) (v : BitVec w.bits) : (Val.int w v).asInt w = v := by simp [Val.asInt]
+theorem mi_val_as64_int (v : BitVec 64) : (Val.int .w64 v).as64 = v := rfl
+theorem mi_val_asBool_bool (b : Bool) : (Val.bool b).asBool = b := rfl
+theorem mi_ofInt64_zero : BitVec.ofInt 64 0 = 0#64 := rfl
+theorem mi_ofInt64_ofNat0 : BitVec.ofInt 64 (Int.ofNat 0) = 0#64 := rfl
+theorem mi_sh64_1 : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
+theorem mi_sh64_2 : (2#64 : BitVec 64).toNat % 64 = 2 := rfl
+theorem mi_sh64_3 : (3#64 : BitVec 64).toNat % 64 = 3 := rfl
+theorem mi_sh64_4 : (4#64 : BitVec 64).toNat % 64 = 4 := rfl
+theorem mi_sh64_5 : (5#64 : BitVec 64).toNat % 64 = 5 := rfl
+theorem mi_sh64_6 : (6#64 : BitVec 64).toNat % 64 = 6 := rfl
+theorem mi_sh64_32 : (0x20#64 : BitVec 64).toNat % 64 = 32 := rfl
+theorem mi_sh32_1 : (1#32 : BitVec 32).toNat % 32 = 1 := rfl
+theorem mi_sh32_2 : (2#32 : BitVec 32).toNat % 32 = 2 := rfl
+theorem mi_sh32_4 : (4#32 : BitVec 32).toNat % 32 = 4 := rfl
+theorem mi_sh32_5 : (5#32 : BitVec 32).toNat % 32 = 5 := rfl
+theorem mi_sh32_8 : (8#32 : BitVec 32).toNat % 32 = 8 := rfl
+theorem mi_sh32_27 : (0x1b#32 : BitVec 32).toNat % 32 = 27 := rfl
+
+theorem mi_evalSelect_int {sym : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    (w : W) (b : Bool) (t e : BitVec w.bits) :
+    evalCorePureOp sym ab tls (.select (.int w)) [.bool b, .int w t, .int w e] =
+      .int w (if b then t else e) := by
+  cases b <;> simp [evalCorePureOp, argAt, Val.asBool, Val.ty]
+
+/-- Strip leading `.pure` ops from an op list. -/
+@[expose] def dropPureOps : List Op → List Op
+  | .pure _ _ :: rest => dropPureOps rest
+  | ops => ops
+
+/-- Evaluate all leading `.pure` ops into `env`. -/
+@[expose] def miEvalPureN (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    : List Op → List Val → List Val
+  | .pure op argVars :: rest, env =>
+      miEvalPureN symAddr ab tls rest (evalCorePureOp symAddr ab tls op (envGetList env argVars) :: env)
+  | _, env => env
+
+/-- Single-step `.pure` op rule for `.erased` `wpOps` (used by `v4_pure1` without requiring
+    downstream callers to import `Arm64ErasedSteps`). -/
+theorem mi_wpOps_pure_cons {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pop : CorePureOp} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {P : SepProp}
+    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+      (evalCorePureOp envCtx.symAddr ab cfg.tlsBase pop (envGetList env argVars) :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.pure pop argVars :: rest) env k :=
+  wpOps_cons_pure_erased envCtx cfg ab onExit pop argVars rest env k P h
+
+/-- Step past an entire contiguous run of `.pure` ops in O(1) proof-term size, binding the
+    resulting environment to an atomic variable `env'` (preventing AST blowup in long blocks). -/
+theorem mi_wpOps_evalPureN {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {ops rest : List Op} {env : List Val} {k : List Val → SepProp} {P : SepProp}
+    (hRest : dropPureOps ops = rest)
+    (h : ∀ env' : List Val, env' = miEvalPureN envCtx.symAddr ab cfg.tlsBase ops env →
+      P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
+  subst hRest
+  induction ops generalizing env with
+  | nil => exact h env rfl
+  | cons op rest ih =>
+      cases op with
+      | pure pop argVars => exact mi_wpOps_pure_cons (ih h)
+      | _ => exact h env rfl
+
+/-- `wpTerm_condBr` with pre-evaluated condition and branch argument lists, avoiding any `rw`
+    traversal over `wpBlockTerm` / `SepProp`. -/
+theorem wpTerm_condBr_eq {envCtx : Arm64EnvCtx} {blkId : BlockId}
+    {cont : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {cVar : VarId} {tBlk fBlk : BlockId} {tArgs fArgs : List VarId} {env : List Val} {P : SepProp}
+    {c : Bool} {tVals fVals : List Val}
+    (hc : (envGet env cVar).asBool = c)
+    (ht : envGetList env tArgs = tVals)
+    (hf : envGetList env fArgs = fVals)
+    (h : P ⊢ if c = true then cont tBlk tVals else cont fBlk fVals) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId cont post tailPost (.condBr cVar tBlk tArgs fBlk fArgs) env := by
+  refine wpTerm_condBr_erased envCtx blkId cont post tailPost cVar tBlk tArgs fBlk fArgs env P ?_
+  rw [hc, ht, hf]; exact h
+
+/-- `wpTerm_br` with pre-evaluated branch argument list. -/
+theorem mi_wpTerm_br_eq {envCtx : Arm64EnvCtx} {blkId : BlockId}
+    {cont : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {target : BlockId} {argVars : List VarId} {env : List Val} {P : SepProp}
+    {argVals : List Val}
+    (hArgs : envGetList env argVars = argVals)
+    (h : P ⊢ cont target argVals) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId cont post tailPost (.br target argVars) env := by
+  refine wpTerm_br_erased envCtx blkId cont post tailPost target argVars env P ?_
+  rw [hArgs]; exact h
+
+/-- Evaluate a single `.pure` op, zooming directly to `env.head` (`rhs; arg 8; arg 1`) with zero
+    subterm search and zero traversal of `P`, `rest`, tail `env`, or `k`. -/
+syntax "v4_pure1" : tactic
+macro_rules
+  | `(tactic| v4_pure1) =>
+      `(tactic| (apply mi_wpOps_pure_cons
+                 conv =>
+                   rhs; arg 8; arg 1
+                   dsimp only [envGetList, List.map, List.reverse, List.reverseAux,
+                     mi_envGet_zero, mi_envGet_succ]
+                   try rw [mi_evalSelect_int]
+                   try dsimp only [evalCorePureOp, mi_argAt_zero, mi_argAt_succ, Val.asBool,
+                     L2.cmpPredInvert]
+                   try simp only [mi_val_asInt_same, mi_val_as64_int, mi_val_asBool_bool,
+                     mi_ofInt64_zero, mi_ofInt64_ofNat0, BitVec.add_zero,
+                     evalBinOp, evalUnOp, evalCmpPred, evalOvfPred, W.bits,
+                     mi_sh64_1, mi_sh64_2, mi_sh64_3, mi_sh64_4, mi_sh64_5, mi_sh64_6,
+                     mi_sh64_32, mi_sh32_1, mi_sh32_2, mi_sh32_4, mi_sh32_5, mi_sh32_8, mi_sh32_27]))
+
+/-- Evaluate all leading `.pure` ops in `wpOps` while keeping `env` flat. -/
+syntax "mi_v4_pures" : tactic
+macro_rules
+  | `(tactic| mi_v4_pures) => `(tactic| repeat v4_pure1)
+
+/-- Simplify `envGet`/`envGetList` in the goal after `wpTerm_*` definitionally (O(1) proof term). -/
+syntax "v4_term_simp" : tactic
+macro_rules
+  | `(tactic| v4_term_simp) =>
+      `(tactic| (try dsimp only [envGetList, List.map, List.reverse, List.reverseAux,
+                   mi_envGet_zero, mi_envGet_succ, Val.as64, Val.asBool, W.bits];
+                 try simp only [mi_ofInt64_zero, mi_ofInt64_ofNat0, BitVec.add_zero]))
+
+/-! ## 3. V4 Block Steppers: Prologue (`0 -> 1`), `size_to_class` (`2 -> 6`), & `get_stride` (`40 -> 41`) -/
+
+/-- V4 prologue stepper: blocks `0 -> 1` (`0x00 .. 0x38`), dispatching `req ≤ MAX_MALLOC_REQ`
+    to block `24` (`MMAP_THRESHOLD ≤ req`) or block `2` (`req < MMAP_THRESHOLD`). -/
+theorem step_prologue_blk0 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {P : SepProp} {req : Nat}
+    (_hreq_lo : 1 ≤ req) (hreq_hi : req ≤ Pure.MAX_MALLOC_REQ)
+    (hmmap : Pure.MMAP_THRESHOLD ≤ req →
+      P ⊢ miWp envCtx cfg ab post tailPost onExit 24 [.int .w64 (BitVec.ofNat 64 req)])
+    (hslot : req < Pure.MMAP_THRESHOLD →
+      P ⊢ miWp envCtx cfg ab post tailPost onExit 2 [.int .w64 (BitVec.ofNat 64 req)]) :
+    P ⊢ miWp envCtx cfg ab post tailPost onExit 0 [.int .w64 (BitVec.ofNat 64 req)] := by
+  have hmax : Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
+  have hth : Pure.MMAP_THRESHOLD = 131052 := rfl
+  wp_erased_enter_l2
+  mi_v4_pures
+  apply wpOps_nil_erased
+  apply wpTerm_condBr_erased
+  v4_term_simp
+  have hlim : bvInsertBits 48 16 0xffffffffffffeffe#64 0x0000000000007fff#64 =
+      0x7fffffffffffeffe#64 := by decide
+  have hcmp0 : (0x7fffffffffffeffe#64 : BitVec 64).ult (BitVec.ofNat 64 req) = false := by
+    simp only [BitVec.ult, BitVec.toNat_ofNat, decide_eq_false_iff_not]; omega
+  rw [hlim, hcmp0]; simp only [Bool.false_eq_true, ↓reduceIte]
+  wp_erased_enter_l2
+  mi_v4_pures
+  apply wpOps_nil_erased
+  apply wpTerm_condBr_erased
+  v4_term_simp
+  have hth_bv : bvInsertBits 16 16 0x000000000000ffeb#64 0x0000000000000001#64 =
+      0x1ffeb#64 := by decide
+  rw [BitVec.zero_or, hth_bv]
+  by_cases hm : Pure.MMAP_THRESHOLD ≤ req
+  · have hgt : (0x1ffeb#64 : BitVec 64).ult (BitVec.ofNat 64 req) = true := by
+      simp only [BitVec.ult, BitVec.toNat_ofNat, decide_eq_true_eq]; omega
+    rw [hgt]; simp only [↓reduceIte]; exact hmmap hm
+  · have hle : (0x1ffeb#64 : BitVec 64).ult (BitVec.ofNat 64 req) = false := by
+      simp only [BitVec.ult, BitVec.toNat_ofNat, decide_eq_false_iff_not]; omega
+    rw [hle]; simp only [Bool.false_eq_true, ↓reduceIte]; exact hslot (by omega)
+
+/-- V4 `get_stride` block `40 -> 41` (`0x32c .. 0x344`): reads `g.sc` from `[m + 0x20]` and
+    looks up `g.stride = sizeClassStride g.sc` in `malloc_size_classesAtom`. -/
+theorem step_stride_blk40 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pl : LinkPlacement} {ctx F : SepProp} [SepPersistent ctx]
+    {g : Pure.GroupDesc} {v19 v20 v21 v23 : BitVec 64}
+    (henv : MallocImplEnvOk pl envCtx)
     (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
-    (hx22 : rb.x22 = g.metaAddr)
-    (_hm_al : g.metaAddr.toNat % 8 = 0)
-    (_hm_bnd : g.metaAddr.toNat + 40 ≤ USER_VA_LIMIT)
     (hsc : g.sc < 48)
     (hstride : g.stride = Pure.sizeClassStride g.sc)
-    (hcont : ∀ rb' : MachineRegs,
-      rb'.sp = rb.sp → rb'.x19 = rb.x19 → rb'.x20 = rb.x20 → rb'.x21 = rb.x21 →
-      rb'.x22 = g.metaAddr → rb'.x23 = rb.x23 → rb'.x24 = rb.x24 → rb'.x25 = rb.x25 →
-      rb'.x26 = rb.x26 → rb'.x27 = rb.x27 → rb'.x28 = rb.x28 → rb'.x29 = rb.x29 →
-      rb'.x30 = rb.x30 → rb'.simd = rb.simd →
-      rb'.x4 = BitVec.ofNat 64 g.stride →
-      Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0x344#64)
-        (ctx ∗ regsOwn rb' ∗
-          ptsToU64 (g.metaAddr + 32#64) .full
-            (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗ F)
-        post) :
-    Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0x32c#64)
-      (ctx ∗ regsOwn rb ∗
-        ptsToU64 (g.metaAddr + 32#64) .full
-          (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗ F)
-      post := by
-  apply Reaches.dupl_pers
+    (hcont : (ctx ∗ ptsToU64 (g.metaAddr + 32#64) .full
+        (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗ F) ⊢
+      miWp envCtx cfg ab post tailPost onExit 41
+        [.int .w64 v20, .int .w64 v19, .int .w64 v21, .int .w64 g.metaAddr,
+         .int .w64 v23, .int .w64 (BitVec.ofNat 64 g.stride)]) :
+    (ctx ∗ ptsToU64 (g.metaAddr + 32#64) .full
+        (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages) ∗ F) ⊢
+      miWp envCtx cfg ab post tailPost onExit 40
+        [.int .w64 v20, .int .w64 v19, .int .w64 v21, .int .w64 g.metaAddr, .int .w64 v23] := by
   have hlsl1 : (BitVec.ofNat 64 g.sc <<< 1) = BitVec.ofNat 64 (2 * g.sc) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega : g.sc < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : 2 * g.sc < 2 ^ 64)]; omega
-  have hmsc_id : malloc_size_classesAtom.id = malloc_size_classesAtomId := rfl
-  have hro : ctx ⊢ ptsToU16 (pl.atomAddr malloc_size_classesAtomId + (BitVec.ofNat 64 g.sc <<< 1))
-      .discarded (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) := by
-    rw [← hmsc_id, hlsl1]
-    exact Entails.trans hsc_ro (roData_sizeClass_u16 (pl := pl) hsc)
-  refine Reaches.mono_pre (sepConj_mono_left _ hro) ?_
-  generalize hu16 : BitVec.ofNat 16 (Pure.sizeClassUnits g.sc) = u16Val
-  have hm32_bnd : (g.metaAddr + 32#64).toNat + 2 ≤ 2 ^ 64 := by
-    have : USER_VA_LIMIT < 2 ^ 64 := by decide
-    have := _hm_bnd
-    bv_omega
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx22]
+  have hro : ctx ⊢ ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc))
+      .discarded (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) :=
+    Entails.trans hsc_ro (roData_sizeClass_u16 (pl := pl) hsc)
+  refine sep_dup_pers_extract hro ?_
   rw [mi_ptsToU64_eq_u16_rest (g.metaAddr + 32#64)]
-  sym_steps 4
-  have hx1_eq :
-      ((BitVec.zeroExtend 64
-        ((Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages).extractLsb' 0 16)) >>> 6) &&&
-        BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) =
-      BitVec.ofNat 64 g.sc :=
-    mi_packMetaFlags_lo16_ubfx6 (by omega)
-  rw [hx1_eq]
-  sym_steps 2
-  rw [← sepConj_assoc (ptsToU16 (g.metaAddr + 32#64) _ _), ← mi_ptsToU64_eq_u16_rest]
-  refine reaches_bind_regs fun rb' hrb' => ?_
-  have hx4 : rb'.x4 = BitVec.ofNat 64 g.stride := by
-    rw [hrb', hstride, ← hu16]
-    dsimp only [Pure.sizeClassStride, Pure.UNIT]
+  wp_erased_enter_l2
+  mi_v4_pures
+  let rest0 : SepProp :=
+    ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc)) .discarded
+      (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) ∗
+    ctx ∗
+    ptsTo (g.metaAddr + 32#64 + 2#64) .full
+      ((leBytes64 (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages)).drop 2) ∗ F
+  refine Entails.trans (Q := ptsToU16 (g.metaAddr + 32#64) .full
+      ((Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages).extractLsb' 0 16) ∗ rest0)
+    (by dsimp only [rest0]; sep_perm) (wpOps_load_u16_erased rfl ?_)
+  mi_v4_pures
+  let rest1 : SepProp :=
+    ptsToU16 (g.metaAddr + 32#64) .full
+      ((Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages).extractLsb' 0 16) ∗
+    ctx ∗
+    ptsTo (g.metaAddr + 32#64 + 2#64) .full
+      ((leBytes64 (Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages)).drop 2) ∗ F
+  refine Entails.trans (Q := ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc))
+      .discarded (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) ∗ rest1)
+    (by dsimp only [rest0, rest1]; sep_perm) (wpOps_load_u16_erased (by
+      v4_term_simp
+      rw [henv.symSc]
+      have h6 := mi_packMetaFlags_lo16_ubfx6 (lastIdx := g.lastIdx) (freeable := g.freeable)
+        (sc := g.sc) (mapPages := g.mapPages) (by omega)
+      change pl.atomAddr malloc_size_classesAtomId +
+          ((BitVec.zeroExtend 64
+            ((Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages).extractLsb' 0 16) >>> 6 &&& 0x3f#64) <<< 1) = _
+      rw [h6, hlsl1]) ?_)
+  mi_v4_pures
+  apply wpOps_nil_erased
+  apply wpTerm_br_erased
+  v4_term_simp
+  have hstr_val :
+      BitVec.zeroExtend 64 (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) <<< 4 =
+      BitVec.ofNat 64 g.stride := by
+    rw [hstride]; dsimp only [Pure.sizeClassStride, Pure.UNIT]
     have hu_lt : Pure.sizeClassUnits g.sc < 65536 := by
       have := (Pure.sizeClassStride_bounds hsc).2
       unfold Pure.sizeClassStride Pure.UNIT at this; omega
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt hu_lt,
       Nat.mod_eq_of_lt (by omega : Pure.sizeClassUnits g.sc < 2 ^ 64)]; omega
-  refine Reaches.mono_pre ?_
-    (hcont rb' (by rw [hrb']) (by rw [hrb']) (by rw [hrb']) (by rw [hrb'])
-      (by rw [hrb']) (by rw [hrb']) (by rw [hrb']) (by rw [hrb'])
-      (by rw [hrb']) (by rw [hrb']) (by rw [hrb']) (by rw [hrb'])
-      (by rw [hrb']) (by rw [hrb']) hx4)
-  sep_frame
+  change _ ⊢ miWp envCtx cfg ab post tailPost onExit 41
+    [.int .w64 v20, .int .w64 v19, .int .w64 v21, .int .w64 g.metaAddr, .int .w64 v23,
+     .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 (Pure.sizeClassUnits g.sc)) <<< 4)]
+  rw [hstr_val]
+  refine Entails.trans ?_ hcont
+  rw [mi_ptsToU64_eq_u16_rest (g.metaAddr + 32#64)]
+  dsimp only [rest1]; sep_frame
 
-/-! ## 3. Slotted `size_to_class` (`0x03c .. 0x0c4`, FVar-Abstracted `.rodata` Loads) -/
-
-def sbfmSxtw64 (v : BitVec 64) : BitVec 64 :=
-  v &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-    (if v.getLsbD 31 = true then 0xffffffffffffffff#64 else 0#64) &&&
-      ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)
-
-theorem mi_sbfmSxtw64_ofNat_lt2p31 {n : Nat} (hn : n < 2 ^ 31) :
-    sbfmSxtw64 (BitVec.ofNat 64 n) = BitVec.ofNat 64 n := by
-  unfold sbfmSxtw64; rw [getLsbD_ofNat_false_of_lt hn]
-  simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zero_and, BitVec.or_zero]
-  apply BitVec.eq_of_toNat_eq; change (n % 2 ^ 64 &&& 4294967295) = n % 2 ^ 64
-  rw [Nat.and_two_pow_sub_one_eq_mod _ 32, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
-
-theorem sbfmSxtw64_ofNat_lt48 {n : Nat} (hn : n < 48) :
-    sbfmSxtw64 (BitVec.ofNat 64 n) = BitVec.ofNat 64 n :=
-  mi_sbfmSxtw64_ofNat_lt2p31 (by omega)
+private theorem bv64_shl32_ashr32_ofNat_lt48 {n : Nat} (hn : n < 48) :
+    (BitVec.ofNat 64 n <<< 32).sshiftRight 32 = BitVec.ofNat 64 n :=
+  (by decide : ∀ k : Fin 48,
+    (BitVec.ofNat 64 k.val <<< 32).sshiftRight 32 = BitVec.ofNat 64 k.val) ⟨n, hn⟩
 
 private theorem sxtw32_lsl1_ofNat {n : Nat} (hn : n < 48) :
-    ((BitVec.ofNat 64 n).truncate 32).signExtend 64 <<< 1 = BitVec.ofNat 64 (2 * n) := by
-  have htr : (BitVec.ofNat 64 n).truncate 32 = BitVec.ofNat 32 n := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
-  have hse : (BitVec.ofNat 32 n).signExtend 64 = BitVec.ofNat 64 n := by
+    (BitVec.ofNat 32 n).signExtend 64 <<< 1 = BitVec.ofNat 64 (2 * n) :=
+  (by decide : ∀ k : Fin 48,
+    (BitVec.ofNat 32 k.val).signExtend 64 <<< 1 = BitVec.ofNat 64 (2 * k.val)) ⟨n, hn⟩
+
+private theorem blk3_base_arith (bDeb : BitVec 8) (hk_lo : 1 ≤ bDeb.toNat) (hk_hi : bDeb.toNat ≤ 12) :
+    let base := (bDeb.toNat - 1) * 4
+    (BitVec.zeroExtend 32 bDeb - 1#32) <<< 2 = BitVec.ofNat 32 base ∧
+    ((BitVec.zeroExtend 32 bDeb - 1#32) <<< 2) + 1#32 = BitVec.ofNat 32 (base + 1) ∧
+    ((BitVec.zeroExtend 32 bDeb - 1#32) <<< 2) + 2#32 = BitVec.ofNat 32 (base + 2) := by
+  revert bDeb hk_lo hk_hi; decide
+
+private theorem blk3_cur64 {cur : Nat} (hcur : cur < 48) :
+    BitVec.zeroExtend 64 (BitVec.ofNat 32 cur) = BitVec.ofNat 64 cur :=
+  (by decide : ∀ c : Fin 48, BitVec.zeroExtend 64 (BitVec.ofNat 32 c.val) = BitVec.ofNat 64 c.val) ⟨cur, hcur⟩
+
+private theorem blk3_cur1 {cur : Nat} (hcur : cur < 48) :
+    BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 cur) + 1#32) =
+      BitVec.ofNat 64 (cur + 1) :=
+  (by decide : ∀ c : Fin 48, BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 c.val) + 1#32) =
+    BitVec.ofNat 64 (c.val + 1)) ⟨cur, hcur⟩
+
+private theorem bv32_ze64_eq_ofNat (v : BitVec 32) :
+    BitVec.zeroExtend 64 v = BitVec.ofNat 64 v.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
+
+/-- Evaluate a single `.pure` step of `miEvalPureN`, binding the new value via `let` / `have`
+    when needed to avoid expression duplication. -/
+theorem evalPureN_pure (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (op : CorePureOp) (argVars : List VarId) (rest : List Op) (env : List Val) :
+    miEvalPureN symAddr ab tls (.pure op argVars :: rest) env =
+      miEvalPureN symAddr ab tls rest (evalCorePureOp symAddr ab tls op (envGetList env argVars) :: env) :=
+  rfl
+
+private def blk3PrefixOps : List Op :=
+  [Op.pure (CorePureOp.const W.w64 1#64) [], Op.pure (CorePureOp.bin BinOp.add W.w64) [1, 0],
+   Op.pure (CorePureOp.const W.w32 0xe629#32) [], Op.pure (CorePureOp.const W.w32 0x76b#32) [],
+   Op.pure (CorePureOp.insertBits W.w32 16 16) [1, 0], Op.pure (CorePureOp.symAddr 0 0) [],
+   Op.pure (CorePureOp.const W.w64 0xfffffffffffff000#64) [],
+   Op.pure (CorePureOp.bin BinOp.and W.w64) [1, 0], Op.pure (CorePureOp.trunc W.w64 W.w32) [6],
+   Op.pure (CorePureOp.const W.w32 2#32) [], Op.pure (CorePureOp.bin BinOp.lshr W.w32) [1, 0],
+   Op.pure (CorePureOp.symAddr 0 0) [], Op.pure (CorePureOp.const W.w64 0xfff#64) [],
+   Op.pure (CorePureOp.bin BinOp.and W.w64) [1, 0], Op.pure (CorePureOp.bin BinOp.add W.w64) [6, 0],
+   Op.pure (CorePureOp.trunc W.w64 W.w32) [13], Op.pure (CorePureOp.const W.w32 1#32) [],
+   Op.pure (CorePureOp.bin BinOp.lshr W.w32) [1, 0], Op.pure (CorePureOp.bin BinOp.or W.w32) [7, 0],
+   Op.pure (CorePureOp.symAddr 1 0) [], Op.pure (CorePureOp.const W.w32 2#32) [],
+   Op.pure (CorePureOp.bin BinOp.lshr W.w32) [2, 0], Op.pure (CorePureOp.bin BinOp.or W.w32) [3, 0],
+   Op.pure (CorePureOp.const W.w32 4#32) [], Op.pure (CorePureOp.bin BinOp.lshr W.w32) [1, 0],
+   Op.pure (CorePureOp.bin BinOp.or W.w32) [2, 0], Op.pure (CorePureOp.const W.w32 8#32) [],
+   Op.pure (CorePureOp.bin BinOp.lshr W.w32) [1, 0], Op.pure (CorePureOp.bin BinOp.or W.w32) [2, 0],
+   Op.pure (CorePureOp.const W.w32 1#32) [], Op.pure (CorePureOp.bin BinOp.add W.w32) [1, 0],
+   Op.pure (CorePureOp.un UnOp.not W.w32) [2], Op.pure (CorePureOp.bin BinOp.and W.w32) [1, 0],
+   Op.pure (CorePureOp.bin BinOp.mul W.w32) [0, 28], Op.pure (CorePureOp.const W.w32 0x1b#32) [],
+   Op.pure (CorePureOp.bin BinOp.lshr W.w32) [1, 0], Op.pure (CorePureOp.zext W.w32 W.w64) [0],
+   Op.pure (CorePureOp.bin BinOp.add W.w64) [22, 0]]
+
+/-- Evaluate the 38-op bit-smearing prefix of `BLK 3` cleanly so the 5-stage bit-smear never
+    expands inside `wpOps` or the kernel. -/
+private theorem blk3_eval_prefix {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64} {tls : BitVec 64}
+    {pl : LinkPlacement} {req q : Nat} {rest : List Op} {env1 : List Val}
+    (henv : MallocImplEnvOk pl envCtx) (hq : q < 8191)
+    (henv1 : miEvalPureN envCtx.symAddr ab tls (blk3PrefixOps ++ Op.load MemW.w8 0 :: rest)
+      [.int .w64 (BitVec.ofNat 64 q), .int .w64 (BitVec.ofNat 64 req)] = env1) :
+    (envGet env1 0).as64 =
+      pl.atomAddr debruijn32_4681AtomId +
+        BitVec.ofNat 64 (Pure.sizeClassDebruijnIdx (BitVec.ofNat 32 (q + 1))) ∧
+    envGet env1 18 = .int .w64 (pl.atomAddr malloc_size_classesAtomId) ∧
+    envGet env1 36 = .int .w64 (BitVec.ofNat 64 (q + 1)) ∧
+    envGet env1 39 = .int .w64 (BitVec.ofNat 64 req) := by
+  have hadd_q1 : BitVec.ofNat 64 q + 1#64 = BitVec.ofNat 64 (q + 1) := by
     apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_signExtend]
-    have hmsb : (BitVec.ofNat 32 n).msb = false := by
-      rw [BitVec.msb_eq_false_iff_two_mul_lt]; simp [Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]; omega
-    simp [hmsb, Nat.mod_eq_of_lt (by omega : n < 2 ^ 32), Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
-  rw [htr, hse]; apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 2 * n < 2 ^ 64)]; omega
-
-private theorem sw32_64 (x : BitVec 32) : BitVec.setWidth 32 (BitVec.setWidth 64 x) = x := by ext i hi; simp
-private theorem sw32_or (a b : BitVec 64) :
-    BitVec.setWidth 32 (a ||| b) = BitVec.setWidth 32 a ||| BitVec.setWidth 32 b := by ext i hi; simp
-private theorem sw32_and (a b : BitVec 64) :
-    BitVec.setWidth 32 (a &&& b) = BitVec.setWidth 32 a &&& BitVec.setWidth 32 b := by ext i hi; simp
-private theorem sw32_not (a : BitVec 64) :
-    BitVec.setWidth 32 (~~~a) = ~~~BitVec.setWidth 32 a := by ext i hi; simp
-private theorem debruijn_const32_eq :
-    BitVec.setWidth 32
-      (BitVec.setWidth 64 (BitVec.setWidth 32 58921#64) &&& 0xffffffff0000ffff#64 |||
-        124452864#64) = 0x076be629#32 := by
-  have htr_a : BitVec.setWidth 32 (BitVec.setWidth 64 (BitVec.setWidth 32 58921#64)) = 58921#32 := by
-    apply BitVec.eq_of_toNat_eq; simp
-  have htr_m : BitVec.setWidth 32 0xffffffff0000ffff#64 = 65535#32 := by
-    apply BitVec.eq_of_toNat_eq; simp
-  have htr_b : BitVec.setWidth 32 124452864#64 = 124452864#32 := by
-    apply BitVec.eq_of_toNat_eq; simp
-  rw [sw32_or, sw32_and, htr_a, htr_m, htr_b]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_ofNat, hi, decide_true,
-    Bool.true_and, Nat.testBit_eq_decide_div_mod_eq]
-  exact (by decide : ∀ k : Fin 32,
-    ((decide (58921 / 2 ^ k.val % 2 = 1) && decide (65535 / 2 ^ k.val % 2 = 1)) ||
-      decide (124452864 / 2 ^ k.val % 2 = 1)) =
-    decide (0x076be629 / 2 ^ k.val % 2 = 1)) ⟨i, hi⟩
-private theorem sw32_shr64 (x : BitVec 32) (s : Nat) :
-    BitVec.setWidth 32 (BitVec.setWidth 64 x >>> s) = x >>> s := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64)),
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt)]
-private theorem sw32_shl64 (x : BitVec 32) (s : Nat) :
-    BitVec.setWidth 32 (BitVec.setWidth 64 x <<< s) = x <<< s := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
-
-/-- FVar-abstracted stepper for the `9 < q < 8191` branch `0x04c .. 0x0c4` of `size_to_class`. -/
-private theorem step_sizeToClass_large_4c {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb0 rb : MachineRegs}
-    {req q idx k base cur : Nat} {bDeb : BitVec 8} {u1 uCur : BitVec 16}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
-    (hq_hi : q < 8191)
-    (_hidx_lt : idx < 32)
-    (hidx_eq : Pure.sizeClassDebruijnIdx (BitVec.ofNat 32 (q + 1)) = idx)
-    (hk_eq : bDeb.toNat = k) (hk_lo : 3 ≤ k) (hk_hi : k ≤ 12)
-    (hbase : base = (k - 1) * 4)
-    (hcur : cur = if u1.toNat < q + 1 then base + 2 else base)
-    (hf : MallocImplFrame rb0 rb)
-    (hx20 : rb.x20 = BitVec.ofNat 64 req)
-    (hx19 : rb.x19 = BitVec.ofNat 64 q)
-    (hcont : ∀ rb' : MachineRegs,
-      MallocImplFrame rb0 rb' → rb'.x20 = BitVec.ofNat 64 req →
-      rb'.x19 = BitVec.ofNat 64 (if uCur.toNat < q + 1 then cur + 1 else cur) →
-      rb'.x21 = BitVec.ofNat 64 (if uCur.toNat < q + 1 then cur + 1 else cur) →
-      Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0xc4#64)
-        (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0x4c#64)
-      (ctx ∗ regsOwn rb ∗
-        ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗
-        ptsToU16 (pl.atomAddr malloc_size_classesAtomId +
-          BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
-        ptsToU16 (pl.atomAddr malloc_size_classesAtomId +
-          BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ F)
-      post := by
-  let uNeed := q + 1
-  have hb3_lt : base + 3 < 48 := by omega
-  have hcur_lt : cur < 48 := by rw [hcur]; split <;> omega
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx20, hx19]
-  sym_steps 16
-  refine reaches_bind_regs fun rb1 hrb1 => ?_
-  have hf1 : MallocImplFrame rb0 rb1 := by
-    rw [hrb1]; exact ⟨hf.sp_eq, hf.x26_eq, hf.x27_eq, hf.x28_eq,
-      hf.d8_eq, hf.d9_eq, hf.d10_eq, hf.d11_eq, hf.d12_eq, hf.d13_eq, hf.d14_eq, hf.d15_eq⟩
-  have hx20_1 : rb1.x20 = BitVec.ofNat 64 req := by rw [hrb1]
-  have hx1_1 : rb1.x1 = BitVec.ofNat 64 uNeed := by
-    rw [hrb1]; apply BitVec.eq_of_toNat_eq
-    simp [uNeed, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : q < 2 ^ 64),
+    simp [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : q < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
-  have hx2_1 : rb1.x2 = pl.atomAddr malloc_size_classesAtomId := by rw [hrb1]
-  have hx3_1 : rb1.x3 = pl.atomAddr debruijn32_4681AtomId := by
-    rw [hrb1]; dsimp only; exact add_pageOf_lo12Of _
-  have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-  have hze32 : ∀ u : BitVec 32, BitVec.setWidth 64 u = BitVec.ofNat 64 u.toNat := by
-    intro u; have := u.isLt; apply BitVec.eq_of_toNat_eq; simp
-  have hx0_idx : BitVec.zeroExtend 64 (BitVec.truncate 32 rb1.x0) = BitVec.ofNat 64 idx := by
-    have hw1 : BitVec.setWidth 32 (BitVec.ofNat 64 q + 1#64) = BitVec.ofNat 32 (q + 1) := by
-      apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : q < 2 ^ 64), Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
-    have hc0 : BitVec.setWidth 32 0#64 = 0#32 := rfl
-    have hc1 : BitVec.setWidth 32 1#64 = 1#32 := rfl
-    rw [hrb1, ← hidx_eq]
-    dsimp only [Pure.sizeClassDebruijnIdx, Pure.sizeClassBitSmearP2, Pure.sizeClassBitSmear,
-      BitVec.truncate, BitVec.zeroExtend]
-    simp only [hubfm, ↓reduceIte, debruijn_const32_eq, hw1, hc0, hc1]
-    simp only [BitVec.zero_add, sw32_64, sw32_or, sw32_and, sw32_not, sw32_shr64]
-    exact hze32 _
-  rw [← hx0_idx]
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb1, hx3_1, hx2_1, hx1_1, hx20_1]
-  sym_steps 5
-  refine reaches_bind_regs fun rb2 hrb2 => ?_
-  have hf2 : MallocImplFrame rb0 rb2 := by
-    rw [hrb2]; exact ⟨hf1.sp_eq, hf1.x26_eq, hf1.x27_eq, hf1.x28_eq,
-      hf1.d8_eq, hf1.d9_eq, hf1.d10_eq, hf1.d11_eq, hf1.d12_eq, hf1.d13_eq, hf1.d14_eq, hf1.d15_eq⟩
-  have hx20_2 : rb2.x20 = BitVec.ofNat 64 req := by rw [hrb2]
-  have hx1_2 : rb2.x1 = BitVec.ofNat 64 uNeed := by rw [hrb2]
-  have hx2_2 : rb2.x2 = pl.atomAddr malloc_size_classesAtomId := by rw [hrb2]
-  have hb8_32 : (BitVec.setWidth 32 bDeb).toNat = k := by
-    simp [hk_eq, Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)]
-  have hbase_19 : rb2.x19 = BitVec.ofNat 64 base := by
-    rw [hrb2, hbase]; dsimp only [BitVec.truncate, BitVec.zeroExtend]
-    simp only [decide_true, ↓reduceIte, sw32_64, sw32_shl64]; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_shiftLeft, BitVec.toNat_sub, hb8_32]; omega
-  have hx3_b1 : rb2.x3 = BitVec.ofNat 64 (base + 1) := by
-    rw [hrb2, hbase]; dsimp only [BitVec.truncate, BitVec.zeroExtend]
-    simp only [decide_true, ↓reduceIte, sw32_64, sw32_shl64]; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_sub, hb8_32]; omega
-  have hx0_b2 : rb2.x0 = BitVec.ofNat 64 (base + 2) := by
-    rw [hrb2, hbase]; dsimp only [BitVec.truncate, BitVec.zeroExtend]
-    simp only [decide_true, ↓reduceIte, sw32_64, sw32_shl64]; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_sub, hb8_32]; omega
-  rw [← sxtw32_lsl1_ofNat (show base + 1 < 48 by omega)]
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb2, hx3_b1, hx0_b2, hbase_19, hx2_2, hx1_2, hx20_2]
-  sym_steps 4
-  refine reaches_bind_regs fun rb3 hrb3 => ?_
-  have hf3 : MallocImplFrame rb0 rb3 := by
-    rw [hrb3]; exact ⟨hf2.sp_eq, hf2.x26_eq, hf2.x27_eq, hf2.x28_eq,
-      hf2.d8_eq, hf2.d9_eq, hf2.d10_eq, hf2.d11_eq, hf2.d12_eq, hf2.d13_eq, hf2.d14_eq, hf2.d15_eq⟩
-  have hx20_3 : rb3.x20 = BitVec.ofNat 64 req := by rw [hrb3]
-  have hx1_3 : rb3.x1 = BitVec.ofNat 64 uNeed := by rw [hrb3]
-  have hx2_3 : rb3.x2 = pl.atomAddr malloc_size_classesAtomId := by rw [hrb3]
-  have hhi_eq : (u1.zeroExtend 64 < BitVec.ofNat 64 uNeed) ↔ u1.toNat < uNeed := by
-    rw [BitVec.lt_def]
-    simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (Nat.lt_trans u1.isLt (by decide : 2 ^ 16 < 2 ^ 64)),
-      Nat.mod_eq_of_lt (by omega : uNeed < 2 ^ 64)]
-  have hx19_cur : rb3.x19 = BitVec.ofNat 64 cur := by
-    rw [hrb3, hcur]
-    by_cases hc : u1.toNat < q + 1
-    · simp only [hc, decide_eq_true (hhi_eq.mpr hc), ↓reduceIte]; apply BitVec.eq_of_toNat_eq
-      simp [Nat.mod_eq_of_lt (by omega : base + 2 < 2 ^ 32), Nat.mod_eq_of_lt (by omega : base + 2 < 2 ^ 64)]
-    · simp only [hc, decide_eq_false (fun h => hc (hhi_eq.mp h)), Bool.false_eq_true, ↓reduceIte]
-      apply BitVec.eq_of_toNat_eq
-      simp [Nat.mod_eq_of_lt (by omega : base < 2 ^ 32), Nat.mod_eq_of_lt (by omega : base < 2 ^ 64)]
-  have hx21_cur : rb3.x21 = BitVec.ofNat 64 cur := by
-    have : rb3.x21 = sbfmSxtw64 rb3.x19 := by subst hrb3; rfl
-    rw [this, hx19_cur, sbfmSxtw64_ofNat_lt48 hcur_lt]
-  rw [← sxtw32_lsl1_ofNat hcur_lt]
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb3, hx19_cur, hx21_cur, hx2_3, hx1_3, hx20_3]
-  sym_steps 2
-  have hls_cur : (BitVec.ofNat 64 uNeed ≤ uCur.zeroExtend 64) ↔ uNeed ≤ uCur.toNat := by
-    rw [BitVec.le_def]
-    simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (Nat.lt_trans uCur.isLt (by decide : 2 ^ 16 < 2 ^ 64)),
-      Nat.mod_eq_of_lt (by omega : uNeed < 2 ^ 64)]
-  sym_branch hle_c
-  · have hle_u : uNeed ≤ uCur.toNat := hls_cur.mp (by simpa using hle_c)
-    have hout : (if uCur.toNat < q + 1 then cur + 1 else cur) = cur := by
-      simp [show ¬(uCur.toNat < q + 1) by omega]
-    refine reaches_bind_regs fun rb' hrb' => Reaches.mono_pre (by sep_frame) (hcont rb'
-      (by rw [hrb']; exact ⟨hf3.sp_eq, hf3.x26_eq, hf3.x27_eq, hf3.x28_eq,
-        hf3.d8_eq, hf3.d9_eq, hf3.d10_eq, hf3.d11_eq, hf3.d12_eq, hf3.d13_eq, hf3.d14_eq, hf3.d15_eq⟩)
-      (by rw [hrb']) (by rw [hrb', hout]) (by rw [hrb', hout]))
-  · have hlt_u : uCur.toNat < q + 1 := by
-      have hnl : ¬(BitVec.ofNat 64 uNeed ≤ uCur.zeroExtend 64) := by simpa using hle_c
-      exact Classical.byContradiction fun hge => hnl (hls_cur.mpr (by omega))
-    have hout : (if uCur.toNat < q + 1 then cur + 1 else cur) = cur + 1 := by simp [hlt_u]
-    have hc1_lt : cur + 1 < 48 := by rw [hcur]; split <;> omega
-    sym_steps 2
-    refine reaches_bind_regs fun rb' hrb' => ?_
-    have hx19_c1 : rb'.x19 = BitVec.ofNat 64 (cur + 1) := by
-      rw [hrb']; apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : cur < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : cur + 1 < 2 ^ 32), Nat.mod_eq_of_lt (by omega : cur + 1 < 2 ^ 64)]
-    have hx21_c1 : rb'.x21 = BitVec.ofNat 64 (cur + 1) := by
-      have : rb'.x21 = sbfmSxtw64 rb'.x19 := by subst hrb'; rfl
-      rw [this, hx19_c1, sbfmSxtw64_ofNat_lt48 hc1_lt]
-    refine Reaches.mono_pre (by sep_frame) (hcont rb'
-      (by rw [hrb']; exact ⟨hf3.sp_eq, hf3.x26_eq, hf3.x27_eq, hf3.x28_eq,
-        hf3.d8_eq, hf3.d9_eq, hf3.d10_eq, hf3.d11_eq, hf3.d12_eq, hf3.d13_eq, hf3.d14_eq, hf3.d15_eq⟩)
-      (by rw [hrb']) (by rw [hx19_c1, hout]) (by rw [hx21_c1, hout]))
+  have htr_q1 : BitVec.truncate 32 (BitVec.ofNat 64 (q + 1)) = BitVec.ofNat 32 (q + 1) := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
+  have hmul_const : bvInsertBits 16 16 0x0000e629#32 0x0000076b#32 = 0x076be629#32 := by decide
+  have hdeb_addr :
+      (envCtx.symAddr 0 &&& 0xfffffffffffff000#64) + (envCtx.symAddr 0 &&& 0xfff#64) =
+      pl.atomAddr debruijn32_4681AtomId := by
+    rw [henv.symDeb, bv64_add_page_lo12]
+  generalize hs1 : (BitVec.ofNat 32 (q + 1) >>> 2 ||| BitVec.ofNat 32 (q + 1) >>> 1) = s1
+  generalize hs2 : (s1 ||| s1 >>> 2) = s2
+  generalize hs4 : (s2 ||| s2 >>> 4) = s4
+  generalize hs8 : (s4 ||| s4 >>> 8) = s8
+  generalize hp2 : ((s8 + 1#32) &&& ~~~s8) = p2
+  have hidx : Pure.sizeClassDebruijnIdx (BitVec.ofNat 32 (q + 1)) = ((p2 * 0x076be629#32) >>> 27).toNat := by
+    dsimp only [Pure.sizeClassDebruijnIdx, Pure.sizeClassBitSmearP2, Pure.sizeClassBitSmear]
+    rw [hs1, hs2, hs4, hs8, hp2]
+  replace henv1 := henv1.symm
+  dsimp only [blk3PrefixOps, List.cons_append, List.nil_append] at henv1
+  repeat (
+    rw [evalPureN_pure] at henv1
+    conv at henv1 =>
+      pattern (evalCorePureOp _ _ _ _ _)
+      dsimp only [envGetList, List.map, mi_envGet_zero, mi_envGet_succ,
+        evalCorePureOp, mi_argAt_zero, mi_argAt_succ]
+      try simp only [mi_val_asInt_same, mi_val_as64_int, mi_ofInt64_zero, BitVec.add_zero,
+        evalBinOp, evalUnOp, W.bits,
+        mi_sh32_1, mi_sh32_2, mi_sh32_4, mi_sh32_8, mi_sh32_27,
+        henv.symSc, hadd_q1, htr_q1, hmul_const, hdeb_addr, hs1, hs2, hs4, hs8, hp2])
+  dsimp only [miEvalPureN] at henv1
+  subst henv1
+  refine ⟨?_, rfl, rfl, rfl⟩
+  dsimp only [mi_envGet_zero, Val.as64]
+  rw [hidx]; congr 1; exact bv32_ze64_eq_ofNat _
 
-theorem step_sizeToClass_3c_to_c4 {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb0 rb : MachineRegs} {req : Nat}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded mallocng_malloc_libc_malloc_implAtom pl)
+set_option maxRecDepth 1500 in
+/-- V4 `size_to_class` stepper: blocks `2 -> 3/4/5 -> 6` (`0x3c .. 0xc4`), computing
+    `sc = Pure.sizeToClass req` into both `x19` and `x21`. -/
+theorem step_sizeToClass_blk2 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pl : LinkPlacement} {ctx F : SepProp} [SepPersistent ctx]
+    {req : Nat}
+    (henv : MallocImplEnvOk pl envCtx)
     (hdeb : ctx ⊢ RODataAtomLoaded debruijn32_4681Atom pl)
     (hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl)
     (_hreq_lo : 1 ≤ req) (hreq_hi : req < Pure.MMAP_THRESHOLD)
-    (hf : MallocImplFrame rb0 rb) (hx20 : rb.x20 = BitVec.ofNat 64 req)
-    (hcont : ∀ rb' : MachineRegs,
-      MallocImplFrame rb0 rb' → rb'.x20 = BitVec.ofNat 64 req →
-      rb'.x19 = BitVec.ofNat 64 (Pure.sizeToClass req) →
-      rb'.x21 = BitVec.ofNat 64 (Pure.sizeToClass req) →
-      Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0xc4#64)
-        (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id + 0x3c#64)
-      (ctx ∗ regsOwn rb ∗ F) post := by
+    (hcont : (ctx ∗ F) ⊢ miWp envCtx cfg ab post tailPost onExit 6
+      [.int .w64 (BitVec.ofNat 64 req),
+       .int .w64 (BitVec.ofNat 64 (Pure.sizeToClass req)),
+       .int .w64 (BitVec.ofNat 64 (Pure.sizeToClass req))]) :
+    (ctx ∗ F) ⊢ miWp envCtx cfg ab post tailPost onExit 2 [.int .w64 (BitVec.ofNat 64 req)] := by
   have hth : Pure.MMAP_THRESHOLD = 131052 := rfl
   let q := (req + 3) / 16
   have hq_hi : q < 8191 := by omega
@@ -714,32 +1024,35 @@ theorem step_sizeToClass_3c_to_c4 {onExit : ProcessOutcome → Prop}
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_ushiftRight, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : q < 2 ^ 64)]; omega
-  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx20]
-  sym_steps 4
-  sym_branch hls
-  · have hq_le9 : q ≤ 9 := by
-      have htn := BitVec.le_def.mp (show BitVec.ofNat 64 req + 3#64 ≤ 159#64 by simpa using hls)
-      simp [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64)] at htn; omega
+  wp_erased_enter_l2
+  mi_v4_pures
+  apply wpOps_nil_erased
+  apply wpTerm_condBr_erased
+  v4_term_simp
+  rw [hlsr_q]
+  by_cases hq9 : q ≤ 9
+  · have hle : (BitVec.ofNat 64 req + 3#64).ule 0x9f#64 = true := by
+      rw [BitVec.ule_iff_toNat_le]
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64)]; omega
     have hsc_eq : Pure.sizeToClass req = q := by
-      unfold Pure.sizeToClass Pure.sizeToClassFromQ; simp [q, hq_le9]
-    have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-    rw [hlsr_q]; sym_step
-    refine reaches_bind_regs fun rb' hrb' => ?_
-    have hx19_q : rb'.x19 = BitVec.ofNat 64 q := by rw [hrb']; simp only [hubfm, ↓reduceIte]
-    have hx21_q : rb'.x21 = BitVec.ofNat 64 q := by
-      have : rb'.x21 = sbfmSxtw64 rb'.x19 := by subst hrb'; rfl
-      rw [this, hx19_q, sbfmSxtw64_ofNat_lt48 (by omega)]
-    refine Reaches.mono_pre (by sep_frame) (hcont rb'
-      (by rw [hrb']; exact ⟨hf.sp_eq, hf.x26_eq, hf.x27_eq, hf.x28_eq,
-        hf.d8_eq, hf.d9_eq, hf.d10_eq, hf.d11_eq, hf.d12_eq, hf.d13_eq, hf.d14_eq, hf.d15_eq⟩)
-      (by rw [hrb']) (by rw [hx19_q, hsc_eq]) (by rw [hx21_q, hsc_eq]))
-  · have hq_gt9 : 9 < q := by
-      have hgt : ¬(BitVec.ofNat 64 req + 3#64 ≤ 159#64) := by simpa using hls
-      have htn : ¬((BitVec.ofNat 64 req + 3#64).toNat ≤ 159) := fun h => hgt (BitVec.le_def.mpr h)
-      simp [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64)] at htn; omega
-    have ⟨hidx_lt, hk_lo, hk_hi, hb3_lt, _, _⟩ := Pure.sizeToClassFromQ_large_bounds hq_gt9 hq_hi
+      unfold Pure.sizeToClass Pure.sizeToClassFromQ; simp [q, hq9]
+    simp only [hle, ↓reduceIte]
+    wp_erased_enter_l2
+    mi_v4_pures
+    apply wpOps_nil_erased
+    apply wpTerm_br_erased
+    v4_term_simp
+    have hsh := bv64_shl32_ashr32_ofNat_lt48 (by omega : q < 48)
+    rw [hsh, ← hsc_eq]
+    exact hcont
+  · have hgt9 : 9 < q := by omega
+    have hgt : (BitVec.ofNat 64 req + 3#64).ule 0x9f#64 = false := by
+      simp only [BitVec.ule, BitVec.toNat_add, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : req < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : req + 3 < 2 ^ 64), decide_eq_false_iff_not]; omega
+    simp only [hgt, Bool.false_eq_true, ↓reduceIte]
+    have ⟨hidx_lt, hk_lo, hk_hi, hb3_lt, _, _⟩ := Pure.sizeToClassFromQ_large_bounds hgt9 hq_hi
     generalize hidx_eq : Pure.sizeClassDebruijnIdx (BitVec.ofNat 32 (q + 1)) = idx at hidx_lt hk_lo hk_hi hb3_lt
     generalize hbDeb_eq : Pure.debruijn32Bytes.getD idx 0#8 = bDeb at hk_lo hk_hi hb3_lt
     generalize hk_eq : bDeb.toNat = k at hk_lo hk_hi hb3_lt
@@ -760,34 +1073,102 @@ theorem step_sizeToClass_3c_to_c4 {onExit : ProcessOutcome → Prop}
       change Pure.sizeToClassFromQ q = _; unfold Pure.sizeToClassFromQ
       simp only [show ¬(q ≤ 9) by omega, ↓reduceIte]
       rw [hidx_eq, hbDeb_eq, hk_eq, hbase_eq, hcur_raw, huCur_tn]
-    have hcur_eq : cur = if u1.toNat < q + 1 then base + 2 else base := by rw [← hcur_raw, hu1_tn]
+    have ⟨hbase32, hb1_32, hb2_32⟩ := blk3_base_arith bDeb (by omega) (by omega)
+    rw [hk_eq, hbase_eq] at hbase32 hb1_32 hb2_32
+    have hb1_lt : base + 1 < 48 := by omega
+    have hhi_eq : (BitVec.zeroExtend 64 u1).ult (BitVec.ofNat 64 (q + 1)) =
+        decide (Pure.sizeClassUnits (base + 1) < q + 1) := by
+      have hu1_64 : (BitVec.zeroExtend 64 u1).toNat = Pure.sizeClassUnits (base + 1) := by
+        rw [BitVec.zeroExtend, BitVec.toNat_setWidth, hu1_tn]
+        exact Nat.mod_eq_of_lt (by have := u1.isLt; omega)
+      simp only [BitVec.ult, hu1_64, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
+    have hsel : (if (BitVec.zeroExtend 64 u1).ult (BitVec.ofNat 64 (q + 1)) = true then
+        ((BitVec.zeroExtend 32 bDeb - 1#32) <<< 2) + 2#32
+      else (BitVec.zeroExtend 32 bDeb - 1#32) <<< 2) =
+        BitVec.ofNat 32 cur := by
+      rw [hhi_eq, hb2_32, hbase32, ← hcur_raw]
+      by_cases hc : Pure.sizeClassUnits (base + 1) < q + 1 <;> simp [hc]
+    have hcur64 := blk3_cur64 hcur_lt
+    have hule_eq : (BitVec.ofNat 64 (q + 1)).ule (BitVec.zeroExtend 64 uCur) =
+        decide (q + 1 ≤ uCur.toNat) := by
+      have huCur_64 : (BitVec.zeroExtend 64 uCur).toNat = uCur.toNat := by
+        rw [BitVec.zeroExtend, BitVec.toNat_setWidth]
+        exact Nat.mod_eq_of_lt (by have := uCur.isLt; omega)
+      simp only [BitVec.ule, huCur_64, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
     have hro0 : ctx ⊢ ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb := by
       rw [← hbDeb_eq]; exact Entails.trans hdeb (roData_debruijn4681_u8 hidx_lt)
     have hro1 : ctx ⊢ ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 := by
-      rw [← hu1_eq]; exact Entails.trans hsc_ro (roData_sizeClass_u16 (by omega))
+      rw [← hu1_eq]; exact Entails.trans hsc_ro (roData_sizeClass_u16 hb1_lt)
     have hro2 : ctx ⊢ ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * cur)) .discarded uCur := by
       rw [← huCur_eq]; exact Entails.trans hsc_ro (roData_sizeClass_u16 hcur_lt)
-    have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-    rw [hlsr_q]
-    refine reaches_bind_regs fun rb_4c hrb_4c => ?_
-    refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb_4c ∗
-        ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗ F)
-      (Entails.trans (sepConj_mono_left _ hro0) (Entails.of_eq (by ac_rfl))) ?_)
-    refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb_4c ∗
-        ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗
-        ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗ F)
-      (Entails.trans (sepConj_mono_left _ hro1) (Entails.of_eq (by ac_rfl))) ?_)
-    refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb_4c ∗
-        ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗
-        ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
-        ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ F)
-      (Entails.trans (sepConj_mono_left _ hro2) (Entails.of_eq (by ac_rfl))) ?_)
-    exact step_sizeToClass_large_4c hcode hq_hi hidx_lt hidx_eq hk_eq hk_lo hk_hi hbase_eq.symm hcur_eq
-      (by rw [hrb_4c]; exact ⟨hf.sp_eq, hf.x26_eq, hf.x27_eq, hf.x28_eq,
-        hf.d8_eq, hf.d9_eq, hf.d10_eq, hf.d11_eq, hf.d12_eq, hf.d13_eq, hf.d14_eq, hf.d15_eq⟩)
-      (by rw [hrb_4c]) (by rw [hrb_4c]; simp only [hubfm, ↓reduceIte])
-      fun rb' hf' hx20' hx19' hx21' =>
-        hcont rb' hf' hx20' (by rw [hx19', ← hsc_eq]) (by rw [hx21', ← hsc_eq])
+    have hle_out : q + 1 ≤ uCur.toNat → Pure.sizeToClass req = cur := fun hle => by
+      rw [hsc_eq]; simp [show ¬(uCur.toNat < q + 1) by omega]
+    have hgt_out : ¬(q + 1 ≤ uCur.toNat) → Pure.sizeToClass req = cur + 1 ∧ cur + 1 < 48 := fun hgt => by
+      refine ⟨by rw [hsc_eq]; simp [show uCur.toNat < q + 1 by omega], ?_⟩
+      rw [← hcur_raw]; split <;> omega
+    refine sep_dup_pers_extract hro0 (sep_dup_pers_extract hro1 (sep_dup_pers_extract hro2 ?_))
+    wp_erased_enter_l2
+    refine mi_wpOps_evalPureN rfl fun env1 henv1 => ?_
+    have ⟨he1_0, he1_18, he1_36, he1_38⟩ := blk3_eval_prefix henv hq_hi henv1.symm
+    rw [hidx_eq] at he1_0
+    clear henv1
+    let rA : SepProp :=
+      ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗
+      ctx ∗
+      ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗ F
+    refine Entails.trans (Q := ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗ rA)
+      (by dsimp only [rA]; sep_perm) (wpOps_load_u8_erased he1_0 ?_)
+    mi_v4_pures
+    let rB : SepProp :=
+      ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗
+      ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗
+      ctx ∗ F
+    refine Entails.trans (Q := ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗ rB)
+      (by dsimp only [rA, rB]; sep_perm) (wpOps_load_u16_erased (by
+        v4_term_simp
+        rw [he1_18, mi_val_asInt_same, hb1_32, sxtw32_lsl1_ofNat hb1_lt]) ?_)
+    mi_v4_pures
+    let rC : SepProp :=
+      ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * (base + 1))) .discarded u1 ∗
+      ptsToU8 (pl.atomAddr debruijn32_4681AtomId + BitVec.ofNat 64 idx) .discarded bDeb ∗
+      ctx ∗ F
+    refine Entails.trans (Q := ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * cur)) .discarded uCur ∗ rC)
+      (by dsimp only [rB, rC]; sep_perm) (wpOps_load_u16_erased (by
+        dsimp only [mi_envGet_zero, Val.as64]
+        rw [he1_18, he1_36, mi_val_asInt_same, mi_val_asInt_same, hsel, sxtw32_lsl1_ofNat hcur_lt]) ?_)
+    mi_v4_pures
+    apply wpOps_nil_erased
+    refine wpTerm_condBr_eq
+      (c := decide (q + 1 ≤ uCur.toNat))
+      (tVals := [.int .w64 (BitVec.ofNat 64 req), .int .w64 (BitVec.ofNat 64 cur), .int .w64 (BitVec.ofNat 64 cur)])
+      (fVals := [.int .w64 (BitVec.ofNat 64 req), .int .w64 (BitVec.ofNat 64 cur)])
+      (by dsimp only [mi_envGet_zero, Val.asBool]; rw [he1_36, mi_val_asInt_same, hule_eq])
+      (by dsimp only [envGetList, List.map, mi_envGet_zero, mi_envGet_succ]
+          rw [he1_36, he1_38, mi_val_asInt_same, hsel, hcur64, bv64_shl32_ashr32_ofNat_lt48 hcur_lt])
+      (by dsimp only [envGetList, List.map, mi_envGet_zero, mi_envGet_succ]
+          rw [he1_36, he1_38, mi_val_asInt_same, hsel, hcur64])
+      ?_
+    by_cases hle : q + 1 ≤ uCur.toNat
+    · have hout := hle_out hle
+      simp only [hle, decide_true, ↓reduceIte, ← hout]
+      exact Entails.trans (by dsimp only [rC]; sep_frame) hcont
+    · have ⟨hout, hc1_lt⟩ := hgt_out hle
+      simp only [hle, decide_false, Bool.false_eq_true, ↓reduceIte]
+      wp_erased_enter_l2
+      mi_v4_pures
+      apply wpOps_nil_erased
+      apply wpTerm_br_erased
+      v4_term_simp
+      rw [blk3_cur1 hcur_lt]
+      wp_erased_enter_l2
+      mi_v4_pures
+      apply wpOps_nil_erased
+      apply wpTerm_br_erased
+      v4_term_simp
+      rw [bv64_shl32_ashr32_ofNat_lt48 hc1_lt, ← hout]
+      exact Entails.trans (by dsimp only [rC]; sep_frame) hcont
 
 end VerifiedLibraries.Mallocng
 end

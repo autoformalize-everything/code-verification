@@ -9,29 +9,22 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Compile.QueryTight  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.PqXV  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.ExtAssembleC  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.QueryCodec  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.QueryG  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.MacroExtDet  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompXBExactV  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.MacroOpSlope  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqSingleStage  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqBlobOps  -- proof-setup: allow-public-import
+public import Computational.Proofs.ReductionDsl.CostAlg.CompSitesV  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqSitesBudget  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompileSimOn  -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.DslWordCodecProofs
+import ProofLib.Solvers
+meta import ProofLib.Solvers
 
-/-!
-# Tight PQ query code (`PqQueryTight`, E8.3 (b))
-
-Untrusted, proof-side only. The PQ instance of the tight query primitives of `QueryTight` (port of
-`bf4b776`'s `SessionQuery` §1 / `AuthQueryCodeCX` §2):
-
-* `pqQueryTagCodeT I w B tagEnc g := valFlatQueryTagCodeTight I w (capTag w tagEnc) g
-    (pqLenGuardBlk B) 5 (fun _ => 4) B` and `pqECT := concreteExtCodeC sc (ofTagCodeTight w …)`;
-* `pqQueryTagOKTight_wire`: per-tag `QueryTagOKTight` on word-sized tags (unclamped codecs);
-* `queryCodeOKOn_ofTagCode_tight`, `pq_genT`: tag-relativized `RedGenOK1` (`B = 35`) for `pqECT`;
-* `pqQueryXQT_le_ioCap`: `XQ + 6 ≤ (2w + 429) · ioCap dom + 636` for `64 ≤ w`
-  (vs `17084 · ioCap dom` for the bit-serial `pqEC`);
-* `pqQueryXQT_le_splitQ`: the split-weight query bound for any `κq` with `2w + 429 ≤ κq` and
-  `2w + 1065 ≤ 2κq` (e.g. `κq = 813` on `64 ≤ w ≤ 192`, `κq = 597` at `w = 64`);
-* `pqSwLinT`, `pq_xV_linT`: the `pq_xV_lin` analogue for `pqECT` at
-  `splitV kappaLin kappaLin kappaLin κq`.
--/
+/-! # Tight PQ query code, `QueryTight` wrappers, and guard-only `CompXBExactV` (`PqQueryTight`) -/
 
 public section
 
@@ -39,385 +32,318 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.PqQueryTight
 
-section SplitSites
 open OracleComp OracleSpec
-open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC)
-open Computational.Proofs.WordRAM.Compile.CompXBExact (exactX SitesOK exprExtra_eq_exprWork exprOps_true)
-open Computational.Proofs.WordRAM.Compile.CompXBExactV (exactX_le_compSumR)
-open Computational.Proofs.ReductionDsl.CostAlg.CompSites (SiteW compSum compSum_add_le compSum_smul
-  compSum_costSites_le compSum_mono)
-open Computational.Proofs.ReductionDsl.CostAlg.RunCalls (compExprs_of_forall)
-open Computational.Proofs.ReductionDsl.CostAlg.Work (ExprOps exprWork exprWork_le_add exprWork_le_cost_on exprWork_mul)
-open Computational.Proofs.ReductionDsl.CostAlg.IoWork (ExprCalls exprWork_mono_calls)
-open Computational.Proofs.ReductionDsl.CostAlg.OpTableHonest (exprIO OpTableOKHonestOn)
-open Computational.Proofs.ReductionDsl.CostAlg.CompSitesV (CallFitsV capWV opCharge Ty.ioCapV exprIO_le_opCharge)
-
-section
-variable {S : Sig} {O : Ops S}
-
-@[expose] def OpTableOKSplitOn (opX : (o : O.Op) → (O.dom o).denote → ℕ) (P : O.Op → Prop) (κc κw : ℕ) : Prop :=
-  ∀ (o : O.Op), P o → ∀ (x : (O.dom o).denote), opX o x ≤ κc * O.cost o + κw * O.ioW o x
-
-theorem OpTableOKSplitOn.mono {opX : (o : O.Op) → (O.dom o).denote → ℕ} {P : O.Op → Prop}
-    {κc κw κc' κw' : ℕ} (h : OpTableOKSplitOn opX P κc κw) (hc : κc ≤ κc') (hw : κw ≤ κw') :
-    OpTableOKSplitOn opX P κc' κw' := fun o ho x =>
-  (h o ho x).trans (Nat.add_le_add (Nat.mul_le_mul_right _ hc) (Nat.mul_le_mul_right _ hw))
-
-theorem exprWork_le_split {opX : (o : O.Op) → (O.dom o).denote → ℕ} {P : O.Op → Prop} {κc κw : ℕ}
-    (h : OpTableOKSplitOn opX P κc κw) {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (he : ExprOps P e) (ρ : Env Γ) :
-    exprWork opX e ρ ≤ κc * e.cost + κw * exprIO e ρ := by
-  have := exprWork_le_add (f₁ := fun o _ => κc * O.cost o) (f₂ := fun o x => κw * O.ioW o x) h e he ρ
-  have := exprWork_le_cost_on (opX := fun o _ => κc * O.cost o) (P := P) (cOp := κc) (fun _ _ _ => le_rfl) e he ρ
-  have := exprWork_mul O.ioW κw e ρ; unfold exprIO; omega
-
-variable {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-
-@[expose] def SiteW.ioSitesVK (κe κs κq Wb Wn Wl : ℕ) : SiteW O I :=
-  ⟨fun e => κe * opCharge (capWV Wb Wn Wl) e,
-    fun s => κs * (Ty.ioCapV Wb Wn Wl (I.smp.sDom s) + Ty.ioCapV Wb Wn Wl (I.smp.sTy s)),
-    fun g => κq * (Ty.ioCapV Wb Wn Wl (I.dom g) + Ty.ioCapV Wb Wn Wl (I.cod g))⟩
-
-@[expose] def SiteW.splitV (κc κe κs κq Wb Wn Wl : ℕ) : SiteW O I :=
-  SiteW.add (SiteW.smul κc SiteW.costSites) (SiteW.ioSitesVK κe κs κq Wb Wn Wl)
-
-theorem SiteW.splitV_e (κc κe κs κq Wb Wn Wl : ℕ) {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
-    (SiteW.splitV (I := I) κc κe κs κq Wb Wn Wl).e e = κc * e.cost + κe * opCharge (capWV Wb Wn Wl) e := rfl
-theorem SiteW.splitV_s (κc κe κs κq Wb Wn Wl : ℕ) (s : I.smp.Samp) :
-    (SiteW.splitV (O := O) κc κe κs κq Wb Wn Wl).s s =
-      κc * I.smp.sCost s + κs * (Ty.ioCapV Wb Wn Wl (I.smp.sDom s) + Ty.ioCapV Wb Wn Wl (I.smp.sTy s)) := rfl
-theorem SiteW.splitV_q (κc κe κs κq Wb Wn Wl : ℕ) (g : I.Tag) :
-    (SiteW.splitV (O := O) κc κe κs κq Wb Wn Wl).q g =
-      κc * I.qCost g + κq * (Ty.ioCapV Wb Wn Wl (I.dom g) + Ty.ioCapV Wb Wn Wl (I.cod g)) := rfl
-
-theorem compSum_splitV_le (κc κe κs κq Wb Wn Wl : ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compSum (SiteW.splitV κc κe κs κq Wb Wn Wl) c ≤
-      κc * c.cost + compSum (SiteW.ioSitesVK (O := O) (I := I) κe κs κq Wb Wn Wl) c := by
-  unfold SiteW.splitV
-  have h1 := compSum_add_le (SiteW.smul κc SiteW.costSites) (SiteW.ioSitesVK (O := O) (I := I) κe κs κq Wb Wn Wl) c
-  rw [compSum_smul] at h1; have := Nat.mul_le_mul_left κc (compSum_costSites_le c); omega
-
-theorem compSum_ioSitesVK_le {κe κs κq κ : ℕ} (he : κe ≤ κ) (hs : κs ≤ κ) (hq : κq ≤ κ)
-    (Wb Wn Wl : ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compSum (SiteW.ioSitesVK (O := O) (I := I) κe κs κq Wb Wn Wl) c ≤
-      κ * compSum (Computational.Proofs.ReductionDsl.CostAlg.CompSitesV.SiteW.ioSitesV (O := O) (I := I) Wb Wn Wl) c := by
-  rw [← compSum_smul]
-  exact compSum_mono (fun _ => Nat.mul_le_mul_right _ hs) (fun _ => Nat.mul_le_mul_right _ hq) c
-    (compExprs_of_forall (fun _ => Nat.mul_le_mul_right _ he) c)
-
-theorem exprWork_le_splitSites {opX : (o : O.Op) → (O.dom o).denote → ℕ} {P : O.Op → Prop}
-    {κc' κw' κc κe : ℕ} (h : OpTableOKSplitOn opX P κc' κw') (hc : κc' ≤ κc) (hw : κw' ≤ κe)
-    (κs κq Wb Wn Wl : ℕ) {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (he : ExprOps P e)
-    (ρ : Env Γ) (hcall : ExprCalls (CallFitsV Wb Wn Wl) e ρ) :
-    exprWork opX e ρ ≤ (SiteW.splitV (I := I) κc κe κs κq Wb Wn Wl).e e := by
-  have := exprWork_le_split h e he ρ
-  have := Nat.mul_le_mul_left κw' (exprIO_le_opCharge Wb Wn Wl e ρ hcall)
-  have := Nat.mul_le_mul_right e.cost hc
-  have := Nat.mul_le_mul_right (opCharge (capWV Wb Wn Wl) e) hw
-  rw [SiteW.splitV_e]; omega
-
-theorem exprWork_le_splitSites_calls {opX : (o : O.Op) → (O.dom o).denote → ℕ} {P : O.Op → Prop}
-    {κop κc κe : ℕ} (h : OpTableOKHonestOn opX P κop) (hc : κop ≤ κc) (hw : κop ≤ κe)
-    (κs κq Wb Wn Wl : ℕ) {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (ρ : Env Γ)
-    (hcall : ExprCalls (fun o x => P o ∧ CallFitsV Wb Wn Wl o x) e ρ) :
-    exprWork opX e ρ ≤ (SiteW.splitV (I := I) κc κe κs κq Wb Wn Wl).e e :=
-  (exprWork_mono_calls e ρ (ExprCalls.imp (fun o x hx => by
-    have := h o hx.1 x; simp only [_root_.ReductionDsl.Ops.honestCost] at this
-    rw [← Nat.mul_add]; exact this) e ρ hcall)).trans <|
-    exprWork_le_splitSites (I := I) (fun _ _ _ => le_rfl) hc hw κs κq Wb Wn Wl e (exprOps_true e) ρ
-      (ExprCalls.imp (fun _ _ hx => hx.2) e ρ hcall)
-
-theorem exactX_le_split_sites_calls (A : AnsPred I) (E : ExtCode O) (EC : ExtCodeC O I)
-    {P : O.Op → Prop} {κop κc κe κs κq : ℕ} (hop : OpTableOKHonestOn E.opX P κop)
-    (hc : κop ≤ κc) (hw : κop ≤ κe) (Wb Wn Wl : ℕ)
-    (R : ∀ {Γ : List (Ty S)} {t : Ty S}, Expr O Γ t → Env Γ → Prop)
-    (hR : ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (ρ : Env Γ), R e ρ →
-      ExprCalls (fun o x => P o ∧ CallFitsV Wb Wn Wl o x) e ρ)
-    (hsc : ∀ s {Γ : List (Ty S)} (e : Expr O Γ (I.smp.sDom s)) (ρ : Env Γ), R e ρ →
-      EC.sampX s (e.eval ρ) ≤ (SiteW.splitV (O := O) (I := I) κc κe κs κq Wb Wn Wl).s s)
-    (hqc : ∀ g {Γ : List (Ty S)} (e : Expr O Γ (I.dom g)) (ρ : Env Γ), R e ρ →
-      EC.queryX g (e.eval ρ) ≤ (SiteW.splitV (O := O) (I := I) κc κe κs κq Wb Wn Wl).q g)
-    {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t) (ρ : Env Γ) (hS : SitesOK A R cm ρ) :
-    exactX A E EC cm ρ ≤ compSum (SiteW.splitV κc κe κs κq Wb Wn Wl) cm :=
-  exactX_le_compSumR A E EC _ R (fun e ρ h => by
-    rw [exprExtra_eq_exprWork]; exact exprWork_le_splitSites_calls hop hc hw κs κq Wb Wn Wl e ρ (hR e ρ h))
-    hsc hqc cm ρ hS
-end
-end SplitSites
-
-open OracleSpec
-open _root_.MainSecurity (BitCodec RAMMacros Fits)
-open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface CostedReduction GameCodec SigCodec
-  wordSigmaCodec wordAnsCodec pqAtomicSig pqAtomicOps atomicBaseSamplers)
-open Computational.Proofs.ReductionDsl.CostAlg.CompSites (compSum SiteW)
+open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMInstr Fits packBits wordBits)
+open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface SigCodec wordSigmaCodec wordAnsCodec)
+open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec BlockAt)
+open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Repr wireSpec AnsPred ValFitsW)
+open Computational.Proofs.WordRAM.Compile.Phase (regX regC regT)
+open Computational.Proofs.WordRAM.Compile.SpecG (AGuardOK AnsBits)
+open Computational.Proofs.WordRAM.Compile.Codec (SerFPost DesFOK)
+open Computational.Proofs.WordRAM.Compile.QueryG (regQ codeQuery qEnc aEnc)
+open Computational.Proofs.WordRAM.Compile.QueryCodec (NoNatTbl looseWordEnc_length SerKeep DesKeep
+  serWrapTagCode serWrapTagCode_length SerWrapTagOut ValFlat desWrapCode desWrapCode_length
+  DesValFlatIn SerI.toSerFHOK_tag_gen desValFlat_toDesFOK_gen)
+open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc serCode serSz serCode_length
+  serLen serTime)
+open Computational.Proofs.WordRAM.Compile.MacroWord.Des (desCode)
+open Computational.Proofs.WordRAM.Compile.MacroWord.DesComp (desSz desCode_length)
+open Computational.Proofs.WordRAM.Compile.MacroWord.OpIface (serFlat)
 open Computational.Proofs.WordRAM.DslBitCodecProofs (tyFlat tyNodes)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred wireSpec)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode ExtOK)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC CompXB)
-open Computational.Proofs.WordRAM.Compile.CompileSim (RedGenOK1)
-open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn gen_of_asmOn)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueryCodeOKOn)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (SampCode concreteExtCodeC
-  concreteCompMapCfmCode concreteCompMapCfmCode_ok)
-open Computational.Proofs.WordRAM.Compile.QueryCodec (NoNatTbl)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
-open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (fsWordA wfin_of_wfit)
-open Computational.Proofs.WordRAM.Compile.UnifSamp (wordCap atomicSampCode atomicSampCode_ok35')
-open Computational.Proofs.WordRAM.Compile.PqOpCode (pqSampId)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (capTag capTag_of_le pqLenGuardBlk
-  pqLenGuardBlk_length pqLenGuardOK fsWordA_valFits wordCap_lt_two_pow TagSmall)
-open Computational.Proofs.WordRAM.Compile.PqQueryInst (TagCode PqShape tyFlat_of_pbTy
-  noNatTbl_of_pbTy)
-open Computational.Proofs.WordRAM.Compile.PqSingleStage (pqE pqM pqLawful pq_extOK pqSampImpl)
-open Computational.Proofs.WordRAM.Compile.PqHqc (pbTy hasPB wordEnc_le_ioCap le_ioCap_of_hasPB)
-open Computational.Proofs.WordRAM.Compile.CompXBExact (exactX SitesOK compXB_exactX)
-open Computational.Proofs.WordRAM.Compile.BlobAIQ (Expr.baseFits_eval_q)
-open Computational.Proofs.WordRAM.Compile.PqBlobOps (pq_opsBaseBoundedQ wop_le_Kb)
-open Computational.Proofs.WordRAM.Compile.MacroOpSlope (kappaLin pqE_opTableOKHonestOn_lin)
-open Computational.Proofs.WordRAM.Compile.PqXV (PqR pqR_callFits exprCalls_and
-  ioCapV_of_pbTy fits_of_baseFits_pbTy)
-open Computational.Proofs.WordRAM.Compile.PqSitesBudget (opLinB)
-open Computational.Proofs.WordRAM.Compile.QueryTight (QueryTagCodeTight QueryTagOKTight
-  queryPrimOK_ofTagOKTight valFlatQueryTagCodeTight valFlatQueryTagOKTight valFlatQueryXQ_le_tight
-  AGuardOK.atTag)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length wordBits_length
+  flatMap_wordBits_length wordSigma_decode_loose wFits_of_valFitsW)
+open GsuppFiniteA (fsWordA)
+open UnifSamp (wordCap)
+open PqQueryCodes (capTag capTag_of_le pqLenGuardBlk pqLenGuardBlk_length
+  pqLenGuardOK fsWordA_valFits wordCap_lt_two_pow)
 
-private theorem opLinB_of_opBlobB (L : Nat) (o : _root_.ReductionDsl.AtomicPureOp)
-    (h : Computational.Proofs.WordRAM.Compile.PqBlobOps.opBlobB L o = true) :
-    opLinB o = true := by
-  cases o <;> first | rfl | (simp [Computational.Proofs.WordRAM.Compile.PqBlobOps.opBlobB, opLinB] at h)
+/-! ## 1. Tight query tag code and `QueryTight` structures -/
 
-/-! ## 1. Code -/
+open Classical in
+@[expose] def _root_.Computational.Proofs.WordRAM.Compile.QueryTight.AGuardTagOK
+    {S : Sig} {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface S T}
+    (w : Nat) (M : RAMMacros) (A : AnsPred I)
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    (g : I.Tag) (p : RAMProgram numRegs) (o len : Nat) (qlen out outLen : Fin numRegs)
+    (tG : Nat → Nat) : Prop :=
+  ∀ (x : (I.dom g).denote) (y : (I.cod g).denote) {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)],
+  ∃ gG : RAMCfg numRegs → RAMCfg numRegs,
+    BlockSpec (spec := spec) w M p o len
+      (fun c => AnsBits w out outLen c (aEnc I g x y) ∧ c.data.regs qlen = (qEnc I g x).length)
+      (fun c c' => c' = gG c ∧ c'.queries = c.queries ∧ c'.data.mem = c.data.mem ∧
+        c'.data.regs regFp = c.data.regs regFp ∧ c'.data.regs regHp = c.data.regs regHp ∧
+        c'.data.regs out = c.data.regs out ∧ c'.data.regs outLen = c.data.regs outLen ∧
+        c'.data.regs qlen = c.data.regs qlen)
+      (tG (aEnc I g x y).length) (fun c => pure (if A g x y then some (gG c) else none))
 
-section Generic
+theorem _root_.Computational.Proofs.WordRAM.Compile.QueryTight.AGuardOK.atTag
+    {S : Sig} {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface S T}
+    {w : Nat} {M : RAMMacros} {A : AnsPred I}
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    {p : RAMProgram numRegs} {o len : Nat} {qlen out outLen : Fin numRegs} {tG : Nat → Nat}
+    (h : AGuardOK w M A p o len qlen out outLen tG) (g : I.Tag) :
+    _root_.Computational.Proofs.WordRAM.Compile.QueryTight.AGuardTagOK w M A g p o len qlen out outLen tG := h g
+
+@[expose] def SerFHPre {S : Sig} (w : Nat) (enc : (b : S.Base) → S.den b → List Bool) (hb : Nat)
+    (src cur : Fin numRegs) (hS : Nat) (t : Ty S) (v : t.denote) (c : RAMCfg numRegs) : Prop :=
+  Repr w enc hb (c.data.regs regHp) c.data.mem t v (c.data.regs src) ∧
+  c.data.regs regHp ≤ c.data.regs cur ∧ Fits w (c.data.regs cur + hS)
+
+@[expose] def SerFHOK {S : Sig} {ι : Type} {spec : OracleSpec ι}
+    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
+    (p : RAMProgram numRegs) (o len hb : Nat) (src cur lenR : Fin numRegs)
+    (Keep : Fin numRegs → Prop) (t : Ty S) (hS tS : t.denote → Nat)
+    (Out : Nat → List Nat → t.denote → Prop) : Prop :=
+  ∀ v : t.denote, ∃ g : RAMCfg numRegs → RAMCfg numRegs,
+    BlockSpec (spec := spec) w M p o len (SerFHPre w enc hb src cur (hS v) t v)
+      (SerFPost cur lenR Keep (hS v) Out v) (tS v) (fun c => pure (some (g c)))
+
+@[expose] def desValFlatTDW {S : Sig} (w : Nat) (t : Ty S) (n : Nat) : Nat :=
+  tyNodes t * (2 * tyNodes t + 28) + 7 * (n / w) + 10
+
+structure _root_.Computational.Proofs.WordRAM.Compile.QueryTight.QueryTagCodeTight
+    {S : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S T) (g : I.Tag) where
+  serC : Nat → List (RAMInstr numRegs)
+  guardC : Nat → List (RAMInstr numRegs)
+  desC : Nat → List (RAMInstr numRegs)
+  lS : Nat
+  lG : Nat
+  lD : Nat
+  hS : (I.dom g).denote → Nat
+  tS : (I.dom g).denote → Nat
+  L : (I.dom g).denote → Nat
+  tG : Nat → Nat
+  tD : Nat → Nat
+
+open _root_.Computational.Proofs.WordRAM.Compile.QueryTight (AGuardTagOK QueryTagCodeTight)
+
+@[expose] def _root_.Computational.Proofs.WordRAM.Compile.QueryTight.QueryCode.ofTagCodeTight
+    {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    (w : Nat) (qi : (g : I.Tag) → QueryTagCodeTight I g) : QueryCode I where
+  gQ g := codeQuery (qi g).serC (qi g).guardC (qi g).desC (qi g).lS (qi g).lG
+  lQ g := (qi g).lS + (qi g).lG + (qi g).lD + 12
+  rQ _ := 1
+  XQ g x := (qi g).tS x + (qi g).L x + 2 * ((qi g).L x / w) +
+    (qi g).tG ((qi g).L x) + (qi g).tD ((qi g).L x) + 14
+
+structure _root_.Computational.Proofs.WordRAM.Compile.QueryTight.QueryTagOKTight
+    {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool) (A : AnsPred I)
+    (g : I.Tag) (q : QueryTagCodeTight I g) : Prop where
+  hlS : ∀ o, (q.serC o).length = q.lS
+  hlG : ∀ o, (q.guardC o).length = q.lG
+  hlD : ∀ o, (q.desC o).length = q.lD
+  ser_ok : ∃ (KeepS : Fin numRegs → Prop) (OutS : Nat → List Nat → (I.dom g).denote → Prop),
+    KeepS regFp ∧
+    (∀ (p : RAMProgram numRegs) (o hb : Nat), BlockAt p o (q.serC o) →
+      SerFHOK (spec := wireSpec I) w M enc p o q.lS hb regX regC regQ KeepS (I.dom g)
+        q.hS q.tS OutS) ∧
+    (∀ n ws x, OutS n ws x →
+      ws.length = (packBits w (qEnc I g x)).length ∧ n = (qEnc I g x).length ∧
+      ∃ rest, BitCodec.decode (α := Σ g : I.Tag, (I.dom g).denote)
+        ((ws.flatMap (_root_.MainSecurity.wordBits w)).take n) = some (⟨g, x⟩, rest))
+  guard_ok : ∀ (p : RAMProgram numRegs) (o : Nat), BlockAt p o (q.guardC o) →
+    AGuardTagOK w M A g p o q.lG regQ regC regT q.tG
+  des_ok : ∃ (KeepD : Fin numRegs → Prop) (In : List Bool → (I.cod g).denote → Prop),
+    KeepD regFp ∧
+    (∀ (p : RAMProgram numRegs) (o hb : Nat), BlockAt p o (q.desC o) →
+      DesFOK (spec := wireSpec I) w M enc p o q.lD hb regC regT regX KeepD (I.cod g) q.tD In) ∧
+    (∀ x y, A g x y → ∃ bs, In bs y ∧
+      packBits w (aEnc I g x y) = packBits w (qEnc I g x) ++ packBits w bs ∧
+      (aEnc I g x y).length = (qEnc I g x).length + bs.length)
+  hS_le : ∀ x, q.hS x ≤ q.L x
+  q_le : ∀ x, (qEnc I g x).length ≤ q.L x
+  len_le : ∀ x y, A g x y → (aEnc I g x y).length ≤ q.L x
+  mono_tG : Monotone q.tG
+  mono_tD : Monotone q.tD
+
+open _root_.Computational.Proofs.WordRAM.Compile.QueryTight (QueryTagOKTight)
+
+/-! ## 3. Flat-domain / `ValFlat`-codomain tight query instance -/
+
+section ValFlatTight
 
 variable {S : Sig} [SigCodec S] {ι : Type} {T : OracleSpec ι}
 
-/-- Tight PQ per-tag query code (word-capped tag, global length guard at bit cap `B`). -/
+private theorem packBits_flatMap_mod {W : Nat} (hW : 0 < W) (ws : List Nat) :
+    packBits W (ws.flatMap (wordBits W)) = ws.map (· % 2 ^ W) := by
+  have heq : (ws.map (· % 2 ^ W)).flatMap (wordBits W) = ws.flatMap (wordBits W) := by
+    rw [List.flatMap_map]; congr 1; funext x
+    refine List.ext_getElem (by simp [wordBits]) fun _ _ _ => by simp [wordBits, Nat.testBit_mod_two_pow]
+  rw [← heq]
+  exact DslWordCodecProofs.packBits_flatMap hW _ fun _ hy => by
+    obtain ⟨x, -, rfl⟩ := List.mem_map.mp hy; exact Nat.mod_lt x (Nat.two_pow_pos W)
+
+private theorem serLen_eq_wordEnc_length {w : Nat} (hw : 0 < w) :
+    ∀ (t : Ty S), NoNatTbl t → tyFlat t → ∀ x : t.denote, serLen w t x = (t.wordEnc w x).length
+  | .base _, _, _, x => by
+      simp only [serLen, sEnc, ReductionDsl.Ty.wordEnc, List.length_cons, packBits_length hw]; bound_solve
+  | .unit, _, _, _ | .opt _, _, _, none => rfl
+  | .bool, _, _, b => by cases b <;> rfl
+  | .nat, hno, _, _ | .tbl _, hno, _, _ => hno.elim
+  | .list _, _, ht, _ => ht.elim
+  | .opt t, hno, ht, some a => by
+      have := serLen_eq_wordEnc_length hw t hno ht a
+      simp only [serLen, Ty.wordEnc, ReductionDsl.Ty.wordEnc, List.length_cons, this]; bound_solve
+  | .prod t u, hno, ht, x => by
+      simp [serLen, Ty.wordEnc, ReductionDsl.Ty.wordEnc, serLen_eq_wordEnc_length hw t hno.1 ht.1 x.1,
+        serLen_eq_wordEnc_length hw u hno.2 ht.2 x.2]
+  | .sum t _, hno, ht, .inl a => by
+      have := serLen_eq_wordEnc_length hw t hno.1 ht.1 a
+      simp only [serLen, Ty.wordEnc, ReductionDsl.Ty.wordEnc, List.length_cons, this]; bound_solve
+  | .sum _ u, hno, ht, .inr b => by
+      have := serLen_eq_wordEnc_length hw u hno.2 ht.2 b
+      simp only [serLen, Ty.wordEnc, ReductionDsl.Ty.wordEnc, List.length_cons, this]; bound_solve
+
+private theorem valFlatQuery_qLen {I : Iface S T} (w : Nat) (tagEnc : I.Tag → Nat)
+    (tagDec : Nat → Option I.Tag) (g : I.Tag) (x : (I.dom g).denote) :
+    (@BitCodec.encode _ (wordSigmaCodec w I.dom tagEnc tagDec) ⟨g, x⟩).length =
+      (1 + ((I.dom g).wordEnc (max w 1) x).length) * max w 1 := by
+  change (wordBits (max w 1) (tagEnc g) ++
+    ((I.dom g).wordEnc (max w 1) x).flatMap (wordBits (max w 1))).length = _
+  rw [List.length_append, wordBits_length, flatMap_wordBits_length]; nat_ring
+
+private theorem valFlatQuery_hOut {I : Iface S T} {w : Nat} (hw : 0 < w)
+    (hS_law : DslBitCodecProofs.SigCodec.Lawful S) (tagEnc : I.Tag → Nat)
+    (tagDec : Nat → Option I.Tag) (g : I.Tag) (htagDec : tagDec (tagEnc g) = some g)
+    (htagFit : Fits w (tagEnc g)) (hdomFlat : tyFlat (I.dom g)) (hdomNo : NoNatTbl (I.dom g)) :
+    let : BitCodec (Σ g : I.Tag, (I.dom g).denote) := wordSigmaCodec w I.dom tagEnc tagDec
+    ∀ n wsFull x, SerWrapTagOut w (tagEnc g) (serFlat w hw (I.dom g) hdomFlat) n wsFull x →
+      wsFull.length = (packBits w (qEnc I g x)).length ∧ n = (qEnc I g x).length ∧
+      ∃ rest, BitCodec.decode (α := Σ g : I.Tag, (I.dom g).denote)
+        ((wsFull.flatMap (_root_.MainSecurity.wordBits w)).take n) = some (⟨g, x⟩, rest) := by
+  intro _; have hmax : max w 1 = w := Nat.max_eq_left hw
+  rintro n wsFull x ⟨ws, rfl, hl, -, hn, hvf⟩
+  have hwlen := looseWordEnc_length hw (I.dom g) hdomNo x ws hl
+  have heQ : qEnc I g x = (tagEnc g :: (I.dom g).wordEnc w x).flatMap (wordBits w) := by
+    change wordBits (max w 1) (tagEnc g) ++ ((I.dom g).wordEnc (max w 1) x).flatMap (wordBits (max w 1)) = _
+    rw [hmax, List.flatMap_cons]
+  have hpkQ : (packBits w (qEnc I g x)).length = 1 + ((I.dom g).wordEnc w x).length := by
+    rw [heQ, packBits_flatMap_mod hw, List.length_map]; simp; bound_solve
+  have helenQ : (qEnc I g x).length = (1 + ((I.dom g).wordEnc w x).length) * w := by
+    rw [heQ, flatMap_wordBits_length]; simp only [List.length_cons]; nat_ring
+  have hwsL : (tagEnc g :: ws).length = 1 + ((I.dom g).wordEnc w x).length := by simp [hwlen]; bound_solve
+  refine ⟨by rw [hwsL, hpkQ], by rw [hn, hwsL, helenQ], ⟨[], ?_⟩⟩
+  have hfl : ((tagEnc g :: ws).flatMap (wordBits w)).length = n := by
+    rw [flatMap_wordBits_length, hn]
+  rw [List.take_of_length_le hfl.le, show (tagEnc g :: ws).flatMap (wordBits w) =
+    wordBits (max w 1) (tagEnc g) ++ ws.flatMap (wordBits (max w 1)) ++ [] by
+    rw [List.append_nil, hmax, List.flatMap_cons]]
+  exact wordSigma_decode_loose w hS_law I.dom tagEnc tagDec g x ws [] htagDec
+    (hmax.symm ▸ htagFit) hdomNo.noTbl (hmax.symm ▸ wFits_of_valFitsW hw (I.dom g) x hvf) (by rwa [hmax])
+
+private theorem valFlatQuery_hsplit {I : Iface S T} {w : Nat} (hw : 0 < w)
+    (tagEnc : I.Tag → Nat) (tagDec : Nat → Option I.Tag) (g : I.Tag)
+    (x : (I.dom g).denote) (y : (I.cod g).denote)
+    (hvfY : ValFitsW w sEnc (I.cod g) y) (hflatY : ValFlat (I.cod g) y) :
+    let : BitCodec (Σ g : I.Tag, (I.dom g).denote) := wordSigmaCodec w I.dom tagEnc tagDec
+    let : BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q) :=
+      wordAnsCodec w I.dom I.cod tagEnc tagDec
+    ∃ bs, DesValFlatIn w (I.cod g) bs y ∧
+      packBits w (aEnc I g x y) = packBits w (qEnc I g x) ++ packBits w bs ∧
+      (aEnc I g x y).length = (qEnc I g x).length + bs.length := by
+  intro _ _; have hmax : max w 1 = w := Nat.max_eq_left hw
+  let bs := @BitCodec.encode _ ((I.cod g).wordCodec w) y
+  refine ⟨bs, ⟨rfl, hvfY, hflatY⟩, ?_, List.length_append⟩
+  have heQ : qEnc I g x = (tagEnc g :: (I.dom g).wordEnc w x).flatMap (wordBits w) := by
+    change wordBits (max w 1) (tagEnc g) ++ ((I.dom g).wordEnc (max w 1) x).flatMap (wordBits (max w 1)) = _
+    rw [hmax, List.flatMap_cons]
+  have hbs : bs = ((I.cod g).wordEnc w y).flatMap (wordBits w) := by
+    change ((I.cod g).wordEnc (max w 1) y).flatMap (wordBits (max w 1)) = _; rw [hmax]
+  change packBits w (qEnc I g x ++ bs) = _
+  rw [heQ, hbs, ← List.flatMap_append, packBits_flatMap_mod hw, packBits_flatMap_mod hw,
+    packBits_flatMap_mod hw, List.map_append]
+
+@[expose] def valFlatQueryTagCodeTight (I : Iface S T) (w : Nat) (tagEnc : I.Tag → Nat) (g : I.Tag)
+    (guardC : Nat → List (RAMInstr numRegs)) (lG : Nat) (tG : Nat → Nat) (B_ans : Nat) :
+    QueryTagCodeTight I g where
+  serC := serWrapTagCode w (tagEnc g) (fun o' => serCode (I.dom g) o' [])
+  guardC := guardC
+  desC := desWrapCode w (fun o' => desCode (I.cod g) o' [] false)
+  lS := serSz (I.dom g) [] + 11; lG := lG; lD := desSz (I.cod g) [] false + 7
+  hS x := (1 + serLen w (I.dom g) x) * w; tS x := serTime w (I.dom g) x [] + 11
+  L x := (1 + ((I.dom g).wordEnc (max w 1) x).length) * max w 1 + B_ans
+  tG := tG; tD := desValFlatTDW w (I.cod g)
+
+private theorem valFlatQueryTagOKTight {I : Iface S T} {w : Nat} {M : RAMMacros} {A : AnsPred I}
+    (hw : 0 < w) (hS_law : DslBitCodecProofs.SigCodec.Lawful S)
+    (tagEnc : I.Tag → Nat) (tagDec : Nat → Option I.Tag) (g : I.Tag)
+    (htagDec : tagDec (tagEnc g) = some g) (htagFit : Fits w (tagEnc g))
+    (hdomFlat : tyFlat (I.dom g)) (hdomNo : NoNatTbl (I.dom g)) (hcodNo : (I.cod g).NoTbl)
+    {guardC : Nat → List (RAMInstr numRegs)} {lG : Nat} {tG : Nat → Nat} {B_ans : Nat}
+    (hlG : ∀ o, (guardC o).length = lG)
+    (hG : ∀ (p : RAMProgram numRegs) (o : Nat), BlockAt p o (guardC o) →
+      @AGuardTagOK _ _ _ I w M A (wordSigmaCodec w I.dom tagEnc tagDec)
+        (wordAnsCodec w I.dom I.cod tagEnc tagDec) g p o lG regQ regC regT tG)
+    (hmG : Monotone tG)
+    (hA : ∀ x y, A g x y →
+      (@BitCodec.encode _ ((I.cod g).wordCodec w) y).length ≤ B_ans ∧
+        ValFitsW w sEnc (I.cod g) y ∧ ValFlat (I.cod g) y) :
+    @QueryTagOKTight S ι T I (wordSigmaCodec w I.dom tagEnc tagDec)
+      (wordAnsCodec w I.dom I.cod tagEnc tagDec) w M sEnc A g
+      (valFlatQueryTagCodeTight I w tagEnc g guardC lG tG B_ans) := by
+  let : BitCodec (Σ g : I.Tag, (I.dom g).denote) := wordSigmaCodec w I.dom tagEnc tagDec
+  let : BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q) :=
+    wordAnsCodec w I.dom I.cod tagEnc tagDec
+  have hmax : max w 1 = w := Nat.max_eq_left hw
+  let S0 := serFlat w hw (I.dom g) hdomFlat
+  exact
+    { hlS := fun o => serWrapTagCode_length (fun o' => serCode_length (I.dom g) o' []) o
+      hlG, hlD := fun o => desWrapCode_length (fun o' => desCode_length (I.cod g) o' [] false) o
+      ser_ok := ⟨SerKeep, SerWrapTagOut w (tagEnc g) S0, Or.inl rfl,
+        fun p o hb hblk => SerI.toSerFHOK_tag_gen (spec := wireSpec I) hw htagFit S0 rfl M p o hb
+          hblk (fun v => (1 + S0.words v) * w) (fun v => S0.time v + 11) (fun _ => le_rfl) (fun _ => le_rfl),
+        valFlatQuery_hOut hw hS_law tagEnc tagDec g htagDec htagFit hdomFlat hdomNo⟩
+      guard_ok := hG
+      des_ok := ⟨DesKeep, DesValFlatIn w (I.cod g), Or.inl rfl,
+        fun p o hb hblk => desValFlat_toDesFOK_gen (spec := wireSpec I) hw hcodNo M p o hb hblk
+          (desValFlatTDW w (I.cod g)) (fun _ => le_rfl),
+        fun x y hy => valFlatQuery_hsplit hw tagEnc tagDec g x y (hA x y hy).2.1 (hA x y hy).2.2⟩
+      hS_le := fun x => by
+        have hsl := serLen_eq_wordEnc_length hw (I.dom g) hdomNo hdomFlat x
+        dsimp only [valFlatQueryTagCodeTight]; rw [hmax, hsl]; bound_solve
+      q_le := fun x => by
+        have hq := valFlatQuery_qLen (I := I) w tagEnc tagDec g x
+        change (qEnc I g x).length = _ at hq; dsimp only [valFlatQueryTagCodeTight]; bound_solve
+      len_le := fun x y hy => by
+        have := (hA x y hy).1
+        have : (aEnc I g x y).length = (qEnc I g x).length +
+            (@BitCodec.encode _ ((I.cod g).wordCodec w) y).length := List.length_append
+        have hq := valFlatQuery_qLen (I := I) w tagEnc tagDec g x
+        change (qEnc I g x).length = _ at hq; dsimp only [valFlatQueryTagCodeTight]; bound_solve
+      mono_tG := hmG
+      mono_tD := fun _ _ hab => by
+        have := Nat.div_le_div_right (c := w) hab
+        dsimp only [valFlatQueryTagCodeTight, desValFlatTDW]; bound_solve }
+
 @[expose] def pqQueryTagCodeT (I : Iface S T) (w B : Nat) (tagEnc : I.Tag → Nat) (g : I.Tag) :
     QueryTagCodeTight I g :=
   valFlatQueryTagCodeTight I w (capTag w tagEnc) g (pqLenGuardBlk B) 5 (fun _ => 4) B
 
-/-- Per-tag `QueryTagOKTight` on word-sized tags under the unclamped word codecs. -/
-theorem pqQueryTagOKTight_wire {I : Iface S T} {w B : Nat} {M : RAMMacros}
-    (hw : 0 < w) (hS_law : Computational.Proofs.WordRAM.DslBitCodecProofs.SigCodec.Lawful S)
-    (tagEnc : I.Tag → Nat) (tagDec : Nat → Option I.Tag) (g : I.Tag)
-    (hdec : tagDec (tagEnc g) = some g) (hsmall : tagEnc g ≤ wordCap w)
+theorem pqQueryTagOKTight_wire {I : Iface S T} {w B : Nat} {M : RAMMacros} (hw : 0 < w)
+    (hS_law : DslBitCodecProofs.SigCodec.Lawful S) (tagEnc : I.Tag → Nat) (tagDec : Nat → Option I.Tag)
+    (g : I.Tag) (hdec : tagDec (tagEnc g) = some g) (hsmall : tagEnc g ≤ wordCap w)
     (hdomFlat : tyFlat (I.dom g)) (hdomNo : NoNatTbl (I.dom g))
     (hcodFlat : tyFlat (I.cod g)) (hcodNo : NoNatTbl (I.cod g)) (hB : Fits w B) :
-    @QueryTagOKTight S ι T I
-      (wordSigmaCodec w I.dom tagEnc tagDec)
-      (wordAnsCodec w I.dom I.cod tagEnc tagDec)
-      w M sEnc (fsWordA w B I) g (pqQueryTagCodeT I w B tagEnc g) := by
+    @QueryTagOKTight S ι T I (wordSigmaCodec w I.dom tagEnc tagDec)
+      (wordAnsCodec w I.dom I.cod tagEnc tagDec) w M sEnc (fsWordA w B I) g
+      (pqQueryTagCodeT I w B tagEnc g) := by
   have he : pqQueryTagCodeT I w B tagEnc g =
       valFlatQueryTagCodeTight I w tagEnc g (pqLenGuardBlk B) 5 (fun _ => 4) B := by
     simp only [pqQueryTagCodeT, valFlatQueryTagCodeTight, capTag_of_le hsmall]
   rw [he]
-  exact valFlatQueryTagOKTight (A := fsWordA w B I) hw hS_law tagEnc tagDec g
-    hdec (lt_of_le_of_lt hsmall (wordCap_lt_two_pow w))
-    hdomFlat hdomNo hcodNo.noTbl (pqLenGuardBlk_length B)
-    (fun _ _ hblk => pqLenGuardOK tagEnc tagDec hB hblk g)
-    (fun _ _ _ => le_rfl)
-    (fun x y hy => ⟨hy, fsWordA_valFits hw hB g hcodFlat hcodNo x y hy⟩)
+  exact valFlatQueryTagOKTight (A := fsWordA w B I) hw hS_law tagEnc tagDec g hdec
+    (lt_of_le_of_lt hsmall (wordCap_lt_two_pow w)) hdomFlat hdomNo hcodNo.noTbl
+    (pqLenGuardBlk_length B) (fun _ _ hblk => pqLenGuardOK tagEnc tagDec hB hblk g)
+    (fun _ _ _ => le_rfl) (fun x y hy => ⟨hy, fsWordA_valFits hw hB g hcodFlat hcodNo x y hy⟩)
 
-omit [SigCodec S] in
-/-- **`QueryCodeOKOn U`** for `QueryCode.ofTagCodeTight w qi` from `QueryTagOKTight` on `U`. -/
-theorem queryCodeOKOn_ofTagCode_tight {O : Ops S} {I : Iface S T}
-    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
-    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-    {w B : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I}
-    (hw : 0 < w) {U : I.Tag → Prop} (qi : (g : I.Tag) → QueryTagCodeTight I g)
-    (hqi : ∀ g, U g → QueryTagOKTight w M enc A g (qi g)) :
-    QueryCodeOKOn (O := O) w M enc A B U (QueryTight.QueryCode.ofTagCodeTight w qi) := by
-  intro g hg
-  exact Computational.Proofs.WordRAM.Compile.QueryG.PrimOKC.mono_time
-    (queryPrimOK_ofTagOKTight hw (hqi g hg)) (fun _ => Nat.le_add_left _ (B * I.qCost g))
-
-end Generic
-
-variable {ι : Type} {T : OracleSpec ι}
-
-/-- The tight PQ control-hole `ExtCodeC`. -/
-@[expose] def pqECT (I : Iface pqAtomicSig T) (hI : I.smp = atomicBaseSamplers 0 Empty)
-    (tc : TagCode I.Tag) (w B : Nat) : ExtCodeC pqAtomicOps I :=
-  concreteExtCodeC (atomicSampCode w pqSampId hI)
-    (QueryTight.QueryCode.ofTagCodeTight w (pqQueryTagCodeT I w B tc.enc))
-
-theorem pqECT_queryX (I : Iface pqAtomicSig T) (hI : I.smp = atomicBaseSamplers 0 Empty)
-    (tc : TagCode I.Tag) (w B : Nat) (g : I.Tag) (x : (I.dom g).denote) :
-    (pqECT I hI tc w B).queryX g x =
-      (QueryTight.QueryCode.ofTagCodeTight w (pqQueryTagCodeT I w B tc.enc)).XQ g x + 6 := by
-  simp only [pqECT, concreteExtCodeC, Computational.Proofs.WordRAM.Compile.ExtAssembleC.asmExtCodeC,
-    Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles.mkExtCodeC]
-
-/-! ## 2. `RedGenOK1` -/
-
-variable {I : Iface pqAtomicSig T}
-variable {κ' : Type} {G : OracleSpec κ'} {Cd : GameCodec pqAtomicSig G}
-  {rIn aIn aOut out : Ty pqAtomicSig}
-
-/-- **Codec-side `RedGenOK1`** (`B = 35`) for `pqECT` (the `pq_gen` analogue). -/
-theorem pq_genT (hS : PqShape I) (hI : I.smp = atomicBaseSamplers 0 Empty) (tc : TagCode I.Tag)
-    (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out) (w : Nat) (hw : 64 ≤ w)
-    (hw' : w ≤ 192) (B_A : Nat) (hB : Fits w B_A) (hU : RedQueriesIn (TagSmall w tc.enc) R) :
-    letI := wordSigmaCodec w I.dom tc.enc tc.dec
-    letI : BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q) :=
-      wordAnsCodec w I.dom I.cod tc.enc tc.dec
-    RedGenOK1 35 w (pqM w) sEnc (fsWordA w B_A I) (pqE w hw) (pqECT I hI tc w B_A) R :=
-  letI := wordSigmaCodec w I.dom tc.enc tc.dec
-  letI : BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q) :=
-    wordAnsCodec w I.dom I.cod tc.enc tc.dec
-  gen_of_asmOn (pqE w hw) (atomicSampCode w pqSampId hI)
-    (QueryTight.QueryCode.ofTagCodeTight w (pqQueryTagCodeT I w B_A tc.enc))
-    concreteCompMapCfmCode (TagSmall w tc.enc) R (pq_extOK w hw)
-    (atomicSampCode_ok35' (pqSampImpl w) _ (by omega) hI)
-    (queryCodeOKOn_ofTagCode_tight (by omega) _
-      (fun g hg => pqQueryTagOKTight_wire (by omega) pqLawful tc.enc tc.dec g (tc.dec_enc g) hg
-        (tyFlat_of_pbTy _ (hS.dom g)) (noNatTbl_of_pbTy _ (hS.dom g))
-        (tyFlat_of_pbTy _ (hS.cod g)) (noNatTbl_of_pbTy _ (hS.cod g)) hB))
-    (concreteCompMapCfmCode_ok le_rfl) hU (by omega) (by omega)
-
-/-! ## 3. Query-site extra time against the io caps -/
-
-/-- Every `pbTy` type has io cap at least `1`. -/
-theorem one_le_ioCap_of_pbTy (W : Nat) :
-    ∀ (t : Ty pqAtomicSig), pbTy t = true → 1 ≤ t.ioCap W
-  | .base b, h => by
-    cases b with
-    | pbytes n =>
-      change 1 ≤ ((n : Nat) * W + 31) / 32 + 1
-      omega
-    | _ => simp [pbTy] at h
-  | .unit, _ => by simp only [Ty.ioCap]; omega
-  | .bool, _ => by simp only [Ty.ioCap]; omega
-  | .opt t, _ => by simp only [Ty.ioCap]; omega
-  | .prod t u, _ => by simp only [Ty.ioCap]; omega
-  | .nat, h | .sum _ _, h | .list _, h | .tbl _, h => by simp [pbTy] at h
-
-/-- **Tight per-tag query bound, width part:** for `64 ≤ w`,
-`XQ + 6 ≤ (2w + 429) · ioCap (B + w + 66) dom + 636`. -/
-theorem pqQueryXQT_le_ioCap (I : Iface pqAtomicSig T) {w : Nat}
-    (hw0 : 64 ≤ w) (B : Nat) (tagEnc : I.Tag → Nat) (g : I.Tag)
-    (hpb : pbTy (I.dom g) = true) (hhas : hasPB (I.dom g) = true)
-    (hdomFlat : tyFlat (I.dom g)) (hdomNo : NoNatTbl (I.dom g))
-    (hnd : tyNodes (I.dom g) ≤ 9) (hnc : tyNodes (I.cod g) ≤ 9)
-    (x : (I.dom g).denote) (hx : (I.dom g).Fits (B + w + 66) x) :
-    (QueryTight.QueryCode.ofTagCodeTight w (pqQueryTagCodeT I w B tagEnc)).XQ g x + 6 ≤
-      (2 * w + 429) * (I.dom g).ioCap (B + w + 66) + 636 := by
-  have hw : 0 < w := by omega
-  have h := valFlatQueryXQ_le_tight I hw (capTag w tagEnc) g hdomFlat hdomNo (pqLenGuardBlk B) 5
-    (tG := fun _ => 4) (cG := 4) (fun _ => le_rfl) B x
-  have hE := wordEnc_le_ioCap hw (B + w + 66) (I.dom g) hpb x hx
-  have hP := le_ioCap_of_hasPB (B + w + 66) (I.dom g) hhas
-  have hdivB : B / w ≤ B / 64 := Nat.div_le_div_left hw0 (by omega)
-  have h1 : tyNodes (I.dom g) * (2 * tyNodes (I.dom g) + 8) ≤ 9 * (2 * 9 + 8) :=
-    Nat.mul_le_mul hnd (by omega)
-  have h2 : tyNodes (I.cod g) * (2 * tyNodes (I.cod g) + 28) ≤ 9 * (2 * 9 + 28) :=
-    Nat.mul_le_mul hnc (by omega)
-  change (pqQueryTagCodeT I w B tagEnc g).tS x + (pqQueryTagCodeT I w B tagEnc g).L x +
-      2 * ((pqQueryTagCodeT I w B tagEnc g).L x / w) +
-      (pqQueryTagCodeT I w B tagEnc g).tG ((pqQueryTagCodeT I w B tagEnc g).L x) +
-      (pqQueryTagCodeT I w B tagEnc g).tD ((pqQueryTagCodeT I w B tagEnc g).L x) + 14 + 6 ≤ _
-  simp only [pqQueryTagCodeT] at ⊢
-  generalize (I.dom g).ioCap (B + w + 66) = D at *
-  generalize ((I.dom g).wordEnc w x).length = E at *
-  -- `16 E ≤ 104 D` from `w E ≤ (2w + 288) D` and `64 ≤ w`.
-  have h16 : 16 * E ≤ 104 * D := by
-    have hm : w * (16 * E) ≤ w * (104 * D) := by
-      have : w * (16 * E) = 16 * (w * E) := by ring
-      rw [this]
-      have h' : 16 * ((2 * w + 288) * D) ≤ w * (104 * D) := by
-        have e1 : 16 * ((2 * w + 288) * D) = 32 * (w * D) + 4608 * D := by ring
-        have e2 : w * (104 * D) = 32 * (w * D) + 72 * (w * D) := by ring
-        have e3 : 4608 * D ≤ 72 * (w * D) := by
-          have : 64 * D ≤ w * D := Nat.mul_le_mul_right D hw0
-          omega
-        omega
-      exact le_trans (Nat.mul_le_mul_left 16 hE) h'
-    exact Nat.le_of_mul_le_mul_left hm hw
-  have e4 : (1 + E) * w = w + w * E := by ring
-  have e5 : (2 * w + 288) * D = 2 * (w * D) + 288 * D := by ring
-  have e6 : (2 * w + 429) * D = 2 * (w * D) + 429 * D := by ring
-  rw [e4] at h
-  rw [e5] at hE
-  rw [e6]
-  omega
-
-/-- **Tight per-tag `hqc` at the split weights**: any `κq` with `2w + 429 ≤ κq` and
-`2w + 1065 ≤ 2κq` (any `κc κe κs`). -/
-theorem pqQueryXQT_le_splitQ (O : Ops pqAtomicSig) (I : Iface pqAtomicSig T) {w : Nat}
-    (hw0 : 64 ≤ w) (B : Nat) (tagEnc : I.Tag → Nat) (g : I.Tag)
-    (hpb : pbTy (I.dom g) = true) (hpbc : pbTy (I.cod g) = true) (hhas : hasPB (I.dom g) = true)
-    (hdomFlat : tyFlat (I.dom g)) (hdomNo : NoNatTbl (I.dom g))
-    (hnd : tyNodes (I.dom g) ≤ 9) (hnc : tyNodes (I.cod g) ≤ 9)
-    (κc κe κs κq : Nat) (hq1 : 2 * w + 429 ≤ κq) (hq2 : 2 * w + 1065 ≤ 2 * κq)
-    (x : (I.dom g).denote) (hx : (I.dom g).Fits (B + w + 66) x) :
-    (QueryTight.QueryCode.ofTagCodeTight w (pqQueryTagCodeT I w B tagEnc)).XQ g x + 6 ≤
-      (SiteW.splitV (O := O) (I := I)
-        κc κe κs κq (B + w + 66) w 0).q g := by
-  have h := pqQueryXQT_le_ioCap I hw0 B tagEnc g hpb hhas hdomFlat hdomNo hnd hnc x hx
-  have hD := one_le_ioCap_of_pbTy (B + w + 66) (I.dom g) hpb
-  have hDc := one_le_ioCap_of_pbTy (B + w + 66) (I.cod g) hpbc
-  rw [SiteW.splitV_q, ioCapV_of_pbTy _ _ _ _ hpb,
-    ioCapV_of_pbTy _ _ _ _ hpbc]
-  generalize (I.dom g).ioCap (B + w + 66) = D at *
-  generalize (I.cod g).ioCap (B + w + 66) = Dc at *
-  generalize ha : 2 * w + 429 = a at *
-  have k1 : κq - a ≤ (κq - a) * D := Nat.le_mul_of_pos_right _ hD
-  have k2 : (κq - a) * D + a * D = κq * D := by
-    rw [← Nat.add_mul, Nat.sub_add_cancel hq1]
-  have k3 : κq ≤ κq * Dc := Nat.le_mul_of_pos_right _ hDc
-  have k4 : κq * (D + Dc) = κq * D + κq * Dc := Nat.mul_add _ _ _
-  rw [k4]
-  omega
-
-/-! ## 4. Split-weight fuel bound for `pqECT` -/
-
-/-- Tight split PQ site weights at query slope `κq`. -/
-@[expose] def pqSwLinT (I : Iface pqAtomicSig T) (κq B_A w : Nat) : SiteW pqAtomicOps I :=
-  SiteW.splitV kappaLin kappaLin kappaLin κq
-    (B_A + w + 66) w 0
-
-/-- **`pq_xV_lin` for `pqECT`** at `pqSwLinT κq` (`2w + 429 ≤ κq`, `2w + 1065 ≤ 2κq`). -/
-theorem pq_xV_linT (hS : PqShape I) (hI : I.smp = atomicBaseSamplers 0 Empty)
-    (tc : TagCode I.Tag) (w : Nat) (hw : 64 ≤ w) (B_A κq : Nat)
-    (hq1 : 2 * w + 429 ≤ κq) (hq2 : 2 * w + 1065 ≤ 2 * κq)
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps I Γ t) :
-    ∃ X', CompXB (fsWordA w B_A I) (pqE w hw) (pqECT I hI tc w B_A) cm X' ∧
-      ∀ ρ, SitesOK (fsWordA w B_A I) (fun e ρ => PqR B_A w e ρ) cm ρ →
-        X' ρ ≤ compSum (pqSwLinT I κq B_A w) cm := by
-  have hW : max 2 (max 84 (w + 1)) ≤ B_A + w + 66 := wop_le_Kb (by omega) hw le_rfl
-  refine ⟨_, compXB_exactX _ _ _
-      (Computational.Proofs.WordRAM.Compile.GsuppFiniteA.gsuppFiniteAll_fsWordA
-        pqLawful w B_A I (fun g => wfin_of_wfit _
-          (Computational.Proofs.WordRAM.Compile.PqSingleStage.wfit_of_pbTy _ (hS.cod g)))) cm,
-    fun ρ hR => ?_⟩
-  refine exactX_le_split_sites_calls _ _ _ (pqE_opTableOKHonestOn_lin w hw) le_rfl le_rfl
-    (B_A + w + 66) w 0 (fun e ρ => PqR B_A w e ρ)
-    (fun e ρ h => Computational.Proofs.ReductionDsl.CostAlg.IoWork.ExprCalls.imp
-      (fun o x hx => ⟨opLinB_of_opBlobB 2 o hx.1.1, hx.2⟩) e ρ
-      (exprCalls_and e ρ h.1 (pqR_callFits hw e ρ h))) ?_ ?_ cm ρ hR
-  · intro s Γ' e ρ' _
-    have hX : (pqECT I hI tc w B_A).sampX s (e.eval ρ') = 6 := by
-      show (atomicSampCode w pqSampId hI).XS s _ + 6 = 6
-      rw [Computational.Proofs.WordRAM.Compile.UnifSamp.atomicSampCode_XS]
-    have key : ∀ (X : _root_.ReductionDsl.Samplers pqAtomicSig), X = atomicBaseSamplers 0 Empty →
-        ∀ s : X.Samp, 1 ≤ X.sCost s := by
-      rintro X rfl s
-      rcases s with _ | _ | b
-      · exact le_rfl
-      · exact Nat.le_add_left _ _
-      · cases b <;> decide
-    have hc := key _ hI s
-    rw [hX, SiteW.splitV_s, kappaLin]
-    omega
-  · intro g Γ' e ρ' h
-    have hb := Expr.baseFits_eval_q (pq_opsBaseBoundedQ 2 w) hW e ρ' h.1 h.2.2
-    rw [pqECT_queryX]
-    exact pqQueryXQT_le_splitQ pqAtomicOps I hw B_A tc.enc g (hS.dom g) (hS.cod g) (hS.has g)
-      (tyFlat_of_pbTy _ (hS.dom g)) (noNatTbl_of_pbTy _ (hS.dom g)) (hS.nd g) (hS.nc g)
-      kappaLin kappaLin kappaLin κq hq1 hq2 _
-      (fits_of_baseFits_pbTy _ _ (hS.dom g) _ hb)
+end ValFlatTight
 
 end Computational.Proofs.WordRAM.Compile.PqQueryTight

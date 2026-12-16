@@ -364,6 +364,14 @@ def readVReg32 (rb : MachineRegs) (idx : BitVec 5) : BitVec 32 :=
 def writeVReg32 (rb : MachineRegs) (idx : BitVec 5) (val : BitVec 32) : MachineRegs :=
   rb.writeVReg128 idx (val.zeroExtend 128)
 
+/-- Read low 16 bits (`H0..H31`) of SIMD/FP register `idx`. -/
+def readVReg16 (rb : MachineRegs) (idx : BitVec 5) : BitVec 16 :=
+  (rb.readVReg128 idx).truncate 16
+
+/-- Write 16-bit value (`H0..H31`), zero-extending to 128 bits. -/
+def writeVReg16 (rb : MachineRegs) (idx : BitVec 5) (val : BitVec 16) : MachineRegs :=
+  rb.writeVReg128 idx (val.zeroExtend 128)
+
 /-- Update `PState` condition flags. -/
 def setPState (rb : MachineRegs) (ps : PState) : MachineRegs :=
   { rb with pstate := ps }
@@ -448,6 +456,11 @@ theorem readVReg32_ofState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx 
   simp [readVReg32, CpuState.readVReg32]
 
 @[simp]
+theorem readVReg16_ofState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) :
+    (ofState s).readVReg16 idx = s.readVReg16 idx := by
+  simp [readVReg16, CpuState.readVReg16]
+
+@[simp]
 theorem ofState_writeVReg128 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 128) :
     ofState (s.writeVReg128 idx val) = (ofState s).writeVReg128 idx val := by
   simp [ofState, CpuState.writeVReg128, writeVReg128]
@@ -461,6 +474,11 @@ theorem ofState_writeVReg64 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx
 theorem ofState_writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 32) :
     ofState (s.writeVReg32 idx val) = (ofState s).writeVReg32 idx val := by
   simp [CpuState.writeVReg32, writeVReg32]
+
+@[simp]
+theorem ofState_writeVReg16 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 16) :
+    ofState (s.writeVReg16 idx val) = (ofState s).writeVReg16 idx val := by
+  simp [CpuState.writeVReg16, writeVReg16]
 
 @[simp] theorem ofState_setPState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (ps : PState) :
     ofState (s.setPState ps) = (ofState s).setPState ps := rfl
@@ -483,6 +501,8 @@ theorem ofState_writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx
     ofState s.stepExclOracle = ofState s := rfl
 @[simp] theorem ofState_setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (d : Bool) :
     ofState (s.setDit d) = ofState s := rfl
+@[simp] theorem ofState_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    ofState (s.setSve sve) = ofState s := rfl
 @[simp] theorem ofState_setOs {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (os : OsExt) :
     ofState (s.setOs os) = ofState s := rfl
 
@@ -503,8 +523,28 @@ theorem ofState_writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx
     s.stepExclOracle.os = s.os := rfl
 @[simp] theorem os_setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (d : Bool) :
     (s.setDit d).os = s.os := rfl
+@[simp] theorem os_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).os = s.os := rfl
 @[simp] theorem os_applyToState {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) :
     (rb.applyToState s).os = s.os := rfl
+
+@[simp] theorem applyToState_setSve {OsExt VmExt : Type} (rb : MachineRegs)
+    (s : CpuState OsExt VmExt) (sve : SveState) :
+    rb.applyToState (s.setSve sve) = (rb.applyToState s).setSve sve := rfl
+@[simp] theorem setPC_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt)
+    (sve : SveState) (pc : BitVec 64) :
+    (s.setSve sve).setPC pc = (s.setPC pc).setSve sve := rfl
+@[simp] theorem setDit_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt)
+    (sve : SveState) (d : Bool) :
+    (s.setSve sve).setDit d = (s.setDit d).setSve sve := rfl
+@[simp] theorem setSve_self {OsExt VmExt : Type} (s : CpuState OsExt VmExt) :
+    s.setSve s.sve = s := rfl
+@[simp] theorem setSve_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt)
+    (a b : SveState) :
+    (s.setSve a).setSve b = s.setSve b := rfl
+@[simp] theorem sve_applyToState {OsExt VmExt : Type} (rb : MachineRegs)
+    (s : CpuState OsExt VmExt) :
+    (rb.applyToState s).sve = s.sve := rfl
 
 @[simp] theorem spAligned_ofState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) :
     (ofState s).spAligned = s.spAligned := rfl
@@ -519,7 +559,7 @@ theorem ofState_writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx
 theorem applyToState_ofState {OsExt VmExt : Type} (s : CpuState OsExt VmExt) :
     (ofState s).applyToState s = s := by
   cases s with
-  | mk regs vregs sp pc pstate mem tpidrEl0 fpsr dit exclFails status os =>
+  | mk regs vregs sp pc pstate mem tpidrEl0 fpsr dit exclFails sve status os =>
     simp only [applyToState, ofState, SimdRegs.toVRegFile_ofVRegFile]
     congr 1
     apply RegFile.ext

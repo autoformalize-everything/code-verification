@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Bytes
-public import ProofLib.BV.Flags
+public import AsmCore.Pure.Bytes
+public import ProofLib.BV.FlagsCore
 import ProofLib.Pure.Bytes
 
 /-!
@@ -21,7 +21,7 @@ Focused width-cast, mask, and AArch64 flag normal-form lemmas plus the narrow `i
 public section
 set_option autoImplicit false
 namespace VDec.IR
-open Arm64 AtomSep
+open AsmCore AtomSep
 
 protected theorem truncate32_zeroExtend64 (x : BitVec 32) : (x.zeroExtend 64).truncate 32 = x :=
   BitVec.eq_of_toNat_eq (by
@@ -139,12 +139,12 @@ theorem conditionHolds_LE_subPState_zeroExtend32_u8_u8 (a b : BitVec 8) :
 
 /-- 64-bit `SBFM` (`SXTW`, `immr = 0, imms = 31`) reduces to `(src.truncate 32).signExtend 64`. -/
 theorem evalBitfield_w64_sbfm_sxtw (dst src : BitVec 64) :
-    Arm64.evalBitfield .W64 .SBFM dst src 0 31 = (src.truncate 32).signExtend 64 := by
-  unfold Arm64.evalBitfield
+    AsmCore.evalBitfield .W64 .SBFM dst src 0 31 = (src.truncate 32).signExtend 64 := by
+  unfold AsmCore.evalBitfield
   simp only [show (31 : Nat) % 64 = 31 from rfl, show (31 : Nat) + 1 ≠ 64 by decide,
     Nat.zero_mod, Nat.sub_zero, Nat.zero_le,
-    show (Arm64.BitfieldOp.SBFM == Arm64.BitfieldOp.UBFM) = false from rfl,
-    show (Arm64.BitfieldOp.SBFM == Arm64.BitfieldOp.SBFM) = true from rfl,
+    show (AsmCore.BitfieldOp.SBFM == AsmCore.BitfieldOp.UBFM) = false from rfl,
+    show (AsmCore.BitfieldOp.SBFM == AsmCore.BitfieldOp.SBFM) = true from rfl,
     Bool.false_and, Bool.true_and, Bool.false_eq_true, beq_iff_eq, ↓reduceIte,
     BitVec.ushiftRight_zero]
   apply BitVec.eq_of_getLsbD_eq
@@ -270,16 +270,16 @@ private theorem shiftLeft_one_eq_two_pow (k : Nat) : Nat.shiftLeft 1 k = 2 ^ k :
   change 1 <<< k = 2 ^ k
   rw [Nat.shiftLeft_eq, Nat.one_mul]
 
-private theorem bfm32_beq_ubfm : (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.UBFM) = false := rfl
-private theorem bfm32_beq_sbfm : (Arm64.BitfieldOp.BFM == Arm64.BitfieldOp.SBFM) = false := rfl
+private theorem bfm32_beq_ubfm : (AsmCore.BitfieldOp.BFM == AsmCore.BitfieldOp.UBFM) = false := rfl
+private theorem bfm32_beq_sbfm : (AsmCore.BitfieldOp.BFM == AsmCore.BitfieldOp.SBFM) = false := rfl
 
 private theorem evalBitfield_w32_bfm_ge_trunc32 (dst src : BitVec 32) {immr imms : Nat}
     (h : imms % 32 ≥ immr % 32) :
-    (Arm64.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32 =
+    (AsmCore.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32 =
       (dst &&& ~~~(BitVec.ofNat 32 (2 ^ (imms % 32 - immr % 32 + 1) - 1))) |||
         ((src >>> (immr % 32)) &&&
           BitVec.ofNat 32 (2 ^ (imms % 32 - immr % 32 + 1) - 1)) := by
-  unfold Arm64.evalBitfield
+  unfold AsmCore.evalBitfield
   simp only [bfm32_beq_ubfm, bfm32_beq_sbfm, Bool.false_and, Bool.false_eq_true, ↓reduceIte, h,
     shiftLeft_one_eq_two_pow, VDec.IR.truncate32_zeroExtend64]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -293,10 +293,10 @@ private theorem evalBitfield_w32_bfm_ge_trunc32 (dst src : BitVec 32) {immr imms
 
 private theorem evalBitfield_w32_bfm_lt_trunc32 (dst src : BitVec 32) {immr imms : Nat}
     (h : imms % 32 < immr % 32) :
-    (Arm64.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32 =
+    (AsmCore.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32 =
       (dst &&& ~~~(BitVec.ofNat 32 (2 ^ (imms % 32 + 1) - 1) <<< (32 - immr % 32))) |||
         ((src &&& BitVec.ofNat 32 (2 ^ (imms % 32 + 1) - 1)) <<< (32 - immr % 32)) := by
-  unfold Arm64.evalBitfield
+  unfold AsmCore.evalBitfield
   have hnot : ¬ (imms % 32 ≥ immr % 32) := by omega
   simp only [bfm32_beq_ubfm, bfm32_beq_sbfm, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnot,
     shiftLeft_one_eq_two_pow, VDec.IR.truncate32_zeroExtend64]
@@ -314,7 +314,7 @@ private theorem evalBitfield_w32_bfm_lt_trunc32 (dst src : BitVec 32) {immr imms
 theorem leBytes32_bfm32_byte_extract (dst src : BitVec 32) {immr imms pos w : Nat}
     (hw : 1 ≤ w) (hbnd : pos + w ≤ 4)
     (himmr : immr % 32 = 8 * pos) (himms : imms % 32 = 8 * (pos + w) - 1) :
-    leBytes32 ((Arm64.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32) =
+    leBytes32 ((AsmCore.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32) =
       ((leBytes32 src).drop pos).take w ++ (leBytes32 dst).drop w := by
   have hge : imms % 32 ≥ immr % 32 := by omega
   rw [evalBitfield_w32_bfm_ge_trunc32 dst src hge, himmr, himms]
@@ -349,7 +349,7 @@ theorem leBytes32_bfm32_byte_extract (dst src : BitVec 32) {immr imms pos w : Na
 theorem leBytes32_bfm32_byte_insert (dst src : BitVec 32) {immr imms pos w : Nat}
     (hw : 1 ≤ w) (hbnd : pos + w ≤ 4)
     (himmr : immr % 32 = (32 - 8 * pos) % 32) (himms : imms % 32 = 8 * w - 1) :
-    leBytes32 ((Arm64.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32) =
+    leBytes32 ((AsmCore.evalBitfield .W32 .BFM (dst.zeroExtend 64) (src.zeroExtend 64) immr imms).truncate 32) =
       (leBytes32 dst).take pos ++ (leBytes32 src).take w ++ (leBytes32 dst).drop (pos + w) := by
   by_cases hpos0 : pos = 0
   · subst hpos0

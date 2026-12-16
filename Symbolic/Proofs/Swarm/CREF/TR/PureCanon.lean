@@ -11,7 +11,8 @@ module
 
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Grow.Defs
-public import LibsignalBinary.Proofs.TripleRatchet.Seeds.Model -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
+import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchet
 public import Symbolic.Specifications.Refinement.ModelTraces
 
 /-!

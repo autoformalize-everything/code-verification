@@ -51,7 +51,7 @@ open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsC
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30)
-open LibsignalBinary.Proofs.Runtime.Defs (bcmpSpec_frameX16 bcmpSpec_frameX30)
+open LibsignalBinary.Proofs.Runtime.Defs (bcmpSpec_frameX16 bcmpSpec_frameX30 openatCap)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (speTagBaseWord
   SignalProtocolErrorValOwn SignalProtocolErrorAnyOwn ResultNeg2AnyErrOwn RustVecU8Own ProtoSessionData)
@@ -493,7 +493,7 @@ theorem dir_get_atom_ok
   cases hlook : dirLookup changed nameBytes with
   | some valBytes =>
     have hhit := (dir_get_hit_atom_ok sretPtr dirPtr pathPtr namePtr dirBytes.length dqDir dqName changed nameBytes valBytes physAvail slotsAvail hpl hctx hext).frame
-      (⌜valBytes.length ≤ FILE_CAP⌝ ∗ ptsTo pathPtr dqPath dirBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+      (⌜valBytes.length ≤ FILE_CAP⌝ ∗ ptsTo pathPtr dqPath dirBytes ∗ openatCap ∗ fsEntries dqFs entries)
     refine AbiCallOk.conseq ?_ (fun rb => ?_) (fun _ _ => ?_) hhit
     · dsimp only [AbiSpec.frame, dirGetSpec, dirGetHitSpec]; unfold Nat.max
       have := Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right 64 (max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed))); omega
@@ -513,14 +513,14 @@ theorem dir_get_atom_ok
       refine pure_sepConj_intro_left ⟨h1, h2, h3, h4, h5, h7, hlook, hvMax, hp', hs'⟩ ?_
       refine Entails.trans ?_ (by sep_perm :
         (⌜valBytes.length ≤ FILE_CAP⌝ ∗ (ptsToUninit sretPtr 48 ∗ DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
-          ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail)) ⊢ _)
+          ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail)) ⊢ _)
       exact pure_sepConj_intro_left hvalid Entails.rfl
     · dsimp only [AbiSpec.frame, dirGetSpec, dirGetHitSpec, dirGetOpt]; rw [hlook]
       refine Entails.trans (by sep_perm : _ ⊢ ⌜valBytes.length ≤ FILE_CAP⌝ ∗
         (ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) sretPtr .full (some valBytes) ∗
           DirOwn m.Block dirPtr pathPtr dirBytes.length dqDir changed ∗
           ptsTo pathPtr dqPath dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗
+          openatCap ∗ fsEntries dqFs entries ∗
           m.Heap (physAvail - optAllocPhysCost valBytes.length) (slotsAvail - optAllocSlotsCost valBytes.length))) ?_
       apply pure_sepConj_elim_left; intro hvalid
       have hp_m : physAvail - DIR_GET_PHYS ≤ physAvail - optAllocPhysCost valBytes.length := by
@@ -633,7 +633,7 @@ theorem dir_get_atom_ok
     rw [hr140]; sym_steps to 0x14c
     let pa1 := physAvail - DIR_PATH_PHYS; let sa1 := slotsAvail - PATH_SLOTS
     let R_keep := DirOwn m.Block rb0.x1 pathPtr dirBytes.length dqDir changed ∗
-      ptsTo pathPtr dqPath dirBytes ∗ ptsTo rb0.x2 dqName nameBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries
+      ptsTo pathPtr dqPath dirBytes ∗ ptsTo rb0.x2 dqName nameBytes ∗ openatCap ∗ fsEntries dqFs entries
     have heffBnd : effPtr.toNat + eff.length ≤ 2 ^ 64 := by dsimp +zetaDelta only [eff] at *; omega
     cases hent : entries (normalizePath (cStringOfBytes eff)) with
     | none =>

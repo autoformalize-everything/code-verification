@@ -9,16 +9,17 @@ limitations under the License.
 
 module
 
+public import AsmCore.Pure.FloatFormat
 public import Arm64.Trusted.ISA.State
 
 /-!
 # IEEE-754 AArch64 Scalar Floating-Point Semantics
 
-Computable, bit-exact IEEE-754 `binary32` (`BitVec 32`) and `binary64` (`BitVec 64`) scalar
-floating-point semantics under default `FPCR = 0` (`FZ = 0`, `DN = 0`, untrapped `FPSR` exception
-accumulation, tininess detected before rounding). Defines format-parametric unpacking
-(`FpFormat.unpackFp`), dyadic rounding (`roundDyadic`) across all five `FpRoundMode` modes,
-arithmetic, comparison, and conversion operations, and 32/64-bit instruction wrappers.
+Computable, bit-exact IEEE-754 `binary16` (`BitVec 16`, for `FCVT H↔S/D`), `binary32` (`BitVec 32`),
+and `binary64` (`BitVec 64`) scalar floating-point semantics under default `FPCR = 0` (`FZ = 0`,
+`DN = 0`, `AHP = 0`, untrapped `FPSR` exception accumulation, tininess detected before rounding).
+Defines format-parametric unpacking (`FpFormat.unpackFp`), dyadic rounding (`roundDyadic`) across all
+five `FpRoundMode` modes, arithmetic, comparison, and conversion operations, and instruction wrappers.
 -/
 
 @[expose] public section
@@ -47,124 +48,28 @@ def FpRoundMode.ofBits2 (rmode : BitVec 2) : FpRoundMode :=
   | 2 => .RTN
   | _ => .RTZ
 
-/-- Format parameters for an IEEE-754 binary floating-point format. -/
-structure FpFormat where
-  expBits  : Nat
-  fracBits : Nat
-  deriving DecidableEq, Repr
+export AsmCore (FpFormat fpFormat32 fpFormat64 UnpackedFp)
 
-/-- IEEE-754 single-precision (`binary32`: 8 exponent bits, 23 fraction bits). -/
-def fpFormat32 : FpFormat := { expBits := 8, fracBits := 23 }
+/-- IEEE-754 half precision (`binary16`: 5 exponent bits, 10 fraction bits). -/
+def fpFormat16 : FpFormat := { expBits := 5, fracBits := 10 }
 
-/-- IEEE-754 double-precision (`binary64`: 11 exponent bits, 52 fraction bits). -/
-def fpFormat64 : FpFormat := { expBits := 11, fracBits := 52 }
-
-/-- Architectural category of an unpacked IEEE-754 operand (`FPUnpack` with `FZ = 0`). -/
-inductive UnpackedFp where
-  | nan (signaling : Bool)
-  | inf (sign : Bool)
-  | zero (sign : Bool)
-  | finite (sign : Bool) (sig : Nat) (exp2 : Int)
-  deriving DecidableEq, Repr
+namespace UnpackedFp
+export AsmCore.UnpackedFp (nan inf zero finite)
+end UnpackedFp
 
 namespace FpFormat
-
-/-- Total bit width (`1 + expBits + fracBits`). -/
-def width (fmt : FpFormat) : Nat := 1 + fmt.expBits + fmt.fracBits
-
-/-- Maximum biased exponent (`2^expBits - 1`: `255` for binary32, `2047` for binary64). -/
-def maxExp (fmt : FpFormat) : Nat := (1 <<< fmt.expBits) - 1
-
-/-- Exponent bias (`2^(expBits - 1) - 1`: `127` for binary32, `1023` for binary64). -/
-def bias (fmt : FpFormat) : Int := Int.ofNat ((1 <<< (fmt.expBits - 1)) - 1)
-
-/-- Minimum ULP base-2 exponent (`1 - bias - fracBits`: `-149` for binary32, `-1074` for binary64). -/
-def minExp2 (fmt : FpFormat) : Int := 1 - fmt.bias - Int.ofNat fmt.fracBits
-
-/-- Maximum normal ULP base-2 exponent (`(maxExp - 1) - bias - fracBits`: `104` for binary32, `971` for binary64). -/
-def maxExp2 (fmt : FpFormat) : Int := Int.ofNat (fmt.maxExp - 1) - fmt.bias - Int.ofNat fmt.fracBits
-
-/-- Pack `(sign, biasedExp, frac)` into a raw `Nat` bit pattern. -/
-def packNat (fmt : FpFormat) (sign : Bool) (biasedExp : Nat) (frac : Nat) : Nat :=
-  let s := if sign then (1 <<< (fmt.expBits + fmt.fracBits)) else 0
-  let e := (biasedExp % (1 <<< fmt.expBits)) <<< fmt.fracBits
-  let m := frac % (1 <<< fmt.fracBits)
-  s ||| e ||| m
-
-/-- Pack signed zero (`±0.0`). -/
-def packZero (fmt : FpFormat) (sign : Bool) : Nat :=
-  fmt.packNat sign 0 0
-
-/-- Pack signed infinity (`±Inf`). -/
-def packInf (fmt : FpFormat) (sign : Bool) : Nat :=
-  fmt.packNat sign fmt.maxExp 0
-
-/-- Pack maximum finite float with given sign (`±maxFinite`). -/
-def packMaxFinite (fmt : FpFormat) (sign : Bool) : Nat :=
-  fmt.packNat sign (fmt.maxExp - 1) ((1 <<< fmt.fracBits) - 1)
-
-/-- Architectural default quiet NaN (`FPDefaultNaN`, `DN = 0`): `0x7fc00000` or `0x7ff8000000000000`. -/
-def defaultNaN (fmt : FpFormat) : Nat :=
-  fmt.packNat false fmt.maxExp (1 <<< (fmt.fracBits - 1))
-
-/-- Quiet a NaN bit pattern by setting the MSB of the fraction (`fracBits - 1`). -/
-def quietNaN (fmt : FpFormat) (raw : Nat) : Nat :=
-  raw ||| (1 <<< (fmt.fracBits - 1))
-
-/-- Extract `(sign, biasedExp, frac)` from a raw `Nat` bit pattern. -/
-def unpackRaw (fmt : FpFormat) (raw : Nat) : Bool × Nat × Nat :=
-  let sign := ((raw >>> (fmt.expBits + fmt.fracBits)) &&& 1) != 0
-  let exp := (raw >>> fmt.fracBits) &&& ((1 <<< fmt.expBits) - 1)
-  let frac := raw &&& ((1 <<< fmt.fracBits) - 1)
-  (sign, exp, frac)
-
-/-- Check if raw bit pattern is a NaN (`exp == maxExp && frac != 0`). -/
-def isNaNRaw (fmt : FpFormat) (raw : Nat) : Bool :=
-  let (_, exp, frac) := fmt.unpackRaw raw
-  exp == fmt.maxExp && frac != 0
-
-/-- Check if raw bit pattern is a signaling NaN (`exp == maxExp && frac != 0 && quietBit == 0`). -/
-def isSignalingNaNRaw (fmt : FpFormat) (raw : Nat) : Bool :=
-  let (_, exp, frac) := fmt.unpackRaw raw
-  exp == fmt.maxExp && frac != 0 && ((frac >>> (fmt.fracBits - 1)) &&& 1) == 0
-
-/-- Check if raw bit pattern is a quiet NaN (`exp == maxExp && quietBit == 1`). -/
-def isQuietNaNRaw (fmt : FpFormat) (raw : Nat) : Bool :=
-  let (_, exp, frac) := fmt.unpackRaw raw
-  exp == fmt.maxExp && ((frac >>> (fmt.fracBits - 1)) &&& 1) != 0
-
-/-- Check if raw bit pattern is `±Inf` (`exp == maxExp && frac == 0`). -/
-def isInfRaw (fmt : FpFormat) (raw : Nat) : Bool :=
-  let (_, exp, frac) := fmt.unpackRaw raw
-  exp == fmt.maxExp && frac == 0
-
-/-- Check if raw bit pattern is `±0.0` (`exp == 0 && frac == 0`). -/
-def isZeroRaw (fmt : FpFormat) (raw : Nat) : Bool :=
-  let (_, exp, frac) := fmt.unpackRaw raw
-  exp == 0 && frac == 0
-
-/-- Extract `(sign, sig, exp2)` for a finite non-zero float such that value is `(-1)^sign * sig * 2^exp2`. -/
-def unpackFinite (fmt : FpFormat) (raw : Nat) : Bool × Nat × Int :=
-  let (sign, exp, frac) := fmt.unpackRaw raw
-  if exp == 0 then
-    (sign, frac, fmt.minExp2)
-  else
-    (sign, (1 <<< fmt.fracBits) ||| frac, Int.ofNat exp - fmt.bias - Int.ofNat fmt.fracBits)
-
-/-- Unpack a `fmt.width`-bit IEEE-754 float into its exact architectural category (`FPUnpack`). -/
-def unpackFp (fmt : FpFormat) (x : BitVec fmt.width) : UnpackedFp :=
-  let raw := x.toNat
-  let (sign, exp, frac) := fmt.unpackRaw raw
-  if exp == fmt.maxExp then
-    if frac == 0 then .inf sign
-    else .nan (((frac >>> (fmt.fracBits - 1)) &&& 1) == 0)
-  else if exp == 0 && frac == 0 then
-    .zero sign
-  else
-    let (s, sig, exp2) := fmt.unpackFinite raw
-    .finite s sig exp2
-
+export AsmCore.FpFormat (
+  width maxExp bias minExp2 maxExp2
+  packNat packZero packInf packMaxFinite canonicalQNaN quietNaN
+  unpackRaw isNaNRaw isSignalingNaNRaw isQuietNaNRaw isInfRaw isZeroRaw
+  unpackFinite unpackFp
+)
 end FpFormat
+
+/-- Architectural AArch64 default quiet NaN (`FPDefaultNaN`, `DN = 0`): `0x7fc00000` or
+    `0x7ff8000000000000`. -/
+def defaultNaN (fmt : FpFormat) : Nat :=
+  fmt.canonicalQNaN false
 
 /-- ARMv8-A `FPProcessNaNs` (`DN = 0`): propagates the first signaling `NaN` (quieting it and
     raising `fpsrIOC`), else the first quiet `NaN` (with `0#32`), or returns `none`. -/
@@ -330,7 +235,7 @@ def fpAdd (fmt : FpFormat) (rm : FpRoundMode) (a b : BitVec fmt.width) :
   | none =>
     match fmt.unpackFp a, fmt.unpackFp b with
     | .inf sA, .inf sB =>
-      if sA == sB then (a, 0#32) else (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+      if sA == sB then (a, 0#32) else (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
     | .inf _, _ => (a, 0#32)
     | _, .inf _ => (b, 0#32)
     | .zero sA, .zero sB =>
@@ -359,7 +264,7 @@ def fpMul (fmt : FpFormat) (rm : FpRoundMode) (a b : BitVec fmt.width) :
     let signOut := a.msb != b.msb
     match fmt.unpackFp a, fmt.unpackFp b with
     | .inf _, .zero _ | .zero _, .inf _ =>
-      (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+      (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
     | .inf _, _ | _, .inf _ =>
       (BitVec.ofNat fmt.width (fmt.packInf signOut), 0#32)
     | .zero _, _ | _, .zero _ =>
@@ -384,7 +289,7 @@ def fpDiv (fmt : FpFormat) (rm : FpRoundMode) (a b : BitVec fmt.width) :
     let signOut := a.msb != b.msb
     match fmt.unpackFp a, fmt.unpackFp b with
     | .inf _, .inf _ | .zero _, .zero _ =>
-      (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+      (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
     | .inf _, _ =>
       (BitVec.ofNat fmt.width (fmt.packInf signOut), 0#32)
     | _, .zero _ =>
@@ -404,7 +309,7 @@ def fpSqrt (fmt : FpFormat) (rm : FpRoundMode) (a : BitVec fmt.width) :
   match fmt.unpackFp a with
   | .nan true => (a ||| BitVec.ofNat fmt.width (1 <<< (fmt.fracBits - 1)), fpsrIOC)
   | .nan false | .zero _ | .inf false => (a, 0#32)
-  | .inf true | .finite true _ _ => (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+  | .inf true | .finite true _ _ => (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
   | .finite false sig exp2 =>
     let bits := Nat.log2 sig + 1
     let minRadBits := 2 * (fmt.fracBits + 3) + 2
@@ -485,19 +390,19 @@ def fpFma (fmt : FpFormat) (rm : FpRoundMode) (addend x y : BitVec fmt.width) :
   else if fpIsSignalingNaN fmt y then
     (y ||| quietBit, fpsrIOC)
   else if fpIsNaN fmt addend then
-    if infZeroInvalid then (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC) else (addend, 0#32)
+    if infZeroInvalid then (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC) else (addend, 0#32)
   else if fpIsNaN fmt x then
     (x, 0#32)
   else if fpIsNaN fmt y then
     (y, 0#32)
   else if infZeroInvalid then
-    (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+    (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
   else
     let signP := x.msb != y.msb
     if fpIsInf fmt x || fpIsInf fmt y then
       if fpIsInf fmt addend then
         if addend.msb == signP then (BitVec.ofNat fmt.width (fmt.packInf signP), 0#32)
-        else (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+        else (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
       else
         (BitVec.ofNat fmt.width (fmt.packInf signP), 0#32)
     else if fpIsInf fmt addend then
@@ -779,6 +684,14 @@ def evalFpCvt32To64 (x : BitVec 32) : BitVec 64 := (fpConvert fpFormat32 fpForma
 def evalFpCvt32To64Flags (x : BitVec 32) : BitVec 32 := (fpConvert fpFormat32 fpFormat64 .RNE x).2
 def evalFpCvt64To32 (x : BitVec 64) : BitVec 32 := (fpConvert fpFormat64 fpFormat32 .RNE x).1
 def evalFpCvt64To32Flags (x : BitVec 64) : BitVec 32 := (fpConvert fpFormat64 fpFormat32 .RNE x).2
+def evalFpCvt16To32 (x : BitVec 16) : BitVec 32 := (fpConvert fpFormat16 fpFormat32 .RNE x).1
+def evalFpCvt16To32Flags (x : BitVec 16) : BitVec 32 := (fpConvert fpFormat16 fpFormat32 .RNE x).2
+def evalFpCvt16To64 (x : BitVec 16) : BitVec 64 := (fpConvert fpFormat16 fpFormat64 .RNE x).1
+def evalFpCvt16To64Flags (x : BitVec 16) : BitVec 32 := (fpConvert fpFormat16 fpFormat64 .RNE x).2
+def evalFpCvt32To16 (x : BitVec 32) : BitVec 16 := (fpConvert fpFormat32 fpFormat16 .RNE x).1
+def evalFpCvt32To16Flags (x : BitVec 32) : BitVec 32 := (fpConvert fpFormat32 fpFormat16 .RNE x).2
+def evalFpCvt64To16 (x : BitVec 64) : BitVec 16 := (fpConvert fpFormat64 fpFormat16 .RNE x).1
+def evalFpCvt64To16Flags (x : BitVec 64) : BitVec 32 := (fpConvert fpFormat64 fpFormat16 .RNE x).2
 
 def evalFp3Op32 (o1 o0 : Bool) (vn vm va : BitVec 32) : BitVec 32 := (fp3Op fpFormat32 o1 o0 vn vm va).1
 def evalFp3Op64 (o1 o0 : Bool) (vn vm va : BitVec 64) : BitVec 64 := (fp3Op fpFormat64 o1 o0 vn vm va).1

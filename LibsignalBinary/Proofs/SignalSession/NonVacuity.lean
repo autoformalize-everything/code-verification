@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
 import all Init.Data.Repr
 import all Init.Data.String.Defs
 public import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionSMProofDefs
@@ -31,11 +32,6 @@ namespace CryptoVerification.SignalSession
 
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
-
-/-- A party with no peer identity, no session and no pre-keys. -/
-@[expose] def emptyParty : PqParty :=
-  { party := .A, me := ⟨List.Vector.replicate 32 0#8, 0⟩, peerId := none, session := none,
-    signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
 
 /-- The empty party is in `CliSpecPqxdh`'s domain once its three files are at most `fileCapBytes`
 bytes. -/

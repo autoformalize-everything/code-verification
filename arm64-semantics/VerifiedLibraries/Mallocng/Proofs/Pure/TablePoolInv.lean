@@ -509,36 +509,12 @@ private theorem inv_phys_le {st : MallocngState} (hinv : MallocngStateInv st) :
     4096 * st.metaAreas.length + (st.groups.map GroupDesc.physBytes).sum ≤ MAX_HEAP_PHYS_INIT :=
   hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
-/-- Under `MallocngStateInv st`, `st.groups.length ≤ 101 * st.metaAreas.length` and every
+/-- Under `MallocngStateInv st`, `st.groups.length ≤ 101 * 2 ^ 36` and every
     per-class slot count sum plus `32` fits strictly below `2 ^ 64`. -/
 theorem usage_sum_add32_lt_pow64 {st : MallocngState} (hinv : MallocngStateInv st) (sc : Nat) :
     ((st.groups.filter (·.sc == sc)).map (fun g => g.lastIdx + 1)).sum + 32 < 2 ^ 64 := by
-  have hma_wf := inv_metaAreas_wf hinv
-  have hgma_nd := inv_metaAddr_nodup hinv
   have hg_wf := inv_groups_wf hinv
-  have hphys := inv_phys_le hinv
-  let allSlots : List (BitVec 64) :=
-    st.metaAreas.flatMap fun ma =>
-      (List.range META_AREA_NSLOTS).map fun k => ma.base + BitVec.ofNat 64 (24 + 40 * k)
-  have hall_len : allSlots.length = 101 * st.metaAreas.length := by
-    dsimp only [allSlots]
-    induction st.metaAreas with
-    | nil => rfl
-    | cons ma rest ih =>
-      simp only [List.flatMap_cons, List.length_append, List.length_map, List.length_range,
-        List.length_cons, ih]
-      have : META_AREA_NSLOTS = 101 := rfl
-      omega
-  have hsub : ∀ m ∈ st.groups.map GroupDesc.metaAddr, m ∈ allSlots := by
-    intro m hm
-    obtain ⟨g, hg_mem, rfl⟩ := List.mem_map.mp hm
-    obtain ⟨_, _, ⟨ma, hma_mem, k, hk_lt, hm_eq⟩, _⟩ := hg_wf g hg_mem
-    have hk101 : k < META_AREA_NSLOTS := Nat.lt_of_lt_of_le hk_lt (hma_wf ma hma_mem).2.2.2.2
-    exact List.mem_flatMap.mpr ⟨ma, hma_mem,
-      List.mem_map.mpr ⟨k, List.mem_range.mpr hk101, hm_eq.symm⟩⟩
-  have hgrp_le : st.groups.length ≤ 101 * st.metaAreas.length := by
-    have hle := nodup_length_le_of_subset hgma_nd hsub
-    simpa [hall_len] using hle
+  have hgrp_le := hinv.groups_length_le
   have hsum_le : ((st.groups.filter (·.sc == sc)).map (fun g => g.lastIdx + 1)).sum ≤
       32 * st.groups.length := by
     have h1 : ∀ gs : List GroupDesc,
@@ -555,8 +531,7 @@ theorem usage_sum_add32_lt_pow64 {st : MallocngState} (hinv : MallocngStateInv s
           simp only [List.filter_cons, hsc_eq, Bool.false_eq_true, ↓reduceIte,
             List.map_cons, List.sum_cons, List.length_cons] <;> omega
     exact h1 st.groups (fun g hg => (hg_wf g hg).2.2.2.2.2.1)
-  have hmax : MAX_HEAP_PHYS_INIT = 120 * (2 ^ 30) := rfl
-  have hpow : 32 * (101 * ((120 * (2 ^ 30)) / 4096)) + 32 < 2 ^ 64 := by decide
+  have hpow : 32 * (101 * 2 ^ 36) + 32 < 2 ^ 64 := by decide
   omega
 
 /-- No-overflow helper for updating `usageByClass[sc]` by `+ cnt'` (`cnt' ≤ 32`). -/

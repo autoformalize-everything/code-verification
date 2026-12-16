@@ -132,7 +132,7 @@ theorem cli_mutant_runsTo_stripExec_abort_gib2 {elf : ElfImage} {i : Inputs}
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
       USER_VA_LIMIT
     decide
-  have hruns' := elf_loadState_adequacy_at .gib2 (oom := fun _ => False) htop hload' hexec
+  have hruns' := elf_loadState_adequacy_at .gib2 (oom := fun _ => False) htop rfl hload' hexec
   have hnw := loadState_noWeirdExec hseg_rx hload
   have hsound := stripExec_runsTo_sound hnw hruns'
   exact ⟨s0, hload, hsound.1, fun u hu hru => (hsound.2 u hu hru).2⟩

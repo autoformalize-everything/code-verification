@@ -11,19 +11,18 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
-import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import Computational.Proofs.E2E.Dsl.ClampsLossless
-import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.BraidCodec
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
 import Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
 
 /-!
 # Atomic Send-Step Helpers for `KemFailRed`
 
-Defines `fig8MirT` mirror helpers, the libcrux issue-1275 endianness fixup and
-`honestExchangeFailsAtomicC`, and the braid tracker step `stepKemFailSendAtomicC`,
-along with their `.eval` characterizations.
+Defines the libcrux issue-1275 endianness fixup, `honestExchangeFailsAtomicC`, and the braid
+tracker step `stepKemFailSendAtomicC`, along with their `.eval` characterizations.
 -/
 
 public section
@@ -33,14 +32,11 @@ set_option autoImplicit false
 namespace Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrSub
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Var Env Ops Iface Expr Comp
-  partyToBool
-  atomicSig atomicSessionOps coinOnlyIface
-  B U8 U32 U64 BV256 BV512
-  fig8StT)
+open _root_.ReductionDsl (Ty Env Ops Expr Comp partyToBool
+  atomicSig atomicSessionOps coinOnlyIface B U32 U64 BV256 BV512)
 open CryptoGames (Party)
 open CryptoGames.CKA (DHFun)
-open CryptoGames.SM (posTy posSender posIdx posEq boolEq maxN pGet pSet otherE)
+open CryptoGames.SM (pGet pSet)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoGames.LibsignalSM.Proofs.Refinement (KemFailTrackState stepKemFailSend)
 open CryptoGames.Ratchet (keyToBytesVec32)
@@ -50,13 +46,9 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem V1State coinBytes coinBytes_lengt
   potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes)
 open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight)
 open CryptoVerification.E2E (Bytes)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost (
-  simFullT simMirT)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8State (
-  sOpPure sOpSpqr eLet)
-open Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit (
-  fig8RecT fig8MirT fig8GsT kemCoinsT kemSentEntryT kemTrackT kemFailStateT
-  kemTrackAtomicEnc)
+open Computational.Proofs.Game.PromotedCostedReds.SimFig8State (sOpPure sOpSpqr eLet)
+open Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit
+  (kemCoinsT kemSentEntryT kemTrackT kemTrackAtomicEnc)
 
 section Definitions
 
@@ -72,116 +64,16 @@ local notation "sPure" => sOpPure (C := C) (K := K) (Dh := Dh) (encPt := encPt)
 local notation "sSpqr" => sOpSpqr (C := C) (K := K) (Dh := Dh) (encPt := encPt)
   (encT := encT) (decT := decT) (lam := lam)
 
-/-! ## Mirror projections -/
+/-! ## Tracker accessors -/
 
-@[expose] def boolOrE {O' : Ops ASig} {Γ : List (Ty ASig)} (a b : Expr O' Γ .bool) : Expr O' Γ .bool :=
+@[expose] def boolOrE {O' : Ops ASig} {Γ : List (Ty ASig)} (a b : Expr O' Γ .bool) :
+    Expr O' Γ .bool :=
   .ite a (.bool true) b
-@[expose] def boolEqE {O' : Ops ASig} {Γ : List (Ty ASig)} (a b : Expr O' Γ .bool) : Expr O' Γ .bool :=
+@[expose] def boolEqE {O' : Ops ASig} {Γ : List (Ty ASig)} (a b : Expr O' Γ .bool) :
+    Expr O' Γ .bool :=
   .ite a b (.not b)
-@[expose] def fgSt {O' : Ops ASig} {Γ : List (Ty ASig)} (g : Expr O' Γ (fig8GsT ℓ Pt)) :
-    Expr O' Γ (.prod (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8StT (ℓ := ℓ) (Pt := Pt))) := .fst g
-def fgMir {O' : Ops ASig} {Γ : List (Ty ASig)} (g : Expr O' Γ (fig8GsT ℓ Pt)) :
-    Expr O' Γ (fig8MirT ℓ Pt) := .snd g
-def fgRecPos {O' : Ops ASig} {Γ : List (Ty ASig)} (r : Expr O' Γ (fig8RecT ℓ Pt)) :
-    Expr O' Γ posTy := .fst r
-def fgB {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) : Expr O' Γ .bool := .fst m
-def fgWin {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) : Expr O' Γ .bool :=
-  .fst (.snd m)
-def fgEpoch {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.prod .nat .nat) := .fst (.snd (.snd m))
-def fgIdx {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.prod .nat .nat) := .fst (.snd (.snd (.snd m)))
-def fgTL {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.opt .nat) := .fst (.snd (.snd (.snd (.snd m))))
-def fgTrans {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.list (fig8RecT ℓ Pt)) := .fst (.snd (.snd (.snd (.snd (.snd m)))))
-def fgChall {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.list posTy) := .fst (.snd (.snd (.snd (.snd (.snd (.snd m))))))
-def fgComp {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.list posTy) := .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd m)))))))
-def fgMaxAcc {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)) :=
-  .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd m))))))))
-def fgLeaks {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.list .nat) := .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd m)))))))))
-def fgCorrs {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (.list (.prod .bool .nat)) :=
-  .snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd m)))))))))
-def fgMirMk {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (b win : Expr O' Γ .bool) (epoch idx : Expr O' Γ (.prod .nat .nat))
-    (tL : Expr O' Γ (.opt .nat)) (trs : Expr O' Γ (.list (fig8RecT ℓ Pt)))
-    (chall comp : Expr O' Γ (.list posTy)) (maxAcc : Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)))
-    (leaks : Expr O' Γ (.list .nat)) (corrs : Expr O' Γ (.list (.prod .bool .nat))) :
-    Expr O' Γ (fig8MirT ℓ Pt) :=
-  .pair b (.pair win (.pair epoch (.pair idx (.pair tL
-    (.pair trs (.pair chall (.pair comp (.pair maxAcc (.pair leaks corrs)))))))))
-
-def fgToSimMirE {O' : Ops ASig} {Γ : List (Ty ASig)} (m : Expr O' Γ (fig8MirT ℓ Pt)) :
-    Expr O' Γ (simMirT ℓ Pt) :=
-  SimFig8State.mMk (fgB m) (fgWin m) (fgEpoch m) (fgIdx m) (fgTL m) .nil
-    (fgChall m) (fgComp m) (fgMaxAcc m) (fgLeaks m) (fgCorrs m)
-
-def simToFgMirKeepTransE {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (s : Expr O' Γ (simMirT ℓ Pt)) (trs : Expr O' Γ (.list (fig8RecT ℓ Pt))) :
-    Expr O' Γ (fig8MirT ℓ Pt) :=
-  fgMirMk (SimFig8State.mB s) (SimFig8State.mWin s) (SimFig8State.mEpoch s)
-    (SimFig8State.mIdx s) (SimFig8State.mTL s) trs
-    (SimFig8State.mChall s) (SimFig8State.mComp s) (SimFig8State.mMaxAcc s)
-    (SimFig8State.mLeaks s) (SimFig8State.mCorrs s)
-def fgSafeChE {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) : Expr O' Γ .bool :=
-  SimFig8State.mSafeChE (fgToSimMirE m) p
-def fgLeakE {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (l : Expr O' Γ .nat) : Expr O' Γ (fig8MirT ℓ Pt) :=
-  eLet (.pair m l)
-    (simToFgMirKeepTransE (SimFig8State.mLeakE (fgToSimMirE (.fst .v0)) (.snd .v0)) (fgTrans (.fst .v0)))
-def fgEpMgmtE {O' : Ops ASig} {Γ : List (Ty ASig)} (qepFig : ℕ)
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (p bad : Expr O' Γ .bool) :
-    Expr O' Γ (.opt (fig8MirT ℓ Pt)) :=
-  eLet (.pair m (.pair p bad))
-    (.caseOpt (SimFig8State.mEpMgmtE qepFig (fgToSimMirE (.fst .v0)) (.fst (.snd .v0)) (.snd (.snd .v0)))
-      .none (.some (simToFgMirKeepTransE .v0 (fgTrans (.fst .v1)))))
-def fgRecordE {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool)
-    (r : Expr O' Γ (fig8RecT ℓ Pt)) (isChall : Expr O' Γ .bool) : Expr O' Γ (fig8MirT ℓ Pt) :=
-  eLet (.pair m (.pair p (.pair r isChall)))
-    (let m0 : Expr O' _ (fig8MirT ℓ Pt) := .fst .v0
-     let p0 : Expr O' _ .bool := .fst (.snd .v0)
-     let r0 : Expr O' _ (fig8RecT ℓ Pt) := .fst (.snd (.snd .v0))
-     fgMirMk (fgB m0) (fgWin m0) (fgEpoch m0) (pSet (fgIdx m0) p0 (posIdx (fgRecPos r0))) (fgTL m0)
-       (.cons r0 (fgTrans m0))
-       (.ite (.snd (.snd (.snd .v0))) (.cons (fgRecPos r0) (fgChall m0)) (fgChall m0))
-       (.ite (fgSafeChE m0 p0) (fgComp m0) (.cons (fgRecPos r0) (fgComp m0)))
-       (fgMaxAcc m0) (fgLeaks m0) (fgCorrs m0))
-def fgCompContainsE {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (pos : Expr O' Γ posTy) : Expr O' Γ .bool :=
-  eLet (.pair m pos) (.anyB Lq (fgComp (.fst .v0)) (posEq .v0 (.snd .v1)))
-
-def fgCorrAllowedE {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) : Expr O' Γ .bool :=
-  eLet (.pair m p)
-    (let m0 : Expr O' _ (fig8MirT ℓ Pt) := .fst .v0
-     .and
-       (.not (.anyB Lq (fgChall m0) (boolEq (posSender .v0) (otherE (.snd .v1)))))
-       (.not (.anyB Lq (fgTrans m0)
-         (.and (boolEq (posSender (fgRecPos .v0)) (otherE (.snd .v1)))
-           (.not (fgCompContainsE Lq (.fst .v1) (fgRecPos .v0)))))))
-def fgAfterCorrE {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
-    (m : Expr O' Γ (fig8MirT ℓ Pt)) (p : Expr O' Γ .bool) : Expr O' Γ (fig8MirT ℓ Pt) :=
-  eLet (.pair m p)
-    (let m0 : Expr O' _ (fig8MirT ℓ Pt) := .fst .v0
-     let p0 : Expr O' _ .bool := .snd .v0
-     let comp' := Expr.foldrB Lq (fgTrans m0) (fgComp m0)
-       (.ite (.and (boolEq (posSender (fgRecPos .v0)) (otherE (.snd .v2)))
-           (.not (.anyB Lq .v1 (posEq .v0 (fgRecPos .v1)))))
-         (.cons (fgRecPos .v0) .v1) .v1)
-     let m1 := fgMirMk (fgB m0) (fgWin m0) (fgEpoch m0) (fgIdx m0) (fgTL m0)
-       (fgTrans m0) (fgChall m0) comp' (fgMaxAcc m0) (fgLeaks m0) (fgCorrs m0)
-     let m2 := fgLeakE m1 (maxN (.fst (fgEpoch m0)) (.snd (fgEpoch m0)))
-     fgMirMk (fgB m2) (fgWin m2) (fgEpoch m2) (fgIdx m2) (fgTL m2)
-       (fgTrans m2) (fgChall m2) (fgComp m2) (fgMaxAcc m2) (fgLeaks m2)
-       (.cons (.pair p0 (pGet (fgEpoch m0) p0)) (fgCorrs m2)))
-@[expose] def trE_e {O' : Ops ASig} {Γ : List (Ty ASig)} (tr : Expr O' Γ (kemTrackT ℓ Pt)) : Expr O' Γ U64 := .fst tr
+@[expose] def trE_e {O' : Ops ASig} {Γ : List (Ty ASig)} (tr : Expr O' Γ (kemTrackT ℓ Pt)) :
+    Expr O' Γ U64 := .fst tr
 @[expose] def trE_c {O' : Ops ASig} {Γ : List (Ty ASig)} (tr : Expr O' Γ (kemTrackT ℓ Pt)) :
     Expr O' Γ (kemCoinsT ℓ Pt) := .fst (.snd tr)
 @[expose] def trE_st {O' : Ops ASig} {Γ : List (Ty ASig)} (tr : Expr O' Γ (kemTrackT ℓ Pt)) :
@@ -192,20 +84,12 @@ def fgAfterCorrE {O' : Ops ASig} {Γ : List (Ty ASig)} (Lq : ℕ)
     Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)) := .fst (.snd (.snd (.snd (.snd tr))))
 @[expose] def trE_cand {O' : Ops ASig} {Γ : List (Ty ASig)} (tr : Expr O' Γ (kemTrackT ℓ Pt)) :
     Expr O' Γ (.opt (.prod BV512 BV256)) := .snd (.snd (.snd (.snd (.snd tr))))
-@[expose] def trMk {O' : Ops ASig} {Γ : List (Ty ASig)} (e : Expr O' Γ U64) (c : Expr O' Γ (kemCoinsT ℓ Pt))
+@[expose] def trMk {O' : Ops ASig} {Γ : List (Ty ASig)}
+    (e : Expr O' Γ U64) (c : Expr O' Γ (kemCoinsT ℓ Pt))
     (st : Expr O' Γ (.prod (B 32) (B 32))) (sentB : Expr O' Γ (.list (kemSentEntryT ℓ Pt)))
     (sendCtr : Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)))
     (cand : Expr O' Γ (.opt (.prod BV512 BV256))) : Expr O' Γ (kemTrackT ℓ Pt) :=
   .pair e (.pair c (.pair st (.pair sentB (.pair sendCtr cand))))
-def kfSimC {O' : Ops ASig} {Γ : List (Ty ASig)} (s : Expr O' Γ (kemFailStateT ℓ Pt)) :
-    Expr O' Γ (simFullT ℓ Pt) := .fst s
-def kfFig8 {O' : Ops ASig} {Γ : List (Ty ASig)} (s : Expr O' Γ (kemFailStateT ℓ Pt)) :
-    Expr O' Γ (fig8GsT ℓ Pt) := .fst (.snd s)
-def kfTrack {O' : Ops ASig} {Γ : List (Ty ASig)} (s : Expr O' Γ (kemFailStateT ℓ Pt)) :
-    Expr O' Γ (kemTrackT ℓ Pt) := .snd (.snd s)
-def kfMk {O' : Ops ASig} {Γ : List (Ty ASig)} (sC : Expr O' Γ (simFullT ℓ Pt))
-    (g : Expr O' Γ (fig8GsT ℓ Pt)) (tr : Expr O' Γ (kemTrackT ℓ Pt)) :
-    Expr O' Γ (kemFailStateT ℓ Pt) := .pair sC (.pair g tr)
 
 /-! ## Issue-1275 fixup and `honestExchangeFailsAtomicC` -/
 
@@ -443,13 +327,12 @@ private theorem issue1275ScanStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = issue1275ScanStepFn st := by
   have hOr (a b : Bool) : (if a = true then true else b) = (a || b) := by cases a <;> rfl
   rcases st with ⟨rem, _ | b⟩
-  · by_cases hlen : 1 < rem.length
-    · simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, boolOrE, Expr.eval,
+  · by_cases hlen : 1 < rem.length <;>
+      simp only [issue1275ScanStepE, issue1275ScanStepFn, bytes2EqLitE, boolOrE, Expr.eval,
         Expr.v0, Expr.v1, Env.get, SimFig8State.eval_eLet, SimFig8State.eval_sOpPure,
-        _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_true, ↓reduceIte, hOr]; rfl
-    · simp only [issue1275ScanStepE, issue1275ScanStepFn, Expr.eval, Expr.v0, Env.get,
-        SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_false,
-        Bool.false_eq_true, ↓reduceIte]
+        _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_true, decide_false,
+        Bool.false_eq_true, ↓reduceIte, hOr]
+    rfl
   · rfl
 
 private def swapPairsStepFn : Bytes × Bytes → Bytes × Bytes
@@ -464,13 +347,11 @@ private theorem swapPairsStepE_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
     (swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam)).eval (.cons st ρ) = swapPairsStepFn st := by
   rcases st with ⟨rem, acc⟩
-  by_cases hlen : 1 < rem.length
-  · simp only [swapPairsStepE, swapPairsStepFn, Expr.eval, Expr.v0, Env.get,
-      SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_true, ↓reduceIte]
-    rfl
-  · simp only [swapPairsStepE, swapPairsStepFn, Expr.eval, Expr.v0, Env.get,
-      SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen, decide_false,
-      Bool.false_eq_true, ↓reduceIte]
+  by_cases hlen : 1 < rem.length <;>
+    simp only [swapPairsStepE, swapPairsStepFn, Expr.eval, Expr.v0, Env.get,
+      SimFig8State.eval_sOpPure, _root_.ReductionDsl.AtomicPureOp.eval, hlen,
+      decide_true, decide_false, Bool.false_eq_true, ↓reduceIte]
+  rfl
 
 private theorem swapPairsStepFn_iter (n : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 2 * n → acc.length + 2 * n ≤ 2048 →
@@ -487,7 +368,8 @@ private theorem swapPairsStepFn_iter (n : ℕ) :
     · simp at hlen; omega
     · have hgt : 1 < (b0 :: b1 :: rest).length := by simp
       have hrest : rest.length = 2 * n := by simp at hlen; omega
-      have htk : (acc ++ [b1, b0]).take 2048 = acc ++ [b1, b0] := List.take_of_length_le (by simp; omega)
+      have htk : (acc ++ [b1, b0]).take 2048 = acc ++ [b1, b0] :=
+        List.take_of_length_le (by simp; omega)
       rw [Function.iterate_succ_apply]
       simp only [swapPairsStepFn, hgt, ↓reduceIte, List.drop_succ_cons, List.drop_zero,
         List.take_succ_cons, List.take_zero]
@@ -519,37 +401,32 @@ theorem issue1275FixEsC_eval {Γ : List (Ty ASig)}
   have hScan := issue1275ScanStepFn_iter_none 256 ((esD.drop 1536).take 512)
     (le_trans (List.length_take_le 512 _) (by omega))
   generalize issue1275ScanStepFn^[256] ((esD.drop 1536).take 512, none) = stScan at hScan ⊢
-  rcases stScan with ⟨remS, _ | b⟩
-  · dsimp only at hScan
-    change pure esD = _
+  rcases stScan with ⟨remS, _ | _ | _⟩
+  · dsimp only at hScan; change pure esD = _
     simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
       show 2080 - 32 - 1536 = 512 by decide, ← hScan, esD]
-  · cases b
-    · dsimp only at hScan
-      change pure esD = _
-      simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
-        show 2080 - 32 - 1536 = 512 by decide, ← hScan, esD]
-    · dsimp only at hScan ⊢
-      have hIter2 :
-          _root_.ReductionDsl.iterM (m := OracleComp unifSpec)
-            (fun a => pure ((swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-              (encT := encT) (decT := decT) (lam := lam)).eval
-              (.cons a (Env.cons (t := .prod (B (ℓ := ℓ) (Pt := Pt) 512) (.opt .bool))
-                (remS, some true) (.cons esD ρ)))))
-            1024 (esD.take 2048, []) =
-          pure (swapPairsStepFn^[1024] (esD.take 2048, [])) := by
-        simp only [swapPairsStepE_eval]
-        exact SimFig8Crypto.iterM_pure_eq swapPairsStepFn 1024 _
-      rw [hIter2, pure_bind]
-      refine congrArg pure (Eq.trans (SimFig8State.eval_sOpPure _ _ _) ?_)
-      simp [_root_.ReductionDsl.AtomicPureOp.eval, SimFig8State.eval_sOpPure,
-        Expr.eval, Expr.v2,
-        swapPairsStepFn_iter 1024 (esD.take 2048) [] (by simp [esD, hlen]) (by simp),
-        potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
-        CryptoVerification.LibsignalSpqrV1.flipEndiannessOfEncapsulationStateBytes,
-        show 2080 - 32 - 1536 = 512 by decide, show 2080 - 32 = 2048 by decide,
-        ← hScan, esD, hlen,
-        show (es.drop 2048).take 32 = es.drop 2048 from List.take_of_length_le (by simp [hlen])]
+  · dsimp only at hScan; change pure esD = _
+    simp [potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
+      show 2080 - 32 - 1536 = 512 by decide, ← hScan, esD]
+  · dsimp only at hScan ⊢
+    have hIter2 :
+        _root_.ReductionDsl.iterM (m := OracleComp unifSpec)
+          (fun a => pure ((swapPairsStepE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+            (encT := encT) (decT := decT) (lam := lam)).eval
+            (.cons a (Env.cons (t := .prod (B (ℓ := ℓ) (Pt := Pt) 512) (.opt .bool))
+              (remS, some true) (.cons esD ρ)))))
+          1024 (esD.take 2048, []) =
+        pure (swapPairsStepFn^[1024] (esD.take 2048, [])) := by
+      simp only [swapPairsStepE_eval]
+      exact SimFig8Crypto.iterM_pure_eq swapPairsStepFn 1024 _
+    rw [hIter2, pure_bind]
+    refine congrArg pure (Eq.trans (SimFig8State.eval_sOpPure _ _ _) ?_)
+    simp [_root_.ReductionDsl.AtomicPureOp.eval, SimFig8State.eval_sOpPure, Expr.eval, Expr.v2,
+      swapPairsStepFn_iter 1024 (esD.take 2048) [] (by simp [esD, hlen]) (by simp),
+      potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes,
+      CryptoVerification.LibsignalSpqrV1.flipEndiannessOfEncapsulationStateBytes,
+      show 2080 - 32 - 1536 = 512 by decide, show 2080 - 32 = 2048 by decide, ← hScan, esD, hlen,
+      show (es.drop 2048).take 32 = es.drop 2048 from List.take_of_length_le (by simp [hlen])]
 
 theorem honestExchangeFailsAtomicC_eval {Γ : List (Ty ASig)}
     (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) (ρ : Env Γ)
@@ -579,6 +456,16 @@ theorem honestExchangeFailsAtomicC_eval {Γ : List (Ty ASig)}
     · refine bind_congr fun _ => congrArg pure ?_
       split_ifs <;> simp only [List.Vector.toList_length, ↓reduceDIte]
 
+local macro "solve_v1_tag" : tactic =>
+  `(tactic|
+    (simp [CryptoVerification.LibsignalSpqrV1.States.into_pb, V1State.encodeRaw,
+      V1State.InnerState.encode, CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage,
+      CryptoVerification.LibsignalSpqrV1.Proto.encodeKey,
+      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint,
+      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux,
+      CryptoVerification.LibsignalSpqrV1.Proto.WireType.toU32];
+     try (rintro h; injection h with h1; exact absurd h1 (by decide))))
+
 omit [SampleableType Pt] in
 theorem isKeysUnsampledV1E_eval {Γ : List (Ty ASig)}
     (v1E : Expr AOps Γ (B 32)) (ρ : Env Γ) (st : SimBraidSt C.F)
@@ -588,14 +475,7 @@ theorem isKeysUnsampledV1E_eval {Γ : List (Ty ASig)}
       (match st with | .keysUnsampled _ => true | _ => false) := by
   simp only [isKeysUnsampledV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure,
     _root_.ReductionDsl.AtomicPureOp.eval]
-  cases st <;>
-    (simp [CryptoVerification.LibsignalSpqrV1.States.into_pb, V1State.encodeRaw,
-      V1State.InnerState.encode, CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeKey,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux,
-      CryptoVerification.LibsignalSpqrV1.Proto.WireType.toU32];
-     try (rintro h; injection h with h1; exact absurd h1 (by decide)))
+  cases st <;> solve_v1_tag
 
 omit [SampleableType Pt] in
 theorem isHeaderReceivedV1E_eval {Γ : List (Ty ASig)}
@@ -606,14 +486,7 @@ theorem isHeaderReceivedV1E_eval {Γ : List (Ty ASig)}
       (match st with | .headerReceived _ => true | _ => false) := by
   simp only [isHeaderReceivedV1E, Expr.eval, hv1, SimFig8State.eval_sOpPure,
     _root_.ReductionDsl.AtomicPureOp.eval]
-  cases st <;>
-    (simp [CryptoVerification.LibsignalSpqrV1.States.into_pb, V1State.encodeRaw,
-      V1State.InnerState.encode, CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeKey,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint,
-      CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux,
-      CryptoVerification.LibsignalSpqrV1.Proto.WireType.toU32];
-     try (rintro h; injection h with h1; exact absurd h1 (by decide)))
+  cases st <;> solve_v1_tag
 
 private theorem bytesToWordLE256_eq_bytesToKey32 (bs : Bytes) (h : bs.length = 32) :
     _root_.ReductionDsl.bytesToWordLE 256 bs = CryptoGames.HKDF.bytesToKey32 bs := by
@@ -660,13 +533,12 @@ private theorem spqrBraidSendEval_of_bOkTight (st : SimBraidSt C.F)
   have hraw := Computational.Proofs.E2E.Dsl.ClampsLossless.v1State_encodeRaw_take64000_of_bOkTight
     C.F K st hbok
   have hlen : (V1State.encodeRaw st.into_pb).length < 2 ^ 64 := by
-    have hle : ((V1State.encodeRaw st.into_pb).take 64000).length ≤ 64000 :=
-      List.length_take_le 64000 _
+    have hle := List.length_take_le 64000 (V1State.encodeRaw st.into_pb)
     rw [hraw] at hle; omega
   unfold _root_.ReductionDsl.spqrBraidSendEval
-  rw [CryptoVerification.SpqrV1Sync.Codec.decode_v1State st.into_pb hlen]
+  rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.decode_v1State st.into_pb hlen]
   dsimp only
-  rw [CryptoVerification.SpqrV1Sync.SendTotal.st_bCodec C.F st hbok.1]
+  rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal.st_bCodec C.F st hbok.1]
   dsimp only
   rcases hsend : st.send K (coinBytes coins) with ⟨e⟩ | ⟨⟨m, key, st'⟩, tape'⟩
   · cases e <;> rfl
@@ -710,12 +582,8 @@ private theorem nextKemCoinsAtomicE_eval {Γ : List (Ty ASig)}
         coinBytes_length, List.take_of_length_le, KemFailRedLoopAndCost.bytesToWordLE512_coinBytes]
   · simp only [KemFailRedInit.kemCoinsAtomicEnc, Expr.eval, Expr.v0, Expr.v2, Env.get]
     rw [isHeaderReceivedV1E_eval _ _ stQ (by simp [Expr.eval])]
-    cases stQ <;>
-      simp [CryptoGames.Ratchet.LibsignalSim.simNextKemCoins,
-        coinBytes_length]
-    refine encRandBvAtomicE_eval (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) _ _ rq ?_
-    simp [Expr.eval]
+    cases stQ <;> simp [CryptoGames.Ratchet.LibsignalSim.simNextKemCoins, coinBytes_length]
+    exact encRandBvAtomicE_eval _ _ rq (by simp [Expr.eval])
   · simp only [KemFailRedInit.kemCoinsAtomicEnc, Expr.eval, Expr.v0, Env.get]
     cases stQ <;> simp [CryptoGames.Ratchet.LibsignalSim.simNextKemCoins]
 
@@ -752,10 +620,10 @@ private theorem nextKemCandAtomicC_eval {Γ : List (Ty ASig)}
       simp [trE_cand, p0, kemTrackAtomicEnc, hCand, Expr.eval, Expr.v0]
     simp only [hCandE, simNextKemCand, hCand]
     have hv1Q : (pGet (trE_st (O' := AOps) (.fst .v0)) (.fst (.snd .v0))).eval (.cons p0 ρ) =
-        V1State.encodeRaw (tr.st Q).into_pb := by
-      refine eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q ?_ ?_
-      · simp [trE_st, p0, kemTrackAtomicEnc, Expr.eval, Expr.v0]
-      · simp [p0, Expr.eval, Expr.v0]
+        V1State.encodeRaw (tr.st Q).into_pb :=
+      eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
+        (by simp [trE_st, p0, kemTrackAtomicEnc, Expr.eval, Expr.v0])
+        (by simp [p0, Expr.eval, Expr.v0])
     have hEkEq : (boolEqE
         (ekSideIsAE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
           (decT := decT) (lam := lam) (trE_e (.fst .v0)))
@@ -766,15 +634,14 @@ private theorem nextKemCandAtomicC_eval {Γ : List (Ty ASig)}
         CryptoGames.Ratchet.LibsignalSim.simEkSideIsA]
       cases Q <;> cases decide (tr.e.toNat % 2 = 1) <;> rfl
     simp only [hEkEq, isHeaderReceivedV1E_eval _ _ (tr.st Q) hv1Q]
-    cases hSide : (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A))
+    cases (CryptoGames.Ratchet.LibsignalSim.simEkSideIsA tr.e != (Q == .A))
     · simp
     · simp only [Bool.true_and, ↓reduceIte]
       generalize tr.st Q = stQ at hv1Q ⊢
-      rcases stQ with _ | _ | _ | _ | _ | _ | _ | hdrSt | _ | _ | _ | _ <;>
+      rcases stQ with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
         try (rcases tr.c with _ | _ | _ <;> (simp; done))
       rcases hC : tr.c with _ | ⟨s⟩ | ⟨s, r0⟩
-      · simp [trE_c, p0, kemTrackAtomicEnc, hC, KemFailRedInit.kemCoinsAtomicEnc,
-          Expr.eval, Expr.v0]
+      · simp [trE_c, p0, kemTrackAtomicEnc, hC, KemFailRedInit.kemCoinsAtomicEnc, Expr.eval, Expr.v0]
       · set sBv : (BV512 (ℓ := ℓ) (Pt := Pt)).denote :=
           _root_.ReductionDsl.bytesToWordLE 512 s.toList
         set sInl : (Ty.sum (S := ASig) BV512 (.prod BV512 BV256)).denote := Sum.inl sBv
@@ -807,12 +674,9 @@ private theorem nextKemCandAtomicC_eval {Γ : List (Ty ASig)}
               (CryptoGames.Ratchet.LibsignalSim.simEncRandOf rq).toList :=
           encRandBvAtomicE_eval _ _ rq (by simp [p0, Expr.eval, Expr.v3])
         cases K.honestExchangeFails s (CryptoGames.Ratchet.LibsignalSim.simEncRandOf rq) <;>
-          simp [sBv, Expr.eval, Expr.v0, Expr.v1, hRand3,
-            KemFailRedLoopAndCost.kemCandVecToBv]
-      · simp [trE_c, p0, kemTrackAtomicEnc, hC, KemFailRedInit.kemCoinsAtomicEnc,
-          Expr.eval, Expr.v0]
-  · simp [trE_cand, p0, kemTrackAtomicEnc, hCand, simNextKemCand,
-      Expr.eval, Expr.v0]
+          simp [sBv, Expr.eval, Expr.v0, Expr.v1, hRand3, KemFailRedLoopAndCost.kemCandVecToBv]
+      · simp [trE_c, p0, kemTrackAtomicEnc, hC, KemFailRedInit.kemCoinsAtomicEnc, Expr.eval, Expr.v0]
+  · simp [trE_cand, p0, kemTrackAtomicEnc, hCand, simNextKemCand, Expr.eval, Expr.v0]
 
 private theorem simStepKemFailSend_eq (tr : SimKemFailTrack C.F) (Q : Party) (r : BitVec 512) :
     simStepKemFailSend C.F K tr Q r =
@@ -869,10 +733,10 @@ theorem stepKemFailSendAtomicC_eval_sim (q : ℕ) {Γ : List (Ty ASig)}
   simp only [stepPostKemSendE, SimFig8State.eval_eLet]
   rw [hTup]
   have hv1Q : (pGet (trE_st (O' := AOps) (.fst .v0)) (.fst (.snd .v0))).eval (.cons pPost ρ0) =
-      V1State.encodeRaw (tr.st Q).into_pb := by
-    refine eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q ?_ ?_
-    · simp [trE_st, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v0]
-    · simp [pPost, Expr.eval, Expr.v0]
+      V1State.encodeRaw (tr.st Q).into_pb :=
+    eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
+      (by simp [trE_st, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v0])
+      (by simp [pPost, Expr.eval, Expr.v0])
   have hOptEval : (Expr.snd (sOpSpqr (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) .spqrBraidSend
       (.pair (pGet (trE_st (.fst .v0)) (.fst (.snd .v0))) (.fst (.snd (.snd .v0)))))).eval
@@ -901,40 +765,24 @@ theorem stepKemFailSendAtomicC_eval_sim (q : ℕ) {Γ : List (Ty ASig)}
           _root_.ReductionDsl.spqrMsgPayloadSuffix out.msg)))
     set ρS := Env.cons sOutD (.cons pPost ρ0)
     have hv1Q1 : (pGet (trE_st (O' := AOps) (.fst .v1)) (.fst (.snd .v1))).eval ρS =
-        V1State.encodeRaw (tr.st Q).into_pb := by
-      refine eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q ?_ ?_
-      · simp [trE_st, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]
-      · simp [ρS, pPost, Expr.eval, Expr.v1]
+        V1State.encodeRaw (tr.st Q).into_pb :=
+      eval_pGet_party (t := B 32) _ _ _ (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
+        (by simp [trE_st, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1])
+        (by simp [ρS, pPost, Expr.eval, Expr.v1])
     have hCtrQ : (pGet (trE_sendCtr (O' := AOps) (.fst .v1)) (.fst (.snd .v1))).eval ρS =
-        tr.sendCtr Q := by
-      refine eval_pGet_party (trE_sendCtr (O' := AOps) (.fst .v1)) _ _ tr.sendCtr Q ?_ ?_
-      · simp [trE_sendCtr, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]
-      · simp [ρS, pPost, Expr.eval, Expr.v1]
+        tr.sendCtr Q :=
+      eval_pGet_party (trE_sendCtr (O' := AOps) (.fst .v1)) _ _ tr.sendCtr Q
+        (by simp [trE_sendCtr, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1])
+        (by simp [ρS, pPost, Expr.eval, Expr.v1])
     have hC' : (nextKemCoinsAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (trE_c (.fst .v1))
         (pGet (trE_st (.fst .v1)) (.fst (.snd .v1))) (.fst (.snd (.snd .v1)))).eval ρS =
         KemFailRedInit.kemCoinsAtomicEnc
-          (CryptoGames.Ratchet.LibsignalSim.simNextKemCoins C.F tr.c (tr.st Q) (coinBytes rq)) := by
-      refine nextKemCoinsAtomicE_eval _ _ _ ρS tr.c (tr.st Q) rq ?_ hv1Q1 ?_
-      · simp [trE_c, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]
-      · simp [ρS, pPost, Expr.eval, Expr.v1]
-    have hSt' : (pSet (trE_st (O' := AOps) (.fst .v1)) (.fst (.snd .v1)) (.fst .v0)).eval ρS =
-        (V1State.encodeRaw (Function.update tr.st Q out.state .A).into_pb,
-         V1State.encodeRaw (Function.update tr.st Q out.state .B).into_pb) := by
-      have hSet0 : (pSet (trE_st (O' := AOps) (.fst .v1)) (.fst (.snd .v1)) (.fst .v0)).eval ρS =
-          (Function.update (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
-             (V1State.encodeRaw out.state.into_pb) .A,
-           Function.update (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
-             (V1State.encodeRaw out.state.into_pb) .B) := by
-        refine eval_pSet_party (t := B 32) _ _ _ ρS (fun P => V1State.encodeRaw (tr.st P).into_pb) Q
-          (V1State.encodeRaw out.state.into_pb) ?_ ?_ ?_
-        · simp [trE_st, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]
-        · simp [ρS, pPost, Expr.eval, Expr.v1]
-        · simp [ρS, sOutD, Expr.eval, Expr.v0]
-      rw [hSet0]; cases Q <;> simp [Function.update]
-    simp only [trMk, Expr.eval, hC', hSt', hCtrQ, SimFig8State.eval_sOpPure,
-      _root_.ReductionDsl.AtomicPureOp.eval]
-    simp only [pSet, Expr.eval, hCtrQ, SimFig8State.eval_sOpPure,
+          (CryptoGames.Ratchet.LibsignalSim.simNextKemCoins C.F tr.c (tr.st Q) (coinBytes rq)) :=
+      nextKemCoinsAtomicE_eval _ _ _ ρS tr.c (tr.st Q) rq
+        (by simp [trE_c, ρS, pPost, kemTrackAtomicEnc, Expr.eval, Expr.v1]) hv1Q1
+        (by simp [ρS, pPost, Expr.eval, Expr.v1])
+    simp only [trMk, pSet, Expr.eval, hC', hCtrQ, SimFig8State.eval_sOpPure,
       _root_.ReductionDsl.AtomicPureOp.eval]
     have hTake : (List.map (fun x => ((x.1.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix x.1), x.2))
         tr.sentB ++ [((out.msg.epoch, _root_.ReductionDsl.spqrMsgPayloadSuffix out.msg),
@@ -959,11 +807,9 @@ theorem stepKemFailSendAtomicC_eval (q : ℕ) {Γ : List (Ty ASig)}
       let tr' := stepKemFailSend C.F K tr Q rq
       pure (kemTrackAtomicEnc (kemTrackEnc tr'),
             kemTrackAtomicEnc (kemTrackEnc { tr with cand := tr'.cand })) := by
-  have hBOk' : BOkTight ((kemTrackEnc tr).st Q) := by simpa [kemTrackEnc] using hBOk
-  have hSentLen' : (kemTrackEnc tr).sentB.length ≤ q := by simpa [kemTrackEnc] using hSentLen
-  rw [stepKemFailSendAtomicC_eval_sim q trE qBE rqE ρ (kemTrackEnc tr) Q rq htr hqB hrq hBOk' hSentLen']
-  simp only [CryptoGames.Ratchet.LibsignalSim.simStepKemFailSend_kemTrackEnc]
-  rfl
+  rw [stepKemFailSendAtomicC_eval_sim q trE qBE rqE ρ (kemTrackEnc tr) Q rq htr hqB hrq
+    (by simpa [kemTrackEnc] using hBOk) (by simpa [kemTrackEnc] using hSentLen)]
+  simp only [CryptoGames.Ratchet.LibsignalSim.simStepKemFailSend_kemTrackEnc]; rfl
 
 end EvalProofs
 

@@ -611,7 +611,12 @@ private theorem recvBranchCost_noEkSentCt1_congr (F : ShaCompress) (K : MlKem)
      statesRecvCost1 statesRecvCost2 statesIntoPbCost chainFromPbCost
      chainNewCost chainFromCost chainIntoPbCost chainAddEpochCost chainRecvKeyCost)
     (stBs msgBs : List (BitVec 8))
-    (hnoEk : spqrStateNoEkSentCt1 F K stBs)
+    (hnoEk : ∀ mp pre pb st0,
+      msgPreamble msgBs = .ok mp →
+      decodeState (spqrDeps F K) stBs = .ok pre →
+      pre.inner = some pb →
+      States.from_pb spqrPolyApi (spqrAuthApi F) pb = .ok st0 →
+      ∀ s, st0 ≠ .ekSentCt1Received s)
     (hagree : ∀ st m, (∀ s, st ≠ .ekSentCt1Received s) → statesRecvCost1 st m = statesRecvCost2 st m) :
     recvBranchCost F K decodeCost encCost initInnerCost msgDeserCost statesFromPbCost
         statesRecvCost1 statesIntoPbCost chainFromPbCost chainNewCost chainFromCost
@@ -646,7 +651,7 @@ private theorem recvBranchCost_noEkSentCt1_congr (F : ShaCompress) (K : MlKem)
             | error _ => rfl
             | ok st0 =>
               dsimp only
-              rw [hagree st0 sckaMsg (hnoEk pre pb st0 hdec hin hfp)]
+              rw [hagree st0 sckaMsg (hnoEk mp pre pb st0 hmp hdec hin hfp)]
       · cases hvn : pre.versionNegotiation with
         | none => rfl
         | some vn =>
@@ -854,15 +859,19 @@ private theorem statesRecv_cost_le_noDecaps (hrt : RuntimeSatisfiesModule pl)
 
 end PoolNoDecaps
 
-/-- Excuse-free pooled `.gib2` `spqr::recv` contract for any `spqrRecvTerm` implying
-`spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K stBs`, matching `CliExtProtocol.spqr_recv_ok`
-with zero `SampleNttExcuseCtx` (`0-sorry`). -/
-theorem cli_spqr_recv_noDecaps_pool_of_nonProtocol {pl : LinkPlacement}
+/-- Excuse-free pooled `.gib2` `spqr::recv` contract for any `spqrRecvTerm` ruling out
+`.ekSentCt1Received` whenever `msgPreamble msgBs` succeeds (zero `SampleNttExcuseCtx`). -/
+theorem cli_spqr_recv_noDecaps_pool_of_nonProtocol_msg {pl : LinkPlacement}
     {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
     {phdrBytes tdataBytes : List (BitVec 8)}
     {spqrRecvTerm : List (BitVec 8) → List (BitVec 8) → Prop}
     (hnoEk_of_term : ∀ stBs msgBs, spqrRecvTerm stBs msgBs →
-      spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K stBs)
+      ∀ mp statePb pb st0,
+        msgPreamble msgBs = .ok mp →
+        decodeState (spqrDeps realCrypto.F realPqxdhPrims.K) stBs = .ok statePb →
+        statePb.inner = some pb →
+        States.from_pb spqrPolyApi (spqrAuthApi realCrypto.F) pb = .ok st0 →
+        ∀ s, st0 ≠ .ekSentCt1Received s)
     (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
     (hplRtFmt : CliRuntimeFmtPlacement pl) (i : Inputs) (Q : Outcome → Prop)
     (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
@@ -915,8 +924,7 @@ theorem cli_spqr_recv_noDecaps_pool_of_nonProtocol {pl : LinkPlacement}
     (by sep_perm) ?_
   refine Reaches.pure_left fun ⟨hx0, hx1, hx8, hst_nz, hst_al, hst24, hmsg_nz, hmsg_al, hmsg24,
     hsr_nz, hsr_al, hsr48, hst300k, hval, hmsg2m, hnoP, hterm, hpa, hsa⟩ => ?_
-  have hnoEk : spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K stBs :=
-    hnoEk_of_term stBs msgBs hterm
+  have hnoEk := hnoEk_of_term stBs msgBs hterm
   have hpc : SPQR_RECV_POOL_PHYS ≤ cliProtocolOps.spqrRecvPhys := by decide
   have hsc : SPQR_RECV_POOL_SLOTS ≤ cliProtocolOps.spqrRecvSlots := by decide
   have hpa_pool : SPQR_RECV_POOL_PHYS ≤ pa := Nat.le_trans hpc hpa
@@ -1008,5 +1016,39 @@ theorem cli_spqr_recv_noDecaps_pool_of_nonProtocol {pl : LinkPlacement}
         (pure_sepConj_intro_left ⟨hx0, hx1, hx8, hst_nz, hst_al, hst24, hmsg_nz, hmsg_al, hmsg24,
           hsr_nz, hsr_al, hsr48, by omega, by omega, hnoP, hp_need, hs_need⟩ Entails.rfl))))
     sep_perm
+
+/-- Excuse-free pooled `.gib2` `spqr::recv` contract for any `spqrRecvTerm` implying
+`spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K stBs`, matching `CliExtProtocol.spqr_recv_ok`
+with zero `SampleNttExcuseCtx` (`0-sorry`). -/
+theorem cli_spqr_recv_noDecaps_pool_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
+    {spqrRecvTerm : List (BitVec 8) → List (BitVec 8) → Prop}
+    (hnoEk_of_term : ∀ stBs msgBs, spqrRecvTerm stBs msgBs →
+      spqrStateNoEkSentCt1 realCrypto.F realPqxdhPrims.K stBs)
+    (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+    (hplRtFmt : CliRuntimeFmtPlacement pl) (i : Inputs) (Q : Outcome → Prop)
+    (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hctxRtFmt : ctx ⊢ CliRuntimeFmtCtx pl)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlog : ctx ⊢ SpqrMaxLogOffCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+    (stPtr msgPtr sretPtr : BitVec 64) (dqSt dqMsg : Dfrac)
+    (stBs msgBs : List (BitVec 8)) (pa sa : Nat) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrRecvSym) ctx
+      (LibsignalBinary.Proofs.Cli.ExtDepsProtocol3.spqrRecvSpec
+        realCrypto.F realPqxdhPrims.K cliProtocolOps.trPqrValid spqrRecvTerm
+        m.Heap m.Block stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs
+        (SpqrOnceStorageInv pl) (SpqrOnceStorageInv pl)
+        pa sa cliProtocolOps.spqrRecvPhys cliProtocolOps.spqrRecvSlots cliProtocolOps.callStack) :=
+  cli_spqr_recv_noDecaps_pool_of_nonProtocol_msg
+    (fun stBs msgBs hterm _ statePb pb st0 _ hdec hin hfp =>
+      hnoEk_of_term stBs msgBs hterm statePb pb st0 hdec hin hfp)
+    hfull hrt hplRtFmt i Q sp0 γ lseFlag hstat hctxRtFmt hlse hlog hm
+    stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs pa sa
 
 end BugInjection.Proofs.Computational.Tier1b.SpqrRecvNoDecaps

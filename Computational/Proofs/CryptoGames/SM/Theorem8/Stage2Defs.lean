@@ -18,9 +18,7 @@ public import Computational.Proofs.CryptoGames.SM.Reductions
 Lean's kernel checks every proof in it: you do not need to read it to trust those theorems.
 
 Shared definitions for the Stage-2 `canon`-bucket CKA authenticity reduction (`hooksCKABucket`,
-`bucketAuthCfg`, `CKABucketEState`, `implCKABucket`, `runCKAAuthBucket`, `redCKAAuthBucket`) and
-coin-averaged PRF-PRNG authenticity reductions (`hooksPRNGMain`, `isHonestHdrPRNG`,
-`implPRNGForgedHdr`, `redPRNGAuthMain`, `redPRNGAuthForgedHdr`, `redPRNGAuthStage2`).-/
+`bucketAuthCfg`, `CKABucketEState`, `implCKABucket`, `runCKAAuthBucket`, `redCKAAuthBucket`).-/
 
 set_option autoImplicit false
 
@@ -84,11 +82,10 @@ winning `inject` epoch in `winEp`. -/
       (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
   let hk := hooksCKABucket cka prng fs Δcka tL
   let cfg := bucketAuthCfg (M := M) Δcka tL
-  let i₀ : QueryImpl unifSpec
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+  let BM := StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)
+  let i₀ : QueryImpl unifSpec BM :=
     fun n => StateT.lift (query (spec := unifSpec + CKA.spec Γ CCoins T I) (.inl n))
-  let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+  let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E)) BM :=
     fun ⟨P, m, r⟩ => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win then return none
@@ -97,46 +94,31 @@ winning `inject` epoch in `winEp`. -/
       | some s₁ =>
         let (res, h') ← StateT.lift ((Engine.vSend hk s₁ P (s₁.st P) m none r).run es0.h)
         match res with
-        | none =>
-          set ({ es0 with h := h', abort := true }, winEp0)
-          return none
+        | none => set ({ es0 with h := h', abort := true }, winEp0); return none
         | some (st', ct) =>
           let recE : Record M (Header T × E) := ⟨⟨P, s₁.epoch P, s₁.idx P + 1⟩, m, ct⟩
           set ({ es0 with g := s₁.record (2 + Δcka) P st' recE false, h := h' }, winEp0)
           return some ct
-  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E)) BM :=
     fun _ => pure none
-  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) BM :=
     fun x => do
       let (es0, winEp0) ← get
       let (out, es') ← StateT.lift ((Engine.deliverE hk fs.maxSkip cfg x).run es0)
-      set (es', winEp0)
-      return out
-  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+      set (es', winEp0); return out
+  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M)) BM :=
     fun x => do
       let (es0, winEp0) ← get
-      let wasWin := es0.g.win
       let (out, es') ← StateT.lift ((Engine.injectE hk (2 + Δcka) qep cfg x).run es0)
-      let winEp' := if !wasWin && es'.g.win then some x.2.1.1 else winEp0
-      set (es', winEp')
-      return out
-  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (StateT (CKABucketEState Γ T Sig SS RS M E I) (CKA.AdversaryComp Γ CCoins T I)) :=
+      set (es', if !es0.g.win && es'.g.win then some x.2.1.1 else winEp0); return out
+  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS)) BM :=
     fun P => do
       let (es0, winEp0) ← get
       if es0.abort || es0.g.win || !(es0.g.corrAllowed P) then return none
-      let s₁ := es0.g.afterCorr P
       let (res, h') ← StateT.lift ((hk.reveal es0.g P (es0.g.st P)).run es0.h)
       match res with
-      | none =>
-        set ({ es0 with h := h', abort := true }, winEp0)
-        return none
-      | some stOut =>
-        set ({ es0 with g := s₁, h := h' }, winEp0)
-        return some stOut
+      | none => set ({ es0 with h := h', abort := true }, winEp0); return none
+      | some stOut => set ({ es0 with g := es0.g.afterCorr P, h := h' }, winEp0); return some stOut
   HAdd.hAdd i₀ (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
 
 /-- Engine run of Stage-2 `canon`-bucket `redCKAAuthBucket`. -/
@@ -164,96 +146,6 @@ matching `redCKAAuthBucketProg`. -/
     | none => return false
     | some tWin =>
       return (!es.abort && es.g.win && authLosingConditionsAvoided (2 + Δcka) tL tWin es.g)
-
-/-- Hooks of Stage-2 `G_main` (`forgedMode = false`) in `redPRNGAuthStage2`: rejects forged CKA
-headers (`honest = none`) without querying `challPrf`. -/
-@[expose] def hooksPRNGMain (mo : Mode) :
-    Engine.Hooks (PRFPRNG.spec Sig I K) (PRNGState T Sig K) Γ T Sig SS RS M E CCoins
-      Γ (Option Sig) SS RS :=
-  { hooksPRNG cka prng fs mo with
-    startRecv := fun _ _ t γ _ Tn => do
-      let honest := match (← get).cache t with
-        | some (Tc, σc, k) => if Tc = Tn then some (σc, k) else none
-        | none => none
-      match honest with
-      | some (σc, k) => return some (some ((cka.receive γ Tn).1, σc, fs.initReceiver k))
-      | none => return some none }
-
-/-- Pure check whether header `hdr` at epoch `hdr.1` carries the cached honest CKA public value. -/
-@[expose] def isHonestHdrPRNG (h : PRNGState T Sig K) (hdr : Header T) : Bool :=
-  match h.cache hdr.1, hdr.2 with
-  | some (Tc, _, _), some Tn => Tc == Tn
-  | _, _ => false
-
-/-- Oracle dispatcher of the `forgedMode = true` (`G_forgedHdr`) branch of `redPRNGAuthStage2`:
-runs `hooksPRNG` and suppresses wins caused by an honest CKA header on `inject`. -/
-@[expose] def implPRNGForgedHdr (mo : Mode) :
-    QueryImpl (unifSpec + spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-  let hk := hooksPRNG cka prng fs mo
-  let i₀ : QueryImpl unifSpec
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    Engine.coinsE
-  let i₁ : QueryImpl ((Party × M × Option CCoins) →ₒ Option (Header T × E))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    Engine.transmitE hk (2 + Δcka) qep mo.policy
-  let i₂ : QueryImpl ((Party × M × M × Option CCoins) →ₒ Option (Header T × E))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    Engine.challE hk (2 + Δcka) qep mo.cfg mo.policy
-  let i₃ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    Engine.deliverE hk fs.maxSkip mo.cfg
-  let i₄ : QueryImpl ((Party × (Header T × E)) →ₒ Option (RecvResult M))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    fun x => do
-      let es0 : Engine.EState (Engine.VP Γ T (Option Sig) SS RS) M (Header T × E)
-        (PRNGState T Sig K) ← get
-      let wasWin := es0.g.win
-      let out ← Engine.injectE hk (2 + Δcka) qep mo.cfg x
-      let es' : Engine.EState (Engine.VP Γ T (Option Sig) SS RS) M (Header T × E)
-        (PRNGState T Sig K) ← get
-      if !wasWin && es'.g.win && isHonestHdrPRNG es0.h x.2.1 then
-        set { es' with g := { es'.g with win := false } }
-      return out
-  let i₅ : QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
-      (Engine.EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)) :=
-    Engine.corrE hk mo.policy
-  HAdd.hAdd i₀ (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd (HAdd.hAdd i₁ i₂) i₃) i₄) i₅)
-
-/-- Honest-header (`forgedMode = false`) branch of `redPRNGAuthStage2`. -/
-@[expose] def redPRNGAuthMain (tL : Option ℕ) (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    PRFPRNG.Adversary Sig I K :=
-  show PRFPRNG.AdversaryComp Sig I K Bool from do
-  let mo : Mode := ⟨true, tL, t⟩
-  match ← Engine.engRun (hooksPRNGMain cka prng fs mo) (2 + Δcka) qep fs.maxSkip
-      mo.cfg mo.policy (initPRNG cka prng fs lam mo) {} false A with
-  | none => return false
-  | some (_, es) => return Engine.authOut (2 + Δcka) mo.policy es
-
-/-- Forged-header (`forgedMode = true`) branch of `redPRNGAuthStage2`. -/
-@[expose] def redPRNGAuthForgedHdr (tL : Option ℕ) (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    PRFPRNG.Adversary Sig I K :=
-  show PRFPRNG.AdversaryComp Sig I K Bool from do
-  let mo : Mode := ⟨true, tL, t⟩
-  let (vs, h) ← (initPRNG cka prng fs lam mo).run {}
-  match vs with
-  | none => return false
-  | some (vA, vB) =>
-    let g : Engine.Ctx Γ T (Option Sig) SS RS M E :=
-      { st := fun P => match P with | .A => vA | .B => vB, b := false }
-    let (_, es) ← (simulateQ (implPRNGForgedHdr cka prng fs Δcka qep mo) A).run { g, h }
-    return Engine.authOut (2 + Δcka) mo.policy es
-
-/-- Stage-2 coin-averaged (`main` / `forgedHdr`) PRF-PRNG authenticity reduction
-`redPRNGAuthStage2` at `(tL, t)`, matching `redPRNGAuthStage2Prog`. -/
-@[expose] def redPRNGAuthStage2 (tL : Option ℕ) (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    PRFPRNG.Adversary Sig I K :=
-  show PRFPRNG.AdversaryComp Sig I K Bool from do
-  let forgedMode ← sampleT Bool
-  if forgedMode then
-    redPRNGAuthForgedHdr cka prng fs lam Δcka qep tL t A
-  else
-    redPRNGAuthMain cka prng fs lam Δcka qep tL t A
 
 end Stage2Auth
 

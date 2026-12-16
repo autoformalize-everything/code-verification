@@ -112,8 +112,8 @@ theorem nestedErase_groupsWf_and_parent {st : MallocngState} {gPos idx : Nat}
     unfold withDummyUserAlloc; simp [List.getElem?_eq_getElem hgPos, gw, g]
   rw [hwd] at hinv_w
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, h24, _, _, h27, h28, _, ⟨h30a, _⟩, _, _⟩ := hinv_w
-  dsimp only at h24 h27 h28 h30a
+    _, _, _, _, _, h24, _, _, h27, h28, _, ⟨h30a, _⟩, _, h32⟩ := hinv_w
+  dsimp only at h24 h27 h28 h30a h32
   have hgid_nd : (st.groups.map GroupDesc.groupId).Nodup := by
     rwa [map_set_eq_of_eq GroupDesc.groupId st.groups gPos hgPos gw rfl] at h24
   let pg := st.groups[pPos]'hpPos
@@ -240,7 +240,10 @@ theorem nestedErase_groupsWf_and_parent {st : MallocngState} {gPos idx : Nat}
         have hsl_p : (groups_ua[k]'hk_u).slots[j]'hj_u = .userAlloc st.nextAllocId 0 poff := by
           simp [groups_ua, pg_ua]
         rw [hsl_p]
-        refine ⟨by simp [hbit_or_f]; omega, Nat.lt_succ_self _, hpoff255, by omega,
+        refine ⟨by simp [hbit_or_f]; omega, Nat.lt_succ_self _,
+          ⟨fun h63 => by rw [h63, MMAP_SC] at hpg_sc48; omega,
+           fun _ => userAlloc_off_lt_units_of_le258 hpg_sc48 (h32.2.2.1 _ hmem_w hpg_sc48) (by omega) hpoff_str⟩,
+          by omega,
           fun hge => by simp [MMAP_THRESHOLD] at hge,
           fun h63 => by rw [h63, MMAP_SC] at hpg_sc48; omega⟩
       · have hsl_same : (groups_ua[k]'hk_u).slots[j]'hj_u = (st.groups[k]'hk0).slots[j]'hj0 := by

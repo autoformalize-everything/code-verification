@@ -9,19 +9,27 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Align
+public import AsmCore.Pure.Align
 
 /-!
 # Pure Page, `:lo12:`, and Alignment Algebra (`ProofLib.Pure.Align`)
 
-- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `Arm64.Trusted.Pure`
-  only).
+- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `AsmCore.Pure`
+  only — zero ISA-specific imports).
 - **Purpose**: Algebraic decomposition, idempotence, bounds, and scaled `:lo12:` shift/zeroExtend
-  roundtrip lemmas for `Arm64.Obj.{pageSize, pageOf, lo12Of}` together with `Nat` alignment bounds
-  and modularity for `Arm64.Process.{pageAlignDown, pageAlignUp, alignUp16}`.
+  roundtrip lemmas for `AsmCore.Obj.{pageSize, pageOf, lo12Of}` together with `Nat` alignment bounds
+  and modularity for `AsmCore.Process.{pageAlignDown, pageAlignUp, alignUp16}`.
 -/
 
 @[expose] public section
+
+namespace Arm64.Obj
+export AsmCore.Obj (pageSize pageOf lo12Of)
+end Arm64.Obj
+
+namespace Arm64.Process
+export AsmCore.Process (pageAlignDown pageAlignUp alignUp16)
+end Arm64.Process
 
 namespace AtomSep.Pure
 

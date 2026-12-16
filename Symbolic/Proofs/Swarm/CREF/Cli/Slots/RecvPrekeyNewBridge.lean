@@ -10,38 +10,21 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.LegacyFromInit.Statement
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Symbolic.Proofs.Swarm.CREF.Prelude
-import VCVio.Prelude.Core
 
 /-!
 # Non-Empty Coin Guard for Fresh Pre-Key `recv`
 
-Proves that a 32-byte coin list is non-empty, discharging the `CoinSplit` guard
-on an accepting fresh pre-key `recv`.
+Proves that a 32-byte coin list is non-empty.
 -/
 
 public section
 
 set_option autoImplicit false
 
-cref_hide_foreign_instances
-
 namespace Symbolic.Swarm.CREF.Cli.Slots
 
-cref_open
-open CryptoGames CryptoGames.LibsignalSession
-open CryptoVerification.LibsignalProtoCodec
-open CryptoVerification.SignalSession
-open DY.Libsignal (HwBytes)
-open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Composed.Refinement.Cli
-open Symbolic.Swarm.CREF
-open Symbolic.Swarm.CREF.Cli
-
-theorem coins_ne_nil_of_len_32 {coins : HwBytes} (hlen : coins.length = 32) : coins ≠ [] := by
-  intro h
-  rw [h] at hlen
-  cases hlen
+theorem coins_ne_nil_of_len_32 {coins : DY.Libsignal.HwBytes} (hlen : coins.length = 32) :
+    coins ≠ [] := by
+  intro h; rw [h] at hlen; cases hlen
 
 end Symbolic.Swarm.CREF.Cli.Slots

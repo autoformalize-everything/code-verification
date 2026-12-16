@@ -262,6 +262,104 @@ theorem step_sys_fcntl_setfd_in_ctx {onExit : ProcessOutcome → Prop} {pc : Bit
         fdOwn fd .full { desc with cloexec := (rb.x2 &&& 1#64) != 0#64 } ∗ R) by ac_rfl]
   exact hcont
 
+theorem step_sys_fcntl_getfl_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {dq : Dfrac} {desc : FdEntry}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_FCNTL)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hcmd : rb.x1.truncate 32 = AsmCore.F_GETFL_W32)
+    (hkind : desc.kind = .localFile ∨ desc.kind = .localDir)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := AsmCore.fdStatusFlags arm64Abi desc } ∗
+       fdOwn fd dq desc ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd dq desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode (step_sys_fcntl_getfl halign hnr hfd hfd_lt hcmd hkind) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := AsmCore.fdStatusFlags arm64Abi desc } ∗ fdOwn fd dq desc) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := AsmCore.fdStatusFlags arm64Abi desc } ∗ fdOwn fd dq desc ∗ R)
+      by ac_rfl]
+  exact hcont
+
+theorem step_sys_fcntl_getfl_stdio_fd_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {dq : Dfrac} {desc : FdEntry}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_FCNTL)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hcmd : rb.x1.truncate 32 = AsmCore.F_GETFL_W32)
+    (hkind : desc.kind = .stdio)
+    (hcont : ∀ ret : BitVec 64, ret.toNat < 2 ^ 31 → (ret.truncate 32).msb = false →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := ret } ∗ fdOwn fd dq desc ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd dq desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode (step_sys_fcntl_getfl_stdio_fd halign hnr hfd hfd_lt hcmd hkind) ?_
+  refine exists_in_ctx fun ret => pure_in_ctx fun ⟨hlt, hmsb⟩ => ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := ret } ∗ fdOwn fd dq desc) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := ret } ∗ fdOwn fd dq desc ∗ R) by ac_rfl]
+  exact hcont ret hlt hmsb
+
+theorem step_sys_fcntl_getfl_stdio_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {pos : Nat} {avail : List (BitVec 8)} {queue : List (List (BitVec 8))}
+    {kIn kOut kErr : StdioKind} {closed : BitVec 3} {allBytes : Option (List (BitVec 8))}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_FCNTL)
+    (hfd : rb.x0.truncate 32 = 0#32)
+    (hopen : (closed &&& 1#3) = 0#3 := by decide)
+    (hcmd : rb.x1.truncate 32 = AsmCore.F_GETFL_W32)
+    (hcont : ∀ ret : BitVec 64, ret.toNat < 2 ^ 31 → (ret.truncate 32).msb = false →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := ret } ∗
+         stdinInteractive pos avail queue kIn kOut kErr closed allBytes ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue kIn kOut kErr closed allBytes ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue kIn kOut kErr closed allBytes ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ stdinInteractive pos avail queue kIn kOut kErr closed allBytes) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode (step_sys_fcntl_getfl_stdio halign hnr hfd hopen hcmd (allBytes := allBytes)) ?_
+  refine exists_in_ctx fun ret => pure_in_ctx fun ⟨hlt, hmsb⟩ => ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := ret } ∗
+        stdinInteractive pos avail queue kIn kOut kErr closed allBytes) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := ret } ∗
+        stdinInteractive pos avail queue kIn kOut kErr closed allBytes ∗ R) by ac_rfl]
+  exact hcont ret hlt hmsb
+
+theorem step_sys_fcntl_getfl_stdio_pipe_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {pos : Nat} {avail : List (BitVec 8)} {queue : List (List (BitVec 8))}
+    {kOut kErr : StdioKind} {closed : BitVec 3} {allBytes : Option (List (BitVec 8))}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_FCNTL)
+    (hfd : rb.x0.truncate 32 = 0#32)
+    (hopen : (closed &&& 1#3) = 0#3 := by decide)
+    (hcmd : rb.x1.truncate 32 = AsmCore.F_GETFL_W32)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+       stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode (step_sys_fcntl_getfl_stdio_pipe halign hnr hfd hopen hcmd (allBytes := allBytes)) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
+        stdinInteractive pos avail queue .pipe kOut kErr closed allBytes) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+        stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) by ac_rfl]
+  exact hcont
+
 theorem step_sys_fcntl_neg_ebadf_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {post : BitVec 64 → SepProp}
@@ -509,12 +607,148 @@ theorem step_sys_lseek_neg_ebadf_in_ctx {onExit : ProcessOutcome → Prop} {pc :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
   step_code_in_ctx hcode (step_sys_lseek_neg_ebadf halign hnr hneg) hcont
 
+theorem step_sys_lseek_dir_set_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {desc : FdEntry} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_LSEEK)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hkind : desc.kind = .localDir)
+    (hwhence : rb.x2.truncate 32 = SEEK_SET_W32)
+    (hoff : rb.x1.toNat < 2 ^ 63)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+       fdOwn fd .full { desc with offset := rb.x1.toNat } ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd .full desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_lseek_dir_set halign hnr hfd hfd_lt hkind hwhence hoff) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+        fdOwn fd .full { desc with offset := rb.x1.toNat }) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+        fdOwn fd .full { desc with offset := rb.x1.toNat } ∗ R) by ac_rfl]
+  exact hcont
+
+theorem step_sys_lseek_dir_cur_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {desc : FdEntry} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_LSEEK)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hkind : desc.kind = .localDir)
+    (hwhence : rb.x2.truncate 32 = SEEK_CUR_W32)
+    (hnew_nonneg : 0 ≤ (desc.offset : Int) + rb.x1.toInt)
+    (hnew_lt : (desc.offset : Int) + rb.x1.toInt < 2 ^ 63)
+    (hcont :
+      let newPos := ((desc.offset : Int) + rb.x1.toInt).toNat
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 newPos } ∗
+         fdOwn fd .full { desc with offset := newPos } ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd .full desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_lseek_dir_cur halign hnr hfd hfd_lt hkind hwhence hnew_nonneg hnew_lt) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 ((desc.offset : Int) + rb.x1.toInt).toNat } ∗
+        fdOwn fd .full { desc with offset := ((desc.offset : Int) + rb.x1.toInt).toNat }) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 ((desc.offset : Int) + rb.x1.toInt).toNat } ∗
+        fdOwn fd .full { desc with offset := ((desc.offset : Int) + rb.x1.toInt).toNat } ∗ R)
+      by ac_rfl]
+  exact hcont
+
+theorem step_sys_lseek_dir_einval_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {dq : Dfrac} {desc : FdEntry}
+    {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_LSEEK)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hkind : desc.kind = .localDir)
+    (hbad :
+      (rb.x2.truncate 32 = SEEK_SET_W32 ∧ rb.x1.toInt < 0) ∨
+      (rb.x2.truncate 32 = SEEK_CUR_W32 ∧
+        ((desc.offset : Int) + rb.x1.toInt < 0 ∨ (desc.offset : Int) + rb.x1.toInt ≥ 2 ^ 63)) ∨
+      (rb.x2.truncate 32 ≠ 0#32 ∧ rb.x2.truncate 32 ≠ 1#32 ∧
+       rb.x2.truncate 32 ≠ 2#32 ∧ rb.x2.truncate 32 ≠ 3#32 ∧
+       rb.x2.truncate 32 ≠ 4#32))
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := -EINVAL } ∗ fdOwn fd dq desc ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd dq desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd dq desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_lseek_dir_einval halign hnr hfd hfd_lt hkind hbad) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := -EINVAL } ∗ fdOwn fd dq desc) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := -EINVAL } ∗ fdOwn fd dq desc ∗ R) by ac_rfl]
+  exact hcont
+
+theorem step_sys_lseek_set_or_dir_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {desc : FdEntry} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_LSEEK)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hkind : desc.kind = .localFile ∨ desc.kind = .localDir)
+    (hwhence : rb.x2.truncate 32 = SEEK_SET_W32)
+    (hoff : rb.x1.toNat < FS_SAFE_MAX_FILESIZE)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+       fdOwn fd .full { desc with offset := rb.x1.toNat } ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd .full desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_lseek_set_or_dir halign hnr hfd hfd_lt hkind hwhence hoff) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+        fdOwn fd .full { desc with offset := rb.x1.toNat }) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 rb.x1.toNat } ∗
+        fdOwn fd .full { desc with offset := rb.x1.toNat } ∗ R) by ac_rfl]
+  exact hcont
+
+theorem step_sys_lseek_cur_or_dir_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {fd : BitVec 64} {desc : FdEntry} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_LSEEK)
+    (hfd : (rb.x0.truncate 32).zeroExtend 64 = fd)
+    (hfd_lt : fd.toNat < 2 ^ 31)
+    (hkind : desc.kind = .localFile ∨ desc.kind = .localDir)
+    (hwhence : rb.x2.truncate 32 = SEEK_CUR_W32)
+    (hnew_nonneg : 0 ≤ (desc.offset : Int) + rb.x1.toInt)
+    (hnew_lt : (desc.offset : Int) + rb.x1.toInt < (FS_SAFE_MAX_FILESIZE : Int))
+    (hcont :
+      let newPos := ((desc.offset : Int) + rb.x1.toInt).toNat
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 newPos } ∗
+         fdOwn fd .full { desc with offset := newPos } ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ fdOwn fd .full desc ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ fdOwn fd .full desc) ∗ R) by ac_rfl]
+  refine step_code_in_ctx hcode
+    (step_sys_lseek_cur_or_dir halign hnr hfd hfd_lt hkind hwhence hnew_nonneg hnew_lt) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 ((desc.offset : Int) + rb.x1.toInt).toNat } ∗
+        fdOwn fd .full { desc with offset := ((desc.offset : Int) + rb.x1.toInt).toNat }) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 ((desc.offset : Int) + rb.x1.toInt).toNat } ∗
+        fdOwn fd .full { desc with offset := ((desc.offset : Int) + rb.x1.toInt).toNat } ∗ R)
+      by ac_rfl]
+  exact hcont
+
 /-! ## 4. `SYS_openat` (`56`), `.localFile` `read`/`write`, & `SYS_writev` (`66`) -/
 
 theorem step_sys_openat_rdonly_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {dqFs dqPath : Dfrac}
-    {entries : FsPath → Option FsEntry} {pathBytes content : List (BitVec 8)}
+    {entries : FsPath → Option FsEntry} {pathBytes rem content : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
@@ -528,30 +762,30 @@ theorem step_sys_openat_rdonly_in_ctx {onExit : ProcessOutcome → Prop} {pc : B
     (hanc : ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none := by rfl)
     (hcont : ∀ fd : Nat, 3 ≤ fd → fd < FsState.maxOpenFds →
       Reaches onExit (pc + 4#64)
-        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
          fdOwn (BitVec.ofNat 64 fd) .full
            { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
              cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
          fsEntries dqFs entries ∗
          ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
        ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+  rw [show (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ (regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
-    (step_sys_openat_rdonly halign hnr hdfd hflags hnul hplen hpath hfile hanc) ?_
+    (step_sys_openat_rdonly (rem := rem) halign hnr hdfd hflags hnul hplen hpath hfile hanc) ?_
   refine exists_in_ctx fun fd => ?_
   refine pure_in_ctx fun ⟨h3, hlt⟩ => ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
             cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
         fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
             cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
@@ -562,7 +796,7 @@ theorem step_sys_openat_rdonly_in_ctx {onExit : ProcessOutcome → Prop} {pc : B
 theorem step_sys_openat_enoent_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {dqFs dqPath : Dfrac}
-    {entries : FsPath → Option FsEntry} {pathBytes : List (BitVec 8)}
+    {entries : FsPath → Option FsEntry} {pathBytes rem : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
@@ -576,27 +810,27 @@ theorem step_sys_openat_enoent_in_ctx {onExit : ProcessOutcome → Prop} {pc : B
     (hmiss : entries (normalizePath (cStringOfBytes pathBytes)) = none)
     (hanc : ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none := by rfl)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := -ENOENT } ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ regsOwn { rb with x0 := -ENOENT } ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
        ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
        ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+  rw [show (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ (regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
-    (step_sys_openat_enoent halign hnr hdfd hflags_ok hnocreat hnul hplen hpath hmiss hanc) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := -ENOENT } ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    (step_sys_openat_enoent (rem := rem) halign hnr hdfd hflags_ok hnocreat hnul hplen hpath hmiss hanc) ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := -ENOENT } ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := -ENOENT } ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      (ctx ∗ regsOwn { rb with x0 := -ENOENT } ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) by ac_rfl]
   exact hcont
 
 theorem step_sys_openat_wronly_creat_trunc_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {dqPath : Dfrac}
-    {entries : FsPath → Option FsEntry} {pathBytes : List (BitVec 8)}
+    {entries : FsPath → Option FsEntry} {pathBytes rem : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
     (halign : pc.toNat % 4 = 0)
@@ -611,7 +845,7 @@ theorem step_sys_openat_wronly_creat_trunc_in_ctx {onExit : ProcessOutcome → P
     (hmode : rb.x3.truncate 32 &&& O_CREAT_OWNER_RW_MASK = O_CREAT_OWNER_RW_MASK := by decide +revert)
     (hcont : ∀ fd : Nat, 3 ≤ fd → fd < FsState.maxOpenFds →
       Reaches onExit (pc + 4#64)
-        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
          fdOwn (BitVec.ofNat 64 fd) .full
            { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
              cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
@@ -619,25 +853,25 @@ theorem step_sys_openat_wronly_creat_trunc_in_ctx {onExit : ProcessOutcome → P
            (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
          ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries .full entries ∗
+      (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries .full entries ∗
        ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ fdCredit 1 ∗ fsEntries .full entries ∗
+  rw [show (ctx ∗ regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries .full entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8]) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ fdCredit 1 ∗ fsEntries .full entries ∗
+      (ctx ∗ (regsOwn rb ∗ stdinStream rem ∗ fdCredit 1 ∗ fsEntries .full entries ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
-    (step_sys_openat_wronly_creat_trunc halign hnr hdfd hflags hnul hplen hpath hnotdir hanc hmode)
+    (step_sys_openat_wronly_creat_trunc (rem := rem) halign hnr hdfd hflags hnul hplen hpath hnotdir hanc hmode)
     ?_
   refine exists_in_ctx fun fd => ?_
   refine pure_in_ctx fun ⟨h3, hlt⟩ => ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+  rw [show (ctx ∗ (regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
             cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗
         fsEntries .full
           (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
         ptsTo rb.x1 dqPath (pathBytes ++ [0#8])) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗
+      (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 fd } ∗ stdinStream rem ∗
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .wronly, append := false,
             cloexec := (rb.x2.truncate 32 &&& O_CLOEXEC_W32) != 0#32, offset := 0 } ∗

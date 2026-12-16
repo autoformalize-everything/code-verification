@@ -9,52 +9,25 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Fs.Stat
 public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
-# Linux `fstat` Syscall
+# Linux `fstat` Syscall (`Arm64.Trusted.Syscalls.Fs.Stat`)
 
-Models AArch64 `fstat` (`__NR_fstat = 80`, Linux `fs/stat.c` `newfstat`) and the 128-byte
-little-endian `struct stat` layout (`include/uapi/asm-generic/stat.h`).
+Linux AArch64 syscall number (`SYS_FSTAT = 80`) and `State`-level adapter delegating to
+`AsmCore.Syscalls.Fs.Stat` with the 128-byte `asm-generic` `struct stat` layout.
 -/
 
 @[expose] public section
 
 namespace Arm64
 
-/-- Linux AArch64 `fstat` syscall number (`__NR_fstat = 80`, `include/uapi/asm-generic/unistd.h:229`). -/
+/-- Linux AArch64 `__NR_fstat` (`80`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_FSTAT : BitVec 64 := 80#64
 
-/-- Serialize a 128-byte little-endian Linux AArch64 `struct stat`
-(`include/uapi/asm-generic/stat.h:24`, `fs/stat.c:405` `cp_new_stat`). Regular files report mode
-`0644` (`0x81a4`), `st_nlink = 1`, byte length `st_size`, and 512-byte sector count `st_blocks`;
-permission bits are metadata only and permission checks are not modeled. Directory entries
-synthesize fixed metadata (`st_mode = 0x41ed` for `0755`, `st_nlink = 2`, `st_size = 0`,
-`st_blocks = 0`) independent of directory contents or filesystem. -/
-def encodeLinuxStat (e : FsEntry) : List (BitVec 8) :=
-  let (mode, nlink, sz, blks) := match e with
-    | .file bs => (0x81a4#32, 1#32, BitVec.ofNat 64 bs.length, BitVec.ofNat 64 ((bs.length + 511) / 512))
-    | .dir     => (0x41ed#32, 2#32, 0#64, 0#64)
-  leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes32 mode ++ leBytes32 nlink ++
-  leBytes32 0#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++ leBytes64 0#64 ++
-  leBytes64 sz ++ leBytes32 4096#32 ++ leBytes32 0#32 ++ leBytes64 blks ++
-  List.replicate 56 0#8
-
-/-- Execute `fstat(fd, statbuf)` (`__NR_fstat = 80`, `fs/stat.c:525` `newfstat`). Models
-`.localFile` and `.localDir` descriptors, raising `.Exception` on unmodeled `.stdio` or non-file
-descriptors. Validates `fd` before checking `statbuf` write permissions (`EFAULT_RET`, matching
-`vfs_fstat` followed by `cp_new_stat`; on loaded process states `[USER_VA_LIMIT, 2 ^ 64)` is
-unmapped, so `!s.mem.canWrite statbuf 128` also rejects `access_ok` overflows). -/
+/-- Execute `fstat(fd, statbuf)` (`SYS_FSTAT = 80`). -/
 def execFstat (s : State) : State :=
-  let rawFd   := s.readReg32 Reg.x0
-  let statbuf := s.readReg64 Reg.x1
-  withOpenFd s rawFd fun _ desc =>
-    if desc.kind != .localFile && desc.kind != .localDir then
-      s.setStatus (.Exception "unmodeled non-file fd")
-    else
-      let entry := if desc.kind == .localDir then .dir else (s.fs.files desc.path).getD (.file [])
-      if !s.mem.canWrite statbuf 128 then
-        (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
-      else ((s.setMem (s.mem.writeBytes statbuf (encodeLinuxStat entry))).writeReg64 Reg.x0 0#64).advancePC
+  applySyscallResult s (AsmCore.execFstat arm64Abi (arm64Args s) s.mem s.os)
 
 end Arm64

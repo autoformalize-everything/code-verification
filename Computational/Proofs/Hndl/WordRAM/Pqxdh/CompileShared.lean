@@ -1989,9 +1989,9 @@ theorem natFinishPC_phaseOK20_bool {w FB room xMax lB tD tS dst : Nat}
   rw [boolLay_phaseDesLen, boolSer_len] at hsz
   exact ⟨by omega, by omega, fun k hk => le_trans (hoffs k hk) (by decide), le_rfl⟩
 
-/-- Unified `HndlTightCert1 (2 ^ 27)` builder from single-pass `compKSB` stats for any 1-stage
+/-- Unified `RawStats1 (2 ^ 20)` builder from single-pass `compKSB` stats for any 1-stage
 HNDL reduction compiled with `(pqEMF w, pqECNatReSamp w hw0 f hI Sr cap)`. -/
-theorem hndlTightCert1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : OracleSpec ιW}
+theorem rawStats1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : OracleSpec ιW}
     [BitCodec Wspec.Domain] [BitCodec (Σ q : Wspec.Domain, Wspec.Range q)]
     {I : Iface pqAtomicSig T} {B : PqIfaceAnsBridge I Wspec}
     {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
@@ -2020,12 +2020,8 @@ theorem hndlTightCert1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : 
       (K1.samps + K2.samps + K3.samps) * (47 * 386) +
       (K1.qrys + K2.qrys + K3.qrys) * (5 * 386) ≤ W_sum)
     (hQ : K1.qrys + K2.qrys + K3.qrys ≤ Q_cnt)
-    (hH : Q_cnt + 3 ≤ H_cnt)
-    (hReloc : 2 * (L1 + L2 + L3) + 32 * Q_cnt + 3 * H_cnt + 221 < 2 ^ 20)
-    (hDTight : max (max 76 (18 + 42)) (33 + (2 * 20 + 2)) * (L1 + L2 + L3) + W_sum +
-      (1500 + 2 * 192 + 15 * (2 * 20 + 2)) * Q_cnt +
-      (140 + 2 * (2 * 20 + 2)) * H_cnt ≤ 2 ^ 27) :
-    HndlTightCert1 (2 ^ 27)
+    (hH : Q_cnt + 3 ≤ H_cnt) :
+    RawStats1 (2 ^ 20) L1 L2 L3 W_sum Q_cnt H_cnt 0
       (withKindFuels (compileRedB 35 w (pqEMF w)
         (pqECNatReSamp w (by omega) f hI Sr cap) (reSampR f R₀) rc) ks) := by
   have hw0 : 0 < w := by omega
@@ -2068,7 +2064,7 @@ theorem hndlTightCert1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : 
   obtain ⟨l1, w1, q1, h1, m1⟩ := mkP R₀.init rc.init hpc1 hno1 hk1 hL1 hL20.1 hR1
   obtain ⟨l2, w2, q2, h2, m2⟩ := mkP R₀.handle rc.step hpc2 hno2 hk2 hL2 hL20.2.1 hR2
   obtain ⟨l3, w3, q3, h3, m3⟩ := mkP R₀.finish rc.fin hpc3 hno3 hk3 hL3 hL20.2.2 hR3
-  have hRaw := rawStats1_of_compileRedB 35 w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap)
+  exact rawStats1_of_compileRedB 35 w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap)
     (reSampR f R₀) rc ks l1 l2 l3
     (show wideSum (2 ^ 20) (compilePhase w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap) rc.init (reSampC f R₀.init)) +
           wideSum (2 ^ 20) (compilePhase w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap) rc.step (reSampC f R₀.handle)) +
@@ -2086,7 +2082,50 @@ theorem hndlTightCert1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : 
           countMacro (compilePhase w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap) rc.step (reSampC f R₀.handle)) +
           countMacro (compilePhase w (pqEMF w) (pqECNatReSamp w hw0 f hI Sr cap) rc.fin (reSampC f R₀.finish)) ≤ 0 by
       rw [m1, m2, m3])
-  exact HndlTightCert1.of_raw hRaw natFieldBits_two_pow_20_le (by decide) (by decide) hReloc hDTight
+
+/-- Unified `HndlTightCert1 (2 ^ 27)` builder from single-pass `compKSB` stats for any 1-stage
+HNDL reduction compiled with `(pqEMF w, pqECNatReSamp w hw0 f hI Sr cap)`. -/
+theorem hndlTightCert1_of_ksb {ιT ιW κ : Type} {T : OracleSpec ιT} {Wspec : OracleSpec ιW}
+    [BitCodec Wspec.Domain] [BitCodec (Σ q : Wspec.Domain, Wspec.Range q)]
+    {I : Iface pqAtomicSig T} {B : PqIfaceAnsBridge I Wspec}
+    {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
+    {w cap L1 L2 L3 W_sum Q_cnt H_cnt : Nat}
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hcap : cap ≤ 2 ^ 20)
+    (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w (by omega))
+    (Sr : PqIfaceQuerySer B w) (hSr : QuerySerNoQHM Sr)
+    (R₀ : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out)
+    (rc : RedCode) (ks : List Nat)
+    (hpc1 : NatPhaseOK (2 ^ 20) 12000 776 3 rc.init)
+    (hpc2 : NatPhaseOK (2 ^ 20) 12000 388 3 rc.step)
+    (hpc3 : NatPhaseOK (2 ^ 20) 12000 388 3 rc.fin)
+    (hno1 : PhaseCodeNoQHM rc.init) (hno2 : PhaseCodeNoQHM rc.step) (hno3 : PhaseCodeNoQHM rc.fin)
+    {K1 K2 K3 : KStats}
+    (hk1 : compKSB K1 R₀.init = true) (hk2 : compKSB K2 R₀.handle = true)
+    (hk3 : compKSB K3 R₀.finish = true)
+    {litW : Nat} (hLit : compLitW R₀.init + compLitW R₀.handle + compLitW R₀.finish ≤ litW)
+    (hL1 : K1.len + 420 * K1.qrys + 12001 ≤ L1)
+    (hL2 : K2.len + 420 * K2.qrys + 12001 ≤ L2)
+    (hL3 : K3.len + 420 * K3.qrys + 12001 ≤ L3)
+    (hL20 : L1 ≤ 2 ^ 20 ∧ L2 ≤ 2 ^ 20 ∧ L3 ≤ 2 ^ 20)
+    (hR1 : 3 + 7 * K1.nodes ≤ 2 ^ 20)
+    (hR2 : 3 + 7 * K2.nodes ≤ 2 ^ 20)
+    (hR3 : 3 + 7 * K3.nodes ≤ 2 ^ 20)
+    (hW : 1552 + litW + (K1.opW + K2.opW + K3.opW) +
+      (K1.samps + K2.samps + K3.samps) * (47 * 386) +
+      (K1.qrys + K2.qrys + K3.qrys) * (5 * 386) ≤ W_sum)
+    (hQ : K1.qrys + K2.qrys + K3.qrys ≤ Q_cnt)
+    (hH : Q_cnt + 3 ≤ H_cnt)
+    (hReloc : 2 * (L1 + L2 + L3) + 32 * Q_cnt + 3 * H_cnt + 221 < 2 ^ 20)
+    (hDTight : max (max 76 (18 + 42)) (33 + (2 * 20 + 2)) * (L1 + L2 + L3) + W_sum +
+      (1500 + 2 * 192 + 15 * (2 * 20 + 2)) * Q_cnt +
+      (140 + 2 * (2 * 20 + 2)) * H_cnt ≤ 2 ^ 27) :
+    HndlTightCert1 (2 ^ 27)
+      (withKindFuels (compileRedB 35 w (pqEMF w)
+        (pqECNatReSamp w (by omega) f hI Sr cap) (reSampR f R₀) rc) ks) :=
+  HndlTightCert1.of_raw
+    (rawStats1_of_ksb hw64 hw192 hcap f hI Sr hSr R₀ rc ks hpc1 hpc2 hpc3 hno1 hno2 hno3
+      hk1 hk2 hk3 hLit hL1 hL2 hL3 hL20 hR1 hR2 hR3 hW hQ hH)
+    natFieldBits_two_pow_20_le (by decide) (by decide) hReloc hDTight
 
 end TightCompileCert
 

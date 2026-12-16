@@ -12,6 +12,7 @@ module
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPointDefs
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Field
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
@@ -470,9 +471,7 @@ theorem dalekPrimsRef_torsionShift_rejected_of_onCurve {P_pk T : EdPoint}
 @[expose] def ekATorsionNat : Nat :=
   0x7a88b2f8abf8cf55bbf89780412fb7004b64bde0e16095c1234eddde08497135
 
-/-- Alice's ephemeral public key `compEkAPub` u-coordinate. -/
-@[expose] def ekAPubNat : Nat :=
-  0x4dc349100e5b5e487b92852d337badcba1b1139305b83213f7868f2c4f90bbab
+export LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (ekAPubNat)
 
 /-- Recorded X25519 public key `compToEdIn0` (`compPubOfIdx 4`) u-coordinate. -/
 @[expose] def toEdIn0Nat : Nat :=

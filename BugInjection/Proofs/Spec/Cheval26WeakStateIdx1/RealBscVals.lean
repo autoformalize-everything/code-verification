@@ -630,27 +630,70 @@ theorem withTrialFour_eq {α : Type} (baseTag : Nat)
   | 5 => (gamma' i S g (computeMac (trMsgKeys salt seed).macKey senderIk receiverIk wire)).shape
   | _ => Comparse.BytesLike.empty
 
+@[expose] def encShapeAt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (salt seed myIk peerIk wire : DY.Bytes) (trE : ExecTrace) : Nat → DY.Bytes
+  | 0 => trialShapeAt i S g salt seed myIk peerIk wire 0
+  | 1 => trialShapeAt i S g salt seed myIk peerIk wire 1
+  | 2 => trialShapeAt i S g salt seed myIk peerIk wire 2
+  | 3 => trialShapeAt i S g salt seed myIk peerIk wire 3
+  | 4 => (gamma' i S g (DY.SymEnc.symEnc (trMsgKeys salt seed).cipherKey
+            (trMsgKeys salt seed).iv (randTerm trE.length 32))).shape
+  | 5 => trialShapeAt i S g salt seed myIk peerIk wire 4
+  | 6 => trialShapeAt i S g salt seed myIk peerIk wire 5
+  | _ => Comparse.BytesLike.empty
+
+@[expose] def aliceSessionShapeAt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (trA trE : ExecTrace) (cl : Nat) : Nat → DY.Bytes
+  | 0 => randTerm trA.length 32
+  | 1 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm trA.length 32))).shape
+  | 2 => randTerm (trA.length + 1) 32
+  | 3 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
+            (randTerm (trA.length + 1) 32)).1).shape
+  | 4 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 5 32))
+            (randTerm trA.length 32))).shape
+  | 5 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32))
+            (randTerm trA.length 32))).shape
+  | 6 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
+            (randTerm (trA.length + 1) 32)).2).shape
+  | 7 => (gamma' i S g (hmac zeroSalt
+            (pqxdhIkm (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm 0 32))
+              (agree (DY.DiffieHellman.dhPk (randTerm 5 32)) (randTerm trA.length 32))
+              (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm trA.length 32)) none
+              (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
+                (randTerm (trA.length + 1) 32)).2))).shape
+  | 8 => (gamma' i S g (rawOut trA).keys.rk).shape
+  | 9 => (gamma' i S g (rawOut trA).keys.ck).shape
+  | 10 => (gamma' i S g (rawOut trA).keys.pqr).shape
+  | 11 => randTerm (trA.length + 2) 32
+  | 12 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm (trA.length + 2) 32))).shape
+  | 13 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 trA).dhs)).shape
+  | 14 => (gamma' i S g (hmac (rawOut trA).keys.rk
+            (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 trA).dhs))).shape
+  | 15 => (gamma' i S g (rawSt0 trA).rk).shape
+  | 16 => (gamma' i S g (rawSt0 trA).cks).shape
+  | 17 => (gamma' i S g (kdfCk (rawSt0 trA).cks).1).shape
+  | 18 => (gamma' i S g (kdfCk (rawSt0 trA).cks).2).shape
+  | 19 => randTerm trE.length 32
+  | 20 => randTerm (trE.length + 1) cl
+  | k => encShapeAt i S g
+      (DY.Spqr.spqrChainKey (rawOut trA).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
+      (kdfCk (rawSt0 trA).cks).2 (rawSt0 trA).myIk (rawSt0 trA).peerIk
+      (rawEncWire trE (rawSt0 trA) cl) trE (k - 21)
+
 @[expose] def bscShapeFn (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace) (cl₁ cl₂ cl₅ : Nat) (tag : Nat) : DY.Bytes :=
   let o₁ := rawOut tr₁
   let stA₁ := rawSt0 tr₁
   let stA₁' := encSt tr₂ stA₁ cl₁
   let salt₁ := DY.Spqr.spqrChainKey o₁.keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
-  let seed₁ := (kdfCk stA₁.cks).2
-  let mk₁ := trMsgKeys salt₁ seed₁
   let wire₁ := rawEncWire tr₂ stA₁ cl₁
   let salt₂ := (DY.Spqr.spqrSend stA₁'.spqr (randTerm (tr₃.length + 1) cl₂)).2.1
   let seed₂ := (kdfCk stA₁'.cks).2
-  let mk₂ := trMsgKeys salt₂ seed₂
   let wire₂ := rawEncWire tr₃ stA₁' cl₂
   let dhsB := randTerm tr_bob.length 32
   let dhB := agree (DY.DiffieHellman.dhPk stA₁.dhs) dhsB
   let o₂ := rawOut tr₄
-  let stA₂ := rawSt0 tr₄
   let salt₅ := DY.Spqr.spqrChainKey o₂.keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
-  let seed₅ := (kdfCk stA₂.cks).2
-  let mk₅ := trMsgKeys salt₅ seed₅
-  let wire₅ := rawEncWire tr₅ stA₂ cl₅
   let dh_s1 := agree (DY.DiffieHellman.dhPk (randTerm 10 32)) stA₁.dhs
   let c81Ck := (kdfRk o₂.keys.rk dh_s1).2
   let seed₈₁ := (kdfCk c81Ck).2
@@ -663,56 +706,17 @@ theorem withTrialFour_eq {α : Type} (baseTag : Nat)
   | 6 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm 5 32))).shape
   | 7 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm 10 32))).shape
   | 8 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm 0 32))).shape
-  | 10 => randTerm tr₁.length 32
-  | 11 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm tr₁.length 32))).shape
-  | 12 => randTerm (tr₁.length + 1) 32
-  | 13 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-            (randTerm (tr₁.length + 1) 32)).1).shape
-  | 14 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 5 32))
-            (randTerm tr₁.length 32))).shape
-  | 15 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32))
-            (randTerm tr₁.length 32))).shape
-  | 16 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-            (randTerm (tr₁.length + 1) 32)).2).shape
-  | 17 => (gamma' i S g (hmac zeroSalt
-            (pqxdhIkm (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm 0 32))
-              (agree (DY.DiffieHellman.dhPk (randTerm 5 32)) (randTerm tr₁.length 32))
-              (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm tr₁.length 32)) none
-              (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-                (randTerm (tr₁.length + 1) 32)).2))).shape
-  | 18 => (gamma' i S g o₁.keys.rk).shape
-  | 19 => (gamma' i S g o₁.keys.ck).shape
-  | 20 => (gamma' i S g o₁.keys.pqr).shape
-  | 21 => randTerm (tr₁.length + 2) 32
-  | 22 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm (tr₁.length + 2) 32))).shape
-  | 23 => (gamma' i S g dh_s1).shape
-  | 24 => (gamma' i S g (hmac o₁.keys.rk dh_s1)).shape
-  | 25 => (gamma' i S g stA₁.rk).shape
-  | 26 => (gamma' i S g stA₁.cks).shape
-  | 27 => (gamma' i S g (kdfCk stA₁.cks).1).shape
-  | 28 => (gamma' i S g seed₁).shape
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19
+  | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 =>
+    aliceSessionShapeAt i S g tr₁ tr₂ cl₁ (tag - 10)
   | 29 => (gamma' i S g (kdfCk stA₁'.cks).1).shape
   | 30 => (gamma' i S g seed₂).shape
-  | 31 => randTerm tr₂.length 32
-  | 32 => randTerm (tr₂.length + 1) cl₁
-  | 33 => (gamma' i S g (hmac salt₁ seed₁)).shape
-  | 34 => (gamma' i S g mk₁.cipherKey).shape
-  | 35 => (gamma' i S g mk₁.macKey).shape
-  | 36 => (gamma' i S g mk₁.iv).shape
-  | 37 => (gamma' i S g (DY.SymEnc.symEnc mk₁.cipherKey mk₁.iv (randTerm tr₂.length 32))).shape
-  | 38 => (gamma' i S g (hmac mk₁.macKey
-            (DY.Concat.concat stA₁.myIk (DY.Concat.concat stA₁.peerIk wire₁)))).shape
-  | 39 => (gamma' i S g (computeMac mk₁.macKey stA₁.myIk stA₁.peerIk wire₁)).shape
+  | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 =>
+    aliceSessionShapeAt i S g tr₁ tr₂ cl₁ (tag - 12)
   | 40 => randTerm tr₃.length 32
   | 41 => randTerm (tr₃.length + 1) cl₂
-  | 42 => (gamma' i S g (hmac salt₂ seed₂)).shape
-  | 43 => (gamma' i S g mk₂.cipherKey).shape
-  | 44 => (gamma' i S g mk₂.macKey).shape
-  | 45 => (gamma' i S g mk₂.iv).shape
-  | 46 => (gamma' i S g (DY.SymEnc.symEnc mk₂.cipherKey mk₂.iv (randTerm tr₃.length 32))).shape
-  | 47 => (gamma' i S g (hmac mk₂.macKey
-            (DY.Concat.concat stA₁.myIk (DY.Concat.concat stA₁.peerIk wire₂)))).shape
-  | 48 => (gamma' i S g (computeMac mk₂.macKey stA₁.myIk stA₁.peerIk wire₂)).shape
+  | 42 | 43 | 44 | 45 | 46 | 47 | 48 =>
+    encShapeAt i S g salt₂ seed₂ stA₁.myIk stA₁.peerIk wire₂ tr₃ (tag - 42)
   | 50 | 51 | 52 | 53 | 54 | 55 =>
     trialShapeAt i S g DY.Spqr.zeroKey seed₂ stA₁.myIk stA₁.peerIk wire₂ (tag - 50)
   | 56 | 57 | 58 | 59 | 60 | 61 =>
@@ -723,46 +727,9 @@ theorem withTrialFour_eq {α : Type} (baseTag : Nat)
   | 65 => (gamma' i S g (hmac stA₁.rk dhB)).shape
   | 66 => (gamma' i S g (kdfRk stA₁.rk dhB).1).shape
   | 67 => (gamma' i S g (kdfRk stA₁.rk dhB).2).shape
-  | 68 => randTerm tr₄.length 32
-  | 69 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm tr₄.length 32))).shape
-  | 70 => randTerm (tr₄.length + 1) 32
-  | 71 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-            (randTerm (tr₄.length + 1) 32)).1).shape
-  | 72 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 5 32))
-            (randTerm tr₄.length 32))).shape
-  | 73 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32))
-            (randTerm tr₄.length 32))).shape
-  | 74 => (gamma' i S g (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-            (randTerm (tr₄.length + 1) 32)).2).shape
-  | 75 => (gamma' i S g (hmac zeroSalt
-            (pqxdhIkm (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm 0 32))
-              (agree (DY.DiffieHellman.dhPk (randTerm 5 32)) (randTerm tr₄.length 32))
-              (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm tr₄.length 32)) none
-              (DY.PQKem.kemEncap (DY.PQKem.kemPk (randTerm 16 64))
-                (randTerm (tr₄.length + 1) 32)).2))).shape
-  | 76 => (gamma' i S g o₂.keys.rk).shape
-  | 77 => (gamma' i S g o₂.keys.ck).shape
-  | 78 => (gamma' i S g o₂.keys.pqr).shape
-  | 79 => randTerm (tr₄.length + 2) 32
-  | 80 => (gamma' i S g (DY.DiffieHellman.dhPk (randTerm (tr₄.length + 2) 32))).shape
-  | 81 => (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32))
-            (randTerm (tr₄.length + 2) 32))).shape
-  | 82 => (gamma' i S g (hmac o₂.keys.rk
-            (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm (tr₄.length + 2) 32)))).shape
-  | 83 => (gamma' i S g stA₂.rk).shape
-  | 84 => (gamma' i S g stA₂.cks).shape
-  | 85 => (gamma' i S g (kdfCk stA₂.cks).1).shape
-  | 86 => (gamma' i S g seed₅).shape
-  | 87 => randTerm tr₅.length 32
-  | 88 => randTerm (tr₅.length + 1) cl₅
-  | 89 => (gamma' i S g (hmac salt₅ seed₅)).shape
-  | 90 => (gamma' i S g mk₅.cipherKey).shape
-  | 91 => (gamma' i S g mk₅.macKey).shape
-  | 92 => (gamma' i S g mk₅.iv).shape
-  | 93 => (gamma' i S g (DY.SymEnc.symEnc mk₅.cipherKey mk₅.iv (randTerm tr₅.length 32))).shape
-  | 94 => (gamma' i S g (hmac mk₅.macKey
-            (DY.Concat.concat stA₂.myIk (DY.Concat.concat stA₂.peerIk wire₅)))).shape
-  | 95 => (gamma' i S g (computeMac mk₅.macKey stA₂.myIk stA₂.peerIk wire₅)).shape
+  | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81
+  | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 =>
+    aliceSessionShapeAt i S g tr₄ tr₅ cl₅ (tag - 68)
   | 96 => (gamma' i S g (hmac o₂.keys.rk dh_s1)).shape
   | 97 => (gamma' i S g (kdfRk o₂.keys.rk dh_s1).1).shape
   | 98 => (gamma' i S g c81Ck).shape
@@ -953,11 +920,6 @@ theorem withSecrets4_eq {α : Type} (k : List Val → α) :
 private theorem aliceIdFast_len : aliceIdFast.length = 32 := by decide +kernel
 private theorem bobIdFast_len : bobIdFast.length = 32 := by decide +kernel
 private theorem spkFast_len : spkFast.length = 32 := by decide +kernel
-private theorem rng1Fast_len : rng1Fast.length = 32 := by decide +kernel
-private theorem rng34Fast_len : rng34Fast.length = 32 := by decide +kernel
-private theorem rng41Fast_len : rng41Fast.length = 32 := by decide +kernel
-private theorem rng44Fast_len : rng44Fast.length = 32 := by decide +kernel
-private theorem rng77Fast_len : rng77Fast.length = 32 := by decide +kernel
 
 theorem vSerIkA_fst : vSerIkA.1 = serIkACert := by
   dsimp only [vSerIkA, vSerializedIk, vIkAPk, vDedup, vConcat, vLit, vDhPkKnown]
@@ -967,137 +929,329 @@ theorem vSerIkB_fst : vSerIkB.1 = serIkBCert := by
   dsimp only [vSerIkB, vSerializedIk, vIkBPk, vDedup, vConcat, vLit, vDhPkKnown]
   rw [forceListBV8_eq, forceListBV8_eq, id_eq]; rfl
 
-private theorem spqrKeyBytes_ck1_s1 : spqrKeyBytes ck1Cert_s1 = ck1Cert_s1 := by decide +kernel
-private theorem spqrKeyBytes_salt2_s1 : spqrKeyBytes salt2RawCert_s1 = ck2Cert_s1 := by
-  decide +kernel
-private theorem spqrKeyBytes_ck1_s2 : spqrKeyBytes ck1Cert_s2 = ck1Cert_s2 := by decide +kernel
-
 theorem vSalt1_s1_fst : vSalt1_s1.1 = ck1Cert_s1 :=
-  (forceListBV8_eq _ _).trans spqrKeyBytes_ck1_s1
+  (forceListBV8_eq _ _).trans (by decide +kernel)
 theorem vSalt2_s1_fst : vSalt2_s1.1 = ck2Cert_s1 :=
-  (forceListBV8_eq _ _).trans spqrKeyBytes_salt2_s1
+  (forceListBV8_eq _ _).trans (by decide +kernel)
 theorem vSalt5_s2_fst : vSalt5_s2.1 = ck1Cert_s2 :=
-  (forceListBV8_eq _ _).trans spqrKeyBytes_ck1_s2
+  (forceListBV8_eq _ _).trans (by decide +kernel)
 
-private theorem vRk1_fst : vRk1.1 = hk1Cert.rk := forceListBV8_eq _ _
 theorem pqr1Cert_eq_vPqr1 : vPqr1.1 = pqr1Cert := (forceListBV8_eq _ _).trans rfl
 theorem pqr2Cert_eq_vPqr2 : vPqr2.1 = pqr2Cert := (forceListBV8_eq _ _).trans rfl
-private theorem vDhS1_fst : vDhS1.1 = dhS1Cert := forceListBV8_eq _ _
-private theorem vStA1Rk_fst : vStA1Rk.1 = chain1Cert.b1 := forceListBV8_eq _ _
-private theorem vStA1Cks_fst : vStA1Cks.1 = chain1Cert.b2 := forceListBV8_eq _ _
-private theorem vStA1'Cks_fst : vStA1'Cks.1 = step1Cert.c1 := forceListBV8_eq _ _
-private theorem vSeed1_fst : vSeed1.1 = step1Cert.c2 := forceListBV8_eq _ _
 theorem vSeed2_fst : vSeed2.1 = step2Cert.c2 := forceListBV8_eq _ _
-private theorem vMk1_ck_fst : vMk1.1.1 = mk1Cert.ck := forceListBV8_eq _ _
-private theorem vMk1_mk_fst : vMk1.2.1.1 = mk1Cert.macKey := forceListBV8_eq _ _
-private theorem vMk1_iv_fst : vMk1.2.2.1 = mk1Cert.iv := forceListBV8_eq _ _
-private theorem vMk2_ck_fst : vMk2.1.1 = mk2Cert.ck := forceListBV8_eq _ _
-private theorem vMk2_mk_fst : vMk2.2.1.1 = mk2Cert.macKey := forceListBV8_eq _ _
-private theorem vMk2_iv_fst : vMk2.2.2.1 = mk2Cert.iv := forceListBV8_eq _ _
 theorem vWire2_fst : vWire2.1 = innerWire40Cert :=
   (forceListBV8_eq _ _).trans innerWire40Fast_eq_cert
-private theorem vDhBob_fst : vDhBob.1 = dhBobCert := forceListBV8_eq _ _
-private theorem vRk2_fst : vRk2.1 = hk2Cert.rk := forceListBV8_eq _ _
-private theorem vDhS2_fst : vDhS2.1 = dhS2Cert := forceListBV8_eq _ _
-private theorem vStA2Cks_fst : vStA2Cks.1 = chain2Cert.b2 := forceListBV8_eq _ _
-private theorem vSeed5_fst : vSeed5.1 = step5Cert.c2 := forceListBV8_eq _ _
-private theorem vMk5_ck_fst : vMk5.1.1 = mk5Cert.ck := forceListBV8_eq _ _
-private theorem vMk5_mk_fst : vMk5.2.1.1 = mk5Cert.macKey := forceListBV8_eq _ _
-private theorem vMk5_iv_fst : vMk5.2.2.1 = mk5Cert.iv := forceListBV8_eq _ _
 private theorem vWire5_fst : vWire5.1 = innerWire80Cert :=
   (forceListBV8_eq _ _).trans innerWire80Fast_eq_cert
-private theorem vC81Ck_fst : vC81Ck.1 = chain81Cert.b2 := forceListBV8_eq _ _
 theorem vSeed81_fst : vSeed81.1 = step81Cert.c2 := forceListBV8_eq _ _
 
-private theorem vPqpk_fst : vPqpk.1 = compKyberPk := forceListBV8_eq _ _
-private theorem vPqpk_len : vPqpk.1.length = 1568 :=
-  (congrArg List.length vPqpk_fst).trans compKyberPk_length
-private theorem vPqpk_enc1 :
-    CryptoGames.MLKEM.kyber1024Encaps vPqpk.1 vEnt1.1 = (compKyberCt1, compKyberSs1) :=
-  (congrArg (fun pk => CryptoGames.MLKEM.kyber1024Encaps pk compKyberE1) vPqpk_fst).trans
-    compKyberRow1_encaps_decaps.1
-private theorem vPqpk_enc2 :
-    CryptoGames.MLKEM.kyber1024Encaps vPqpk.1 vEnt2.1 = (compKyberCt2, compKyberSs2) :=
-  (congrArg (fun pk => CryptoGames.MLKEM.kyber1024Encaps pk compKyberE2) vPqpk_fst).trans
-    compKyberRow2_encaps_decaps.1
-private theorem vPqr1_init_a2b :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast vPqr1.1 vSpqrA2B.1 = st0Cert_s1 :=
-  (congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast p [0#8])
-    pqr1Cert_eq_vPqr1).trans st0Cert_s1_eq
-private theorem vPqr1_ck1_a2b :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast
-      vPqr1.1 vSpqrA2B.1 vSpqrIdx1.1 = ck1Cert_s1 :=
-  (congrArg (fun p =>
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast p [0#8] [1#8, 0#8, 0#8, 0#8])
-    pqr1Cert_eq_vPqr1).trans ck1Cert_s1_eq
-private theorem vSpqrSt0_s1_fst : vSpqrSt0_s1.1 = st0Cert_s1 := forceListBV8_eq _ _
-private theorem vSpqrSt0_s1_send_state :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState vSpqrSt0_s1.1 vCoins1.1 =
-      st1Cert_s1 :=
-  (congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState s rng36Fast)
-    vSpqrSt0_s1_fst).trans send1_s1_real_state
-private theorem vSpqrSt0_s1_send_msg :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg vSpqrSt0_s1.1 vCoins1.1 =
-      pqMsg1Cert_s1 :=
-  (congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg s rng36Fast)
-    vSpqrSt0_s1_fst).trans send1_s1_real_msg
-private theorem vSpqrSt1_s1_fst : vSpqrSt1_s1.1 = st1Cert_s1 := forceListBV8_eq _ _
-private theorem vMk1_ck_len : vMk1.1.1.length = 32 :=
-  (congrArg List.length vMk1_ck_fst).trans (by decide)
-private theorem vMk1_iv_len : 16 ≤ vMk1.2.2.1.length := by
-  rw [vMk1_iv_fst]; decide
-private theorem vMk2_ck_len : vMk2.1.1.length = 32 :=
-  (congrArg List.length vMk2_ck_fst).trans (by decide)
-private theorem vMk2_iv_len : 16 ≤ vMk2.2.2.1.length := by
-  rw [vMk2_iv_fst]; decide
-private theorem vPqr1_init_b2a :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast vPqr1.1 vSpqrB2A.1 =
-      st0BobCert_s1 :=
-  (congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast p [1#8])
-    pqr1Cert_eq_vPqr1).trans st0BobCert_s1_eq
-private theorem vSpqrBob0_s1_fst : vSpqrBob0_s1.1 = st0BobCert_s1 := forceListBV8_eq _ _
-private theorem vPqMsg2_s1_fst : vPqMsg2_s1.1 = pqMsg2Cert_s1 := forceListBV8_eq _ _
-private theorem vSpqrBob0_recv_fuel :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvFuelOk
-      Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel
-      vSpqrBob0_s1.1 vPqMsg2_s1.1 = true :=
-  (congrArg₂
-    (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvFuelOk
-      Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel)
-    vSpqrBob0_s1_fst vPqMsg2_s1_fst).trans recvB_s1_fuelOk
-private theorem vSpqrBob0_recv_state :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvStateFast
-      Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel
-      vSpqrBob0_s1.1 vPqMsg2_s1.1 = stBCert_s1 :=
-  (congrArg₂
-    (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvStateFast
-      Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel)
-    vSpqrBob0_s1_fst vPqMsg2_s1_fst).trans recvB_s1_state
-private theorem vPqr2_init_a2b :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast vPqr2.1 vSpqrA2B.1 = st0Cert_s2 :=
-  (congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast p [0#8])
-    pqr2Cert_eq_vPqr2).trans st0Cert_s2_eq
-private theorem vPqr2_ck1_a2b :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast
-      vPqr2.1 vSpqrA2B.1 vSpqrIdx1.1 = ck1Cert_s2 :=
-  (congrArg (fun p =>
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast p [0#8] [1#8, 0#8, 0#8, 0#8])
-    pqr2Cert_eq_vPqr2).trans ck1Cert_s2_eq
-private theorem vSpqrSt0_s2_fst : vSpqrSt0_s2.1 = st0Cert_s2 := forceListBV8_eq _ _
-private theorem vSpqrSt0_s2_send_state :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState vSpqrSt0_s2.1 vCoins5.1 =
-      st1Cert_s2 :=
-  (congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState s rng79Fast)
-    vSpqrSt0_s2_fst).trans send5_s2_real_state
-private theorem vSpqrSt0_s2_send_msg :
-    Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg vSpqrSt0_s2.1 vCoins5.1 =
-      pqMsg1Cert_s2 :=
-  (congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg s rng79Fast)
-    vSpqrSt0_s2_fst).trans send5_s2_real_msg
-private theorem vMk5_ck_len : vMk5.1.1.length = 32 :=
-  (congrArg List.length vMk5_ck_fst).trans (by decide)
-private theorem vMk5_iv_len : 16 ≤ vMk5.2.2.1.length := by
-  rw [vMk5_iv_fst]; decide
+structure AliceSend1Vals where
+  ekSk : Val
+  ekPk : Val
+  ent : Val
+  ct : Val
+  rk : Val
+  ck : Val
+  pqr : Val
+  dhs : Val
+  dhsPk : Val
+  dhS : Val
+  stRk : Val
+  stCks : Val
+  sid : Val
+  st'Cks : Val
+  seed : Val
+  spqrSt0 : Val
+  salt1 : Val
+  pt : Val
+  coins : Val
+  spqrSt1 : Val
+  pqMsg1 : Val
+  mk_ck : Val
+  mk_mk : Val
+  mk_iv : Val
+  sym : Val
+
+@[expose] def mkAliceSend1Vals (baseTag sendTag : Nat)
+    (ekBs ekPkBs entBs ctBs ssBs dh2Bs dh3Bs : HwBytes) (hkC : HkCert)
+    (dhsBs dhsPkBs dhSBs : HwBytes) (chainC : RkCert) (stepC : CkCert)
+    (st0Bs ck1Bs ptBs coinsBs st1Bs pqMsg1Bs : HwBytes) (mkC : MkCert) (symBs : HwBytes) :
+    AliceSend1Vals :=
+  let ekSk := vRand baseTag false ekBs
+  let ekPk := vDedup (vDhPkKnown (baseTag + 1) ekSk ekPkBs)
+  let ent := vRand (baseTag + 2) false entBs
+  let ct := vDedup (vKemEncapFstKnown (baseTag + 3) vPqpk ent ctBs)
+  let keys := vHandshakeKeysKnown (baseTag + 4) vIkA vIkB vSpkB vPqpk ekSk ent
+    ikAPkCert ikBPkCert spkBPkCert ekPkBs dh1Cert dh2Bs dh3Bs ssBs hkC 5 6 7 (baseTag + 1) 8
+  let dhs := vRand (baseTag + 11) false dhsBs
+  let dhsPk := vDedup (vDhPkKnown (baseTag + 12) dhs dhsPkBs)
+  let dhS := vDedup (vAgreeDhPkKnown (baseTag + 13) (baseTag + 12) 7 dhs vSpkB dhsPkBs spkBPkCert dhSBs)
+  let chain := vKdfRk (baseTag + 14) keys.1 dhS chainC
+  let sid := vDedup (vConcat dhsPk keys.1)
+  let step := vKdfCk (baseTag + 17) (baseTag + 18) chain.2 stepC
+  let spqrSt0 := vDedup (vSpqrInitKnown keys.2.2 vSpqrA2B st0Bs)
+  let salt1 := vDedup (vSpqrChainKeyKnown keys.2.2 vSpqrA2B vSpqrIdx1 ck1Bs)
+  let pt := vRand sendTag true ptBs
+  let coins := vRand (sendTag + 1) false coinsBs
+  let spqrSt1 := vDedup (vSpqrSendStateKnown spqrSt0 coins st1Bs)
+  let pqMsg1 := vDedup (vSpqrSendMsgKnown spqrSt0 coins pqMsg1Bs)
+  let mk := vTrMsgKeys (sendTag + 2) salt1 step.2 mkC
+  let sym := vDedup (vSymEncKnown (sendTag + 6) mk.1 mk.2.2 pt symBs)
+  ⟨ekSk, ekPk, ent, ct, keys.1, keys.2.1, keys.2.2, dhs, dhsPk, dhS, chain.1, chain.2,
+   sid, step.1, step.2, spqrSt0, salt1, pt, coins, spqrSt1, pqMsg1, mk.1, mk.2.1, mk.2.2, sym⟩
+
+structure AliceSend1PreWire (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (pts : List DY.Bytes) (shapeFn : Nat → DY.Bytes)
+    (trA trE : ExecTrace) (cl : Nat) (v : AliceSend1Vals) : Prop where
+  ekPk : ValCovers i S g pts shapeFn v.ekPk (rawOut trA).ek
+  ct : ValCovers i S g pts shapeFn v.ct (rawOut trA).ct
+  rk : ValCovers i S g pts shapeFn v.rk (rawOut trA).keys.rk
+  ck : ValCovers i S g pts shapeFn v.ck (rawOut trA).keys.ck
+  pqr : ValCovers i S g pts shapeFn v.pqr (rawOut trA).keys.pqr
+  dhs : ValCovers i S g pts shapeFn v.dhs (rawSt0 trA).dhs
+  dhsPk : ValCovers i S g pts shapeFn v.dhsPk (DY.DiffieHellman.dhPk (rawSt0 trA).dhs)
+  dhS : ValCovers i S g pts shapeFn v.dhS
+    (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 trA).dhs)
+  stRk : ValCovers i S g pts shapeFn v.stRk (rawSt0 trA).rk
+  stCks : ValCovers i S g pts shapeFn v.stCks (rawSt0 trA).cks
+  sid : ValCovers i S g pts shapeFn v.sid (rawSt0 trA).sid
+  st'Cks : ValCovers i S g pts shapeFn v.st'Cks (kdfCk (rawSt0 trA).cks).1
+  seed : ValCovers i S g pts shapeFn v.seed (kdfCk (rawSt0 trA).cks).2
+  spqrSt0 : ValCovers i S g pts shapeFn v.spqrSt0 (rawSt0 trA).spqr
+  salt1 : ValCovers i S g pts shapeFn v.salt1
+    (DY.Spqr.spqrChainKey (rawOut trA).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
+  pt : ValCovers i S g pts shapeFn v.pt (randTerm trE.length 32)
+  spqrSt1 : ValCovers i S g pts shapeFn v.spqrSt1 (encSt trE (rawSt0 trA) cl).spqr
+  pqMsg1 : ValCovers i S g pts shapeFn v.pqMsg1
+    (DY.Spqr.spqrSend (rawSt0 trA).spqr (randTerm (trE.length + 1) cl)).2.2
+  mk_mk : ValCovers i S g pts shapeFn v.mk_mk
+    (trMsgKeys (DY.Spqr.spqrChainKey (rawOut trA).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
+      (kdfCk (rawSt0 trA).cks).2).macKey
+  sym : ValCovers i S g pts shapeFn v.sym
+    (DY.SymEnc.symEnc
+      (trMsgKeys (DY.Spqr.spqrChainKey (rawOut trA).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
+        (kdfCk (rawSt0 trA).cks).2).cipherKey
+      (trMsgKeys (DY.Spqr.spqrChainKey (rawOut trA).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
+        (kdfCk (rawSt0 trA).cks).2).iv
+      (randTerm trE.length 32))
+
+private theorem bscShapeFn_s1_base (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace) (cl₁ cl₂ cl₅ : Nat) :
+    ∀ k < 19, bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅ (10 + k) =
+      aliceSessionShapeAt i S g tr₁ tr₂ cl₁ k := by
+  intro k hk; match k with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => rfl
+  | _ + 19 => omega
+
+private theorem bscShapeFn_s1_send (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace) (cl₁ cl₂ cl₅ : Nat) :
+    ∀ k < 9, bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅ (31 + k) =
+      aliceSessionShapeAt i S g tr₁ tr₂ cl₁ (19 + k) := by
+  intro k hk; match k with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => rfl
+  | _ + 9 => omega
+
+private theorem bscShapeFn_s2_base (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace) (cl₁ cl₂ cl₅ : Nat) :
+    ∀ k < 19, bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅ (68 + k) =
+      aliceSessionShapeAt i S g tr₄ tr₅ cl₅ k := by
+  intro k hk; match k with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => rfl
+  | _ + 19 => omega
+
+private theorem bscShapeFn_s2_send (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace) (cl₁ cl₂ cl₅ : Nat) :
+    ∀ k < 9, bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅ (87 + k) =
+      aliceSessionShapeAt i S g tr₄ tr₅ cl₅ (19 + k) := by
+  intro k hk; match k with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => rfl
+  | _ + 9 => omega
+
+section CoversProofs
+
+attribute [local irreducible] dedupCands dedupCandsAcc
+
+private theorem build_aliceSend1PreWire {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
+    {baseTag sendTag : Nat} {trA trE : ExecTrace} {cl : Nat}
+    {ekBs ekPkBs entBs ctBs ssBs dh2Bs dh3Bs : HwBytes} {hkC : HkCert}
+    {dhsBs dhsPkBs dhSBs : HwBytes} {chainC : RkCert} {stepC : CkCert}
+    {st0Bs ck1Bs ptBs coinsBs st1Bs pqMsg1Bs : HwBytes} {mkC : MkCert} {symBs : HwBytes}
+    (hECli : ExternContractsHoldCli i) (hReal : RealPrimsMatch i) (hSpqr : RealSpqrSemantics S)
+    (hikA : ValCovers i S g pts shapeFn vIkA (randTerm 0 32))
+    (hikB : ValCovers i S g pts shapeFn vIkB (randTerm 5 32))
+    (hspkB : ValCovers i S g pts shapeFn vSpkB (randTerm 10 32))
+    (hpqpk : ValCovers i S g pts shapeFn vPqpk (DY.PQKem.kemPk (randTerm 16 64)))
+    (hsh5 : (gamma' i S g (DY.DiffieHellman.dhPk (randTerm 0 32))).shape = shapeFn 5)
+    (hsh6 : (gamma' i S g (DY.DiffieHellman.dhPk (randTerm 5 32))).shape = shapeFn 6)
+    (hsh7 : (gamma' i S g (DY.DiffieHellman.dhPk (randTerm 10 32))).shape = shapeFn 7)
+    (hsh8 : (gamma' i S g (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (randTerm 0 32))).shape = shapeFn 8)
+    (hshB : ∀ k < 19, shapeFn (baseTag + k) = aliceSessionShapeAt i S g trA trE cl k)
+    (hshS : ∀ k < 9, shapeFn (sendTag + k) = aliceSessionShapeAt i S g trA trE cl (19 + k))
+    (hek_len : ekBs.length = 32) (hent_len : entBs.length = 32) (hct_len : ctBs.length = 1568)
+    (hdhs_len : dhsBs.length = 32)
+    (hek_pk : x25519PubBytesFast ekBs = ekPkBs) (hdh2 : x25519DhBytesFast ekBs ikBPkCert = dh2Bs)
+    (hdh3 : x25519DhBytesFast ekBs spkBPkCert = dh3Bs)
+    (hEnc : CryptoGames.MLKEM.kyber1024Encaps compKyberPk entBs = (ctBs, ssBs))
+    (hhkOk : HkCertOk dh1Cert dh2Bs dh3Bs ssBs hkC)
+    (hdhs_pk : x25519PubBytesFast dhsBs = dhsPkBs) (hdhS : x25519DhBytesFast dhsBs spkBPkCert = dhSBs)
+    (hchainOk : RkCertOk hkC.rk dhSBs chainC) (hstepOk : CkCertOk chainC.b2 stepC)
+    (hst0_eq : Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast hkC.pqr [0#8] = st0Bs)
+    (hck1_eq : Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast
+      hkC.pqr [0#8] [1#8, 0#8, 0#8, 0#8] = ck1Bs)
+    (hspqr_ck1 : spqrKeyBytes ck1Bs = ck1Bs)
+    (hsend_st : Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState st0Bs coinsBs = st1Bs)
+    (hsend_msg : Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg st0Bs coinsBs = pqMsg1Bs)
+    (hmkOk : MkCertOk ck1Bs stepC.c2 mkC)
+    (hmk_ck_len : mkC.ck.length = 32) (hmk_iv_len : 16 ≤ mkC.iv.length)
+    (hsym_eq : aesCbcEncryptFast mkC.ck mkC.iv ptBs = symBs)
+    (hek : gamma i S g (randTerm trA.length 32) = ekBs)
+    (hent : gamma i S g (randTerm (trA.length + 1) 32) = entBs)
+    (hdhs : gamma i S g (randTerm (trA.length + 2) 32) = dhsBs)
+    (hpt : gamma i S g (randTerm trE.length 32) = ptBs)
+    (hpt_mem : randTerm trE.length 32 ∈ pts)
+    (hcoins_pin : gamma i S g (rawSt0 trA).spqr = st0Bs →
+      cl ≠ 0 ∧ gamma i S g (randTerm (trE.length + 1) cl) = coinsBs) :
+    AliceSend1PreWire i S g pts shapeFn trA trE cl
+      (mkAliceSend1Vals baseTag sendTag ekBs ekPkBs entBs ctBs ssBs dh2Bs dh3Bs hkC
+        dhsBs dhsPkBs dhSBs chainC stepC st0Bs ck1Bs ptBs coinsBs st1Bs pqMsg1Bs mkC symBs) := by
+  have hB : ∀ k (hk : k < 19), baseTag + k ≠ 0 →
+      aliceSessionShapeAt i S g trA trE cl k = shapeFn (baseTag + k) :=
+    fun k hk _ => (hshB k hk).symm
+  have hS : ∀ k (hk : k < 9), sendTag + k ≠ 0 →
+      aliceSessionShapeAt i S g trA trE cl (19 + k) = shapeFn (sendTag + k) :=
+    fun k hk _ => (hshS k hk).symm
+  have hpqpk_fst : vPqpk.1 = compKyberPk := forceListBV8_eq _ _
+  have hpqpk_len : vPqpk.1.length = 1568 := (congrArg List.length hpqpk_fst).trans compKyberPk_length
+  have hpqpk_enc : CryptoGames.MLKEM.kyber1024Encaps vPqpk.1 entBs = (ctBs, ssBs) :=
+    (congrArg (fun pk => CryptoGames.MLKEM.kyber1024Encaps pk entBs) hpqpk_fst).trans hEnc
+  have hekSk : ValCovers i S g pts shapeFn (vRand baseTag false ekBs) (randTerm trA.length 32) :=
+    covers_vRand (by decide) hek (hB 0 (by decide)) (fun h => Bool.noConfusion h)
+  have hekPk := valCovers_dedup (covers_vDhPkKnown hReal (hB 1 (by decide)) hekSk hek_len hek_pk)
+  have hentC : ValCovers i S g pts shapeFn
+      (vRand (baseTag + 2) false entBs) (randTerm (trA.length + 1) 32) :=
+    covers_vRand (by decide) hent (hB 2 (by decide)) (fun h => Bool.noConfusion h)
+  have hct := valCovers_dedup (covers_vKemEncapFstKnown hReal (hB 3 (by decide)) hpqpk hentC
+    hpqpk_len hent_len hct_len hpqpk_enc)
+  obtain ⟨hrk, hck, hpqr⟩ := covers_vHandshakeKeysKnown (baseTag := baseTag + 4)
+    (ikAPkTag := 5) (ikBPkTag := 6) (spkBPkTag := 7) (ekPkTag := baseTag + 1) (dh1Tag := 8)
+    hECli hReal hikA hikB hspkB hpqpk hekSk hentC
+    aliceIdFast_len bobIdFast_len spkFast_len hek_len hpqpk_len hent_len hct_len
+    ikAPkCert_eq ikBPkCert_eq spkBPkCert_eq hek_pk dh1Cert_eq hdh2 hdh3 hpqpk_enc hhkOk
+    (fun _ => hsh5) (fun _ => hsh6) (fun _ => hsh7) (hB 1 (by decide)) (fun _ => hsh8)
+    (hB 4 (by decide)) (hB 5 (by decide)) (hB 6 (by decide)) (hB 7 (by decide))
+    (hB 8 (by decide)) (hB 9 (by decide)) (hB 10 (by decide))
+  have hdhsC : ValCovers i S g pts shapeFn (vRand (baseTag + 11) false dhsBs) (rawSt0 trA).dhs :=
+    covers_vRand (by decide) hdhs (hB 11 (by decide)) (fun h => Bool.noConfusion h)
+  have hdhsPk := valCovers_dedup (covers_vDhPkKnown hReal (hB 12 (by decide)) hdhsC hdhs_len hdhs_pk)
+  have hdhSC := valCovers_dedup (covers_vAgreeDhPkKnown hECli hReal (hB 13 (by decide))
+    (hB 12 (by decide)) (fun _ => hsh7) hdhsC hspkB hdhs_len spkFast_len hdhs_pk spkBPkCert_eq hdhS)
+  obtain ⟨hstRk, hstCks⟩ := covers_vKdfRk (baseTag := baseTag + 14) hReal hrk hdhSC
+    (forceListBV8_eq _ _) (forceListBV8_eq _ _) hchainOk
+    (hB 14 (by decide)) (hB 15 (by decide)) (hB 16 (by decide))
+  have hsid := valCovers_dedup (covers_vConcat hdhsPk hrk)
+  obtain ⟨hst'Cks, hseed⟩ := covers_vKdfCk (ckTag := baseTag + 17) (seedTag := baseTag + 18) hReal
+    hstCks (forceListBV8_eq _ _) hstepOk (hB 17 (by decide)) (hB 18 (by decide))
+  have hspqrA2B : ValCovers i S g pts shapeFn vSpqrA2B spqrA2B := covers_vLitBytes ofByteArray_b0
+  have hspqrIdx1 : ValCovers i S g pts shapeFn vSpqrIdx1 (DY.Spqr.encodeSpqrIndexTerm 1) :=
+    covers_vLitBytes ofByteArray_idx1
+  let pqrVal := (vHandshakeKeysKnown (baseTag + 4) vIkA vIkB vSpkB vPqpk (vRand baseTag false ekBs)
+      (vRand (baseTag + 2) false entBs) ikAPkCert ikBPkCert spkBPkCert ekPkBs dh1Cert dh2Bs dh3Bs ssBs hkC
+      5 6 7 (baseTag + 1) 8).2.2
+  have hpqr_fst : pqrVal.1 = hkC.pqr := forceListBV8_eq _ _
+  have hspqrSt0 := valCovers_dedup (covers_vSpqrInitKnown hSpqr hpqr hspqrA2B
+    ((congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast p [0#8])
+      hpqr_fst).trans hst0_eq))
+  have hsalt1 := valCovers_dedup (covers_vSpqrChainKeyKnown hSpqr hpqr hspqrA2B hspqrIdx1
+    ((congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrChainKeyFast p [0#8]
+      [1#8, 0#8, 0#8, 0#8]) hpqr_fst).trans hck1_eq))
+  have hst0_fst : (vDedup (vSpqrInitKnown pqrVal vSpqrA2B st0Bs)).1 = st0Bs := forceListBV8_eq _ _
+  obtain ⟨hcl_nz, hγc⟩ := hcoins_pin (hspqrSt0.1.trans hst0_fst)
+  have hptC : ValCovers i S g pts shapeFn (vRand sendTag true ptBs) (randTerm trE.length 32) :=
+    covers_vRand (by decide) hpt (hS 0 (by decide)) (fun _ => hpt_mem)
+  have hcoinsC : ValCovers i S g pts shapeFn
+      (vRand (sendTag + 1) false coinsBs) (randTerm (trE.length + 1) cl) :=
+    covers_vRand hcl_nz hγc (hS 1 (by decide)) (fun h => Bool.noConfusion h)
+  have hspqrSt1 := valCovers_dedup (covers_vSpqrSendStateReal hSpqr hspqrSt0 hcoinsC
+    ((congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState s coinsBs)
+      hst0_fst).trans hsend_st))
+  have hpqMsg1 := valCovers_dedup (covers_vSpqrSendMsgReal hSpqr hspqrSt0 hcoinsC
+    ((congrArg (fun s => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendMsg s coinsBs)
+      hst0_fst).trans hsend_msg))
+  obtain ⟨hmk_ck, hmk_mk, hmk_iv⟩ := covers_vTrMsgKeys (baseTag := sendTag + 2) hReal hsalt1 hseed
+    ((forceListBV8_eq _ _).trans hspqr_ck1) (forceListBV8_eq _ _) hmkOk
+    (hS 2 (by decide)) (hS 3 (by decide)) (hS 4 (by decide)) (hS 5 (by decide))
+  have hsym := valCovers_dedup (covers_vSymEncKnown (tag := sendTag + 6) hReal
+    (hS 6 (by decide)) hmk_ck hmk_iv hptC
+    ((congrArg List.length (forceListBV8_eq _ _)).trans hmk_ck_len)
+    ((congrArg (fun (b : HwBytes) => 16 ≤ b.length) (forceListBV8_eq _ _)).mpr hmk_iv_len)
+    ((congrArg₂ (fun (ck iv : HwBytes) => aesCbcEncryptFast ck iv ptBs)
+      (forceListBV8_eq _ _) (forceListBV8_eq _ _)).trans hsym_eq))
+  exact ⟨hekPk, hct, hrk, hck, hpqr, hdhsC, hdhsPk, hdhSC, hstRk, hstCks, hsid, hst'Cks, hseed,
+    hspqrSt0, hsalt1, hptC, hspqrSt1, hpqMsg1, hmk_mk, hsym⟩
+
+private theorem build_aliceSend1WireMac {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
+    {sendTag : Nat} {trA trE : ExecTrace} {cl : Nat} {v : AliceSend1Vals}
+    {mkKeyBs wireBs wireCert macHmacBs : HwBytes}
+    (hReal : RealPrimsMatch i)
+    (hserIkA : ValCovers i S g pts shapeFn vSerIkA (serializedIk (DY.DiffieHellman.dhPk (randTerm 0 32))))
+    (hserIkB : ValCovers i S g pts shapeFn vSerIkB (serializedIk (DY.DiffieHellman.dhPk (randTerm 5 32))))
+    (hpre : AliceSend1PreWire i S g pts shapeFn trA trE cl v)
+    (hmk_fst : v.mk_mk.1 = mkKeyBs)
+    (hwire : gamma i S g (rawEncWire trE (rawSt0 trA) cl) = wireBs)
+    (hw_cert : wireBs = wireCert)
+    (hmac_eq : hmacSha256Fast mkKeyBs (serIkACert ++ (serIkBCert ++ wireCert)) = macHmacBs)
+    (hsh7 : sendTag + 7 ≠ 0 → aliceSessionShapeAt i S g trA trE cl 26 = shapeFn (sendTag + 7))
+    (hsh8 : sendTag + 8 ≠ 0 → aliceSessionShapeAt i S g trA trE cl 27 = shapeFn (sendTag + 8)) :
+    let vW := vDedup (vTrWireKnown v.dhsPk v.sym v.pqMsg1 wireBs)
+    let vM := vComputeMac (sendTag + 7) (sendTag + 8) v.mk_mk vSerIkA vSerIkB vW macHmacBs
+    ValCovers i S g pts shapeFn vW (rawEncWire trE (rawSt0 trA) cl) ∧
+    ValCovers i S g pts shapeFn (vDedup (vConcat vW vM)) (rawEncOut trE (rawSt0 trA) cl) := by
+  let vW := vDedup (vTrWireKnown v.dhsPk v.sym v.pqMsg1 wireBs)
+  let vM := vComputeMac (sendTag + 7) (sendTag + 8) v.mk_mk vSerIkA vSerIkB vW macHmacBs
+  have hW : ValCovers i S g pts shapeFn vW (rawEncWire trE (rawSt0 trA) cl) := by
+    have hw := hwire; rw [rawEncWire_rawSt0_eq] at hw ⊢
+    exact valCovers_dedup (covers_vTrWireKnown hw hpre.dhsPk hpre.sym hpre.pqMsg1)
+  have hM : ValCovers i S g pts shapeFn vM (rawEncMac trE (rawSt0 trA) cl) := by
+    rw [rawEncMac_rawSt0_eq]
+    exact covers_vComputeMac hReal hpre.mk_mk hserIkA hserIkB hW
+      hmk_fst vSerIkA_fst vSerIkB_fst ((forceListBV8_eq _ _).trans hw_cert) hmac_eq hsh7 hsh8
+  exact ⟨hW, valCovers_dedup (covers_vConcat hW hM)⟩
+
+theorem build_s2PreWire_pin {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
+    {tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ : ExecTrace} {cl₁ cl₂ cl₅ : Nat}
+    (hfit : CliSetupMatchesRealPinned Witnesses.Cheval26WeakStateIdx1Cli.setup (i, W) r)
+    (hSpqr : RealSpqrSemantics S) (hc : Compat i r S g)
+    (hpqpk : ValCovers i S g pts (bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+      vPqpk (DY.PQKem.kemPk (randTerm 16 64)))
+    (hek₂ : gamma i S g (randTerm tr₄.length 32) = rng44Fast)
+    (hent₂ : gamma i S g (randTerm (tr₄.length + 1) 32) = compKyberE2)
+    (hdhs₂ : gamma i S g (randTerm (tr₄.length + 2) 32) = rng77Fast)
+    (hpt₅ : gamma i S g (randTerm tr₅.length 32) = pt78Fast)
+    (hpt₅_mem : randTerm tr₅.length 32 ∈ pts)
+    (hcoins₅_pin : gamma i S g (rawSt0 tr₄).spqr = st0Cert_s2 →
+      cl₅ ≠ 0 ∧ gamma i S g (randTerm (tr₅.length + 1) cl₅) = rng79Fast) :
+    AliceSend1PreWire i S g pts (bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+      tr₄ tr₅ cl₅
+      (mkAliceSend1Vals 68 87 rng44Fast ek2PkCert compKyberE2 compKyberCt2 compKyberSs2
+        dh2_s2Cert dh3_s2Cert hk2Cert rng77Fast dhs2PkCert dhS2Cert chain2Cert step5Cert
+        st0Cert_s2 ck1Cert_s2 pt78Fast rng79Fast st1Cert_s2 pqMsg1Cert_s2 mk5Cert sym5Cert) := by
+  let shapeFn := bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅
+  obtain ⟨_, _, _, _, hγ0, hγ5, hγ10, _, _⟩ := setup_secret_gamma_pins hfit hc
+  exact build_aliceSend1PreWire hfit.1.2.1 hfit.1.2.2 hSpqr
+    (covers_vRand (by decide) hγ0 (fun _ => rfl) (fun h => Bool.noConfusion h))
+    (covers_vRand (by decide) hγ5 (fun _ => rfl) (fun h => Bool.noConfusion h))
+    (covers_vRand (by decide) hγ10 (fun _ => rfl) (fun h => Bool.noConfusion h))
+    hpqpk rfl rfl rfl rfl
+    (bscShapeFn_s2_base i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+    (bscShapeFn_s2_send i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+    (by decide +kernel) compKyberE2_length compKyberCt2_length (by decide +kernel)
+    ek2PkCert_eq dh2_s2Cert_eq dh3_s2Cert_eq compKyberRow2_encaps_decaps.1 hk2Cert_ok
+    dhs2PkCert_eq dhS2Cert_eq chain2Cert_ok step5Cert_ok st0Cert_s2_eq ck1Cert_s2_eq
+    (by decide +kernel) send5_s2_real_state send5_s2_real_msg mk5Cert_ok
+    (by decide) (by decide) sym5Cert_eq hek₂ hent₂ hdhs₂ hpt₅ hpt₅_mem hcoins₅_pin
 
 structure S1Covers (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (pts : List DY.Bytes) (shapeFn : Nat → DY.Bytes)
@@ -1212,122 +1366,25 @@ theorem build_s1Covers {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       (.cons (covers_vSerializePqxdh false rfl .identity hikB)
         (.cons (covers_vSerializePqxdh false rfl .signedPrekey hspkB)
           (.cons (covers_vSerializePqxdh false rfl .pqPrekey hpqsk) .nil)))
-  have hek1Sk : ValCovers i S g pts shapeFn vEk1Sk (randTerm tr₁.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 10) (isPt := false)
-      (by decide) hek₁ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hek1Pk : ValCovers i S g pts shapeFn vEk1Pk (rawOut tr₁).ek :=
-    valCovers_dedup (covers_vDhPkKnown (tag := 11) hReal (fun _ => rfl) hek1Sk rng1Fast_len ek1PkCert_eq)
-  have hent1 : ValCovers i S g pts shapeFn vEnt1 (randTerm (tr₁.length + 1) 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 12) (isPt := false)
-      (by decide) hent₁ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hct1 : ValCovers i S g pts shapeFn vCt1 (rawOut tr₁).ct :=
-    valCovers_dedup (covers_vKemEncapFstKnown (tag := 13) hReal (fun _ => rfl) hpqpk hent1
-      vPqpk_len compKyberE1_length compKyberCt1_length vPqpk_enc1)
-  have hkeys1 :
-      ValCovers i S g pts shapeFn vRk1 (rawOut tr₁).keys.rk ∧
-      ValCovers i S g pts shapeFn vCk1 (rawOut tr₁).keys.ck ∧
-      ValCovers i S g pts shapeFn vPqr1 (rawOut tr₁).keys.pqr :=
-    covers_vHandshakeKeysKnown (baseTag := 14)
-      (ikAPkTag := 5) (ikBPkTag := 6) (spkBPkTag := 7) (ekPkTag := 11) (dh1Tag := 8)
-      hECli hReal hikA hikB hspkB hpqpk hek1Sk hent1
-      aliceIdFast_len bobIdFast_len spkFast_len rng1Fast_len
-      vPqpk_len compKyberE1_length compKyberCt1_length
-      ikAPkCert_eq ikBPkCert_eq spkBPkCert_eq ek1PkCert_eq
-      dh1Cert_eq dh2_s1Cert_eq dh3_s1Cert_eq vPqpk_enc1 hk1Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hrk1, hck1, hpqr1⟩ := hkeys1
-  have hdhs1 : ValCovers i S g pts shapeFn vDhs1 (rawSt0 tr₁).dhs :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 21) (isPt := false)
-      (by decide) hdhs₁ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hdhs1Pk : ValCovers i S g pts shapeFn vDhs1Pk (DY.DiffieHellman.dhPk (rawSt0 tr₁).dhs) :=
-    valCovers_dedup (covers_vDhPkKnown (tag := 22) hReal (fun _ => rfl) hdhs1 rng34Fast_len dhs1PkCert_eq)
-  have hdhS1 : ValCovers i S g pts shapeFn vDhS1
-      (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₁).dhs) :=
-    valCovers_dedup (covers_vAgreeDhPkKnown (tag := 23) (pkTag1 := 22) (pkTag2 := 7)
-      hECli hReal (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      hdhs1 hspkB rng34Fast_len spkFast_len dhs1PkCert_eq spkBPkCert_eq dhS1Cert_eq)
-  have hchain1 :
-      ValCovers i S g pts shapeFn vStA1Rk (rawSt0 tr₁).rk ∧
-      ValCovers i S g pts shapeFn vStA1Cks (rawSt0 tr₁).cks :=
-    covers_vKdfRk (baseTag := 24) hReal hrk1 hdhS1 vRk1_fst vDhS1_fst chain1Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hstA1Rk, hstA1Cks⟩ := hchain1
-  have hsid1 : ValCovers i S g pts shapeFn vSid1 (rawSt0 tr₁).sid :=
-    valCovers_dedup (covers_vConcat hdhs1Pk hrk1)
-  have hstep1 :
-      ValCovers i S g pts shapeFn vStA1'Cks (kdfCk (rawSt0 tr₁).cks).1 ∧
-      ValCovers i S g pts shapeFn vSeed1 (kdfCk (rawSt0 tr₁).cks).2 :=
-    covers_vKdfCk (ckTag := 27) (seedTag := 28) hReal hstA1Cks vStA1Cks_fst step1Cert_ok
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hstA1'Cks, hseed1⟩ := hstep1
-  have hstep2 :
-      ValCovers i S g pts shapeFn vStA1''Cks (kdfCk (kdfCk (rawSt0 tr₁).cks).1).1 ∧
-      ValCovers i S g pts shapeFn vSeed2 (kdfCk (kdfCk (rawSt0 tr₁).cks).1).2 :=
-    covers_vKdfCk (ckTag := 29) (seedTag := 30) hReal hstA1'Cks vStA1'Cks_fst step2Cert_ok
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hstA1''Cks, hseed2⟩ := hstep2
-  have hspqrA2B : ValCovers i S g pts shapeFn vSpqrA2B spqrA2B := covers_vLitBytes ofByteArray_b0
-  have hspqrIdx1 : ValCovers i S g pts shapeFn vSpqrIdx1 (DY.Spqr.encodeSpqrIndexTerm 1) :=
-    covers_vLitBytes ofByteArray_idx1
-  have hspqrSt0 : ValCovers i S g pts shapeFn vSpqrSt0_s1 (rawSt0 tr₁).spqr :=
-    valCovers_dedup (covers_vSpqrInitKnown hSpqr hpqr1 hspqrA2B vPqr1_init_a2b)
-  have hsalt1 : ValCovers i S g pts shapeFn vSalt1_s1
-      (DY.Spqr.spqrChainKey (rawOut tr₁).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)) :=
-    valCovers_dedup (covers_vSpqrChainKeyKnown hSpqr hpqr1 hspqrA2B hspqrIdx1 vPqr1_ck1_a2b)
-  obtain ⟨hcl1_nz, hγc1⟩ := pin_coins_of_pqMsg_ne_nil hSpqr
-    (hspqrSt0.1.trans vSpqrSt0_s1_fst) rng36Fast_len
-    st0Cert_s1_isKeysUnsampled hcoins₁ hpq₁_ne
-  have hpt1 : ValCovers i S g pts shapeFn vPt1 (randTerm tr₂.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 31) (isPt := true)
-      (by decide) hpt₁ (fun _ => rfl) (fun _ => hpt₁_mem)
-  have hcoins1 : ValCovers i S g pts shapeFn vCoins1 (randTerm (tr₂.length + 1) cl₁) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 32) (isPt := false)
-      hcl1_nz hγc1 (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hspqrSt1 : ValCovers i S g pts shapeFn vSpqrSt1_s1 (encSt tr₂ (rawSt0 tr₁) cl₁).spqr :=
-    valCovers_dedup (covers_vSpqrSendStateReal hSpqr hspqrSt0 hcoins1 vSpqrSt0_s1_send_state)
-  have hpqMsg1 : ValCovers i S g pts shapeFn vPqMsg1_s1
-      (DY.Spqr.spqrSend (rawSt0 tr₁).spqr (randTerm (tr₂.length + 1) cl₁)).2.2 :=
-    valCovers_dedup (covers_vSpqrSendMsgReal hSpqr hspqrSt0 hcoins1 vSpqrSt0_s1_send_msg)
-  have hmk1 :
-      let ts1 := DY.Spqr.spqrChainKey (rawOut tr₁).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
-      let mk := trMsgKeys ts1 (kdfCk (rawSt0 tr₁).cks).2
-      ValCovers i S g pts shapeFn vMk1.1 mk.cipherKey ∧
-      ValCovers i S g pts shapeFn vMk1.2.1 mk.macKey ∧
-      ValCovers i S g pts shapeFn vMk1.2.2 mk.iv :=
-    covers_vTrMsgKeys (baseTag := 33) hReal hsalt1 hseed1 vSalt1_s1_fst vSeed1_fst mk1Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hmk1_ck, hmk1_mk, hmk1_iv⟩ := hmk1
-  have hsym1 : ValCovers i S g pts shapeFn vSym1
-      (DY.SymEnc.symEnc
-        (trMsgKeys (DY.Spqr.spqrChainKey (rawOut tr₁).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
-          (kdfCk (rawSt0 tr₁).cks).2).cipherKey
-        (trMsgKeys (DY.Spqr.spqrChainKey (rawOut tr₁).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
-          (kdfCk (rawSt0 tr₁).cks).2).iv
-        (randTerm tr₂.length 32)) :=
-    valCovers_dedup (covers_vSymEncKnown (tag := 37) hReal (fun _ => rfl) hmk1_ck hmk1_iv hpt1
-      vMk1_ck_len vMk1_iv_len (by rw [vMk1_ck_fst, vMk1_iv_fst]; exact sym1Cert_eq))
-  have hwire1 : ValCovers i S g pts shapeFn (vWire1 wire1Bs) (rawEncWire tr₂ (rawSt0 tr₁) cl₁) := by
-    have hw1 := hwire₁
-    rw [rawEncWire_rawSt0_eq] at hw1 ⊢
-    exact valCovers_dedup (covers_vTrWireKnown hw1 hdhs1Pk hsym1 hpqMsg1)
-  have hmac1 : ValCovers i S g pts shapeFn (vMac1 wire1Bs) (rawEncMac tr₂ (rawSt0 tr₁) cl₁) := by
-    rw [rawEncMac_rawSt0_eq]
-    exact covers_vComputeMac (hmacTag := 38) (macTag := 39) hReal
-      hmk1_mk hserIkA hserIkB hwire1
-      vMk1_mk_fst vSerIkA_fst vSerIkB_fst ((forceListBV8_eq _ _).trans hw1_cert) mac1HmacCert_eq
-      (fun _ => rfl) (fun _ => rfl)
-  have hencOut1 : ValCovers i S g pts shapeFn (vEncOut1 wire1Bs) (rawEncOut tr₂ (rawSt0 tr₁) cl₁) :=
-    valCovers_dedup (covers_vConcat hwire1 hmac1)
+  have hpre1 := build_aliceSend1PreWire (baseTag := 10) (sendTag := 31) hECli hReal hSpqr
+    hikA hikB hspkB hpqpk rfl rfl rfl rfl
+    (bscShapeFn_s1_base i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+    (bscShapeFn_s1_send i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅)
+    (by decide +kernel) compKyberE1_length compKyberCt1_length (by decide +kernel)
+    ek1PkCert_eq dh2_s1Cert_eq dh3_s1Cert_eq compKyberRow1_encaps_decaps.1 hk1Cert_ok
+    dhs1PkCert_eq dhS1Cert_eq chain1Cert_ok step1Cert_ok st0Cert_s1_eq ck1Cert_s1_eq
+    (by decide +kernel) send1_s1_real_state send1_s1_real_msg mk1Cert_ok
+    (by decide) (by decide) sym1Cert_eq hek₁ hent₁ hdhs₁ hpt₁ hpt₁_mem
+    (fun hst0 => pin_coins_of_pqMsg_ne_nil hSpqr hst0 rng36Fast_len st0Cert_s1_isKeysUnsampled hcoins₁ hpq₁_ne)
+  obtain ⟨hwire1, hencOut1⟩ := build_aliceSend1WireMac (sendTag := 31) hReal hserIkA hserIkB hpre1
+    (forceListBV8_eq _ _) hwire₁ hw1_cert mac1HmacCert_eq (fun _ => rfl) (fun _ => rfl)
+  obtain ⟨hstA1''Cks, hseed2⟩ := covers_vKdfCk (ckTag := 29) (seedTag := 30) hReal
+    hpre1.st'Cks (forceListBV8_eq _ _) step2Cert_ok (fun _ => rfl) (fun _ => rfl)
   have hpt2 : ValCovers i S g pts shapeFn vPt2 (randTerm tr₃.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 40) (isPt := true)
-      (by decide) hpt₂ (fun _ => rfl) (fun _ => hpt₂_mem)
+    covers_vRand (by decide) hpt₂ (fun _ => rfl) (fun _ => hpt₂_mem)
   obtain ⟨hspqrSt2_raw, hsalt2_raw, hpqMsg2_raw⟩ :=
-    call2_spqr_pins (tag := 41) hSpqr hspqrSt1 vSpqrSt1_s1_fst (fun _ => rfl) hcoins₂
-  have hspqrSt2 : ValCovers i S g pts shapeFn vSpqrSt2_s1
-      (encSt tr₃ (encSt tr₂ (rawSt0 tr₁) cl₁) cl₂).spqr :=
-    valCovers_dedup hspqrSt2_raw
+    call2_spqr_pins (tag := 41) hSpqr hpre1.spqrSt1 (forceListBV8_eq _ _) (fun _ => rfl) hcoins₂
+  have hspqrSt2 := valCovers_dedup hspqrSt2_raw
   have hsalt2 : ValCovers i S g pts shapeFn vSalt2_s1
       (DY.Spqr.spqrSend (encSt tr₂ (rawSt0 tr₁) cl₁).spqr (randTerm (tr₃.length + 1) cl₂)).2.1 := by
     change ValCovers i S g pts shapeFn vSalt2_s1
@@ -1335,48 +1392,29 @@ theorem build_s1Covers {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
         (randTerm (tr₃.length + 1) cl₂)).2.1
     rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.spqrSend_after_send_key_eq]
     exact valCovers_dedup hsalt2_raw
-  have hpqMsg2 : ValCovers i S g pts shapeFn vPqMsg2_s1
-      (DY.Spqr.spqrSend (encSt tr₂ (rawSt0 tr₁) cl₁).spqr (randTerm (tr₃.length + 1) cl₂)).2.2 :=
-    valCovers_dedup hpqMsg2_raw
-  have hmk2 :
-      let ts2 := (DY.Spqr.spqrSend (encSt tr₂ (rawSt0 tr₁) cl₁).spqr
-        (randTerm (tr₃.length + 1) cl₂)).2.1
-      let mk := trMsgKeys ts2 (kdfCk (kdfCk (rawSt0 tr₁).cks).1).2
-      ValCovers i S g pts shapeFn vMk2.1 mk.cipherKey ∧
-      ValCovers i S g pts shapeFn vMk2.2.1 mk.macKey ∧
-      ValCovers i S g pts shapeFn vMk2.2.2 mk.iv :=
-    covers_vTrMsgKeys (baseTag := 42) hReal hsalt2 hseed2 vSalt2_s1_fst vSeed2_fst mk2Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hmk2_ck, hmk2_mk, hmk2_iv⟩ := hmk2
-  have hsym2 : ValCovers i S g pts shapeFn vSym2
-      (DY.SymEnc.symEnc
-        (trMsgKeys (DY.Spqr.spqrSend (encSt tr₂ (rawSt0 tr₁) cl₁).spqr
-          (randTerm (tr₃.length + 1) cl₂)).2.1
-          (kdfCk (kdfCk (rawSt0 tr₁).cks).1).2).cipherKey
-        (trMsgKeys (DY.Spqr.spqrSend (encSt tr₂ (rawSt0 tr₁) cl₁).spqr
-          (randTerm (tr₃.length + 1) cl₂)).2.1
-          (kdfCk (kdfCk (rawSt0 tr₁).cks).1).2).iv
-        (randTerm tr₃.length 32)) :=
-    valCovers_dedup (covers_vSymEncKnown (tag := 46) hReal (fun _ => rfl) hmk2_ck hmk2_iv hpt2
-      vMk2_ck_len vMk2_iv_len (by rw [vMk2_ck_fst, vMk2_iv_fst]; exact sym2Cert_eq))
-  have hwire2 : ValCovers i S g pts shapeFn vWire2 (rawEncWire tr₃ (encSt tr₂ (rawSt0 tr₁) cl₁) cl₂) :=
-    valCovers_dedup (covers_vTrWireKnown hwire₂ hdhs1Pk hsym2 hpqMsg2)
-  have hmac2 : ValCovers i S g pts shapeFn vMac2 (rawEncMac tr₃ (encSt tr₂ (rawSt0 tr₁) cl₁) cl₂) :=
-    covers_vComputeMac (hmacTag := 47) (macTag := 48) hReal
-      hmk2_mk hserIkA hserIkB hwire2
-      vMk2_mk_fst vSerIkA_fst vSerIkB_fst vWire2_fst mac2HmacCert_eq
-      (fun _ => rfl) (fun _ => rfl)
-  have hencOut2 : ValCovers i S g pts shapeFn vEncOut2 (rawEncOut tr₃ (encSt tr₂ (rawSt0 tr₁) cl₁) cl₂) :=
-    valCovers_dedup (covers_vConcat hwire2 hmac2)
+  have hpqMsg2 := valCovers_dedup hpqMsg2_raw
+  obtain ⟨hmk2_ck, hmk2_mk, hmk2_iv⟩ := covers_vTrMsgKeys (baseTag := 42) hReal
+    hsalt2 hseed2 vSalt2_s1_fst vSeed2_fst mk2Cert_ok
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  have hsym2 := valCovers_dedup (covers_vSymEncKnown (tag := 46) hReal (fun _ => rfl) hmk2_ck hmk2_iv hpt2
+    ((congrArg List.length (forceListBV8_eq _ _)).trans (by decide))
+    ((congrArg (fun (b : HwBytes) => 16 ≤ b.length) (forceListBV8_eq _ _)).mpr (by decide))
+    ((congrArg₂ (fun (ck iv : HwBytes) => aesCbcEncryptFast ck iv pt38Fast)
+      (forceListBV8_eq _ _) (forceListBV8_eq _ _)).trans sym2Cert_eq))
+  have hwire2 := valCovers_dedup (covers_vTrWireKnown hwire₂ hpre1.dhsPk hsym2 hpqMsg2)
+  have hmac2 := covers_vComputeMac (hmacTag := 47) (macTag := 48) hReal
+    hmk2_mk hserIkA hserIkB hwire2 (forceListBV8_eq _ _) vSerIkA_fst vSerIkB_fst vWire2_fst
+    mac2HmacCert_eq (fun _ => rfl) (fun _ => rfl)
   exact
     { secrets4 := hsec4, serIkA := hserIkA, serIkB := hserIkB, spkBPk := hspkBPk, pqpk := hpqpk,
-      zeroKey := hzeroKey, ek1Pk := hek1Pk, ct1 := hct1, rk1 := hrk1, ck1 := hck1, pqr1 := hpqr1,
-      dhs1 := hdhs1, dhs1Pk := hdhs1Pk, dhS1 := hdhS1, stA1Rk := hstA1Rk, stA1Cks := hstA1Cks,
-      sid1 := hsid1, stA1'Cks := hstA1'Cks, seed1 := hseed1, stA1''Cks := hstA1''Cks,
-      seed2 := hseed2, spqrSt0 := hspqrSt0, salt1 := hsalt1, pt1 := hpt1, spqrSt1 := hspqrSt1,
-      wire1 := hwire1, encOut1 := hencOut1, pt2 := hpt2, spqrSt2 := hspqrSt2, salt2 := hsalt2,
-      pqMsg2 := hpqMsg2, mk2_ck := hmk2_ck, mk2_mk := hmk2_mk, mk2_iv := hmk2_iv,
-      wire2 := hwire2, mac2 := hmac2, encOut2 := hencOut2 }
+      zeroKey := hzeroKey, ek1Pk := hpre1.ekPk, ct1 := hpre1.ct, rk1 := hpre1.rk, ck1 := hpre1.ck,
+      pqr1 := hpre1.pqr, dhs1 := hpre1.dhs, dhs1Pk := hpre1.dhsPk, dhS1 := hpre1.dhS,
+      stA1Rk := hpre1.stRk, stA1Cks := hpre1.stCks, sid1 := hpre1.sid, stA1'Cks := hpre1.st'Cks,
+      seed1 := hpre1.seed, stA1''Cks := hstA1''Cks, seed2 := hseed2, spqrSt0 := hpre1.spqrSt0,
+      salt1 := hpre1.salt1, pt1 := hpre1.pt, spqrSt1 := hpre1.spqrSt1, wire1 := hwire1,
+      encOut1 := hencOut1, pt2 := hpt2, spqrSt2 := hspqrSt2, salt2 := hsalt2, pqMsg2 := hpqMsg2,
+      mk2_ck := hmk2_ck, mk2_mk := hmk2_mk, mk2_iv := hmk2_iv, wire2 := hwire2, mac2 := hmac2,
+      encOut2 := valCovers_dedup (covers_vConcat hwire2 hmac2) }
 
 /-! ## 5. Session-2 & Bob-81 `ValCovers` Bundle -/
 
@@ -1444,171 +1482,45 @@ theorem build_s2Covers {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
   let shapeFn := bscShapeFn i S g tr₁ tr₂ tr₃ tr_bob tr₄ tr₅ cl₁ cl₂ cl₅
   have hECli : ExternContractsHoldCli i := hfit.1.2.1
   have hReal : RealPrimsMatch i := hfit.1.2.2
-  obtain ⟨_, _, _, _, hγ0, hγ5, hγ10, _, _⟩ := setup_secret_gamma_pins hfit hc
-  have hikA : ValCovers i S g pts shapeFn vIkA (randTerm 0 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 1) (isPt := false)
-      (by decide) hγ0 (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hikB : ValCovers i S g pts shapeFn vIkB (randTerm 5 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 2) (isPt := false)
-      (by decide) hγ5 (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hspkB : ValCovers i S g pts shapeFn vSpkB (randTerm 10 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 3) (isPt := false)
-      (by decide) hγ10 (fun _ => rfl) (fun h => Bool.noConfusion h)
   have hdhsBob : ValCovers i S g pts shapeFn vDhsBob (randTerm tr_bob.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 62) (isPt := false)
-      (by decide) hbob_rng (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hdhBob : ValCovers i S g pts shapeFn vDhBob
-      (agree (DY.DiffieHellman.dhPk (rawSt0 tr₁).dhs) (randTerm tr_bob.length 32)) :=
-    valCovers_dedup (covers_vAgreeDhPkKnown (tag := 64) (pkTag1 := 63) (pkTag2 := 22)
-      hECli hReal (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      hdhsBob hs1.dhs1 rng41Fast_len rng34Fast_len dhsBobPkCert_eq dhs1PkCert_eq dhBobCert_eq)
-  have hchainBob :
-      ValCovers i S g pts shapeFn vBobRk2
-        (createChain (rawSt0 tr₁).rk (DY.DiffieHellman.dhPk (rawSt0 tr₁).dhs)
-          (randTerm tr_bob.length 32)).1 ∧
-      ValCovers i S g pts shapeFn vBobCks
-        (createChain (rawSt0 tr₁).rk (DY.DiffieHellman.dhPk (rawSt0 tr₁).dhs)
-          (randTerm tr_bob.length 32)).2 :=
-    covers_vKdfRk (baseTag := 65) hReal hs1.stA1Rk hdhBob vStA1Rk_fst vDhBob_fst chainBobCert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hbobRk2, hbobCks⟩ := hchainBob
-  have hspqrB2A : ValCovers i S g pts shapeFn vSpqrB2A spqrB2A :=
-    covers_vLitBytes ofByteArray_b1
-  have hspqrBob0 : ValCovers i S g pts shapeFn vSpqrBob0_s1
-      (DY.Spqr.spqrInit (rawOut tr₁).keys.pqr spqrB2A) :=
-    valCovers_dedup (covers_vSpqrInitKnown hSpqr hs1.pqr1 hspqrB2A vPqr1_init_b2a)
+    covers_vRand (by decide) hbob_rng (fun _ => rfl) (fun h => Bool.noConfusion h)
+  have hdhBob := valCovers_dedup (covers_vAgreeDhPkKnown (tag := 64) (pkTag1 := 63) (pkTag2 := 22)
+    hECli hReal (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    hdhsBob hs1.dhs1 (by decide +kernel) (by decide +kernel) dhsBobPkCert_eq dhs1PkCert_eq dhBobCert_eq)
+  obtain ⟨hbobRk2, hbobCks⟩ := covers_vKdfRk (baseTag := 65) hReal hs1.stA1Rk hdhBob
+    (forceListBV8_eq _ _) (forceListBV8_eq _ _) chainBobCert_ok
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  have hspqrBob0 := valCovers_dedup (covers_vSpqrInitKnown hSpqr hs1.pqr1
+    (covers_vLitBytes ofByteArray_b1)
+    ((congrArg (fun p => Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrInitFast p [1#8])
+      pqr1Cert_eq_vPqr1).trans st0BobCert_s1_eq))
   have hspqrBob1 : ValCovers i S g pts shapeFn vSpqrBob1_s1 spqr₂' := by
     rw [spqrRecv_fst_eq hbob_spqr]
     exact valCovers_dedup (covers_vSpqrRecvStateKnown hSpqr hspqrBob0 hs1.pqMsg2
-      vSpqrBob0_recv_fuel vSpqrBob0_recv_state)
-  have hek2Sk : ValCovers i S g pts shapeFn vEk2Sk (randTerm tr₄.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 68) (isPt := false)
-      (by decide) hek₂ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hek2Pk : ValCovers i S g pts shapeFn vEk2Pk (rawOut tr₄).ek :=
-    valCovers_dedup (covers_vDhPkKnown (tag := 69) hReal (fun _ => rfl) hek2Sk rng44Fast_len ek2PkCert_eq)
-  have hent2 : ValCovers i S g pts shapeFn vEnt2 (randTerm (tr₄.length + 1) 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 70) (isPt := false)
-      (by decide) hent₂ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hct2 : ValCovers i S g pts shapeFn vCt2 (rawOut tr₄).ct :=
-    valCovers_dedup (covers_vKemEncapFstKnown (tag := 71) hReal (fun _ => rfl) hs1.pqpk hent2
-      vPqpk_len compKyberE2_length compKyberCt2_length vPqpk_enc2)
-  have hkeys2 :
-      ValCovers i S g pts shapeFn vRk2 (rawOut tr₄).keys.rk ∧
-      ValCovers i S g pts shapeFn vCk2 (rawOut tr₄).keys.ck ∧
-      ValCovers i S g pts shapeFn vPqr2 (rawOut tr₄).keys.pqr :=
-    covers_vHandshakeKeysKnown (baseTag := 72)
-      (ikAPkTag := 5) (ikBPkTag := 6) (spkBPkTag := 7) (ekPkTag := 69) (dh1Tag := 8)
-      hECli hReal hikA hikB hspkB hs1.pqpk hek2Sk hent2
-      aliceIdFast_len bobIdFast_len spkFast_len rng44Fast_len
-      vPqpk_len compKyberE2_length compKyberCt2_length
-      ikAPkCert_eq ikBPkCert_eq spkBPkCert_eq ek2PkCert_eq
-      dh1Cert_eq dh2_s2Cert_eq dh3_s2Cert_eq vPqpk_enc2 hk2Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hrk2, hck2, hpqr2⟩ := hkeys2
-  have hdhs2 : ValCovers i S g pts shapeFn vDhs2 (rawSt0 tr₄).dhs :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 79) (isPt := false)
-      (by decide) hdhs₂ (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hdhs2Pk : ValCovers i S g pts shapeFn vDhs2Pk (DY.DiffieHellman.dhPk (rawSt0 tr₄).dhs) :=
-    valCovers_dedup (covers_vDhPkKnown (tag := 80) hReal (fun _ => rfl) hdhs2 rng77Fast_len dhs2PkCert_eq)
-  have hdhS2 : ValCovers i S g pts shapeFn vDhS2
-      (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₄).dhs) :=
-    valCovers_dedup (covers_vAgreeDhPkKnown (tag := 81) (pkTag1 := 80) (pkTag2 := 7)
-      hECli hReal (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      hdhs2 hspkB rng77Fast_len spkFast_len dhs2PkCert_eq spkBPkCert_eq dhS2Cert_eq)
-  have hchain2 :
-      ValCovers i S g pts shapeFn vStA2Rk (rawSt0 tr₄).rk ∧
-      ValCovers i S g pts shapeFn vStA2Cks (rawSt0 tr₄).cks :=
-    covers_vKdfRk (baseTag := 82) hReal hrk2 hdhS2 vRk2_fst vDhS2_fst chain2Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hstA2Rk, hstA2Cks⟩ := hchain2
-  have hsid2 : ValCovers i S g pts shapeFn vSid2 (rawSt0 tr₄).sid :=
-    valCovers_dedup (covers_vConcat hdhs2Pk hrk2)
-  have hstep5 :
-      ValCovers i S g pts shapeFn vStA2'Cks (kdfCk (rawSt0 tr₄).cks).1 ∧
-      ValCovers i S g pts shapeFn vSeed5 (kdfCk (rawSt0 tr₄).cks).2 :=
-    covers_vKdfCk (ckTag := 85) (seedTag := 86) hReal hstA2Cks vStA2Cks_fst step5Cert_ok
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hstA2'Cks, hseed5⟩ := hstep5
-  have hspqrA2B : ValCovers i S g pts shapeFn vSpqrA2B spqrA2B := covers_vLitBytes ofByteArray_b0
-  have hspqrIdx1 : ValCovers i S g pts shapeFn vSpqrIdx1 (DY.Spqr.encodeSpqrIndexTerm 1) :=
-    covers_vLitBytes ofByteArray_idx1
-  have hspqrSt0_s2 : ValCovers i S g pts shapeFn vSpqrSt0_s2 (rawSt0 tr₄).spqr :=
-    valCovers_dedup (covers_vSpqrInitKnown hSpqr hpqr2 hspqrA2B vPqr2_init_a2b)
-  have hsalt5_s2 : ValCovers i S g pts shapeFn vSalt5_s2
-      (DY.Spqr.spqrChainKey (rawOut tr₄).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)) :=
-    valCovers_dedup (covers_vSpqrChainKeyKnown hSpqr hpqr2 hspqrA2B hspqrIdx1 vPqr2_ck1_a2b)
-  obtain ⟨hcl5_nz, hγc5⟩ := pin_coins_of_pqMsg_ne_nil hSpqr
-    (hspqrSt0_s2.1.trans vSpqrSt0_s2_fst) rng79Fast_len
-    st0Cert_s2_isKeysUnsampled hcoins₅ hpq₅_ne
-  have hpt5 : ValCovers i S g pts shapeFn vPt5 (randTerm tr₅.length 32) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 87) (isPt := true)
-      (by decide) hpt₅ (fun _ => rfl) (fun _ => hpt₅_mem)
-  have hcoins5 : ValCovers i S g pts shapeFn vCoins5 (randTerm (tr₅.length + 1) cl₅) :=
-    covers_vRand (pts := pts) (shapeFn := shapeFn) (tag := 88) (isPt := false)
-      hcl5_nz hγc5 (fun _ => rfl) (fun h => Bool.noConfusion h)
-  have hspqrSt1_s2 : ValCovers i S g pts shapeFn vSpqrSt1_s2 (encSt tr₅ (rawSt0 tr₄) cl₅).spqr :=
-    valCovers_dedup (covers_vSpqrSendStateReal hSpqr hspqrSt0_s2 hcoins5 vSpqrSt0_s2_send_state)
-  have hpqMsg1_s2 : ValCovers i S g pts shapeFn vPqMsg1_s2
-      (DY.Spqr.spqrSend (rawSt0 tr₄).spqr (randTerm (tr₅.length + 1) cl₅)).2.2 :=
-    valCovers_dedup (covers_vSpqrSendMsgReal hSpqr hspqrSt0_s2 hcoins5 vSpqrSt0_s2_send_msg)
-  have hmk5 :
-      let ts5 := DY.Spqr.spqrChainKey (rawOut tr₄).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1)
-      let mk := trMsgKeys ts5 (kdfCk (rawSt0 tr₄).cks).2
-      ValCovers i S g pts shapeFn vMk5.1 mk.cipherKey ∧
-      ValCovers i S g pts shapeFn vMk5.2.1 mk.macKey ∧
-      ValCovers i S g pts shapeFn vMk5.2.2 mk.iv :=
-    covers_vTrMsgKeys (baseTag := 89) hReal hsalt5_s2 hseed5 vSalt5_s2_fst vSeed5_fst mk5Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hmk5_ck, hmk5_mk, hmk5_iv⟩ := hmk5
-  have hsym5 : ValCovers i S g pts shapeFn vSym5
-      (DY.SymEnc.symEnc
-        (trMsgKeys (DY.Spqr.spqrChainKey (rawOut tr₄).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
-          (kdfCk (rawSt0 tr₄).cks).2).cipherKey
-        (trMsgKeys (DY.Spqr.spqrChainKey (rawOut tr₄).keys.pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm 1))
-          (kdfCk (rawSt0 tr₄).cks).2).iv
-        (randTerm tr₅.length 32)) :=
-    valCovers_dedup (covers_vSymEncKnown (tag := 93) hReal (fun _ => rfl) hmk5_ck hmk5_iv hpt5
-      vMk5_ck_len vMk5_iv_len (by rw [vMk5_ck_fst, vMk5_iv_fst]; exact sym5Cert_eq))
-  have hwire5 : ValCovers i S g pts shapeFn vWire5 (rawEncWire tr₅ (rawSt0 tr₄) cl₅) := by
-    have hw5 := hwire₅
-    rw [rawEncWire_rawSt0_eq] at hw5 ⊢
-    exact valCovers_dedup (covers_vTrWireKnown hw5 hdhs2Pk hsym5 hpqMsg1_s2)
-  have hmac5 : ValCovers i S g pts shapeFn vMac5 (rawEncMac tr₅ (rawSt0 tr₄) cl₅) := by
-    rw [rawEncMac_rawSt0_eq]
-    exact covers_vComputeMac (hmacTag := 94) (macTag := 95) hReal
-      hmk5_mk hs1.serIkA hs1.serIkB hwire5
-      vMk5_mk_fst vSerIkA_fst vSerIkB_fst vWire5_fst mac5HmacCert_eq
-      (fun _ => rfl) (fun _ => rfl)
-  have hencOut5 : ValCovers i S g pts shapeFn vEncOut5 (rawEncOut tr₅ (rawSt0 tr₄) cl₅) :=
-    valCovers_dedup (covers_vConcat hwire5 hmac5)
-  have hchain81 :
-      ValCovers i S g pts shapeFn vChain81.1
-        (kdfRk (rawOut tr₄).keys.rk
-          (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₁).dhs)).1 ∧
-      ValCovers i S g pts shapeFn vC81Ck
-        (kdfRk (rawOut tr₄).keys.rk
-          (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₁).dhs)).2 :=
-    covers_vKdfRk (baseTag := 96) hReal hrk2 hs1.dhS1 vRk2_fst vDhS1_fst chain81Cert_ok
-      (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨_, hc81Ck⟩ := hchain81
-  have hstep81 :
-      ValCovers i S g pts shapeFn vC81'Ck
-        (kdfCk (kdfRk (rawOut tr₄).keys.rk
-          (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₁).dhs)).2).1 ∧
-      ValCovers i S g pts shapeFn vSeed81
-        (kdfCk (kdfRk (rawOut tr₄).keys.rk
-          (agree (DY.DiffieHellman.dhPk (randTerm 10 32)) (rawSt0 tr₁).dhs)).2).2 :=
-    covers_vKdfCk (ckTag := 99) (seedTag := 100) hReal hc81Ck vC81Ck_fst step81Cert_ok
-      (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨hc81'Ck, hseed81⟩ := hstep81
+      ((congrArg₂ (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvFuelOk
+        Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel)
+        (forceListBV8_eq _ _) (forceListBV8_eq _ _)).trans recvB_s1_fuelOk)
+      ((congrArg₂ (Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.spqrRecvStateFast
+        Symbolic.BugInjection.Proofs.RealPrims.KyberEval.defaultKyberFuel)
+        (forceListBV8_eq _ _) (forceListBV8_eq _ _)).trans recvB_s1_state))
+  have hpre2 := build_s2PreWire_pin hfit hSpqr hc hs1.pqpk hek₂ hent₂ hdhs₂ hpt₅ hpt₅_mem
+    (fun hst0 => pin_coins_of_pqMsg_ne_nil hSpqr hst0 rng79Fast_len st0Cert_s2_isKeysUnsampled hcoins₅ hpq₅_ne)
+  obtain ⟨_, hencOut5⟩ := build_aliceSend1WireMac (sendTag := 87) hReal hs1.serIkA hs1.serIkB hpre2
+    (forceListBV8_eq _ _) hwire₅ innerWire80Fast_eq_cert mac5HmacCert_eq (fun _ => rfl) (fun _ => rfl)
+  obtain ⟨_, hc81Ck⟩ := covers_vKdfRk (baseTag := 96) hReal hpre2.rk hs1.dhS1
+    (forceListBV8_eq _ _) (forceListBV8_eq _ _) chain81Cert_ok
+    (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  obtain ⟨hc81'Ck, hseed81⟩ := covers_vKdfCk (ckTag := 99) (seedTag := 100) hReal hc81Ck
+    (forceListBV8_eq _ _) step81Cert_ok (fun _ => rfl) (fun _ => rfl)
   exact
     { dhsBob := hdhsBob, bobRk2 := hbobRk2, bobCks := hbobCks, spqrBob1 := hspqrBob1,
-      ek2Pk := hek2Pk, ct2 := hct2, rk2 := hrk2, ck2 := hck2, pqr2 := hpqr2, dhs2 := hdhs2,
-      stA2Rk := hstA2Rk, stA2Cks := hstA2Cks, sid2 := hsid2, stA2'Cks := hstA2'Cks,
-      spqrSt0_s2 := hspqrSt0_s2, salt5_s2 := hsalt5_s2, pt5 := hpt5, spqrSt1_s2 := hspqrSt1_s2,
-      encOut5 := hencOut5, c81Ck := hc81Ck, c81'Ck := hc81'Ck, seed81 := hseed81 }
+      ek2Pk := hpre2.ekPk, ct2 := hpre2.ct, rk2 := hpre2.rk, ck2 := hpre2.ck, pqr2 := hpre2.pqr,
+      dhs2 := hpre2.dhs, stA2Rk := hpre2.stRk, stA2Cks := hpre2.stCks, sid2 := hpre2.sid,
+      stA2'Cks := hpre2.st'Cks, spqrSt0_s2 := hpre2.spqrSt0, salt5_s2 := hpre2.salt1,
+      pt5 := hpre2.pt, spqrSt1_s2 := hpre2.spqrSt1, encOut5 := hencOut5,
+      c81Ck := hc81Ck, c81'Ck := hc81'Ck, seed81 := hseed81 }
+
+end CoversProofs
 
 theorem spqrRecv_init_b2a_snd {authKey msg : DY.Bytes} {idx : UInt32} {st' own : DY.Bytes}
     (hidx : idx ≠ 0)

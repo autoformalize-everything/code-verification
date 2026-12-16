@@ -16,9 +16,8 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatement -- proof-setup: al
 /-!
 # CLI Event Schedule, Flattening, and Prefix-Restriction Lemmas
 
-Schedule alignment (`callsOf`, `SchedFits`), event flattening (`flatEvents`), rejected-run
-extensions (`explains_snoc_rejected`), and prefix-restriction lemmas for `ExplainsClassical` and
-`ReadCollisionCliClassical`.
+Schedule alignment (`callsOf`, `SchedFits`), event flattening (`flatEvents`), bundle ID threading,
+and prefix-restriction lemmas for `ModelRunWF`, `GhostWF`, and `ReadCollisionCliClassical`.
 -/
 
 public section
@@ -125,40 +124,10 @@ theorem callStarts_flatEvents_length :
     rw [hcons, List.filter_append, List.length_append, ih]
     cases e <;> simp [flatEvent, callsOf, eventKind]
 
-/-! ## Collisions and Rejected Runs -/
+/-! ## Rejected Runs and Bundle ID State Threading -/
 
-theorem collisionAtCli_append {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {evs : List CliEvent} (more : List CliEvent) (h : CollisionAfterExplainedPrefixClassical interp r S evs) :
-    CollisionAfterExplainedPrefixClassical interp r S (evs ++ more) := by
-  obtain ⟨evs₁, ev, evs₂, g, ss, vis, heq, hrest⟩ := h
-  exact ⟨evs₁, ev, evs₂ ++ more, g, ss, vis, by simp [heq], hrest⟩
-
-theorem runRejected_none (c : CliCall) : RunRejected (runEventOf c none) := by
-  intro out h
+theorem runRejected_none (c : CliCall) : RunRejected (runEventOf c none) := fun _ h => by
   simp [runEventOf] at h
-
-theorem matchesEventsAt_snoc_rejected {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {initIds : Option BundlePreKeyIds} {ev : RunEvent} (hrej : RunRejected ev)
-    {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (h : MatchesEventsClassicalAt interp r S g initIds tr ss evs vis) :
-    MatchesEventsClassicalAt interp r S g initIds tr ss (evs ++ [.run ev]) vis := by
-  induction h with
-  | @nil initIds tr ss hinv =>
-    have h0 : MatchesEventsClassicalAt interp r S g initIds tr (ss ++ []) [.run ev] [] :=
-      .run0 hinv hrej (.nil (by simp))
-    simpa using h0
-  | run1 hpre hrm _ ih => exact .run1 hpre hrm ih
-  | run0 hpre hrej' _ ih => exact .run0 hpre hrej' ih
-  | env hpre hem _ ih => exact .env hpre hem ih
-
-theorem matchesEvents_snoc_rejected {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ev : RunEvent} (hrej : RunRejected ev) {tr : ExecTrace} {ss : List Step}
-    {evs : List CliEvent} {vis : List VisEntry}
-    (h : MatchesEventsClassical interp r S g tr ss evs vis) :
-    MatchesEventsClassical interp r S g tr ss (evs ++ [.run ev]) vis :=
-  matchesEventsAt_snoc_rejected hrej h
-
-/-! ### Bundle ID State Threading -/
 
 theorem activeBundleIds_append (evs₁ evs₂ : List CliEvent) :
     activeBundleIds (evs₁ ++ evs₂) = evs₂.foldl stepBundleIds (activeBundleIds evs₁) := by
@@ -219,13 +188,6 @@ theorem activeBundleIds_snoc_init_ok {evs₁ : List CliEvent} {ev : RunEvent}
     activeBundleIds (evs₁ ++ [.run ev]) = some (bundlePreKeyIds ev.input) := by
   rw [activeBundleIds_append, List.foldl_cons, List.foldl_nil]
   simp [stepBundleIds, hexit, hcmd]
-
-/-- A rejected run extends `ExplainsClassical` without adding model steps or visible entries. -/
-theorem explains_snoc_rejected {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ss : List Step} {vis : List VisEntry} {evs : List CliEvent} {ev : RunEvent}
-    (hrej : RunRejected ev) (h : ExplainsClassical interp r S g ss vis evs) :
-    ExplainsClassical interp r S g ss vis (evs ++ [.run ev]) :=
-  ⟨h.1, h.2.1, h.2.2.1, matchesEvents_snoc_rejected hrej h.2.2.2⟩
 
 /-! ## Prefix Restriction -/
 

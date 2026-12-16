@@ -38,6 +38,7 @@ open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoad
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn errno_locationAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
+open LibsignalBinary.Proofs.Runtime.Defs (stdioOpenTok openatCap)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.FileIo (musl_open_rdonly_in_runtime_ctx)
 open LibsignalBinary.Proofs.Cli.IoBase (ioReadFileAtom ioReadStdinAtom ioWriteFileAtom readFileSym
@@ -509,7 +510,7 @@ theorem read_file_missing_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hne_path : pathBytes ≠ [] := by rintro rfl; exact Bool.noConfusion hvalid.1
   refine Reaches.mono_pre
     (P' := ctx ∗ regsOwn rb ∗ StackBelow rb.sp (8320 + 112) ∗ ptsTo pathPtr dqPath pathBytes ∗
-      (ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ ErrnoOwn))
+      (ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗ ErrnoOwn))
     (by sep_cancel) ?_
   refine read_file_prologue_to_open hcode sretPtr pathPtr dqPath pathBytes 112 rb hsp
     hx8 hx0 hx1 hlen hnnul hpbnd hne_path ?_
@@ -544,7 +545,7 @@ theorem read_file_missing_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (Q := (ctx ∗ tpidrOwn .discarded tp) ∗ regsOwn rbAfterOpen ∗
       StackBelow (rb.sp - 8320#64) 112 ∗ ptsToUninit (rb.sp - 8320#64) 4096 ∗
       ptsToUninit ((rb.sp - 8320#64) + 4096#64) 4096 ∗ ptsToUninit (rb.sp - 128#64) 32 ∗
-      readSavedFrame rb ∗ ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+      readSavedFrame rb ∗ ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗
       ptsTo pathPtr dqPath pathBytes ∗ ptsToU32 (tp - 0xa4#64) .full 2#32)
     (by rw [AtomSep.sepConj_assoc (P := ctx), hcpath_uninit]; dsimp only [readSavedFrame]; sep_frame) ?_
   have hcode' : (ctx ∗ tpidrOwn .discarded tp) ⊢ CodeAtomLoaded ioReadFileAtom pl :=
@@ -602,7 +603,7 @@ theorem read_file_missing_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (P' := ctx ∗ regsOwn rbPreSret ∗ StackBelow (rb.sp - 8320#64) 112 ∗
         ptsToUninit (rb.sp - 8320#64) 4096 ∗ ptsToUninit ((rb.sp - 8320#64) + 4096#64) 4096 ∗
         ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗ ptsToUninit sretPtr 16 ∗
-        ptsToUninit (sretPtr + 16#64) 8 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        ptsToUninit (sretPtr + 16#64) 8 ∗ openatCap ∗ fsEntries dqFs entries ∗
         ptsTo pathPtr dqPath pathBytes ∗ ErrnoOwn)
       (by
         rw [hsret_split]
@@ -611,7 +612,7 @@ theorem read_file_missing_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
           (ctx ∗ regsOwn rbPreSret ∗ StackBelow (rb.sp - 8320#64) 112 ∗
             ptsToUninit (rb.sp - 8320#64) 4096 ∗ ptsToUninit ((rb.sp - 8320#64) + 4096#64) 4096 ∗
             ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗ ptsToUninit sretPtr 16 ∗
-            ptsToUninit (sretPtr + 16#64) 8 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+            ptsToUninit (sretPtr + 16#64) 8 ∗ openatCap ∗ fsEntries dqFs entries ∗
             ptsTo pathPtr dqPath pathBytes)) (by dsimp only [readSavedFrame]; sep_cancel) ?_
         rw [AtomSep.sepConj_comm]
         exact Entails.trans (AtomSep.sepConj_mono Entails.rfl herr_fold) (by sep_perm)) ?_
@@ -663,7 +664,7 @@ theorem read_file_existing_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
       8320 + stackRem := by dsimp only [stackRem]; omega
   refine Reaches.mono_pre
     (P' := ctx ∗ regsOwn rb ∗ StackBelow rb.sp (8320 + stackRem) ∗ ptsTo pathPtr dqPath pathBytes ∗
-      (ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail))
+      (ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail))
     (by rw [← hstack_eq]; sep_cancel) ?_
   refine read_file_prologue_to_open hcode sretPtr pathPtr dqPath pathBytes stackRem rb hsp
     hx8 hx0 hx1 hlen hnnul hpbnd hne_path ?_
@@ -713,6 +714,7 @@ theorem read_file_existing_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
             cloexec := cloexec, offset := 0 } ∗
+        stdioOpenTok ∗
         fsEntries dqFs entries ∗ ptsTo pathPtr dqPath pathBytes ∗ m.Heap physAvail slotsAvail)
       (by rw [hcpath_uninit, hout32_split]; dsimp only [readSavedFrame]; sep_frame) ?_
     refine reaches_prepend_zero_vec (block := m.Block)
@@ -723,6 +725,7 @@ theorem read_file_existing_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         fdOwn (BitVec.ofNat 64 fd) .full
           { path := cStringOfBytes pathBytes, accMode := .rdonly, append := false,
             cloexec := cloexec, offset := ([] : List (BitVec 8)).length } ∗
+        stdioOpenTok ∗
         fsEntries dqFs entries ∗ ptsTo pathPtr dqPath pathBytes ∗ m.Heap physAvail slotsAvail)
       (by sep_cancel) ?_
     exact IoReadFile.read_file_existing_loop m sretPtr pathPtr dqFs dqPath entries pathBytes content

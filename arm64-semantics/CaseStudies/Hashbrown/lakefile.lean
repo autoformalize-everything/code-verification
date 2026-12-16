@@ -28,7 +28,7 @@ elab "include_lake_file " rel:str : command => do
     withReader (fun ctx => { ctx with fileName := path.toString, fileMap := ictx.fileMap }) do
       elabCommandTopLevel stx
 
--- Shared export helpers (`ensureRustExports` passes `--module-prefix` to `rust-obj2lean`).
+-- Shared export helpers (`ensureRustExports` passes `--module-prefix` to `elf2lean`).
 include_lake_file "../../scripts/LakeExports.lean"
 
 def exportTargetSpecs : Array ExportTargetSpec := #[
@@ -108,12 +108,13 @@ package «casestudy-hashbrown» where
   moreGlobalServerArgs := leanMemoryCapArgs
 
 require arm64 from "../../Arm64"
-require prooflib from "../../ProofLib"
+require «prooflib-core» from "../../ProofLib/Core"
+require «prooflib-arm64» from "../../ProofLib/Arm64"
 require «verified-libraries» from "../../VerifiedLibraries"
 
 meta if get_config? env = some "dev" then
 require «doc-gen4» from git
-  "https://github.com/leanprover/doc-gen4" @ "v4.35.0"
+  "https://github.com/leanprover/doc-gen4" @ "v4.36.0"
 
 target rustExports pkg : Array FilePath := Job.async do
   setTraceCaption "rustExports"
@@ -129,11 +130,14 @@ target rustExports pkg : Array FilePath := Job.async do
   let (decTrace, decFiles, decRelOutputs) ←
     ensureDecompiles pkg.dir "Proofs/Build/decompile.toml" (depTrace.mix plTrace) "rustExports" repoRoot genRelDir
   addTrace decTrace
-  let knownOutputs := allGeneratedOutputs ++ decRelOutputs
+  let (decV4Trace, decV4Files, decV4RelOutputs) ←
+    ensureDecompiles pkg.dir "Proofs/Build/decompile_v4.toml" (depTrace.mix plTrace) "rustExportsV4" repoRoot genRelDir
+  addTrace decV4Trace
+  let knownOutputs := allGeneratedOutputs ++ decRelOutputs ++ decV4RelOutputs
   cleanupStaleGeneratedFiles (pkg.dir / "Generated") genRelDir knownOutputs
   let outTrace ← computeRelativeFilesTrace pkg.dir "outputs" knownOutputs
   addTrace outTrace
-  return outFiles ++ plFiles ++ decFiles
+  return outFiles ++ plFiles ++ decFiles ++ decV4Files
 
 @[«module_facet»] def generatedInputFacet : ModuleFacetDecl :=
   mkGeneratedInputFacet `CaseStudies.Hashbrown.Generated

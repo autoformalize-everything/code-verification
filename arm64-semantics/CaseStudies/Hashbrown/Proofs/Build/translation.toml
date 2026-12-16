@@ -1,4 +1,4 @@
-# Translation configuration for `CaseStudies/Hashbrown/Proofs/Build` (`rust-obj2lean`).
+# Translation configuration for `CaseStudies/Hashbrown/Proofs/Build` (`elf2lean`).
 
 obj_name = "hashbrown_cli"
 title = "`CaseStudies/Hashbrown/Implementation`"
@@ -27,18 +27,6 @@ license_header = [
   "`third_party/hashbrown-0.17.1/`.",
 ]
 
-[native_compiler]
-zig_version = "0.16.0"
-
-[[sysroot_objects]]
-crate = "std"
-name = "std_stderr"
-roots = [
-  "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all",
-  "_RNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_all",
-  "_RNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stderr8INSTANCE",
-]
-
 [atoms]
 atoms_file = "Generated/HashbrownAtoms.lean"
 prefix = "hashbrownCli"
@@ -59,11 +47,6 @@ exports = [
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc",
   "_RNvCs1njKG4L9aB3_7___rustc19___rust_alloc_zeroed",
   "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2",
-  "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all",
-  "_RNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_all",
-]
-extern_boundary = [
-  "_RNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBa_",
 ]
 bind_strong_exports = false
 cone_only = false

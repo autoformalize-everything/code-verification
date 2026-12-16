@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKeyDefs
 public import LibsignalBinary.Proofs.ConsumeMessageKey.ModelDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
@@ -232,9 +233,6 @@ theorem mem_set_or {α : Type} (xs : List α) (i : ℕ) (x y : α)
 theorem mem_of_mem_eraseIdx {α : Type} (xs : List α) (i : ℕ) (y : α)
     (h : y ∈ xs.eraseIdx i) : y ∈ xs :=
   List.mem_of_mem_eraseIdx h
-
-@[expose] def step1 (F : ShaCompress) (ck : ChainKey) : ChainKey :=
-  ⟨bytesToKey32 (Ratchet.chainHmac F ck.key Ratchet.chainKeySeed), ck.index + 1⟩
 
 theorem nextChainKey_eq_of_ne (F : ShaCompress) (ck : ChainKey)
     (h : ck.index ≠ BitVec.allOnes 32) :

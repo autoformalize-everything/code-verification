@@ -22,26 +22,10 @@ import Computational.Proofs.WordRAM.Form1.Pqxdh.PqSigDdhQueryXTight
 
 Untrusted, proof-side only (`std3` axioms only). Establishes the structural state and response
 invariants for the two native `pqAtomicOps` HNDL reductions:
-
-1. **O(1)-clamped `KemIndCca` init (`hndlKemCcaClampedInitC`, `hndlKemCcaClampedRed`) & static
-   query-tag / literal-width certificates (§1):**
-   - Clamps arbitrary wire-length challenge inputs `(pkStar, ctStar, ssStar)` (`|encode x| ≤ nIO`)
-     to `([], [], [])` unless `(1568, 1568, 32)` bytes, acting as exact identity on `KemCcaInHonest`
-     (`eval_hndlKemCcaClampedRed_eq_of_honest`).
-   - Certifies `RedQueriesIn (HndlKemCcaQueryTag tightWidths)` and
-     `RedQueriesIn (HndlHkdfPrfQueryTag tightWidths)` (ruling out unused `FirstMsgPTag`s).
-   - Certifies `compLitW` totals `≤ 5031000` (`KemCca`) and `≤ 5409300` (`HkdfPrf`) for `b.q_total ≤ 2 ^ 192`.
-2. **Word-width arithmetic, `KeyIndQuery` byte lengths, & oracle-answer byte bounds (§2):**
-   - Derives `activeMOn`, `activeMSend * activeMSpk + activeMSend + 1`, `hndlMaxConst + 1`, and
-     `opFitsK * w * (nIO + 2 ^ 20)` fits directly from `RAMWidthOK w (2 * pqxdhRAMTimeMin ...) nIO`.
-   - Extracts `≤ n / 9` byte bounds on all `KeyIndQuery` wire fields and `≤ 14563` (native) /
-     exact (`32 / 64 / 1568 / 3168` honest) bounds on oracle answers.
-3. **Unified `HndlStateInv`, `HndlRespInv`, & `HndlRespHonest` invariants (§3):**
-   - Proves `init` establishes and `handle` preserves `HndlStateInv` along `gsupp` under both
-     `hndl*NativeAns keyIndAnsCap` (`byteCap = 14563`) and honest answers (`byteCap = 3168`,
-     yielding `HndlRespHonest`).
-   - Proves exact wire bit-length bounds: `≤ nIO + 10000000` for `hndlKeyIndRSer_time_le_tsMax`
-     (worst-case) and `≤ hndlKeyIndAnsBound S b n` for `HndlRAMHandleChainHonestResp` (honest).
+1. O(1)-clamped `KemIndCca` init (`hndlKemCcaClampedInitC`, `hndlKemCcaClampedRed`) & static
+   query-tag / literal-width certificates (§1).
+2. `KeyIndQuery` byte lengths & oracle-answer byte bounds (§2).
+3. Unified `HndlStateInv`, `HndlRespInv`, & `HndlRespHonest` invariants & bit-length bounds (§3).
 -/
 
 public section
@@ -51,62 +35,57 @@ set_option autoImplicit false
 namespace Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveStateBounds
 
 open OracleComp OracleSpec
-open _root_.MainSecurity (BitCodec Fits RAMWidthOK RAMWordWindow ramWireMax)
-open _root_.ReductionDsl (AtomicBaseUnif AtomicPureOp Comp CostedReduction Env Expr FinT Iface PB
-  PU32 Ty UniformSamplerTag Var bundleT drKeyT hdrT keyIndQT keyIndRT pqAtomicOps pqAtomicSig
-  pqKeyIndCodec sidT bits)
-open _root_.SignalPqxdh (Bytes KeyIndQuery KeyIndResponse PreKeyBundleInput QueryBudget Setup
-  SetupFits32 keyIndSpec kyberCtLen kyberPkLen primSpec)
-open _root_.SignalPqxdh.Costed (AuthPTag ChallengerOracle pqAuthChalIface)
+open _root_.MainSecurity (BitCodec)
+open _root_.ReductionDsl (AtomicPureOp Comp CostedReduction Env Expr Iface PB Ty Var
+  drKeyT keyIndRT pqAtomicOps pqAtomicSig pqKeyIndCodec bits)
+open _root_.SignalPqxdh (Bytes KeyIndQuery PreKeyBundleInput QueryBudget Setup
+  keyIndSpec kyberCtLen kyberPkLen primSpec)
+open _root_.SignalPqxdh.Costed (ChallengerOracle pqAuthChalIface)
 open _root_.SignalPqxdh.Security.RAM (keyIndGame)
 open _root_.SignalPqxdh.Hndl (hkdfPrfSpec hndlHkdfPrfQueryBudget hndlKemDecQueryBudget
-  hndlKeyIndAnsBound hndlKeyIndAnsBudget hndlKeyIndIOBound kemCcaSpec)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bool_length encode_prod_length
-  encode_uint8_length)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bytes_len encode_drKey_len_of_32
-  encode_option_none_len encode_option_some_len encode_uint32_pqxdh_len encode_uint32_session_len)
-open Computational.Proofs.WordRAM.Compile.CodeSize (compLitW compNodes)
+  hndlKeyIndAnsBound hndlKeyIndAnsBudget kemCcaSpec)
+open Computational.Proofs.MainSecurity.BitCodecProofs (encode_prod_length)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bytes_len
+  encode_option_none_len encode_option_some_len encode_uint32_session_len
+  hkdfDerive96_byte_lens sigSign_byte_len)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
-open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (compOpsB redOpsB)
+open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (redOpsB)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
+open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_coins_subset gsupp_query_inr_subset
+  mem_gsupp_bind mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.PqMFTable (pqMFOpB)
-open Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd (KStats compKSB compKS_bounds_of_ksb)
+open Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd (compKSB)
 open Computational.Proofs.WordRAM.DslBitCodecProofs (encode_nat_length_le)
 open Computational.Proofs.WordRAM.Form1.ByteRange (sEnc_pbytes_length)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (CanonAuthPTag tightWidths)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonFuels (stepCostBudgetRAM_decomp
-  stepCostBudgetSplitRAM_decomp)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonKeyIndExec (canonSpace)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (pqCanonTSplit pqCanonTUnif)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (CanonAuthPTag CanonWidths tightWidths)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (keyIndAnsCap)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt (canonSpace_lt_two_pow_w_of_ramWidthOK
-  q_total_le_two_pow_192_of_ramWidthOK)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqSigDdhQueryXTight (bytes_encode_length
   keyIndGame_registerKey_len_le keyIndGame_roQuery_len_le preKeyBundle_bytes_encode_len_ge)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (pqxdhRAMTimeMin)
-open Computational.Proofs.WordRAM.Native.Layout (layEnc)
-open Computational.Proofs.SignalPqxdh.AtomicLift (compRename)
+open Computational.Proofs.WordRAM.Native.Layout (Lay layEnc)
+open Computational.Proofs.WordRAM.Native.PqAnsBridge (authPTagLay)
+open Computational.Proofs.WordRAM.Native.PqLay (pbLay ptagLay)
+open Computational.Proofs.WordRAM.Compile.CompFitsVal (iterM_succ_right)
+open Computational.Proofs.WordRAM.Compile.DescBits (bits_mono)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
+open Computational.Proofs.SignalPqxdh.AtomicLift (compRename exprRename)
+open Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileBase (pqHkdfPrfWireSecW pqKemCcaWireSecW)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (dispatchKeyIndQ)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.Wire (HkdfPrfAnsHonest KemCcaAnsHonest KemCcaInHonest
-  hkdfPrfOracle kemCcaOracle pqHkdfPrfAnsBridge pqHkdfPrfIface pqKemCcaAnsBridge pqKemCcaIface)
-open Computational.Proofs.Hndl.WordRAM.Pqxdh.DhRespSer (hndlKeyIndRSer hndlKeyIndRSer_bits)
+  hkdfPrfOracle kemCcaOracle pqHkdfPrfIface pqKemCcaIface)
 open Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileShared (HndlHkdfPrfQueryTag HndlKemCcaQueryTag
   hndlHkdfPrfNativeAns hndlKemCcaNativeAns)
-open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveProgs (acceptCoreC activeMDh activeMId activeMOn
-  activeMOpk activeMRecv activeMSend activeMSess activeMSpk bindV canonAuthPTagTightB canonChalTagB
-  compConstsLe compLitW_le_of_constsLe compQueriesInB corruptIKArm eEmptyPb eFinVal ePbLen
-  exprConstsLe genChalSlotsC genNormalSlotsC genOPKArm genSpkArm hkdfPrfDecPlug hkdfPrfInitPlug
-  hndlFinishC hndlHkdfPrfActiveRed hndlHkdfPrfActiveRed_constsLe hndlHkdfPrfActiveRed_finish_ksb
-  hndlHkdfPrfActiveRed_handle_ksb hndlHkdfPrfActiveRed_init_ksb hndlHkdfPrfActiveRed_opsB
-  hndlHkdfPrfHandleC hndlHkdfPrfInitC hndlKemCcaActiveRed hndlKemCcaActiveRed_constsLe
-  hndlKemCcaActiveRed_finish_ksb hndlKemCcaActiveRed_handle_ksb hndlKemCcaActiveRed_init_ksb
-  hndlKemCcaActiveRed_opsB hndlKemCcaHandleC hndlKemCcaInitC hndlMaxConst hndlStateT hv initPrinArm
-  initSessT initiateCoreC kemCcaDecPlug kemCcaInitPlug kemChalInT kemSlotT letV mkState opkEntryT
-  partnerKeysT pqOp prfCacheEntryT prinEntryT registerKeyArm respSessT revealDhSecretsArm
-  revealSessionKeyArm revealSpkSkArm roQueryArm sampBool sampIndex seenTripleT spkEntryT
-  testSessionArm)
+open Computational.Proofs.Hndl.WordRAM.Pqxdh.ActiveProgs (HExt acceptCoreC activeMDh activeMId
+  activeMOn activeMOpk activeMRecv activeMSend activeMSpk bindV canonAuthPTagTightB
+  canonChalTagB compConstsLe compQueriesInB corruptIKArm eEmptyPb eFinVal ePbLen
+  exprConstsLe genChalSlotsC genNormalSlotsC genOPKArm genSpkArm hkdfPrfDecPlug
+  hkdfPrfInitPlug hndlFinishC hndlHkdfPrfActiveRed hndlHkdfPrfInitC hndlKemCcaActiveRed
+  hndlKemCcaActiveRed_constsLe hndlKemCcaActiveRed_handle_ksb hndlKemCcaActiveRed_opsB
+  hndlKemCcaHandleC hndlKemCcaInitC hndlMaxConst hndlStateT hv initPrinArm initiateCoreC
+  kemCcaDecPlug kemCcaInitPlug kemChalInT kemSlotT letV mkState partnerKeysT pqOp
+  prfCacheEntryT registerKeyArm revealDhSecretsArm revealSessionKeyArm revealSpkSkArm
+  roQueryArm sampBool sampBytes32 sampDRKey96 sampIndex spkEntryT testSessionArm wkV)
 
 /-! ## §1. O(1)-Clamped `KemIndCca` Init & Static Certificates -/
 
@@ -142,25 +121,6 @@ via `ePbLen` (13 RAM steps independent of `nIO`); replaces any out-of-range wire
   handle := hndlKemCcaHandleC S b roMode allowRevealDh
   finish := hndlFinishC S b hybridCheck
 
-/-- Exact `Comp.eval` identity between `hndlKemCcaClampedInitC` and `hndlKemCcaInitC` on any
-honest challenge input `KemCcaInHonest x`. -/
-theorem eval_hndlKemCcaClampedInitC_eq_of_honest (S : Setup) (b : QueryBudget)
-    {x : Bytes × Bytes × Bytes} (hx : KemCcaInHonest x) :
-    (hndlKemCcaClampedInitC S b).eval (.cons x .nil) =
-      (hndlKemCcaInitC S b).eval (.cons x .nil) := by
-  obtain ⟨hPk, hCt, hSs⟩ := hx
-  have hCond :
-      (Expr.ite (.and (.eqN (ePbLen 1568 (.fst (hv (.zero : Var [kemChalInT] kemChalInT)))) (.nat kyberPkLen))
-                 (.and (.eqN (ePbLen 1568 (.fst (.snd (hv (.zero : Var [kemChalInT] kemChalInT))))) (.nat kyberCtLen))
-                       (.eqN (ePbLen 32 (.snd (.snd (hv (.zero : Var [kemChalInT] kemChalInT))))) (.nat 32))))
-        (hv (.zero : Var [kemChalInT] kemChalInT))
-        (.pair (eEmptyPb 1568) (.pair (eEmptyPb 1568) (eEmptyPb 32)))).eval (.cons (t := kemChalInT) x .nil) = x := by
-    simp only [Expr.eval, ePbLen, pqOp, hv, ActiveProgs.HExt.wk, Env.get, pqAtomicOps,
-      AtomicPureOp.eval, hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]
-  unfold hndlKemCcaClampedInitC hndlKemCcaInitC letV
-  simp only [Comp.eval, pure_bind, hCond]
-  rfl
-
 /-- Exact `CostedReduction.eval` identity on every `KemCcaInHonest x`. -/
 theorem eval_hndlKemCcaClampedRed_eq_of_honest (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool)
@@ -168,48 +128,33 @@ theorem eval_hndlKemCcaClampedRed_eq_of_honest (S : Setup) (b : QueryBudget)
     {x : Bytes × Bytes × Bytes} (hx : KemCcaInHonest x) :
     (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).eval Adv x =
       (hndlKemCcaActiveRed S b roMode allowRevealDh hybridCheck).eval Adv x := by
+  obtain ⟨hPk, hCt, hSs⟩ := hx
+  have hInit : (hndlKemCcaClampedInitC S b).eval (.cons x .nil) = (hndlKemCcaInitC S b).eval (.cons x .nil) := by
+    unfold hndlKemCcaClampedInitC hndlKemCcaInitC letV
+    simp only [Comp.eval, pure_bind, Expr.eval, ePbLen, pqOp, hv, HExt.wk, Env.get,
+      pqAtomicOps, AtomicPureOp.eval, hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]; rfl
   unfold CostedReduction.eval CostedReduction.impl
-  change ((hndlKemCcaClampedInitC S b).eval (.cons x .nil) >>= _) =
-    ((hndlKemCcaInitC S b).eval (.cons x .nil) >>= _)
-  rw [eval_hndlKemCcaClampedInitC_eq_of_honest S b hx]
-  rfl
-
-private theorem clampedInit_opsB (S : Setup) (b : QueryBudget) :
-    compOpsB pqMFOpB (hndlKemCcaClampedInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem clampedInit_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨110, 1800, 4, 0, 12000⟩ (hndlKemCcaClampedInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem clampedInit_queriesInB (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle) (hndlKemCcaClampedInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
+  change ((hndlKemCcaClampedInitC S b).eval (.cons x .nil) >>= _) = ((hndlKemCcaInitC S b).eval (.cons x .nil) >>= _)
+  rw [hInit]; rfl
 
 theorem hndlKemCcaClampedRed_opsB (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     redOpsB pqMFOpB (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck) = true := by
   have h := hndlKemCcaActiveRed_opsB S b roMode allowRevealDh hybridCheck
   simp only [redOpsB, hndlKemCcaActiveRed, hndlKemCcaClampedRed, Bool.and_eq_true] at h ⊢
-  exact ⟨clampedInit_opsB S b, h.2.1, h.2.2⟩
+  exact ⟨by as_aux_lemma => kernel_rfl, h.2.1, h.2.2⟩
 
 theorem hndlKemCcaClampedRed_init_ksb (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     compKSB ⟨110, 1800, 4, 0, 12000⟩
-      (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).init = true :=
-  clampedInit_ksb S b
+      (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).init = true := by
+  as_aux_lemma => kernel_rfl
 
 theorem hndlKemCcaClampedRed_handle_ksb (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     compKSB ⟨11500, 200000, 32, 75, 860000⟩
       (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).handle = true :=
   hndlKemCcaActiveRed_handle_ksb S b roMode allowRevealDh hybridCheck
-
-theorem hndlKemCcaClampedRed_finish_ksb (S : Setup) (b : QueryBudget)
-    (roMode allowRevealDh hybridCheck : Bool) :
-    compKSB ⟨1300, 15000, 1, 0, 96000⟩
-      (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck).finish = true :=
-  hndlKemCcaActiveRed_finish_ksb S b roMode allowRevealDh hybridCheck
 
 theorem hndlKemCcaClampedRed_constsLe (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
@@ -227,23 +172,10 @@ theorem hndlKemCcaClampedRed_constsLe (S : Setup) (b : QueryBudget)
 
 /-! ### 1.1. `HndlKemCcaQueryTag tightWidths` & `HndlHkdfPrfQueryTag tightWidths` Certificates -/
 
-private theorem hndlKemCcaQueryTag_of_B (g : pqKemCcaIface.Tag)
-    (h : canonChalTagB kemCcaOracle g = true) :
-    HndlKemCcaQueryTag tightWidths g := by
-  rcases g with (t | fm) | ⟨⟩
-  · cases t <;> simp [canonChalTagB, canonAuthPTagTightB, HndlKemCcaQueryTag, CanonAuthPTag] at h ⊢ <;>
-      exact h
-  · simp [canonChalTagB, canonAuthPTagTightB] at h
-  · trivial
-
-private theorem hndlHkdfPrfQueryTag_of_B (g : pqHkdfPrfIface.Tag)
-    (h : canonChalTagB hkdfPrfOracle g = true) :
-    HndlHkdfPrfQueryTag tightWidths g := by
-  rcases g with (t | fm) | c
-  · cases t <;> simp [canonChalTagB, canonAuthPTagTightB, HndlHkdfPrfQueryTag, CanonAuthPTag] at h ⊢ <;>
-      exact h
-  · simp [canonChalTagB, canonAuthPTagTightB] at h
-  · trivial
+private theorem canonAuthPTag_of_B (t : _root_.ReductionDsl.PTag)
+    (h : canonAuthPTagTightB (.inl t) = true) :
+    CanonAuthPTag tightWidths (.inl t) := by
+  cases t <;> simp [canonAuthPTagTightB, CanonAuthPTag] at h ⊢ <;> exact h
 
 private theorem queriesIn_of_compQueriesInB_loc {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} (U : I.Tag → Prop) (u : I.Tag → Bool)
@@ -269,11 +201,7 @@ private theorem compQueriesInB_rename_loc {ι : Type} {T : OracleSpec ι}
 private theorem compQueriesInB_dispatchKeyIndQ_loc {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} (u : I.Tag → Bool) (S : Setup) {Γ : List (Ty pqAtomicSig)}
     {R : Ty pqAtomicSig} {qE : Expr pqAtomicOps Γ (pqKeyIndCodec S).Q}
-    {a1 : Comp pqAtomicOps I _ R} {a2 : Comp pqAtomicOps I _ R} {a3 : Comp pqAtomicOps I _ R}
-    {a4 : Comp pqAtomicOps I _ R} {a5 : Comp pqAtomicOps I _ R} {a6 : Comp pqAtomicOps I _ R}
-    {a7 : Comp pqAtomicOps I _ R} {a8 : Comp pqAtomicOps I _ R} {a9 : Comp pqAtomicOps I _ R}
-    {a10 : Comp pqAtomicOps I _ R} {a11 : Comp pqAtomicOps I _ R} {a12 : Comp pqAtomicOps I _ R}
-    {a13 : Comp pqAtomicOps I _ R} {a14 : Comp pqAtomicOps I _ R}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14}
     (h1 : compQueriesInB u a1 = true) (h2 : compQueriesInB u a2 = true)
     (h3 : compQueriesInB u a3 = true) (h4 : compQueriesInB u a4 = true)
     (h5 : compQueriesInB u a5 = true) (h6 : compQueriesInB u a6 = true)
@@ -281,311 +209,135 @@ private theorem compQueriesInB_dispatchKeyIndQ_loc {ι : Type} {T : OracleSpec �
     (h9 : compQueriesInB u a9 = true) (h10 : compQueriesInB u a10 = true)
     (h11 : compQueriesInB u a11 = true) (h12 : compQueriesInB u a12 = true)
     (h13 : compQueriesInB u a13 = true) (h14 : compQueriesInB u a14 = true) :
-    compQueriesInB u (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) = true := by
+    compQueriesInB u (dispatchKeyIndQ (R := R) S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) = true := by
   simp only [dispatchKeyIndQ, compQueriesInB, compQueriesInB_rename_loc,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, Bool.and_self]
 
-private theorem qb_shared_0 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (initPrinArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private theorem qb_shared {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
+    (roMode allowRevealDh hybridCheck : Bool) :
+    compQueriesInB (canonChalTagB C) (initPrinArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (corruptIKArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (genOPKArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (testSessionArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (roQueryArm (C := C) S roMode) = true ∧
+    compQueriesInB (canonChalTagB C) (revealDhSecretsArm (C := C) S b allowRevealDh) = true ∧
+    compQueriesInB (canonChalTagB C) (revealSessionKeyArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (registerKeyArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (revealSpkSkArm (C := C) S b) = true ∧
+    compQueriesInB (canonChalTagB C) (hndlFinishC (C := C) S b hybridCheck) = true :=
+  ⟨by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by cases roMode <;> as_aux_lemma => kernel_rfl,
+   by cases allowRevealDh <;> as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl,
+   by cases hybridCheck <;> as_aux_lemma => kernel_rfl⟩
 
-private theorem qb_shared_1 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (corruptIKArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private abbrev InitPlugT (C : ChallengerOracle) (S : Setup) :=
+  ∀ {Δ}, Var Δ (hndlStateT S) → Var Δ _root_.ReductionDsl.bundleT → Var Δ (PB 32) →
+    Var Δ (PB 32) → Var Δ (PB 32) → Var Δ (.opt (PB 32)) →
+    Comp pqAtomicOps (pqAuthChalIface C) Δ (.opt (.prod (PB 1568) (.prod drKeyT (.prod .nat (.list prfCacheEntryT)))))
 
-private theorem qb_shared_3 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (genOPKArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private abbrev DecPlugT (C : ChallengerOracle) (S : Setup) :=
+  ∀ {Δ}, Var Δ (hndlStateT S) → Var Δ spkEntryT → Var Δ _root_.ReductionDsl.hdrT → Var Δ (PB 32) →
+    Var Δ (PB 32) → Var Δ (PB 32) → Var Δ (.opt (PB 32)) →
+    Comp pqAtomicOps (pqAuthChalIface C) Δ (.prod (.opt drKeyT) (.prod .nat (.list prfCacheEntryT)))
 
-private theorem qb_shared_8 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (testSessionArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private abbrev initOpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : InitPlugT C S) :=
+  initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q)))) (fun q => .fst q) (fun q => .snd (.snd q)) p
 
-private theorem qb_shared_9 {C : ChallengerOracle} (S : Setup) (roMode : Bool) :
-    compQueriesInB (canonChalTagB C) (roQueryArm (C := C) S roMode) = true := by
-  cases roMode <;> as_aux_lemma => kernel_rfl
+private abbrev initNoOpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : InitPlugT C S) :=
+  initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q))))) (fun q => .fst q) (fun q => .snd (.snd q)) p
 
-private theorem qb_shared_10 {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
-    (allowRevealDh : Bool) :
-    compQueriesInB (canonChalTagB C) (revealDhSecretsArm (C := C) S b allowRevealDh) = true := by
-  cases allowRevealDh <;> as_aux_lemma => kernel_rfl
+private abbrev accOpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : DecPlugT C S) :=
+  acceptCoreC S b true
+    (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q)))) (fun q => .snd (.snd (.snd q))) p
 
-private theorem qb_shared_11 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (revealSessionKeyArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private abbrev accNoOpkArm {C : ChallengerOracle} (S : Setup) (b : QueryBudget) (p : DecPlugT C S) :=
+  acceptCoreC S b false
+    (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
+    (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q)))) (fun q => .snd (.snd (.snd q))) p
 
-private theorem qb_shared_12 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (registerKeyArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private theorem qb_cca (S : Setup) (b : QueryBudget) :
+    compQueriesInB (canonChalTagB kemCcaOracle) (hndlKemCcaClampedInitC S b) = true ∧
+    compQueriesInB (canonChalTagB kemCcaOracle) (genSpkArm S b true) = true ∧
+    compQueriesInB (canonChalTagB kemCcaOracle) (initOpkArm S b (kemCcaInitPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB kemCcaOracle) (initNoOpkArm S b (kemCcaInitPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB kemCcaOracle) (accOpkArm S b (kemCcaDecPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB kemCcaOracle) (accNoOpkArm S b (kemCcaDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
 
-private theorem qb_shared_13 {C : ChallengerOracle} (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB C) (revealSpkSkArm (C := C) S b) = true := by
-  as_aux_lemma => kernel_rfl
+private theorem qb_prf (S : Setup) (b : QueryBudget) :
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (hndlHkdfPrfInitC S b) = true ∧
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (genSpkArm S b false) = true ∧
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (initOpkArm S b (hkdfPrfInitPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (initNoOpkArm S b (hkdfPrfInitPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (accOpkArm S b (hkdfPrfDecPlug S b)) = true ∧
+    compQueriesInB (canonChalTagB hkdfPrfOracle) (accNoOpkArm S b (hkdfPrfDecPlug S b)) = true :=
+  ⟨by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl,
+   by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl, by as_aux_lemma => kernel_rfl⟩
 
-private theorem qb_finish {C : ChallengerOracle} (S : Setup) (b : QueryBudget)
-    (hybridCheck : Bool) :
-    compQueriesInB (canonChalTagB C) (hndlFinishC (C := C) S b hybridCheck) = true := by
-  cases hybridCheck <;> as_aux_lemma => kernel_rfl
-
-private theorem qb_cca_2 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle) (genSpkArm S b true) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_cca_4 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle)
-      (initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_cca_5 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle)
-      (initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (kemCcaInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_cca_6 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle)
-      (acceptCoreC S b true
-        (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-        (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_cca_7 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB kemCcaOracle)
-      (acceptCoreC S b false
-        (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-        (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (kemCcaDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_init (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle) (hndlHkdfPrfInitC S b) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_2 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle) (genSpkArm S b false) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_4 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle)
-      (initiateCoreC S b true (fun q => .inl (.pair (.fst q) (.fst (.snd q))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_5 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle)
-      (initiateCoreC S b false (fun q => .inr (.inl (.pair (.fst q) (.fst (.snd q)))))
-        (fun q => .fst q) (fun q => .snd (.snd q)) (hkdfPrfInitPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_6 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle)
-      (acceptCoreC S b true
-        (fun q => .inr (.inr (.inl (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-        (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem qb_prf_7 (S : Setup) (b : QueryBudget) :
-    compQueriesInB (canonChalTagB hkdfPrfOracle)
-      (acceptCoreC S b false
-        (fun q => .inr (.inr (.inr (.pair (.fst q) (.pair (.fst (.snd q)) (.fst (.snd (.snd q))))))))
-        (fun q => .fst q) (fun q => .fst (.snd q)) (fun q => eFinVal (.fst (.snd (.snd q))))
-        (fun q => .snd (.snd (.snd q))) (hkdfPrfDecPlug S b)) = true := by
-  as_aux_lemma => kernel_rfl
+private theorem redQueriesIn_hndl_generic {C : ChallengerOracle} {rIn : Ty pqAtomicSig}
+    (S : Setup) (b : QueryBudget) (roMode allowRevealDh hybridCheck embedChal : Bool)
+    (U : (pqAuthChalIface C).Tag → Prop)
+    (hTag : ∀ g, canonChalTagB C g = true → U g)
+    {initC initPlug decPlug}
+    (hQ : compQueriesInB (canonChalTagB C) initC = true ∧
+      compQueriesInB (canonChalTagB C) (genSpkArm (C := C) S b embedChal) = true ∧
+      compQueriesInB (canonChalTagB C) (initOpkArm (C := C) S b initPlug) = true ∧
+      compQueriesInB (canonChalTagB C) (initNoOpkArm (C := C) S b initPlug) = true ∧
+      compQueriesInB (canonChalTagB C) (accOpkArm (C := C) S b decPlug) = true ∧
+      compQueriesInB (canonChalTagB C) (accNoOpkArm (C := C) S b decPlug) = true) :
+    RedQueriesIn U
+      ({ σ := hndlStateT S, init := initC,
+         handle := dispatchKeyIndQ S (.var (.succ .zero))
+           (initPrinArm S b) (corruptIKArm S b) (genSpkArm S b embedChal) (genOPKArm S b)
+           (initOpkArm S b initPlug) (initNoOpkArm S b initPlug)
+           (accOpkArm S b decPlug) (accNoOpkArm S b decPlug)
+           (testSessionArm S b) (roQueryArm S roMode) (revealDhSecretsArm S b allowRevealDh)
+           (revealSessionKeyArm S b) (registerKeyArm S b) (revealSpkSkArm S b),
+         finish := hndlFinishC S b hybridCheck :
+         CostedReduction pqAtomicOps (pqAuthChalIface C) (keyIndSpec S) (pqKeyIndCodec S) rIn .unit .bool .bool }) := by
+  obtain ⟨s0, s1, s3, s8, s9, s10, s11, s12, s13, sf⟩ := qb_shared (C := C) S b roMode allowRevealDh hybridCheck
+  obtain ⟨hI, c2, c4, c5, c6, c7⟩ := hQ
+  exact ⟨queriesIn_of_compQueriesInB_loc _ _ hTag _ hI,
+    queriesIn_of_compQueriesInB_loc _ _ hTag _
+      (compQueriesInB_dispatchKeyIndQ_loc _ S s0 s1 c2 s3 c4 c5 c6 c7 s8 s9 s10 s11 s12 s13),
+    queriesIn_of_compQueriesInB_loc _ _ hTag _ sf⟩
 
 theorem hndlKemCcaClampedRed_hndlQueryTag (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     RedQueriesIn (HndlKemCcaQueryTag tightWidths)
-      (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck) where
-  init := queriesIn_of_compQueriesInB_loc _ _ hndlKemCcaQueryTag_of_B _ (clampedInit_queriesInB S b)
-  handle := queriesIn_of_compQueriesInB_loc _ _ hndlKemCcaQueryTag_of_B _ <|
-    compQueriesInB_dispatchKeyIndQ_loc _ S
-      (qb_shared_0 S b) (qb_shared_1 S b) (qb_cca_2 S b) (qb_shared_3 S b)
-      (qb_cca_4 S b) (qb_cca_5 S b) (qb_cca_6 S b) (qb_cca_7 S b)
-      (qb_shared_8 S b) (qb_shared_9 S roMode) (qb_shared_10 S b allowRevealDh)
-      (qb_shared_11 S b) (qb_shared_12 S b) (qb_shared_13 S b)
-  finish := queriesIn_of_compQueriesInB_loc _ _ hndlKemCcaQueryTag_of_B _ (qb_finish S b hybridCheck)
+      (hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck) :=
+  redQueriesIn_hndl_generic (rIn := kemChalInT) S b roMode allowRevealDh hybridCheck true _
+    (fun g h => by rcases g with (t | _) | ⟨⟩; exact canonAuthPTag_of_B t h; simp [canonChalTagB, canonAuthPTagTightB] at h; trivial)
+    (qb_cca S b)
 
 theorem hndlHkdfPrfActiveRed_hndlQueryTag (S : Setup) (b : QueryBudget)
     (roMode allowRevealDh hybridCheck : Bool) :
     RedQueriesIn (HndlHkdfPrfQueryTag tightWidths)
-      (hndlHkdfPrfActiveRed S b roMode allowRevealDh hybridCheck) where
-  init := queriesIn_of_compQueriesInB_loc _ _ hndlHkdfPrfQueryTag_of_B _ (qb_prf_init S b)
-  handle := queriesIn_of_compQueriesInB_loc _ _ hndlHkdfPrfQueryTag_of_B _ <|
-    compQueriesInB_dispatchKeyIndQ_loc _ S
-      (qb_shared_0 S b) (qb_shared_1 S b) (qb_prf_2 S b) (qb_shared_3 S b)
-      (qb_prf_4 S b) (qb_prf_5 S b) (qb_prf_6 S b) (qb_prf_7 S b)
-      (qb_shared_8 S b) (qb_shared_9 S roMode) (qb_shared_10 S b allowRevealDh)
-      (qb_shared_11 S b) (qb_shared_12 S b) (qb_shared_13 S b)
-  finish := queriesIn_of_compQueriesInB_loc _ _ hndlHkdfPrfQueryTag_of_B _ (qb_finish S b hybridCheck)
+      (hndlHkdfPrfActiveRed S b roMode allowRevealDh hybridCheck) :=
+  redQueriesIn_hndl_generic (rIn := .unit) S b roMode allowRevealDh hybridCheck false _
+    (fun g h => by rcases g with (t | _) | _; exact canonAuthPTag_of_B t h; simp [canonChalTagB, canonAuthPTagTightB] at h; trivial)
+    (qb_prf S b)
 
-/-! ### 1.2. Literal Wide-Bit Bounds (`compLitW`) -/
+/-! ### 1.2. Literal Wide-Bit Bounds (`bits_hndlMaxConst_le_194`) -/
 
 theorem bits_hndlMaxConst_le_194 (S : Setup) {b : QueryBudget} (hq : b.q_total ≤ 2 ^ 192) :
     bits (hndlMaxConst S b) ≤ 194 := by
-  have hle : hndlMaxConst S b ≤ 2 ^ 193 := by
-    simp only [hndlMaxConst, activeMOn]
-    omega
-  exact (Computational.Proofs.WordRAM.Compile.DescBits.bits_mono hle).trans (by decide)
-
-theorem hndlKemCcaClampedRed_litW_le (S : Setup) {b : QueryBudget} (hq : b.q_total ≤ 2 ^ 192)
-    (roMode allowRevealDh hybridCheck : Bool) :
-    let R := hndlKemCcaClampedRed S b roMode allowRevealDh hybridCheck
-    compLitW R.init + compLitW R.handle + compLitW R.finish ≤ 5034900 := by
-  have hb := bits_hndlMaxConst_le_194 S hq
-  obtain ⟨hc1, hc2, hc3⟩ := hndlKemCcaClampedRed_constsLe S b roMode allowRevealDh hybridCheck
-  have hn1 := (compKS_bounds_of_ksb (hndlKemCcaClampedRed_init_ksb S b roMode allowRevealDh hybridCheck)).1
-  have hn2 := (compKS_bounds_of_ksb (hndlKemCcaClampedRed_handle_ksb S b roMode allowRevealDh hybridCheck)).1
-  have hn3 := (compKS_bounds_of_ksb (hndlKemCcaClampedRed_finish_ksb S b roMode allowRevealDh hybridCheck)).1
-  dsimp only at hn1 hn2 hn3
-  have hl1 := (compLitW_le_of_constsLe _ hc1).trans (Nat.mul_le_mul hn1 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  have hl2 := (compLitW_le_of_constsLe _ hc2).trans (Nat.mul_le_mul hn2 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  have hl3 := (compLitW_le_of_constsLe _ hc3).trans (Nat.mul_le_mul hn3 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  omega
-
-theorem hndlHkdfPrfActiveRed_litW_le (S : Setup) {b : QueryBudget} (hq : b.q_total ≤ 2 ^ 192)
-    (roMode allowRevealDh hybridCheck : Bool) :
-    let R := hndlHkdfPrfActiveRed S b roMode allowRevealDh hybridCheck
-    compLitW R.init + compLitW R.handle + compLitW R.finish ≤ 5409300 := by
-  have hb := bits_hndlMaxConst_le_194 S hq
-  obtain ⟨hc1, hc2, hc3⟩ := hndlHkdfPrfActiveRed_constsLe S b roMode allowRevealDh hybridCheck
-  have hn1 := (compKS_bounds_of_ksb (hndlHkdfPrfActiveRed_init_ksb S b roMode allowRevealDh hybridCheck)).1
-  have hn2 := (compKS_bounds_of_ksb (hndlHkdfPrfActiveRed_handle_ksb S b roMode allowRevealDh hybridCheck)).1
-  have hn3 := (compKS_bounds_of_ksb (hndlHkdfPrfActiveRed_finish_ksb S b roMode allowRevealDh hybridCheck)).1
-  dsimp only at hn1 hn2 hn3
-  have hl1 := (compLitW_le_of_constsLe _ hc1).trans (Nat.mul_le_mul hn1 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  have hl2 := (compLitW_le_of_constsLe _ hc2).trans (Nat.mul_le_mul hn2 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  have hl3 := (compLitW_le_of_constsLe _ hc3).trans (Nat.mul_le_mul hn3 (by omega : 2 * bits (hndlMaxConst S b) + 2 ≤ 390))
-  omega
+  have hle : hndlMaxConst S b ≤ 2 ^ 193 := by simp only [hndlMaxConst, activeMOn]; omega
+  exact (bits_mono hle).trans (by decide)
 
 end ClampedAndStatic
 
-/-! ## §2. Word-Width Arithmetic, Wire-Query Lengths, & Oracle-Answer Byte Bounds -/
+/-! ## §2. Wire-Query Lengths & Oracle-Answer Byte Bounds -/
 
 section WidthAndWireLengths
-
-private theorem ramWidthOK_io_fits {S : Setup} {b : QueryBudget} {w q_off nIO : ℕ}
-    (hOK : RAMWidthOK w (2 * pqxdhRAMTimeMin S b q_off nIO) nIO) :
-    Fits w (16 * w * (nIO + 2 ^ 20)) := by
-  have hIO_le : 16 * nIO ≤ 500 * ((b.q_total + 1) * (nIO + 1)) := by
-    have h1 : nIO ≤ (b.q_total + 1) * (nIO + 1) :=
-      le_trans (Nat.le_succ nIO) (Nat.le_mul_of_pos_left _ (Nat.succ_pos _))
-    exact Nat.mul_le_mul (by decide : 16 ≤ 500) h1
-  have hT1 : 16 * (nIO + 2 ^ 20) ≤ pqCanonTUnif S b nIO := by
-    have hfl := stepCostBudgetRAM_decomp S b
-    have hC : 16 * 2 ^ 20 ≤ 32000 * _root_.SignalPqxdh.Security.stepCostBudgetRAM S b :=
-      le_trans (by decide : 16 * 2 ^ 20 ≤ 32000 * 587776)
-        (Nat.mul_le_mul_left 32000 (le_trans (Nat.le_add_left _ _) hfl))
-    unfold pqCanonTUnif
-    rw [Nat.mul_add, Nat.add_comm (16 * nIO)]
-    exact Nat.add_le_add hC hIO_le
-  have hT2 : 16 * (nIO + 2 ^ 20) ≤ pqCanonTSplit S b q_off nIO := by
-    have hfl := stepCostBudgetSplitRAM_decomp S b q_off
-    dsimp only at hfl
-    have hC : 16 * 2 ^ 20 ≤ 32000 * _root_.SignalPqxdh.Security.stepCostBudgetSplitRAM S b q_off :=
-      le_trans (by decide : 16 * 2 ^ 20 ≤ 32000 * 587776)
-        (Nat.mul_le_mul_left 32000
-          (le_trans (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)) hfl))
-    unfold pqCanonTSplit
-    rw [Nat.mul_add, Nat.add_comm (16 * nIO)]
-    exact Nat.add_le_add hC hIO_le
-  have hU' : pqCanonTUnif S b nIO ≤ 2 * _root_.SignalPqxdh.Security.RAM.pqxdhRAMTime S b nIO := by
-    have h1 : pqCanonTUnif S b nIO ≤ _root_.SignalPqxdh.Security.RAM.pqxdhRAMTime S b nIO := by
-      unfold pqCanonTUnif _root_.SignalPqxdh.Security.RAM.pqxdhRAMTime
-        _root_.MainSecurity.RAMBound.ramTime _root_.MainSecurity.RAMBound.ramTime0
-        _root_.MainSecurity.RAMBound.ramTimeK _root_.MainSecurity.RAMBound.ramQueryIOK
-      exact le_trans
-        (Nat.add_le_add
-          (Nat.mul_le_mul_right _ (by decide : 32000 ≤ 65536))
-          (Nat.mul_le_mul_right _ (by decide : 500 ≤ 1024)))
-        (Nat.le_add_right _ _)
-    exact le_trans h1 (Nat.le_mul_of_pos_left _ (by decide))
-  have hS' : pqCanonTSplit S b q_off nIO ≤
-      2 * _root_.SignalPqxdh.Security.RAM.pqxdhRAMTimeSplit S b q_off nIO := by
-    have h1 : pqCanonTSplit S b q_off nIO ≤
-        _root_.SignalPqxdh.Security.RAM.pqxdhRAMTimeSplit S b q_off nIO := by
-      unfold pqCanonTSplit _root_.SignalPqxdh.Security.RAM.pqxdhRAMTimeSplit
-        _root_.MainSecurity.RAMBound.ramTime _root_.MainSecurity.RAMBound.ramTime0
-        _root_.MainSecurity.RAMBound.ramTimeK _root_.MainSecurity.RAMBound.ramQueryIOK
-      exact le_trans
-        (Nat.add_le_add
-          (Nat.mul_le_mul_right _ (by decide : 32000 ≤ 65536))
-          (Nat.mul_le_mul_right _ (by decide : 500 ≤ 1024)))
-        (Nat.le_add_right _ _)
-    exact le_trans h1 (Nat.le_mul_of_pos_left _ (by decide))
-  have hTimeGe : 16 * (nIO + 2 ^ 20) ≤ 2 * pqxdhRAMTimeMin S b q_off nIO := by
-    set T1 := _root_.SignalPqxdh.Security.RAM.pqxdhRAMTime S b nIO
-    set T2 := _root_.SignalPqxdh.Security.RAM.pqxdhRAMTimeSplit S b q_off nIO
-    have hmin1 : 16 * (nIO + 2 ^ 20) ≤ 2 * T1 := le_trans hT1 hU'
-    have hmin2 : 16 * (nIO + 2 ^ 20) ≤ 2 * T2 := le_trans hT2 hS'
-    change 16 * (nIO + 2 ^ 20) ≤ 2 * min T1 T2
-    rcases Nat.le_total T1 T2 with hle | hle
-    · rw [min_eq_left hle]; exact hmin1
-    · rw [min_eq_right hle]; exact hmin2
-  have hmul' : 16 * (nIO + 2 ^ 20) * w ≤ (2 * pqxdhRAMTimeMin S b q_off nIO + nIO + 1) * (w + 1) :=
-    Nat.mul_le_mul
-      (le_trans hTimeGe (le_trans (Nat.le_add_right _ nIO) (Nat.le_add_right _ 1)))
-      (Nat.le_succ w)
-  have hcomm : 16 * w * (nIO + 2 ^ 20) = 16 * (nIO + 2 ^ 20) * w := by
-    rw [Nat.mul_assoc, Nat.mul_comm w (nIO + 2 ^ 20), ← Nat.mul_assoc]
-  unfold Fits
-  rw [hcomm]
-  unfold RAMWidthOK at hOK
-  exact lt_of_le_of_lt hmul'
-    (lt_of_lt_of_le (Nat.lt_pow_succ_log_self (by decide) _) (Nat.pow_le_pow_right (by decide) hOK))
-
-/-- Key word-width fit consequences of `RAMWidthOK w (2 * pqxdhRAMTimeMin S b q_off nIO) nIO`. -/
-theorem ramWidthOK_hndl_fits {S : Setup} {b : QueryBudget} {w q_off nIO : ℕ}
-    (hWin : RAMWordWindow w)
-    (hOK : RAMWidthOK w (2 * pqxdhRAMTimeMin S b q_off nIO) nIO) :
-    b.q_total ≤ 2 ^ 192 ∧
-    Fits w (activeMSend S b * activeMSpk S b + activeMSend S b + 1) ∧
-    Fits w (hndlMaxConst S b + 1) ∧
-    Fits w (16 * w * (nIO + 2 ^ 20)) := by
-  have hq192 := q_total_le_two_pow_192_of_ramWidthOK hWin hOK
-  have hsp := canonSpace_lt_two_pow_w_of_ramWidthOK hOK
-  have hIO_lt := ramWidthOK_io_fits hOK
-  have hU : 587776 * (activeMOn S b * (activeMOn S b + 1)) + 587776 ≤
-      _root_.SignalPqxdh.Security.stepCostBudgetRAM S b := by
-    have hd := stepCostBudgetRAM_decomp S b
-    have hm : activeMOn S b ≤ b.q_total := Nat.min_le_right _ _
-    have hmul : activeMOn S b * (activeMOn S b + 1) ≤ b.q_total * (b.q_total + 1) :=
-      Nat.mul_le_mul hm (Nat.add_le_add_right hm 1)
-    omega
-  have hS : 587776 * (activeMOn S b * (activeMOn S b + 1)) + 587776 ≤
-      _root_.SignalPqxdh.Security.stepCostBudgetSplitRAM S b q_off := by
-    have hd := stepCostBudgetSplitRAM_decomp S b q_off
-    dsimp only at hd
-    change 587776 * (min b.q_on b.q_total * (min b.q_on b.q_total + 1)) + 587776 ≤ _
-    omega
-  have hMinQuad : 32000 * (587776 * (activeMOn S b * (activeMOn S b + 1)) + 587776) ≤
-      canonSpace S b q_off nIO := by
-    have h1 : 32000 * (587776 * (activeMOn S b * (activeMOn S b + 1)) + 587776) ≤
-        pqCanonTUnif S b nIO := by
-      unfold pqCanonTUnif
-      exact le_trans (Nat.mul_le_mul_left 32000 hU) (Nat.le_add_right _ _)
-    have h2 : 32000 * (587776 * (activeMOn S b * (activeMOn S b + 1)) + 587776) ≤
-        pqCanonTSplit S b q_off nIO := by
-      unfold pqCanonTSplit
-      exact le_trans (Nat.mul_le_mul_left 32000 hS) (Nat.le_add_right _ _)
-    unfold canonSpace
-    exact le_trans (le_min h1 h2) (le_trans (Nat.le_add_right _ nIO) (Nat.le_add_right _ 2))
-  have hSendLe : activeMSend S b ≤ activeMOn S b := Nat.min_le_left _ _
-  have hSpkLe : activeMSpk S b ≤ activeMOn S b := Nat.min_le_left _ _
-  have hProd : activeMSend S b * activeMSpk S b + activeMSend S b + 1 ≤
-      activeMOn S b * (activeMOn S b + 1) + 1 := by
-    have hp := Nat.mul_le_mul hSendLe hSpkLe
-    have e : activeMOn S b * (activeMOn S b + 1) = activeMOn S b * activeMOn S b + activeMOn S b := by
-      rw [Nat.mul_add, Nat.mul_one]
-    omega
-  refine ⟨hq192, ?_, ?_, hIO_lt⟩
-  · unfold Fits; omega
-  · unfold Fits hndlMaxConst
-    have hOnLe : activeMOn S b ≤ activeMOn S b * (activeMOn S b + 1) :=
-      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
-    omega
 
 /-- All `Bytes` fields inside a wire-bounded `KeyIndQuery` have length `≤ n / 9`. -/
 @[expose] def KeyIndQBytesLe {S : Setup} (B : ℕ) : KeyIndQuery S → Prop
@@ -600,66 +352,42 @@ theorem ramWidthOK_hndl_fits {S : Setup} {b : QueryBudget} {w q_off nIO : ℕ}
   | _ => True
 
 private theorem preKeyBundle_opk_len_le (bu : PreKeyBundleInput) {p : UInt32 × Bytes}
-    (hp : bu.opkB? = some p) :
-    9 * p.2.length + 1 ≤ (BitCodec.encode bu).length := by
-  change _ ≤
-    (BitCodec.encode bu.ikB ++ BitCodec.encode bu.spkId ++ BitCodec.encode bu.spkB ++
-      BitCodec.encode bu.spkSig ++ BitCodec.encode bu.opkB? ++ BitCodec.encode bu.pqspkId ++
-      BitCodec.encode bu.pqspkB ++ BitCodec.encode bu.pqspkSig).length
+    (hp : bu.opkB? = some p) : 9 * p.2.length + 1 ≤ (BitCodec.encode bu).length := by
+  change _ ≤ (BitCodec.encode bu.ikB ++ BitCodec.encode bu.spkId ++ BitCodec.encode bu.spkB ++
+    BitCodec.encode bu.spkSig ++ BitCodec.encode bu.opkB? ++ BitCodec.encode bu.pqspkId ++
+    BitCodec.encode bu.pqspkB ++ BitCodec.encode bu.pqspkSig).length
   rw [hp]
   have hOp : (BitCodec.encode (some p : Option (UInt32 × Bytes))).length =
       1 + (BitCodec.encode p.1).length + (BitCodec.encode p.2).length := by
     rw [encode_option_some_len, encode_prod_length]; omega
-  simp only [List.length_append, hOp, bytes_encode_length]
-  omega
+  simp only [List.length_append, hOp, bytes_encode_length]; omega
 
 private theorem handshakeHdr_bytes_len_ge (hdr : _root_.SignalPqxdh.HandshakeHdr) :
     9 * (hdr.ikAPk.length + hdr.ekAPk.length + hdr.kemCt.length) + 3 ≤
       (BitCodec.encode hdr).length := by
-  change _ ≤
-    (BitCodec.encode hdr.ikAPk ++ BitCodec.encode hdr.ekAPk ++ BitCodec.encode hdr.spkId ++
-      BitCodec.encode hdr.opkId? ++ BitCodec.encode hdr.pqspkId ++ BitCodec.encode hdr.kemCt).length
-  simp only [List.length_append, bytes_encode_length]
-  omega
+  change _ ≤ (BitCodec.encode hdr.ikAPk ++ BitCodec.encode hdr.ekAPk ++ BitCodec.encode hdr.spkId ++
+    BitCodec.encode hdr.opkId? ++ BitCodec.encode hdr.pqspkId ++ BitCodec.encode hdr.kemCt).length
+  simp only [List.length_append, bytes_encode_length]; omega
+
+private theorem bundle_bytes_le_of_enc {n : ℕ} (bu : PreKeyBundleInput)
+    (hb : (BitCodec.encode bu).length ≤ n) :
+    bu.ikB.length ≤ n / 9 ∧ bu.spkB.length ≤ n / 9 ∧ bu.spkSig.length ≤ n / 9 ∧
+    bu.pqspkB.length ≤ n / 9 ∧ bu.pqspkSig.length ≤ n / 9 ∧
+    (∀ p, bu.opkB? = some p → p.2.length ≤ n / 9) := by
+  have hg := preKeyBundle_bytes_encode_len_ge bu
+  exact ⟨by omega, by omega, by omega, by omega, by omega,
+    fun p hp => by have := preKeyBundle_opk_len_le bu hp; omega⟩
 
 theorem keyIndQ_bytes_le_of_encQ_le {S : Setup} {n : ℕ} {q : KeyIndQuery S}
-    (hq : ((keyIndGame S).encQ q).length ≤ n) :
-    KeyIndQBytesLe (n / 9) q := by
+    (hq : ((keyIndGame S).encQ q).length ≤ n) : KeyIndQBytesLe (n / 9) q := by
   cases q with
-  | initiateOPK u i bu =>
-      have hb : (BitCodec.encode bu).length ≤ n := by
-        have h1 : (BitCodec.encode bu).length ≤ ((keyIndGame S).encQ (.initiateOPK u i bu)).length := by
-          change _ ≤ (BitCodec.encode (4 : ℕ) ++ BitCodec.encode u ++ BitCodec.encode i ++ BitCodec.encode bu).length
-          simp only [List.length_append]; omega
-        omega
-      have hg := preKeyBundle_bytes_encode_len_ge bu
-      exact ⟨by omega, by omega, by omega, by omega, by omega,
-        fun p hp => by have := preKeyBundle_opk_len_le bu hp; omega⟩
-  | initiateNoOPK u i bu =>
-      have hb : (BitCodec.encode bu).length ≤ n := by
-        have h1 : (BitCodec.encode bu).length ≤ ((keyIndGame S).encQ (.initiateNoOPK u i bu)).length := by
-          change _ ≤ (BitCodec.encode (5 : ℕ) ++ BitCodec.encode u ++ BitCodec.encode i ++ BitCodec.encode bu).length
-          simp only [List.length_append]; omega
-        omega
-      have hg := preKeyBundle_bytes_encode_len_ge bu
-      exact ⟨by omega, by omega, by omega, by omega, by omega,
-        fun p hp => by have := preKeyBundle_opk_len_le bu hp; omega⟩
-  | acceptOPK k j o hdr =>
-      have hh : (BitCodec.encode hdr).length ≤ n := by
-        have h1 : (BitCodec.encode hdr).length ≤ ((keyIndGame S).encQ (.acceptOPK k j o hdr)).length := by
-          change _ ≤ (BitCodec.encode (6 : ℕ) ++ BitCodec.encode k ++ BitCodec.encode j ++
-            BitCodec.encode o ++ BitCodec.encode hdr).length
-          simp only [List.length_append]; omega
-        omega
-      have hg := handshakeHdr_bytes_len_ge hdr
-      exact ⟨by omega, by omega, by omega⟩
-  | acceptNoOPK k j l hdr =>
-      have hh : (BitCodec.encode hdr).length ≤ n := by
-        have h1 : (BitCodec.encode hdr).length ≤ ((keyIndGame S).encQ (.acceptNoOPK k j l hdr)).length := by
-          change _ ≤ (BitCodec.encode (7 : ℕ) ++ BitCodec.encode k ++ BitCodec.encode j ++
-            BitCodec.encode l ++ BitCodec.encode hdr).length
-          simp only [List.length_append]; omega
-        omega
+  | initiateOPK u i bu | initiateNoOPK u i bu =>
+      refine bundle_bytes_le_of_enc bu ?_
+      change (_ ++ BitCodec.encode u ++ BitCodec.encode i ++ BitCodec.encode bu).length ≤ n at hq
+      simp only [List.length_append] at hq; omega
+  | acceptOPK k j o hdr | acceptNoOPK k j o hdr =>
+      change (_ ++ BitCodec.encode k ++ BitCodec.encode j ++ BitCodec.encode o ++ BitCodec.encode hdr).length ≤ n at hq
+      simp only [List.length_append] at hq
       have hg := handshakeHdr_bytes_len_ge hdr
       exact ⟨by omega, by omega, by omega⟩
   | roQuery sec => exact keyIndGame_roQuery_len_le hq
@@ -674,17 +402,20 @@ theorem bytes_len_le_14563_of_sEnc {m : ℕ+} {bs : Bytes}
   change 9 * bs.length + 1 ≤ 2 ^ 17 at h
   omega
 
+abbrev ptagByteBound (B : ℕ) : (t : _root_.ReductionDsl.PTag) → (t.cod : Ty pqAtomicSig).denote → Prop
+  | .x25519, y | .x25519Base, y | .pow8, y | .sigPkGen, y | .sigSign _, y => y.length ≤ B
+  | .kemKeyGen, (pk, sk) => pk.length ≤ B ∧ sk.length ≤ B
+  | .kemEncaps, none => True
+  | .kemEncaps, some (ss, ct) => ss.length ≤ B ∧ ct.length ≤ B
+  | .kemDecaps, none => True
+  | .kemDecaps, some ss => ss.length ≤ B
+  | .hkdfDerive96 _, (r, c, p) => r.length ≤ B ∧ c.length ≤ B ∧ p.length ≤ B
+  | _, _ => True
+
 /-- Extracted byte-length upper bounds from `hndlKemCcaNativeAns keyIndAnsCap`. -/
 @[expose] def KemCcaAnsByteBound (B : ℕ) :
     (g : pqKemCcaIface.Tag) → (pqKemCcaIface.cod g).denote → Prop
-  | .inl (.inl .x25519), y | .inl (.inl .x25519Base), y | .inl (.inl .pow8), y
-  | .inl (.inl .sigPkGen), y | .inl (.inl (.sigSign _)), y => y.length ≤ B
-  | .inl (.inl .kemKeyGen), (pk, sk) => pk.length ≤ B ∧ sk.length ≤ B
-  | .inl (.inl .kemEncaps), none => True
-  | .inl (.inl .kemEncaps), some (ss, ct) => ss.length ≤ B ∧ ct.length ≤ B
-  | .inl (.inl .kemDecaps), none => True
-  | .inl (.inl .kemDecaps), some ss => ss.length ≤ B
-  | .inl (.inl (.hkdfDerive96 _)), (r, c, p) => r.length ≤ B ∧ c.length ≤ B ∧ p.length ≤ B
+  | .inl (.inl t), y => ptagByteBound B t y
   | .inr (), none => True
   | .inr (), some ss => ss.length ≤ B
   | _, _ => True
@@ -692,157 +423,80 @@ theorem bytes_len_le_14563_of_sEnc {m : ℕ+} {bs : Bytes}
 /-- Extracted byte-length upper bounds from `hndlHkdfPrfNativeAns keyIndAnsCap`. -/
 @[expose] def HkdfPrfAnsByteBound (B : ℕ) :
     (g : pqHkdfPrfIface.Tag) → (pqHkdfPrfIface.cod g).denote → Prop
-  | .inl (.inl .x25519), y | .inl (.inl .x25519Base), y | .inl (.inl .pow8), y
-  | .inl (.inl .sigPkGen), y | .inl (.inl (.sigSign _)), y => y.length ≤ B
-  | .inl (.inl .kemKeyGen), (pk, sk) => pk.length ≤ B ∧ sk.length ≤ B
-  | .inl (.inl .kemEncaps), none => True
-  | .inl (.inl .kemEncaps), some (ss, ct) => ss.length ≤ B ∧ ct.length ≤ B
-  | .inl (.inl .kemDecaps), none => True
-  | .inl (.inl .kemDecaps), some ss => ss.length ≤ B
-  | .inl (.inl (.hkdfDerive96 _)), (r, c, p) => r.length ≤ B ∧ c.length ≤ B ∧ p.length ≤ B
+  | .inl (.inl t), y => ptagByteBound B t y
   | .inr _, (r, c, p) => r.length ≤ B ∧ c.length ≤ B ∧ p.length ≤ B
   | _, _ => True
 
 private theorem layEnc_pb (m : ℕ+) (bs : Bytes) :
-    layEnc (S := pqAtomicSig) sEnc (Computational.Proofs.WordRAM.Native.PqLay.pbLay m) bs =
-      sEnc (S := pqAtomicSig) (.pbytes m) bs := by
-  unfold Computational.Proofs.WordRAM.Native.PqLay.pbLay
-  rw [layEnc]
+    layEnc (S := pqAtomicSig) sEnc (pbLay m) bs = sEnc (S := pqAtomicSig) (.pbytes m) bs := by
+  unfold pbLay; rw [layEnc]
 
-private theorem layEnc_opt_some {t : Ty pqAtomicSig} (L : Computational.Proofs.WordRAM.Native.Layout.Lay t)
-    (x : t.denote) :
-    layEnc (S := pqAtomicSig) sEnc (.opt L) (some x) = true :: layEnc sEnc L x := by
-  rw [layEnc]
+private theorem layEnc_opt_some {t : Ty pqAtomicSig} (L : Lay t) (x : t.denote) :
+    layEnc (S := pqAtomicSig) sEnc (.opt L) (some x) = true :: layEnc sEnc L x := by rw [layEnc]
 
-private theorem layEnc_prod {t₁ t₂ : Ty pqAtomicSig}
-    (L₁ : Computational.Proofs.WordRAM.Native.Layout.Lay t₁)
-    (L₂ : Computational.Proofs.WordRAM.Native.Layout.Lay t₂)
+private theorem layEnc_prod {t₁ t₂ : Ty pqAtomicSig} (L₁ : Lay t₁) (L₂ : Lay t₂)
     (x : t₁.denote) (y : t₂.denote) :
-    layEnc (S := pqAtomicSig) sEnc (.prod L₁ L₂) (x, y) =
-      layEnc sEnc L₁ x ++ layEnc sEnc L₂ y := by
+    layEnc (S := pqAtomicSig) sEnc (.prod L₁ L₂) (x, y) = layEnc sEnc L₁ x ++ layEnc sEnc L₂ y := by
   rw [layEnc]
 
 private theorem opt_pb32_len_of_lay {ss : Bytes}
-    (h : (layEnc (S := pqAtomicSig) sEnc
-      (Computational.Proofs.WordRAM.Native.PqLay.pbLay 32).opt (some ss)).length ≤ 2 ^ 17) :
+    (h : (layEnc (S := pqAtomicSig) sEnc (pbLay 32).opt (some ss)).length ≤ 2 ^ 17) :
     ss.length ≤ 14563 := by
-  rw [layEnc_opt_some, layEnc_pb, List.length_cons, sEnc_pbytes_length] at h
-  omega
+  rw [layEnc_opt_some, layEnc_pb, List.length_cons, sEnc_pbytes_length] at h; omega
 
 private theorem drKey_len_of_lay {r c p : Bytes}
-    (h : (layEnc (S := pqAtomicSig) sEnc
-      ((Computational.Proofs.WordRAM.Native.PqLay.pbLay 32).prod
-        ((Computational.Proofs.WordRAM.Native.PqLay.pbLay 32).prod
-          (Computational.Proofs.WordRAM.Native.PqLay.pbLay 32))) (r, c, p)).length ≤ 2 ^ 17) :
+    (h : (layEnc (S := pqAtomicSig) sEnc ((pbLay 32).prod ((pbLay 32).prod (pbLay 32))) (r, c, p)).length ≤ 2 ^ 17) :
     r.length ≤ 14563 ∧ c.length ≤ 14563 ∧ p.length ≤ 14563 := by
   rw [layEnc_prod, layEnc_prod, layEnc_pb, layEnc_pb, layEnc_pb,
-    List.length_append, List.length_append,
-    sEnc_pbytes_length, sEnc_pbytes_length, sEnc_pbytes_length] at h
+    List.length_append, List.length_append, sEnc_pbytes_length, sEnc_pbytes_length, sEnc_pbytes_length] at h
   exact ⟨by omega, by omega, by omega⟩
 
+private theorem authPTag_byteBound_of_lay (t : _root_.ReductionDsl.PTag)
+    {y : ((pqAuthChalIface kemCcaOracle).cod (.inl (.inl t))).denote}
+    (h : (layEnc (S := pqAtomicSig) sEnc (authPTagLay (.inl t)) y).length ≤ keyIndAnsCap) :
+    KemCcaAnsByteBound 14563 (.inl (.inl t)) y := by
+  cases t with
+  | x25519 | x25519Base | pow8 | sigPkGen | sigSign _ =>
+      simp only [authPTagLay, ptagLay, layEnc_pb] at h
+      exact bytes_len_le_14563_of_sEnc h
+  | isCanonical | sigVerify _ => trivial
+  | kemKeyGen =>
+      rcases y with ⟨pk, sk⟩
+      dsimp only [authPTagLay, ptagLay, keyIndAnsCap] at h
+      rw [layEnc_prod, layEnc_pb, layEnc_pb, List.length_append, sEnc_pbytes_length, sEnc_pbytes_length] at h
+      exact ⟨by omega, by omega⟩
+  | kemEncaps =>
+      rcases y with _ | ⟨ss, ct⟩
+      · trivial
+      · dsimp only [authPTagLay, ptagLay, keyIndAnsCap] at h
+        rw [layEnc_opt_some, layEnc_prod, layEnc_pb, layEnc_pb, List.length_cons, List.length_append,
+          sEnc_pbytes_length, sEnc_pbytes_length] at h
+        exact ⟨by omega, by omega⟩
+  | kemDecaps =>
+      rcases y with _ | ss
+      · trivial
+      · exact opt_pb32_len_of_lay h
+  | hkdfDerive96 _ =>
+      rcases y with ⟨r, c, p⟩
+      exact drKey_len_of_lay h
+
 theorem kemCcaAnsByteBound_of_native {g : pqKemCcaIface.Tag} {x : (pqKemCcaIface.dom g).denote}
-    {y : (pqKemCcaIface.cod g).denote}
-    (h : hndlKemCcaNativeAns keyIndAnsCap g x y) :
+    {y : (pqKemCcaIface.cod g).denote} (h : hndlKemCcaNativeAns keyIndAnsCap g x y) :
     KemCcaAnsByteBound 14563 g y := by
-  cases g with
-  | inl g1 =>
-    cases g1 with
-    | inl t =>
-      cases t with
-      | x25519 | x25519Base | pow8 | sigPkGen | sigSign _ =>
-          simp only [hndlKemCcaNativeAns,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-            pqKemCcaAnsBridge, Wire.pqKemCcaCodLay,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-            Computational.Proofs.WordRAM.Native.PqLay.ptagLay,
-            layEnc_pb] at h
-          exact bytes_len_le_14563_of_sEnc h
-      | isCanonical | sigVerify _ => trivial
-      | kemKeyGen =>
-          rcases y with ⟨pk, sk⟩
-          dsimp only [hndlKemCcaNativeAns,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-            pqKemCcaAnsBridge, Wire.pqKemCcaCodLay,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-            Computational.Proofs.WordRAM.Native.PqLay.ptagLay, keyIndAnsCap] at h
-          rw [layEnc_prod, layEnc_pb, layEnc_pb, List.length_append,
-            sEnc_pbytes_length, sEnc_pbytes_length] at h
-          exact ⟨by omega, by omega⟩
-      | kemEncaps =>
-          rcases y with _ | ⟨ss, ct⟩
-          · trivial
-          · dsimp only [hndlKemCcaNativeAns,
-              Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-              pqKemCcaAnsBridge, Wire.pqKemCcaCodLay,
-              Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-              Computational.Proofs.WordRAM.Native.PqLay.ptagLay, keyIndAnsCap] at h
-            rw [layEnc_opt_some, layEnc_prod, layEnc_pb, layEnc_pb,
-              List.length_cons, List.length_append, sEnc_pbytes_length, sEnc_pbytes_length] at h
-            exact ⟨by omega, by omega⟩
-      | kemDecaps =>
-          rcases y with _ | ss
-          · trivial
-          · exact opt_pb32_len_of_lay h
-      | hkdfDerive96 _ =>
-          rcases y with ⟨r, c, p⟩
-          exact drKey_len_of_lay h
-    | inr fm => trivial
-  | inr g2 =>
-    cases g2
-    rcases y with _ | ss
+  rcases g with (t | fm) | ⟨⟩
+  · exact authPTag_byteBound_of_lay t h
+  · trivial
+  · rcases y with _ | ss
     · trivial
     · exact opt_pb32_len_of_lay h
 
 theorem hkdfPrfAnsByteBound_of_native {g : pqHkdfPrfIface.Tag} {x : (pqHkdfPrfIface.dom g).denote}
-    {y : (pqHkdfPrfIface.cod g).denote}
-    (h : hndlHkdfPrfNativeAns keyIndAnsCap g x y) :
+    {y : (pqHkdfPrfIface.cod g).denote} (h : hndlHkdfPrfNativeAns keyIndAnsCap g x y) :
     HkdfPrfAnsByteBound 14563 g y := by
-  cases g with
-  | inl g1 =>
-    cases g1 with
-    | inl t =>
-      cases t with
-      | x25519 | x25519Base | pow8 | sigPkGen | sigSign _ =>
-          simp only [hndlHkdfPrfNativeAns,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-            pqHkdfPrfAnsBridge, Wire.pqHkdfPrfCodLay,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-            Computational.Proofs.WordRAM.Native.PqLay.ptagLay,
-            layEnc_pb] at h
-          exact bytes_len_le_14563_of_sEnc h
-      | isCanonical | sigVerify _ => trivial
-      | kemKeyGen =>
-          rcases y with ⟨pk, sk⟩
-          dsimp only [hndlHkdfPrfNativeAns,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-            pqHkdfPrfAnsBridge, Wire.pqHkdfPrfCodLay,
-            Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-            Computational.Proofs.WordRAM.Native.PqLay.ptagLay, keyIndAnsCap] at h
-          rw [layEnc_prod, layEnc_pb, layEnc_pb, List.length_append,
-            sEnc_pbytes_length, sEnc_pbytes_length] at h
-          exact ⟨by omega, by omega⟩
-      | kemEncaps =>
-          rcases y with _ | ⟨ss, ct⟩
-          · trivial
-          · dsimp only [hndlHkdfPrfNativeAns,
-              Computational.Proofs.WordRAM.Native.PqAnsBridge.PqIfaceAnsBridge.nativeAnsA,
-              pqHkdfPrfAnsBridge, Wire.pqHkdfPrfCodLay,
-              Computational.Proofs.WordRAM.Native.PqAnsBridge.authPTagLay,
-              Computational.Proofs.WordRAM.Native.PqLay.ptagLay, keyIndAnsCap] at h
-            rw [layEnc_opt_some, layEnc_prod, layEnc_pb, layEnc_pb,
-              List.length_cons, List.length_append, sEnc_pbytes_length, sEnc_pbytes_length] at h
-            exact ⟨by omega, by omega⟩
-      | kemDecaps =>
-          rcases y with _ | ss
-          · trivial
-          · exact opt_pb32_len_of_lay h
-      | hkdfDerive96 _ =>
-          rcases y with ⟨r, c, p⟩
-          exact drKey_len_of_lay h
-    | inr fm => trivial
-  | inr tagC =>
-    rcases y with ⟨r, c, p⟩
-    cases tagC <;> exact drKey_len_of_lay h
+  rcases g with (t | _) | tagC
+  · exact authPTag_byteBound_of_lay t h
+  · trivial
+  · rcases y with ⟨_, _, _⟩; cases tagC <;> exact drKey_len_of_lay h
 
 /-- Honest wire-answer predicate lifted onto `pqKemCcaIface` (`AnsPred`). -/
 @[expose] def hndlKemCcaHonestAns : AnsPred pqKemCcaIface
@@ -873,139 +527,66 @@ theorem hkdfPrfAnsByteBound_of_native {g : pqHkdfPrfIface.Tag} {x : (pqHkdfPrfIf
   | .inr _, _, (r, c, p) => r.length = 32 ∧ c.length = 32 ∧ p.length = 32
   | _, _, _ => True
 
-theorem kemCcaAnsHonest_to_hndlKemCcaHonestAns {W : Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.CanonWidths}
-    {w : ℕ} (hw0 : 0 < w) :
-    let ws := (Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileBase.pqKemCcaWireSecW W).reSamp
-      (Computational.Proofs.WordRAM.Form1.Pqxdh.Link.pqBaseSampFn w hw0)
+private theorem primAnsHonest_to_kemCcaHonest {W : CanonWidths} {w : ℕ} (hw0 : 0 < w)
+    (t : _root_.ReductionDsl.PTag) (x : (pqKemCcaIface.dom (.inl (.inl t))).denote) :
+    let ws := (pqKemCcaWireSecW W).reSamp (pqBaseSampFn w hw0)
+    letI := ws.domCodec
+    letI := ws.pairCodec
+    ∀ (a' : (primSpec + kemCcaSpec).Range (ws.wireIso.toQ ⟨.inl (.inl t), x⟩)),
+      KemCcaAnsHonest (ws.wireIso.toQ ⟨.inl (.inl t), x⟩) a' →
+      hndlKemCcaHonestAns (.inl (.inl t)) x (ws.wireIso.ansBack ⟨.inl (.inl t), x⟩ a') := by
+  intro ws; let _ := ws.domCodec; let _ := ws.pairCodec; intro a' hH
+  rcases hH with ⟨P, hP, _, ha⟩
+  have hPure {α : Type} {a b : α} (h : a ∈ support (pure b : ProbComp α)) : a = b := by
+    rw [support_pure] at h; exact h
+  cases t with
+  | x25519 => rcases x with ⟨sk, pk⟩; obtain rfl := hPure ha; exact hP.x25519_len sk pk
+  | x25519Base => obtain rfl := hPure ha; exact hP.x25519Base_len x
+  | pow8 => obtain rfl := hPure ha; exact hP.pow8_len x
+  | sigPkGen => obtain rfl := hPure ha; rw [hP.sigPkGen_eq_x25519Base]; exact hP.x25519Base_len x
+  | sigSign _ => rcases x with ⟨sk, msg, rnd⟩; obtain rfl := hPure ha; exact sigSign_byte_len hP sk msg rnd
+  | kemKeyGen => obtain rfl := hPure ha; exact hP.kemKeyGen_valid x
+  | kemEncaps =>
+      rcases x with ⟨pk, r⟩; obtain rfl := hPure ha
+      cases hE : P.kemEncaps pk r with
+      | none => trivial
+      | some p => exact hP.kemEncaps_len pk r p.1 p.2 hE
+  | kemDecaps =>
+      rcases x with ⟨sk, ct⟩; obtain rfl := hPure ha
+      cases hD : P.kemDecaps sk ct with
+      | none => trivial
+      | some ss => exact hP.kemDecaps_len sk ct ss hD
+  | hkdfDerive96 _ => obtain rfl := hPure ha; exact hkdfDerive96_byte_lens hP x
+  | isCanonical | sigVerify _ => trivial
+
+theorem kemCcaAnsHonest_to_hndlKemCcaHonestAns {W : CanonWidths} {w : ℕ} (hw0 : 0 < w) :
+    let ws := (pqKemCcaWireSecW W).reSamp (pqBaseSampFn w hw0)
     letI := ws.domCodec
     letI := ws.pairCodec
     ∀ g x (a' : (primSpec + kemCcaSpec).Range (ws.wireIso.toQ ⟨g, x⟩)),
       KemCcaAnsHonest (ws.wireIso.toQ ⟨g, x⟩) a' →
       hndlKemCcaHonestAns g x (ws.wireIso.ansBack ⟨g, x⟩ a') := by
   intro ws
-  let _ := ws.domCodec
-  let _ := ws.pairCodec
+  let _ := ws.domCodec; let _ := ws.pairCodec
   intro g x a' hH
   rcases g with (t | fm) | ⟨⟩
-  · rcases hH with ⟨P, hP, _, ha⟩
-    cases t with
-    | x25519 =>
-        rcases x with ⟨sk, pk⟩
-        change a' ∈ support (pure (P.x25519 sk pk) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.x25519 sk pk at ha
-        subst ha; exact hP.x25519_len sk pk
-    | x25519Base =>
-        change a' ∈ support (pure (P.x25519Base x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.x25519Base x at ha
-        subst ha; exact hP.x25519Base_len x
-    | pow8 =>
-        change a' ∈ support (pure (P.pow8 x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.pow8 x at ha
-        subst ha; exact hP.pow8_len x
-    | sigPkGen =>
-        change a' ∈ support (pure (P.sigPkGen x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.sigPkGen x at ha
-        subst ha; rw [hP.sigPkGen_eq_x25519Base]; exact hP.x25519Base_len x
-    | sigSign _ =>
-        rcases x with ⟨sk, msg, rnd⟩
-        change a' ∈ support (pure (P.sigSign sk msg rnd) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.sigSign sk msg rnd at ha
-        subst ha; exact Computational.Proofs.WordRAM.Abstract.ShortAnsWitness.sigSign_byte_len hP sk msg rnd
-    | kemKeyGen =>
-        change a' ∈ support (pure (P.kemKeyGen x) : ProbComp (Bytes × Bytes)) at ha
-        rw [support_pure] at ha; change a' = P.kemKeyGen x at ha
-        subst ha; exact hP.kemKeyGen_valid x
-    | kemEncaps =>
-        rcases x with ⟨pk, r⟩
-        change a' ∈ support (pure (P.kemEncaps pk r) : ProbComp (Option (Bytes × Bytes))) at ha
-        rw [support_pure] at ha; change a' = P.kemEncaps pk r at ha
-        subst ha
-        cases hE : P.kemEncaps pk r with
-        | none => trivial
-        | some p => exact hP.kemEncaps_len pk r p.1 p.2 hE
-    | kemDecaps =>
-        rcases x with ⟨sk, ct⟩
-        change a' ∈ support (pure (P.kemDecaps sk ct) : ProbComp (Option Bytes)) at ha
-        rw [support_pure] at ha; change a' = P.kemDecaps sk ct at ha
-        subst ha
-        cases hD : P.kemDecaps sk ct with
-        | none => trivial
-        | some ss => exact hP.kemDecaps_len sk ct ss hD
-    | hkdfDerive96 _ =>
-        change a' ∈ support (pure (P.hkdfDerive96 x) : ProbComp _root_.SignalPqxdh.DRKey) at ha
-        rw [support_pure] at ha; change a' = P.hkdfDerive96 x at ha
-        subst ha
-        exact Computational.Proofs.WordRAM.Abstract.ShortAnsWitness.hkdfDerive96_byte_lens hP x
-    | isCanonical | sigVerify _ => trivial
+  · exact primAnsHonest_to_kemCcaHonest hw0 t x a' hH
   · trivial
-  · cases a' with
-    | none => trivial
-    | some ss => exact hH
+  · cases a' with | none => trivial | some _ => exact hH
 
-theorem hkdfPrfAnsHonest_to_hndlHkdfPrfHonestAns {W : Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.CanonWidths}
-    {w : ℕ} (hw0 : 0 < w) :
-    let ws := (Computational.Proofs.Hndl.WordRAM.Pqxdh.CompileBase.pqHkdfPrfWireSecW W).reSamp
-      (Computational.Proofs.WordRAM.Form1.Pqxdh.Link.pqBaseSampFn w hw0)
+theorem hkdfPrfAnsHonest_to_hndlHkdfPrfHonestAns {W : CanonWidths} {w : ℕ} (hw0 : 0 < w) :
+    let ws := (pqHkdfPrfWireSecW W).reSamp (pqBaseSampFn w hw0)
     letI := ws.domCodec
     letI := ws.pairCodec
     ∀ g x (a' : (primSpec + hkdfPrfSpec).Range (ws.wireIso.toQ ⟨g, x⟩)),
       HkdfPrfAnsHonest (ws.wireIso.toQ ⟨g, x⟩) a' →
       hndlHkdfPrfHonestAns g x (ws.wireIso.ansBack ⟨g, x⟩ a') := by
   intro ws
-  let _ := ws.domCodec
-  let _ := ws.pairCodec
+  let _ := ws.domCodec; let _ := ws.pairCodec
   intro g x a' hH
   rcases g with (t | fm) | c
-  · rcases hH with ⟨P, hP, _, ha⟩
-    cases t with
-    | x25519 =>
-        rcases x with ⟨sk, pk⟩
-        change a' ∈ support (pure (P.x25519 sk pk) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.x25519 sk pk at ha
-        subst ha; exact hP.x25519_len sk pk
-    | x25519Base =>
-        change a' ∈ support (pure (P.x25519Base x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.x25519Base x at ha
-        subst ha; exact hP.x25519Base_len x
-    | pow8 =>
-        change a' ∈ support (pure (P.pow8 x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.pow8 x at ha
-        subst ha; exact hP.pow8_len x
-    | sigPkGen =>
-        change a' ∈ support (pure (P.sigPkGen x) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.sigPkGen x at ha
-        subst ha; rw [hP.sigPkGen_eq_x25519Base]; exact hP.x25519Base_len x
-    | sigSign _ =>
-        rcases x with ⟨sk, msg, rnd⟩
-        change a' ∈ support (pure (P.sigSign sk msg rnd) : ProbComp Bytes) at ha
-        rw [support_pure] at ha; change a' = P.sigSign sk msg rnd at ha
-        subst ha; exact Computational.Proofs.WordRAM.Abstract.ShortAnsWitness.sigSign_byte_len hP sk msg rnd
-    | kemKeyGen =>
-        change a' ∈ support (pure (P.kemKeyGen x) : ProbComp (Bytes × Bytes)) at ha
-        rw [support_pure] at ha; change a' = P.kemKeyGen x at ha
-        subst ha; exact hP.kemKeyGen_valid x
-    | kemEncaps =>
-        rcases x with ⟨pk, r⟩
-        change a' ∈ support (pure (P.kemEncaps pk r) : ProbComp (Option (Bytes × Bytes))) at ha
-        rw [support_pure] at ha; change a' = P.kemEncaps pk r at ha
-        subst ha
-        cases hE : P.kemEncaps pk r with
-        | none => trivial
-        | some p => exact hP.kemEncaps_len pk r p.1 p.2 hE
-    | kemDecaps =>
-        rcases x with ⟨sk, ct⟩
-        change a' ∈ support (pure (P.kemDecaps sk ct) : ProbComp (Option Bytes)) at ha
-        rw [support_pure] at ha; change a' = P.kemDecaps sk ct at ha
-        subst ha
-        cases hD : P.kemDecaps sk ct with
-        | none => trivial
-        | some ss => exact hP.kemDecaps_len sk ct ss hD
-    | hkdfDerive96 _ =>
-        change a' ∈ support (pure (P.hkdfDerive96 x) : ProbComp _root_.SignalPqxdh.DRKey) at ha
-        rw [support_pure] at ha; change a' = P.hkdfDerive96 x at ha
-        subst ha
-        exact Computational.Proofs.WordRAM.Abstract.ShortAnsWitness.hkdfDerive96_byte_lens hP x
-    | isCanonical | sigVerify _ => trivial
+  · have h' := primAnsHonest_to_kemCcaHonest (W := W) hw0 t x a' hH
+    cases t <;> first | exact h' | (cases a' <;> exact h')
   · trivial
   · cases c <;> exact hH
 
@@ -1047,9 +628,7 @@ section StateAndRespInv
   pk.2.2.2.2.1.length ≤ B ∧ pk.2.2.2.2.2.1.length ≤ B ∧ pk.2.2.2.2.2.2.length ≤ B
 
 /-- Unified structural invariant on `(hndlStateT S).denote`, parameterized by `maxChal`
-(`hndlKemDecQueryBudget S b` or `hndlHkdfPrfQueryBudget S b`) and byte cap `B` (`14563` for
-arbitrary `hndl*NativeAns keyIndAnsCap` runs, `3168` for honest runs, with extra exact 32/1568
-tracking for DH secrets and honest responses). -/
+and byte cap `B`. -/
 structure HndlStateInv (S : Setup) (b : QueryBudget) (maxChal B : ℕ)
     (st : (hndlStateT S).denote) : Prop where
   onLe : vOnCnt st ≤ activeMOn S b
@@ -1105,34 +684,22 @@ theorem drKeyLenLe_mono {B₁ B₂ : ℕ} (hB : B₁ ≤ B₂) {dk : _root_.Redu
   ⟨h.1.trans hB, h.2.1.trans hB, h.2.2.trans hB⟩
 
 theorem partnerKeysLenLe_mono {B₁ B₂ : ℕ} (hB : B₁ ≤ B₂)
-    {pk : ActiveProgs.partnerKeysT.denote}
-    (h : PartnerKeysLenLe B₁ pk) :
+    {pk : partnerKeysT.denote} (h : PartnerKeysLenLe B₁ pk) :
     PartnerKeysLenLe B₂ pk :=
-  ⟨h.1.trans hB, h.2.1.trans hB, h.2.2.1.trans hB,
-    fun x hx => (h.2.2.2.1 x hx).trans hB,
+  ⟨h.1.trans hB, h.2.1.trans hB, h.2.2.1.trans hB, fun x hx => (h.2.2.2.1 x hx).trans hB,
     h.2.2.2.2.1.trans hB, h.2.2.2.2.2.1.trans hB, h.2.2.2.2.2.2.trans hB⟩
 
 theorem hndlStateInv_mono {S : Setup} {b : QueryBudget} {maxChal B₁ B₂ : ℕ}
     (hB : B₁ ≤ B₂) {st : (hndlStateT S).denote}
     (h : HndlStateInv S b maxChal B₁ st) : HndlStateInv S b maxChal B₂ st :=
-  { onLe := h.onLe, spkLe := h.spkLe, sendLe := h.sendLe, recvLe := h.recvLe,
-    remLe := h.remLe, bStarLe := h.bStarLe, sStarLe := h.sStarLe,
-    prinsLen := h.prinsLen, spksLen := h.spksLen, opksLen := h.opksLen,
-    advLen := h.advLen, initLen := h.initLen, respLen := h.respLen,
-    uOpkLen := h.uOpkLen, uNoOpkLen := h.uNoOpkLen, seenLen := h.seenLen,
-    prfLen := h.prfLen, dhSum := h.dhSum, sessSum := h.sessSum, chalLen := h.chalLen,
-    prinsWf := fun e he =>
-      let ⟨h1, h2, h3, h4⟩ := h.prinsWf e he
-      ⟨h1, h2, h3.trans hB, h4.trans hB⟩,
+  { h with
+    prinsWf := fun e he => let ⟨a, b, c, d⟩ := h.prinsWf e he; ⟨a, b, c.trans hB, d.trans hB⟩,
     spksWf := fun e he =>
       let ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.spksWf e he
       ⟨h1, h2, h3, h4, h5.trans hB, h6.trans hB, h7.trans hB, h8.trans hB, h9,
-        fun sl hsl =>
-          let ⟨s1, s2, s3, s4⟩ := h10 sl hsl
-          ⟨s1, s2.trans hB, s3.trans hB, s4.trans hB⟩⟩,
+        fun sl hsl => let ⟨s1, s2, s3, s4⟩ := h10 sl hsl; ⟨s1, s2.trans hB, s3.trans hB, s4.trans hB⟩⟩,
     opksWf := fun e he =>
-      let ⟨h1, h2, h3, h4, h5, h6⟩ := h.opksWf e he
-      ⟨h1, h2, h3, h4, h5.trans hB, h6.trans hB⟩,
+      let ⟨h1, h2, h3, h4, h5, h6⟩ := h.opksWf e he; ⟨h1, h2, h3, h4, h5.trans hB, h6.trans hB⟩,
     advWf := fun p hp => (h.advWf p hp).trans hB,
     initWf := fun s hs =>
       let ⟨h1, h2, h3, h4⟩ := h.initWf s hs
@@ -1140,7 +707,6 @@ theorem hndlStateInv_mono {S : Setup} {b : QueryBudget} {maxChal B₁ B₂ : ℕ
     respWf := fun r hr =>
       let ⟨h1, h2, h3⟩ := h.respWf r hr
       ⟨partnerKeysLenLe_mono hB h1, drKeyLenLe_mono hB h2, drKeyLenLe_mono hB h3⟩,
-    uOpkWf := h.uOpkWf, uNoOpkWf := h.uNoOpkWf, seenWf := h.seenWf,
     prfWf := fun e he =>
       let ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h.prfWf e he
       ⟨h1, h2, h3.trans hB, h4.trans hB, h5.trans hB,
@@ -1160,19 +726,34 @@ theorem HndlStateInv.dhSum_le_activeMDh {S : Setup} {b : QueryBudget} {maxChal B
     {st : (hndlStateT S).denote} (h : HndlStateInv S b maxChal B st) :
     (vPrins st).length + (vSpks st).length + (vOpks st).length + (vInitSess st).length ≤
       activeMDh S b := by
-  have h1 : (vPrins st).length + (vSpks st).length + (vOpks st).length + (vInitSess st).length ≤
-      activeMOn S b := le_trans h.dhSum h.onLe
-  have h2 : (vPrins st).length + (vSpks st).length + (vOpks st).length + (vInitSess st).length ≤
-      S.N_dh := by
-    have hp : (vPrins st).length ≤ S.N_id := le_trans h.prinsLen (Nat.min_le_right _ _)
-    have hs : (vSpks st).length ≤ S.N_spk_tot :=
-      le_trans h.spksLen (le_trans h.spkLe (Nat.min_le_right _ _))
-    have ho : (vOpks st).length ≤ S.N_opk_tot := le_trans h.opksLen (Nat.min_le_right _ _)
-    have hi : (vInitSess st).length ≤ S.N_send_tot :=
-      le_trans h.initLen (le_trans h.sendLe (Nat.min_le_right _ _))
-    unfold _root_.SignalPqxdh.Setup.N_dh
-    omega
-  exact le_min h1 h2
+  have h1 : _ ≤ activeMOn S b := le_trans h.dhSum h.onLe
+  have hp : (vPrins st).length ≤ S.N_id := le_trans h.prinsLen (Nat.min_le_right _ _)
+  have hs : (vSpks st).length ≤ S.N_spk_tot := le_trans h.spksLen (le_trans h.spkLe (Nat.min_le_right _ _))
+  have ho : (vOpks st).length ≤ S.N_opk_tot := le_trans h.opksLen (Nat.min_le_right _ _)
+  have hi : (vInitSess st).length ≤ S.N_send_tot := le_trans h.initLen (le_trans h.sendLe (Nat.min_le_right _ _))
+  exact le_min h1 (by unfold _root_.SignalPqxdh.Setup.N_dh; omega)
+
+/-- Parameterized response byte-length invariant unifying `HndlRespInv` and `HndlRespHonest`. -/
+@[expose] def HndlRespBounds (S : Setup) (b : QueryBudget) (b32 b64 bPk bCt : ℕ) :
+    (keyIndRT : Ty pqAtomicSig).denote → Prop
+  | .inl () => True
+  | .inr (.inl (a, c)) => a.length ≤ b32 ∧ c.length ≤ b32
+  | .inr (.inr (.inl a)) => a.length ≤ b32
+  | .inr (.inr (.inr (.inl (a, c)))) => a.length ≤ b32 ∧ c.length ≤ b32
+  | .inr (.inr (.inr (.inr (.inl bu)))) =>
+      bu.1.length ≤ b32 ∧ bu.2.2.1.length ≤ b32 ∧ bu.2.2.2.1.length ≤ b64 ∧
+      bu.2.2.2.2.1 = none ∧ bu.2.2.2.2.2.2.1.length ≤ bPk ∧ bu.2.2.2.2.2.2.2.length ≤ b64
+  | .inr (.inr (.inr (.inr (.inr (.inl hdr))))) =>
+      hdr.1.length ≤ b32 ∧ hdr.2.1.length ≤ b32 ∧ hdr.2.2.2.2.2.length ≤ bCt
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inl (dk, hdr))))))) =>
+      DrKeyLenLe b32 dk ∧ hdr.1.length ≤ b32 ∧ hdr.2.1.length ≤ b32 ∧ hdr.2.2.2.2.2.length ≤ bCt
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ()))))))) => True
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl dk)))))))) => DrKeyLenLe b32 dk
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (l1, l2, l3, l4)))))))))) =>
+      l1.length + l2.length + l3.length + l4.length ≤ activeMDh S b ∧
+      (∀ x ∈ l1, x.length = 32) ∧ (∀ x ∈ l2, x.length = 32) ∧
+      (∀ x ∈ l3, x.length = 32) ∧ (∀ x ∈ l4, x.length = 32)
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr sk))))))))) => sk.length ≤ b32
 
 /-- Response invariant for worst-case `hndl*NativeAns keyIndAnsCap` runs (`B = 14563`). -/
 @[expose] def HndlRespInv (S : Setup) (b : QueryBudget) (B : ℕ) :
@@ -1209,8 +790,7 @@ theorem HndlStateInv.dhSum_le_activeMDh {S : Setup} {b : QueryBudget} {maxChal B
   | .inr (.inr (.inr (.inr (.inr (.inl hdr))))) =>
       hdr.1.length ≤ 32 ∧ hdr.2.1.length ≤ 32 ∧ hdr.2.2.2.2.2.length ≤ kyberCtLen
   | .inr (.inr (.inr (.inr (.inr (.inr (.inl (dk, hdr))))))) =>
-      DrKeyLenLe 32 dk ∧ hdr.1.length ≤ 32 ∧ hdr.2.1.length ≤ 32 ∧
-      hdr.2.2.2.2.2.length ≤ kyberCtLen
+      DrKeyLenLe 32 dk ∧ hdr.1.length ≤ 32 ∧ hdr.2.1.length ≤ 32 ∧ hdr.2.2.2.2.2.length ≤ kyberCtLen
   | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ()))))))) => True
   | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl dk)))))))) => DrKeyLenLe 32 dk
   | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (l1, l2, l3, l4)))))))))) =>
@@ -1218,6 +798,16 @@ theorem HndlStateInv.dhSum_le_activeMDh {S : Setup} {b : QueryBudget} {maxChal B
       (∀ x ∈ l1, x.length = 32) ∧ (∀ x ∈ l2, x.length = 32) ∧
       (∀ x ∈ l3, x.length = 32) ∧ (∀ x ∈ l4, x.length = 32)
   | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr sk))))))))) => sk.length ≤ 32
+
+theorem hndlRespInv_to_bounds {S : Setup} {b : QueryBudget} {B : ℕ}
+    {r : (keyIndRT : Ty pqAtomicSig).denote} (hr : HndlRespInv S b B r) :
+    HndlRespBounds S b B B B B r := by
+  rcases r with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;> exact hr
+
+theorem hndlRespHonest_to_bounds {S : Setup} {b : QueryBudget}
+    {r : (keyIndRT : Ty pqAtomicSig).denote} (hr : HndlRespHonest S b r) :
+    HndlRespBounds S b 32 64 kyberPkLen kyberCtLen r := by
+  rcases r with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;> exact hr
 
 private theorem encode_list_bytes32_len (l : List Bytes) (h : ∀ x ∈ l, x.length = 32) :
     (BitCodec.encode l).length = 290 * l.length + 1 := by
@@ -1227,104 +817,101 @@ private theorem encode_list_bytes32_len (l : List Bytes) (h : ∀ x ∈ l, x.len
       have ha : a.length = 32 := h a List.mem_cons_self
       have ht := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
       change (true :: (BitCodec.encode a ++ BitCodec.encode t)).length = _
-      simp only [List.length_cons, List.length_append, encode_bytes_len, ha, ht]
-      omega
+      simp only [List.length_cons, List.length_append, encode_bytes_len, ha, ht]; omega
 
-private theorem encode_nat_tag_le_12 {k : ℕ} (hk : k ≤ 10) : (BitCodec.encode k).length ≤ 12 := by
-  refine (encode_nat_length_le k).trans ?_
-  interval_cases k <;> decide
+private theorem encode_nat_tag_le_12 (k : ℕ) (hk : k ≤ 10) : (BitCodec.encode k).length ≤ 12 := by
+  refine (encode_nat_length_le k).trans ?_; interval_cases k <;> decide
 
 private theorem encode_opt_u32_len_le (o : Option UInt32) : (BitCodec.encode o).length ≤ 34 := by
   cases o with
   | none => rw [encode_option_none_len]; decide
   | some u => rw [encode_option_some_len, encode_uint32_session_len]; decide
 
+/-- Per-constructor bit-length upper bound formula for `rdec_encode_len_le_of_bounds`. -/
+@[expose] def hndlRespBitBound (S : Setup) (b : QueryBudget) (b32 b64 bPk bCt : ℕ) :
+    (keyIndRT : Ty pqAtomicSig).denote → ℕ
+  | .inr (.inr (.inr (.inr (.inl _)))) => 84 + 18 * b32 + 18 * b64 + 9 * bPk
+  | .inr (.inr (.inr (.inr (.inr (.inl _))))) => 115 + 18 * b32 + 9 * bCt
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inl _)))))) => 118 + 45 * b32 + 9 * bCt
+  | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl _))))))))) =>
+      16 + 290 * activeMDh S b
+  | _ => 15 + 27 * b32
+
+private theorem encode_drKey_len_le {b32 : ℕ} {dk : (drKeyT : Ty pqAtomicSig).denote}
+    (h1 : dk.1.length ≤ b32) (h2 : dk.2.1.length ≤ b32) (h3 : dk.2.2.length ≤ b32) :
+    (BitCodec.encode (@_root_.ReductionDsl.drKeyOfV 0 Empty dk)).length ≤ 3 + 27 * b32 := by
+  change (BitCodec.encode dk.1 ++ BitCodec.encode dk.2.1 ++ BitCodec.encode dk.2.2).length ≤ _
+  simp only [List.length_append, encode_bytes_len dk.1, encode_bytes_len dk.2.1, encode_bytes_len dk.2.2]; omega
+
+private theorem encode_hdr_len_le {b32 bCt : ℕ} {hdr : (_root_.ReductionDsl.hdrT : Ty pqAtomicSig).denote}
+    (h1 : hdr.1.length ≤ b32) (h2 : hdr.2.1.length ≤ b32) (h3 : hdr.2.2.2.2.2.length ≤ bCt) :
+    (BitCodec.encode (@_root_.ReductionDsl.hdrOfV 0 Empty hdr)).length ≤ 103 + 18 * b32 + 9 * bCt := by
+  have ho := encode_opt_u32_len_le hdr.2.2.2.1
+  change (BitCodec.encode hdr.1 ++ BitCodec.encode hdr.2.1 ++ BitCodec.encode hdr.2.2.1 ++
+    BitCodec.encode hdr.2.2.2.1 ++ BitCodec.encode hdr.2.2.2.2.1 ++ BitCodec.encode hdr.2.2.2.2.2).length ≤ _
+  simp only [List.length_append, encode_bytes_len hdr.1, encode_bytes_len hdr.2.1,
+    encode_bytes_len hdr.2.2.2.2.2, encode_uint32_session_len hdr.2.2.1, encode_uint32_session_len hdr.2.2.2.2.1]
+  omega
+
+/-- Unified per-constructor wire bit-length bound for `(pqKeyIndCodec S).rdec q r` from
+`HndlRespBounds S b b32 b64 bPk bCt r` (reused for both honest and tight native bounds). -/
+theorem rdec_encode_len_le_of_bounds {S : Setup} {b : QueryBudget} {b32 b64 bPk bCt : ℕ}
+    (q : KeyIndQuery S) {r : (keyIndRT : Ty pqAtomicSig).denote}
+    (hr : HndlRespBounds S b b32 b64 bPk bCt r) :
+    (BitCodec.encode ((pqKeyIndCodec S).rdec q r)).length ≤
+      hndlRespBitBound S b b32 b64 bPk bCt r := by
+  have ht := encode_nat_tag_le_12
+  rcases r with ⟨⟩ | ⟨a, c⟩ | a | ⟨a, c⟩ | bu | hdr | ⟨dk, hdr⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
+  · have := ht 0 (by decide); exact this.trans (by dsimp [hndlRespBitBound]; omega)
+  · have := ht 1 (by decide); rcases hr with ⟨ha, hc⟩
+    have := encode_bytes_len a; have := encode_bytes_len c
+    change (BitCodec.encode (1 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · have := ht 2 (by decide); have ha : a.length ≤ b32 := hr; have := encode_bytes_len a
+    change (BitCodec.encode (2 : ℕ) ++ BitCodec.encode a).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · have := ht 3 (by decide); rcases hr with ⟨ha, hc⟩
+    have := encode_bytes_len a; have := encode_bytes_len c
+    change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · rcases bu with ⟨ik, sid, spk, ssig, opk?, pqid, pqpk, pqsig⟩
+    rcases hr with ⟨h1, h2, h3, hOpk, h4, h5⟩; dsimp only at h1 h2 h3 hOpk h4 h5; subst hOpk
+    have := ht 4 (by decide)
+    change (BitCodec.encode (4 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode sid ++
+      BitCodec.encode spk ++ BitCodec.encode ssig ++ BitCodec.encode (none : Option (UInt32 × Bytes)) ++
+      BitCodec.encode pqid ++ BitCodec.encode pqpk ++ BitCodec.encode pqsig)).length ≤ _
+    simp only [hndlRespBitBound, List.length_append, encode_bytes_len ik, encode_bytes_len spk,
+      encode_bytes_len ssig, encode_bytes_len pqpk, encode_bytes_len pqsig,
+      encode_uint32_session_len sid, encode_uint32_session_len pqid,
+      encode_option_none_len]; omega
+  · rcases hr with ⟨h1, h2, h3⟩; have := ht 5 (by decide); have := encode_hdr_len_le h1 h2 h3
+    change (BitCodec.encode (5 : ℕ) ++ BitCodec.encode _).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · rcases hr with ⟨⟨hdk1, hdk2, hdk3⟩, h1, h2, h3⟩; have := ht 6 (by decide)
+    have := encode_drKey_len_le hdk1 hdk2 hdk3; have := encode_hdr_len_le h1 h2 h3
+    change (BitCodec.encode (6 : ℕ) ++ BitCodec.encode _ ++ BitCodec.encode _).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · have := ht 7 (by decide); exact this.trans (by dsimp [hndlRespBitBound]; omega)
+  · rcases hr with ⟨hdk1, hdk2, hdk3⟩; have := ht 8 (by decide); have := encode_drKey_len_le hdk1 hdk2 hdk3
+    change (BitCodec.encode (8 : ℕ) ++ BitCodec.encode _).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+  · rcases hr with ⟨hSum, h1, h2, h3, h4⟩; have := ht 9 (by decide)
+    change (BitCodec.encode (9 : ℕ) ++ BitCodec.encode l1 ++ BitCodec.encode l2 ++
+      BitCodec.encode l3 ++ BitCodec.encode l4).length ≤ _
+    simp only [hndlRespBitBound, List.length_append, encode_list_bytes32_len l1 h1,
+      encode_list_bytes32_len l2 h2, encode_list_bytes32_len l3 h3, encode_list_bytes32_len l4 h4]; omega
+  · have := ht 10 (by decide); have hskL : sk.length ≤ b32 := hr; have := encode_bytes_len sk
+    change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode sk).length ≤ _
+    simp only [hndlRespBitBound, List.length_append]; omega
+
 /-- Exact bit-length bound for `HndlRespHonest`: ALWAYS `≤ hndlKeyIndAnsBound S b n`! -/
 theorem hndlRespHonest_encode_len_le {S : Setup} {b : QueryBudget} {n : ℕ}
     (q : KeyIndQuery S) {r : (keyIndRT : Ty pqAtomicSig).denote} (hr : HndlRespHonest S b r) :
     (BitCodec.encode ((pqKeyIndCodec S).rdec q r)).length ≤ hndlKeyIndAnsBound S b n := by
-  have hBase : 2 ^ 16 ≤ hndlKeyIndAnsBound S b n := by
-    unfold hndlKeyIndAnsBound; omega
-  have hDh : 16 + 290 * activeMDh S b ≤ hndlKeyIndAnsBound S b n := by
-    unfold hndlKeyIndAnsBound activeMDh activeMOn; omega
-  rcases r with ⟨⟩ | ⟨a, c⟩ | a | ⟨a, c⟩ | bu | hdr | ⟨dk, hdr⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
-  · have ht := encode_nat_tag_le_12 (k := 0) (by decide)
-    change (BitCodec.encode (0 : ℕ)).length ≤ _; omega
-  · have ht := encode_nat_tag_le_12 (k := 1) (by decide)
-    have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-    rcases hr with ⟨ha, hc⟩
-    change (BitCodec.encode (1 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-    simp only [List.length_append]; omega
-  · have ht := encode_nat_tag_le_12 (k := 2) (by decide)
-    have h1 := encode_bytes_len a
-    have ha : a.length ≤ 32 := hr
-    change (BitCodec.encode (2 : ℕ) ++ BitCodec.encode a).length ≤ _
-    simp only [List.length_append]; omega
-  · have ht := encode_nat_tag_le_12 (k := 3) (by decide)
-    have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-    rcases hr with ⟨ha, hc⟩
-    change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-    simp only [List.length_append]; omega
-  · rcases bu with ⟨ik, sid, spk, ssig, opk?, pqid, pqpk, pqsig⟩
-    rcases hr with ⟨h1, h2, h3, hOpk, h4, h5⟩
-    dsimp only at h1 h2 h3 hOpk h4 h5
-    subst hOpk
-    have ht := encode_nat_tag_le_12 (k := 4) (by decide)
-    have hik := encode_bytes_len ik; have hspk := encode_bytes_len spk
-    have hssig := encode_bytes_len ssig; have hpqpk := encode_bytes_len pqpk
-    have hpqsig := encode_bytes_len pqsig
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (4 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode sid ++
-      BitCodec.encode spk ++ BitCodec.encode ssig ++ BitCodec.encode (none : Option (UInt32 × Bytes)) ++
-      BitCodec.encode pqid ++ BitCodec.encode pqpk ++ BitCodec.encode pqsig)).length ≤ _
-    simp only [List.length_append, encode_option_none_len]
-    simp only [kyberPkLen] at h4; omega
-  · rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-    rcases hr with ⟨h1, h2, h3⟩
-    dsimp only at h1 h2 h3
-    have ht := encode_nat_tag_le_12 (k := 5) (by decide)
-    have ho := encode_opt_u32_len_le opk?
-    have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (5 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode ek ++
-      BitCodec.encode sid ++ BitCodec.encode opk? ++ BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-    simp only [List.length_append]
-    simp only [kyberCtLen] at h3; omega
-  · rcases dk with ⟨rk, ck, pq⟩
-    rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-    rcases hr with ⟨⟨hdk1, hdk2, hdk3⟩, h1, h2, h3⟩
-    dsimp only at hdk1 hdk2 hdk3 h1 h2 h3
-    have ht := encode_nat_tag_le_12 (k := 6) (by decide)
-    have ho := encode_opt_u32_len_le opk?
-    have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-    have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (6 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq) ++
-      (BitCodec.encode ik ++ BitCodec.encode ek ++ BitCodec.encode sid ++ BitCodec.encode opk? ++
-        BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-    simp only [List.length_append]
-    simp only [kyberCtLen] at h3; omega
-  · have ht := encode_nat_tag_le_12 (k := 7) (by decide)
-    change (BitCodec.encode (7 : ℕ)).length ≤ _; omega
-  · rcases dk with ⟨rk, ck, pq⟩
-    rcases hr with ⟨hdk1, hdk2, hdk3⟩
-    dsimp only at hdk1 hdk2 hdk3
-    have ht := encode_nat_tag_le_12 (k := 8) (by decide)
-    have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-    change (BitCodec.encode (8 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq)).length ≤ _
-    simp only [List.length_append]; omega
-  · rcases hr with ⟨hSum, h1, h2, h3, h4⟩
-    have ht := encode_nat_tag_le_12 (k := 9) (by decide)
-    change (BitCodec.encode (9 : ℕ) ++ BitCodec.encode l1 ++ BitCodec.encode l2 ++
-      BitCodec.encode l3 ++ BitCodec.encode l4).length ≤ _
-    simp only [List.length_append, encode_list_bytes32_len l1 h1, encode_list_bytes32_len l2 h2,
-      encode_list_bytes32_len l3 h3, encode_list_bytes32_len l4 h4]
-    omega
-  · have ht := encode_nat_tag_le_12 (k := 10) (by decide)
-    have hsk := encode_bytes_len sk
-    have hskL : sk.length ≤ 32 := hr
-    change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode sk).length ≤ _
-    simp only [List.length_append]; omega
+  refine (rdec_encode_len_le_of_bounds q (hndlRespHonest_to_bounds hr)).trans ?_
+  rcases r with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;>
+    (dsimp only [hndlRespBitBound, hndlKeyIndAnsBound, activeMDh, activeMOn, kyberPkLen, kyberCtLen]
+     omega)
 
 /-- Tag-category predicate for `keyIndRT`: `allowBig` permits tags 4/5/6 (`bundleResp`, `hdrResp`,
 `initUnfreshResp` ≤ `2 ^ 15`); `allowDh` permits tag 9 (`dhSecretsResp` ≤ `hndlKeyIndAnsBound`). -/
@@ -1350,219 +937,44 @@ theorem hndlRespHonest_encode_len_le_budget {S : Setup} {b : QueryBudget} {n : �
     (q : KeyIndQuery S) {r : (keyIndRT : Ty pqAtomicSig).denote}
     (hr : HndlRespHonest S b r) (htag : HndlRespTagMatchesQuery q r) :
     (BitCodec.encode ((pqKeyIndCodec S).rdec q r)).length ≤ hndlKeyIndAnsBudget S b n q := by
+  have hb := rdec_encode_len_le_of_bounds q (hndlRespHonest_to_bounds hr)
   have hGe10 : 2 ^ 10 ≤ hndlKeyIndAnsBudget S b n q := by
     cases q <;> dsimp [hndlKeyIndAnsBudget, hndlKeyIndAnsBound] <;> omega
-  have hSmall : HndlRespTagOK false false r →
-      (BitCodec.encode ((pqKeyIndCodec S).rdec q r)).length ≤ 2 ^ 10 := by
-    intro hs
-    rcases r with ⟨⟩ | ⟨a, c⟩ | a | ⟨a, c⟩ | bu | hdr | ⟨dk, hdr⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
-    · have ht := encode_nat_tag_le_12 (k := 0) (by decide)
-      change (BitCodec.encode (0 : ℕ)).length ≤ _; omega
-    · have ht := encode_nat_tag_le_12 (k := 1) (by decide)
-      have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-      rcases hr with ⟨ha, hc⟩
-      change (BitCodec.encode (1 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-      simp only [List.length_append]; omega
-    · have ht := encode_nat_tag_le_12 (k := 2) (by decide)
-      have h1 := encode_bytes_len a; have ha : a.length ≤ 32 := hr
-      change (BitCodec.encode (2 : ℕ) ++ BitCodec.encode a).length ≤ _
-      simp only [List.length_append]; omega
-    · have ht := encode_nat_tag_le_12 (k := 3) (by decide)
-      have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-      rcases hr with ⟨ha, hc⟩
-      change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-      simp only [List.length_append]; omega
-    · simp [HndlRespTagOK] at hs
-    · simp [HndlRespTagOK] at hs
-    · simp [HndlRespTagOK] at hs
-    · have ht := encode_nat_tag_le_12 (k := 7) (by decide)
-      change (BitCodec.encode (7 : ℕ)).length ≤ _; omega
-    · rcases dk with ⟨rk, ck, pq⟩; rcases hr with ⟨hdk1, hdk2, hdk3⟩
-      dsimp only at hdk1 hdk2 hdk3
-      have ht := encode_nat_tag_le_12 (k := 8) (by decide)
-      have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-      change (BitCodec.encode (8 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq)).length ≤ _
-      simp only [List.length_append]; omega
-    · simp [HndlRespTagOK] at hs
-    · have ht := encode_nat_tag_le_12 (k := 10) (by decide)
-      have hsk := encode_bytes_len sk; have hskL : sk.length ≤ 32 := hr
-      change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode sk).length ≤ _
-      simp only [List.length_append]; omega
-  have hBig : HndlRespTagOK true false r →
-      (BitCodec.encode ((pqKeyIndCodec S).rdec q r)).length ≤ 2 ^ 15 := by
-    intro hb
-    rcases r with ⟨⟩ | ⟨a, c⟩ | a | ⟨a, c⟩ | bu | hdr | ⟨dk, hdr⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
-    · exact (hSmall trivial).trans (by decide)
-    · exact (hSmall trivial).trans (by decide)
-    · exact (hSmall trivial).trans (by decide)
-    · exact (hSmall trivial).trans (by decide)
-    · rcases bu with ⟨ik, sid, spk, ssig, opk?, pqid, pqpk, pqsig⟩
-      rcases hr with ⟨h1, h2, h3, hOpk, h4, h5⟩
-      dsimp only at h1 h2 h3 hOpk h4 h5; subst hOpk
-      have ht := encode_nat_tag_le_12 (k := 4) (by decide)
-      have hik := encode_bytes_len ik; have hspk := encode_bytes_len spk
-      have hssig := encode_bytes_len ssig; have hpqpk := encode_bytes_len pqpk
-      have hpqsig := encode_bytes_len pqsig
-      have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-      change (BitCodec.encode (4 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode sid ++
-        BitCodec.encode spk ++ BitCodec.encode ssig ++ BitCodec.encode (none : Option (UInt32 × Bytes)) ++
-        BitCodec.encode pqid ++ BitCodec.encode pqpk ++ BitCodec.encode pqsig)).length ≤ _
-      simp only [List.length_append, encode_option_none_len]
-      simp only [kyberPkLen] at h4; omega
-    · rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-      rcases hr with ⟨h1, h2, h3⟩; dsimp only at h1 h2 h3
-      have ht := encode_nat_tag_le_12 (k := 5) (by decide)
-      have ho := encode_opt_u32_len_le opk?
-      have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-      have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-      change (BitCodec.encode (5 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode ek ++
-        BitCodec.encode sid ++ BitCodec.encode opk? ++ BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-      simp only [List.length_append]; simp only [kyberCtLen] at h3; omega
-    · rcases dk with ⟨rk, ck, pq⟩; rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-      rcases hr with ⟨⟨hdk1, hdk2, hdk3⟩, h1, h2, h3⟩
-      dsimp only at hdk1 hdk2 hdk3 h1 h2 h3
-      have ht := encode_nat_tag_le_12 (k := 6) (by decide)
-      have ho := encode_opt_u32_len_le opk?
-      have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-      have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-      have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-      change (BitCodec.encode (6 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq) ++
-        (BitCodec.encode ik ++ BitCodec.encode ek ++ BitCodec.encode sid ++ BitCodec.encode opk? ++
-          BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-      simp only [List.length_append]; simp only [kyberCtLen] at h3; omega
-    · exact (hSmall trivial).trans (by decide)
-    · exact (hSmall trivial).trans (by decide)
-    · simp [HndlRespTagOK] at hb
-    · exact (hSmall trivial).trans (by decide)
   cases q with
-  | genSPK _ _ | initiateOPK _ _ _ | initiateNoOPK _ _ _ => exact hBig htag
+  | genSPK _ _ | initiateOPK _ _ _ | initiateNoOPK _ _ _ =>
+      refine hb.trans ?_
+      dsimp only [hndlKeyIndAnsBudget, kyberPkLen, kyberCtLen]
+      dsimp only [HndlRespTagMatchesQuery, HndlRespTagOK] at htag
+      rcases r with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;>
+        (dsimp only [hndlRespBitBound]; first | contradiction | omega)
   | revealDhSecrets => exact hndlRespHonest_encode_len_le .revealDhSecrets hr
-  | _ => exact (hSmall htag).trans hGe10
+  | _ =>
+      refine hb.trans ?_
+      dsimp only [HndlRespTagMatchesQuery, HndlRespTagOK] at htag
+      rcases r with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;>
+        (dsimp only [hndlRespBitBound]; first | contradiction | omega)
 
-/-- Worst-case bit-length bound for `HndlRespInv S b 14563`: ALWAYS `≤ hndlKeyIndIOBound S b n + 10000000`
-(directly discharging `CompileShared.hndlKeyIndRSer_time_le_tsMax`)! -/
-theorem hndlRespInv_bits_len_le {S : Setup} {b : QueryBudget} {w n : ℕ}
-    {r : (keyIndRT : Ty pqAtomicSig).denote} (hr : HndlRespInv S b 14563 r) :
-    ((hndlKeyIndRSer w []).bits r).length ≤ hndlKeyIndIOBound S b n + 10000000 := by
-  rw [hndlKeyIndRSer_bits w [] (KeyIndQuery.roQuery (S := S) []) r]
-  have hDh : 16 + 290 * activeMDh S b ≤ hndlKeyIndIOBound S b n := by
-    unfold hndlKeyIndIOBound hndlKeyIndAnsBound activeMDh activeMOn; omega
-  rcases r with ⟨⟩ | ⟨a, c⟩ | a | ⟨a, c⟩ | bu | hdr | ⟨dk, hdr⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
-  · have ht := encode_nat_tag_le_12 (k := 0) (by decide)
-    change (BitCodec.encode (0 : ℕ)).length ≤ _; omega
-  · have ht := encode_nat_tag_le_12 (k := 1) (by decide)
-    have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-    rcases hr with ⟨ha, hc⟩
-    change (BitCodec.encode (1 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-    simp only [List.length_append]; omega
-  · have ht := encode_nat_tag_le_12 (k := 2) (by decide)
-    have h1 := encode_bytes_len a
-    have ha : a.length ≤ 14563 := hr
-    change (BitCodec.encode (2 : ℕ) ++ BitCodec.encode a).length ≤ _
-    simp only [List.length_append]; omega
-  · have ht := encode_nat_tag_le_12 (k := 3) (by decide)
-    have h1 := encode_bytes_len a; have h2 := encode_bytes_len c
-    rcases hr with ⟨ha, hc⟩
-    change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode c).length ≤ _
-    simp only [List.length_append]; omega
-  · rcases bu with ⟨ik, sid, spk, ssig, opk?, pqid, pqpk, pqsig⟩
-    rcases hr with ⟨h1, h2, h3, hOpk, h4, h5⟩
-    dsimp only at h1 h2 h3 hOpk h4 h5
-    subst hOpk
-    have ht := encode_nat_tag_le_12 (k := 4) (by decide)
-    have hik := encode_bytes_len ik; have hspk := encode_bytes_len spk
-    have hssig := encode_bytes_len ssig; have hpqpk := encode_bytes_len pqpk
-    have hpqsig := encode_bytes_len pqsig
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (4 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode sid ++
-      BitCodec.encode spk ++ BitCodec.encode ssig ++ BitCodec.encode (none : Option (UInt32 × Bytes)) ++
-      BitCodec.encode pqid ++ BitCodec.encode pqpk ++ BitCodec.encode pqsig)).length ≤ _
-    simp only [List.length_append, encode_option_none_len]
-    omega
-  · rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-    rcases hr with ⟨h1, h2, h3⟩
-    dsimp only at h1 h2 h3
-    have ht := encode_nat_tag_le_12 (k := 5) (by decide)
-    have ho := encode_opt_u32_len_le opk?
-    have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (5 : ℕ) ++ (BitCodec.encode ik ++ BitCodec.encode ek ++
-      BitCodec.encode sid ++ BitCodec.encode opk? ++ BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-    simp only [List.length_append]
-    omega
-  · rcases dk with ⟨rk, ck, pq⟩
-    rcases hdr with ⟨ik, ek, sid, opk?, pqid, ct⟩
-    rcases hr with ⟨⟨hdk1, hdk2, hdk3⟩, h1, h2, h3⟩
-    dsimp only at hdk1 hdk2 hdk3 h1 h2 h3
-    have ht := encode_nat_tag_le_12 (k := 6) (by decide)
-    have ho := encode_opt_u32_len_le opk?
-    have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-    have hik := encode_bytes_len ik; have hek := encode_bytes_len ek; have hct := encode_bytes_len ct
-    have hsid := encode_uint32_session_len sid; have hpqid := encode_uint32_session_len pqid
-    change (BitCodec.encode (6 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq) ++
-      (BitCodec.encode ik ++ BitCodec.encode ek ++ BitCodec.encode sid ++ BitCodec.encode opk? ++
-        BitCodec.encode pqid ++ BitCodec.encode ct)).length ≤ _
-    simp only [List.length_append]
-    omega
-  · have ht := encode_nat_tag_le_12 (k := 7) (by decide)
-    change (BitCodec.encode (7 : ℕ)).length ≤ _; omega
-  · rcases dk with ⟨rk, ck, pq⟩
-    rcases hr with ⟨hdk1, hdk2, hdk3⟩
-    dsimp only at hdk1 hdk2 hdk3
-    have ht := encode_nat_tag_le_12 (k := 8) (by decide)
-    have hrk := encode_bytes_len rk; have hck := encode_bytes_len ck; have hpq := encode_bytes_len pq
-    change (BitCodec.encode (8 : ℕ) ++ (BitCodec.encode rk ++ BitCodec.encode ck ++ BitCodec.encode pq)).length ≤ _
-    simp only [List.length_append]; omega
-  · rcases hr with ⟨hSum, h1, h2, h3, h4⟩
-    have ht := encode_nat_tag_le_12 (k := 9) (by decide)
-    change (BitCodec.encode (9 : ℕ) ++ BitCodec.encode l1 ++ BitCodec.encode l2 ++
-      BitCodec.encode l3 ++ BitCodec.encode l4).length ≤ _
-    simp only [List.length_append, encode_list_bytes32_len l1 h1, encode_list_bytes32_len l2 h2,
-      encode_list_bytes32_len l3 h3, encode_list_bytes32_len l4 h4]
-    omega
-  · have ht := encode_nat_tag_le_12 (k := 10) (by decide)
-    have hsk := encode_bytes_len sk
-    have hskL : sk.length ≤ 14563 := hr
-    change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode sk).length ≤ _
-    simp only [List.length_append]; omega
-
-/-! ### 3.1. Support Helpers for `sampBytes32`, `sampRandom64`, `sampDRKey96`, `sampIndex`, `genNormalSlotsC`, `genChalSlotsC` -/
+/-! ### 3.1. Support Helpers for `sampBytes32`, `sampDRKey96`, `sampIndex`, `genNormalSlotsC`, `genChalSlotsC` -/
 
 theorem mem_gsupp_sampBytes32 {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {bs : Bytes}
-    (h : bs ∈ gsupp (pqAuthChalIface C) A (wireEval (ActiveProgs.sampBytes32 (C := C)) ρ)) :
+    (h : bs ∈ gsupp (pqAuthChalIface C) A (wireEval (sampBytes32 (C := C)) ρ)) :
     bs.length = 32 := by
-  simp only [ActiveProgs.sampBytes32, bindV, wireEval] at h
-  obtain ⟨bv, -, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  change (_root_.SignalPqxdh.word256ToBytes bv).length = 32
-  unfold _root_.SignalPqxdh.word256ToBytes
+  simp only [sampBytes32, bindV, wireEval] at h
+  obtain ⟨bv, -, hret⟩ := mem_gsupp_bind h
+  have hEq := mem_gsupp_pure hret; subst hEq
   exact List.length_ofFn
-
-theorem mem_gsupp_sampRandom64 {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
-    {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {bs : Bytes}
-    (h : bs ∈ gsupp (pqAuthChalIface C) A (wireEval (ActiveProgs.sampRandom64 (C := C)) ρ)) :
-    bs.length = 64 := by
-  simp only [ActiveProgs.sampRandom64, bindV, wireEval] at h
-  obtain ⟨b1, h1, h⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  obtain ⟨b2, h2, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  change (b1 ++ b2).length = 64
-  rw [List.length_append, mem_gsupp_sampBytes32 h1, mem_gsupp_sampBytes32 h2]
 
 theorem mem_gsupp_sampDRKey96 {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {dk : (drKeyT : Ty pqAtomicSig).denote}
-    (h : dk ∈ gsupp (pqAuthChalIface C) A (wireEval (ActiveProgs.sampDRKey96 (C := C)) ρ)) :
+    (h : dk ∈ gsupp (pqAuthChalIface C) A (wireEval (sampDRKey96 (C := C)) ρ)) :
     DrKeyLenLe 32 dk := by
-  simp only [ActiveProgs.sampDRKey96, bindV, wireEval] at h
-  obtain ⟨k1, h1, h⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  obtain ⟨k2, h2, h⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  obtain ⟨k3, h3, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  simp only [DrKeyLenLe, Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
+  simp only [sampDRKey96, bindV, wireEval] at h
+  obtain ⟨k1, h1, h⟩ := mem_gsupp_bind h
+  obtain ⟨k2, h2, h⟩ := mem_gsupp_bind h
+  obtain ⟨k3, h3, hret⟩ := mem_gsupp_bind h
+  have hEq := mem_gsupp_pure hret; subst hEq
+  simp only [DrKeyLenLe, Expr.eval, hv, HExt.wk, Env.get]
   exact ⟨by rw [mem_gsupp_sampBytes32 h1], by rw [mem_gsupp_sampBytes32 h2],
     by rw [mem_gsupp_sampBytes32 h3]⟩
 
@@ -1570,38 +982,20 @@ theorem mem_gsupp_sampIndex_lt {C : ChallengerOracle} {A : AnsPred (pqAuthChalIf
     {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {N k : ℕ} (hN : 0 < N)
     (h : k ∈ gsupp (pqAuthChalIface C) A (wireEval (sampIndex (C := C) N) ρ)) :
     k < N := by
-  have h1 := Computational.Proofs.WordRAM.Compile.GsuppFits.gsupp_coins_subset A _ h
+  have h1 := gsupp_coins_subset A _ h
   have : NeZero N := ⟨Nat.ne_of_gt hN⟩
   change k ∈ support (if h' : 0 < N then
       letI : NeZero N := ⟨Nat.ne_of_gt h'⟩
-      (do let x ← ($ᵗ (Fin N) : ProbComp (Fin N)); pure x.val)
-    else pure 0) at h1
+      (do let x ← ($ᵗ (Fin N) : ProbComp (Fin N)); pure x.val) else pure 0) at h1
   simp only [hN, ↓reduceDIte, mem_support_bind_iff] at h1
-  rcases h1 with ⟨f, -, h2⟩
-  rw [mem_support_pure_iff] at h2
-  subst h2
-  exact f.isLt
-
-theorem mem_gsupp_sampIndex {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
-    {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {N k : ℕ}
-    (h : k ∈ gsupp (pqAuthChalIface C) A (wireEval (sampIndex (C := C) N) ρ)) :
-    k ≤ N := by
-  by_cases hN : 0 < N
-  · exact Nat.le_of_lt (mem_gsupp_sampIndex_lt hN h)
-  · have h1 := Computational.Proofs.WordRAM.Compile.GsuppFits.gsupp_coins_subset A _ h
-    change k ∈ support (if h' : 0 < N then
-        letI : NeZero N := ⟨Nat.ne_of_gt h'⟩
-        (do let x ← ($ᵗ (Fin N) : ProbComp (Fin N)); pure x.val)
-      else pure 0) at h1
-    simp only [hN, ↓reduceDIte, mem_support_pure_iff] at h1
-    omega
+  rcases h1 with ⟨f, -, h2⟩; rw [mem_support_pure_iff] at h2; subst h2; exact f.isLt
 
 theorem mem_gsupp_query {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {A : AnsPred I} {Γ : List (Ty pqAtomicSig)} {g : I.Tag} {e : Expr pqAtomicOps Γ (I.dom g)}
     {ρ : Env Γ} {y : (I.cod g).denote}
     (h : y ∈ gsupp I A (wireEval (Comp.query g e) ρ)) :
     A g (e.eval ρ) y :=
-  Computational.Proofs.WordRAM.Compile.GsuppFits.gsupp_query_inr_subset A g (e.eval ρ) h
+  gsupp_query_inr_subset A g (e.eval ρ) h
 
 private theorem iterM_gsupp_inv {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {A : AnsPred I} {α : Type} {f : α → OracleComp (unifSpec + wireSpec I) α}
@@ -1610,203 +1004,189 @@ private theorem iterM_gsupp_inv {ι : Type} {T : OracleSpec ι} {I : Iface pqAto
     ∀ k res, res ∈ gsupp I A (_root_.ReductionDsl.iterM f k init) → P k res := by
   intro k
   induction k with
-  | zero =>
-      intro res h
-      have he := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure h
-      subst he; exact h0
+  | zero => intro res h; have he := mem_gsupp_pure h; subst he; exact h0
   | succ k ih =>
       intro res h
-      rw [Computational.Proofs.WordRAM.Compile.CompFitsVal.iterM_succ_right] at h
-      obtain ⟨a, ha, hb⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
+      rw [iterM_succ_right] at h
+      obtain ⟨a, ha, hb⟩ := mem_gsupp_bind h
       exact hStep k a res (ih a ha) hb
+
+private theorem mem_gsupp_sampIndex_max_le {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
+    {Γ : List (Ty pqAtomicSig)} {ρ : Env Γ} {N k : ℕ}
+    (h : k ∈ gsupp (pqAuthChalIface C) A (wireEval (sampIndex (C := C) (max N 1)) ρ)) :
+    k ≤ N := by
+  have hlt := mem_gsupp_sampIndex_lt (lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) h
+  omega
+
+private theorem slotStep_cons_inv {Psl : ℕ → kemSlotT.denote → Prop}
+    (hMono : ∀ {k sl}, Psl k sl → Psl (k + 1) sl) {k : ℕ} {a : ℕ × List kemSlotT.denote}
+    (ha : a.1 = k ∧ a.2.length ≤ k ∧ ∀ sl ∈ a.2, Psl k sl) {sl0 : kemSlotT.denote}
+    (hNew : Psl (k + 1) sl0) :
+    (a.1 + 1, sl0 :: a.2).1 = k + 1 ∧ (a.1 + 1, sl0 :: a.2).2.length ≤ k + 1 ∧
+      ∀ sl ∈ (a.1 + 1, sl0 :: a.2).2, Psl (k + 1) sl :=
+  ⟨by omega, by simp; omega, fun sl hsl => by
+    rcases List.mem_cons.mp hsl with rfl | hOld; exact hNew; exact hMono (ha.2.2 sl hOld)⟩
+
+local macro "slot_encaps_step" hM:ident hN:ident a:ident ha:ident hS:ident k:ident : tactic =>
+  `(tactic| (
+    obtain ⟨_, -, $hS⟩ := mem_gsupp_bind $hS
+    obtain ⟨randSs, hRand, $hS⟩ := mem_gsupp_bind $hS
+    obtain ⟨enc?, hEncG, $hS⟩ := mem_gsupp_bind $hS
+    cases enc? with
+    | none =>
+        have hEq := mem_gsupp_pure $hS; subst hEq
+        exact ⟨by simp [Expr.eval, hv, HExt.wk, ($ha).1], by simp [Expr.eval, hv, HExt.wk]; omega,
+          fun sl hsl => $hM (($ha).2.2 sl (by simpa [Expr.eval, hv, HExt.wk, Env.get] using hsl))⟩
+    | some p =>
+        have hEq := mem_gsupp_pure $hS; subst hEq
+        simpa only [ActiveProgs.wkE, exprRename, Expr.eval, hv, HExt.wk, Env.get] using
+          slotStep_cons_inv (sl0 := (($a).1, p.2, p.1, randSs)) $hM $ha
+            (by rw [($ha).1]; exact $hN $k p.1 p.2 randSs ⟨_, mem_gsupp_query hEncG⟩ (mem_gsupp_sampBytes32 hRand))))
+
+private theorem mem_gsupp_genNormalSlotsC_aux {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
+    {Psl : ℕ → kemSlotT.denote → Prop}
+    (hMono : ∀ {k sl}, Psl k sl → Psl (k + 1) sl)
+    (hNew : ∀ k ss ct randSs, (∃ x, A (.inl (.inl .kemEncaps)) x (some (ss, ct))) → randSs.length = 32 →
+      Psl (k + 1) (k, ct, ss, randSs))
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    (pqPk : Var Γ₀ (PB 1568)) (ρ : Env Γ) {slots : List kemSlotT.denote}
+    (h : slots ∈ gsupp (pqAuthChalIface C) A (wireEval (genNormalSlotsC (C := C) M_send pqPk) ρ)) :
+    slots.length ≤ M_send ∧ ∀ sl ∈ slots, Psl M_send sl := by
+  simp only [genNormalSlotsC, bindV, wireEval] at h
+  obtain ⟨res, hIter, hret⟩ := mem_gsupp_bind h; obtain rfl := mem_gsupp_pure hret
+  have hRes := iterM_gsupp_inv
+    (P := fun k (acc : ℕ × List kemSlotT.denote) => acc.1 = k ∧ acc.2.length ≤ k ∧ ∀ sl ∈ acc.2, Psl k sl)
+    ⟨rfl, le_rfl, fun _ hM => by simp [Expr.eval] at hM⟩
+    (fun k a _ ha hStep => by slot_encaps_step hMono hNew a ha hStep k) M_send res hIter
+  exact ⟨hRes.2.1, hRes.2.2⟩
 
 theorem mem_gsupp_genNormalSlotsC {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     {B : ℕ} (hB32 : 32 ≤ B)
     (hEnc : ∀ x y, A (.inl (.inl .kemEncaps)) x y → match y with
       | none => True | some (ss, ct) => ss.length ≤ B ∧ ct.length ≤ B)
-    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [ActiveProgs.HExt Γ₀ Γ]
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
     (pqPk : Var Γ₀ (PB 1568)) (ρ : Env Γ) {slots : List kemSlotT.denote}
     (h : slots ∈ gsupp (pqAuthChalIface C) A
       (wireEval (genNormalSlotsC (C := C) M_send pqPk) ρ)) :
     slots.length ≤ M_send ∧
     (∀ sl ∈ slots, sl.1 ≤ M_send ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B) := by
-  simp only [genNormalSlotsC, bindV, wireEval] at h
-  obtain ⟨res, hIter, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  have hRes := iterM_gsupp_inv
-    (P := fun k (acc : ℕ × List kemSlotT.denote) =>
-      acc.1 = k ∧ acc.2.length ≤ k ∧
-      ∀ sl ∈ acc.2, sl.1 < k ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B)
-    ⟨rfl, le_rfl, fun _ hM => by simp [Expr.eval] at hM⟩
-    (fun k a acc ⟨ha1, haLen, haWf⟩ hStep => by
-      obtain ⟨coins, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      obtain ⟨randSs, hRand, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      obtain ⟨enc?, hEncG, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      have hRandL := mem_gsupp_sampBytes32 hRand
-      have hEncB := hEnc _ _ (mem_gsupp_query hEncG)
-      cases enc? with
-      | none =>
-          have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-          subst hE
-          simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
-          refine ⟨by omega, by omega, fun sl hsl => ?_⟩
-          obtain ⟨h1, h2, h3, h4⟩ := haWf sl hsl
-          exact ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩
-      | some p =>
-          have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-          subst hE
-          simp only [ActiveProgs.wkE, Computational.Proofs.SignalPqxdh.AtomicLift.exprRename,
-            Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get, List.length_cons]
-          refine ⟨by omega, by omega, fun sl hsl => ?_⟩
-          rcases List.mem_cons.mp hsl with rfl | hslOld
-          · exact ⟨by dsimp only; rw [ha1]; exact Nat.lt_succ_self k, hEncB.2, hEncB.1,
-              by dsimp only; omega⟩
-          · obtain ⟨h1, h2, h3, h4⟩ := haWf sl hslOld
-            exact ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩)
-    M_send res hIter
-  exact ⟨hRes.2.1, fun sl hsl => let ⟨h1, h2, h3, h4⟩ := hRes.2.2 sl hsl; ⟨Nat.le_of_lt h1, h2, h3, h4⟩⟩
+  have hRes := mem_gsupp_genNormalSlotsC_aux
+    (Psl := fun k sl => sl.1 < k ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B)
+    (fun ⟨h1, h2, h3, h4⟩ => ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩)
+    (fun k ss ct randSs ⟨x, hA⟩ hR =>
+      let ⟨hSs, hCt⟩ := hEnc x _ hA; ⟨Nat.lt_succ_self k, hCt, hSs, by dsimp only; omega⟩)
+    M_send pqPk ρ h
+  exact ⟨hRes.1, fun sl hsl => let ⟨h1, h2, h3, h4⟩ := hRes.2 sl hsl; ⟨Nat.le_of_lt h1, h2, h3, h4⟩⟩
 
 theorem mem_gsupp_genNormalSlotsC_honest {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     (hEnc : ∀ x y, A (.inl (.inl .kemEncaps)) x y → match y with
       | none => True | some (ss, ct) => ss.length = 32 ∧ ct.length = kyberCtLen)
-    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [ActiveProgs.HExt Γ₀ Γ]
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
     (pqPk : Var Γ₀ (PB 1568)) (ρ : Env Γ) {slots : List kemSlotT.denote}
     (h : slots ∈ gsupp (pqAuthChalIface C) A
       (wireEval (genNormalSlotsC (C := C) M_send pqPk) ρ)) :
-    ∀ sl ∈ slots, sl.2.1.length = kyberCtLen := by
-  simp only [genNormalSlotsC, bindV, wireEval] at h
-  obtain ⟨res, hIter, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  exact iterM_gsupp_inv
-    (P := fun _ (acc : ℕ × List kemSlotT.denote) => ∀ sl ∈ acc.2, sl.2.1.length = kyberCtLen)
-    (fun _ hM => by simp [Expr.eval] at hM)
-    (fun _ a acc ha hStep => by
-      obtain ⟨_, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      obtain ⟨_, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      obtain ⟨enc?, hEncG, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-      have hEncB := hEnc _ _ (mem_gsupp_query hEncG)
-      cases enc? with
-      | none =>
-          have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-          subst hE; exact ha
-      | some p =>
-          have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-          subst hE
-          simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
-          intro sl hsl
-          rcases List.mem_cons.mp hsl with rfl | hslOld
-          · exact hEncB.2
-          · exact ha sl hslOld)
+    ∀ sl ∈ slots, sl.2.1.length = kyberCtLen :=
+  (mem_gsupp_genNormalSlotsC_aux (Psl := fun _ sl => sl.2.1.length = kyberCtLen) id
+    (fun _ _ _ _ ⟨x, hA⟩ _ => (hEnc x _ hA).2) M_send pqPk ρ h).2
+
+private theorem mem_gsupp_genChalSlotsC_aux {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
+    {Psl : ℕ → kemSlotT.denote → Prop}
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
+    (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat)
+    (ρ : Env Γ)
+    (hMono : ∀ {k sl}, Psl k sl → Psl (k + 1) sl)
+    (hChal : ∀ k, Psl (k + 1) (k, ρ.get (wkV ctStar), ρ.get (wkV ssStar), ρ.get (wkV ssStar)))
+    (hNew : ∀ k ss ct randSs,
+      (∃ x, A (.inl (.inl .kemEncaps)) x (some (ss, ct))) → randSs.length = 32 →
+      Psl (k + 1) (k, ct, ss, randSs))
+    {slots : List kemSlotT.denote}
+    (h : slots ∈ gsupp (pqAuthChalIface C) A
+      (wireEval (genChalSlotsC (C := C) M_send pkStar ctStar ssStar sStar) ρ)) :
+    slots.length ≤ M_send ∧ ∀ sl ∈ slots, Psl M_send sl := by
+  simp only [genChalSlotsC, bindV, wireEval] at h
+  obtain ⟨res, hIter, hret⟩ := mem_gsupp_bind h
+  have hEq := mem_gsupp_pure hret; subst hEq
+  have hRes := iterM_gsupp_inv
+    (P := fun k (acc : ℕ × List kemSlotT.denote) =>
+      acc.1 = k ∧ acc.2.length ≤ k ∧ ∀ sl ∈ acc.2, Psl k sl)
+    ⟨rfl, le_rfl, fun _ hM => by simp [Expr.eval] at hM⟩
+    (fun k a acc ha hStep => by
+      split_ifs at hStep
+      · obtain rfl := mem_gsupp_pure hStep
+        simpa only [Expr.eval, hv, HExt.wk, Env.get] using slotStep_cons_inv hMono ha (ha.1 ▸ hChal k)
+      · slot_encaps_step hMono hNew a ha hStep k)
     M_send res hIter
+  exact ⟨hRes.2.1, hRes.2.2⟩
 
 theorem mem_gsupp_genChalSlotsC {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     {B : ℕ} (hB1568 : kyberCtLen ≤ B)
     (hEnc : ∀ x y, A (.inl (.inl .kemEncaps)) x y → match y with
       | none => True | some (ss, ct) => ss.length ≤ B ∧ ct.length ≤ B)
-    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [ActiveProgs.HExt Γ₀ Γ]
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
     (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat)
     (ρ : Env Γ)
-    (hCt : (ρ.get (ActiveProgs.wkV ctStar)).length ≤ kyberCtLen)
-    (hSs : (ρ.get (ActiveProgs.wkV ssStar)).length ≤ 32)
+    (hCt : (ρ.get (wkV ctStar)).length ≤ kyberCtLen)
+    (hSs : (ρ.get (wkV ssStar)).length ≤ 32)
     {slots : List kemSlotT.denote}
     (h : slots ∈ gsupp (pqAuthChalIface C) A
       (wireEval (genChalSlotsC (C := C) M_send pkStar ctStar ssStar sStar) ρ)) :
     slots.length ≤ M_send ∧
     (∀ sl ∈ slots, sl.1 ≤ M_send ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B) := by
-  simp only [genChalSlotsC, bindV, wireEval] at h
-  obtain ⟨res, hIter, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
   have hB32 : 32 ≤ B := le_trans (by decide : 32 ≤ kyberCtLen) hB1568
-  have hRes := iterM_gsupp_inv
-    (P := fun k (acc : ℕ × List kemSlotT.denote) =>
-      acc.1 = k ∧ acc.2.length ≤ k ∧
-      ∀ sl ∈ acc.2, sl.1 < k ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B)
-    ⟨rfl, le_rfl, fun _ hM => by simp [Expr.eval] at hM⟩
-    (fun k a acc ⟨ha1, haLen, haWf⟩ hStep => by
-      split_ifs at hStep
-      · have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-        subst hE
-        simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get, List.length_cons]
-        refine ⟨by omega, by omega, fun sl hsl => ?_⟩
-        rcases List.mem_cons.mp hsl with rfl | hslOld
-        · exact ⟨by dsimp only; rw [ha1]; exact Nat.lt_succ_self k, le_trans hCt hB1568,
-            le_trans hSs hB32, le_trans hSs hB32⟩
-        · obtain ⟨h1, h2, h3, h4⟩ := haWf sl hslOld
-          exact ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩
-      · obtain ⟨_, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        obtain ⟨randSs, hRand, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        obtain ⟨enc?, hEncG, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        have hRandL := mem_gsupp_sampBytes32 hRand
-        have hEncB := hEnc _ _ (mem_gsupp_query hEncG)
-        cases enc? with
-        | none =>
-            have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-            subst hE
-            simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
-            refine ⟨by omega, by omega, fun sl hsl => ?_⟩
-            obtain ⟨h1, h2, h3, h4⟩ := haWf sl hsl
-            exact ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩
-        | some p =>
-            have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-            subst hE
-            simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get, List.length_cons]
-            refine ⟨by omega, by omega, fun sl hsl => ?_⟩
-            rcases List.mem_cons.mp hsl with rfl | hslOld
-            · exact ⟨by dsimp only; rw [ha1]; exact Nat.lt_succ_self k, hEncB.2, hEncB.1,
-                by dsimp only; omega⟩
-            · obtain ⟨h1, h2, h3, h4⟩ := haWf sl hslOld
-              exact ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩)
-    M_send res hIter
-  exact ⟨hRes.2.1, fun sl hsl => let ⟨h1, h2, h3, h4⟩ := hRes.2.2 sl hsl; ⟨Nat.le_of_lt h1, h2, h3, h4⟩⟩
+  have hRes := mem_gsupp_genChalSlotsC_aux
+    (Psl := fun k sl => sl.1 < k ∧ sl.2.1.length ≤ B ∧ sl.2.2.1.length ≤ B ∧ sl.2.2.2.length ≤ B)
+    M_send pkStar ctStar ssStar sStar ρ
+    (fun ⟨h1, h2, h3, h4⟩ => ⟨Nat.lt_succ_of_lt h1, h2, h3, h4⟩)
+    (fun k => ⟨Nat.lt_succ_self k, le_trans hCt hB1568, le_trans hSs hB32, le_trans hSs hB32⟩)
+    (fun k ss ct randSs ⟨x, hA⟩ hR =>
+      let ⟨hSs', hCt'⟩ := hEnc x _ hA; ⟨Nat.lt_succ_self k, hCt', hSs', by dsimp only; omega⟩) h
+  exact ⟨hRes.1, fun sl hsl => let ⟨h1, h2, h3, h4⟩ := hRes.2 sl hsl; ⟨Nat.le_of_lt h1, h2, h3, h4⟩⟩
 
 theorem mem_gsupp_genChalSlotsC_honest {C : ChallengerOracle} {A : AnsPred (pqAuthChalIface C)}
     (hEnc : ∀ x y, A (.inl (.inl .kemEncaps)) x y → match y with
       | none => True | some (ss, ct) => ss.length = 32 ∧ ct.length = kyberCtLen)
-    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [ActiveProgs.HExt Γ₀ Γ]
+    (M_send : ℕ) {Γ₀ Γ : List (Ty pqAtomicSig)} [HExt Γ₀ Γ]
     (pkStar ctStar : Var Γ₀ (PB 1568)) (ssStar : Var Γ₀ (PB 32)) (sStar : Var Γ₀ .nat)
-    (ρ : Env Γ) (hCt : (ρ.get (ActiveProgs.wkV ctStar)).length = kyberCtLen)
+    (ρ : Env Γ) (hCt : (ρ.get (wkV ctStar)).length = kyberCtLen)
     {slots : List kemSlotT.denote}
     (h : slots ∈ gsupp (pqAuthChalIface C) A
       (wireEval (genChalSlotsC (C := C) M_send pkStar ctStar ssStar sStar) ρ)) :
-    ∀ sl ∈ slots, sl.2.1.length = kyberCtLen := by
-  simp only [genChalSlotsC, bindV, wireEval] at h
-  obtain ⟨res, hIter, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind h
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  exact iterM_gsupp_inv
-    (P := fun _ (acc : ℕ × List kemSlotT.denote) => ∀ sl ∈ acc.2, sl.2.1.length = kyberCtLen)
-    (fun _ hM => by simp [Expr.eval] at hM)
-    (fun _ a acc ha hStep => by
-      split_ifs at hStep
-      · have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-        subst hE
-        simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
-        intro sl hsl
-        rcases List.mem_cons.mp hsl with rfl | hslOld
-        · exact hCt
-        · exact ha sl hslOld
-      · obtain ⟨_, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        obtain ⟨_, -, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        obtain ⟨enc?, hEncG, hStep⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hStep
-        have hEncB := hEnc _ _ (mem_gsupp_query hEncG)
-        cases enc? with
-        | none =>
-            have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-            subst hE; exact ha
-        | some p =>
-            have hE := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hStep
-            subst hE
-            simp only [Expr.eval, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get]
-            intro sl hsl
-            rcases List.mem_cons.mp hsl with rfl | hslOld
-            · exact hEncB.2
-            · exact ha sl hslOld)
-    M_send res hIter
+    ∀ sl ∈ slots, sl.2.1.length = kyberCtLen :=
+  (mem_gsupp_genChalSlotsC_aux (Psl := fun _ sl => sl.2.1.length = kyberCtLen)
+    M_send pkStar ctStar ssStar sStar ρ id (fun _ => hCt)
+    (fun _ _ _ _ ⟨x, hA⟩ _ => (hEnc x _ hA).2) h).2
 
 /-! ### 3.2. `init` Establishes `HndlStateInv` & `HndlStateHonest` -/
+
+private theorem emptyState_inv (S : Setup) (b : QueryBudget) (maxChal B : ℕ)
+    (secb : Bool) (bStar sStar : ℕ) (chal : Bytes × Bytes × Bytes)
+    (hbL : bStar ≤ activeMSpk S b) (hsL : sStar ≤ activeMSend S b)
+    (hChal : chal.1.length ≤ kyberPkLen ∧ chal.2.1.length ≤ kyberCtLen ∧ chal.2.2.length ≤ 32) :
+    HndlStateInv S b maxChal B
+      (((([], [], [], []), ([], [])), (([], [], []), secb, bStar, sStar, chal,
+        (0, 0, 0, 0, maxChal), []))) :=
+  { onLe := Nat.zero_le _, spkLe := Nat.zero_le _, sendLe := Nat.zero_le _, recvLe := Nat.zero_le _,
+    remLe := le_rfl, bStarLe := hbL, sStarLe := hsL,
+    prinsLen := Nat.zero_le _, spksLen := Nat.zero_le _, opksLen := Nat.zero_le _,
+    advLen := Nat.zero_le _, initLen := Nat.zero_le _, respLen := Nat.zero_le _,
+    uOpkLen := Nat.zero_le _, uNoOpkLen := Nat.zero_le _, seenLen := Nat.zero_le _,
+    prfLen := Nat.zero_le _, dhSum := Nat.zero_le _, sessSum := Nat.zero_le _,
+    chalLen := hChal,
+    prinsWf := (fun _ hM => nomatch hM), spksWf := (fun _ hM => nomatch hM),
+    opksWf := (fun _ hM => nomatch hM), advWf := (fun _ hM => nomatch hM),
+    initWf := (fun _ hM => nomatch hM), respWf := (fun _ hM => nomatch hM),
+    uOpkWf := (fun _ hM => nomatch hM), uNoOpkWf := (fun _ hM => nomatch hM),
+    seenWf := (fun _ hM => nomatch hM), prfWf := (fun _ hM => nomatch hM) }
+
+private theorem emptyState_honest (S : Setup) (useChal : Bool) (maxChal : ℕ)
+    (secb : Bool) (bStar sStar : ℕ) (chal : Bytes × Bytes × Bytes)
+    (hCt : useChal = true → chal.2.1.length = kyberCtLen) :
+    HndlStateHonest S useChal
+      (((([], [], [], []), ([], [])), (([], [], []), secb, bStar, sStar, chal,
+        (0, 0, 0, 0, maxChal), []))) :=
+  { chalCt := hCt, prinsIk32 := (fun _ hM => nomatch hM), spksCt := (fun _ hM => nomatch hM),
+    initDk32 := (fun _ hM => nomatch hM), respDk32 := (fun _ hM => nomatch hM),
+    prfDk32 := (fun _ hM => nomatch hM) }
 
 theorem hndlKemCcaClampedInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pqKemCcaIface)
     (B : ℕ) (x : Bytes × Bytes × Bytes) {v : Unit × (hndlStateT S).denote}
@@ -1814,85 +1194,43 @@ theorem hndlKemCcaClampedInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pq
     HndlStateInv S b (hndlKemDecQueryBudget S b) B v.2 ∧
     (KemCcaInHonest x → HndlStateHonest S true v.2) := by
   simp only [hndlKemCcaClampedInitC, letV, bindV, wireEval] at hv
-  obtain ⟨safeChal, hSC, hv⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  have hSCeq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hSC
-  obtain ⟨secb, -, hv⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  obtain ⟨bStar, hbStar, hv⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  obtain ⟨sStar, hsStar, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  have hbL : (bStar : ℕ) ≤ activeMSpk S b := by
-    have hlt := mem_gsupp_sampIndex_lt (lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) hbStar
-    dsimp only [Ty.denote] at hlt ⊢; omega
-  have hsL : (sStar : ℕ) ≤ activeMSend S b := by
-    have hlt := mem_gsupp_sampIndex_lt (lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) hsStar
-    dsimp only [Ty.denote] at hlt ⊢; omega
+  obtain ⟨safeChal, hSC, hv⟩ := mem_gsupp_bind hv
+  have hSCeq := mem_gsupp_pure hSC
+  obtain ⟨secb, -, hv⟩ := mem_gsupp_bind hv
+  obtain ⟨bStar, hbStar, hv⟩ := mem_gsupp_bind hv
+  obtain ⟨sStar, hsStar, hret⟩ := mem_gsupp_bind hv
+  have hEq := mem_gsupp_pure hret; subst hEq
+  have hbL := mem_gsupp_sampIndex_max_le hbStar
+  have hsL := mem_gsupp_sampIndex_max_le hsStar
   have hSafeLen : safeChal.1.length ≤ kyberPkLen ∧ safeChal.2.1.length ≤ kyberCtLen ∧
       safeChal.2.2.length ≤ 32 := by
     subst hSCeq
-    simp only [Expr.eval, ePbLen, eEmptyPb, pqOp, ActiveProgs.hv, ActiveProgs.HExt.wk, Env.get,
+    simp only [Expr.eval, ePbLen, eEmptyPb, pqOp, ActiveProgs.hv, HExt.wk, Env.get,
       pqAtomicOps, AtomicPureOp.eval]
     split_ifs with hc
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       exact ⟨le_of_eq hc.1, le_of_eq hc.2.1, le_of_eq hc.2.2⟩
     · exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
-  refine ⟨{
-    onLe := Nat.zero_le _, spkLe := Nat.zero_le _, sendLe := Nat.zero_le _, recvLe := Nat.zero_le _,
-    remLe := le_rfl, bStarLe := hbL, sStarLe := hsL,
-    prinsLen := Nat.zero_le _, spksLen := Nat.zero_le _, opksLen := Nat.zero_le _,
-    advLen := Nat.zero_le _, initLen := Nat.zero_le _, respLen := Nat.zero_le _,
-    uOpkLen := Nat.zero_le _, uNoOpkLen := Nat.zero_le _, seenLen := Nat.zero_le _,
-    prfLen := Nat.zero_le _, dhSum := Nat.zero_le _, sessSum := Nat.zero_le _,
-    chalLen := hSafeLen,
-    prinsWf := (fun _ hM => nomatch hM), spksWf := (fun _ hM => nomatch hM),
-    opksWf := (fun _ hM => nomatch hM), advWf := (fun _ hM => nomatch hM),
-    initWf := (fun _ hM => nomatch hM), respWf := (fun _ hM => nomatch hM),
-    uOpkWf := (fun _ hM => nomatch hM), uNoOpkWf := (fun _ hM => nomatch hM),
-    seenWf := (fun _ hM => nomatch hM), prfWf := (fun _ hM => nomatch hM) },
-    fun hx => {
-      chalCt := fun _ => by
-        obtain ⟨hPk, hCt, hSs⟩ := hx
-        subst hSCeq
-        simp only [vChalIn, mkState, Expr.eval, ePbLen, pqOp, ActiveProgs.hv,
-          ActiveProgs.HExt.wk, Env.get, pqAtomicOps, AtomicPureOp.eval, hPk, hCt, hSs,
-          decide_true, Bool.and_self, ↓reduceIte],
-      prinsIk32 := (fun _ hM => nomatch hM), spksCt := (fun _ hM => nomatch hM),
-      initDk32 := (fun _ hM => nomatch hM), respDk32 := (fun _ hM => nomatch hM),
-      prfDk32 := (fun _ hM => nomatch hM) }⟩
+  refine ⟨emptyState_inv S b _ B secb bStar sStar safeChal hbL hsL hSafeLen,
+    fun ⟨hPk, hCt, hSs⟩ => emptyState_honest S true _ secb bStar sStar safeChal fun _ => by
+      subst hSCeq
+      simp only [Expr.eval, ePbLen, pqOp, ActiveProgs.hv, HExt.wk, Env.get,
+        pqAtomicOps, AtomicPureOp.eval, hPk, hCt, hSs, decide_true, Bool.and_self, ↓reduceIte]⟩
 
 theorem hndlHkdfPrfInitC_inv (S : Setup) (b : QueryBudget) (A : AnsPred pqHkdfPrfIface)
     (B : ℕ) {v : Unit × (hndlStateT S).denote}
     (hv : v ∈ gsupp pqHkdfPrfIface A (wireEval (hndlHkdfPrfInitC S b) (.cons () .nil))) :
     HndlStateInv S b (hndlHkdfPrfQueryBudget S b) B v.2 ∧ HndlStateHonest S false v.2 := by
   simp only [hndlHkdfPrfInitC, bindV, wireEval] at hv
-  obtain ⟨secb, -, hv⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  obtain ⟨bStar, hbStar, hv⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  obtain ⟨sStar, hsStar, hret⟩ := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_bind hv
-  have hEq := Computational.Proofs.WordRAM.Compile.GsuppFits.mem_gsupp_pure hret
-  subst hEq
-  have hbL : (bStar : ℕ) ≤ activeMSpk S b := by
-    have hlt := mem_gsupp_sampIndex_lt (lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) hbStar
-    dsimp only [Ty.denote] at hlt ⊢; omega
-  have hsL : (sStar : ℕ) ≤ activeMSend S b := by
-    have hlt := mem_gsupp_sampIndex_lt (lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_right _ _)) hsStar
-    dsimp only [Ty.denote] at hlt ⊢; omega
-  refine ⟨{
-    onLe := Nat.zero_le _, spkLe := Nat.zero_le _, sendLe := Nat.zero_le _, recvLe := Nat.zero_le _,
-    remLe := le_rfl, bStarLe := hbL, sStarLe := hsL,
-    prinsLen := Nat.zero_le _, spksLen := Nat.zero_le _, opksLen := Nat.zero_le _,
-    advLen := Nat.zero_le _, initLen := Nat.zero_le _, respLen := Nat.zero_le _,
-    uOpkLen := Nat.zero_le _, uNoOpkLen := Nat.zero_le _, seenLen := Nat.zero_le _,
-    prfLen := Nat.zero_le _, dhSum := Nat.zero_le _, sessSum := Nat.zero_le _,
-    chalLen := ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩,
-    prinsWf := (fun _ hM => nomatch hM), spksWf := (fun _ hM => nomatch hM),
-    opksWf := (fun _ hM => nomatch hM), advWf := (fun _ hM => nomatch hM),
-    initWf := (fun _ hM => nomatch hM), respWf := (fun _ hM => nomatch hM),
-    uOpkWf := (fun _ hM => nomatch hM), uNoOpkWf := (fun _ hM => nomatch hM),
-    seenWf := (fun _ hM => nomatch hM), prfWf := (fun _ hM => nomatch hM) },
-    { chalCt := (fun hF => nomatch hF),
-      prinsIk32 := (fun _ hM => nomatch hM), spksCt := (fun _ hM => nomatch hM),
-      initDk32 := (fun _ hM => nomatch hM), respDk32 := (fun _ hM => nomatch hM),
-      prfDk32 := (fun _ hM => nomatch hM) }⟩
+  obtain ⟨secb, -, hv⟩ := mem_gsupp_bind hv
+  obtain ⟨bStar, hbStar, hv⟩ := mem_gsupp_bind hv
+  obtain ⟨sStar, hsStar, hret⟩ := mem_gsupp_bind hv
+  have hEq := mem_gsupp_pure hret; subst hEq
+  have hbL := mem_gsupp_sampIndex_max_le hbStar
+  have hsL := mem_gsupp_sampIndex_max_le hsStar
+  exact ⟨emptyState_inv S b _ B secb bStar sStar ([], [], []) hbL hsL
+      ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩,
+    emptyState_honest S false _ secb bStar sStar ([], [], []) (fun h => nomatch h)⟩
 
 end StateAndRespInv
 

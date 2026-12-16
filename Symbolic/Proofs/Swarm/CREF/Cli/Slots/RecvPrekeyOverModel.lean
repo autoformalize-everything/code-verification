@@ -9,15 +9,7 @@ limitations under the License.
 
 module
 
-import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
-import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
-import Symbolic.Proofs.Hooks2.BridgeXPure
-import Symbolic.Proofs.SR.SendSpecWPure
 public import Symbolic.Proofs.Swarm.TRREF.SpqrSemOf -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
-import Symbolic.Proofs.Swarm.CREF.Sem
-import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionSM
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhInputs
@@ -29,33 +21,20 @@ public import Symbolic.Specifications.Concrete.MachineEvents
 /-!
 # Session-Clearing Domain Preservation and Pure SPQR Adapter
 
-Proves that clearing `session := none` preserves `PqxdhPartyInSpecDomain` (`wfPq_clear_session`)
-and defines the pure `Spqr` record `pureSpqrOf` induced by `spqrModelOf`.
+Proves `wfPq_clear_session` and defines the pure `Spqr` record `pureSpqrOf`.
 -/
 
 public section
 
 set_option autoImplicit false
 
-cref_hide_foreign_instances
-
 namespace Symbolic.Swarm.CREF.Cli.Slots
-open Symbolic.Swarm.CREF.CliPure
 
-cref_open
-open Symbolic.Swarm.CREF.CliPure
 open CryptoProofLib.Refinement (ExternInterpretation)
-open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification
-open CryptoVerification.E2E
-open CryptoVerification.SignalSession
+open CryptoGames.LibsignalSession (Spqr)
+open CryptoVerification.E2E (PEParams)
+open CryptoVerification.SignalSession (PqParty PqxdhPartyInSpecDomain encodeDir)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.HwEvents (MachineEvent StateAndMessage)
-open DY.Libsignal.Refinement (sha256CompressFunction aesCbcDecryptSymbol)
-open DY.Libsignal.PQXDH.Refinement (X25519TorsionFree)
-open DY.Libsignal.Composed.Refinement
-open DY.Libsignal.Composed.Refinement.Cli
-open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
 
 theorem wfPq_clear_session (P : PEParams) {st : PqParty} (hwf : PqxdhPartyInSpecDomain P st) :

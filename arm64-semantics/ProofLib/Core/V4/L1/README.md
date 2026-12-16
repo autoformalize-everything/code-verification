@@ -1,0 +1,16 @@
+# `ProofLib/Core/V4/L1`: Generic ISA-Agnostic `L0 → L1` Simulation & Cert 1
+
+`ProofLib/Core/V4/L1/` implements the shared, architecture-neutral `L0 → L1` simulation framework inside `prooflib-core` (`Role::Proof`, zero target-ISA imports). Concrete ISA backends plug in through plain structures (`L0Machine`, `IslandMachineBridge`, `L1BlockChecker`) and reuse the entire state relation, leakage-trace bridge, prologue/spill rules, pure-island soundness, and sharded Cert 1 composition unchanged.
+
+## Module Map
+
+| Module | Key Exports | Role |
+|---|---|---|
+| [`Machine.lean`](Machine.lean) | `L0Machine`, `wpAtEff`, `wpAtEffAt`, `ditCtx`, `leakRes`, `staticBlockPcs`, `interleaveBlockTrace`, `defaultTranslateLeakEvent`, `ctTrace?_interleaveBlockTrace` | Generic `ExecAtEff`/`WpAtEff` carrier, zero-overhead `.erased` vs. `.traced` (`ditOwn .discarded true` in persistent `□ctx`) dispatch, and block-static PC skeleton + dynamic `LeakEvent` translation. |
+| [`StateRel.lean`](StateRel.lean) | `LocMap`, `LocMap.kill`, `LocMap.killAll`, `LocMap.EnvMatches`, `wpOp_undef_bind`, `FrameState`, `SavedLocState`, `PreservedMap`, `retAddrRes`, `l1Ctx`, `L1StepRel`, `L1EntryRel`, `L1RetRel`, `l1RetRel_intro` | Symbolic location tracking, first-class location-kill soundness, demonic untracked `Op.undef` reads, callee-saved register/spill tracking (`PreservedMap`), link-register vs. stack return-address tracking (`retAddrRes`), and `CallConv`-parameterized entry/step/return state relations. |
+| [`Prologue.lean`](Prologue.lean) | `applySpAdjusts`, `prologueShapeWf`, `carve_allocas_from_frame`, `reclaim_allocas_to_frame`, `SpillSlotDesc`, `checkSpillDemote`, `evalCorePureOp_allocaAddr_eq_sp_disp`, `retSlotRes` | Multi-SP-adjust prologue folding, contiguous alloca/spill stack carving and reclamation, `[sp + imm]` spill demotion to `allocaAddr`, and link-register vs. implicit-stack return slots. |
+| [`IslandCheck.lean`](IslandCheck.lean) | `resolveLocs`, `checkIsaIslandOp`, `checkIsaIslandOp_rejects_varTime_traced`, `IslandMachineBridge`, `checkIsaIslandOp_sound` | Decidable pure-only `Op.isaRaw` checker over `IsaIslandSpec` with generic soundness across `.ditSafe`, `.leakInputs`, and fail-closed `.varTime` timing classes and `.pureDet`/`.pureUndef` effects. |
+| [`Sim.lean`](Sim.lean) | `sim_killLoc`, `sim_killLocs`, `sim_readUntracked`, `sim_undefVal`, `sim_assert`, `sim_ghostPure`, `sim_ops_append`, `sim_blockEntry`, `BlockSimOk`, `AllBlocksSimOk`, `l0ToL1_sound_fuel`, `l0ToL1_sound_acyclic` | Reusable zero-step lifting moves and whole-function composition for both arbitrary cyclic CFGs (fuel-indexed) and forward-acyclic CFGs (pure `L1ExitRel` total correctness). |
+| [`Cert1.lean`](Cert1.lean) | `ListForall2`, `ListForall2.append_zipIdx`, `L1BlockChecker`, `checkL0L1Slice`, `checkL0L1`, `L0L1BlocksOk`, `l0ToL1_sound_of_blocks_{fuel,acyclic}`, `l0ToL1_sound_of_check_{fuel,acyclic}` | Balanced binary-tree sharded Cert 1 composition and single-file `decide +kernel` soundness theorems. |
+
+End-to-end tests against the synthetic CISC fixture ISA live in [`../../Testing/V4/L1CiscMachine.lean`](../../Testing/V4/L1CiscMachine.lean) and [`../../Testing/V4/L1Tests.lean`](../../Testing/V4/L1Tests.lean).

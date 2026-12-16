@@ -491,10 +491,9 @@ theorem test_3c_simd_q128_str_ldr_ct {onExit : ProcessOutcome → List Effect �
 
 /-- Unprotected `.varTime` alone or embedded in any trace can never project to `some ct`. -/
 theorem test_varTime_ctTrace_none (xs ys : List Effect) :
-    ctTrace? [.varTime] = none ∧ ctTrace? (xs ++ [.varTime] ++ ys) = none := by
-  refine ⟨rfl, ?_⟩; rw [ctTrace?_append, ctTrace?_append]
-  change (match (match ctTrace? xs, none with | some r1, some r2 => some (r1 ++ r2) | _, _ => none),
-      ctTrace? ys with | some r1, some r2 => some (r1 ++ r2) | _, _ => none) = none
+    ctTrace? [Effect.varTime] = none ∧ ctTrace? (xs ++ [.varTime] ++ ys) = none := by
+  refine ⟨rfl, ?_⟩
+  rw [ctTrace?_append, ctTrace?_append, show ctTrace? [Effect.varTime] = none from rfl]
   cases ctTrace? xs <;> cases ctTrace? ys <;> rfl
 
 /-- `EffExitObs.ct` and `EffExitObs.memExact` compose cleanly via `EffExitObs.sep`. -/

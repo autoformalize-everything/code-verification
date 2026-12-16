@@ -12,7 +12,7 @@ module
 public import Symbolic.Proofs.LegacyFromInit.ElfBinding
 public import Symbolic.Proofs.SpecLemmas.ExternInterpretationProofDefs
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-import LibsignalBinary.Proofs.SignalSession.PqModelRun
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 
 /-!
@@ -34,17 +34,17 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (RunEvent EnvEvent CliEvent)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry BundlePreKeyIds nextBundleIds
-   slice clamp ExternInterpretationTotalOnUsedSymbols ProtocolSetupWF
-   GhostWF StepsWF StepsStateFaithful ModelRunWF
-   RunMatches EnvMatches MatchesEventsAt MatchesEvents Explains runTrace)
+  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry BundlePreKeyIds nextBundleIds slice clamp
+   ExternInterpretationTotalOnUsedSymbols ProtocolSetupWF GhostWF StepsWF StepsStateFaithful ModelRunWF
+   RunMatches EnvMatches MatchesEventsAt Explains runTrace)
 open DY.Libsignal.Composed.Refinement.Cli
   (ExternContractsHoldCli HooksMatchInterpretation CliTurn initDirs CliTraces runFnToRelation
    dhCoinSecrets coinDraws exitedZeroDraws InvertsGuarded CoinsFresh
    ReadCollisionCli CollisionAfterExplainedPrefix)
 open CryptoVerification.E2E (UnreachedPqxdhPrimitives)
 open CryptoVerification.SignalSession
-  (Address CliRun CliHooks CliSpecPqxdh pqModelRun cliSpecPq_pqModelRun)
+  (Address CliRun CliHooks CliSpecPqxdh pqModelRun)
+open LibsignalBinary.UntrustedSpecs.SignalSession (cliSpecPq_pqModelRun)
 open Symbolic.Swarm.CREF.TR (setupRandoms_length setupTrace_reachable)
 
 theorem cliSpecPq_satisfiable_proof (X : UnreachedPqxdhPrimitives) (W : CliHooks) :

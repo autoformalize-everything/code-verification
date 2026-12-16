@@ -31,7 +31,7 @@
 //!    `untrusted_*` / `test_infra` / `tests` / `*_tests` module.
 //! 5. **Whole-process theorems do not trust library specs**
 //!    ([`Workspace::check_whole_process_no_library_specs`]): the trusted `Spec`/`Theorems` closure
-//!    of each [`policy::WHOLE_PROCESS_PACKAGES`] package and of `FormalRfcs/` contains no
+//!    of each [`policy::WHOLE_PROCESS_PACKAGES`] package contains no
 //!    [`policy::LIBRARY_SPEC_MODULES`] module (ground separation logic, subroutine Hoare triples,
 //!    and `c_spec`/`rust_spec` surface macros in `Specs.Dsl`).
 
@@ -524,15 +524,16 @@ impl Workspace {
     pub fn check_imports(&self) -> Vec<Violation> {
         let mut violations = Vec::new();
         for (name, m) in &self.modules {
-            if m.class.lib == Lib::Arm64
+            if matches!(m.class.lib, Lib::AsmCore | Lib::Arm64)
                 && m.class.role == Role::Spec
                 && policy::classify_trusted_tcb_module(name).is_none()
             {
+                let lib_name = m.class.lib.as_str();
                 violations.push(Violation {
                     path: m.path.clone(),
                     line: 1,
                     rule: format!(
-                        "core-tcb-init-only: unclassified `Arm64` TCB module `{name}`; place semantic core modules under `Arm64/Trusted/{{ISA,Linux,Object,Process,Pure,Spec,Syscalls}}/` and surface macro/elaborator modules under `Arm64/Trusted/Surface/`"
+                        "core-tcb-init-only: unclassified `{lib_name}` TCB module `{name}`; place semantic core modules under `{lib_name}/Trusted/{{ISA,Linux,Object,Process,Pure,Spec,Syscalls}}/` (or `AsmCore/{{Pure,Linux,Syscalls,Process,Spec}}/`) and surface macro/elaborator modules under `Surface/`"
                     ),
                     text: m.source.lines().next().unwrap_or_default().to_string(),
                 });
@@ -576,7 +577,6 @@ impl Workspace {
                             Lib::Specs
                                 | Lib::Equivalence
                                 | Lib::VerifiedLibraries
-                                | Lib::FormalRfcs
                                 | Lib::Examples
                                 | Lib::Theorems
                         ))
@@ -624,8 +624,10 @@ impl Workspace {
                     }
                 }
                 if ENGINE_INTERNAL_IMPORTS.contains(&edge.imported.as_str())
-                    && !(matches!(m.class.lib, Lib::Arm64 | Lib::ProofLib)
-                        || name.starts_with("Arm64.Testing."))
+                    && !(matches!(
+                        m.class.lib,
+                        Lib::AsmCore | Lib::Arm64 | Lib::ProofLib | Lib::Arm64Testing
+                    ) || name.starts_with("Arm64.Testing."))
                 {
                     report(format!(
                         "`{}` may only be imported by `Arm64.*` or `ProofLib.*`, not `{name}` (use sanctioned ProofLib/SepLogic lemmas)",
@@ -640,8 +642,10 @@ impl Workspace {
                 }
                 if edge.is_all
                     && target.role != Role::Fixture
-                    && !(matches!(m.class.lib, Lib::Arm64 | Lib::ProofLib)
-                        || name.starts_with("Arm64.Testing."))
+                    && !(matches!(
+                        m.class.lib,
+                        Lib::AsmCore | Lib::Arm64 | Lib::ProofLib | Lib::Arm64Testing
+                    ) || name.starts_with("Arm64.Testing."))
                 {
                     report(format!(
                         "`import all` (`{}`) is only allowed in `Arm64.*` or `ProofLib.*`, not `{name}` (use sanctioned ProofLib lemmas)",
@@ -668,7 +672,7 @@ impl Workspace {
                     || m.path.starts_with("VerifiedLibraries/")
                     || name == "VerifiedLibraries"
                     || name.starts_with("VerifiedLibraries."))
-                    && matches!(root, "CaseStudies" | "FormalRfcs")
+                    && root == "CaseStudies"
                 {
                     report(format!(
                         "package-isolation: VerifiedLibraries module `{name}` may not import `{}` (`VerifiedLibraries/` may only import `Arm64`, `ProofLib`, standard library, and `VerifiedLibraries.*`)",
@@ -690,71 +694,11 @@ impl Workspace {
                     && target_pkg != own_pkg
                 {
                     report(format!(
-                        "package-isolation: standalone case study `{name}` (`{}`) may not import sibling package `{}` (`{}`) (case studies and per-implementation formal RFC packages are pairwise independent; share pure specs via `VerifiedLibraries/Common/Spec/` or `FormalRfcs/<Rfc>/Spec/` and verified libraries via `VerifiedLibraries/`)",
+                        "package-isolation: standalone case study `{name}` (`{}`) may not import sibling package `{}` (`{}`) (case studies are pairwise independent; share pure specs via `Specs/` and verified libraries via `VerifiedLibraries/`)",
                         own_pkg.replace('.', "/"),
                         edge.imported,
                         target_pkg.replace('.', "/")
                     ));
-                }
-                if name.starts_with("FormalRfcs.") {
-                    let under = |prefix: &str| {
-                        edge.imported == prefix
-                            || edge
-                                .imported
-                                .strip_prefix(prefix)
-                                .is_some_and(|rest| rest.starts_with('.'))
-                    };
-                    if let Some(own_pkg) = standalone_package_of(name) {
-                        let rfc_prefix = own_pkg.rsplit_once('.').map_or("", |(rfc, _)| rfc);
-                        let rfc_spec = format!("{rfc_prefix}.Spec");
-                        if matches!(m.class.role, Role::Spec | Role::Theorems) {
-                            if !(root == "Arm64"
-                                || under("FormalRfcs.Common.Spec")
-                                || under(&rfc_spec)
-                                || under(&own_pkg))
-                            {
-                                report(format!(
-                                    "package-isolation: trusted formal RFC implementation module `{name}` may only import `FormalRfcs.Common.Spec.*`, `{rfc_spec}.*`, its own package `{own_pkg}.*`, `Arm64.*`, and the standard library, not `{}`",
-                                    edge.imported
-                                ));
-                            }
-                        } else if matches!(m.class.role, Role::Proof | Role::Test | Role::Fixture)
-                            && standalone_package_of(&edge.imported).is_none()
-                            && (matches!(root, "CaseStudies" | "Examples")
-                                || (root == "FormalRfcs"
-                                    && !under("FormalRfcs.Common")
-                                    && !under(rfc_prefix)))
-                        {
-                            report(format!(
-                                "package-isolation: formal RFC implementation module `{name}` (`{own_pkg}`) may not import cross-RFC or case-study module `{}` (may only import `FormalRfcs.Common.*`, `{rfc_prefix}.*`, and shared engine/library packages)",
-                                edge.imported
-                            ));
-                        }
-                    } else {
-                        let rfc = name.split('.').nth(1).unwrap_or("");
-                        let rfc_prefix = format!("FormalRfcs.{rfc}");
-                        if rfc == "Common" {
-                            if matches!(root, "CaseStudies" | "Examples")
-                                || standalone_package_of(&edge.imported).is_some()
-                                || (root == "FormalRfcs" && !under("FormalRfcs.Common"))
-                            {
-                                report(format!(
-                                    "package-isolation: FormalRfcs.Common module `{name}` may not import `{}` (`FormalRfcs/Common/` may only import `FormalRfcs.Common.*` and shared engine/library packages)",
-                                    edge.imported
-                                ));
-                            }
-                        } else if matches!(root, "CaseStudies" | "Examples")
-                            || standalone_package_of(&edge.imported).is_some()
-                            || (root == "FormalRfcs"
-                                && !under("FormalRfcs.Common")
-                                && !under(&rfc_prefix))
-                        {
-                            report(format!(
-                                "package-isolation: formal RFC module `{name}` (`{rfc_prefix}`) may not import cross-RFC, implementation, or case-study module `{}` (may only import `FormalRfcs.Common.*`, RFC-level `{rfc_prefix}.*`, and shared engine/library packages)",
-                                edge.imported
-                            ));
-                        }
-                    }
                 }
             }
         }
@@ -836,7 +780,7 @@ impl Workspace {
             }
             if m.class.lib == Lib::ProofLib && name.split('.').any(|p| p == "Spec") {
                 report(
-                    "ProofLib module named `Spec` (ProofLib is untrusted `Proof`; move trusted spec vocabulary to `Arm64/Trusted/Spec/`)".into(),
+                    "ProofLib module named `Spec` (ProofLib is untrusted `Proof`; move trusted spec vocabulary to `AsmCore/Spec/` or `Arm64/Trusted/Spec/`)".into(),
                     m.path.clone(),
                 );
             }
@@ -909,7 +853,8 @@ impl Workspace {
         let mut violations = Vec::new();
         for m in self.modules.values() {
             let is_arm64_testing = m.path.starts_with("Arm64/Testing");
-            let is_prooflib_testing = m.path.starts_with("ProofLib/Testing");
+            let is_prooflib_testing = m.path.starts_with("ProofLib/Testing")
+                || m.path.starts_with("ProofLib/Core/Testing");
             let is_surface_spec = is_spec_macro_syntax_allowed(&m.path);
             let (rules, trigger_re) = rule_cache
                 .entry((
@@ -1135,11 +1080,8 @@ impl Workspace {
         violations
     }
 
-    /// Trusted closure of `CaseStudies/<pkg>`: every module reachable from the package's
-    /// `Spec`/`Theorems` modules along trusted edges only (an edge is followed when both ends are
-    /// `Role::Spec` or `Role::Theorems`, so `Theorems`' private `Proof` imports are not
     /// Trusted (`Role::Spec` or `Role::Theorems`) transitive import closure under module root
-    /// `mod_root` (`CaseStudies.<Pkg>` or `FormalRfcs`; `Role::Proof` edges such as a `Theorems`
+    /// `mod_root` (`CaseStudies.<Pkg>`; `Role::Proof` edges such as a `Theorems`
     /// module's private `import` are not followed). Generated object modules are followed through
     /// their fixed emitted header ([`policy::generated_spec_imports`]). Maps each reached module
     /// to the module that first imported it (`None` for the root's own seeds).
@@ -1180,12 +1122,7 @@ impl Workspace {
         self.trusted_closure_under(&format!("CaseStudies.{pkg}"))
     }
 
-    /// Trusted (`Role::Spec` or `Role::Theorems`) transitive import closure of `FormalRfcs`.
-    pub fn formal_rfcs_trusted_closure(&self) -> BTreeMap<String, Option<String>> {
-        self.trusted_closure_under("FormalRfcs")
-    }
-
-    /// Line count of the `Arm64` (engine) modules in a trusted closure.
+    /// Line count of the engine (`AsmCore`, `Arm64`) modules in a trusted closure.
     pub fn engine_closure_lines<'a>(
         &self,
         closure: impl IntoIterator<Item = &'a String>,
@@ -1193,17 +1130,17 @@ impl Workspace {
         closure
             .into_iter()
             .filter_map(|n| self.modules.get(n))
-            .filter(|m| m.class.lib == Lib::Arm64)
+            .filter(|m| matches!(m.class.lib, Lib::AsmCore | Lib::Arm64))
             .fold((0, 0), |(k, l), m| (k + 1, l + m.source.lines().count()))
     }
 
-    /// Invariant 6: the trusted closure of each [`policy::WHOLE_PROCESS_PACKAGES`] package and of
-    /// `FormalRfcs` contains no [`policy::LIBRARY_SPEC_MODULES`] module, so whole-process theorems
+    /// Invariant 6: the trusted closure of each [`policy::WHOLE_PROCESS_PACKAGES`] package
+    /// contains no [`policy::LIBRARY_SPEC_MODULES`] module, so whole-process theorems
     /// do not trust Hoare-triple or separation-logic definitions. A listed target whose directory
     /// exists on disk with no `Spec` or `Theorems` modules fails closed (e.g. after a rename).
     pub fn check_whole_process_no_library_specs(&self) -> Vec<Violation> {
         let mut violations = Vec::new();
-        let mut targets: Vec<(String, BTreeMap<String, Option<String>>, bool)> =
+        let targets: Vec<(String, BTreeMap<String, Option<String>>, bool)> =
             policy::WHOLE_PROCESS_PACKAGES
                 .iter()
                 .map(|&pkg| {
@@ -1218,15 +1155,6 @@ impl Workspace {
                     )
                 })
                 .collect();
-        let formal_rfcs_exists = self
-            .root
-            .as_ref()
-            .is_some_and(|r| r.join("FormalRfcs").is_dir());
-        targets.push((
-            "FormalRfcs".to_string(),
-            self.formal_rfcs_trusted_closure(),
-            formal_rfcs_exists,
-        ));
         for (display, closure, dir_exists) in targets {
             if closure.is_empty() {
                 if dir_exists && !self.no_case_studies {

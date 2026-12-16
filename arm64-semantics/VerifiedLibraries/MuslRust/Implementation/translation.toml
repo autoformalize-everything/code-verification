@@ -1,4 +1,4 @@
-# Translation configuration for `VerifiedLibraries/MuslRust/Implementation` (`rust-obj2lean`).
+# Translation configuration for `VerifiedLibraries/MuslRust/Implementation` (`elf2lean`).
 
 obj_name = "musl_rust"
 title = "`VerifiedLibraries/MuslRust/Implementation`"
@@ -7,6 +7,87 @@ namespace_prefix = "VerifiedLibraries.MuslRust"
 hashed_inputs = ["build.sh"]
 build_script = "build.sh"
 c_archives = ["build/libmusl_rust_runtime.a"]
+
+# Stock Rust 1.98.1 `compiler_builtins` IEEE-754 binary128 (`f128`) C-ABI wrappers
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_addtf3"
+roots = ["__addtf3"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_subtf3"
+roots = ["__subtf3"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_multf3"
+roots = ["__multf3"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_divtf3"
+roots = ["__divtf3"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_eqtf2"
+roots = ["__eqtf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_netf2"
+roots = ["__netf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_lttf2"
+roots = ["__lttf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_letf2"
+roots = ["__letf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_getf2"
+roots = ["__getf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_extenddftf2"
+roots = ["__extenddftf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_trunctfdf2"
+roots = ["__trunctfdf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_trunctfsf2"
+roots = ["__trunctfsf2"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_fixtfsi"
+roots = ["__fixtfsi"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_fixunstfsi"
+roots = ["__fixunstfsi"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_floatsitf"
+roots = ["__floatsitf"]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_floatunsitf"
+roots = ["__floatunsitf"]
 
 [atoms]
 atoms_file = "Generated/MuslRustAtoms.lean"
@@ -47,6 +128,9 @@ exports = [
   "memcpy",
   "memset",
   "memmove",
+  "memcmp",
+  "bcmp",
+  "strlen",
   "__lock",
   "__unlock",
   "__restore_rt",

@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.Touched.Basic  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.MacroWordListCodec  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.MacroWordCodecIface  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompileCodec2PW  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.CodecSchema.Leaves
 

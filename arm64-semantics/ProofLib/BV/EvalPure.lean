@@ -24,7 +24,7 @@ public import ProofLib.BV.EvalPureFp
   `(pc, regs, vregs, sp, pstate, fpsr)` and never fault, trap, access memory, read/write
   `tpidrEl0`, or execute `SVC`.
 - **Key Theorem**: `evalPureInstr?_sound` proves exact state equivalence
-  `execInstPure inst s = ((rb'.applyToState s).setDit ...).setPC nextPc`, preserving all
+  `execInstPure inst s = (((rb'.applyToState s).setDit ...).setSve ...).setPC nextPc`, preserving all
   non-register machine fields (`status`, `mem`, `tpidrEl0`, `exclFails`, `os`).
 -/
 
@@ -94,6 +94,21 @@ namespace MachineRegs
 @[simp] theorem dit_setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (d : Bool) :
     (s.setDit d).dit = d := rfl
 
+@[simp] theorem pc_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).pc = s.pc := rfl
+@[simp] theorem status_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).status = s.status := rfl
+@[simp] theorem mem_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).mem = s.mem := rfl
+@[simp] theorem tpidrEl0_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).tpidrEl0 = s.tpidrEl0 := rfl
+@[simp] theorem exclFails_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).exclFails = s.exclFails := rfl
+@[simp] theorem dit_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).dit = s.dit := rfl
+@[simp] theorem sve_setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    (s.setSve sve).sve = sve := rfl
+
 @[simp] theorem pc_setPC_setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (d : Bool) (nextPc : BitVec 64) :
     ((s.setDit d).setPC nextPc).pc = nextPc := rfl
 @[simp] theorem status_setPC_setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (d : Bool) (nextPc : BitVec 64) :
@@ -134,9 +149,9 @@ private theorem applyToState_congr_state {OsExt VmExt : Type} (rb : MachineRegs)
     (hr31 : s1.regs.regs 31#5 = s2.regs.regs 31#5)
     (hpc : s1.pc = s2.pc) (hmem : s1.mem = s2.mem) (htp : s1.tpidrEl0 = s2.tpidrEl0)
     (hdit : s1.dit = s2.dit) (hexcl : s1.exclFails = s2.exclFails)
-    (hst : s1.status = s2.status) (hos : s1.os = s2.os) :
+    (hsve : s1.sve = s2.sve) (hst : s1.status = s2.status) (hos : s1.os = s2.os) :
     rb.applyToState s1 = rb.applyToState s2 := by
-  simp only [applyToState, hr31, hpc, hmem, htp, hdit, hexcl, hst, hos]
+  simp only [applyToState, hr31, hpc, hmem, htp, hdit, hexcl, hsve, hst, hos]
 
 @[simp]
 theorem applyToState_writeReg64 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (r : Reg) (val : BitVec 64) :
@@ -150,7 +165,7 @@ theorem applyToState_writeReg64 {OsExt VmExt : Type} (rb : MachineRegs) (s : Cpu
       rw [ofState_writeReg64, ofState_applyToState]
     rw [← hof]
     have hrest : (ofState s').applyToState s = (ofState s').applyToState s' := by
-      refine applyToState_congr_state _ ?_ rfl rfl rfl rfl rfl rfl rfl
+      refine applyToState_congr_state _ ?_ rfl rfl rfl rfl rfl rfl rfl rfl
       by_cases h31 : (idx == 31#5) = true
       · simp only [s', CpuState.writeReg64, h31, ↓reduceIte, applyToState, beq_self_eq_true]
       · have hne : (31#5 : BitVec 5) ≠ idx := fun h => h31 (by rw [← h]; rfl)
@@ -170,21 +185,30 @@ theorem applyToState_writeReg {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuSt
 
 @[simp]
 theorem applyToState_writeVReg128 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 128) :
-    (rb.writeVReg128 idx val).applyToState s = (rb.applyToState s).writeVReg128 idx val := by
+    ((rb.writeVReg128 idx val).applyToState s).setSve (s.sve.clearZHigh idx) =
+      (rb.applyToState s).writeVReg128 idx val := by
   let s' := (rb.applyToState s).writeVReg128 idx val
   have hof : ofState s' = rb.writeVReg128 idx val := by
     rw [ofState_writeVReg128, ofState_applyToState]
-  rw [← hof]
+  rw [← hof, ← applyToState_setSve]
   exact applyToState_ofState s'
 
 @[simp]
 theorem applyToState_writeVReg64 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 64) :
-    (rb.writeVReg64 idx val).applyToState s = (rb.applyToState s).writeVReg64 idx val :=
+    ((rb.writeVReg64 idx val).applyToState s).setSve (s.sve.clearZHigh idx) =
+      (rb.applyToState s).writeVReg64 idx val :=
   applyToState_writeVReg128 rb s idx (val.zeroExtend 128)
 
 @[simp]
 theorem applyToState_writeVReg32 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 32) :
-    (rb.writeVReg32 idx val).applyToState s = (rb.applyToState s).writeVReg32 idx val :=
+    ((rb.writeVReg32 idx val).applyToState s).setSve (s.sve.clearZHigh idx) =
+      (rb.applyToState s).writeVReg32 idx val :=
+  applyToState_writeVReg128 rb s idx (val.zeroExtend 128)
+
+@[simp]
+theorem applyToState_writeVReg16 {OsExt VmExt : Type} (rb : MachineRegs) (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 16) :
+    ((rb.writeVReg16 idx val).applyToState s).setSve (s.sve.clearZHigh idx) =
+      (rb.applyToState s).writeVReg16 idx val :=
   applyToState_writeVReg128 rb s idx (val.zeroExtend 128)
 
 @[simp]
@@ -363,7 +387,7 @@ def evalAddSubCarryPure (pc : BitVec 64) (w : Width) (op : AddSubOp) (rd rn rm :
   let awc := Arm64.evalAddSub w op x y (some rb.pstate.c)
   (pc + 4#64, applyOptPState (rb.writeReg w rd awc.1) awc.2)
 
-/-- Pure evaluator for conditional compares `CCMP`/`CCMN` (register and immediate forms) over `MachineRegs`. -/
+/-- Pure evaluator for 32-bit and 64-bit conditional compares (`CCMP`, `ccmp32`, `ccmp64`, `CCMN`, `ccmn32`, `ccmn64`; register and immediate forms) over `MachineRegs`. -/
 def evalCondComparePure (pc : BitVec 64) (w : Width) (isSub isImm : Bool)
     (rn : Reg) (rhs : BitVec 64) (rm : Reg) (nzcv : BitVec 4) (cond : CondCode)
     (rb : MachineRegs) : BitVec 64 × MachineRegs :=
@@ -378,7 +402,7 @@ def evalCondComparePure (pc : BitVec 64) (w : Width) (isSub isImm : Bool)
 
 /-- Tuple-unpacking rewrite for `evalCondComparePure` used by `Stepper.lean`'s `evalRewriteLemmas`:
     pushes `if ConditionHolds cond rb.pstate` inside `rb.setPState (...)` so symbolic-flag
-    `CCMP`/`CCMN` steps unpack directly into syntactic `(pc + 4#64, MachineRegs.mk ...)`. -/
+    `CCMP`/`CCMN` (`ccmp32`/`ccmp64`/`ccmn32`/`ccmn64`) steps unpack directly into syntactic `(pc + 4#64, MachineRegs.mk ...)`. -/
 theorem evalCondComparePure_unpack (pc : BitVec 64) (w : Width) (isSub isImm : Bool)
     (rn : Reg) (rhs : BitVec 64) (rm : Reg) (nzcv : BitVec 4) (cond : CondCode)
     (rb : MachineRegs) :
@@ -409,7 +433,7 @@ def evalCondSelectPure (pc : BitVec 64) (w : Width) (op : CondSelectOp) (rd rn r
         (0#64 - rb.readReg w rm)
   (pc + 4#64, rb.writeReg w rd res)
 
-/-- Pure evaluator for 1-source data-processing ops (`RBIT`, `REV16`, `REV32`, `REV`, `CLZ`, `CLS`) over `MachineRegs`. -/
+/-- Pure evaluator for 1-source data-processing ops (`RBIT`, `REV16`, `REV32`, `REV`, `CLZ`/`clz32`/`clz64`, `CLS`) over `MachineRegs`. -/
 def evalDataProc1Pure (pc : BitVec 64) (w : Width) (op : DataProc1Op) (rd rn : Reg)
     (rb : MachineRegs) : BitVec 64 × MachineRegs :=
   let v := rb.readReg w rn
@@ -458,7 +482,7 @@ def evalDataProc2Pure (pc : BitVec 64) (w : Width) (op : DataProc2Op) (rd rn rm 
     | .W64, .RORV => shift64 x .ROR y.toNat
   (pc + 4#64, rb.writeReg w rd res)
 
-/-- Pure evaluator for 3-source multiply-accumulate ops (`MADD`, `MSUB`, `SMADDL`, `SMSUBL`, `UMADDL`, `UMSUBL`, `SMULH`, `UMULH`) over `MachineRegs`. -/
+/-- Pure evaluator for 3-source multiply-accumulate ops (`MADD`, `MSUB`, `SMADDL`, `SMSUBL`, `UMADDL`/`umaddl`, `UMSUBL`/`umsubl`, `SMULH`/`smulh`, `UMULH`/`umulh`) over `MachineRegs`. -/
 def evalDataProc3Pure (pc : BitVec 64) (w : Width) (op : DataProc3Op) (rd rn rm ra : Reg)
     (rb : MachineRegs) : BitVec 64 × MachineRegs :=
   let res : BitVec 64 :=
@@ -1128,8 +1152,9 @@ def evalPureInstr? (pc : BitVec 64) (inst : Instr) (rb : MachineRegs) :
 private theorem simdWrite128_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (rd : BitVec 5) (val : BitVec 128) :
     (s.writeVReg128 rd val).advancePC =
-      (((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setPC (pc + 4#64) := by
-  simp [hpc]
+      ((((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  rw [MachineRegs.applyToState_writeVReg128, MachineRegs.applyToState_ofState,
+    advancePC_eq_setPC, pc_writeVReg128, hpc]
 
 private theorem gprWrite_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (w : Width) (rd : Reg) (val : BitVec 64) :
@@ -1141,21 +1166,22 @@ private theorem liftSimdResult?_sound {OsExt VmExt : Type} {pc : BitVec 64} {s :
     {r : Except String (BitVec 128)} {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : liftSimdResult? pc (MachineRegs.ofState s) rd r = some (nextPc, rb')) :
-    applySimdResult s rd r = (rb'.applyToState s).setPC nextPc := by
+    applySimdResult s rd r = ((rb'.applyToState s).setSve (applySimdResult s rd r).sve).setPC nextPc := by
   cases r with
   | error msg => cases h
   | ok res =>
     injection h with hpair
     injection hpair with hpc' hrb'
     subst hpc' hrb'
-    simp [applySimdResult, hpc]
+    exact simdWrite128_advancePC_sound hpc rd res
 
 private theorem liftSimdSatResult?_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} {rd : BitVec 5}
     {r : Except String (BitVec 128)} {satFlags : Option (BitVec 32)}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : liftSimdSatResult? pc (MachineRegs.ofState s) rd r satFlags = some (nextPc, rb')) :
-    applySimdSatResult s rd r satFlags = (rb'.applyToState s).setPC nextPc := by
+    applySimdSatResult s rd r satFlags =
+      ((rb'.applyToState s).setSve (applySimdSatResult s rd r satFlags).sve).setPC nextPc := by
   cases r with
   | error msg => cases h
   | ok res =>
@@ -1164,12 +1190,19 @@ private theorem liftSimdSatResult?_sound {OsExt VmExt : Type} {pc : BitVec 64} {
       injection h with hpair
       injection hpair with hpc' hrb'
       subst hpc' hrb'
-      simp [applySimdSatResult, hpc]
+      exact simdWrite128_advancePC_sound hpc rd res
     | some flags =>
       injection h with hpair
       injection hpair with hpc' hrb'
       subst hpc' hrb'
-      simp [applySimdSatResult, hpc]
+      change ((s.writeVReg128 rd res).orFpsr flags).advancePC =
+        (((((MachineRegs.ofState s).writeVReg128 rd res).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64)
+      have h1 : ((((MachineRegs.ofState s).writeVReg128 rd res).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd) =
+          (s.writeVReg128 rd res).orFpsr flags := by
+        rw [MachineRegs.applyToState_orFpsr]
+        change ((((MachineRegs.ofState s).writeVReg128 rd res).applyToState s).setSve (s.sve.clearZHigh rd)).orFpsr flags = _
+        rw [MachineRegs.applyToState_writeVReg128, MachineRegs.applyToState_ofState]
+      rw [h1, advancePC_eq_setPC, pc_orFpsr, pc_writeVReg128, hpc]
 
 private theorem writeReg_optPState_advancePC_sound {OsExt VmExt : Type} (s : CpuState OsExt VmExt) {pc : BitVec 64} (hpc : s.pc = pc)
     (w : Width) (rd : Reg) (p : BitVec 64 × Option PState) :
@@ -1361,10 +1394,11 @@ private theorem ite_false {α : Sort _} {c : Prop} [inst : Decidable c] (hc : ¬
 private theorem ite_branch_sound {OsExt VmExt : Type} {s : CpuState OsExt VmExt}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     {c : Bool} {a b : Option (BitVec 64 × MachineRegs)} {x y : CpuState OsExt VmExt}
-    (ht : c = true → a = some (nextPc, rb') → x = (rb'.applyToState s).setPC nextPc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (ht : c = true → a = some (nextPc, rb') → x = ((rb'.applyToState s).setSve x.sve).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then a else b) = some (nextPc, rb')) :
-    (if c = true then x else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then x else y) =
+      ((rb'.applyToState s).setSve (if c = true then x else y).sve).setPC nextPc := by
   cases c with
   | true => exact ht rfl h
   | false => exact hf rfl h
@@ -1372,9 +1406,10 @@ private theorem ite_branch_sound {OsExt VmExt : Type} {s : CpuState OsExt VmExt}
 private theorem ite_none_sound {OsExt VmExt : Type} {s : CpuState OsExt VmExt}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     {c : Bool} {b : Option (BitVec 64 × MachineRegs)} {x y : CpuState OsExt VmExt}
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then none else b) = some (nextPc, rb')) :
-    (if c = true then x else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then x else y) =
+      ((rb'.applyToState s).setSve (if c = true then x else y).sve).setPC nextPc := by
   cases c with
   | true => cases h
   | false => exact hf rfl h
@@ -1383,9 +1418,10 @@ private theorem ite_simd128_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : Cpu
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {rd : VReg} {v : BitVec 128}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeVReg128 rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeVReg128 rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeVReg128 rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeVReg128 rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -1396,12 +1432,15 @@ private theorem ite_gpr_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuStat
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {w : Width} {rd : Reg} {v : BitVec 64}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeReg w rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeReg w rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeReg w rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeReg w rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
+    have hsve : ((s.writeReg w rd v).advancePC).sve = s.sve := by cases w <;> cases rd <;> rfl
+    simp only [↓reduceIte, hsve]
     exact gprWrite_advancePC_sound hpc w rd v
   | false => exact hf rfl h
 
@@ -1409,56 +1448,66 @@ private theorem ite_reg32_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuSt
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {rd : Reg} {v : BitVec 32}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeReg32 rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeReg32 rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeReg32 rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeReg32 rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
-    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeReg32, MachineRegs.applyToState_writeReg32,
-      MachineRegs.applyToState_ofState, hpc]
+    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeReg32,
+      MachineRegs.applyToState_writeReg32, MachineRegs.applyToState_ofState, hpc]
+    rfl
   | false => exact hf rfl h
 
 private theorem ite_reg64_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {rd : Reg} {v : BitVec 64}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeReg64 rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeReg64 rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeReg64 rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeReg64 rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
-    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeReg64, MachineRegs.applyToState_writeReg64,
-      MachineRegs.applyToState_ofState, hpc]
+    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeReg64,
+      MachineRegs.applyToState_writeReg64, MachineRegs.applyToState_ofState, hpc]
+    rfl
   | false => exact hf rfl h
 
 private theorem ite_vreg32_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {rd : VReg} {v : BitVec 32}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeVReg32 rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeVReg32 rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeVReg32 rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeVReg32 rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
-    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeVReg32, MachineRegs.applyToState_writeVReg32,
-      MachineRegs.applyToState_ofState, hpc]
+    change (s.writeVReg32 rd v).advancePC =
+      ((((MachineRegs.ofState s).writeVReg32 rd v).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64)
+    rw [MachineRegs.applyToState_writeVReg32, MachineRegs.applyToState_ofState,
+      advancePC_eq_setPC, pc_writeVReg32, hpc]
   | false => exact hf rfl h
 
 private theorem ite_vreg64_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {nextPc : BitVec 64} {rb' : MachineRegs} {c : Bool} {rd : VReg} {v : BitVec 64}
     {b : Option (BitVec 64 × MachineRegs)} {y : CpuState OsExt VmExt}
     (hpc : s.pc = pc)
-    (hf : c = false → b = some (nextPc, rb') → y = (rb'.applyToState s).setPC nextPc)
+    (hf : c = false → b = some (nextPc, rb') → y = ((rb'.applyToState s).setSve y.sve).setPC nextPc)
     (h : (if c = true then some (pc + 4#64, (MachineRegs.ofState s).writeVReg64 rd v) else b) = some (nextPc, rb')) :
-    (if c = true then (s.writeVReg64 rd v).advancePC else y) = (rb'.applyToState s).setPC nextPc := by
+    (if c = true then (s.writeVReg64 rd v).advancePC else y) =
+      ((rb'.applyToState s).setSve (if c = true then (s.writeVReg64 rd v).advancePC else y).sve).setPC nextPc := by
   cases c with
   | true =>
     injection h with hp; injection hp with h1 h2; subst h1 h2
-    simp only [↓reduceIte, advancePC_eq_setPC, pc_writeVReg64, MachineRegs.applyToState_writeVReg64,
-      MachineRegs.applyToState_ofState, hpc]
+    change (s.writeVReg64 rd v).advancePC =
+      ((((MachineRegs.ofState s).writeVReg64 rd v).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64)
+    rw [MachineRegs.applyToState_writeVReg64, MachineRegs.applyToState_ofState,
+      advancePC_eq_setPC, pc_writeVReg64, hpc]
   | false => exact hf rfl h
 
 private theorem bv5_beq_ofNat (a b : Nat) :
@@ -1480,7 +1529,7 @@ private theorem bv2_beq_ofNat (a b : Nat) :
 private theorem writeVReg64_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64}
     {s : CpuState OsExt VmExt} (hpc : s.pc = pc) (rd : VReg) (val : BitVec 64) :
     (s.writeVReg64 rd val).advancePC =
-      (((MachineRegs.ofState s).writeVReg64 rd val).applyToState s).setPC (pc + 4#64) := by
+      ((((MachineRegs.ofState s).writeVReg64 rd val).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
   rw [MachineRegs.applyToState_writeVReg64, MachineRegs.applyToState_ofState,
     advancePC_eq_setPC, pc_writeVReg64, hpc]
 
@@ -1489,7 +1538,8 @@ private theorem evalFmovGprVecPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {p
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFmovGprVecPure? pc sf ftype rmode opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalFmovGprVecPure?] at h
   by_cases h6 : (opcode == 0b110#3) = true
   · rw [ite_true h6] at h
@@ -1517,7 +1567,8 @@ private theorem evalFpImmPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : B
     {ftype : BitVec 2} {imm8 : BitVec 8} {rd : VReg} {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpImmPure? pc ftype imm8 rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.fpImm ftype imm8 rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpImm ftype imm8 rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.fpImm ftype imm8 rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalFpImmPure?] at h
   dsimp (config := { proj := false }) only [execInstPure]
   refine ite_vreg32_sound hpc (fun _ h => ?_) h
@@ -1528,7 +1579,8 @@ private theorem evalSimdImmShiftPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdImmShiftPure? pc q op immh immb opc rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdImmShift q op immh immb opc rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdImmShift q op immh immb opc rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdImmShift q op immh immb opc rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdImmShiftPure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1619,7 +1671,8 @@ private theorem evalSimdInsDupPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {p
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdInsDupPure? pc q op imm5 imm4 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdInsDup q op imm5 imm4 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdInsDup q op imm5 imm4 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdInsDup q op imm5 imm4 rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdInsDupPure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   repeat rw [MachineRegs.readReg64_ofState] at h
@@ -1638,7 +1691,8 @@ private theorem evalSimdThreeSamePure?_sound {OsExt VmExt : Type} [VmMeta VmExt]
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdThreeSamePure? pc q u size rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdThreeSame q u size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdThreeSame q u size rm opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdThreeSame q u size rm opcode rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdThreeSamePure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1748,7 +1802,8 @@ private theorem evalSimdTwoRegMiscPure?_sound {OsExt VmExt : Type} [VmMeta VmExt
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdTwoRegMiscPure? pc q u size opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdTwoRegMisc q u size opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdTwoRegMisc q u size opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdTwoRegMisc q u size opcode rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdTwoRegMiscPure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1812,7 +1867,8 @@ private theorem evalSimdAcrossLanesPure?_sound {OsExt VmExt : Type} [VmMeta VmEx
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdAcrossLanesPure? pc q u size opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdAcrossLanes q u size opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdAcrossLanes q u size opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdAcrossLanes q u size opcode rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdAcrossLanesPure?, simdUmaxvVal] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1828,7 +1884,8 @@ private theorem evalSimdExtPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc :
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdExtPure? pc q rm imm4 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdExt q rm imm4 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdExt q rm imm4 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdExt q rm imm4 rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdExtPure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1842,7 +1899,8 @@ private theorem evalSimdDupScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt]
     {imm5 : BitVec 5} {rn rd : VReg} {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdDupScalarPure? pc imm5 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdDupScalar imm5 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdDupScalar imm5 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdDupScalar imm5 rn rd) s).sve).setPC nextPc := by
   dsimp (config := { iota := false }) only [evalSimdDupScalarPure?] at h
   repeat rw [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -1855,13 +1913,19 @@ private theorem evalSimdDupScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt]
 
 private theorem setDit_self_setPC {OsExt VmExt : Type} {s s' : CpuState OsExt VmExt} {rb' : MachineRegs} {nextPc : BitVec 64}
     (h : s' = (rb'.applyToState s).setPC nextPc) :
-    s' = ((rb'.applyToState s).setDit s'.dit).setPC nextPc := by
+    s' = (((rb'.applyToState s).setDit s'.dit).setSve s'.sve).setPC nextPc := by
   subst h; cases s; rfl
+
+private theorem setDit_self_setSve_setPC {OsExt VmExt : Type} {s s' : CpuState OsExt VmExt} {rb' : MachineRegs} {nextPc : BitVec 64}
+    (h : s' = ((rb'.applyToState s).setSve s'.sve).setPC nextPc) :
+    s' = (((rb'.applyToState s).setDit s'.dit).setSve s'.sve).setPC nextPc := by
+  have hdit : s'.dit = s.dit := by rw [h]; rfl
+  rw [hdit]; exact h
 
 private theorem setDit_advancePC_ofState_sound {OsExt VmExt : Type} {pc : BitVec 64}
     {s : CpuState OsExt VmExt} (d : Bool) (hpc : s.pc = pc) :
     (s.setDit d).advancePC =
-      (((MachineRegs.ofState s).applyToState s).setDit ((s.setDit d).advancePC).dit).setPC (pc + 4#64) := by
+      ((((MachineRegs.ofState s).applyToState s).setDit ((s.setDit d).advancePC).dit).setSve ((s.setDit d).advancePC).sve).setPC (pc + 4#64) := by
   rw [MachineRegs.applyToState_ofState, CpuState.advancePC, MachineRegs.pc_setDit, hpc]; rfl
 
 private theorem advancePC_ofState_sound {OsExt VmExt : Type} {pc : BitVec 64}
@@ -1872,14 +1936,14 @@ private theorem advancePC_ofState_sound {OsExt VmExt : Type} {pc : BitVec 64}
 /-- Master soundness theorem for `evalPureInstr?`: whenever `evalPureInstr?` returns
     `some (nextPc, rb')` on `(pc, MachineRegs.ofState s)` with `s.pc = pc`, single-step
     instruction evaluation `execInstPure inst s` produces
-    `((rb'.applyToState s).setDit (execInstPure inst s).dit).setPC nextPc`
+    `(((rb'.applyToState s).setDit (execInstPure inst s).dit).setSve (execInstPure inst s).sve).setPC nextPc`
     (preserving `status`, `mem`, `tpidrEl0`, `exclFails`, and `os`). -/
 theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {inst : Instr}
     {s : CpuState OsExt VmExt} {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (heval : evalPureInstr? pc inst (MachineRegs.ofState s) = some (nextPc, rb')) :
     execInstPure inst s =
-      ((rb'.applyToState s).setDit (execInstPure inst s).dit).setPC nextPc := by
+      (((rb'.applyToState s).setDit (execInstPure inst s).dit).setSve (execInstPure inst s).sve).setPC nextPc := by
   cases inst with
   | sysReg isRead sysreg rt =>
     dsimp only [evalPureInstr?] at heval
@@ -1905,7 +1969,7 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
     change (s.setDit (imm4.getLsbD 0)).advancePC = _
     exact setDit_advancePC_ofState_sound _ hpc
   | simdShlScalar shift rn rd =>
-    apply setDit_self_setPC
+    apply setDit_self_setSve_setPC
     injection heval with hp; injection hp with h1 h2; subst h1 h2
     change (s.writeVReg64 rd (s.readVReg64 rn <<< shift.toNat)).advancePC = _
     rw [MachineRegs.readVReg64_ofState]
@@ -2054,52 +2118,52 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
     injection heval with hp; injection hp with h1 h2; subst h1 h2
     exact advancePC_ofState_sound hpc
   | fmovGprVec sf ftype rmode opcode rn rd =>
-    exact setDit_self_setPC (evalFmovGprVecPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalFmovGprVecPure?_sound hpc heval)
   | fpImm ftype imm8 rd =>
-    exact setDit_self_setPC (evalFpImmPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalFpImmPure?_sound hpc heval)
   | simdImmShift q op immh immb opc rn rd =>
-    exact setDit_self_setPC (evalSimdImmShiftPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdImmShiftPure?_sound hpc heval)
   | simdInsDup q op imm5 imm4 rn rd =>
-    exact setDit_self_setPC (evalSimdInsDupPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdInsDupPure?_sound hpc heval)
   | simdThreeSame q u size rm opcode rn rd =>
-    exact setDit_self_setPC (evalSimdThreeSamePure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdThreeSamePure?_sound hpc heval)
   | simdTwoRegMisc q u size opcode rn rd =>
-    exact setDit_self_setPC (evalSimdTwoRegMiscPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdTwoRegMiscPure?_sound hpc heval)
   | simdAcrossLanes q u size opcode rn rd =>
-    exact setDit_self_setPC (evalSimdAcrossLanesPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdAcrossLanesPure?_sound hpc heval)
   | simdExt q rm imm4 rn rd =>
-    exact setDit_self_setPC (evalSimdExtPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdExtPure?_sound hpc heval)
   | simdDupScalar imm5 rn rd =>
-    exact setDit_self_setPC (evalSimdDupScalarPure?_sound hpc heval)
+    exact setDit_self_setSve_setPC (evalSimdDupScalarPure?_sound hpc heval)
   | simdAddpScalar rn rd =>
-    apply setDit_self_setPC
+    apply setDit_self_setSve_setPC
     injection heval with hp; injection hp with h1 h2; subst h1 h2
     change (s.writeVReg64 rd ((s.readVReg128 rn).extractLsb' 0 64 + (s.readVReg128 rn).extractLsb' 64 64)).advancePC = _
     rw [MachineRegs.readVReg128_ofState]
     exact writeVReg64_advancePC_sound hpc rd _
-  | simdPermute q size rm opcode rn rd => exact setDit_self_setPC (evalSimdPermutePure?_sound hpc heval)
-  | simdThreeDiff q u size rm opcode rn rd => exact setDit_self_setPC (evalSimdThreeDiffPure?_sound hpc heval)
-  | simdTbl q rm len isTbx rn rd => exact setDit_self_setPC (evalSimdTblPure?_sound hpc heval)
-  | simdPmull q is64 rm rn rd => exact setDit_self_setPC (evalSimdPmullPure?_sound hpc heval)
+  | simdPermute q size rm opcode rn rd => exact setDit_self_setSve_setPC (evalSimdPermutePure?_sound hpc heval)
+  | simdThreeDiff q u size rm opcode rn rd => exact setDit_self_setSve_setPC (evalSimdThreeDiffPure?_sound hpc heval)
+  | simdTbl q rm len isTbx rn rd => exact setDit_self_setSve_setPC (evalSimdTblPure?_sound hpc heval)
+  | simdPmull q is64 rm rn rd => exact setDit_self_setSve_setPC (evalSimdPmullPure?_sound hpc heval)
   | fpCompare ftype rm op rn opcode2 => exact setDit_self_setPC (evalFpComparePure?_sound hpc heval)
-  | fpDataProc1 ftype opcode rn rd => exact setDit_self_setPC (evalFpDataProc1Pure?_sound hpc heval)
-  | fpDataProc2 ftype rm opcode rn rd => exact setDit_self_setPC (evalFpDataProc2Pure?_sound hpc heval)
+  | fpDataProc1 ftype opcode rn rd => exact setDit_self_setSve_setPC (evalFpDataProc1Pure?_sound hpc heval)
+  | fpDataProc2 ftype rm opcode rn rd => exact setDit_self_setSve_setPC (evalFpDataProc2Pure?_sound hpc heval)
   | fpCondCompare ftype rm cond rn op nzcv => exact setDit_self_setPC (evalFpCondComparePure?_sound hpc heval)
-  | fpCondSelect ftype rm cond rn rd => exact setDit_self_setPC (evalFpCondSelectPure?_sound hpc heval)
-  | fpDataProc3 ftype o1 rm o0 ra rn rd => exact setDit_self_setPC (evalFpDataProc3Pure?_sound hpc heval)
-  | fpFixedConv sf ftype rmode opcode scale rn rd => exact setDit_self_setPC (evalFpFixedConvPure?_sound hpc heval)
-  | aes op rd rn => exact setDit_self_setPC (evalAesPure?_sound hpc heval)
-  | cryptoSha2Reg opcode rn rd => exact setDit_self_setPC (evalCryptoSha2RegPure?_sound hpc heval)
-  | cryptoSha3Reg opcode rm rn rd => exact setDit_self_setPC (evalCryptoSha3RegPure?_sound hpc heval)
-  | cryptoSha512Reg2 rn rd => exact setDit_self_setPC (evalCryptoSha512Reg2Pure?_sound hpc heval)
-  | cryptoSha512Reg3 opcode rm rn rd => exact setDit_self_setPC (evalCryptoSha512Reg3Pure?_sound hpc heval)
-  | cryptoSha3FourReg isBcax rm ra rn rd => exact setDit_self_setPC (evalCryptoSha3FourRegPure?_sound hpc heval)
-  | cryptoXar rm imm6 rn rd => exact setDit_self_setPC (evalCryptoXarPure?_sound hpc heval)
-  | simdFabdScalar is64 rm rn rd => exact setDit_self_setPC (evalSimdFabdScalarPure?_sound hpc heval)
-  | simdIntToFpScalar unsigned is64 rn rd => exact setDit_self_setPC (evalSimdIntToFpScalarPure?_sound hpc heval)
-  | simdFpToIntScalar unsigned is64 rn rd => exact setDit_self_setPC (evalSimdFpToIntScalarPure?_sound hpc heval)
-  | simdFmulElem2s idx rm rn rd => exact setDit_self_setPC (evalSimdFmulElem2sPure?_sound hpc heval)
-  | simdFaddpScalar is64 rn rd => exact setDit_self_setPC (evalSimdFaddpScalarPure?_sound hpc heval)
+  | fpCondSelect ftype rm cond rn rd => exact setDit_self_setSve_setPC (evalFpCondSelectPure?_sound hpc heval)
+  | fpDataProc3 ftype o1 rm o0 ra rn rd => exact setDit_self_setSve_setPC (evalFpDataProc3Pure?_sound hpc heval)
+  | fpFixedConv sf ftype rmode opcode scale rn rd => exact setDit_self_setSve_setPC (evalFpFixedConvPure?_sound hpc heval)
+  | aes op rd rn => exact setDit_self_setSve_setPC (evalAesPure?_sound hpc heval)
+  | cryptoSha2Reg opcode rn rd => exact setDit_self_setSve_setPC (evalCryptoSha2RegPure?_sound hpc heval)
+  | cryptoSha3Reg opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3RegPure?_sound hpc heval)
+  | cryptoSha512Reg2 rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg2Pure?_sound hpc heval)
+  | cryptoSha512Reg3 opcode rm rn rd => exact setDit_self_setSve_setPC (evalCryptoSha512Reg3Pure?_sound hpc heval)
+  | cryptoSha3FourReg isBcax rm ra rn rd => exact setDit_self_setSve_setPC (evalCryptoSha3FourRegPure?_sound hpc heval)
+  | cryptoXar rm imm6 rn rd => exact setDit_self_setSve_setPC (evalCryptoXarPure?_sound hpc heval)
+  | simdFabdScalar is64 rm rn rd => exact setDit_self_setSve_setPC (evalSimdFabdScalarPure?_sound hpc heval)
+  | simdIntToFpScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdIntToFpScalarPure?_sound hpc heval)
+  | simdFpToIntScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFpToIntScalarPure?_sound hpc heval)
+  | simdFmulElem2s idx rm rn rd => exact setDit_self_setSve_setPC (evalSimdFmulElem2sPure?_sound hpc heval)
+  | simdFaddpScalar is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFaddpScalarPure?_sound hpc heval)
   | _ => cases heval
 
 end AtomSep

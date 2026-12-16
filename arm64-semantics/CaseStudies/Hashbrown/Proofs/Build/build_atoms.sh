@@ -6,7 +6,7 @@
 # Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Out-of-source object builder for `CaseStudies/Hashbrown` (`rust-obj2lean`).
+# Out-of-source object builder for `CaseStudies/Hashbrown` (`elf2lean`).
 # Copies `../../Implementation/` into a local staging directory under `build/` (leaving
 # `Implementation/` untouched), links `vendor/hashbrown` to `third_party/hashbrown-0.17.1`,
 # compiles `hashbrown-cli` with `-C save-temps` on Rust 1.98.1 (`aarch64-unknown-linux-musl`),
@@ -58,7 +58,7 @@ ln -s "$HASHBROWN_UPSTREAM" "$stage_abs/work/vendor/hashbrown"
 )
 
 built_elf="$stage_abs/work/target/aarch64-unknown-linux-musl/release/hashbrown-cli"
-if [ "${RUST_OBJ2LEAN_PERTURB_BYTES:-0}" = "0" ] && [ -f "$IMPL_DIR/hashbrown_cli.elf" ]; then
+if [ "${ELF2LEAN_PERTURB_BYTES:-0}" = "0" ] && [ -f "$IMPL_DIR/hashbrown_cli.elf" ]; then
   if ! cmp -s "$built_elf" "$IMPL_DIR/hashbrown_cli.elf"; then
     echo "error: out-of-source build differs from $IMPL_DIR/hashbrown_cli.elf" >&2
     exit 1

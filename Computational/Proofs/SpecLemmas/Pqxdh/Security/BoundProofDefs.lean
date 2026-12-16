@@ -15,6 +15,7 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline
 public import LibsignalBinary.Specifications.SignalPqxdh.Model
 public import Computational.Specifications.Pqxdh.Game
 public import Computational.Specifications.Assumptions.Assumptions
+import ProofLib.Solvers
 import VCVio.EvalDist.Monad.Basic
 import VCVio.CryptoFoundations.SecExp.Measure
 
@@ -28,6 +29,17 @@ together with `ENNReal.ofReal` bridge, comparison, and monotonicity lemmas for g
 public section
 
 set_option autoImplicit false
+
+local macro "ofReal_norm" : tactic =>
+  `(tactic| (
+    repeat (first
+      | rw [ENNReal.ofReal_add (by positivity) (by positivity)]
+      | rw [ENNReal.ofReal_mul (by positivity)]
+      | rw [ENNReal.ofReal_div_of_pos (by positivity)]
+      | rw [ENNReal.ofReal_toReal (by assumption)])
+    simp only [ENNReal.ofReal_natCast, ENNReal.ofReal_ofNat, ENNReal.ofReal_one,
+      ENNReal.ofReal_pow (by norm_num : (0 : ℝ) ≤ 2)]))
+
 namespace SignalPqxdh
 
 open scoped ENNReal
@@ -181,18 +193,13 @@ theorem pqxdhKeyIndBound_ec_coll_le_old (S : Setup) :
     ((S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 251 ≤
       ((S.N_dh : ℝ) ^ 2) / (2 : ℝ) ^ 250 := by
   have hSendDh : S.N_send_tot ≤ S.N_dh := by unfold Setup.N_dh; omega
-  have hDh : S.N_dh * (S.N_dh - 1) ≤ S.N_dh ^ 2 := by
-    rw [sq]; exact Nat.mul_le_mul_left _ (Nat.sub_le _ 1)
-  have hSend : S.N_send_tot * (S.N_send_tot - 1) ≤ S.N_dh ^ 2 := by
-    calc S.N_send_tot * (S.N_send_tot - 1)
-        ≤ S.N_dh * (S.N_dh - 1) := Nat.mul_le_mul hSendDh (Nat.sub_le_sub_right hSendDh 1)
-      _ ≤ S.N_dh ^ 2 := hDh
   have hEcNat : S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) ≤ 2 * S.N_dh ^ 2 := by
-    omega
+    have h1 : S.N_dh * (S.N_dh - 1) ≤ S.N_dh * S.N_dh := by bound_solve
+    have h2 : S.N_send_tot * (S.N_send_tot - 1) ≤ S.N_dh * S.N_dh := by bound_solve
+    rw [sq]; omega
   have hEcReal :
       ((S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) : ℕ) : ℝ) ≤
-        2 * (S.N_dh : ℝ) ^ 2 := by
-    exact_mod_cast hEcNat
+        2 * (S.N_dh : ℝ) ^ 2 := by exact_mod_cast hEcNat
   rw [pow_succ' 2 250, div_mul_eq_div_div]
   exact div_le_div_of_nonneg_right (by linarith) (by positivity)
 
@@ -214,67 +221,21 @@ theorem pqxdhKeyIndBound_ec_coll_le_old (S : Setup) :
 
 theorem ofReal_natCast_div_two_pow (n k : ℕ) :
     ENNReal.ofReal ((n : ℝ) / (2 : ℝ) ^ k) = (n : ℝ≥0∞) / (2 : ℝ≥0∞) ^ k := by
-  rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_natCast,
-    ENNReal.ofReal_pow (by norm_num) k, ENNReal.ofReal_ofNat]
+  ofReal_norm
 
 theorem ofReal_natCast_mul_toReal (n : ℕ) {e : ℝ≥0∞} (he : e ≠ ⊤) :
     ENNReal.ofReal ((n : ℝ) * e.toReal) = (n : ℝ≥0∞) * e := by
-  rw [ENNReal.ofReal_mul (Nat.cast_nonneg n), ENNReal.ofReal_natCast, ENNReal.ofReal_toReal he]
+  ofReal_norm
 
 theorem ofReal_pqxdhKeyIndBoundReal (S : Setup) {e1 e2 e3 : ℝ≥0∞}
     (he1 : e1 ≠ ⊤) (he2 : e2 ≠ ⊤) (he3 : e3 ≠ ⊤) :
     ENNReal.ofReal (pqxdhKeyIndBoundReal S e1.toReal e2.toReal e3.toReal) =
       pqxdhKeyIndBound S e1 e2 e3 := by
-  unfold pqxdhKeyIndBoundReal pqxdhKeyIndBound
-  have hc2R : (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) = ((S.N_spk_tot * S.N_send_tot : ℕ) : ℝ) := by
-    push_cast; rfl
-  have hc2E : (S.N_spk_tot : ℝ≥0∞) * (S.N_send_tot : ℝ≥0∞) =
-      ((S.N_spk_tot * S.N_send_tot : ℕ) : ℝ≥0∞) := by
-    push_cast; rfl
-  let c3 : ℕ := 2 * (S.N_spk_tot * (S.N_id + S.N_send_tot) +
-    S.N_id * S.N_send_tot + S.N_opk_tot * S.N_send_opk_tot)
-  have hc3R : 2 * ((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-      (S.N_id : ℝ) * (S.N_send_tot : ℝ) + (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) =
-      (c3 : ℝ) := by
-    dsimp [c3]; push_cast; rfl
-  have hc3E : 2 * ((S.N_spk_tot : ℝ≥0∞) * ((S.N_id : ℝ≥0∞) + (S.N_send_tot : ℝ≥0∞)) +
-      (S.N_id : ℝ≥0∞) * (S.N_send_tot : ℝ≥0∞) +
-      (S.N_opk_tot : ℝ≥0∞) * (S.N_send_opk_tot : ℝ≥0∞)) = (c3 : ℝ≥0∞) := by
-    dsimp [c3]; push_cast; rfl
-  rw [hc2R, hc2E, hc3R, hc3E]
-  rw [ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ofReal_natCast_mul_toReal S.N_id he1,
-    ofReal_natCast_div_two_pow (S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1)) 251,
-    ofReal_natCast_mul_toReal (S.N_spk_tot * S.N_send_tot) he2,
-    ofReal_natCast_div_two_pow (S.N_spk_tot * (S.N_spk_tot - 1)) 256,
-    ofReal_natCast_mul_toReal c3 he3]
+  unfold pqxdhKeyIndBoundReal pqxdhKeyIndBound; ofReal_norm
 
 theorem ofReal_rootKdfRoTermReal (S : Setup) (q_roRoot : ℕ) :
     ENNReal.ofReal (rootKdfRoTermReal S q_roRoot) = rootKdfRoTerm S q_roRoot := by
-  unfold rootKdfRoTermReal rootKdfRoTerm
-  have hcR : 2 * (S.N_sess_tot : ℝ) * ((q_roRoot : ℝ) + (S.N_sess_tot : ℝ)) =
-      ((2 * S.N_sess_tot * (q_roRoot + S.N_sess_tot) : ℕ) : ℝ) := by
-    push_cast; rfl
-  have hcE : 2 * (S.N_sess_tot : ℝ≥0∞) * ((q_roRoot : ℝ≥0∞) + (S.N_sess_tot : ℝ≥0∞)) =
-      ((2 * S.N_sess_tot * (q_roRoot + S.N_sess_tot) : ℕ) : ℝ≥0∞) := by
-    push_cast; rfl
-  rw [hcR, hcE, ofReal_natCast_div_two_pow (2 * S.N_sess_tot * (q_roRoot + S.N_sess_tot)) 256]
-
-private theorem ofReal_add7 {a1 a2 a3 a4 a5 a6 a7 : ℝ}
-    (h1 : 0 ≤ a1) (h2 : 0 ≤ a2) (h3 : 0 ≤ a3) (h4 : 0 ≤ a4)
-    (h5 : 0 ≤ a5) (h6 : 0 ≤ a6) (h7 : 0 ≤ a7) :
-    ENNReal.ofReal (a1 + a2 + a3 + a4 + a5 + a6 + a7) =
-      ENNReal.ofReal a1 + ENNReal.ofReal a2 + ENNReal.ofReal a3 +
-      ENNReal.ofReal a4 + ENNReal.ofReal a5 + ENNReal.ofReal a6 + ENNReal.ofReal a7 := by
-  rw [ENNReal.ofReal_add (by linarith) h7,
-    ENNReal.ofReal_add (by linarith) h6,
-    ENNReal.ofReal_add (by linarith) h5,
-    ENNReal.ofReal_add (by linarith) h4,
-    ENNReal.ofReal_add (by linarith) h3,
-    ENNReal.ofReal_add h1 h2]
+  unfold rootKdfRoTermReal rootKdfRoTerm; ofReal_norm
 
 theorem ofReal_pqxdhAuthBoundReal (S : Setup) (q_roRoot : ℕ)
     {e1 e2 e3 e4 e5 e6 e7 : ℝ≥0∞}
@@ -284,35 +245,9 @@ theorem ofReal_pqxdhAuthBoundReal (S : Setup) (q_roRoot : ℕ)
       (pqxdhAuthBoundReal S q_roRoot e1.toReal e2.toReal e3.toReal
         e4.toReal e5.toReal e6.toReal e7.toReal) =
       pqxdhAuthBound S q_roRoot e1 e2 e3 e4 e5 e6 e7 := by
-  have h1 : 0 ≤ pqxdhKeyIndBoundReal S e1.toReal e2.toReal e3.toReal := by
-    unfold pqxdhKeyIndBoundReal; positivity
-  have h3 : 0 ≤ rootKdfRoTermReal S q_roRoot := by
-    unfold rootKdfRoTermReal; positivity
-  unfold pqxdhAuthBoundReal pqxdhAuthBound
-  rw [ofReal_add7 h1 (by positivity) h3 (by positivity) (by positivity) (by positivity)
-    (by positivity)]
-  have hc2R : 2 * (S.N_send_tot : ℝ) * (S.N_recv_tot : ℝ) =
-      ((2 * S.N_send_tot * S.N_recv_tot : ℕ) : ℝ) := by push_cast; rfl
-  have hc2E : 2 * (S.N_send_tot : ℝ≥0∞) * (S.N_recv_tot : ℝ≥0∞) =
-      ((2 * S.N_send_tot * S.N_recv_tot : ℕ) : ℝ≥0∞) := by push_cast; rfl
-  have hc4R : 2 * (S.N_sess_tot : ℝ) = ((2 * S.N_sess_tot : ℕ) : ℝ) := by push_cast; rfl
-  have hc4E : 2 * (S.N_sess_tot : ℝ≥0∞) = ((2 * S.N_sess_tot : ℕ) : ℝ≥0∞) := by push_cast; rfl
-  have hc6R : 2 * (S.N_send_tot : ℝ) = ((2 * S.N_send_tot : ℕ) : ℝ) := by push_cast; rfl
-  have hc6E : 2 * (S.N_send_tot : ℝ≥0∞) = ((2 * S.N_send_tot : ℕ) : ℝ≥0∞) := by push_cast; rfl
-  have ht7 : ENNReal.ofReal (2 * (2 * (S.N_sess_tot : ℝ) * e7.toReal +
-        (S.N_recv_tot : ℝ) / (2 : ℝ) ^ 64)) =
-      2 * (2 * (S.N_sess_tot : ℝ≥0∞) * e7 + (S.N_recv_tot : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 64) := by
-    rw [ENNReal.ofReal_mul (by norm_num), ENNReal.ofReal_ofNat,
-      ENNReal.ofReal_add (by positivity) (by positivity),
-      hc4R, hc4E, ofReal_natCast_mul_toReal (2 * S.N_sess_tot) he7,
-      ofReal_natCast_div_two_pow S.N_recv_tot 64]
-  rw [ofReal_pqxdhKeyIndBoundReal S he1 he2 he3,
-    hc2R, hc2E, ofReal_natCast_div_two_pow (2 * S.N_send_tot * S.N_recv_tot) 250,
-    ofReal_rootKdfRoTermReal S q_roRoot,
-    ht7,
-    hc4R, hc4E, ofReal_natCast_mul_toReal (2 * S.N_sess_tot) he4,
-    ofReal_natCast_mul_toReal (2 * S.N_sess_tot) he5,
-    hc6R, hc6E, ofReal_natCast_mul_toReal (2 * S.N_send_tot) he6]
+  unfold pqxdhAuthBoundReal pqxdhAuthBound pqxdhKeyIndBoundReal pqxdhKeyIndBound
+    rootKdfRoTermReal rootKdfRoTerm
+  ofReal_norm
 
 /-- Real-valued activity-bounded PQXDH `KeyInd` bound matching `pqxdhKeyIndBoundActive`. -/
 @[expose] noncomputable def pqxdhKeyIndBoundActiveReal
@@ -336,49 +271,7 @@ theorem ofReal_pqxdhKeyIndBoundActiveReal (S : Setup) (q_on : Nat) {e1 e2 e3 : �
     (he1 : e1 ≠ ⊤) (he2 : e2 ≠ ⊤) (he3 : e3 ≠ ⊤) :
     ENNReal.ofReal (pqxdhKeyIndBoundActiveReal S q_on e1.toReal e2.toReal e3.toReal) =
       pqxdhKeyIndBoundActive S q_on e1 e2 e3 := by
-  unfold pqxdhKeyIndBoundActiveReal pqxdhKeyIndBoundActive
-  dsimp only
-  let n_id := activeIdCount S q_on
-  let n_spk := activeSpkCount S q_on
-  let n_opk := activeOpkCount S q_on
-  let n_send := activeSendCount S q_on
-  let n_send_opk := activeSendOpkCount S q_on
-  let n_dh := activeDhCount S q_on
-  have hc2R : (n_spk : ℝ) * (n_send : ℝ) = ((n_spk * n_send : ℕ) : ℝ) := by
-    push_cast; rfl
-  have hc2E : (n_spk : ℝ≥0∞) * (n_send : ℝ≥0∞) = ((n_spk * n_send : ℕ) : ℝ≥0∞) := by
-    push_cast; rfl
-  let c3 : ℕ := 2 * (n_spk * (n_id + n_send) + n_id * n_send + n_opk * n_send_opk)
-  have hc3R : 2 * ((n_spk : ℝ) * ((n_id : ℝ) + (n_send : ℝ)) +
-      (n_id : ℝ) * (n_send : ℝ) + (n_opk : ℝ) * (n_send_opk : ℝ)) = (c3 : ℝ) := by
-    dsimp [c3]; push_cast; rfl
-  have hc3E : 2 * ((n_spk : ℝ≥0∞) * ((n_id : ℝ≥0∞) + (n_send : ℝ≥0∞)) +
-      (n_id : ℝ≥0∞) * (n_send : ℝ≥0∞) +
-      (n_opk : ℝ≥0∞) * (n_send_opk : ℝ≥0∞)) = (c3 : ℝ≥0∞) := by
-    dsimp [c3]; push_cast; rfl
-  change ENNReal.ofReal
-      ((n_id : ℝ) * e1.toReal +
-        ((n_dh * (n_dh - 1) + n_send * (n_send - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 251 +
-        (n_spk : ℝ) * (n_send : ℝ) * e2.toReal +
-        ((n_spk * (n_spk - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 256 +
-        2 * ((n_spk : ℝ) * ((n_id : ℝ) + (n_send : ℝ)) +
-          (n_id : ℝ) * (n_send : ℝ) + (n_opk : ℝ) * (n_send_opk : ℝ)) * e3.toReal) =
-    (n_id : ℝ≥0∞) * e1 +
-      ((n_dh * (n_dh - 1) + n_send * (n_send - 1) : ℕ) : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 251 +
-      (n_spk : ℝ≥0∞) * (n_send : ℝ≥0∞) * e2 +
-      ((n_spk * (n_spk - 1) : ℕ) : ℝ≥0∞) / (2 : ℝ≥0∞) ^ 256 +
-      2 * ((n_spk : ℝ≥0∞) * ((n_id : ℝ≥0∞) + (n_send : ℝ≥0∞)) +
-        (n_id : ℝ≥0∞) * (n_send : ℝ≥0∞) + (n_opk : ℝ≥0∞) * (n_send_opk : ℝ≥0∞)) * e3
-  rw [hc2R, hc2E, hc3R, hc3E]
-  rw [ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ENNReal.ofReal_add (by positivity) (by positivity),
-    ofReal_natCast_mul_toReal n_id he1,
-    ofReal_natCast_div_two_pow (n_dh * (n_dh - 1) + n_send * (n_send - 1)) 251,
-    ofReal_natCast_mul_toReal (n_spk * n_send) he2,
-    ofReal_natCast_div_two_pow (n_spk * (n_spk - 1)) 256,
-    ofReal_natCast_mul_toReal c3 he3]
+  unfold pqxdhKeyIndBoundActiveReal pqxdhKeyIndBoundActive; dsimp only; ofReal_norm
 
 end SignalPqxdh
 
@@ -404,24 +297,15 @@ open SignalPqxdh
 
 theorem ofReal_kemDecapsFailureTermReal (S : Setup) {d : ℝ≥0∞} (hd : d ≠ ⊤) :
     ENNReal.ofReal (kemDecapsFailureTermReal S d.toReal) = kemDecapsFailureTerm S d := by
-  unfold kemDecapsFailureTermReal kemDecapsFailureTerm
-  have hcR : 2 * (S.N_send_tot : ℝ) * (S.N_spk_tot : ℝ) =
-      ((2 * S.N_send_tot * S.N_spk_tot : ℕ) : ℝ) := by push_cast; rfl
-  have hcE : 2 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) =
-      ((2 * S.N_send_tot * S.N_spk_tot : ℕ) : ℝ≥0∞) := by push_cast; rfl
-  rw [hcR, hcE, ofReal_natCast_mul_toReal (2 * S.N_send_tot * S.N_spk_tot) hd]
+  unfold kemDecapsFailureTermReal kemDecapsFailureTerm; ofReal_norm
 
 theorem ofReal_pqxdhKeyIndAdvantageBoundδReal (S : Setup) {d e1 e2 e3 : ℝ≥0∞}
     (hd : d ≠ ⊤) (he1 : e1 ≠ ⊤) (he2 : e2 ≠ ⊤) (he3 : e3 ≠ ⊤) :
     ENNReal.ofReal (pqxdhKeyIndAdvantageBoundδReal S d.toReal e1.toReal e2.toReal e3.toReal) =
       pqxdhKeyIndAdvantageBoundδ S d e1 e2 e3 := by
-  have h1 : 0 ≤ pqxdhKeyIndBoundReal S e1.toReal e2.toReal e3.toReal := by
-    unfold pqxdhKeyIndBoundReal; positivity
-  have h2 : 0 ≤ kemDecapsFailureTermReal S d.toReal := by
-    unfold kemDecapsFailureTermReal; positivity
   unfold pqxdhKeyIndAdvantageBoundδReal pqxdhKeyIndAdvantageBoundδ
-  rw [ENNReal.ofReal_add h1 h2, ofReal_pqxdhKeyIndBoundReal S he1 he2 he3,
-    ofReal_kemDecapsFailureTermReal S hd]
+    pqxdhKeyIndBoundReal pqxdhKeyIndBound kemDecapsFailureTermReal kemDecapsFailureTerm
+  ofReal_norm
 
 theorem ofReal_pqxdhAuthAdvantageBoundδReal (S : Setup) (q_roRoot : ℕ)
     {d e1 e2 e3 e4 e5 e6 e7 : ℝ≥0∞}
@@ -431,34 +315,24 @@ theorem ofReal_pqxdhAuthAdvantageBoundδReal (S : Setup) (q_roRoot : ℕ)
       (pqxdhAuthAdvantageBoundδReal S q_roRoot d.toReal e1.toReal e2.toReal e3.toReal
         e4.toReal e5.toReal e6.toReal e7.toReal) =
       pqxdhAuthAdvantageBoundδ S q_roRoot d e1 e2 e3 e4 e5 e6 e7 := by
-  have h1 : 0 ≤ pqxdhAuthBoundReal S q_roRoot e1.toReal e2.toReal e3.toReal
-      e4.toReal e5.toReal e6.toReal e7.toReal := by
-    unfold pqxdhAuthBoundReal pqxdhKeyIndBoundReal rootKdfRoTermReal; positivity
-  have h2 : 0 ≤ kemDecapsFailureTermReal S d.toReal := by
-    unfold kemDecapsFailureTermReal; positivity
   unfold pqxdhAuthAdvantageBoundδReal pqxdhAuthAdvantageBoundδ
-  rw [ENNReal.ofReal_add h1 h2,
-    ofReal_pqxdhAuthBoundReal S q_roRoot he1 he2 he3 he4 he5 he6 he7,
-    ofReal_kemDecapsFailureTermReal S hd]
+    pqxdhAuthBoundReal pqxdhAuthBound pqxdhKeyIndBoundReal pqxdhKeyIndBound
+    rootKdfRoTermReal rootKdfRoTerm kemDecapsFailureTermReal kemDecapsFailureTerm
+  ofReal_norm
 
 theorem kemDecapsFailureTerm_mono {S : Setup} {δ₁ δ₂ : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
     kemDecapsFailureTerm S δ₁ ≤ kemDecapsFailureTerm S δ₂ := by
-  unfold kemDecapsFailureTerm
-  gcongr
+  unfold kemDecapsFailureTerm; gcongr
 
 theorem pqxdhKeyIndAdvantageBoundδ_mono_δ {S : Setup} {δ₁ δ₂ e1 e2 e3 : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
     pqxdhKeyIndAdvantageBoundδ S δ₁ e1 e2 e3 ≤ pqxdhKeyIndAdvantageBoundδ S δ₂ e1 e2 e3 := by
-  unfold pqxdhKeyIndAdvantageBoundδ
-  gcongr
-  exact kemDecapsFailureTerm_mono h
+  unfold pqxdhKeyIndAdvantageBoundδ; gcongr; exact kemDecapsFailureTerm_mono h
 
 theorem pqxdhAuthAdvantageBoundδ_mono_δ {S : Setup} {q_roRoot : ℕ}
     {δ₁ δ₂ e1 e2 e3 e4 e5 e6 e7 : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
     pqxdhAuthAdvantageBoundδ S q_roRoot δ₁ e1 e2 e3 e4 e5 e6 e7 ≤
       pqxdhAuthAdvantageBoundδ S q_roRoot δ₂ e1 e2 e3 e4 e5 e6 e7 := by
-  unfold pqxdhAuthAdvantageBoundδ
-  gcongr
-  exact kemDecapsFailureTerm_mono h
+  unfold pqxdhAuthAdvantageBoundδ; gcongr; exact kemDecapsFailureTerm_mono h
 
 /-- Real-valued active KEM δ-correctness term matching `kemDecapsFailureTermActive`. -/
 @[expose] def kemDecapsFailureTermActiveReal (S : Setup) (q_on : Nat) (δ : ℝ) : ℝ :=
@@ -467,17 +341,11 @@ theorem pqxdhAuthAdvantageBoundδ_mono_δ {S : Setup} {q_roRoot : ℕ}
 theorem ofReal_kemDecapsFailureTermActiveReal (S : Setup) (q_on : Nat) {d : ℝ≥0∞} (hd : d ≠ ⊤) :
     ENNReal.ofReal (kemDecapsFailureTermActiveReal S q_on d.toReal) =
       kemDecapsFailureTermActive S q_on d := by
-  unfold kemDecapsFailureTermActiveReal kemDecapsFailureTermActive
-  have hcR : (activeSendCount S q_on : ℝ) * (activeSpkCount S q_on : ℝ) =
-      ((activeSendCount S q_on * activeSpkCount S q_on : ℕ) : ℝ) := by push_cast; rfl
-  have hcE : (activeSendCount S q_on : ℝ≥0∞) * (activeSpkCount S q_on : ℝ≥0∞) =
-      ((activeSendCount S q_on * activeSpkCount S q_on : ℕ) : ℝ≥0∞) := by push_cast; rfl
-  rw [hcR, hcE, ofReal_natCast_mul_toReal (activeSendCount S q_on * activeSpkCount S q_on) hd]
+  unfold kemDecapsFailureTermActiveReal kemDecapsFailureTermActive; ofReal_norm
 
 theorem kemDecapsFailureTermActive_mono {S : Setup} {q_on : Nat} {δ₁ δ₂ : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
     kemDecapsFailureTermActive S q_on δ₁ ≤ kemDecapsFailureTermActive S q_on δ₂ := by
-  unfold kemDecapsFailureTermActive
-  gcongr
+  unfold kemDecapsFailureTermActive; gcongr
 
 /-- Real-valued activity-bounded δ-correctness `KeyInd` bound matching `pqxdhKeyIndAdvantageBoundActiveδ`. -/
 @[expose] noncomputable def pqxdhKeyIndAdvantageBoundActiveδReal (S : Setup) (q_on : Nat) (δ : ℝ)
@@ -490,39 +358,26 @@ theorem ofReal_pqxdhKeyIndAdvantageBoundActiveδReal (S : Setup) (q_on : Nat) {d
     ENNReal.ofReal
       (pqxdhKeyIndAdvantageBoundActiveδReal S q_on d.toReal e1.toReal e2.toReal e3.toReal) =
       pqxdhKeyIndAdvantageBoundActiveδ S q_on d e1 e2 e3 := by
-  have h1 : 0 ≤ pqxdhKeyIndBoundActiveReal S q_on e1.toReal e2.toReal e3.toReal := by
-    unfold pqxdhKeyIndBoundActiveReal; dsimp only; positivity
-  have h2 : 0 ≤ kemDecapsFailureTermActiveReal S q_on d.toReal := by
-    unfold kemDecapsFailureTermActiveReal; positivity
   unfold pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ
-  rw [ENNReal.ofReal_add h1 h2, ofReal_pqxdhKeyIndBoundActiveReal S q_on he1 he2 he3,
-    ofReal_kemDecapsFailureTermActiveReal S q_on hd]
+    pqxdhKeyIndBoundActiveReal pqxdhKeyIndBoundActive
+    kemDecapsFailureTermActiveReal kemDecapsFailureTermActive
+  dsimp only; ofReal_norm
 
 theorem pqxdhKeyIndAdvantageBoundActiveδ_mono_δ {S : Setup} {q_on : Nat}
     {δ₁ δ₂ e1 e2 e3 : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
     pqxdhKeyIndAdvantageBoundActiveδ S q_on δ₁ e1 e2 e3 ≤
       pqxdhKeyIndAdvantageBoundActiveδ S q_on δ₂ e1 e2 e3 := by
-  unfold pqxdhKeyIndAdvantageBoundActiveδ
-  gcongr
-  exact kemDecapsFailureTermActive_mono h
+  unfold pqxdhKeyIndAdvantageBoundActiveδ; gcongr; exact kemDecapsFailureTermActive_mono h
 
 /-- The active KEM decapsulation-failure term is at most the static capacity term. -/
 theorem kemDecapsFailureTermActive_le (S : Setup) (q_on : Nat) (δ : ℝ≥0∞) :
     kemDecapsFailureTermActive S q_on δ ≤ kemDecapsFailureTerm S δ := by
-  unfold kemDecapsFailureTermActive kemDecapsFailureTerm
-    activeSendCount activeSpkCount
-  have hsend : ((min q_on S.N_send_tot : ℕ) : ℝ≥0∞) ≤ (S.N_send_tot : ℝ≥0∞) :=
-    Nat.cast_le.mpr (Nat.min_le_right _ _)
-  have hspk : ((min q_on S.N_spk_tot : ℕ) : ℝ≥0∞) ≤ (S.N_spk_tot : ℝ≥0∞) :=
-    Nat.cast_le.mpr (Nat.min_le_right _ _)
-  calc
-    ((min q_on S.N_send_tot : ℕ) : ℝ≥0∞) * ((min q_on S.N_spk_tot : ℕ) : ℝ≥0∞) * δ
-        ≤ 1 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) * δ := by
-          rw [one_mul]
-          gcongr
-    _ ≤ 2 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) * δ := by
-          gcongr
-          norm_num
+  unfold kemDecapsFailureTermActive kemDecapsFailureTerm activeSendCount activeSpkCount
+  have h12 : min q_on S.N_send_tot * min q_on S.N_spk_tot ≤ 2 * S.N_send_tot * S.N_spk_tot := by
+    bound_solve
+  have h12E : ((min q_on S.N_send_tot : ℕ) : ℝ≥0∞) * (min q_on S.N_spk_tot : ℕ) ≤
+      2 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) := by exact_mod_cast h12
+  gcongr
 
 /-- The activity-bounded advantage bound is at most the static capacity bound. -/
 theorem _root_.SignalPqxdh.pqxdhKeyIndBoundActive_le
@@ -534,21 +389,12 @@ theorem _root_.SignalPqxdh.pqxdhKeyIndBoundActive_le
     activeIdCount activeSpkCount activeOpkCount
     activeSendCount activeSendOpkCount activeDhCount
   dsimp only
-  have hid : min q_on S.N_id ≤ S.N_id := Nat.min_le_right _ _
-  have hspk : min q_on S.N_spk_tot ≤ S.N_spk_tot := Nat.min_le_right _ _
-  have hopk : min q_on S.N_opk_tot ≤ S.N_opk_tot := Nat.min_le_right _ _
-  have hsend : min q_on S.N_send_tot ≤ S.N_send_tot := Nat.min_le_right _ _
-  have hsopk : min q_on S.N_send_opk_tot ≤ S.N_send_opk_tot := Nat.min_le_right _ _
-  have hdh : min q_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
   have hec : min q_on S.N_dh * (min q_on S.N_dh - 1) +
       min q_on S.N_send_tot * (min q_on S.N_send_tot - 1) ≤
-      S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) :=
-    Nat.add_le_add (Nat.mul_le_mul hdh (Nat.sub_le_sub_right hdh 1))
-      (Nat.mul_le_mul hsend (Nat.sub_le_sub_right hsend 1))
+      S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) := by bound_solve
   have hkem : min q_on S.N_spk_tot * (min q_on S.N_spk_tot - 1) ≤
-      S.N_spk_tot * (S.N_spk_tot - 1) :=
-    Nat.mul_le_mul hspk (Nat.sub_le_sub_right hspk 1)
-  gcongr
+      S.N_spk_tot * (S.N_spk_tot - 1) := by bound_solve
+  gcongr <;> exact Nat.min_le_right _ _
 
 theorem pqxdhKeyIndAdvantageBoundActiveδ_le
     (S : Setup) (q_on : Nat) (δ epsSig epsKemShCr epsGapDh : ℝ≥0∞) :

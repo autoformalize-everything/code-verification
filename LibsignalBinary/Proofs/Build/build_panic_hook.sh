@@ -90,7 +90,7 @@ cb_all = subprocess.check_output([llvm_ar, "t", str(cb_rlib)], text=True).splitl
 for suf in ("lse_ldadd4_rel.o", "lse_swp1_relax.o", "lse_cas1_relax.o"):
     member = next(x for x in cb_all if x.endswith("-" + suf))
     subprocess.run([llvm_ar, "x", str(cb_rlib), member], cwd=stage_sub, check=True)
-    dst = stage_sub / f"cb_{suf}"
+    dst = stage_sub / f"ph_cb_{suf}"
     (stage_sub / member).rename(dst)
     members.append(str(dst))
 

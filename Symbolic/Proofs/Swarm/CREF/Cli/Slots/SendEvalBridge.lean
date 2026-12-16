@@ -10,10 +10,11 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
-public import LibsignalBinary.Proofs.Cli.AddressParamDefs
+public import LibsignalBinary.UntrustedSpecs.Cli.AddressParamsDefs
+import LibsignalBinary.UntrustedSpecs.Cli.AddressParams
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.MachineEvents
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 import Symbolic.Proofs.Swarm.CREF.Cli.RecordBridgeAux
 import Symbolic.Proofs.Swarm.CREF.Prelude
 
@@ -42,7 +43,7 @@ open CryptoVerification.E2E CryptoVerification.E2E.RecordX
 open CryptoVerification.SignalSession
 open DY.Libsignal (HwBytes)
 open Symbolic.Swarm.CREF.Cli
-open LibsignalBinary.Proofs.Cli.AddressParamDefs
+open LibsignalBinary.UntrustedSpecs.Cli
   (pqxdhSessionParamsFor pqSendModelFor ReachablePqxdhSessionFor PqxdhPartyInSpecDomainFor
    serializedAddressesFor reachablePqxdhSessionFor_partyAddress_iff
    pqxdhPartyInSpecDomainFor_partyAddress_iff)
@@ -216,10 +217,6 @@ private theorem addrsE_uuidTryParse_len_for (s r : Address) (a : HwBytes)
     cases hr : serviceIdParse uuidTryParse (CryptoVerification.LibsignalTripleRatchetRepr.utf8 r.name) <;>
     simp_all [addrBytes]
   subst h; simp
-
-private theorem addrsE_uuidTryParse_len (s r : Party) (a : HwBytes)
-    (h : serializedPartyAddresses uuidTryParse s r = some a) : a.length = 36 :=
-  addrsE_uuidTryParse_len_for (partyAddress s) (partyAddress r) a h
 
 private theorem spqr_encodeVarintLoop_len_le : ∀ (fuel : Nat) (x : BitVec 64), (encodeVarintLoop fuel x).length ≤ fuel
   | 0, _ => by simp [encodeVarintLoop]
@@ -404,13 +401,6 @@ theorem messageEncrypt_pq_serialized_lt_for {W : PEParams} {aA aB : Address} {g 
                 split_ifs <;> [simp [encodeBytesField]; exact encodeBytesField_len_le 5 (some pm)]
               simp only [Option.getD_some, List.length_append, List.length_cons] at h1 h4 ⊢
               omega
-
-theorem messageEncrypt_pq_serialized_lt {W : PEParams} {g : GhostState HwBytes}
-    {pt r_coins : HwBytes} {msg : SignalMessage} {s : SessionState HwBytes} (hpt : pt.length < 2 ^ 32)
-    (henc : SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
-      ((pqxdhSessionParams W).sendAddrs g.party) pt r_coins g.session = (.ok msg, s)) :
-    msg.serialized.length < 2 ^ 34 :=
-  messageEncrypt_pq_serialized_lt_for (aA := partyAddress .A) (aB := partyAddress .B) hpt henc
 
 /-- Address-parametric wire length bound: both whisper and pending-prekey wire outputs of
 `pqSendModelFor` have length `< 2 ^ 64` when `pt.length < 2 ^ 32` and

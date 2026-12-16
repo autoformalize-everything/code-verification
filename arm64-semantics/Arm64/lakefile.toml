@@ -1,6 +1,7 @@
 # Lake package for the trusted AArch64 ISA model, semantics, and spec vocabulary
-# (`Arm64.lean` + `Arm64/Trusted/**`). It has no dependencies, so `lake build` here
-# compiles only trusted definitions and never sees `ProofLib` or `CaseStudies` on `LEAN_PATH`.
+# (`Arm64.lean` + `Arm64/Trusted/**`). It depends only on `asm-core` (`AsmCore/`), so
+# `lake build` here compiles only trusted definitions and never sees `ProofLib` or `CaseStudies`
+# on `LEAN_PATH`.
 # Module paths are resolved from the repository root (`srcDir = ".."`), so
 # `Arm64.Trusted.ISA.Syntax` is `../Arm64/Trusted/ISA/Syntax.lean`.
 name = "arm64"
@@ -9,6 +10,10 @@ srcDir = ".."
 defaultTargets = ["Arm64", "Specs", "SpecsDsl"]
 weakLeanArgs = ["-M", "12288", "-j4"]
 moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[[require]]
+name = "asm-core"
+path = "../AsmCore"
 
 [leanOptions]
 warningAsError = true
@@ -23,15 +28,28 @@ globs = [
   "Arm64.Trusted.Pure.Bytes",
   "Arm64.Trusted.Pure.Ascii",
   "Arm64.Trusted.Pure",
+  "Arm64.Trusted.ISA.SveState",
+  "Arm64.Trusted.ISA.SveSyntax",
   "Arm64.Trusted.ISA.Syntax",
+  "Arm64.Trusted.ISA.SveDecode",
   "Arm64.Trusted.ISA.Decode",
   "Arm64.Trusted.ISA.Memory",
   "Arm64.Trusted.ISA.State",
   "Arm64.Trusted.ISA.Float",
   "Arm64.Trusted.ISA.SimdFp",
+  "Arm64.Trusted.ISA.SveEvalMem",
+  "Arm64.Trusted.ISA.SveEvalArith",
+  "Arm64.Trusted.ISA.SveEvalFp",
+  "Arm64.Trusted.ISA.SveEval",
   "Arm64.Trusted.ISA.Eval",
   "Arm64.Trusted.ISA.Semantics",
   "Arm64.Trusted.ISA",
+  "Arm64.Trusted.SystemISA.State",
+  "Arm64.Trusted.SystemISA.Syntax",
+  "Arm64.Trusted.SystemISA.Decode",
+  "Arm64.Trusted.SystemISA.Eval",
+  "Arm64.Trusted.SystemISA.Semantics",
+  "Arm64.Trusted.SystemISA",
   "Arm64.Trusted.Linux.State",
   "Arm64.Trusted.Linux.Program",
   "Arm64.Trusted.Linux.Effects",
@@ -100,6 +118,7 @@ globs = [
   "Specs.Dsl.Core",
   "Specs.Dsl.RustDemangle",
   "Specs.Dsl.Linux",
+  "Specs.Dsl.Ct",
   "Specs.Dsl.RustAbi",
   "Specs.Dsl.Types",
   "Specs.Dsl.Abi",

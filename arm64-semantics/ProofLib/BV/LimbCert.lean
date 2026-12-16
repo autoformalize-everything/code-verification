@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.BV.Flags
+public import ProofLib.BV.FlagsCore
 
 /-!
 # Zero-TCB Reflective Multivariate Polynomial Ring Checker (`ProofLib.BV.LimbCert`)
@@ -679,7 +679,7 @@ public theorem checkLimbCert_bv_eq {w : Nat} (env : Nat → Int) (a b : BitVec w
 
 /-! ## 5. Reusable `BitVec` / `AddWithCarry` / Widening-Product Bridge Lemmas -/
 
-/-- Exact widening-product decomposition (`UMULH * 2^w + MUL = x * y`) over `Int`. -/
+/-- Exact widening-product decomposition (`UMULH`/`umulh`: `UMULH * 2^w + MUL = x * y`, unsigned counterpart of `SMULH`/`smulh`) over `Int`. -/
 public theorem bv_umulh_mul_int {w : Nat} (x y : BitVec w) :
     ((((x.setWidth (2 * w) * y.setWidth (2 * w)) >>> w).setWidth w).toNat : Int) * ((2 ^ w : Nat) : Int) +
       ((x * y).toNat : Int) = (x.toNat : Int) * (y.toNat : Int) := by

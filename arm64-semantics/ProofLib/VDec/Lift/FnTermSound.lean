@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnEdgeSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Callee-Saved Restoration & Terminator Soundness (`VDec.Lift.FnTermSound`)

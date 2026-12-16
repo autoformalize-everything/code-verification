@@ -430,22 +430,45 @@ theorem crc32_prog_bare_dit1_vs_dit0 :
 
 /-! ## 3. Arm ARM `ISA_A64_xml_A_profile-2026-06` `FEAT_DIT` & RMW `nonDit` Regressions -/
 
-/-- `FMOV (general)` (`fmov_float_gen.xml`), vector `FMOV #imm8` (`fmov_advsimd.xml`), and vector
-    `FABS`/`FNEG` (`fabs_advsimd.xml`, `fneg_advsimd.xml`) are NOT on Arm's official `FEAT_DIT`
-    list and emit `.varTime`, failing `ctTraceEquiv` even against themselves with `PSTATE.DIT = 1`. -/
+/-- FP↔integer conversions (`FCVT*`, sharing the `fmovGprVec` constructor with `opcode = 000`),
+    vector `FMOV #imm8` (`fmov_advsimd.xml`), vector `FABS`/`FNEG` (`fabs_advsimd.xml`,
+    `fneg_advsimd.xml`), and unmodeled vector-FP opcodes (`FDIV`, `FSQRT`, `FMAXV`) emit
+    `.varTime`, failing `ctTraceEquiv` even against themselves with `PSTATE.DIT = 1`. -/
 theorem non_dit_fp_and_fmov_general_varTime_even_at_dit1 (s s' : State) (hd : s.dit = true) :
-    let fmovGen := Instr.fmovGprVec true 0b01#2 0b00#2 0b110#3 0#5 0#5
+    let fcvt := Instr.fmovGprVec true 0b01#2 0b00#2 0b000#3 0#5 0#5
     let vecFmov := Instr.simdImmShift true false 0#4 0#3 0b11110#5 0#5 0#5
     let vecFabs := Instr.simdTwoRegMisc true false 0b10#2 0b01111#5 0#5 0#5
     let vecFneg := Instr.simdTwoRegMisc true true 0b10#2 0b01111#5 0#5 0#5
-    ¬ ctTraceEquiv (instEffects s s' fmovGen) (instEffects s s' fmovGen) ∧
+    let vecFdiv := Instr.simdThreeSame true true 0b00#2 1#5 0b11111#5 2#5 0#5
+    let vecFsqrt := Instr.simdTwoRegMisc true true 0b10#2 0b11111#5 1#5 0#5
+    let vecFmaxv := Instr.simdAcrossLanes true false 0b00#2 0b01111#5 1#5 0#5
+    ¬ ctTraceEquiv (instEffects s s' fcvt) (instEffects s s' fcvt) ∧
     ¬ ctTraceEquiv (instEffects s s' vecFmov) (instEffects s s' vecFmov) ∧
     ¬ ctTraceEquiv (instEffects s s' vecFabs) (instEffects s s' vecFabs) ∧
-    ¬ ctTraceEquiv (instEffects s s' vecFneg) (instEffects s s' vecFneg) := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    ¬ ctTraceEquiv (instEffects s s' vecFneg) (instEffects s s' vecFneg) ∧
+    ¬ ctTraceEquiv (instEffects s s' vecFdiv) (instEffects s s' vecFdiv) ∧
+    ¬ ctTraceEquiv (instEffects s s' vecFsqrt) (instEffects s s' vecFsqrt) ∧
+    ¬ ctTraceEquiv (instEffects s s' vecFmaxv) (instEffects s s' vecFmaxv) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     · rintro ⟨t, h, _⟩
-      simp [instEffects, instEffectsBase, isDitCovered, simdImmShiftIsFp, simdTwoRegMiscIsFp,
-        nonDitDataVals, hd, ctTrace?, ctEffect?] at h
+      have hv1 : (OpTiming.varTime == OpTiming.varTime) = true := rfl
+      have hv2 : (OpTiming.varTime == OpTiming.ditSafe) = false := rfl
+      simp [instEffects, instEffectsBase, isDitCovered, fmovGprVecIsBitwise,
+        simdImmShiftOpTiming, simdTwoRegMiscOpTiming, simdThreeSameOpTiming,
+        simdAcrossLanesOpTiming, hv1, hv2, nonDitDataVals, hd, ctTrace?, ctEffect?] at h
+
+/-- Bitwise `FMOV (general)` (`fmov_float_gen.xml`) is outside Arm's `FEAT_DIT` list: it emits
+    `.nonDit` on its source bits, so equal public operands pass `ctTraceEquiv` while differing
+    secret operands fail even when `PSTATE.DIT = 1`. -/
+theorem bitwise_fmov_general_public_ok_secret_rejected :
+    let fmovGen := Instr.fmovGprVec true 0b01#2 0b00#2 0b110#3 0#5 0#5
+    let s1 : State := ({ os := {} } : State).writeVReg128 0#5 0x11#128 |>.setDit true
+    let s2 : State := ({ os := {} } : State).writeVReg128 0#5 0x22#128 |>.setDit true
+    ctTraceEquiv (instEffects s1 s1 fmovGen) (instEffects s1 s1 fmovGen) ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 fmovGen) (instEffects s2 s2 fmovGen) := by
+  refine ⟨⟨[.nonDit [0x11#64]], by decide, by decide⟩, ?_⟩
+  rintro ⟨t, h1, h2⟩
+  exact absurd (h1.trans h2.symm) (by decide)
 
 /-- Non-DIT integer/SIMD/atomic/literal instructions per `ISA_A64_xml_A_profile-2026-06` still
     record `.nonDit` and fail `ctTraceEquiv` on differing secret operands even when

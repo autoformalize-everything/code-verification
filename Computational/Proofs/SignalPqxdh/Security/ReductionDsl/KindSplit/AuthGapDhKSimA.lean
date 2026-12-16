@@ -618,6 +618,40 @@ private theorem a1gWrapCoreArm_sim (S : Setup) (b : QueryBudget)
       subst hp
       exact hSupArm out hout
 
+private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {S : Setup} {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (qE : Expr pqAtomicOps Γ authQueryAtomicTy) (ρ : Env Γ) (t : AuthQuery S)
+    (hQ : qE.eval ρ = (authCodec S).qenc t)
+    (armInitPrin armCorrupt : Comp pqAtomicOps I (.nat :: Γ) out)
+    (armGenSpk : Comp pqAtomicOps I (.prod .nat .nat :: Γ) out)
+    (armGenOpk : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: Γ) out)
+    (armSendOpk armSendNoOpk : Comp pqAtomicOps I (authSendQAtomicTy :: Γ) out)
+    (armRecvOpk armRecvNoOpk : Comp pqAtomicOps I (authRecvQAtomicTy :: Γ) out)
+    (armRo : Comp pqAtomicOps I (PB 192 :: Γ) out)
+    (armRoRoot : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: Γ) out)
+    (armRevealDh : Comp pqAtomicOps I (.unit :: Γ) out)
+    (armRegister : Comp pqAtomicOps I (PB 32 :: Γ) out) :
+    (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk
+      armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk
+      armRo armRoRoot armRevealDh armRegister).eval ρ =
+    match t with
+    | .initPrin u => armInitPrin.eval (.cons u.val ρ)
+    | .corruptIK u => armCorrupt.eval (.cons u.val ρ)
+    | .genSPK u j => armGenSpk.eval (.cons (u.val, j.val) ρ)
+    | .genOPK u j o => armGenOpk.eval (.cons (u.val, (j.val, o.val)) ρ)
+    | .sendOPK u i bu m0 m1 =>
+        armSendOpk.eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+    | .sendNoOPK u i bu m0 m1 =>
+        armSendNoOpk.eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+    | .recvOPK k j o msg => armRecvOpk.eval (.cons (k.val, (j.val, (o.val, preKeyMsgV msg))) ρ)
+    | .recvNoOPK k j n msg => armRecvNoOpk.eval (.cons (k.val, (j.val, (n.val, preKeyMsgV msg))) ρ)
+    | .roQuery sec => armRo.eval (.cons sec ρ)
+    | .roRootQuery rk dh => armRoRoot.eval (.cons (rk, dh) ρ)
+    | .revealDhSecrets => armRevealDh.eval (.cons () ρ)
+    | .registerKey sk => armRegister.eval (.cons sk ρ) := by
+  rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
+  cases t <;> rfl
+
 private theorem a1g2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
     (hArms : AllFgArmsSim S b)
     (c : Fin 4 → ℕ) (s' : a1g2ShadowStTy.denote) (t : AuthQuery S)
@@ -630,83 +664,84 @@ private theorem a1g2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
         (.cons (forgetGdh s') (.cons ((authCodec S).qenc t) .nil)) ∧
     ∀ p ∈ support ((a1g2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil))),
       GdhAuthInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  have hDisp :
-      (a1g2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil)) =
-        dispatchAuthQEval (.cons s' (.cons ((authCodec S).qenc t) .nil)) t
-          (a1gArm_initPrin (AuthKindFuels.ofBudget S b))
-          (a1gArm_corrupt (AuthKindFuels.ofBudget S b))
-          (a1gArm_genSPK (AuthKindFuels.ofBudget S b))
-          (a1gArm_genOPK (AuthKindFuels.ofBudget S b))
-          (a1gArm_send S (AuthKindFuels.ofBudget S b) true)
-          (a1gArm_send S (AuthKindFuels.ofBudget S b) false)
-          (a1gArm_recv S (AuthKindFuels.ofBudget S b) true)
-          (a1gArm_recv S (AuthKindFuels.ofBudget S b) false)
-          (a1gArm_roQuery (AuthKindFuels.ofBudget S b))
-          (a1gArm_roRootQuery (AuthKindFuels.ofBudget S b))
-          (a1gArm_revealDh (AuthKindFuels.ofBudget S b))
-          (a1gArm_registerKey (AuthKindFuels.ofBudget S b)) :=
-    dispatchAuthQ_eval_qenc .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
-      _ _ _ _ _ _ _ _ _ _ _ _
-  rw [hDisp]
-  generalize hρ :
-    (Env.cons s' (Env.cons ((authCodec S).qenc t) Env.nil) :
-      Env [a1g2ShadowStTy, authQueryAtomicTy]) = ρ
+  have hDisp :=
+    dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
+      (a1gArm_initPrin (AuthKindFuels.ofBudget S b))
+      (a1gArm_corrupt (AuthKindFuels.ofBudget S b))
+      (a1gArm_genSPK (AuthKindFuels.ofBudget S b))
+      (a1gArm_genOPK (AuthKindFuels.ofBudget S b))
+      (a1gArm_send S (AuthKindFuels.ofBudget S b) true)
+      (a1gArm_send S (AuthKindFuels.ofBudget S b) false)
+      (a1gArm_recv S (AuthKindFuels.ofBudget S b) true)
+      (a1gArm_recv S (AuthKindFuels.ofBudget S b) false)
+      (a1gArm_roQuery (AuthKindFuels.ofBudget S b))
+      (a1gArm_roRootQuery (AuthKindFuels.ofBudget S b))
+      (a1gArm_revealDh (AuthKindFuels.ofBudget S b))
+      (a1gArm_registerKey (AuthKindFuels.ofBudget S b))
+  erw [hDisp]
   cases t with
   | initPrin u =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_initPrin]; subst hρ
+    dsimp only [a1gArm_initPrin]
     refine a1gWrapCoreArm_sim (X := .nat) S b hArms.initPrin _ c s' u u.val (.initPrin u) rfl hc hroom hInv ?_
     simp only [fgCoreArm_initPrin, armEval_initPrin, Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
         exprRename_succ_eval, liftGdh1_eval]
   | corruptIK u =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_corrupt]; subst hρ
+    dsimp only [a1gArm_corrupt]
     refine a1gWrapCoreArm_sim (X := .nat) S b hArms.corruptIK _ c s' u u.val (.corruptIK u) rfl hc hroom hInv ?_
     simp only [fgCoreArm_corrupt, armEval_corruptIK, Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
         exprRename_succ_eval, liftGdh1_eval]
   | genSPK u j =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_genSPK]; subst hρ
+    dsimp only [a1gArm_genSPK]
     refine a1gWrapCoreArm_sim (X := .prod .nat .nat) S b hArms.genSPK _ c s' (u, j) (u.val,
         j.val) (.genSPK u j) rfl hc hroom hInv ?_
     simp only [fgCoreArm_genSPK, armEval_genSPK, Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
         exprRename_succ_eval, liftCs1_eval]
   | genOPK u j o =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_genOPK]; subst hρ
+    dsimp only [a1gArm_genOPK]
     refine a1gWrapCoreArm_sim (X := .prod .nat (.prod .nat .nat)) S b hArms.genOPK _ c s' (u, j, o) (u.val, (j.val,
         o.val)) (.genOPK u j o) rfl hc hroom hInv ?_
     simp only [fgCoreArm_genOPK, armEval_genOPK, Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
         exprRename_succ_eval, liftGdh1_eval]
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_send]; subst hρ
-    exact a1gWrapCoreArm_sim (X := authSendQAtomicTy) S b hArms.sendOPK _ c s' (u, i, bu, m0, m1)
-      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) (.sendOPK u i bu m0 m1) rfl hc hroom hInv
-      (fgCoreArm_send_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl)
+    dsimp only [a1gArm_send]
+    refine a1gWrapCoreArm_sim (X := authSendQAtomicTy) S b hArms.sendOPK _ c s' (u, i, bu, m0, m1)
+      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) (.sendOPK u i bu m0 m1) rfl hc hroom hInv ?_
+    dsimp only [armEval_sendOPK]
+    exact fgCoreArm_send_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_send]; subst hρ
-    exact a1gWrapCoreArm_sim (X := authSendQAtomicTy) S b hArms.sendNoOPK _ c s' (u, i, bu, m0, m1)
-      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) (.sendNoOPK u i bu m0 m1) rfl hc hroom hInv
-      (fgCoreArm_send_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl)
+    dsimp only [a1gArm_send]
+    refine a1gWrapCoreArm_sim (X := authSendQAtomicTy) S b hArms.sendNoOPK _ c s' (u, i, bu, m0, m1)
+      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) (.sendNoOPK u i bu m0 m1) rfl hc hroom hInv ?_
+    dsimp only [armEval_sendNoOPK]
+    exact fgCoreArm_send_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl
   | recvOPK k j o msg =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_recv]; subst hρ
-    exact a1gWrapCoreArm_sim (X := authRecvQAtomicTy) S b hArms.recvOPK _ c s' (k, j, o, msg)
-      (k.val, (j.val, (o.val, preKeyMsgV msg))) (.recvOPK k j o msg) rfl hc hroom hInv
-      (fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1gArm_recv]
+    refine a1gWrapCoreArm_sim (X := authRecvQAtomicTy) S b hArms.recvOPK _ c s' (k, j, o, msg)
+      (k.val, (j.val, (o.val, preKeyMsgV msg))) (.recvOPK k j o msg) rfl hc hroom hInv ?_
+    dsimp only [armEval_recvOPK]
+    exact fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | recvNoOPK k j n msg =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_recv]; subst hρ
-    exact a1gWrapCoreArm_sim (X := authRecvQAtomicTy) S b hArms.recvNoOPK _ c s' (k, j, n, msg)
-      (k.val, (j.val, (n.val, preKeyMsgV msg))) (.recvNoOPK k j n msg) rfl hc hroom hInv
-      (fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1gArm_recv]
+    refine a1gWrapCoreArm_sim (X := authRecvQAtomicTy) S b hArms.recvNoOPK _ c s' (k, j, n, msg)
+      (k.val, (j.val, (n.val, preKeyMsgV msg))) (.recvNoOPK k j n msg) rfl hc hroom hInv ?_
+    dsimp only [armEval_recvNoOPK]
+    exact fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | roQuery sec =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_roQuery]; subst hρ
-    exact a1gWrapCoreArm_sim (X := PB 192) S b hArms.roQuery _ c s' sec sec (.roQuery sec) rfl hc hroom hInv
-      (fgCoreArm_roQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1gArm_roQuery]
+    refine a1gWrapCoreArm_sim (X := PB 192) S b hArms.roQuery _ c s' sec sec (.roQuery sec) rfl hc hroom hInv ?_
+    dsimp only [armEval_roQuery]
+    exact fgCoreArm_roQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | roRootQuery rk dh =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_roRootQuery]; subst hρ
-    exact a1gWrapCoreArm_sim (X := .prod (PB 32) (PB 32)) S b hArms.roRootQuery _ c s' (rk, dh) (rk, dh)
-      (.roRootQuery rk dh) rfl hc hroom hInv (fgCoreArm_roRootQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1gArm_roRootQuery]
+    refine a1gWrapCoreArm_sim (X := .prod (PB 32) (PB 32)) S b hArms.roRootQuery _ c s' (rk, dh) (rk, dh)
+      (.roRootQuery rk dh) rfl hc hroom hInv ?_
+    dsimp only [armEval_roRootQuery]
+    exact fgCoreArm_roRootQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_revealDh]; subst hρ
+    dsimp only [a1gArm_revealDh]
     exact a1gWrapCoreArm_sim (X := .unit) S b hArms.revealDhSecrets _ c s' () () .revealDhSecrets rfl hc hroom hInv rfl
   | registerKey sk =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1gArm_registerKey]; subst hρ
+    dsimp only [a1gArm_registerKey]
     refine a1gWrapCoreArm_sim (X := PB 32) S b hArms.registerKey _ c s' sk sk (.registerKey sk) rfl hc hroom hInv ?_
     simp only [fgCoreArm_registerKey, armEval_registerKey, Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
         exprRename_succ_eval, liftGdh1_eval]
@@ -937,7 +972,7 @@ private theorem a1sPreC_eval_nonSend (S : Setup) (K : ℕ)
       (.vs .vz : Var [a1sStTy, authQueryTy] authQueryTy)).eval
       (.cons sLeg (.cons ((_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc q) .nil)) =
     pure (Sum.inr ()) := by
-  cases q <;> try cases hNS
+  cases q <;> cases hNS
   all_goals rfl
 
 private theorem a1sWrapNonSendArm_sim (S : Setup) (b : QueryBudget)
@@ -1261,83 +1296,80 @@ private theorem a1s2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
         (.cons (forgetSig s') (.cons ((authCodec S).qenc t) .nil)) ∧
     ∀ p ∈ support ((a1s2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil))),
       SigAuthInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  have hDisp :
-      (a1s2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil)) =
-        dispatchAuthQEval (.cons s' (.cons ((authCodec S).qenc t) .nil)) t
-          (a1sArm_initPrin (AuthKindFuels.ofBudget S b))
-          (a1sArm_corrupt (AuthKindFuels.ofBudget S b))
-          (a1sArm_genSPK (AuthKindFuels.ofBudget S b))
-          (a1sArm_genOPK (AuthKindFuels.ofBudget S b))
-          (a1sArm_send S (AuthKindFuels.ofBudget S b) true)
-          (a1sArm_send S (AuthKindFuels.ofBudget S b) false)
-          (a1sArm_recv S (AuthKindFuels.ofBudget S b) true)
-          (a1sArm_recv S (AuthKindFuels.ofBudget S b) false)
-          (a1sArm_roQuery (AuthKindFuels.ofBudget S b))
-          (a1sArm_roRootQuery (AuthKindFuels.ofBudget S b))
-          (a1sArm_revealDh (AuthKindFuels.ofBudget S b))
-          (a1sArm_registerKey (AuthKindFuels.ofBudget S b)) :=
-    dispatchAuthQ_eval_qenc .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
-      _ _ _ _ _ _ _ _ _ _ _ _
-  rw [hDisp]
-  generalize hρ :
-    (Env.cons s' (Env.cons ((authCodec S).qenc t) Env.nil) :
-      Env [a1s2ShadowStTy, authQueryAtomicTy]) = ρ
+  have hDisp :=
+    dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
+      (a1sArm_initPrin (AuthKindFuels.ofBudget S b))
+      (a1sArm_corrupt (AuthKindFuels.ofBudget S b))
+      (a1sArm_genSPK (AuthKindFuels.ofBudget S b))
+      (a1sArm_genOPK (AuthKindFuels.ofBudget S b))
+      (a1sArm_send S (AuthKindFuels.ofBudget S b) true)
+      (a1sArm_send S (AuthKindFuels.ofBudget S b) false)
+      (a1sArm_recv S (AuthKindFuels.ofBudget S b) true)
+      (a1sArm_recv S (AuthKindFuels.ofBudget S b) false)
+      (a1sArm_roQuery (AuthKindFuels.ofBudget S b))
+      (a1sArm_roRootQuery (AuthKindFuels.ofBudget S b))
+      (a1sArm_revealDh (AuthKindFuels.ofBudget S b))
+      (a1sArm_registerKey (AuthKindFuels.ofBudget S b))
+  erw [hDisp]
   cases t with
   | initPrin u =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_initPrin]; subst hρ
+    dsimp only [a1sArm_initPrin]
     refine a1sWrapNonSendArm_sim (X := .nat) S b hArms.initPrin _ c s' u u.val (.initPrin u) rfl rfl hc hroom hInv ?_
     simp only [fgCoreArm_initPrin, armEval_initPrin, a1sSimAtomicE, a1sSigBAtomicE, Comp.eval, Expr.eval, pure_bind,
         Env.get, Expr.v0, Expr.v1, exprRename_succ_eval, liftGdh1_eval]
     rfl
   | corruptIK u =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_corrupt]; subst hρ
+    dsimp only [a1sArm_corrupt]
     refine a1sWrapNonSendArm_sim (X := .nat) S b hArms.corruptIK _ c s' u u.val (.corruptIK u) rfl rfl hc hroom hInv ?_
     simp only [fgCoreArm_corrupt, armEval_corruptIK, a1sSimAtomicE, a1sSigBAtomicE, Comp.eval, Expr.eval, pure_bind,
         Env.get, Expr.v0, Expr.v1, exprRename_succ_eval, liftGdh1_eval]
   | genSPK u j =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_genSPK]; subst hρ
+    dsimp only [a1sArm_genSPK]
     refine a1sWrapNonSendArm_sim (X := .prod .nat .nat) S b hArms.genSPK _ c s' (u, j) (u.val,
         j.val) (.genSPK u j) rfl rfl hc hroom hInv ?_
     simp only [fgCoreArm_genSPK, armEval_genSPK, a1sSimAtomicE, a1sSigBAtomicE, Comp.eval, Expr.eval, pure_bind,
         Env.get, Expr.v0, Expr.v1, exprRename_succ_eval, liftCs1_eval]
     rfl
   | genOPK u j o =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_genOPK]; subst hρ
+    dsimp only [a1sArm_genOPK]
     refine a1sWrapNonSendArm_sim (X := .prod .nat (.prod .nat .nat)) S b hArms.genOPK _ c s' (u, j, o) (u.val, (j.val,
         o.val)) (.genOPK u j o) rfl rfl hc hroom hInv ?_
     simp only [fgCoreArm_genOPK, armEval_genOPK, a1sSimAtomicE, a1sSigBAtomicE, Comp.eval, Expr.eval, pure_bind,
         Env.get, Expr.v0, Expr.v1, exprRename_succ_eval, liftGdh1_eval]
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]; subst hρ
     exact a1sArm_send_sim S b true hArms hSendChk c s' u i bu m0 m1 (.sendOPK u i bu m0 m1) rfl
       (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) rfl hc hroom hInv
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]; subst hρ
     exact a1sArm_send_sim S b false hArms hSendChk c s' u i bu m0 m1 (.sendNoOPK u i bu m0 m1) rfl
       (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) rfl hc hroom hInv
   | recvOPK k j o msg =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_recv]; subst hρ
-    exact a1sWrapNonSendArm_sim (X := authRecvQAtomicTy) S b hArms.recvOPK _ c s' (k, j, o, msg)
-      (k.val, (j.val, (o.val, preKeyMsgV msg))) (.recvOPK k j o msg) rfl rfl hc hroom hInv
-      (fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1sArm_recv]
+    refine a1sWrapNonSendArm_sim (X := authRecvQAtomicTy) S b hArms.recvOPK _ c s' (k, j, o, msg)
+      (k.val, (j.val, (o.val, preKeyMsgV msg))) (.recvOPK k j o msg) rfl rfl hc hroom hInv ?_
+    dsimp only [armEval_recvOPK]
+    exact fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | recvNoOPK k j n msg =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_recv]; subst hρ
-    exact a1sWrapNonSendArm_sim (X := authRecvQAtomicTy) S b hArms.recvNoOPK _ c s' (k, j, n, msg)
-      (k.val, (j.val, (n.val, preKeyMsgV msg))) (.recvNoOPK k j n msg) rfl rfl hc hroom hInv
-      (fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1sArm_recv]
+    refine a1sWrapNonSendArm_sim (X := authRecvQAtomicTy) S b hArms.recvNoOPK _ c s' (k, j, n, msg)
+      (k.val, (j.val, (n.val, preKeyMsgV msg))) (.recvNoOPK k j n msg) rfl rfl hc hroom hInv ?_
+    dsimp only [armEval_recvNoOPK]
+    exact fgCoreArm_recv_eval_congr _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | roQuery sec =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_roQuery]; subst hρ
-    exact a1sWrapNonSendArm_sim (X := PB 192) S b hArms.roQuery _ c s' sec sec (.roQuery sec) rfl rfl hc hroom hInv
-      (fgCoreArm_roQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1sArm_roQuery]
+    refine a1sWrapNonSendArm_sim (X := PB 192) S b hArms.roQuery _ c s' sec sec (.roQuery sec) rfl rfl hc hroom hInv ?_
+    dsimp only [armEval_roQuery]
+    exact fgCoreArm_roQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | roRootQuery rk dh =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_roRootQuery]; subst hρ
-    exact a1sWrapNonSendArm_sim (X := .prod (PB 32) (PB 32)) S b hArms.roRootQuery _ c s' (rk, dh) (rk, dh)
-      (.roRootQuery rk dh) rfl rfl hc hroom hInv (fgCoreArm_roRootQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl)
+    dsimp only [a1sArm_roRootQuery]
+    refine a1sWrapNonSendArm_sim (X := .prod (PB 32) (PB 32)) S b hArms.roRootQuery _ c s' (rk, dh) (rk, dh)
+      (.roRootQuery rk dh) rfl rfl hc hroom hInv ?_
+    dsimp only [armEval_roRootQuery]
+    exact fgCoreArm_roRootQuery_eval_congr _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_revealDh]; subst hρ
+    dsimp only [a1sArm_revealDh]
     exact a1sWrapNonSendArm_sim (X := .unit) S b hArms.revealDhSecrets _ c s' () () .revealDhSecrets rfl rfl hc hroom hInv rfl
   | registerKey sk =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, a1sArm_registerKey]; subst hρ
+    dsimp only [a1sArm_registerKey]
     refine a1sWrapNonSendArm_sim (X := PB 32) S b hArms.registerKey _ c s' sk sk (.registerKey sk) rfl rfl hc hroom hInv ?_
     simp only [fgCoreArm_registerKey, armEval_registerKey, a1sSimAtomicE, a1sSigBAtomicE, Comp.eval, Expr.eval,
         pure_bind, Env.get, Expr.v0, Expr.v1, exprRename_succ_eval, liftGdh1_eval]

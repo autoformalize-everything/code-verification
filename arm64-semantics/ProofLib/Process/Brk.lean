@@ -269,6 +269,7 @@ theorem loadState_unmapped_brk_gap {img : ElfImage} {inputs : ProcessInputs} {s0
       s0.mem.perm a = none := by
   have hb := execve_nat_bounds hvalid
   have hbld_ok := buildInitialStack_eq_ok (img := img) hvalid (by omega)
+  have hrlim := rlimits_eq_default_of_valid hvalid
   have hload_cp := hload
   unfold ElfImage.loadState at hload_cp
   dsimp only at hload_cp
@@ -280,15 +281,16 @@ theorem loadState_unmapped_brk_gap {img : ElfImage} {inputs : ProcessInputs} {s0
   injection hbld with hpair
   injection hpair with hsp hreg
   subst hsp hreg
+  simp only [hrlim, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hok
   injection hok with hs0
   subst hs0
   simp only [Bool.not_eq_true', Bool.not_eq_false] at hnwf
   have hwf_u := hnwf
-  unfold ElfImage.WellFormed at hwf_u
+  unfold ElfImage.WellFormed ElfImage.WellFormedFor at hwf_u
   simp only [Bool.and_eq_true, and_assoc] at hwf_u
   rcases hwf_u with ⟨_, _, _, _, _, hall_seg⟩
   let frame := execveFrameBytes inputs img.phdrVaddr img.phent img.phnum img.entry
-  have hframe_len : frame.length = 8 * execveTableWordCount inputs + execveInfoLen inputs :=
+  have hframe_len : frame.length = execveTableBytesLen inputs + execveInfoLen inputs :=
     length_execveFrameBytes _ _ _ _ hvalid.2.1.1.random16
   intro a ha_lo ha_hi
   have hbase_none :
@@ -340,7 +342,8 @@ theorem elfRunsTo_of_loadState_execAt_brk {elfBytes : List (BitVec 8)} {img : El
   have hv := hvalid inputs hpre
   obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
   have hlim : STACK_BASE_MIN ≤ USER_VA_LIMIT := by decide
-  exact ⟨s0, hs0, elf_loadState_adequacy_brk hv.2.1.2.top_aligned.2 hs0 hbrk hlim
+  exact ⟨s0, hs0, elf_loadState_adequacy_brk hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 hbrk hlim
     (loadState_unmapped_brk_gap hv hbrk hs0) (hexec inputs s0 hpre hs0)⟩
 
 /-- Whole-binary `ElfRunsTo` adequacy from `Reaches ... (fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0) (fun _ => ⌜False⌝)`. -/

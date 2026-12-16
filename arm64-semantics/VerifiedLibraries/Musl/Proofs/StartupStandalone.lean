@@ -69,7 +69,7 @@ exact musl_crt_elfRunsTo_brk
 ```
 -/
 
-@[expose] public section
+public section
 
 set_option autoImplicit false
 
@@ -86,7 +86,7 @@ open AtomSep.Process
 /-- Minimal persistent code-atom and GOT context for musl's CRT startup/exit chain (`muslStartCtx`)
     and `__init_libc` (`initLibcCtx`, including static TLS setup and `memset`), with no dependency
     on `read`/`write` wrappers or library heap allocators. -/
-def MuslCrtCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def MuslCrtCtx (pl : LinkPlacement) : SepProp :=
   muslStartCtx pl ∗
   initLibcCtx pl
 
@@ -134,7 +134,7 @@ theorem musl_crt_execve_start_reaches {onExit : ProcessOutcome → Prop}
     {post : BitVec 64 → SepProp}
     (hpl : MuslCrtPlacement pl)
     (hctx : ctx ⊢ MuslCrtCtx pl)
-    (hcap : max 480 (48 + max 48 mainSpec.stackNeed) ≤ cap)
+    (hcap : max 528 (48 + max 64 mainSpec.stackNeed) ≤ cap)
     (hphnum_lt : phnum < 2 ^ 64)
     (hphdr_len : phdrBytes.length = 56 * phnum)
     (hphdr_bound : phdrAddr.toNat + 56 * phnum ≤ 2 ^ 64)
@@ -156,7 +156,7 @@ theorem musl_crt_execve_start_reaches {onExit : ProcessOutcome → Prop}
       rb_in.x2 = execveEnvpPtr rb.sp inputs →
       (mainSpec.post rb_in rb_main ∗ R_main) ⊢
         ⌜∀ fs : FsState, fs.entries = entries →
-          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 0xff#64,
                    signal := none,
                    stdout := outBytes,
                    stderr := errBytes,
@@ -222,7 +222,7 @@ theorem musl_crt_execve_start_reaches {onExit : ProcessOutcome → Prop}
 
 /-- Remaining initial process resources delivered alongside `ExecveStackLayout` and `ErrnoOwn` to
     `main` after musl CRT startup in the VA-slot world `fullStateWorldAt g`. -/
-def MuslCrtInitialResourcesAt (g : VaGranularity) (brkStart : BitVec 64)
+@[expose] def MuslCrtInitialResourcesAt (g : VaGranularity) (brkStart : BitVec 64)
     (inputs : ProcessInputs) (AppWritableInit : SepProp) : SepProp :=
   AppWritableInit ∗
   brkOwn brkStart brkStart ∗
@@ -246,7 +246,7 @@ abbrev MuslCrtInitialResources (brkStart : BitVec 64)
 /-- Remaining initial process resources delivered alongside `ExecveStackLayout` and `ErrnoOwn` to
     `main` in the `SYS_brk`-ready world (`brkOwn brkStart brkStart ∗
     brkUnmapped brkStart.toNat STACK_BASE_MIN ∗ physMem ...`). -/
-def MuslCrtInitialResourcesBrk (brkStart : BitVec 64)
+@[expose] def MuslCrtInitialResourcesBrk (brkStart : BitVec 64)
     (inputs : ProcessInputs) (AppWritableInit : SepProp) : SepProp :=
   AppWritableInit ∗
   brkOwn brkStart brkStart ∗
@@ -295,7 +295,7 @@ theorem musl_crt_elfRunsTo_at (g : VaGranularity)
     (hno_tls : ∀ i < phnum, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hstack : ∀ inputs, pre inputs → inputs.Valid →
-      max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤ 0x5ff000)
+      max 528 (48 + max 64 (mainSpec inputs).stackNeed) ≤ 0x5fe000)
     (hmain : ∀ inputs, pre inputs → inputs.Valid →
       AbiCallOk (post inputs) (pl.symAddr "main") LoadedCtx (mainSpec inputs))
     (hmain_x30 : ∀ inputs, pre inputs → inputs.Valid → (mainSpec inputs).FrameX30)
@@ -318,7 +318,7 @@ theorem musl_crt_elfRunsTo_at (g : VaGranularity)
       rb_in.x2 = execveEnvpPtr sp inputs →
       ((mainSpec inputs).post rb_in rb_main ∗ R_main inputs) ⊢
         ⌜∀ fs : FsState, fs.entries = entries inputs →
-          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 0xff#64,
                         signal := none,
                         stdout := outBytes inputs,
                         stderr := errBytes inputs,
@@ -335,9 +335,9 @@ theorem musl_crt_elfRunsTo_at (g : VaGranularity)
       hparse hentry hphdr hphent hphnum hbrk hv hload) ?_
   have hprops := loadState_state_props hv hbrk hload
   have hsp : s0.sp = execveInitialSp inputs := hprops.2.2.2.1
-  have hheadroom : 0x5ff000 ≤ s0.sp.toNat - execveStackBaseNat inputs := hprops.2.2.2.2.2.2.1
+  have hheadroom : 0x5fe000 ≤ s0.sp.toNat - execveStackBaseNat inputs := hprops.2.2.2.2.2.2.1
   have hcap :
-      max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤
+      max 528 (48 + max 64 (mainSpec inputs).stackNeed) ≤
         s0.sp.toNat - execveStackBaseNat inputs :=
     Nat.le_trans (hstack inputs hpre hv) hheadroom
   have hctx_dup : LoadedCtx ⊢ LoadedCtx ∗ ptsTo phdrVaddr .discarded phdrBytes :=
@@ -407,7 +407,7 @@ theorem musl_crt_elfRunsTo
     (hno_tls : ∀ i < phnum, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hstack : ∀ inputs, pre inputs → inputs.Valid →
-      max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤ 0x5ff000)
+      max 528 (48 + max 64 (mainSpec inputs).stackNeed) ≤ 0x5fe000)
     (hmain : ∀ inputs, pre inputs → inputs.Valid →
       AbiCallOk (post inputs) (pl.symAddr "main") LoadedCtx (mainSpec inputs))
     (hmain_x30 : ∀ inputs, pre inputs → inputs.Valid → (mainSpec inputs).FrameX30)
@@ -430,7 +430,7 @@ theorem musl_crt_elfRunsTo
       rb_in.x2 = execveEnvpPtr sp inputs →
       ((mainSpec inputs).post rb_in rb_main ∗ R_main inputs) ⊢
         ⌜∀ fs : FsState, fs.entries = entries inputs →
-          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 0xff#64,
                         signal := none,
                         stdout := outBytes inputs,
                         stderr := errBytes inputs,
@@ -476,7 +476,7 @@ theorem musl_crt_elfRunsTo_brk
     (hno_tls : ∀ i < phnum, word32OfBytesLE phdrBytes (56 * i) ≠ 7#32)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hstack : ∀ inputs, pre inputs → inputs.Valid →
-      max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤ 0x5ff000)
+      max 528 (48 + max 64 (mainSpec inputs).stackNeed) ≤ 0x5fe000)
     (hmain : ∀ inputs, pre inputs → inputs.Valid →
       AbiCallOk (post inputs) (pl.symAddr "main") LoadedCtx (mainSpec inputs))
     (hmain_x30 : ∀ inputs, pre inputs → inputs.Valid → (mainSpec inputs).FrameX30)
@@ -499,7 +499,7 @@ theorem musl_crt_elfRunsTo_brk
       rb_in.x2 = execveEnvpPtr sp inputs →
       ((mainSpec inputs).post rb_in rb_main ∗ R_main inputs) ⊢
         ⌜∀ fs : FsState, fs.entries = entries inputs →
-          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          post inputs { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 0xff#64,
                         signal := none,
                         stdout := outBytes inputs,
                         stderr := errBytes inputs,
@@ -516,9 +516,9 @@ theorem musl_crt_elfRunsTo_brk
       hparse hentry hphdr hphent hphnum hbrk hv hload) ?_
   have hprops := loadState_state_props hv hbrk hload
   have hsp : s0.sp = execveInitialSp inputs := hprops.2.2.2.1
-  have hheadroom : 0x5ff000 ≤ s0.sp.toNat - execveStackBaseNat inputs := hprops.2.2.2.2.2.2.1
+  have hheadroom : 0x5fe000 ≤ s0.sp.toNat - execveStackBaseNat inputs := hprops.2.2.2.2.2.2.1
   have hcap :
-      max 480 (48 + max 48 (mainSpec inputs).stackNeed) ≤
+      max 528 (48 + max 64 (mainSpec inputs).stackNeed) ≤
         s0.sp.toNat - execveStackBaseNat inputs :=
     Nat.le_trans (hstack inputs hpre hv) hheadroom
   have hctx_dup : LoadedCtx ⊢ LoadedCtx ∗ ptsTo phdrVaddr .discarded phdrBytes :=

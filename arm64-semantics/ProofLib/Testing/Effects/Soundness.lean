@@ -64,9 +64,9 @@ theorem cat_diff_chunk_size_not_syscallEquiv :
 /-- Negative sanity check: `.varTime` never compares CT-equivalent to anything, not even itself,
     while remaining invisible to `syscallTrace` and `memAccessBytes`. -/
 theorem varTime_not_ctTraceEquiv_self :
-    ¬ ctTraceEquiv [.varTime] [.varTime] ∧
-    syscallTrace [.varTime] = [] ∧
-    memAccessBytes [.varTime] = 0 := by
+    ¬ ctTraceEquiv [Effect.varTime] [Effect.varTime] ∧
+    syscallTrace [Effect.varTime] = [] ∧
+    memAccessBytes [Effect.varTime] = 0 := by
   refine ⟨?_, rfl, rfl⟩
   rintro ⟨t, h, _⟩
   simp [ctTrace?, ctEffect?] at h
@@ -181,9 +181,9 @@ theorem unmodeled_svc_not_ctTraceEquiv_self :
 /-- `.nonDit` is retained by `ctEffect?` / `ctTrace?` while remaining invisible to `syscallTrace`
     and `memAccessBytes`. -/
 theorem nonDit_invisible_to_syscall_and_mem (xs : List (BitVec 64)) :
-    ctEffect? (.nonDit xs) = some (.nonDit xs) ∧
-    syscallTrace [.nonDit xs] = [] ∧
-    memAccessBytes [.nonDit xs] = 0 :=
+    ctEffect? (Effect.nonDit xs) = some (Effect.nonDit xs) ∧
+    syscallTrace [Effect.nonDit xs] = [] ∧
+    memAccessBytes [Effect.nonDit xs] = 0 :=
   ⟨rfl, rfl, rfl⟩
 
 /-- Negative & positive `PSTATE.DIT` load check (GoFetch / DMP): loading a secret byte (`0x61` vs
@@ -237,6 +237,128 @@ theorem msrDitImm_sets_dit_and_emits_no_nonDit (s : State) :
     s'.dit = true ∧ instEffects (s.setDit false) s' inst = [] := by
   refine ⟨by simp [execInstPure, CpuState.advancePC, CpuState.setDit],
     by simp [instEffects, instEffectsBase, nonDitDataVals, CpuState.setDit]⟩
+
+/-- Conditional branch to the fallthrough address (`CBZ X0, .+4`) still distinguishes taken vs
+    not-taken via `Effect.branch` even under `PSTATE.DIT = 1`, while remaining invisible to
+    `syscallTrace` and `memAccessBytes`. -/
+theorem cbz_fallthrough_secret_not_ctTraceEquiv :
+    let inst := Instr.cbz .W64 false .x0 4#64
+    let s0 : State := ({ pc := 0x1000#64, os := {} } : State).writeReg64 .x0 0#64 |>.setDit true
+    let s1 : State := ({ pc := 0x1000#64, os := {} } : State).writeReg64 .x0 1#64 |>.setDit true
+    let s0' := execInstPure inst s0
+    let s1' := execInstPure inst s1
+    let eff0 := instEffects s0 s0' inst
+    let eff1 := instEffects s1 s1' inst
+    s0'.pc = s1'.pc ∧
+    ¬ ctTraceEquiv eff0 eff1 ∧
+    syscallTrace eff0 = [] ∧
+    memAccessBytes eff0 = 0 := by
+  refine ⟨by decide, ?_, rfl, rfl⟩
+  rintro ⟨t, h1, h2⟩
+  exact absurd (h1.trans h2.symm) (by decide)
+
+/-- `MRS XZR, NZCV` logs the source `NZCV` flags rather than the discarded `XZR` result (`0`),
+    so reading secret flags into `XZR` fails `ctTraceEquiv` even at `PSTATE.DIT = 1`.
+    Unmodeled system registers fail closed to `.varTime`. -/
+theorem mrs_xzr_nzcv_and_unknown_sysreg_sound :
+    let mrsNzcv := Instr.sysReg true 0x5a10#15 .xzr
+    let mrsUnk := Instr.sysReg true 0x7fff#15 .x0
+    let s0 : State := ({ os := {} } : State).setPState { n := false, z := false, c := false, v := false } |>.setDit true
+    let s1 : State := ({ os := {} } : State).setPState { n := false, z := true,  c := false, v := false } |>.setDit true
+    ¬ ctTraceEquiv (instEffects s0 (execInstPure mrsNzcv s0) mrsNzcv)
+                   (instEffects s1 (execInstPure mrsNzcv s1) mrsNzcv) ∧
+    ¬ ctTraceEquiv (instEffects s0 s0 mrsUnk) (instEffects s0 s0 mrsUnk) := by
+  refine ⟨?_, ?_⟩
+  · rintro ⟨t, h1, h2⟩; exact absurd (h1.trans h2.symm) (by decide)
+  · rintro ⟨t, h1, _⟩
+    have hn : ctTrace? (instEffects
+        (({ os := {} } : State).setPState { n := false, z := false, c := false, v := false } |>.setDit true)
+        (({ os := {} } : State).setPState { n := false, z := false, c := false, v := false } |>.setDit true)
+        (.sysReg true 0x7fff#15 .x0)) = none := by decide
+    rw [hn] at h1; cases h1
+
+/-- Register-offset load `LDR X0, [X1, X2]` with cancelling `(base, index)` pairs summing to the
+    same effective address `0x1000` fails `ctTraceEquiv` under `PSTATE.DIT = 0` and passes under
+    `PSTATE.DIT = 1`. -/
+theorem ldr_regOffset_cancelling_secrets_dit0_vs_dit1 :
+    let ea : BitVec 64 := 0x1000#64
+    let inst := Instr.ldr .W64 .X64 false .x0 (.RegOffset .x1 .x2 .UXTX 0)
+    let mkS (dit : Bool) (b idx : BitVec 64) : State :=
+      ({ mem := Mem.empty.mapZero ea 16, os := {} } : State)
+        |>.writeReg64 .x1 b |>.writeReg64 .x2 idx |>.setDit dit
+    let s0a := mkS false 0x1000#64 0#64
+    let s0b := mkS false 0x0ff0#64 0x10#64
+    let s1a := mkS true  0x1000#64 0#64
+    let s1b := mkS true  0x0ff0#64 0x10#64
+    ¬ ctTraceEquiv (instEffects s0a (execInstPure inst s0a) inst)
+                   (instEffects s0b (execInstPure inst s0b) inst) ∧
+    ctTraceEquiv (instEffects s1a (execInstPure inst s1a) inst)
+                 (instEffects s1b (execInstPure inst s1b) inst) := by
+  refine ⟨?_, ⟨[.memRead 0x1000#64 8], by decide +kernel, by decide +kernel⟩⟩
+  rintro ⟨t, h1, h2⟩
+  exact absurd (h1.trans h2.symm) (by decide +kernel)
+
+/-- AdvSIMD post-index register stride `Xm` (`ST1 {V0.B}[0], [X1], X2`) is recorded in `.nonDit`
+    when `PSTATE.DIT = 0`, rejecting secret-dependent post-index strides. -/
+theorem simd_postIdx_rm_secret_dit0_not_ctTraceEquiv :
+    let ea : BitVec 64 := 0x1000#64
+    let inst := Instr.st1SinglePost false 2#5 0b000#3 false 0b00#2 .x1 0#5
+    let mkS (stride : BitVec 64) : State :=
+      ({ mem := Mem.empty.mapZero ea 16, os := {} } : State)
+        |>.writeReg64 .x1 ea |>.writeReg64 .x2 stride |>.setDit false
+    let sa := mkS 1#64
+    let sb := mkS 2#64
+    ¬ ctTraceEquiv (instEffects sa (execInstPure inst sa) inst)
+                   (instEffects sb (execInstPure inst sb) inst) := by
+  intro ea inst mkS sa sb
+  rintro ⟨t, h1, h2⟩
+  exact absurd (h1.trans h2.symm) (by decide +kernel)
+
+/-- Spuriously failing `STXR` (`exclFails = [true]`) charges 0 bytes to `memAccessBytes`, still
+    exposes the target address via `.memWrite ea 0`, and logs the source register `rt` under
+    `PSTATE.DIT = 0` rather than stale memory contents. -/
+theorem stxr_spurious_fail_zero_bytes_and_logs_rt :
+    let ea : BitVec 64 := 0x1000#64
+    let inst := Instr.stxr .X64 false .x3 .x1 .x2
+    let mkS (dit : Bool) (val : BitVec 64) : State :=
+      ({ mem := Mem.empty.mapZero ea 16, exclFails := [true], os := {} } : State)
+        |>.writeReg64 .x1 ea |>.writeReg64 .x2 val |>.setDit dit
+    let s0a := mkS false 0xaa#64
+    let s0b := mkS false 0xbb#64
+    let s1a := mkS true  0xaa#64
+    memAccessBytes (instEffects s1a (execInstPure inst s1a) inst) = 0 ∧
+    instEffects s1a (execInstPure inst s1a) inst = [.memWrite ea 0] ∧
+    ¬ ctTraceEquiv (instEffects s0a (execInstPure inst s0a) inst)
+                   (instEffects s0b (execInstPure inst s0b) inst) := by
+  refine ⟨by decide +kernel, by decide +kernel, ?_⟩
+  rintro ⟨t, h1, h2⟩
+  exact absurd (h1.trans h2.symm) (by decide +kernel)
+
+/-- `fcntl` (25) and `ioctl` (29) allowlist only modeled commands and fail closed to `.varTime`
+    on unmodeled commands (such as `F_GETLK = 5`, `FIONBIO = 0x5421`, or a succeeding `TCSETS`). -/
+theorem fcntl_ioctl_allowlist_fail_closed :
+    let mkSvc (nr : BitVec 64) (cmd : BitVec 64) : State :=
+      ({ os := {} } : State).writeReg64 .x8 nr |>.writeReg64 .x1 cmd
+    let fGetfd := mkSvc 25#64 1#64
+    let fGetlk := mkSvc 25#64 5#64
+    let ioFioclex := mkSvc 29#64 0x5451#64
+    let ioFionbio := mkSvc 29#64 0x5421#64
+    let ioTcgets := mkSvc 29#64 0x5401#64
+    let ioTiocgwinsz := mkSvc 29#64 0x5413#64
+    let ioTcsets := mkSvc 29#64 0x5402#64
+    let retEnotty := ioTcsets.writeReg64 .x0 (-25#64)
+    let retOkTcsets := ioTcsets.writeReg64 .x0 0#64
+    let retOkTcgets := ioTcgets.writeReg64 .x0 0#64
+    let retOkWinsz := ioTiocgwinsz.writeReg64 .x0 0#64
+    (ctTrace? (linuxSvcEffects fGetfd fGetfd)).isSome = true ∧
+    ctTrace? (linuxSvcEffects fGetlk fGetlk) = none ∧
+    (ctTrace? (linuxSvcEffects ioFioclex ioFioclex)).isSome = true ∧
+    ctTrace? (linuxSvcEffects ioFionbio ioFionbio) = none ∧
+    (ctTrace? (linuxSvcEffects ioTcgets retOkTcgets)).isSome = true ∧
+    (ctTrace? (linuxSvcEffects ioTiocgwinsz retOkWinsz)).isSome = true ∧
+    (ctTrace? (linuxSvcEffects ioTcsets retEnotty)).isSome = true ∧
+    ctTrace? (linuxSvcEffects ioTcsets retOkTcsets) = none := by
+  decide
 
 end ProofLib.Testing.Effects
 

@@ -81,19 +81,6 @@ theorem noneNext_not_mem_toX {F : ShaCompress} {K : MlKem} {e : Epoch} {auth : A
     · exact hne_ep (congrArg Message.epoch hEq)
     · exact hne_ep (congrArg Message.epoch hEq)
 
-/-- Relational coin transition and optional `EpochSecret` output of a single braid send. -/
-@[expose] def CoinStep (F : ShaCompress) (K : MlKem) (e : Epoch) (tape : Bytes) (c c' : Coins)
-    (key : Option EpochSecret) : Prop :=
-  (c' = c ∧ key = none) ∨
-  (c = .init ∧ key = none ∧ ∃ s : Seed, s.toList = tape.take 64 ∧ c' = .seed s) ∨
-  (∃ s r, c = .seed s ∧ r.toList = tape.take 32 ∧ c' = .both s r ∧
-    key = some { epoch := e, secret := secOf F K e s r })
-
-/-- Possible key outputs of a braid receive at epoch `e`: `none` or `some (e, secOf F K e s r)`. -/
-@[expose] def RecvKey (F : ShaCompress) (K : MlKem) (e : Epoch) (c : Coins) (key : Option EpochSecret) :
-    Prop :=
-  key = none ∨ ∃ s r, c = .both s r ∧ key = some { epoch := e, secret := secOf F K e s r }
-
 theorem coinStep_of_x {F : ShaCompress} {K : MlKem} {e : Epoch} {tape : Bytes} {c c' : Coins}
     (h : c' = c ∨ (c = .init ∧ ∃ s : Seed, s.toList = tape.take 64 ∧ c' = .seed s)) :
     CoinStep F K e tape c c' none := by
@@ -177,15 +164,6 @@ theorem inSync_codec (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Authentic
   cases hs : ekSide e
   · exact inSyncE_codec F K e auth c stA stB toB toA ((inSync_of_a hs).mp h)
   · exact (inSyncE_codec F K e auth c stB stA toA toB ((inSync_of_b hs).mp h)).symm
-
-/-- Deterministic ghost-coin transition of a braid send from state `st` on `tape`. -/
-@[expose] def nextCoins (F : ShaCompress) (c : Coins) (st : St F) (tape : Bytes) : Coins :=
-  match c, st with
-  | .init, .keysUnsampled _ =>
-    if h : (tape.take 64).length = 64 then .seed ⟨tape.take 64, h⟩ else .init
-  | .seed s, .headerReceived _ =>
-    if h : (tape.take 32).length = 32 then .both s ⟨tape.take 32, h⟩ else .seed s
-  | c, _ => c
 
 /-- EK-side send updates the ghost coins deterministically to `nextCoins F c x tape`. -/
 theorem inSyncE_sendX_det (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Authenticator)

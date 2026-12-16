@@ -13,30 +13,13 @@ public import Symbolic.Specifications.Security.Model
 public import Symbolic.Proofs.DyWP.Init -- proof-setup: allow-public-import
 import Symbolic.Proofs.SpecLemmas.ModelProofDefs
 import Init.Data.String
-import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DY.ALaCarte.Ordering
 import DY.Trace.Basic
-import DY.Trace.Monad
 import DY.Trace.Manipulation
 import DY.Trace.BaseAttackerKnowledge
 import DY.Actions.Network
-import DY.Actions.PersistentLocalState
 import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import DY.Bytes.AttackerKnowledge
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Bytes.AttackerKnowledge
 import DyLeanLemmas.DY.ALaCarte.Basic
@@ -71,20 +54,16 @@ namespace Symbolic.Proofs.DyWP.ComposedWP
 
 open DY DY.Comparse DY.Literal DY.Concat DY.DiffieHellman DY.KdfExtract DY.X25519 DY.Spqr
 open DY.Libsignal DY.Libsignal.Composed DY.Libsignal.Composed.Security
-open DY.Libsignal.TripleRatchet (RecvChain SessionInfo KeyComponent KeyDir
-  kdfRk createChain kdfCk hmac hkdfBlock1 hkdfBlock2 lit litByte
-  x25519LowOrder findRecvChain setRecvChain recvChainFor consumeMessageKey
-  TRState TREvent TRSignalMsg spqrA2B spqrB2A
-  receiveSignalMsg ensureReceiverChain dhRatchetStep verifyMacAndDecrypt
-  logSkippedKeys logMessageKeyAndStore traceLength
-  messageEncrypt messageEncryptAbort messageDecrypt messageDecryptSkipped
-  exposeKey exposeSpqr exposeSkipped)
-open DY.Libsignal.PQXDH (PQXDHState PQXDHEvent KeyKind HandshakeKeys HandshakeKeysAt
-  BundleHandles BobKeyHandles PreKeyMsgHandles AliceHandshakeOut BobHandshakeOut
-  pqxdhKdf pqxdhLabel serializedIk getKey lookupIdentity aliceAgreement bobAgreement
-  aliceHandshake bobHandshake registerIdentity registerCorruptIdentity genSignedPrekey
-  genPQPrekey genOneTimePrekey compromiseIK compromiseSPK compromisePQSPK compromiseOPK
-  breakDH breakKEM invertDH invertKEM)
+open DY.Libsignal.TripleRatchet
+  (SessionInfo createChain kdfCk hmac hkdfBlock1 hkdfBlock2 lit TRState TREvent TRSignalMsg
+   receiveSignalMsg verifyMacAndDecrypt logSkippedKeys traceLength messageEncrypt messageEncryptAbort
+   messageDecrypt messageDecryptSkipped exposeKey exposeSpqr exposeSkipped)
+open DY.Libsignal.PQXDH
+  (PQXDHState PQXDHEvent KeyKind HandshakeKeys HandshakeKeysAt BundleHandles BobKeyHandles
+   AliceHandshakeOut BobHandshakeOut pqxdhKdf pqxdhLabel getKey lookupIdentity bobAgreement
+   aliceHandshake bobHandshake registerIdentity registerCorruptIdentity genSignedPrekey genPQPrekey
+   genOneTimePrekey compromiseIK compromiseSPK compromisePQSPK compromiseOPK breakDH breakKEM invertDH
+   invertKEM)
 
 /-! ## 1. Composed Trace Entry Shorthands -/
 
@@ -255,21 +234,6 @@ theorem handshakeKeysAt_append_other {E : Type} [ExecTraceTypes.Has E]
   · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inl ⟨ek, ct, eventLoggedAt_append_other hnone hev⟩⟩
   · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, eventLoggedAt_append_other hnone hev⟩⟩
 
-theorem handshakeKeysAt_append_nonDone {tr : ExecTrace} {ev : PQXDHEvent}
-    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
-      ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
-      ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys)
-    {doneIdx : Nat} {keys : HandshakeKeys}
-    (h : HandshakeKeysAt (tr.append (EvP ev)) doneIdx keys) :
-    HandshakeKeysAt tr doneIdx keys := by
-  rcases h with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩
-  · rcases eventLoggedAt_append_same hev with ⟨_, hev⟩ | ⟨_, heq⟩
-    · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inl ⟨ek, ct, hev⟩⟩
-    · exact absurd heq (hne a b ikA ikB spk pqpk opk ek ct keys).1
-  · rcases eventLoggedAt_append_same hev with ⟨_, hev⟩ | ⟨_, heq⟩
-    · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, hev⟩⟩
-    · exact absurd heq (hne b a ikB ikA spk pqpk opk ek ct keys).2
-
 theorem handshakeKeysAt_append_done {tr : ExecTrace} {ev : PQXDHEvent}
     {doneIdx : Nat} {keys : HandshakeKeys}
     (h : HandshakeKeysAt (tr.append (EvP ev)) doneIdx keys) :
@@ -285,34 +249,54 @@ theorem handshakeKeysAt_append_done {tr : ExecTrace} {ev : PQXDHEvent}
     · exact .inl ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, hev⟩⟩
     · exact .inr ⟨rfl, .inr ⟨b, a, ikB, ikA, spk, pqpk, opk, ek, ct, heq⟩⟩
 
+theorem handshakeKeysAt_append_nonDone {tr : ExecTrace} {ev : PQXDHEvent}
+    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
+      ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
+      ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys)
+    {doneIdx : Nat} {keys : HandshakeKeys}
+    (h : HandshakeKeysAt (tr.append (EvP ev)) doneIdx keys) :
+    HandshakeKeysAt tr doneIdx keys := by
+  rcases handshakeKeysAt_append_done h with h0 | ⟨_, ⟨a, b, ikA, ikB, spk, pqpk, opk, ek, ct, heq⟩ |
+      ⟨b, a, ikB, ikA, spk, pqpk, opk, ek, ct, heq⟩⟩
+  · exact h0
+  · exact absurd heq (hne a b ikA ikB spk pqpk opk ek ct keys).1
+  · exact absurd heq (hne b a ikB ikA spk pqpk opk ek ct keys).2
+
 /-! ## 3. `anyEventOnTrace`, `isCurrentSnapshot`, and Normal-Form Helpers -/
 
 theorem someEventB_nil (p : PQXDHEvent → Bool) :
     (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) Trace.nil p = false := by
   rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, nil_len]; rfl
 
-theorem someEventB_append_non {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (x : E)
+private theorem someEventB_append_of {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (x : E)
     (p : PQXDHEvent → Bool)
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option PQXDHEntry) = none)
+    (hlast : ∀ e : PQXDHEntry,
+      (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option PQXDHEntry) = some e →
+      p e.ev = false)
     (h : (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) tr p = false) :
     (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) (tr.append x) p = false := by
   simp only [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?] at h ⊢
   rw [append_len, List.range_succ, List.any_append, List.any_cons, List.any_nil, Bool.or_false,
     Bool.or_eq_false_iff]
-  refine ⟨?_, by rw [at?_append_self_proj, hnone]⟩
-  rw [List.any_eq_false] at h ⊢
-  intro i hi; rw [at?_append_of_lt tr x (List.mem_range.mp hi)]; exact h i hi
+  refine ⟨List.any_eq_false.mpr fun i hi => ?_, ?_⟩
+  · rw [at?_append_of_lt tr x (List.mem_range.mp hi)]; exact List.any_eq_false.mp h i hi
+  · rw [at?_append_self_proj]
+    cases hp : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option PQXDHEntry) with
+    | none => rfl
+    | some e => exact hlast e hp
+
+theorem someEventB_append_non {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (x : E)
+    (p : PQXDHEvent → Bool)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option PQXDHEntry) = none)
+    (h : (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) tr p = false) :
+    (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) (tr.append x) p = false :=
+  someEventB_append_of tr x p (fun _ hp => by rw [hnone] at hp; cases hp) h
 
 theorem someEventB_append_false (tr : ExecTrace) (ev : PQXDHEvent)
     (p : PQXDHEvent → Bool) (hp : p ev = false)
     (h : (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) tr p = false) :
-    (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) (tr.append (EvP ev)) p = false := by
-  simp only [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?] at h ⊢
-  rw [append_len, List.range_succ, List.any_append, List.any_cons, List.any_nil, Bool.or_false,
-    Bool.or_eq_false_iff]
-  refine ⟨?_, by rw [Trace.at?_append]; exact hp⟩
-  rw [List.any_eq_false] at h ⊢
-  intro i hi; rw [at?_append_of_lt tr (EvP ev) (List.mem_range.mp hi)]; exact h i hi
+    (PQXDH.anyEventOnTrace PQXDH.PQXDHEvent) (tr.append (EvP ev)) p = false :=
+  someEventB_append_of tr (EvP ev) p (fun _ h1 => by rw [proj_inj_eq] at h1; cases h1; exact hp) h
 
 theorem someEventB_of_at? {tr : ExecTrace} {i : Nat} {ev : PQXDHEvent}
     {p : PQXDHEvent → Bool} (h : tr.at? i = some (EvP ev)) (hp : p ev = true) :
@@ -330,42 +314,49 @@ theorem isCurrentSnapshot_append_self (tr : ExecTrace) (me : Participant) (st : 
   simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [Trace.at?_append tr (StT me st), append_len, Nat.sub_self]; rfl
 
+private theorem isCurrentSnapshot_append_of {E : Type} [ExecTraceTypes.Has E]
+    {tr : ExecTrace} {k : Nat} {es : TRStEntry} (e : E)
+    (hst : (tr.at? k : Option TRStEntry) = some es)
+    (hlast : ∀ e' : TRStEntry,
+      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = some e' →
+      ((e'.st.participant != es.st.participant) || (e'.st.state.initiator != es.st.state.initiator)) = true)
+    (hcur : TripleRatchet.isCurrentSnapshot tr k = true) :
+    TripleRatchet.isCurrentSnapshot (tr.append e) k = true := by
+  have hk : k < tr.length := by
+    have := Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) tr k
+    rwa [hst] at this
+  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
+  rw [hst] at hcur; rw [at?_mono (Trace.append_le tr e) hst]; dsimp only at hcur ⊢
+  have hsub : (tr.append e).length - (k + 1) = (tr.length - (k + 1)) + 1 := by rw [append_len]; omega
+  rw [hsub, List.range'_concat, show (k + 1) + 1 * (tr.length - (k + 1)) = tr.length by omega,
+    List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
+  refine ⟨List.all_eq_true.mpr fun j hj => ?_, ?_⟩
+  · rw [at?_append_of_lt tr e (by rw [List.mem_range'_1] at hj; omega)]
+    exact List.all_eq_true.mp hcur j hj
+  · rw [at?_append_self_proj]
+    cases hp : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) with
+    | none => rfl
+    | some e' => exact hlast e' hp
+
 theorem isCurrentSnapshot_append_non_st {E : Type} [ExecTraceTypes.Has E]
     {tr : ExecTrace} {k : Nat} (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none)
     (hcur : TripleRatchet.isCurrentSnapshot tr k = true) :
     TripleRatchet.isCurrentSnapshot (tr.append e) k = true := by
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
   cases hst : (tr.at? k : Option TRStEntry) with
-  | none => rw [hst] at hcur; cases hcur
+  | none =>
+    simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?, hst] at hcur
+    cases hcur
   | some es =>
-    have hk : k < tr.length := by
-      have := Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) tr k
-      rwa [hst] at this
-    rw [hst] at hcur; rw [at?_mono (Trace.append_le tr e) hst]; dsimp only at hcur ⊢
-    have hsub : (tr.append e).length - (k + 1) = (tr.length - (k + 1)) + 1 := by rw [append_len]; omega
-    rw [hsub, List.range'_concat, show (k + 1) + 1 * (tr.length - (k + 1)) = tr.length by omega,
-      List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-    refine ⟨?_, by rw [at?_append_self_proj, hnone]⟩
-    rw [List.all_eq_true] at hcur ⊢
-    intro j hj; rw [at?_append_of_lt tr e (by rw [List.mem_range'_1] at hj; omega)]; exact hcur j hj
+    exact isCurrentSnapshot_append_of e hst (fun _ hp => by rw [hnone] at hp; cases hp) hcur
 
 theorem isCurrentSnapshot_append_st_ne {tr : ExecTrace} {me me' : Participant}
     {st st' : TRState} {k : Nat}
     (hst : tr.at? k = some (StT me st)) (hne : (me' != me) = true)
     (hcur : TripleRatchet.isCurrentSnapshot tr k = true) :
-    TripleRatchet.isCurrentSnapshot (tr.append (StT me' st')) k = true := by
-  have hk : k < tr.length := by
-    have := Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) tr k
-    rwa [hst] at this
-  simp (config := { zeta := false, beta := false, eta := false, proj := false, iota := false, failIfUnchanged := false }) only [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
-  rw [hst] at hcur; rw [at?_mono (Trace.append_le tr (StT me' st')) hst]; dsimp only at hcur ⊢
-  have hsub : (tr.append (StT me' st')).length - (k + 1) = (tr.length - (k + 1)) + 1 := by rw [append_len]; omega
-  rw [hsub, List.range'_concat, show (k + 1) + 1 * (tr.length - (k + 1)) = tr.length by omega,
-    List.all_append, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-  refine ⟨?_, by rw [Trace.at?_append]; simp [hne]⟩
-  rw [List.all_eq_true] at hcur ⊢
-  intro j hj; rw [at?_append_of_lt tr (StT me' st') (by rw [List.mem_range'_1] at hj; omega)]; exact hcur j hj
+    TripleRatchet.isCurrentSnapshot (tr.append (StT me' st')) k = true :=
+  isCurrentSnapshot_append_of (StT me' st') hst
+    (fun _ hp => by rw [proj_inj_eq] at hp; cases hp; simp [hne]) hcur
 
 @[dylean_trace_simps] theorem normalizeX25519Key_dhPk (sk : Bytes) :
     X25519.normalizeX25519Key (dhPk sk) = dhPk sk := by
@@ -541,16 +532,6 @@ theorem Preserves.bind {Inv : ExecTrace → Prop} {α β : Type}
   | none => exact hMid
   | some a => exact hf a trMid hMid
 
-theorem Preserves.bind_enter {Inv₁ Inv₂ : ExecTrace → Prop} {α β : Type}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : ∀ tr, Inv₁ tr → (x.run tr).1.isSome = true ∧ Inv₂ (x.run tr).2.val)
-    (hf : ∀ a tr, Inv₂ tr → Inv₁ ((f a).run tr).2.val) :
-    Preserves Inv₁ (x >>= f) := by
-  intro tr hInv; rw [Traceful.run_bind]; obtain ⟨hsome, hMid⟩ := hx tr hInv
-  rcases h : x.run tr with ⟨_ | a, trMid, _⟩
-  · rw [h] at hsome; cases hsome
-  · rw [h] at hMid; exact hf a trMid hMid
-
 theorem Preserves.bind_step {Inv₁ Inv₂ : ExecTrace → Prop} {α β : Type}
     {x : Traceful α} {f : α → Traceful β}
     (hx : ∀ tr, Inv₂ tr → (x.run tr).1.isSome = true ∧ Inv₂ (x.run tr).2.val)
@@ -616,19 +597,24 @@ theorem Preserves.sendMessage {Inv : ExecTrace → Prop}
   rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   exact hNet tr msg h
 
-theorem Preserves.storeLocalState_pq {Inv : ExecTrace → Prop} {p : Participant} {s : PQXDHState}
-    (hSt : ∀ tr, Inv tr → Inv (tr.append (StP p s))) :
+private theorem Preserves.storeLocalState_gen {Inv : ExecTrace → Prop} {St : Type}
+    [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT St)]
+    {p : Participant} {s : St}
+    (hSt : ∀ tr, Inv tr → Inv (tr.append
+      (PersistentGlobalState.State.ExecEntryT.mk
+        ({ participant := p, state := s } : PersistentLocalState.LocalState St)))) :
     Preserves Inv (PersistentLocalState.storeLocalState p s) := fun tr h => by
   rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
   exact hSt tr h
 
+theorem Preserves.storeLocalState_pq {Inv : ExecTrace → Prop} {p : Participant} {s : PQXDHState}
+    (hSt : ∀ tr, Inv tr → Inv (tr.append (StP p s))) :
+    Preserves Inv (PersistentLocalState.storeLocalState p s) := Preserves.storeLocalState_gen hSt
+
 theorem Preserves.storeLocalState_tr {Inv : ExecTrace → Prop} {p : Participant} {s : TRState}
     (hSt : ∀ tr, Inv tr → Inv (tr.append (StT p s))) :
-    Preserves Inv (PersistentLocalState.storeLocalState p s) := fun tr h => by
-  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_eq_1, DY.Traceful.mk_eq_1]
-  exact hSt tr h
+    Preserves Inv (PersistentLocalState.storeLocalState p s) := Preserves.storeLocalState_gen hSt
 
 theorem Preserves.logEvent {Inv : ExecTrace → Prop} {Ev : Type}
     [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] {ev : Ev}
@@ -641,17 +627,21 @@ theorem Preserves.receiveMessage {Inv : ExecTrace → Prop} (h : Nat) :
   simp only [DY.Network.receiveMessage_eq_1]
   exact Preserves.bind (Preserves.getEntry _) fun _ => Preserves.pure _
 
-theorem Preserves.getLocalState_tr {Inv : ExecTrace → Prop} (p : Participant) (h : Nat) :
-    Preserves Inv (PersistentLocalState.getLocalState p h : Traceful TRState) := by
+private theorem Preserves.getLocalState_gen {Inv : ExecTrace → Prop} {St : Type}
+    [ExecTraceTypes.Has (PersistentLocalState.State.ExecEntryT St)]
+    (p : Participant) (h : Nat) :
+    Preserves Inv (PersistentLocalState.getLocalState p h : Traceful St) := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
   exact Preserves.bind (Preserves.bind (Preserves.getEntry _) fun _ => Preserves.pure _) fun _ =>
     Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
 
+theorem Preserves.getLocalState_tr {Inv : ExecTrace → Prop} (p : Participant) (h : Nat) :
+    Preserves Inv (PersistentLocalState.getLocalState p h : Traceful TRState) :=
+  Preserves.getLocalState_gen p h
+
 theorem Preserves.getLocalState_pq {Inv : ExecTrace → Prop} (p : Participant) (h : Nat) :
-    Preserves Inv (PersistentLocalState.getLocalState p h : Traceful PQXDHState) := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  exact Preserves.bind (Preserves.bind (Preserves.getEntry _) fun _ => Preserves.pure _) fun _ =>
-    Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
+    Preserves Inv (PersistentLocalState.getLocalState p h : Traceful PQXDHState) :=
+  Preserves.getLocalState_gen p h
 
 theorem getLocalState_tr_fst (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState me stH : Traceful TRState).run tr).1 =
@@ -713,55 +703,41 @@ theorem preservesWith_aliceHandshake {Inv : ExecTrace → Prop}
     PreservesWith Inv (fun o : AliceHandshakeOut => ∃ ikm, o.keys = pqxdhKdf ikm)
       (aliceHandshake a b idStateIdx regIdxB bh) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake
-  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.lookupIdentity _ _) fun ⟨_, _⟩ => ?_
-  refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-  rcases bh.opk with _ | _ <;> dsimp only
-  · refine PreservesWith.bind_preserves (Preserves.pure _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ => ?_
-    exact PreservesWith.pure _ ⟨_, rfl⟩
-  · refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.pure _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ => ?_
-    exact PreservesWith.pure _ ⟨_, rfl⟩
+  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.lookupIdentity _ _) fun ⟨_, _⟩ =>
+    PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.guardP _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
+  cases bh.opk <;>
+    (try refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_) <;>
+    exact PreservesWith.bind_preserves (Preserves.pure _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ =>
+      PreservesWith.bind_preserves (Preserves.guardP _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.guardP _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.genRand hRnd 32) fun _ =>
+      PreservesWith.pure _ ⟨_, rfl⟩
 
 theorem preservesWith_bobHandshake {Inv : ExecTrace → Prop}
     (b a : Participant) (kh : BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
     PreservesWith Inv (fun o : BobHandshakeOut => ∃ ikm, o.keys = pqxdhKdf ikm)
       (bobHandshake b a kh regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake
-  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
-  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
-  rcases kh.opk with _ | _ <;> dsimp only
-  · refine PreservesWith.bind_preserves (Preserves.pure _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.lookupIdentity _ _) fun ⟨_, _⟩ => ?_
-    refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    split
-    · next hagree => exact PreservesWith.pure _ (bobAgreement_eq_pqxdhKdf hagree)
-    · exact PreservesWith.failure
-  · refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.pure _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.lookupIdentity _ _) fun ⟨_, _⟩ => ?_
-    refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ => ?_
-    refine PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_
-    split
-    · next hagree => exact PreservesWith.pure _ (bobAgreement_eq_pqxdhKdf hagree)
-    · exact PreservesWith.failure
+  refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ =>
+    PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_
+  cases kh.opk <;>
+    (try refine PreservesWith.bind_preserves (Preserves.getKey _ _ _) fun _ => ?_) <;>
+    (refine PreservesWith.bind_preserves (Preserves.pure _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.lookupIdentity _ _) fun ⟨_, _⟩ =>
+      PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.receiveMessage _) fun _ =>
+      PreservesWith.bind_preserves (Preserves.guardP _) fun _ => ?_;
+     split
+     · next hagree => exact PreservesWith.pure _ (bobAgreement_eq_pqxdhKdf hagree)
+     · exact PreservesWith.failure)
 
 /-! ## 6. Generic Step Preservation Lemmas for Standard `Composed` Transitions -/
 
@@ -770,26 +746,34 @@ abbrev NonDonePQX (ev : PQXDHEvent) : Prop :=
     ev ≠ PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
     ev ≠ PQXDHEvent.BobDone a b ikA ikB spk pqpk opk ek ct keys
 
+local macro "non_done_pqx" : term =>
+  `(fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => nomatch h) (fun h => nomatch h))
+
+local macro "cpstep" : tactic => `(tactic| repeat first
+  | exact Preserves.pure _
+  | exact Preserves.failure
+  | exact non_done_pqx
+  | apply_assumption
+  | refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
+  | refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
+  | refine Preserves.bind (Preserves.receiveMessage _) fun _ => ?_
+  | refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
+  | refine Preserves.bind (Preserves.getLocalState_tr _ _) fun _ => ?_
+  | refine Preserves.bind (Preserves.monadLiftErr _) fun _ => ?_
+  | (refine Preserves.bind ?_ fun _ => ?_; first | (apply_assumption; try exact non_done_pqx)))
+
 theorem preserves_registerIdentity {Inv : ExecTrace → Prop}
     (hRnd : ∀ n, Preserves Inv (Random.genRand n))
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (hStPQ : ∀ p s, Preserves Inv (PersistentLocalState.storeLocalState p (s : PQXDHState)))
     (p : Participant) : Preserves Inv (registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  exact Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-    Preserves.bind (hRnd 32) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ =>
-    Preserves.bind (hNet _) fun _ => Preserves.bind (hNet _) fun _ => hStPQ p _
+  unfold DY.Libsignal.PQXDH.registerIdentity; cpstep
 
 theorem preserves_registerCorruptIdentity {Inv : ExecTrace → Prop}
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (p : Participant) (skIdx : Nat) : Preserves Inv (registerCorruptIdentity p skIdx) := by
-  unfold DY.Libsignal.PQXDH.registerCorruptIdentity
-  exact Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-    Preserves.bind (Preserves.receiveMessage _) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ =>
-    hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)
+  unfold DY.Libsignal.PQXDH.registerCorruptIdentity; cpstep
 
 theorem preserves_genSignedPrekey {Inv : ExecTrace → Prop}
     (hRnd : ∀ n, Preserves Inv (Random.genRand n))
@@ -797,12 +781,7 @@ theorem preserves_genSignedPrekey {Inv : ExecTrace → Prop}
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (hStPQ : ∀ p s, Preserves Inv (PersistentLocalState.storeLocalState p (s : PQXDHState)))
     (b : Participant) (idStateIdx : Nat) : Preserves Inv (genSignedPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (hRnd 32) fun _ => Preserves.bind (hRnd 64) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ =>
-    Preserves.bind (hStPQ b _) fun _ =>
-    Preserves.bind (hNet _) fun _ => Preserves.bind (hNet _) fun _ => Preserves.pure _
+  unfold DY.Libsignal.PQXDH.genSignedPrekey; cpstep
 
 theorem preserves_genPQPrekey {Inv : ExecTrace → Prop}
     (hRnd : ∀ n, Preserves Inv (Random.genRand n))
@@ -810,12 +789,7 @@ theorem preserves_genPQPrekey {Inv : ExecTrace → Prop}
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (hStPQ : ∀ p s, Preserves Inv (PersistentLocalState.storeLocalState p (s : PQXDHState)))
     (b : Participant) (idStateIdx : Nat) : Preserves Inv (genPQPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (hRnd 64) fun _ => Preserves.bind (hRnd 64) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ =>
-    Preserves.bind (hStPQ b _) fun _ =>
-    Preserves.bind (hNet _) fun _ => Preserves.bind (hNet _) fun _ => Preserves.pure _
+  unfold DY.Libsignal.PQXDH.genPQPrekey; cpstep
 
 theorem preserves_genOneTimePrekey {Inv : ExecTrace → Prop}
     (hRnd : ∀ n, Preserves Inv (Random.genRand n))
@@ -823,25 +797,18 @@ theorem preserves_genOneTimePrekey {Inv : ExecTrace → Prop}
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (hStPQ : ∀ p s, Preserves Inv (PersistentLocalState.storeLocalState p (s : PQXDHState)))
     (b : Participant) : Preserves Inv (genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  exact Preserves.bind (hRnd 32) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ =>
-    Preserves.bind (hStPQ b _) fun _ => Preserves.bind (hNet _) fun _ => Preserves.pure _
+  unfold DY.Libsignal.PQXDH.genOneTimePrekey; cpstep
 
 theorem preserves_messageEncryptAbort {Inv : ExecTrace → Prop}
     (hRnd : ∀ n, Preserves Inv (Random.genRand n))
     (me : Participant) (stH : Nat) : Preserves Inv (messageEncryptAbort me stH) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
-  exact Preserves.bind (Preserves.getLocalState_tr _ _) fun _ =>
-    Preserves.bind (hRnd 32) fun _ => Preserves.failure
+  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort; cpstep
 
 theorem preserves_exposeSpqr {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hSpqr : ∀ s sp r, Preserves Inv (ProtocolEvent.logEvent (TREvent.ExposedSpqr s sp r)))
     (me : Participant) (stH : Nat) : Preserves Inv (exposeSpqr me stH) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSpqr
-  exact Preserves.bind (Preserves.getLocalState_tr _ _) fun _ =>
-    Preserves.bind (hSpqr _ _ _) fun _ => hNet _
+  unfold DY.Libsignal.TripleRatchet.exposeSpqr; cpstep
 
 theorem preserves_exposeSkipped {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
@@ -849,62 +816,41 @@ theorem preserves_exposeSkipped {Inv : ExecTrace → Prop}
     (evH : Nat) : Preserves Inv (exposeSkipped evH) := by
   unfold DY.Libsignal.TripleRatchet.exposeSkipped
   refine Preserves.bind (Preserves.getEntry evH) fun ⟨ev⟩ => ?_
-  cases ev with
-  | SkippedKeyStored s pk n seed rIdx src =>
-    exact Preserves.bind (Preserves.guardTrace _) fun _ =>
-      Preserves.bind (hMk s seed n rIdx) fun _ => hNet _
-  | _ => exact Preserves.failure
+  cases ev <;> cpstep
 
 theorem preserves_compromiseIK {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (p : Participant) (stateIdx : Nat) : Preserves Inv (compromiseIK p stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseIK
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ => hNet _
+  unfold DY.Libsignal.PQXDH.compromiseIK; cpstep
 
 theorem preserves_compromiseSPK {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (b : Participant) (stateIdx : Nat) : Preserves Inv (compromiseSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseSPK
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ => hNet _
+  unfold DY.Libsignal.PQXDH.compromiseSPK; cpstep
 
 theorem preserves_compromisePQSPK {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (b : Participant) (stateIdx : Nat) : Preserves Inv (compromisePQSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromisePQSPK
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ => hNet _
+  unfold DY.Libsignal.PQXDH.compromisePQSPK; cpstep
 
 theorem preserves_compromiseOPK {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (hPQX : ∀ ev : PQXDHEvent, NonDonePQX ev → Preserves Inv (ProtocolEvent.logEvent ev))
     (b : Participant) (stateIdx : Nat) : Preserves Inv (compromiseOPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseOPK
-  exact Preserves.bind (Preserves.getKey _ _ _) fun _ =>
-    Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-    Preserves.bind (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h)) fun _ => hNet _
+  unfold DY.Libsignal.PQXDH.compromiseOPK; cpstep
 
 theorem preserves_invertDH {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (pkIdx : Nat) : Preserves Inv (invertDH pkIdx) := by
-  unfold DY.Libsignal.PQXDH.invertDH
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-    Preserves.bind (Preserves.receiveMessage _) fun _ => ?_
-  split
-  · exact hNet _
-  · exact Preserves.failure
+  unfold DY.Libsignal.PQXDH.invertDH; cpstep; split <;> cpstep
 
 theorem preserves_invertKEM {Inv : ExecTrace → Prop}
     (hNet : ∀ m, Preserves Inv (Network.sendMessage m))
     (pkIdx : Nat) : Preserves Inv (invertKEM pkIdx) := by
-  unfold DY.Libsignal.PQXDH.invertKEM
-  exact Preserves.bind (Preserves.requireTracePredicate _) fun _ =>
-    Preserves.bind (Preserves.receiveMessage _) fun _ =>
-    Preserves.bind (Preserves.monadLiftErr _) fun _ => hNet _
+  unfold DY.Libsignal.PQXDH.invertKEM; cpstep
 
 /-- Reachability induction step dispatcher across all 23 transitions of `Composed.reachability`. -/
 theorem Preserves.composed_step {Inv : ExecTrace → Prop}
@@ -1012,8 +958,7 @@ theorem reachable_ind_standard {Inv : ExecTrace → Prop}
       (preserves_compromiseSPK hNet hPQX)
       (preserves_compromisePQSPK hNet hPQX)
       (preserves_compromiseOPK hNet hPQX)
-      (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))
-      (hPQX _ fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))
+      (hPQX _ non_done_pqx) (hPQX _ non_done_pqx)
       (preserves_invertDH hNet)
       (preserves_invertKEM hNet)
       input _ hPre ih
@@ -1102,20 +1047,6 @@ theorem someEventB_of_evIdxOf_nil {tr : ExecTrace} {p : PQXDHEvent → Bool}
     · intro _; have hmem := mem_evIdxOf (eventLoggedAt_of_at? hat) hp
       rw [h] at hmem; exact List.not_mem_nil hmem
 
-theorem not_anyEventOnTrace_of_evIdxOf_nil {Ev : Type}
-    [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] {tr : ExecTrace} {p : Ev → Bool}
-    (h : evIdxOf Ev tr p = []) :
-    (DY.Libsignal.TripleRatchet.anyEventOnTrace Ev) tr p = false := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, List.any_eq_false]
-  intro i hi
-  cases hat : (tr.at? i : Option (ProtocolEvent.ExecEntryT Ev)) with
-  | none => dsimp only; exact Bool.false_ne_true
-  | some ev =>
-    dsimp only; cases hp : p ev.ev
-    · exact Bool.false_ne_true
-    · intro _; have hmem := mem_evIdxOf (eventLoggedAt_of_at? hat) hp
-      rw [h] at hmem; exact List.not_mem_nil hmem
-
 /-- Peel trailing `Trace.append` steps to close `t1 ≤ ((t1.append _).append _) ...`. -/
 macro "dy_le" : tactic =>
   `(tactic| repeat (first
@@ -1190,13 +1121,19 @@ structure AttackerClosureOpsOn (R Q : Bytes → Prop) : Prop where
   trWireProj : ∀ (w : TrWire.TrWireMsg.SubF Bytes), R w.pack → Q w.pack →
     Q w.senderRatchetKey ∧ Q w.ciphertext ∧ Q w.pqRatchet
 
+local macro "ak_simp" h:ident th:Lean.Parser.Tactic.simpLemma : tactic =>
+  `(tactic| simp only [DY.Libsignal.Composed.attackerKnowledge.internal, $th,
+    SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at $h:ident)
+
+local macro "ak_step" h:ident ak:Lean.Parser.Tactic.simpLemma "," pred:Lean.Parser.Tactic.rwRule : tactic =>
+  `(tactic| (dsimp [$ak] at $h:ident; rw [$pred] at $h:ident))
+
 theorem attackerKnowledge_implies_and {R Q : Bytes → Prop}
     (hR : SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge R)
     (ops : AttackerClosureOpsOn R Q) :
     SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge (fun x => R x ∧ Q x) := by
   change SubAttackerKnowledge.Implies DY.Libsignal.Composed.attackerKnowledge (fun x => R x ∧ Q x)
-  dsimp [DY.Libsignal.Composed.attackerKnowledge]
-  apply SubAttackerKnowledge.combine.implies
+  dsimp [DY.Libsignal.Composed.attackerKnowledge]; apply SubAttackerKnowledge.combine.implies
   intro id b hr
   have hpred : AttackerKnowledge.attackerKnowledge.pred (fun x => R x ∧ Q x) b :=
     (inferInstance : AttackerKnowledge.HasStep (DY.Libsignal.Composed.attackerKnowledge.internal id)
@@ -1205,67 +1142,37 @@ theorem attackerKnowledge_implies_and {R Q : Bytes → Prop}
     (AttackerKnowledge.attackerKnowledge.pred_isMonotonic (fun x => R x ∧ Q x) R (fun _ h => h.1) b hpred)
   refine ⟨hRb, ?_⟩
   rcases id with ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hlt⟩
-  · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal] at hr
-    rw [DY.Random.attKnowsRand_pred] at hr; exact hr.elim
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, Literal.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩
-    · dsimp [Literal.attackerKnowledge.internal] at hr
-      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hr
-      rcases hr with ⟨bs, rfl⟩; exact ops.lit bs hRb
-    · omega
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, Concat.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
-    · dsimp [Concat.attackerKnowledge.internal] at hr
-      rw [DY.Concat.concat.attackerKnowledge_pred] at hr
+  · ak_step hr DY.Libsignal.Composed.attackerKnowledge.internal, DY.Random.attKnowsRand_pred; exact hr.elim
+  · ak_simp hr Literal.attackerKnowledge; rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> try omega
+    ak_step hr Literal.attackerKnowledge.internal, DY.Literal.literalToBytes.attackerKnowledge_pred
+    rcases hr with ⟨bs, rfl⟩; exact ops.lit bs hRb
+  · ak_simp hr Concat.attackerKnowledge; rcases hr with ⟨⟨_ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
+    · ak_step hr Concat.attackerKnowledge.internal, DY.Concat.concat.attackerKnowledge_pred
       rcases hr with ⟨l, r, rfl, hl, hr⟩; exact ops.concat l r hRb hl.1 hr.1 hl.2 hr.2
-    · dsimp [Concat.attackerKnowledge.internal] at hr
-      rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hr
+    · ak_step hr Concat.attackerKnowledge.internal, DY.Concat.splitLeft.attackerKnowledge_pred
       rcases hr with ⟨inp, r, idx, hsp, hinp⟩
-      rw [← Concat.concat_split inp idx b r hsp.symm] at hinp
-      exact ops.splitLeft b r hRb hinp.1 hinp.2
-    · dsimp [Concat.attackerKnowledge.internal] at hr
-      rw [DY.Concat.splitRight.attackerKnowledge_pred] at hr
+      rw [← Concat.concat_split inp idx b r hsp.symm] at hinp; exact ops.splitLeft b r hRb hinp.1 hinp.2
+    · ak_step hr Concat.attackerKnowledge.internal, DY.Concat.splitRight.attackerKnowledge_pred
       rcases hr with ⟨inp, l, idx, hsp, hinp⟩
-      rw [← Concat.concat_split inp idx l b hsp.symm] at hinp
-      exact ops.splitRight l b hRb hinp.1 hinp.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, DiffieHellman.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
-    · dsimp [DiffieHellman.attackerKnowledge.internal] at hr
-      rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hr
+      rw [← Concat.concat_split inp idx l b hsp.symm] at hinp; exact ops.splitRight l b hRb hinp.1 hinp.2
+  · ak_simp hr DiffieHellman.attackerKnowledge; rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
+    · ak_step hr DiffieHellman.attackerKnowledge.internal, DY.DiffieHellman.dhPk.attackerKnowledge_pred
       rcases hr with ⟨sk, rfl, hsk⟩; exact ops.dhPk sk hRb hsk.1 hsk.2
-    · dsimp [DiffieHellman.attackerKnowledge.internal] at hr
-      rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hr
+    · ak_step hr DiffieHellman.attackerKnowledge.internal, DY.DiffieHellman.dh.attackerKnowledge_pred
       rcases hr with ⟨pk, sk, rfl, hpk, hsk⟩; exact ops.dh pk sk hRb hpk.1 hsk.1 hpk.2 hsk.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, KdfExtract.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩
-    · dsimp [KdfExtract.attackerKnowledge.internal] at hr
-      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hr
-      rcases hr with ⟨s, m, rfl, hs, hm⟩; exact ops.kdf s m hRb hs.1 hm.1 hs.2 hm.2
-    · omega
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, SymEnc.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
-    · rcases hr with ⟨k, iv, m, rfl, hk, hiv, hm⟩
-      exact ops.symEnc k iv m hRb hk.1 hiv.1 hm.1 hk.2 hiv.2 hm.2
+  · ak_simp hr KdfExtract.attackerKnowledge; rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> try omega
+    ak_step hr KdfExtract.attackerKnowledge.internal, DY.KdfExtract.kdfExtract.attackerKnowledge_pred
+    rcases hr with ⟨s, m, rfl, hs, hm⟩; exact ops.kdf s m hRb hs.1 hm.1 hs.2 hm.2
+  · ak_simp hr SymEnc.attackerKnowledge; rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
+    · rcases hr with ⟨k, iv, m, rfl, hk, hiv, hm⟩; exact ops.symEnc k iv m hRb hk.1 hiv.1 hm.1 hk.2 hiv.2 hm.2
     · rcases hr with ⟨k, iv, ct, hdec, hk, hiv, hct⟩
       exact ops.symDec k iv ct b hdec.symm hRb hk.1 hiv.1 hct.1 hk.2 hiv.2 hct.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, Trunc.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩
-    · rcases hr with ⟨m, rfl, hm⟩; exact ops.trunc m hRb hm.1 hm.2
-    · omega
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, X25519.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
+  · ak_simp hr Trunc.attackerKnowledge; rcases hr with ⟨⟨_ | n, hlt'⟩, hr⟩ <;> try omega
+    rcases hr with ⟨m, rfl, hm⟩; exact ops.trunc m hRb hm.1 hm.2
+  · ak_simp hr X25519.attackerKnowledge; rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
     · rcases hr with ⟨key, v, t, rfl, hkey⟩; exact ops.x25519Var key v t hRb hkey.1 hkey.2
     · rcases hr with ⟨x, hx, rfl⟩; exact ops.x25519Unvar x hRb hx.1 hx.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, PQKem.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
+  · ak_simp hr PQKem.attackerKnowledge; rcases hr with ⟨⟨_ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
     · rcases hr with ⟨sk, rfl, hsk⟩; exact ops.kemPk sk hRb hsk.1 hsk.2
     · rcases hr with ⟨pk, e, _, heq, hpk, he⟩
       have h1 : b = (PQKem.kemEncap pk e).1 := congrArg Prod.fst heq
@@ -1273,23 +1180,14 @@ theorem attackerKnowledge_implies_and {R Q : Bytes → Prop}
     · rcases hr with ⟨pk, e, _, heq, hpk, he⟩
       have h2 : b = (PQKem.kemEncap pk e).2 := congrArg Prod.snd heq
       rw [h2] at hRb ⊢; exact ops.kemEncapSnd pk e hRb hpk.1 he.1 hpk.2 he.2
-    · rcases hr with ⟨sk, ct, hdec, hsk, hct⟩
-      exact ops.kemDecap sk ct b hdec.symm hRb hsk.1 hct.1 hsk.2 hct.2
-    · rcases hr with ⟨sk, ct, rfl, hsk, hct⟩
-      exact ops.kemRej sk ct hRb hsk.1 hct.1 hsk.2 hct.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, Signature.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
-    · dsimp [Signature.attackerKnowledge.internal] at hr
-      rw [DY.Signature.vk.attackerKnowledge_pred] at hr
+    · rcases hr with ⟨sk, ct, hdec, hsk, hct⟩; exact ops.kemDecap sk ct b hdec.symm hRb hsk.1 hct.1 hsk.2 hct.2
+    · rcases hr with ⟨sk, ct, rfl, hsk, hct⟩; exact ops.kemRej sk ct hRb hsk.1 hct.1 hsk.2 hct.2
+  · ak_simp hr Signature.attackerKnowledge; rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
+    · ak_step hr Signature.attackerKnowledge.internal, DY.Signature.vk.attackerKnowledge_pred
       rcases hr with ⟨sk, rfl, hsk⟩; exact ops.vk sk hRb hsk.1 hsk.2
-    · dsimp [Signature.attackerKnowledge.internal] at hr
-      rw [DY.Signature.sign.attackerKnowledge_pred] at hr
-      rcases hr with ⟨sk, n, m, rfl, hsk, hn, hm⟩
-      exact ops.sign sk n m hRb hsk.1 hn.1 hm.1 hsk.2 hn.2 hm.2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, Spqr.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
+    · ak_step hr Signature.attackerKnowledge.internal, DY.Signature.sign.attackerKnowledge_pred
+      rcases hr with ⟨sk, n, m, rfl, hsk, hn, hm⟩; exact ops.sign sk n m hRb hsk.1 hn.1 hm.1 hsk.2 hn.2 hm.2
+  · ak_simp hr Spqr.attackerKnowledge; rcases hr with ⟨⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hlt'⟩, hr⟩ <;> try omega
     · rcases hr with ⟨a, p, rfl, ha, hp⟩; exact ops.spqrInit a p hRb ha.1 hp.1 ha.2 hp.2
     · rcases hr with ⟨a, p, idx, rfl, ha, hp, hidx⟩
       exact ops.spqrChainKey a p idx hRb ha.1 hp.1 hidx.1 ha.2 hp.2 hidx.2
@@ -1307,9 +1205,7 @@ theorem attackerKnowledge_implies_and {R Q : Bytes → Prop}
       · exact (ops.spqrSendProj x hx.1 hx.2).2
       · exact (ops.spqrRecvProj x hx.1 hx.2).1
       · exact (ops.spqrRecvProj x hx.1 hx.2).2
-  · simp only [DY.Libsignal.Composed.attackerKnowledge.internal, TrWire.attackerKnowledge,
-      SubAttackerKnowledge.combine'_pred, Fixpoint.combine] at hr
-    rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
+  · ak_simp hr TrWire.attackerKnowledge; rcases hr with ⟨⟨_ | _ | n, hlt'⟩, hr⟩ <;> try omega
     · rcases hr with ⟨w, rfl, hrk, hct, hpq⟩
       exact ops.trWire w hRb hrk.1 hct.1 hpq.1 hrk.2 hct.2 hpq.2
     · rcases hr with ⟨w, hw, rfl | rfl | rfl⟩
@@ -1325,72 +1221,69 @@ theorem attackerKnowledge_implies_of_ops {Q : Bytes → Prop}
     (AttackerKnowledge.attackerKnowledge.pred_isMonotonic Q (fun x => True ∧ Q x)
       (fun _ h => ⟨trivial, h⟩) b hb)).2
 
-theorem attackerKnows_ind_of_ops {tr : ExecTrace} {Q : Bytes → Prop}
-    (ops : AttackerClosureOpsOn (·.AttackerKnows tr) Q)
-    (hbase : ∀ y, tr.BaseAttackerKnows y → Q y)
-    {t : Bytes} (ht : t.AttackerKnows tr) : Q t := by
-  have hR : SubAttackerKnowledge.Implies AttackerKnowledge.attackerKnowledge (·.AttackerKnows tr) :=
-    fun b hb => Bytes.AttackerKnows.prove AttackerKnowledge.attackerKnowledge b tr hb
-  refine (Bytes.AttackerKnows.is_least_fixpoint (fun x => x.AttackerKnows tr ∧ Q x) t tr
-    (attackerKnowledge_implies_and hR ops) (fun y hy => ?_) ht).2
-  simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hy
-  exact ⟨Bytes.AttackerKnows.prove_from_base y tr hy, hbase y hy⟩
+private theorem baseAttackerKnows_append_false {E : Type} [ExecTraceTypes.Has E]
+    (tr : ExecTrace) (e : E) (b : Bytes)
+    (h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr (TraceEntryHas.inj e) b = False) :
+    Trace.BaseAttackerKnows (tr.append e) b ↔ Trace.BaseAttackerKnows tr b := by
+  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]; exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_net (tr : ExecTrace) (msg b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (Network.ExecEntryT.mk msg)) b ↔
       b = msg ∨ Trace.BaseAttackerKnows tr b := by
-  let e : ExecTrace.Entry := TraceEntryHas.inj (Network.ExecEntryT.mk msg)
-  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = (b = msg) :=
+  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr
+      (TraceEntryHas.inj (Network.ExecEntryT.mk msg)) b = (b = msg) :=
     (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (DY.Network.baseAttackerKnowledge_attackerKnows tr (Network.ExecEntryT.mk msg) b)
+      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr _ b).trans
+      (DY.Network.baseAttackerKnowledge_attackerKnows tr ⟨msg⟩ b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
 
 theorem baseAttackerKnows_append_rnd (tr : ExecTrace) (n : Nat) (b : Bytes) :
-    Trace.BaseAttackerKnows (tr.append (Random.ExecEntryT.mk n)) b ↔
-      Trace.BaseAttackerKnows tr b := by
-  let e : ExecTrace.Entry := TraceEntryHas.inj (Random.ExecEntryT.mk n)
-  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (DY.Random.baseAttackerKnowledge_attackerKnows tr (Random.ExecEntryT.mk n) b)
-  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
-  exact iff_of_eq (false_or _)
+    Trace.BaseAttackerKnows (tr.append (Random.ExecEntryT.mk n)) b ↔ Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr _ b
+    ((DY.SubBaseAttackerKnowledge.combine_attackerKnows
+        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr _ b).trans
+      (DY.Random.baseAttackerKnowledge_attackerKnows tr ⟨n⟩ b))
 
 theorem baseAttackerKnows_append_trEv (tr : ExecTrace) (ev : TREvent) (b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (ProtocolEvent.ExecEntryT.mk ev)) b ↔
-      Trace.BaseAttackerKnows tr b := by
-  let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
-  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr
-        (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
-  exact iff_of_eq (false_or _)
+      Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr _ b
+    ((DY.SubBaseAttackerKnowledge.combine_attackerKnows
+        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr _ b).trans
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr ⟨ev⟩ b))
 
 theorem baseAttackerKnows_append_pqEv (tr : ExecTrace) (ev : PQXDHEvent) (b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (ProtocolEvent.ExecEntryT.mk ev)) b ↔
-      Trace.BaseAttackerKnows tr b := by
-  let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
-  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr
-        (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
-  exact iff_of_eq (false_or _)
+      Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr _ b
+    ((DY.SubBaseAttackerKnowledge.combine_attackerKnows
+        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr _ b).trans
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr ⟨ev⟩ b))
 
 theorem baseAttackerKnows_append_cEv (tr : ExecTrace) (ev : ComposedEvent) (b : Bytes) :
     Trace.BaseAttackerKnows (tr.append (ProtocolEvent.ExecEntryT.mk ev)) b ↔
-      Trace.BaseAttackerKnows tr b := by
-  let e : ExecTrace.Entry := TraceEntryHas.inj (ProtocolEvent.ExecEntryT.mk ev)
-  have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e b).trans
-      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr
-        (ProtocolEvent.ExecEntryT.mk ev) b)
-  rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
-  exact iff_of_eq (false_or _)
+      Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr _ b
+    ((DY.SubBaseAttackerKnowledge.combine_attackerKnows
+        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr _ b).trans
+      (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr ⟨ev⟩ b))
+
+theorem baseAttackerKnows_append_trSt (tr : ExecTrace) (e : TRStEntry) (b : Bytes) :
+    Trace.BaseAttackerKnows (tr.append e) b ↔ Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr e b (by
+    let ent : ExecTrace.Entry := TraceEntryHas.inj e
+    exact (((DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent b).trans
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent.entry b)).trans
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent.entry.entry b)).trans
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows _ tr e b))
+
+theorem baseAttackerKnows_append_pqSt (tr : ExecTrace) (e : PQXDHStEntry) (b : Bytes) :
+    Trace.BaseAttackerKnows (tr.append e) b ↔ Trace.BaseAttackerKnows tr b :=
+  baseAttackerKnows_append_false tr e b (by
+    let ent : ExecTrace.Entry := TraceEntryHas.inj e
+    exact (((DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent b).trans
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent.entry b)).trans
+      (DY.SubBaseAttackerKnowledge.combine_attackerKnows _ tr ent.entry.entry b)).trans
+      (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows _ tr e b))
 
 end Symbolic.Proofs.DyWP.ComposedWP

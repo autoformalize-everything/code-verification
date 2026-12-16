@@ -395,7 +395,7 @@ theorem eventLoggedAt_aliceDone_bobStartTr {tr : ExecTrace} {b a : Participant}
     (h : (bobStartTr tr b a w).EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a' b' ikA ikB spk pqpk opk ek ct keys) j) :
     tr.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a' b' ikA ikB spk pqpk opk ek ct keys) j := by
   rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.eventLoggedAt_eq_at? (E := DY.Libsignal.PQXDH.PQXDHEvent)] at h ⊢
-  unfold bobStartTr bobStartSkipTr bobStartPreSkipTr bobOutOf at h; dsimp only at h
+  unfold PtPrefixInv78a.bobStartTr PtPrefixInv78a.bobStartSkipTr PtPrefixInv78a.bobStartPreSkipTr PtPrefixInv78a.bobOutOf at h; dsimp only at h
   rw [at?_append_other_eq' _ (Symbolic.Swarm.COMPOSED.CompTrace.TRStE _ _) rfl,
       at?_append_other_eq' _ (Symbolic.Swarm.COMPOSED.CompTrace.TREvE _) rfl,
       at?_append_other_eq' _ (Symbolic.Swarm.COMPOSED.CompTrace.TREvE _) rfl,

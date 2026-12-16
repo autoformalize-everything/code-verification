@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Arm64
+public import Arm64.Trusted.Linux.Effects
 public import Arm64.Testing.Harness.TestCase
 
 /-!
@@ -17,7 +18,9 @@ public import Arm64.Testing.Harness.TestCase
 
 Implements the length-prefixed little-endian stdin/stdout wire protocol for `diff_eval --serve`,
 backing `LeanOracle` in `tools/run-trusted-tests/src/lean_oracle.rs`. Supports `CMD_LOAD` (`0x01`),
-`CMD_STEP` (`0x02`), `CMD_RUN` (`0x03`), `CMD_READ` (`0x04`), and parallel `CMD_RUN_BATCH` (`0x05`).
+`CMD_STEP` (`0x02`), `CMD_RUN` (`0x03`), `CMD_READ` (`0x04`), parallel `CMD_RUN_BATCH` (`0x05`),
+and effect-traced counterparts `CMD_STEP_EFFECTS` (`0x06`), `CMD_RUN_BATCH_EFFECTS` (`0x07`),
+and `CMD_RUN_EFFECTS` (`0x08`) emitting per-step `Arm64.stepEffects Program.linux`.
 -/
 
 @[expose] public section
@@ -317,6 +320,149 @@ def pushOutcome (ba : ByteArray) (out : ServedOutcome) : ByteArray := Id.run do
 def encodeOutcome (out : ServedOutcome) : ByteArray :=
   pushOutcome (ByteArray.emptyWithCapacity 832) out
 
+/-- Serialize a single step's `List Effect` (`Arm64.stepEffects Program.linux st sf`) into `ba`. -/
+def pushStepEffects (ba : ByteArray) (effs : List Effect) : ByteArray := Id.run do
+  let mut pcVal : UInt64 := 0
+  let mut hasPc : Bool := false
+  let mut branchTag : UInt8 := 0
+  let mut hasVarTime : Bool := false
+  let mut hasNonDit : Bool := false
+  let mut reads : Array (UInt64 × UInt64) := #[]
+  let mut writes : Array (UInt64 × UInt64) := #[]
+  let mut divOps : Array (UInt8 × UInt8 × UInt64 × UInt64) := #[]
+  let mut nonDitVals : Array UInt64 := #[]
+  for e in effs do
+    match e with
+    | .pc a =>
+      if !hasPc then
+        hasPc := true
+        pcVal := a.toNat.toUInt64
+    | .branch taken =>
+      if branchTag == 0 then
+        branchTag := if taken then 2 else 1
+      else
+        branchTag := 3
+    | .memRead a n =>
+      reads := reads.push (a.toNat.toUInt64, n.toUInt64)
+    | .memWrite a n =>
+      writes := writes.push (a.toNat.toUInt64, n.toUInt64)
+    | .varTime =>
+      hasVarTime := true
+    | .divOp w signed rn rm =>
+      let wBits : UInt8 := match w with | .W32 => 32 | .W64 => 64
+      let sByte : UInt8 := if signed then 1 else 0
+      divOps := divOps.push (wBits, sByte, rn.toNat.toUInt64, rm.toNat.toUInt64)
+    | .nonDit vals =>
+      hasNonDit := true
+      for v in vals do
+        nonDitVals := nonDitVals.push v.toNat.toUInt64
+    | .svcObs .. | .syscall .. => pure ()
+  let flags : UInt8 :=
+    (if hasVarTime then 1 else 0) |||
+    (if hasNonDit then 2 else 0) |||
+    (if hasPc then 4 else 0)
+  let mut out := pushU64LE ba pcVal
+  out := out.push branchTag
+  out := out.push flags
+  out := pushU32LE out reads.size.toUInt32
+  for (a, n) in reads do
+    out := pushU64LE (pushU64LE out a) n
+  out := pushU32LE out writes.size.toUInt32
+  for (a, n) in writes do
+    out := pushU64LE (pushU64LE out a) n
+  out := pushU32LE out divOps.size.toUInt32
+  for (wBits, sByte, rn, rm) in divOps do
+    out := out.push wBits
+    out := out.push sByte
+    out := pushU64LE (pushU64LE out rn) rm
+  out := pushU32LE out nonDitVals.size.toUInt32
+  for v in nonDitVals do
+    out := pushU64LE out v
+  return out
+
+/-- Append a serialized `(ServedOutcome, Array (List Effect))` pair to `ba`. -/
+def pushOutcomeWithEffects (ba : ByteArray) (out : ServedOutcome)
+    (trace : Array (List Effect)) : ByteArray := Id.run do
+  let mut res := pushOutcome ba out
+  res := pushU32LE res trace.size.toUInt32
+  for effs in trace do
+    res := pushStepEffects res effs
+  return res
+
+def encodeOutcomeWithEffects (out : ServedOutcome) (trace : Array (List Effect)) : ByteArray :=
+  pushOutcomeWithEffects (ByteArray.emptyWithCapacity 896) out trace
+
+/-- Step a single instruction in `sess`, returning `(nextSess, outcome, stepEffects)`. -/
+def stepSessionWithEffects (sess : ServedSession) :
+    ServedSession × ServedOutcome × Array (List Effect) :=
+  let st := sess.state
+  let (sess', out) := stepSession sess
+  match out with
+  | .ok sf .. => (sess', out, #[stepEffects Program.linux st sf])
+  | _ => (sess', out, #[])
+
+/-- Run `sess` up to `sess.maxSteps` instructions until `PC == sess.exitPC`, recording
+    `Arm64.stepEffects Program.linux` for each executed step. -/
+def runSessionWithEffects (sess : ServedSession) : ServedOutcome × Array (List Effect) := Id.run do
+  let mut cur := sess
+  let mut steps := 0
+  let mut trace : Array (List Effect) := #[]
+  if cur.fpcr != 0 then
+    return (.fault cur.state.pc.toNat.toUInt64 4, trace)
+  if cur.maxSteps == 0 then
+    let pcU64 := cur.state.pc.toNat.toUInt64
+    if pcU64 == cur.exitPC then
+      return (.ok cur.state cur.fpcr cur.state.fpsr.toNat.toUInt64 cur.watch 0, trace)
+    else
+      return (.stepLimit pcU64, trace)
+  while steps < cur.maxSteps do
+    let prevSt := cur.state
+    let (nextSess, out) := stepSession cur
+    cur := nextSess
+    match out with
+    | .ok sf fpcr fpsr watch _ =>
+      trace := trace.push (stepEffects Program.linux prevSt sf)
+      steps := steps + 1
+      let pcU64 := sf.pc.toNat.toUInt64
+      if pcU64 == cur.exitPC || (cur.exitPC == noExitPC && steps >= cur.maxSteps) then
+        return (.ok sf fpcr fpsr watch steps, trace)
+    | other =>
+      return (other, trace)
+  return (.stepLimit cur.state.pc.toNat.toUInt64, trace)
+
+/-- Evaluate a `CMD_RUN_BATCH_EFFECTS` payload in parallel across up to 32 tasks, emitting
+    per-step `Arm64.stepEffects` alongside each `ServedOutcome`. -/
+def evalRunBatchEffectsPayload (payload : ByteArray) : ByteArray := Id.run do
+  if payload.size < 5 then
+    return encodeOutcomeWithEffects (.oracleError "truncated RUN_BATCH_EFFECTS header") #[]
+  let count := (readU32LE payload 1).toNat
+  let mut sessions : Array ServedSession := Array.mkEmpty count
+  let mut off := 5
+  for _ in [0:count] do
+    match decodeTestInput payload off with
+    | some (sess, nextOff) =>
+      sessions := sessions.push sess
+      off := nextOff
+    | none =>
+      return pushU32LE ByteArray.empty 0
+  let numTasks := 32
+  let chunk := (count + numTasks - 1) / numTasks
+  let mut tasks : Array (Task ByteArray) := Array.mkEmpty numTasks
+  for t in [0:numTasks] do
+    let startIdx := t * chunk
+    let endIdx := Nat.min count ((t + 1) * chunk)
+    if startIdx < endIdx then
+      tasks := tasks.push <| Task.spawn fun () => Id.run do
+        let mut sub := ByteArray.emptyWithCapacity ((endIdx - startIdx) * 896)
+        for i in [startIdx:endIdx] do
+          let (res, trace) := runSessionWithEffects sessions[i]!
+          sub := pushOutcomeWithEffects sub res trace
+        return sub
+  let mut out := pushU32LE (ByteArray.emptyWithCapacity (4 + count * 896)) count.toUInt32
+  for task in tasks do
+    out := out ++ task.get
+  return out
+
 /-- Evaluate a `CMD_RUN_BATCH` payload (`u32 count` followed by `count` serialized `TestInput`s)
     in parallel across up to 32 tasks. -/
 def evalRunBatchPayload (payload : ByteArray) : ByteArray := Id.run do
@@ -413,6 +559,23 @@ def serveLoop : IO UInt32 := do
     else if cmd == 5 then
       -- CMD_RUN_BATCH
       writeFrame stdout (evalRunBatchPayload payload)
+    else if cmd == 6 then
+      -- CMD_STEP_EFFECTS
+      let (nextSess, out, trace) := stepSessionWithEffects sess
+      sess := nextSess
+      writeFrame stdout (encodeOutcomeWithEffects out trace)
+    else if cmd == 7 then
+      -- CMD_RUN_BATCH_EFFECTS
+      writeFrame stdout (evalRunBatchEffectsPayload payload)
+    else if cmd == 8 then
+      -- CMD_RUN_EFFECTS
+      match decodeTestInput payload 1 with
+      | some (loaded, _) =>
+        sess := loaded
+        let (out, trace) := runSessionWithEffects loaded
+        writeFrame stdout (encodeOutcomeWithEffects out trace)
+      | none =>
+        writeFrame stdout (encodeOutcomeWithEffects (.oracleError "CMD_RUN_EFFECTS failed to decode TestInput") #[])
     else
       writeFrame stdout (encodeOutcome (.oracleError s!"unknown command byte {cmd}"))
   return 0

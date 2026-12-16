@@ -15,7 +15,6 @@ public import Computational.Proofs.WordRAM.Session.DynIdsCompile  -- proof-setup
 public import Computational.Proofs.WordRAM.Session.DynSessionSlices  -- proof-setup: allow-public-import DynSinglePair appears in exported dynamic transfer signatures
 public import Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK  -- proof-setup: allow-public-import CRR, optBytesLen, and fig8CtT/smRrT/fsSendStT/fsRecvStT appear in exported tight arm bridges
 public import Computational.Proofs.WordRAM.Session.Fig8CkaEngineHandlers  -- proof-setup: allow-public-import CPS and vrCostSum appear in exported tight arm2 bridge
-public import Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles  -- proof-setup: allow-public-import re-exports dynSinglePair_red* witnesses
 public import Computational.Proofs.WordRAM.Session.Fig8LiftReSOK  -- proof-setup: allow-public-import SessOK and SiteD appear in exported sentinel WireQDom bridge
 public import Computational.Proofs.WordRAM.Session.Fig8ProtoLen  -- proof-setup: allow-public-import optBytesLen appears in exported tight arm1 bridges
 public import Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap  -- proof-setup: allow-public-import sessOpByteCap appears in exported tight arm0 bridge
@@ -49,14 +48,14 @@ open OracleComp OracleSpec
 open CryptoGames (Party)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoVerification.E2E (Bytes)
+open CryptoVerification.E2E (Bytes v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (CkaG Fig8G FsG PrngG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec Fits RAMWordWindow)
-open ReductionDsl (CKATag Comp CostedReduction Env Expr Iface Ops PRNGTag PlainT SMTag Sig Ty Var
-  anyML atomicFig8Ops atomicSig ckaStOfV ckaStT ckaTargetIface consumeFirstML fig8CtT fig8SmCodec
-  findML fsRecvStOfV fsRecvStT fsSendStOfV fsSendStT lctOfV lpubOfV lpubT mapML prngTargetIface
-  smRrDec smRrT)
+open ReductionDsl (CKATag Comp CostedReduction Env Expr GameCodec Iface Ops PRNGTag PlainT SMTag
+  Sig Ty Var anyML atomicFig8Ops atomicSig ckaStOfV ckaStT ckaTargetIface consumeFirstML fig8CtT
+  fig8SmCodec findML fsRecvStOfV fsRecvStT fsSendStOfV fsSendStT fsaeadHeaderIface lctOfV lpubOfV
+  lpubT mapML prngTargetIface smRrDec smRrT)
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_unit_length)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (idKeyLitExpr)
 open Computational.Proofs.ReductionDsl.MacroLift (dummyRed guardRed)
@@ -71,7 +70,7 @@ open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_coins_subset gsupp_qu
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW gsupp wireEval wireSpec)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI reSampR)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.DynIdBase (defaultIdKey dynInTy)
+open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT defaultIdKey dynInTy)
 open Computational.Proofs.WordRAM.Session.DynIdsCompile (auxTailRen dynFig8SingleRed)
 open Computational.Proofs.WordRAM.Session.DynSessionSlices (DynSinglePair auxPull_get
   sessIdKeyLitExpr sessIdKeyLitExpr_eval)
@@ -940,6 +939,22 @@ private theorem wireEval_liftReC_ret {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
   dsimp only [wireEval]
   rw [Computational.Proofs.WordRAM.Session.Fig8LiftReSOK.liftReX_eval]
 
+private theorem wireQDom_of_eq_pure {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).denote → Prop} {α : Type}
+    {oa : OracleComp (unifSpec + wireSpec I) α} {a : α} (h : oa = pure a) :
+    WireQDom I A Q oa :=
+  h.symm ▸ (trivial : WireQDom I A Q (pure a))
+
+private theorem mem_gsupp_of_eq_pure {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {A : AnsPred I} {α : Type} {oa : OracleComp (unifSpec + wireSpec I) α} {a v : α}
+    (h : oa = pure a) (hv : v ∈ gsupp I A oa) : v = a :=
+  mem_gsupp_pure (h ▸ hv)
+
+attribute [local irreducible] WireQDom gsupp
+
+section
+attribute [local irreducible] wireEval liftReC
+
 theorem IdFig8TightExtra.of_dummyRed_inlNone {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
@@ -965,22 +980,23 @@ theorem IdFig8TightExtra.of_dummyRed_inlNone {ℓ w n q : ℕ} {Pt : Type} [BitC
     (.pair .unit .unit : Expr _ [.unit] (.prod .unit .unit)) rfl (.cons () .nil)
   refine IdFig8TightExtra.of_eq hDummyEq
     (idFig8TightExtra_mk hWin C K Dh encPt encT decT lam hI Ans qPredIn n_out qPredOut
-      (fun _ _ => True) (hInitEq ▸ trivial) (fun _ _ => trivial) ?_ ?_)
+      (fun _ _ => True) (wireQDom_of_eq_pure hInitEq) (fun _ _ => trivial) ?_ ?_)
   · intro _ _ t _ _ s _ _
     have hHdlEq := wireEval_liftReC_ret C K Dh encPt encT decT lam I (pos_of_ramWordWindow hWin)
       (.pair (.inl .none) .unit :
         Expr _ [.unit, (fig8SmCodec ℓ Pt).Q] (.prod (fig8SmCodec ℓ Pt).R .unit))
       rfl (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))
-    refine ⟨hHdlEq ▸ trivial, fun v hv _ _ _ => ⟨trivial, ?_⟩⟩
-    have hv' : v ∈ gsupp _ Ans (pure (Sum.inl none, ())) := hHdlEq ▸ hv
-    rw [mem_gsupp_pure hv']
+    refine ⟨wireQDom_of_eq_pure hHdlEq, fun v hv _ _ _ => ⟨trivial, ?_⟩⟩
+    have hvEq := mem_gsupp_of_eq_pure hHdlEq hv
+    change v = (Sum.inl none, ()) at hvEq
+    rw [hvEq]
     exact fig8SmRTSer_inl_none_le_ansCap w q n t
   · intro _ _ s _ _ b
     have hFinEq := wireEval_liftReC_ret C K Dh encPt encT decT lam I (pos_of_ramWordWindow hWin)
       (.bool outB : Expr _ [.unit, .bool] .bool) rfl (.cons s (.cons b .nil))
-    exact hFinEq ▸ trivial
+    exact wireQDom_of_eq_pure hFinEq
 
-attribute [local irreducible] WireQDom gsupp
+end
 
 theorem IdFig8TightExtra.of_dummyFig8SmRed {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1117,20 +1133,173 @@ end IdTightExtraHelpers
 
 section DynSinglePairs
 
-abbrev dynSinglePair_redCKAAuth :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redCKAAuth
-abbrev dynSinglePair_redCKAPriv :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redCKAPriv
-abbrev dynSinglePair_redCKAPrivU :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redCKAPrivU
-abbrev dynSinglePair_redPRNGAuth :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redPRNGAuth
-abbrev dynSinglePair_redPRNGPriv :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redPRNGPriv
-abbrev dynSinglePair_redFSPriv :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redFSPriv
-abbrev dynSinglePair_redFSPrivCoin :=
-  @Computational.Proofs.WordRAM.Session.Fig8DynSingleHoles.dynSinglePair_redFSPrivCoin
+private def compRetBind? {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} : Comp O I Γ t → Option (Σ a, Expr O Γ a × Comp O I (a :: Γ) t)
+  | .bind (.ret e) k => some ⟨_, e, k⟩
+  | _ => none
+
+private theorem compRetBind?_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} {c : Comp O I Γ t} {a : Ty S} {e : Expr O Γ a}
+    {k : Comp O I (a :: Γ) t} (h : compRetBind? c = some ⟨a, e, k⟩) : c = .bind (.ret e) k := by
+  cases c with
+  | bind c0 k0 =>
+    cases c0 with
+    | ret e0 => dsimp only [compRetBind?] at h; cases h; rfl
+    | _ => simp [compRetBind?] at h
+  | _ => simp [compRetBind?] at h
+
+private def compRet? {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} : Comp O I Γ t → Option (Expr O Γ t)
+  | .ret e => some e
+  | _ => none
+
+private theorem compRet?_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ : List (Ty S)} {t : Ty S} {c : Comp O I Γ t} {e : Expr O Γ t}
+    (h : compRet? c = some e) : c = .ret e := by
+  cases c with
+  | ret e0 => dsimp only [compRet?] at h; cases h; rfl
+  | _ => simp [compRet?] at h
+
+private def dynSinglePair_of_prop {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ιW : Type} {W : OracleSpec ιW}
+    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {lam : Pt}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {idA idB : IdentityKey}
+    {R₀ R_id : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      G Cd .unit .unit .bool .bool}
+    (h : Computational.Proofs.WordRAM.Session.DynIdsCompile.IsFig8SinglePair idA idB R₀ R_id) :
+    DynSinglePair idA idB R₀ R_id := by
+  unfold Computational.Proofs.WordRAM.Session.DynIdsCompile.IsFig8SinglePair at h
+  rcases R₀ with ⟨σ₀, init₀, hdl₀, fin₀⟩
+  rcases R_id with ⟨σ₁, init₁, hdl₁, fin₁⟩
+  have hσ : σ₁ = σ₀ := by
+    rcases h with ⟨_, _, _, _, h0, h1⟩ | ⟨_, _, _, _, h0, h1⟩ <;> cases h0 <;> cases h1 <;> rfl
+  subst hσ
+  match hrb0 : compRetBind? init₀, hrb1 : compRetBind? init₁ with
+  | some ⟨a₀, e₀, tail₀⟩, some ⟨a₁, e₁, tail₁⟩ =>
+    have hi0 := compRetBind?_eq hrb0
+    have hi1 := compRetBind?_eq hrb1
+    subst hi0; subst hi1
+    have ha0 : a₀ = .prod .unit (IdsT ℓ Pt) := by
+      rcases h with ⟨_, _, _, _, h0, _⟩ | ⟨_, _, _, _, h0, _⟩ <;> cases h0; rfl
+    have ha1 : a₁ = .prod .unit (IdsT ℓ Pt) := by
+      rcases h with ⟨_, _, _, _, h0, h1⟩ | ⟨_, _, _, _, h0, _⟩ <;> cases h0; cases h1; rfl
+    subst ha0; subst ha1
+    have hall :
+        e₀ = .pair .unit (.pair (idKeyLitExpr ℓ Pt C Dh encPt encT lam defaultIdKey)
+          (idKeyLitExpr ℓ Pt C Dh encPt encT lam defaultIdKey)) ∧
+        e₁ = .pair .unit (.pair (idKeyLitExpr ℓ Pt C Dh encPt encT lam idA)
+          (idKeyLitExpr ℓ Pt C Dh encPt encT lam idB)) ∧
+        tail₁ = tail₀ ∧ hdl₁ = hdl₀ ∧ fin₁ = fin₀ := by
+      rcases h with ⟨_, _, _, _, h0, h1⟩ | ⟨_, _, _, _, h0, _⟩
+      · cases h0; cases h1; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      · cases h0
+    rcases hall with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    exact DynSinglePair.splitTail σ₁ tail₁ hdl₁ fin₁
+  | none, _ | _, none =>
+    match hr0 : compRet? init₀, hr1 : compRet? init₁ with
+    | some e₀, some e₁ =>
+      have hi0 := compRet?_eq hr0
+      have hi1 := compRet?_eq hr1
+      subst hi0; subst hi1
+      have hσ1 : σ₁ = .unit := by
+        rcases h with ⟨_, _, _, _, h0, _⟩ | ⟨_, _, _, _, h0, _⟩ <;> cases h0; rfl
+      subst hσ1
+      have hall : e₀ = .pair .unit .unit ∧ e₁ = .pair .unit .unit ∧
+          hdl₁ = hdl₀ ∧ fin₁ = fin₀ ∧ hdl₀.cost ≤ 10 ∧ fin₀.cost ≤ 10 := by
+        rcases h with ⟨_, _, _, _, h0, _⟩ | ⟨_, _, hh, hf, h0, h1⟩
+        · cases h0
+        · cases h0; cases h1; exact ⟨rfl, rfl, rfl, rfl, hh, hf⟩
+      rcases hall with ⟨rfl, rfl, rfl, rfl, hh, hf⟩
+      exact DynSinglePair.dummyRet hdl₁ fin₁ hh hf
+    | none, _ | _, none =>
+      exact False.elim (by
+        rcases h with ⟨_, _, _, _, h0, h1⟩ | ⟨_, _, _, _, h0, h1⟩ <;> cases h0 <;> cases h1 <;>
+          simp [compRetBind?, compRet?] at hrb0 hrb1 hr0 hr1)
+
+variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+  (lam : Pt) (qep q : ℕ)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redCKAAuth tL` (`#42`). -/
+def dynSinglePair_redCKAAuth (tL : Option ℕ) :
+    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redCKAAuth tL)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redCKAAuth tL) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redCKAAuth C K idA idB Dh encPt encT decT lam qep q tL)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redPRNGAuth tL t` (`#45`). -/
+def dynSinglePair_redPRNGAuth (tL : Option ℕ) (t : ℕ) :
+    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redPRNGAuth tL t)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redPRNGAuth tL t) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redPRNGAuth C K idA idB Dh encPt encT decT lam qep q tL t)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redCKAPriv tL i` (`#43`). -/
+def dynSinglePair_redCKAPriv (tL : Option ℕ) (i : ℕ) :
+    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redCKAPriv tL i)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redCKAPriv tL i) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redCKAPriv C K idA idB Dh encPt encT decT lam qep q tL i)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redCKAPrivU tL i` (`#44`). -/
+def dynSinglePair_redCKAPrivU (tL : Option ℕ) (i : ℕ) :
+    DynSinglePair (W := CkaG Pt) (I := ckaTargetIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redCKAPrivU tL i)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redCKAPrivU tL i) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redCKAPrivU C K idA idB Dh encPt encT decT lam qep q tL i)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redPRNGPriv tL i` (`#46`). -/
+def dynSinglePair_redPRNGPriv (tL : Option ℕ) (i : ℕ) :
+    DynSinglePair (W := PrngG Pt) (I := prngTargetIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redPRNGPriv tL i)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redPRNGPriv tL i) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redPRNGPriv C K idA idB Dh encPt encT decT lam qep q tL i)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redFSPriv i` (`#48`). -/
+def dynSinglePair_redFSPriv (i : ℕ) :
+    DynSinglePair (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redFSPriv i)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redFSPriv i) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redFSPriv C K idA idB Dh encPt encT decT lam qep q i)
+
+/-- `DynSinglePair` for `v1SessionRedsHaltedClamped.fig8.redFSPrivCoin i` (`#49`). -/
+def dynSinglePair_redFSPrivCoin (i : ℕ) :
+    DynSinglePair (W := FsG Pt ℓ) (I := fsaeadHeaderIface ℓ Pt) (G := Fig8G Pt ℓ)
+      (Cd := fig8SmCodec ℓ Pt) idA idB
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT
+        lam qep q).fig8.redFSPrivCoin i)
+      ((v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K idA idB Dh encPt encT decT
+        lam qep q).fig8.redFSPrivCoin i) :=
+  dynSinglePair_of_prop
+    (DynIdsCompile.isFig8SinglePair_redFSPrivCoin C K idA idB Dh encPt encT decT lam qep q i)
 
 end DynSinglePairs
 

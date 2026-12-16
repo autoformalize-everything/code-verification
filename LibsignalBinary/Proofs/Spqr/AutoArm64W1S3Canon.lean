@@ -164,10 +164,15 @@ private theorem takeExact_ok_props :
       obtain ⟨h1, h2⟩ := takeExact_ok_props n rest hd' tl' ht
       exact ⟨by simp; omega, by simp [h2]⟩
 
-private theorem deserBytesFromVecDeps
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat) :
+section DeserHooks
+
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+  {ctx : SepProp} [SepPersistent ctx] {γ : GName}
+  (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
+
+include D
+
+private theorem deserBytesFromVecDeps :
     SpqrBytesFromVecDepsU onExit pl ctx
       (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ) (fun _ => 0)
       (pl.atomAddr lanon_e60681f8ad92655ef3bad5a7b9d4cd97_3Atom.id)
@@ -177,25 +182,17 @@ private theorem deserBytesFromVecDeps
   let d0 := D.bytesFromVecDeps (D.env.mLend gid0 ma0 m0 paFloor saFloor 0 0 0 0)
     (D.env.hmLend gid0 ma0 m0 paFloor saFloor 0 0 0 0)
   refine
-    { vt_empty_slot := d0.vt_empty_slot
-      vt_even_slot := d0.vt_even_slot
-      from_empty_ok := d0.from_empty_ok
-      from_even_ok := d0.from_even_ok
-      drop_empty_ok := d0.drop_empty_ok
-      drop_even_ok := fun bufPtr cap pa sa => ?_ }
+    { vt_empty_slot := d0.vt_empty_slot, vt_even_slot := d0.vt_even_slot,
+      from_empty_ok := d0.from_empty_ok, from_even_ok := d0.from_even_ok,
+      drop_empty_ok := d0.drop_empty_ok, drop_even_ok := fun bufPtr cap pa sa => ?_ }
   let mL := D.env.mLend gid0 ma0 m0 paFloor saFloor 0 0 pa sa
   let d := D.bytesFromVecDeps mL (D.env.hmLend gid0 ma0 m0 paFloor saFloor 0 0 pa sa)
-  refine conseq_of (d.drop_even_ok bufPtr cap 0 0) (Nat.le_refl _) (fun _ => Entails.rfl)
-    (fun _ _ => ?_)
-  dsimp only [spqrBytesDropEvenSpec, spqrBytesDropEvenUnifiedSpec, mL,
-    PoolAlloc1a.SpqrPoolEnv.mLend_heap]
+  refine conseq_of (d.drop_even_ok bufPtr cap 0 0) (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_)
+  dsimp only [spqrBytesDropEvenSpec, spqrBytesDropEvenUnifiedSpec, mL, PoolAlloc1a.SpqrPoolEnv.mLend_heap]
   rw [Nat.add_zero]
   exact deserPoolHeap_absorb γ pl (Nat.zero_le _) (Nat.le_refl 0)
 
-private theorem rust_alloc_deserHeap0_unified_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor pa sa : Nat) :
+private theorem rust_alloc_deserHeap0_unified_ok (pa sa : Nat) :
     AbiCallOk onExit (pl.symAddr rustAllocSym) ctx
       (unifiedRdlAllocSpec (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ)
         (2 ^ 30) poolAllocPhys poolAllocSlots6400 pa sa 4880) := by
@@ -206,13 +203,10 @@ private theorem rust_alloc_deserHeap0_unified_ok
   refine Reaches.mono_pre ?_ hcall
   dsimp only [unifiedRdlAllocSpec, rdlAllocDeserReqSpec]
   refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-  refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6⟩ =>
+  exact pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6⟩ =>
     pure_sepConj_intro_left ⟨rfl, h1, h2, h3, h4, h5, h6⟩ Entails.rfl
 
 private theorem prost_decode_varint_deserHeap0_u_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
     (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat)
     (hbs_max : bs.length ≤ 2 ^ 30) (hok : ∃ v r, decodeVarint bs = .ok (v, r)) :
     AbiCallOk onExit (pl.atomAddr decodeVarintAtom.id) ctx
@@ -229,9 +223,6 @@ private theorem prost_decode_varint_deserHeap0_u_ok
     rw [hdv]; exact Entails.rfl
 
 private theorem prost_bytes_merge_deserHeap0_u_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
     (fresh : Bool) (wt : WireType) (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
     (dq : Dfrac) (oldBs bs : List (BitVec 8)) (pa sa : Nat)
     (hbs_max : bs.length ≤ 2 ^ 30)
@@ -242,26 +233,21 @@ private theorem prost_bytes_merge_deserHeap0_u_ok
         (bytesMergeCanonPhys wt bs) (bytesMergeCanonSlots wt bs) 5264) := by
   rcases hcan with ⟨rfl, newBs, bs', hmb⟩
   have hwt : wt = .lengthDelimited := by
-    unfold mergeBytes checkWireType at hmb
-    cases wt <;> simp [Bind.bind, Except.bind] at hmb; rfl
+    unfold mergeBytes checkWireType at hmb; cases wt <;> simp [Bind.bind, Except.bind] at hmb; rfl
   subst hwt
   have ⟨len, rest, hdv, hte⟩ :
       ∃ len rest, decodeVarint bs = .ok (len, rest) ∧ takeExact len.toNat rest = .ok (newBs, bs') := by
     unfold mergeBytes checkWireType at hmb
     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind] at hmb
-    cases hd : decodeVarint bs with
-    | error e => rw [hd] at hmb; nomatch hmb
-    | ok p =>
-      rcases p with ⟨len, rest⟩
-      rw [hd] at hmb
-      exact ⟨len, rest, rfl, hmb⟩
+    rcases hd : decodeVarint bs with _ | ⟨len, rest⟩
+    · rw [hd] at hmb; nomatch hmb
+    · rw [hd] at hmb; exact ⟨len, rest, rfl, hmb⟩
   obtain ⟨hle_rest, hnew_len⟩ := takeExact_ok_props len.toNat rest newBs bs' hte
   have ⟨hr_lt_bs, _⟩ := decodeVarint_suffix hdv
-  have hp_eq : bytesMergeCanonPhys .lengthDelimited bs = bytesFreshPoolPhys len.toNat := by
-    simp only [bytesMergeCanonPhys, hmb, hnew_len]
-  have hs_eq : bytesMergeCanonSlots .lengthDelimited bs = bytesFreshPoolSlots6400 len.toNat := by
-    simp only [bytesMergeCanonSlots, hmb, hnew_len]
-  rw [hp_eq, hs_eq]
+  rw [show bytesMergeCanonPhys .lengthDelimited bs = bytesFreshPoolPhys len.toNat by
+      simp only [bytesMergeCanonPhys, hmb, hnew_len],
+    show bytesMergeCanonSlots .lengthDelimited bs = bytesFreshPoolSlots6400 len.toNat by
+      simp only [bytesMergeCanonSlots, hmb, hnew_len]]
   refine prost_bytes_merge_unified_atom_ok
     (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ) (2 ^ 30)
     poolAllocPhys poolAllocSlots6400 (fun _ => 0) true False
@@ -275,11 +261,9 @@ private theorem prost_bytes_merge_deserHeap0_u_ok
     (poolAllocSlots6400 (rawVecGrowCapGen 1 0 len.toNat))
     (bytesFreshPoolPhys len.toNat) (bytesFreshPoolSlots6400 len.toNat)
     (by decide) (by decide) (by decide) (by decide) (by decide) False.elim
-    (fun _ => ⟨rfl, len, rest, hdv, hle_rest⟩)
-    ⟨Nat.zero_le _, Nat.zero_le _⟩ False.elim
+    (fun _ => ⟨rfl, len, rest, hdv, hle_rest⟩) ⟨Nat.zero_le _, Nat.zero_le _⟩ False.elim
     (fun len' rest' hdv' hne' _ => by
-      rw [hdv] at hdv'; simp only [Except.ok.injEq, Prod.mk.injEq] at hdv'
-      rcases hdv' with ⟨rfl, rfl⟩
+      rw [hdv] at hdv'; rcases (by simpa using hdv' : len = len' ∧ rest = rest') with ⟨rfl, rfl⟩
       have hpos : 1 ≤ len.toNat := Nat.pos_of_ne_zero fun h => hne' (BitVec.eq_of_toNat_eq h)
       exact ⟨by omega, bytesFreshPoolPhys_ge_allocs hpos, bytesFreshPoolSlots6400_ge_allocs hpos⟩)
     D.hpl.protoEncode D.varintCtx
@@ -288,14 +272,12 @@ private theorem prost_bytes_merge_deserHeap0_u_ok
     (rust_no_alloc_shim_in_runtime_ctx D.env.hplR D.env.hrt)
     (rust_alloc_deserHeap0_unified_ok D gid0 ma0 m0 paFloor saFloor pa sa)
     (fun len' rest' hdv' hne' _ oldPtr oldCap hold0 _ => by
-      rw [hdv] at hdv'; simp only [Except.ok.injEq, Prod.mk.injEq] at hdv'
-      rcases hdv' with ⟨rfl, rfl⟩
+      rw [hdv] at hdv'; rcases (by simpa using hdv' : len = len' ∧ rest = rest') with ⟨rfl, rfl⟩
       have hc0 := hold0 rfl; subst hc0
       have hpos : 1 ≤ len.toNat := Nat.pos_of_ne_zero fun h => hne' (BitVec.eq_of_toNat_eq h)
       have hcap_eq : rawVecGrowCapGen 1 0 len.toNat = max 8 len.toNat := rawVecGrowCapGen_u8_zero hpos
       intro rb cap hsp hcap
-      dsimp only [spqrVecU8ReserveUnifiedSpec] at hcap ⊢
-      simp only [↓reduceIte, emp_sepConj]
+      dsimp only [spqrVecU8ReserveUnifiedSpec] at hcap ⊢; simp only [↓reduceIte, emp_sepConj]
       refine Reaches.mono_pre (by sep_perm : _ ⊢
         ⌜rb.x0 = vecPtr ∧ vecPtr.toNat + 16 ≤ 2 ^ 64 ∧ rb.x1 = 0#64 ∧
           rb.x2 = BitVec.ofNat 64 len.toNat ∧ rb.x3 = 1#64 ∧ rb.x4 = 1#64 ∧
@@ -308,14 +290,12 @@ private theorem prost_bytes_merge_deserHeap0_u_ok
             (pa - poolAllocPhys len.toNat) (sa - poolAllocSlots6400 len.toNat)))
         (Reaches.pure_left fun ⟨hx0, hv16, hx1, hx2, hx3, hx4, _, _, _, hp, hs⟩ => ?_)
       have hsum : rb.x1.toNat + rb.x2.toNat = len.toNat := by
-        rw [hx1, hx2, BitVec.toNat_zero, Nat.zero_add, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega)]
+        rw [hx1, hx2, BitVec.toNat_zero, Nat.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       have hcall := spqr_do_reserve_pool_fresh_atom_ok D.env vecPtr oldPtr 1 1
         gid0 ma0 m0 paFloor saFloor (pa - poolAllocPhys len.toNat) (sa - poolAllocSlots6400 len.toNat)
         D.hpl.protoDecode.rawVec D.rawVecCtx rb cap hsp hcap
       refine Reaches.mono_post (fun _ => ?_) (Reaches.mono_pre ?_ hcall)
-      · dsimp only [spqrDoReservePoolFreshSpec]
-        rw [hsum, Nat.one_mul]
+      · dsimp only [spqrDoReservePoolFreshSpec]; rw [hsum, Nat.one_mul]
         refine sepConj_mono_right _ (sepExists_elim fun rb' => Entails.trans ?_ (sepExists_intro _ rb'))
         refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
         refine sepExists_elim fun newPtr => pure_sepConj_elim_left fun ⟨hnz, _, _, hbd⟩ => ?_
@@ -326,20 +306,14 @@ private theorem prost_bytes_merge_deserHeap0_u_ok
         refine Entails.trans ?_ (sepExists_intro _
           (sa - poolAllocSlots6400 len.toNat - poolAllocSlots6400 (rawVecGrowCapGen 1 0 len.toNat)))
         exact pure_sepConj_intro_left
-          ⟨by rw [hcap_eq]; omega, by rw [hcap_eq]; omega, hnz, hbd, Nat.le_refl _, Nat.le_refl _⟩
-          Entails.rfl
-      · dsimp only [spqrDoReservePoolFreshSpec]
-        rw [hsum, Nat.one_mul]
+          ⟨by rw [hcap_eq]; omega, by rw [hcap_eq]; omega, hnz, hbd, Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl
+      · dsimp only [spqrDoReservePoolFreshSpec]; rw [hsum, Nat.one_mul]
         exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
           (pure_sepConj_intro_left
-            ⟨hx0, hv16, hx3, hx4, by decide, by decide, by decide, by rw [hcap_eq]; omega, hp, hs⟩
-            Entails.rfl))))
+            ⟨hx0, hv16, hx3, hx4, by decide, by decide, by decide, by rw [hcap_eq]; omega, hp, hs⟩ Entails.rfl))))
     D.memcpy_ok False.elim
 
 private theorem nested_byte_vec_grow_one_deserHeap0_u_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
     (hdrPtr bufPtr : BitVec 64) (vecs : List (List (BitVec 8))) (pa sa : Nat)
     (hlen_case : vecs.length = 0 ∨ vecs.length = 4 ∨ vecs.length = 8) :
     AbiCallOk onExit (pl.symAddr extGrowOneVecU8Sym) ctx
@@ -347,8 +321,7 @@ private theorem nested_byte_vec_grow_one_deserHeap0_u_ok
         hdrPtr bufPtr vecs pa sa (polyGrowStepPhys vecs.length)
         (polyGrowStepSlots6400 vecs.length) 5072) := by
   rcases hlen_case with h0 | h48
-  · have hnil : vecs = [] := List.eq_nil_of_length_eq_zero h0
-    subst hnil
+  · have hnil : vecs = [] := List.eq_nil_of_length_eq_zero h0; subst hnil
     refine conseq_of
       (grow_one_vec_u8_spqr_pool_fresh_sym_ok D.env hdrPtr bufPtr gid0 ma0 m0 paFloor saFloor pa sa)
       (by dsimp only [spqrGrowOnePoolFreshSpec, nestedByteVecGrowOneSpecU]; decide) (fun _ => ?_) (fun _ _ => ?_)
@@ -359,34 +332,24 @@ private theorem nested_byte_vec_grow_one_deserHeap0_u_ok
         pure_sepConj_intro_left ⟨hx0, by omega, by decide, by decide, hp, hs⟩ Entails.rfl
     · dsimp only [nestedByteVecGrowOneSpecU, spqrGrowOnePoolFreshSpec, List.length_nil,
         rawVecGrowOneCap, polyGrowStepPhys, polyGrowStepSlots6400]
-      simp only [↓reduceIte, SpqrByteVecSliceOwn, emp_sepConj, Nat.zero_mul, Nat.sub_zero,
-        BitVec.add_zero]
+      simp only [↓reduceIte, SpqrByteVecSliceOwn, emp_sepConj, Nat.zero_mul, Nat.sub_zero, BitVec.add_zero]
       refine sepExists_elim fun newPtr => pure_sepConj_elim_left fun ⟨hnz, hal16, _, hbd⟩ => ?_
       refine Entails.trans ?_ (sepExists_intro _ newPtr)
       refine Entails.trans ?_ (sepExists_intro _ (pa - poolAllocPhys 96))
       refine Entails.trans ?_ (sepExists_intro _ (sa - poolAllocSlots6400 96))
       exact pure_sepConj_intro_left
         ⟨by decide, by decide, hnz, by omega, hbd, Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl
-  · let oldCap := vecs.length
-    let newCap := rawVecGrowOneCap oldCap
+  · let oldCap := vecs.length; let newCap := rawVecGrowOneCap oldCap
     have hcost_p : polyGrowStepPhys oldCap = poolAllocPhys (24 * newCap) := by
-      rcases h48 with h4 | h8
-      · dsimp only [oldCap, newCap]; rw [h4]; rfl
-      · dsimp only [oldCap, newCap]; rw [h8]; rfl
+      rcases h48 with h | h <;> (dsimp only [oldCap, newCap]; rw [h]; rfl)
     have hcost_s : polyGrowStepSlots6400 oldCap = poolAllocSlots6400 (24 * newCap) := by
-      rcases h48 with h4 | h8
-      · dsimp only [oldCap, newCap]; rw [h4]; rfl
-      · dsimp only [oldCap, newCap]; rw [h8]; rfl
-    have hold_pos : 1 ≤ oldCap := by rcases h48 with h4 | h8 <;> omega
+      rcases h48 with h | h <;> (dsimp only [oldCap, newCap]; rw [h]; rfl)
+    have hold_pos : 1 ≤ oldCap := by rcases h48 with h | h <;> omega
     have hne0 : oldCap ≠ 0 := by omega
     have hcap_lt : oldCap < newCap := by
-      rcases h48 with h4 | h8
-      · dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h4]; decide
-      · dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h8]; decide
+      rcases h48 with h | h <;> (dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h]; decide)
     have hreq_1g : 24 * newCap ≤ 2 ^ 30 := by
-      rcases h48 with h4 | h8
-      · dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h4]; decide
-      · dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h8]; decide
+      rcases h48 with h | h <;> (dsimp only [oldCap, newCap, rawVecGrowOneCap]; rw [h]; decide)
     have hnew63 : newCap * 24 < 2 ^ 63 := by omega
     apply AbiCallOk.of_exact_stack; intro rb hsp
     dsimp only [nestedByteVecGrowOneSpecU]
@@ -397,8 +360,7 @@ private theorem nested_byte_vec_grow_one_deserHeap0_u_ok
           polyGrowStepPhys oldCap ≤ pa ∧ polyGrowStepSlots6400 oldCap ≤ sa⌝ ∗
         ptsToU64 hdrPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
         (if oldCap = 0 then emp
-         else SpqrByteVecSliceOwn (MallocngBlock γ) bufPtr .full vecs ∗
-           MallocngBlock γ bufPtr (oldCap * 24)) ∗
+         else SpqrByteVecSliceOwn (MallocngBlock γ) bufPtr .full vecs ∗ MallocngBlock γ bufPtr (oldCap * 24)) ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor pa sa) _
     simp only [hne0, ↓reduceIte]
     refine Reaches.mono_pre (by sep_perm : _ ⊢
@@ -470,16 +432,11 @@ private theorem nested_byte_vec_grow_one_deserHeap0_u_ok
       refine pure_sepConj_intro_left
         ⟨hcap_lt, hnew63, hnz, by omega, hbd, Nat.le_refl _, Nat.le_refl _⟩ ?_
       rw [hcost_p, hcost_s, helem_len, hsub_eq, hnew_mul]
-      have hre := hmk newPtr (by omega)
       refine Entails.trans (by sep_perm : _ ⊢ (ptsTo newPtr .full elemBytes ∗ H) ∗ _) ?_
-      exact Entails.trans (sepConj_mono_left _ hre) (by sep_perm)
+      exact Entails.trans (sepConj_mono_left _ (hmk newPtr (by omega))) (by sep_perm)
 
 private theorem chain_epoch_grow_one_deserHeap0_u_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
-    (hdrPtr bufPtr : BitVec 64) (links : List ChainEpochPB) (pa sa : Nat)
-    (hlinks : links = []) :
+    (hdrPtr bufPtr : BitVec 64) (links : List ChainEpochPB) (pa sa : Nat) (hlinks : links = []) :
     AbiCallOk onExit (pl.symAddr growOneChainEpochSym) ctx
       (chainEpochGrowOneSpecU (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ)
         hdrPtr bufPtr links pa sa (poolAllocPhys 448) (poolAllocSlots6400 448) 4992) := by
@@ -500,13 +457,9 @@ private theorem chain_epoch_grow_one_deserHeap0_u_ok
     refine Entails.trans ?_ (sepExists_intro _ (pa - poolAllocPhys 448))
     refine Entails.trans ?_ (sepExists_intro _ (sa - poolAllocSlots6400 448))
     exact pure_sepConj_intro_left
-      ⟨by decide, fun _ => rfl, by decide, hnz, by omega, hbd, Nat.le_refl _, Nat.le_refl _⟩
-      Entails.rfl
+      ⟨by decide, fun _ => rfl, by decide, hnz, by omega, hbd, Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl
 
-private theorem deserV1DropDeps
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat) :
+private theorem deserV1DropDeps :
     ProtoMergeV1DropDepsU onExit pl ctx .canon
       (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ) 1776 0 0 where
   h_canon_dropInner := fun _ => by decide
@@ -533,10 +486,7 @@ private theorem deserV1DropDeps
 
 /-! ## 2. Canonical `.canon` `SpqrProtoCodecDepsU` & `SpqrDecodeStateDepsU` on `DeserHeap0` -/
 
-private noncomputable def deserCodecDeps
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat) :
+private noncomputable def deserCodecDeps :
     SpqrProtoCodecDepsU onExit pl ctx .canon
       (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ) where
   heap_mono := fun hp hs => deserHeap0_mono γ pl hp hs
@@ -576,10 +526,7 @@ private noncomputable def deserCodecDeps
       hdrPtr bufPtr vecs pa sa (hlen_case rfl)
   dealloc_ok := fun h => nomatch h
 
-private noncomputable def deserDecodeStateDeps
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat) :
+private noncomputable def deserDecodeStateDeps :
     SpqrDecodeStateDepsU onExit pl ctx .canon
       (DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor) (MallocngBlock γ) where
   codec := deserCodecDeps D gid0 ma0 m0 paFloor saFloor
@@ -612,17 +559,13 @@ private noncomputable def deserDecodeStateDeps
     merge_v1_state_unified_atom_ok (deserCodecDeps D gid0 ma0 m0 paFloor saFloor)
       1776 0 0 wt msgPtr bufPtrPtr slicePtr dataPtr dq v bs pa sa
       D.hpl.protoDecode.v1 D.mergeV1Ctx D.decodeRoCtx.v1
-      (deserV1DropDeps D gid0 ma0 m0 paFloor saFloor)
-      hb hv (fun h => nomatch h) hcan
+      (deserV1DropDeps D gid0 ma0 m0 paFloor saFloor) hb hv (fun h => nomatch h) hcan
   merge_v1_vec_le := fun hm => merge_v1_vec_le hm
 
 /-! ## 3. Top-Level Pooled Canonical `spqr::decode_state` Contracts -/
 
 /-- Pooled canonical `AbiCallOk` (`stackNeed := 7824`) for `spqrDecodeStateAtom` on `mShared`. -/
 theorem spqr_decode_state_canonical_shared_atom_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
     (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : PqRatchetState)
     (pa sa physNeed slotsNeed stackNeed : Nat)
     (hbs_eq : bs = PqRatchetState.encodeRaw s) (hbs_max : bs.length ≤ 2 ^ 30)
@@ -635,12 +578,10 @@ theorem spqr_decode_state_canonical_shared_atom_ok
         (MallocngBlock γ) vecHdrPtr sretPtr dq bs pa sa physNeed slotsNeed stackNeed) := by
   by_cases hbud : physNeed ≤ pa ∧ slotsNeed ≤ sa
   · rcases hbud with ⟨hpa_in, hsa_in⟩
-    let dP := pqStatePoolPhys s
-    let dS := (pqStatePoolSlots6400 s + 6399) / 6400
+    let dP := pqStatePoolPhys s; let dS := (pqStatePoolSlots6400 s + 6399) / 6400
     have htrace : mergeLoopCanon PqRatchetState.mergeField pqRatchetStepCanon
         bs.length () default bs 0 100 = some ((), dP, pqStatePoolSlots6400 s) := by
-      rw [hbs_eq]
-      exact pqRatchet_mergeLoopCanon_encodeRaw s hcan (by rw [← hbs_eq]; omega)
+      rw [hbs_eq]; exact pqRatchet_mergeLoopCanon_encodeRaw s hcan (by rw [← hbs_eq]; omega)
     let deps := deserDecodeStateDeps D gid0 ma0 m0 (paFloor + (pa - dP)) (saFloor + (sa - dS))
     have hphys_u : deps.physNeedU bs = dP := by
       dsimp only [deps, SpqrDecodeStateDepsU.physNeedU]; rw [htrace]
@@ -649,8 +590,7 @@ theorem spqr_decode_state_canonical_shared_atom_ok
     have hcall := spqr_decode_state_deps_u_ok deps vecHdrPtr sretPtr dq bs dP (6400 * dS)
       hbs_max (fun _ => by rw [htrace]; rfl)
     refine conseq_of hcall hstack (fun _ => ?_) (fun _ _ => ?_)
-    · dsimp only [spqrDecodeStateSpec]
-      rw [hphys_u, hslots_u]
+    · dsimp only [spqrDecodeStateSpec]; rw [hphys_u, hslots_u]
       refine pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, h4, h5, h6, hp_in, hs_in⟩ => ?_
       refine pure_sepConj_intro_left ⟨h0, h1, h2, h3, h4, h5, h6, Nat.le_refl dP, by dsimp only [dS]; omega⟩ ?_
       exact sepConj_mono_right _ (sepConj_mono_right _
@@ -672,9 +612,6 @@ theorem spqr_decode_state_canonical_shared_atom_ok
 
 /-- Symbol-addressed pooled canonical `AbiCallOk` (`stackNeed := 7824`) for `spqrDecodeStateSym`. -/
 theorem spqr_decode_state_canonical_shared_sym_ok
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (D : SpqrDecodePoolDeps onExit pl ctx γ) (gid0 ma0 m0 paFloor saFloor : Nat)
     (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : PqRatchetState)
     (pa sa physNeed slotsNeed stackNeed : Nat)
     (hbs_eq : bs = PqRatchetState.encodeRaw s) (hbs_max : bs.length ≤ 2 ^ 30)
@@ -689,5 +626,7 @@ theorem spqr_decode_state_canonical_shared_sym_ok
   exact spqr_decode_state_canonical_shared_atom_ok D gid0 ma0 m0 paFloor saFloor
     vecHdrPtr sretPtr dq bs s pa sa physNeed slotsNeed stackNeed
     hbs_eq hbs_max hdec hcan hphys hslots hstack
+
+end DeserHooks
 
 end LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Canon

@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-import LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs
+import LibsignalBinary.UntrustedSpecs.Crypto.Hkdf
 
 /-!
 # Effective HKDF Salt Proof Re-export
 
 Re-exports `CryptoGames.fit32_toList_of_length_le` from
-`LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs`.
+`LibsignalBinary.UntrustedSpecs.Crypto.Hkdf`.
 -/

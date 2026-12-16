@@ -12,7 +12,6 @@ module
 public import Computational.Proofs.WordRAM.Native.Code  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Templates.BlobEqW  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.QueryG  -- proof-setup: allow-public-import
-import Computational.Proofs.WordRAM.Compile.RamSymExec.Patterns
 
 /-! # Native bit codecs: `BitsAt` lemmas -/
 
@@ -83,7 +82,18 @@ theorem packBits_length_le' (hw : 0 < w) (bs : List Bool) : (packBits w bs).leng
   Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length_le hw bs
 
 theorem and_two_pow_div (x k : Nat) : (x &&& 2 ^ k) / 2 ^ k = if x.testBit k then 1 else 0 := by
-  simpa only [Nat.shiftLeft_eq, Nat.one_mul] using
-    Compile.RamSymExec.Patterns.extractBit_eq_testBit x k
+  by_cases hb : x.testBit k
+  · have h1 : x &&& 2 ^ k = 2 ^ k := Nat.eq_of_testBit_eq fun i => by
+      rw [Nat.testBit_and, Nat.testBit_two_pow]
+      by_cases hi : k = i
+      · subst hi; simp [hb]
+      · simp [hi]
+    simp [hb, h1, Nat.div_self (Nat.two_pow_pos k)]
+  · have h0 : x &&& 2 ^ k = 0 := Nat.eq_of_testBit_eq fun i => by
+      rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.zero_testBit]
+      by_cases hi : k = i
+      · subst hi; simp [hb]
+      · simp [hi]
+    simp [hb, h0]
 
 end Computational.Proofs.WordRAM.Native.Bits

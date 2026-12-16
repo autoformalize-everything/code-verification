@@ -18,8 +18,8 @@ import ProofLib.ABI.FrameAuto
 Defines the internal `AbiSpec` interfaces, signed scalar multiplication helper `edSignedSmul`,
 lookup-table representation predicates (`AffineNielsTable8`, `ProjNielsTable8`,
 `ProjNielsNafTable8`, `AffineNielsNafTable64`, `BasepointRadix16Table32`), and exported symbol
-names shared across `SqrtRatio`, `EdwardsDecomp`, `EdwardsModels`, `EdwardsTables`, `EdwardsMul`,
-and `Edwards` (`LibsignalBinary`).
+names shared across `SqrtRatio`, `EdwardsDecompCompress`, `EdwardsDecompNegMont`,
+`EdwardsDecompCtEq`, `EdwardsModels`, `EdwardsTables`, `EdwardsMul`, and `Edwards` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -47,54 +47,24 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
   AffineNiels51 affineNiels51Bytes AffineNiels51Valid
 )
 
-/-! ## 1. Upstream `Field51MulPow` / `Field51Pow` `AbiSpec` Mirrors (`rfl`-Compatible) -/
+/-! ## 1. Re-exported `Field51Base` `AbiSpec` Interfaces -/
 
-/-- Iterate `fpSq` `k` times (`Field51MulPow.iterFpSq`). -/
+export LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (fe51MulSpec fe51Pow22501Spec)
+
+/-- Iterate `fpSq` `k` times (`x^(2^k) mod p25519`). -/
 @[expose] def iterFpSq : Nat → Nat → Nat
   | 0, x => x % p25519
   | k + 1, x => iterFpSq k (fpSq x)
 
-/-- AAPCS64 `x8`-sret contract for `<&FieldElement51 as Mul>::mul(out_x8, a_x0, b_x1)`
-    (definitionally equal to `Field51MulPow.fe51MulSpec`). -/
-@[expose] def fe51MulSpec (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) : AbiSpec where
-  stackNeed := 224
-  pre := fun rb =>
-    ⌜rb.x8 = outPtr ∧
-      rb.x0 = ptrA ∧
-      rb.x1 = ptrB ∧
-      Fe51Wide a ∧
-      Fe51Wide b ∧
-      outPtr.toNat + 40 ≤ 2 ^ 64 ∧
-      ptrA.toNat + 40 ≤ 2 ^ 64 ∧
-      ptrB.toNat + 40 ≤ 2 ^ 64⌝ ∗
-    ptsToUninit outPtr 40 ∗
-    ptsTo ptrA dqA (fe51Bytes a) ∗
-    ptsTo ptrB dqB (fe51Bytes b)
-  post := fun _ _ =>
-    (sepExists fun out : Fe51 =>
-      ⌜Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b)⌝ ∗
-      ptsTo outPtr .full (fe51Bytes out)) ∗
-    ptsTo ptrA dqA (fe51Bytes a) ∗
-    ptsTo ptrB dqB (fe51Bytes b)
-
-#derive_abi_frames fe51MulSpec
-
-/-- AAPCS64 `x8`-sret contract for `FieldElement51::pow2k(out_x8, in_x0, k_w1)`
-    (definitionally equal to `Field51Pow.fe51Pow2kSpec`). -/
+/-- AAPCS64 `sret` contract for `FieldElement51::pow2k(self, k)`. -/
 @[expose] def fe51Pow2kSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
     AbiSpec where
   stackNeed := 96
   pre := fun rb =>
-    ⌜rb.x8 = outPtr ∧
-      rb.x0 = inPtr ∧
-      rb.x1.truncate 32 = BitVec.ofNat 32 k ∧
-      0 < k ∧
-      k < 2 ^ 32 ∧
-      Fe51Wide fe ∧
-      outPtr.toNat + 40 ≤ 2 ^ 64 ∧
-      inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
-    ptsToUninit outPtr 40 ∗
-    ptsTo inPtr dqIn (fe51Bytes fe)
+    ⌜rb.x8 = outPtr ∧ rb.x0 = inPtr ∧ rb.x1.truncate 32 = BitVec.ofNat 32 k ∧
+      0 < k ∧ k < 2 ^ 32 ∧ Fe51Wide fe ∧
+      outPtr.toNat + 40 ≤ 2 ^ 64 ∧ inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
+    ptsToUninit outPtr 40 ∗ ptsTo inPtr dqIn (fe51Bytes fe)
   post := fun _ _ =>
     (sepExists fun out : Fe51 =>
       ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
@@ -102,30 +72,6 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
     ptsTo inPtr dqIn (fe51Bytes fe)
 
 #derive_abi_frames fe51Pow2kSpec
-
-/-- AAPCS64 contract for `FieldElement51::pow22501(out_x0, in_x1)`
-    (definitionally equal to `Field51Pow.fe51Pow22501Spec`). -/
-@[expose] def fe51Pow22501Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : AbiSpec where
-  stackNeed := 1040
-  pre := fun rb =>
-    ⌜rb.x0 = outPtr ∧
-      rb.x1 = inPtr ∧
-      Fe51Wide fe ∧
-      outPtr.toNat + 80 ≤ 2 ^ 64 ∧
-      inPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗
-    ptsToUninit outPtr 80 ∗
-    ptsTo inPtr dqIn (fe51Bytes fe)
-  post := fun _ _ =>
-    (sepExists fun t19 : Fe51 => sepExists fun t3 : Fe51 =>
-      ⌜Fe51Tight t19 ∧
-        Fe51Tight t3 ∧
-        fe51ToFp t19 = fpPow (fe51ToFp fe) (2 ^ 250 - 1) ∧
-        fe51ToFp t3 = fpPow (fe51ToFp fe) 11⌝ ∗
-      ptsTo outPtr .full (fe51Bytes t19) ∗
-      ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
-    ptsTo inPtr dqIn (fe51Bytes fe)
-
-#derive_abi_frames fe51Pow22501Spec
 
 /-! ## 2. Signed Scalar Multiplication & Window-Table Layouts -/
 
@@ -242,6 +188,11 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
 
 @[expose] def ed25519BasepointTableInnerSym : String :=
   "_RNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN"
+
+@[expose] def decompressCallOffsets : List Nat := [0x64, 0xe4, 0x110, 0x16c, 0x210]
+@[expose] def edwardsToMontgomeryCallOffsets : List Nat := [0xcc, 0x104, 0x114, 0x124]
+@[expose] def edwardsCompressCallOffsets : List Nat := [0x34, 0x68, 0x78, 0x88, 0x98, 0x230]
+@[expose] def edwardsCtEqCallOffsets : List Nat := [0x28, 0x38, 0x32c, 0x340, 0x350, 0x640, 0x65c]
 
 /-! ## 4. Curve-Model, Window-Table, & Edwards `AbiSpec` Contracts -/
 

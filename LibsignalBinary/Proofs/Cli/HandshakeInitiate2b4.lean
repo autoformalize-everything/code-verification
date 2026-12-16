@@ -48,6 +48,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded StackBelow Reaches ReachesAt emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left
@@ -1384,7 +1385,7 @@ private theorem initiate_get_local_reg_14ac_to_1630 {Frame Out : SepProp} {rb0 r
     (herr : evalGetLocalRegId entries chIdOwn = none → ∀ pa' sa',
       pa8 - (132224 + sops.pollPhys) ≤ pa' → sa8 - (32 + sops.pollSlots) ≤ sa' →
       PollReadyUnitResultOwn m.Block sretPtr false ∗ DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
     (hok : ∀ (localRegId : BitVec 32) pa9 sa9 (r12 : MachineRegs), let spF := rb0.sp - 7408#64
       evalGetLocalRegId entries chIdOwn = some localRegId →
       pa8 - (132224 + sops.pollPhys) ≤ pa9 → sa8 - (32 + sops.pollSlots) ≤ sa9 →
@@ -1399,7 +1400,7 @@ private theorem initiate_get_local_reg_14ac_to_1630 {Frame Out : SepProp} {rb0 r
           ptsToUninit (spF + 0x5b8#64) 1 ∗ ptsToU8 (spF + 0x5b9#64) .full 1#8 ∗ ptsToUninit (spF + 0x5ba#64) 6 ∗
           ptsToU64 (spF + 0x5c0#64) .full (spF + 0x460#64) ∗ ptsToUninit (spF + 0x5c8#64) 16 ∗
           InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗
-          DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Frame)
+          DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Frame)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out)) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr handshakeInitiateAtom.id + 0x14ac#64)
@@ -1411,7 +1412,7 @@ private theorem initiate_get_local_reg_14ac_to_1630 {Frame Out : SepProp} {rb0 r
         ptsToUninit (spF + 0x5b8#64) 1 ∗ ptsToU8 (spF + 0x5b9#64) .full 1#8 ∗ ptsToUninit (spF + 0x5ba#64) 6 ∗
         ptsToUninit (spF + 0x5c0#64) 24 ∗ InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗
         SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Frame)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
   have hcode := hsInit_ctx_code hctx
   have ⟨hspF_al, _, _, _, _, h1600_al, _, h1600_48, _, _⟩ := frame_bounds hsp0 hf_le
@@ -1466,7 +1467,7 @@ private theorem initiate_get_local_reg_14ac_to_1630 {Frame Out : SepProp} {rb0 r
     dsimp only [PollReadyU32ResultOwn]
     exact Reaches.mono_pre (by dsimp only [InitiateLocals, ptsToU64]; sep_perm)
       (initiate_get_local_reg_none_14d8 (rb0 := rb0) (r2 := r2) (rem := rem) (pa9 := pa9) (sa9 := sa9)
-        (TailF := DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+        (TailF := DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame)
         sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr r1.x0 ourIk ourIdSk baseKp bundle selfS sd prev curr
         hpl hctx hm hs hsp0 hf_le (by omega) hsret_al hsret_48 hkpk_len hcs2.sp_eq hcs2.x19_eq hcs2.x20_eq hcs2.x29_eq hsimd2
         (Entails.trans (by sep_perm) (herr hreg pa9 sa9 (by omega) (by omega))))
@@ -1562,7 +1563,7 @@ private theorem initiate_save_id_1630_to_1730 {Keep : SepProp} {rb0 r12 : Machin
           CliAddressOwn m.Block remotePtr dqR rName rDev ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName bundle.identityKey.publicKey.serialize) ∗
-          PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa10 sa10 ∗ Keep) post) :
+          PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa10 sa10 ∗ Keep) post) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr handshakeInitiateAtom.id + 0x1630#64)
       (ctx ∗ regsOwn r12 ∗ StackBelow spF rem ∗ InitiateLocals pl spF remotePtr localPtr sessPtr idPtr bundlePtr ∗
@@ -1570,7 +1571,7 @@ private theorem initiate_save_id_1630_to_1730 {Keep : SepProp} {rb0 r12 : Machin
         ptsToU8 (spF + 0x5b9#64) .full 1#8 ∗ ptsToU64 (spF + 0x5c0#64) .full (spF + 0x460#64) ∗ ptsToUninit (spF + 0x5c8#64) 16 ∗
         InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Keep) post := by
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Keep) post := by
   have hcode := hsInit_ctx_code hctx
   have ⟨hspF_al, _, _, _, _, h1600_al, _, h1600_48, _, _⟩ := frame_bounds hsp0 hf_le
   have h5c8 : ptsToUninit ((rb0.sp - 7408#64) + 0x5c8#64) 16 =
@@ -2056,7 +2057,7 @@ theorem initiate_step_14ac_to_ret {onExit : ProcessOutcome → Prop} {pl : LinkP
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeersErr ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out)
     (hok : ∀ (localRegId : BitVec 32) (serBs : List (BitVec 8)) pa' sa',
       let newSd := initBuildSessionState ourIk bundle baseKp.publicKey sendKp sendRk ck sendCk pqState ctBs localRegId
       evalGetLocalRegId entries chIdOwn = some localRegId →
@@ -2072,7 +2073,7 @@ theorem initiate_step_14ac_to_ret {onExit : ProcessOutcome → Prop} {pl : LinkP
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full
           (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr handshakeInitiateAtom.id + 0x14ac#64)
       (ctx ∗ regsOwn r11 ∗ StackBelow spF rem ∗ ptsToUninit sretPtr 48 ∗ ptsToUninit spF 0x80 ∗
@@ -2091,7 +2092,7 @@ theorem initiate_step_14ac_to_ret {onExit : ProcessOutcome → Prop} {pl : LinkP
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Frame)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
   dsimp only
@@ -2123,7 +2124,7 @@ theorem initiate_step_14ac_to_ret {onExit : ProcessOutcome → Prop} {pl : LinkP
       (Frame := DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
           (dirUpsert chIdPeers rName bundle.identityKey.publicKey.serialize) ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ourIk ourIdSk baseKp bundle selfS
       (initBuildSessionState ourIk bundle baseKp.publicKey sendKp sendRk ck sendCk pqState ctBs localRegId)
       prev curr hpl hctx hm hproto hs hsp0 hf_le hrem hsret_al hsret_48 hkpk_len hrn_len

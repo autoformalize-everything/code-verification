@@ -77,23 +77,24 @@ open Symbolic.Swarm.COMPOSED Symbolic.Swarm.COMPOSED.CompTrace
 
 attribute [local irreducible] Symbolic.BugInjection.hexBytes
 
-theorem rpk_blk_cut_eq_real {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost}
-    {τ₀ blk : List MachineEvent} {b_wire coins b_pt : HwBytes}
-    {ms₀ δ ms_post : List Move} {p : PreKeyFields}
-    (hcoins : coins.length = 32)
-    (hcs_blk : CoinSplit [.recv b_wire, .rng coins, .accept b_pt] blk)
+theorem rpk_blk_bobStart_inv {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost}
+    {τ₀ : List MachineEvent} {b_wire b_pt : HwBytes} {rs : List MachineEvent}
+    {ms₀ δ : List Move} {p : PreKeyFields}
+    (hrs : ∀ e ∈ rs, eventKind e = .rng)
     (hw : b_wire.head? = some 3#8)
     (hp : parsePreKeyWire b_wire = some p)
     (hnk : ¬ KnownBaseKey i r S g ms₀ p)
-    (hB : XplBlock6 i r S g ms₀ δ τ₀ blk)
-    (hrng : RngLengthsFaithfulCli i r S g ((ms₀ ++ δ) ++ ms_post)) :
-    blk = [.recv b_wire, .rng coins, .accept b_pt] := by
-  obtain ⟨τ1, rfl, hcs1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs_blk
-  obtain ⟨pieces, τ2, _, hp_pref, rfl, hcs2⟩ := coinSplit_rng_cons hcs1
-  obtain ⟨τ3, rfl, hcs3⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs2
-  cases hcs3
-  let rs := pieces.map MachineEvent.rng
-  have hrs : ∀ e ∈ rs, eventKind e = .rng := map_rng_kind_local
+    (hB : XplBlock6 i r S g ms₀ δ τ₀ (.recv b_wire :: (rs ++ [.accept b_pt]))) :
+    ∃ (pre₁ post₁ : List Move) (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
+      (regIdxA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat)
+      (spqrMsgIdx : UInt32) (shown : Nat) (b_rng : HwBytes),
+      let m₀ := Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown
+      let tr_pre := (runMoves pre₁ (runTraceMoves r ms₀)).1
+      δ = pre₁ ++ m₀ :: post₁ ∧
+      rs = [.rng b_rng] ∧
+      (m₀.vis tr_pre).any (fun v => v.kind == .recv) = true ∧
+      rngEntry (randTerm tr_pre.length 32) ∈ m₀.vis tr_pre ∧
+      gamma i S g (randTerm tr_pre.length 32) = b_rng := by
   have hhead : ∀ e ∈ ((.recv b_wire :: (rs ++ [.accept b_pt])) : List MachineEvent).head?,
       eventKind e = .recv ∨ eventKind e = .pt := by
     intro e he; simp at he; subst he; exact Or.inl rfl
@@ -108,44 +109,23 @@ theorem rpk_blk_cut_eq_real {i : ExternInterpretation} {r : Records} {S : Sem} {
   have hbob_eq := bobDoneBaseKeys_runMoves_of_movesFrom (runTraceMoves r ms₀) pre₁ hpre
   have hact : ActorIn ((moveActor m).getD r.bob) m := by
     unfold ActorIn; rcases moveActor m with _ | _ <;> simp
-  obtain ⟨v_acc, hv_acc, hev_acc⟩ :=
-    xpl_forall₂_mem_left hm (.accept b_pt) (by simp)
+  obtain ⟨v_acc, hv_acc, hev_acc⟩ := xpl_forall₂_mem_left hm (.accept b_pt) (by simp)
   have hk_acc : v_acc.kind = .accept := by rw [xpl_kind_of_matches hev_acc]; rfl
   rcases xpl_accept_by m tr_pre hv_acc hk_acc hact with hbob | hdec
   · unfold BobStartBy at hbob
     cases m with
     | bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown =>
       let m₀ := Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown
-      have htr_eq : tr_pre = runTraceMoves r (ms₀ ++ pre₁) :=
-        (CompPrefixInvStruct.runTrace_append r ms₀ pre₁).symm
-      have hms_full : (ms₀ ++ (pre₁ ++ m₀ :: post₁)) ++ ms_post =
-          (ms₀ ++ pre₁) ++ (m₀ :: (post₁ ++ ms_post)) := by simp [List.append_assoc]
-      let idx := (ms₀ ++ pre₁).length
-      have hidx : ((ms₀ ++ (pre₁ ++ m₀ :: post₁)) ++ ms_post)[idx]? = some m₀ := by
-        rw [hms_full, List.getElem?_append_right (Nat.le_refl idx), Nat.sub_self]; rfl
-      have htake : ((ms₀ ++ (pre₁ ++ m₀ :: post₁)) ++ ms_post).take idx = ms₀ ++ pre₁ := by
-        rw [hms_full, List.take_append_of_le_length (Nat.le_refl idx), List.take_length]
       obtain ⟨v₀, _, hv₀_match, _, hvu⟩ := xpl_forall₂_cons_left hm
-      have hv₀_mem : v₀ ∈ m₀.vis tr_pre := by rw [hvu]; exact List.mem_cons_self ..
-      have hv₀_kind : v₀.kind = .recv := hv₀_match.1.symm
       have hany_recv : (m₀.vis tr_pre).any (fun v => v.kind == .recv) = true :=
-        List.any_eq_true.mpr ⟨v₀, hv₀_mem, by simp [hv₀_kind]⟩
-      have hrng_m : ∀ (v : VisEntry) (t : DY.Bytes),
-          v ∈ m₀.vis tr_pre → v.kind = .rng → v.layout = .single → v.terms = [t] →
-          (gamma i S g t).length = 32 := by
-        intro v t hv hvk hvl hvt
-        have hrng_step := hrng idx m₀ hidx
-        rw [htake, ← htr_eq] at hrng_step
-        exact hrng_step hany_recv v t hv hvk hvl hvt
+        List.any_eq_true.mpr ⟨v₀, by rw [hvu]; exact List.mem_cons_self, by rw [← hv₀_match.1]; rfl⟩
       obtain ⟨w⟩ := CompSetupSecrecy.bobStart_accept_ok hv_acc hk_acc
       have hm_next : m₀.next tr_pre = PtPrefixInv78a.bobStartTr tr_pre b a w :=
         PtPrefixInv78a.bobStart_next_eq w
       have hnr : newRandoms tr_pre (m₀.next tr_pre) = [(randTerm tr_pre.length 32, 32)] := by
         rw [hm_next]
-        have hlt : tr_pre.length < (PtPrefixInv78a.bobStartTr tr_pre b a w).length :=
-          PtPrefixInv78a.length_lt_bobStartTr w
-        obtain ⟨k, hk⟩ :
-            ∃ k, (PtPrefixInv78a.bobStartTr tr_pre b a w).length - tr_pre.length = k + 1 :=
+        have hlt := PtPrefixInv78a.length_lt_bobStartTr w
+        obtain ⟨k, hk⟩ : ∃ k, (PtPrefixInv78a.bobStartTr tr_pre b a w).length - tr_pre.length = k + 1 :=
           ⟨(PtPrefixInv78a.bobStartTr tr_pre b a w).length - tr_pre.length - 1, by omega⟩
         unfold newRandoms newIndices
         rw [hk, List.range'_succ, List.filterMap_cons, PtPrefixInv78a.at?_rnd_bobStartTr w tr_pre.length]
@@ -161,37 +141,31 @@ theorem rpk_blk_cut_eq_real {i : ExternInterpretation} {r : Records} {S : Sem} {
       rcases hpt : receivedPlaintext tr_pre (m₀.next tr_pre) with _ | ptTerm
       · exfalso; have hv' := List.mem_of_mem_take hv_acc
         unfold bobVis at hv'; rw [hnr, hpt] at hv'
-        dsimp only [List.map, Option.map, Option.toList, List.cons_append, List.nil_append, List.append_nil] at hv'
-        rcases List.mem_cons.mp hv' with rfl | h1
-        · cases hk_acc
-        · rw [List.mem_singleton] at h1; subst h1; cases hk_acc
+        simp only [List.map, Option.map, Option.toList, List.append_nil, List.mem_cons,
+          List.not_mem_nil, or_false] at hv'
+        rcases hv' with rfl | rfl <;> cases hk_acc
       · unfold bobVis at hm hv_acc; rw [hnr, hpt] at hm hv_acc
         dsimp only [List.map, Option.map, Option.toList, List.cons_append, List.nil_append] at hm hv_acc
         have hsh3 : 3 ≤ shown := by
-          rcases shown with _ | _ | _ | _
-          · simp at hv_acc
-          · simp at hv_acc; subst hv_acc; cases hk_acc
-          · simp at hv_acc; rcases hv_acc with rfl | rfl <;> cases hk_acc
+          rcases shown with _ | _ | _ | _ <;> simp at hv_acc
+          · subst hv_acc; cases hk_acc
+          · rcases hv_acc with rfl | rfl <;> cases hk_acc
           · omega
         rw [List.take_of_length_le hsh3] at hm
-        rcases pieces with _ | ⟨d, _ | ⟨d2, rest⟩⟩
+        rcases rs with _ | ⟨e₁, _ | ⟨e₂, rest⟩⟩
         · have hlen := hm.length_eq; simp at hlen
-        · rcases hm with _ | ⟨_, _ | ⟨hm_rng, _⟩⟩
-          have hd_eq : [gamma i S g (randTerm tr_pre.length 32)] = [d] := hm_rng.2
-          injection hd_eq with hd_eq'
-          have hd_len : d.length = 32 := by
-            rw [← hd_eq']
-            refine hrng_m (rngEntry (randTerm tr_pre.length 32)) (randTerm tr_pre.length 32) ?_ rfl rfl rfl
+        · have hk1 := hrs e₁ List.mem_cons_self
+          cases e₁ with
+          | rng d =>
+            rcases hm with _ | ⟨_, _ | ⟨hm_rng, _⟩⟩
+            have hd_eq : [gamma i S g (randTerm tr_pre.length 32)] = [d] := hm_rng.2
+            refine ⟨pre₁, post₁, b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, shown, d,
+              rfl, rfl, hany_recv, ?_, (List.cons.inj hd_eq).1⟩
             rw [hvis_eq]; unfold bobVis; rw [hnr, hpt]
             dsimp only [List.map, Option.map, Option.toList, List.cons_append, List.nil_append]
-            rw [List.take_of_length_le hsh3]; simp
-          obtain ⟨rest_c, hcoins_eq⟩ := hp_pref
-          simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at hcoins_eq
-          have hrest_nil : rest_c = [] := by
-            apply List.eq_nil_of_length_eq_zero
-            have hcl := congrArg List.length hcoins_eq
-            rw [List.length_append, hd_len, hcoins] at hcl; omega
-          subst hrest_nil; rw [List.append_nil] at hcoins_eq; subst hcoins_eq; rfl
+            rw [List.take_of_length_le hsh3]
+            exact List.mem_cons_of_mem _ List.mem_cons_self
+          | _ => cases hk1
         · have hlen := hm.length_eq; simp at hlen
     | _ => exact False.elim hbob
   · exfalso
@@ -217,6 +191,46 @@ theorem rpk_blk_cut_eq_real {i : ExternInterpretation} {r : Records} {S : Sem} {
         · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 h3); cases hvk
       | _ => exact False.elim hdec
     · have hk := xpl_exposures_kind hexp; rw [hvk] at hk; cases hk
+
+theorem rpk_blk_cut_eq_real {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost}
+    {τ₀ blk : List MachineEvent} {b_wire coins b_pt : HwBytes}
+    {ms₀ δ ms_post : List Move} {p : PreKeyFields}
+    (hcoins : coins.length = 32)
+    (hcs_blk : CoinSplit [.recv b_wire, .rng coins, .accept b_pt] blk)
+    (hw : b_wire.head? = some 3#8)
+    (hp : parsePreKeyWire b_wire = some p)
+    (hnk : ¬ KnownBaseKey i r S g ms₀ p)
+    (hB : XplBlock6 i r S g ms₀ δ τ₀ blk)
+    (hrng : RngLengthsFaithfulCli i r S g ((ms₀ ++ δ) ++ ms_post)) :
+    blk = [.recv b_wire, .rng coins, .accept b_pt] := by
+  obtain ⟨τ1, rfl, hcs1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs_blk
+  obtain ⟨pieces, τ2, _, hp_pref, rfl, hcs2⟩ := coinSplit_rng_cons hcs1
+  obtain ⟨τ3, rfl, hcs3⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs2
+  cases hcs3
+  obtain ⟨pre₁, post₁, b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, shown, d,
+      hδ, hrs_eq, hany_recv, hrng_mem, hd_eq⟩ :=
+    rpk_blk_bobStart_inv map_rng_kind_local hw hp hnk hB
+  let m₀ := Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown
+  have htr_eq : (runMoves pre₁ (runTraceMoves r ms₀)).1 = runTraceMoves r (ms₀ ++ pre₁) :=
+    (CompPrefixInvStruct.runTrace_append r ms₀ pre₁).symm
+  have hms_full : (ms₀ ++ δ) ++ ms_post = (ms₀ ++ pre₁) ++ (m₀ :: (post₁ ++ ms_post)) := by
+    rw [hδ]; simp [m₀, List.append_assoc]
+  let idx := (ms₀ ++ pre₁).length
+  have hidx : ((ms₀ ++ δ) ++ ms_post)[idx]? = some m₀ := by
+    rw [hms_full, List.getElem?_append_right (Nat.le_refl idx), Nat.sub_self]; rfl
+  have htake : ((ms₀ ++ δ) ++ ms_post).take idx = ms₀ ++ pre₁ := by
+    rw [hms_full, List.take_append_of_le_length (Nat.le_refl idx), List.take_length]
+  have hd_len : d.length = 32 := by
+    rw [← hd_eq]
+    have hs := hrng idx m₀ hidx; rw [htake, ← htr_eq] at hs
+    exact hs hany_recv (rngEntry _) _ hrng_mem rfl rfl rfl
+  rcases pieces with _ | ⟨d0, _ | ⟨d1, rest⟩⟩ <;> simp at hrs_eq
+  subst hrs_eq
+  obtain ⟨rest_c, hcoins_eq⟩ := hp_pref
+  simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at hcoins_eq
+  have hrest_nil : rest_c = [] := List.eq_nil_of_length_eq_zero (by
+    have hcl := congrArg List.length hcoins_eq; rw [List.length_append, hd_len, hcoins] at hcl; omega)
+  subst hrest_nil; rw [List.append_nil] at hcoins_eq; subst hcoins_eq; rfl
 
 section Pt38And78
 
@@ -963,6 +977,170 @@ theorem not_pt_cli_5_self_real {interp : ExternInterpretation} {W : CliHooks}
   have hpref := (take38_inv_cref_rs_real hlaws hhooks hwf hnb hrs₁_kind hrs₁_inits hmp6 (.inl rfl)).2.2.2.2.2
   exact CompMemoInjGt.not_pt_collision_of_ne_bytes_full hem hpref hmemo
 
+theorem coinSplit_ini_inv {w c : HwBytes} {σ τ : List MachineEvent}
+    (h : CoinSplit (.recv w :: .rng c :: σ) τ) :
+    ∃ (p : List HwBytes) (τ' : List MachineEvent), (∀ x ∈ p, x ≠ []) ∧ p.flatten <+: c ∧
+      τ = (.recv w :: p.map .rng) ++ τ' ∧ CoinSplit σ τ' := by
+  obtain ⟨_, rfl, h1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) h
+  obtain ⟨p, τ', hp, hpref, rfl, h2⟩ := coinSplit_rng_cons h1
+  exact ⟨p, τ', hp, hpref, rfl, h2⟩
+
+theorem coinSplit_send_inv {pt c w : HwBytes} {σ τ : List MachineEvent}
+    (h : CoinSplit (.pt pt :: .rng c :: .send w :: σ) τ) :
+    ∃ (p : List HwBytes) (τ' : List MachineEvent), (∀ x ∈ p, x ≠ []) ∧ p.flatten <+: c ∧
+      τ = (.pt pt :: (p.map .rng ++ [.send w])) ++ τ' ∧ CoinSplit σ τ' := by
+  obtain ⟨_, rfl, h1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) h
+  obtain ⟨p, _, hp, hpref, rfl, h2⟩ := coinSplit_rng_cons h1
+  obtain ⟨τ', rfl, h3⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) h2
+  exact ⟨p, τ', hp, hpref, by simp [List.append_assoc], h3⟩
+
+theorem coinSplit_rpk_inv {w c acc : HwBytes} {σ τ : List MachineEvent}
+    (h : CoinSplit (.recv w :: .rng c :: .accept acc :: σ) τ) :
+    ∃ (p : List HwBytes) (τ' : List MachineEvent), (∀ x ∈ p, x ≠ []) ∧ p.flatten <+: c ∧
+      τ = (.recv w :: p.map .rng ++ [.accept acc]) ++ τ' ∧ CoinSplit σ τ' := by
+  obtain ⟨_, rfl, h1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) h
+  obtain ⟨p, _, hp, hpref, rfl, h2⟩ := coinSplit_rng_cons h1
+  obtain ⟨τ', rfl, h3⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) h2
+  exact ⟨p, τ', hp, hpref, by simp [List.append_assoc], h3⟩
+
+theorem allBobDone_b012_false {interp : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost}
+    {ms : List Move} {p0 p1 p2 : List HwBytes}
+    (h : Symbolic.Swarm.CREF.MatchedPrefix interp r S g ms
+      (((.recv (wireAt 0) :: p0.map .rng) ++ (.pt (ptAt 35) :: (p1.map .rng ++ [.send (sendAt 37)]))) ++
+       (.pt (ptAt 38) :: (p2.map .rng ++ [.send (wireAt 40)])))) :
+    AllBobDone (fun _ => False) (runTraceMoves r ms) := by
+  obtain ⟨ms₂, δ₂, rfl, hmp₂, hfor₂⟩ := matchedPrefix6_split h
+    (by intro e he; simp at he; subst he; exact Or.inr rfl) (matchedPrefix6_prefix_reachable h)
+  obtain ⟨ms₁, δ₁, rfl, hmp₁, hfor₁⟩ := matchedPrefix6_split hmp₂
+    (by intro e he; simp at he; subst he; exact Or.inr rfl) (matchedPrefix6_prefix_reachable hmp₂)
+  have hmp₁' : Symbolic.Swarm.CREF.MatchedPrefix interp r S g ms₁ ([] ++ (.recv (wireAt 0) :: p0.map .rng)) := hmp₁
+  obtain ⟨ms₀, δ₀, rfl, hmp₀, hfor₀⟩ := matchedPrefix6_split hmp₁'
+    (by intro e he; simp at he; subst he; exact Or.inl rfl) (matchedPrefix6_prefix_reachable hmp₁')
+  exact allBobDone_xplBlock_send ⟨hmp₂, h.2.1, hfor₂⟩ map_rng_snoc_send_kind_local
+    (allBobDone_xplBlock_send ⟨hmp₁, hmp₂.2.1, hfor₁⟩ map_rng_snoc_send_kind_local
+      (allBobDone_xplBlock_ini ⟨hmp₀, hmp₁.2.1, hfor₀⟩ map_rng_kind_local
+        (allBobDone_matchedPrefix_nil hmp₀)))
+
+theorem explainsCli_take13_cut_core_real {interp : ExternInterpretation} {W : CliHooks}
+    {r : Records} {S : Sem} {τ₁ : List MachineEvent} {g : Ghost} {ms ms_tail : List Move}
+    (hfit : CliSetupMatchesRealPinned Witnesses.Cheval26WeakStateIdx1Cli.setup (interp, W) r)
+    (hcs : CoinSplit (cliTrace.take 13) τ₁)
+    (hmp : DY.Libsignal.Composed.Refinement.MatchedPrefix interp r S
+      Witnesses.Cheval26WeakStateIdx1.who g ms τ₁)
+    (hof : OutcomeFaithfulCli r Witnesses.Cheval26WeakStateIdx1.ok (ms ++ ms_tail))
+    (hrng : RngLengthsFaithfulCli interp r S g (ms ++ ms_tail)) :
+    ∃ (b1 b2 : List MachineEvent) (ms₁ ms₂ ms₃ δ₁ δ₂ : List Move),
+      CoinSplit (seg 35 3) b1 ∧ CoinSplit WsIdx1CensusDefs.seg38SplitSrc b2 ∧
+      CoinSplit [.pt (ptAt 38), .rng cliCoins2, .send (wireAt 40)] b2 ∧
+      τ₁ = (((seg 0 35 ++ b1) ++ b2) ++ seg 40 3) ++ seg 43 35 ∧
+      XplBlock6 interp r S g ms₁ δ₁ (seg 0 35) b1 ∧
+      XplBlock6 interp r S g ms₂ δ₂ (seg 0 35 ++ b1) b2 ∧
+      ms₂ = ms₁ ++ δ₁ ∧ ms₃ = ms₂ ++ δ₂ := by
+  have halice : r.alice = "alice" := hfit.2.2.1
+  have htr13 : cliTrace.take 13 =
+      [.recv (wireAt 0), .rng cliCoins0, .pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37),
+       .pt (ptAt 38), .rng cliCoins2, .send (wireAt 40), .recv (wireAt 40), .rng (CliBridge.rngAt 41),
+       .accept (acceptAt 42), .recv (wireAt 43), .rng cliCoins4] := rfl
+  rw [htr13] at hcs
+  obtain ⟨p0, _, hp0_ne, hp0_pref, rfl, hcs1⟩ := coinSplit_ini_inv hcs
+  obtain ⟨p1, _, hp1_ne, hp1_pref, rfl, hcs2⟩ := coinSplit_send_inv hcs1
+  obtain ⟨p2, _, hp2_ne, hp2_pref, rfl, hcs3⟩ := coinSplit_send_inv hcs2
+  obtain ⟨p3, _, hp3_ne, hp3_pref, rfl, hcs4⟩ := coinSplit_rpk_inv hcs3
+  obtain ⟨p4, _, hp4_ne, hp4_pref, rfl, hcs5⟩ := coinSplit_ini_inv hcs4
+  cases hcs5
+  let b0 : List MachineEvent := .recv (wireAt 0) :: p0.map .rng
+  let b1 : List MachineEvent := .pt (ptAt 35) :: (p1.map .rng ++ [.send (sendAt 37)])
+  let b2 : List MachineEvent := .pt (ptAt 38) :: (p2.map .rng ++ [.send (wireAt 40)])
+  let b3 : List MachineEvent := .recv (wireAt 40) :: p3.map .rng ++ [.accept (acceptAt 42)]
+  let b4 : List MachineEvent := .recv (wireAt 43) :: p4.map .rng
+  have hmp_a : DY.Libsignal.Composed.Refinement.MatchedPrefix interp r S
+      Witnesses.Cheval26WeakStateIdx1.who g ms ((((b0 ++ b1) ++ b2) ++ b3) ++ b4) := by
+    simpa [b0, b1, b2, b3, b4, List.append_assoc] using hmp
+  obtain ⟨ms₄, δ₄, hms₄, hmp₄, hfor₄⟩ :=
+    matchedPrefix_split hmp_a (by intro e he; simp [b4] at he; subst he; exact Or.inl rfl)
+  obtain ⟨ms₃, δ₃, hms₃, hmp₃, hfor₃⟩ :=
+    matchedPrefix_split hmp₄ (by intro e he; simp [b3] at he; subst he; exact Or.inl rfl)
+  obtain ⟨ms₂, δ₂, hms₂, hmp₂, hfor₂⟩ :=
+    matchedPrefix_split hmp₃ (by intro e he; simp [b2] at he; subst he; exact Or.inr rfl)
+  obtain ⟨ms₁, δ₁, hms₁, hmp₁, hfor₁⟩ :=
+    matchedPrefix_split hmp₂ (by intro e he; simp [b1] at he; subst he; exact Or.inr rfl)
+  have hmp₁' : DY.Libsignal.Composed.Refinement.MatchedPrefix interp r S
+      Witnesses.Cheval26WeakStateIdx1.who g ms₁ ([] ++ b0) := hmp₁
+  obtain ⟨ms₀, δ₀, hms₀, hmp₀, hfor₀⟩ :=
+    matchedPrefix_split hmp₁' (by intro e he; simp [b0] at he; subst he; exact Or.inl rfl)
+  have hcs_b0 : CoinSplit [.recv (wireAt 0), .rng cliCoins0] b0 := by
+    have h : CoinSplit [.recv (wireAt 0), .rng cliCoins0] (.recv (wireAt 0) :: (p0.map .rng ++ [])) :=
+      .keep (fun _ h => by cases h) (.split hp0_ne hp0_pref .nil)
+    simpa [b0] using h
+  have hcs_b1 : CoinSplit (seg 35 3) b1 :=
+    .keep (e := .pt (ptAt 35)) (fun _ h => by cases h)
+      (.split hp1_ne hp1_pref (.keep (e := .send (sendAt 37)) (fun _ h => by cases h) .nil))
+  have hcs_b2_raw : CoinSplit [.pt (ptAt 38), .rng cliCoins2, .send (wireAt 40)] b2 :=
+    .keep (e := .pt (ptAt 38)) (fun _ h => by cases h)
+      (.split hp2_ne hp2_pref (.keep (e := .send (wireAt 40)) (fun _ h => by cases h) .nil))
+  have hcs_b2 : CoinSplit WsIdx1CensusDefs.seg38SplitSrc b2 :=
+    .keep (e := .pt (ptAt 38)) (fun _ h => by cases h)
+      (.split hp2_ne (Eq.mp (by rw [cliCoins2_eq_fast]; rfl) hp2_pref)
+        (.keep (e := .send (wireAt 40)) (fun _ h => by cases h) .nil))
+  have hcs_b3 : CoinSplit [.recv (wireAt 40), .rng (CliBridge.rngAt 41), .accept (acceptAt 42)] b3 :=
+    .keep (e := .recv (wireAt 40)) (fun _ h => by cases h)
+      (.split hp3_ne hp3_pref (.keep (e := .accept (acceptAt 42)) (fun _ h => by cases h) .nil))
+  have hcs_b4 : CoinSplit [.recv (wireAt 43), .rng cliCoins4] b4 := by
+    have h : CoinSplit [.recv (wireAt 43), .rng cliCoins4] (.recv (wireAt 43) :: (p4.map .rng ++ [])) :=
+      .keep (fun _ h => by cases h) (.split hp4_ne hp4_pref .nil)
+    simpa [b4] using h
+  have hcs_pre4 : CoinSplit (cliTrace.take 11) (((b0 ++ b1) ++ b2) ++ b3) := by
+    have h11 : cliTrace.take 11 =
+        [.recv (wireAt 0), .rng cliCoins0, .pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37),
+         .pt (ptAt 38), .rng cliCoins2, .send (wireAt 40), .recv (wireAt 40), .rng (CliBridge.rngAt 41),
+         .accept (acceptAt 42)] := rfl
+    rw [h11]
+    have h : CoinSplit
+        [.recv (wireAt 0), .rng cliCoins0, .pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37),
+         .pt (ptAt 38), .rng cliCoins2, .send (wireAt 40), .recv (wireAt 40), .rng (CliBridge.rngAt 41),
+         .accept (acceptAt 42)]
+        (.recv (wireAt 0) :: (p0.map .rng ++ (.pt (ptAt 35) :: (p1.map .rng ++
+          (.send (sendAt 37) :: (.pt (ptAt 38) :: (p2.map .rng ++
+            (.send (wireAt 40) :: (.recv (wireAt 40) :: (p3.map .rng ++ [.accept (acceptAt 42)])))))))))) :=
+      .keep (fun _ h => by cases h) (.split hp0_ne hp0_pref
+        (.keep (fun _ h => by cases h) (.split hp1_ne hp1_pref
+          (.keep (fun _ h => by cases h) (.keep (fun _ h => by cases h) (.split hp2_ne hp2_pref
+            (.keep (fun _ h => by cases h) (.keep (fun _ h => by cases h) (.split hp3_ne hp3_pref
+              (.keep (fun _ h => by cases h) .nil))))))))))
+    simpa [b0, b1, b2, b3, List.append_assoc] using h
+  have hms_0 : ms ++ ms_tail = (ms₀ ++ δ₀) ++ (δ₁ ++ δ₂ ++ δ₃ ++ δ₄ ++ ms_tail) := by
+    simp [hms₄, hms₃, hms₂, hms₁, hms₀, List.append_assoc]
+  have hb0_eq : b0 = seg 0 35 := by
+    have h := init_blk_cut_eq cliCoins0_length hcs_b0
+      ⟨hmp₀, hms₀ ▸ hmp₁.2.1, hfor₀⟩ (hms₀ ▸ hmp₁') (hms_0 ▸ hof) (hms_0 ▸ hrng) (by rw [halice]; rfl) rfl
+    rw [init_draws_cliCoins0_eq] at h; exact h
+  have hcc_pre4 : (callStarts (((b0 ++ b1) ++ b2) ++ b3)).length = 4 := by
+    rw [coinSplit_callStarts_eq hcs_pre4]; rfl
+  have hms_4 : ms ++ ms_tail = (ms₄ ++ δ₄) ++ ms_tail := by simp [hms₄]
+  have hb4_eq : b4 = seg 43 35 := by
+    have h := init_blk_cut_eq cliCoins4_length hcs_b4
+      ⟨hmp₄, hms₄ ▸ hmp_a.2.1, hfor₄⟩ (hms₄ ▸ hmp_a) (hms_4 ▸ hof) (hms_4 ▸ hrng)
+      (by rw [hcc_pre4, halice]; rfl) (by rw [hcc_pre4]; rfl)
+    rw [init_draws_cliCoins4_eq] at h; exact h
+  obtain ⟨p40, hp40⟩ := wireAt40_parses
+  have hnk40 : ¬ KnownBaseKey interp r S g ms₃ p40 :=
+    not_knownBaseKey_of_allBobDone_false
+      (allBobDone_b012_false (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃))
+  have hms_3 : ms ++ ms_tail = (ms₃ ++ δ₃) ++ (δ₄ ++ ms_tail) := by
+    simp [hms₄, hms₃, List.append_assoc]
+  have hb3_eq : b3 = seg 40 3 :=
+    rpk_blk_cut_eq_real PtPrefixInv78b.rngAt41_length hcs_b3 wireAt40_head? hp40 hnk40
+      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃,
+       hms₃ ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₄).2.1, hfor₃⟩ (hms_3 ▸ hrng)
+  have hB1 : XplBlock6 interp r S g ms₁ δ₁ (seg 0 35) b1 :=
+    ⟨hb0_eq ▸ Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₁,
+     hms₁ ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂).2.1, hfor₁⟩
+  have hB2 : XplBlock6 interp r S g ms₂ δ₂ (seg 0 35 ++ b1) b2 :=
+    ⟨hb0_eq ▸ Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂,
+     hms₂ ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃).2.1, hfor₂⟩
+  refine ⟨b1, b2, ms₁, ms₂, ms₃, δ₁, δ₂, hcs_b1, hcs_b2, hcs_b2_raw, ?_, hB1, hB2, hms₁, hms₂⟩
+  rw [← hb0_eq, ← hb3_eq, ← hb4_eq]; simp [b0, b1, b2, b3, b4, List.append_assoc]
+
 theorem not_pt_cli_13_self_real {interp : ExternInterpretation} {W : CliHooks}
     {r : Records} {S : Sem} {τ₁ : List MachineEvent} {g : Ghost} {ms : List Move}
     (hfit : CliSetupMatchesRealPinned Witnesses.Cheval26WeakStateIdx1Cli.setup (interp, W) r)
@@ -973,132 +1151,17 @@ theorem not_pt_cli_13_self_real {interp : ExternInterpretation} {W : CliHooks}
     (hmemo : MemoCollisionOn interp r S g (fun u => u.AttackerKnows (runTraceMoves r ms))
       (runTraceMoves r ms) (runVis r ms)
       (ptEntryOfNextEncrypt r ms).terms (ptEntryOfNextEncrypt r ms).terms) : False := by
-  have ⟨hcs, hmp, hof, hrng⟩ := hex
-  have hwf : RecordsWF r := hfit.1.1.1
-  have hlaws : ExternCryptoLawsHold interp := hfit.1.2.1.1
-  have hhooks : HooksMatchInterpretation interp realCliHooks := hfit.1.2.2
-  have halice : r.alice = "alice" := hfit.2.2.1
-  have htr_eq : cliTrace.take 13 =
-      [.recv (wireAt 0), .rng cliCoins0,
-       .pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37),
-       .pt (ptAt 38), .rng cliCoins2, .send (wireAt 40),
-       .recv (wireAt 40), .rng (CliBridge.rngAt 41), .accept (acceptAt 42),
-       .recv (wireAt 43), .rng cliCoins4] := rfl
-  rw [htr_eq] at hcs
-  obtain ⟨τ1, rfl, hcs1⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs
-  obtain ⟨p0, τ2, hp0_ne, hp0_pref, rfl, hcs2⟩ := coinSplit_rng_cons hcs1
-  obtain ⟨τ3, rfl, hcs3⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs2
-  obtain ⟨p1, τ4, hp1_ne, hp1_pref, rfl, hcs4⟩ := coinSplit_rng_cons hcs3
-  obtain ⟨τ5, rfl, hcs5⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs4
-  obtain ⟨τ6, rfl, hcs6⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs5
-  obtain ⟨p2, τ7, hp2_ne, hp2_pref, rfl, hcs7⟩ := coinSplit_rng_cons hcs6
-  obtain ⟨τ8, rfl, hcs8⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs7
-  obtain ⟨τ9, rfl, hcs9⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs8
-  obtain ⟨p3, τ10, hp3_ne, hp3_pref, rfl, hcs10⟩ := coinSplit_rng_cons hcs9
-  obtain ⟨τ11, rfl, hcs11⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs10
-  obtain ⟨τ12, rfl, hcs12⟩ := coinSplit_nonRng_cons (fun _ h => by cases h) hcs11
-  obtain ⟨p4, τ13, hp4_ne, hp4_pref, rfl, hcs13⟩ := coinSplit_rng_cons hcs12
-  cases hcs13
-  let b0 : List MachineEvent := .recv (wireAt 0) :: p0.map .rng
-  let b1 : List MachineEvent := .pt (ptAt 35) :: (p1.map .rng ++ [.send (sendAt 37)])
-  let b2 : List MachineEvent := .pt (ptAt 38) :: (p2.map .rng ++ [.send (wireAt 40)])
-  let b3 : List MachineEvent := .recv (wireAt 40) :: p3.map .rng ++ [.accept (acceptAt 42)]
-  let b4 : List MachineEvent := .recv (wireAt 43) :: p4.map .rng
-  have hmp_assoc : DY.Libsignal.Composed.Refinement.MatchedPrefix interp r S
-      Witnesses.Cheval26WeakStateIdx1.who g ms ((((b0 ++ b1) ++ b2) ++ b3) ++ b4) := by
-    simpa [b0, b1, b2, b3, b4, List.append_assoc] using hmp
-  obtain ⟨ms₄, δ₄, hms₄_eq, hmp₄_comp, hfor₄⟩ :=
-    matchedPrefix_split hmp_assoc (by intro e he; simp [b4] at he; subst he; exact Or.inl rfl)
-  obtain ⟨ms₃, δ₃, hms₃_eq, hmp₃_comp, hfor₃⟩ :=
-    matchedPrefix_split hmp₄_comp (by intro e he; simp [b3] at he; subst he; exact Or.inl rfl)
-  obtain ⟨ms₂, δ₂, hms₂_eq, hmp₂_comp, hfor₂⟩ :=
-    matchedPrefix_split hmp₃_comp (by intro e he; simp [b2] at he; subst he; exact Or.inr rfl)
-  obtain ⟨ms₁, δ₁, hms₁_eq, hmp₁_comp, hfor₁⟩ :=
-    matchedPrefix_split hmp₂_comp (by intro e he; simp [b1] at he; subst he; exact Or.inr rfl)
-  have hmp₁_nil : DY.Libsignal.Composed.Refinement.MatchedPrefix interp r S
-      Witnesses.Cheval26WeakStateIdx1.who g ms₁ ([] ++ b0) := hmp₁_comp
-  obtain ⟨ms₀, δ₀, hms₀_eq, hmp₀_comp, hfor₀⟩ :=
-    matchedPrefix_split hmp₁_nil (by intro e he; simp [b0] at he; subst he; exact Or.inl rfl)
-  have hcs_b0 : CoinSplit [.recv (wireAt 0), .rng cliCoins0] b0 := by
-    simpa [b0] using CoinSplit.keep (fun _ h => by cases h) (.split hp0_ne hp0_pref .nil)
-  have hcs_b1 : CoinSplit [.pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37)] b1 :=
-    .keep (fun _ h => by cases h) (.split hp1_ne hp1_pref (.keep (fun _ h => by cases h) .nil))
-  have hcs_b2 : CoinSplit [.pt (ptAt 38), .rng cliCoins2, .send (wireAt 40)] b2 :=
-    .keep (fun _ h => by cases h) (.split hp2_ne hp2_pref (.keep (fun _ h => by cases h) .nil))
-  have hcs_b3 : CoinSplit [.recv (wireAt 40), .rng (CliBridge.rngAt 41), .accept (acceptAt 42)] b3 :=
-    .keep (fun _ h => by cases h) (.split hp3_ne hp3_pref (.keep (fun _ h => by cases h) .nil))
-  have hcs_b4 : CoinSplit [.recv (wireAt 43), .rng cliCoins4] b4 := by
-    simpa [b4] using CoinSplit.keep (fun _ h => by cases h) (.split hp4_ne hp4_pref .nil)
-  have hcs_pre4 : CoinSplit (cliTrace.take 11) (((b0 ++ b1) ++ b2) ++ b3) := by
-    have htake11 : cliTrace.take 11 =
-        [.recv (wireAt 0), .rng cliCoins0,
-         .pt (ptAt 35), .rng (CliBridge.rngAt 36), .send (sendAt 37),
-         .pt (ptAt 38), .rng cliCoins2, .send (wireAt 40),
-         .recv (wireAt 40), .rng (CliBridge.rngAt 41), .accept (acceptAt 42)] := rfl
-    rw [htake11]
-    simpa [b0, b1, b2, b3, List.append_assoc] using
-      CoinSplit.keep (fun _ h => by cases h) (.split hp0_ne hp0_pref
-        (.keep (fun _ h => by cases h) (.split hp1_ne hp1_pref
-          (.keep (fun _ h => by cases h) (.keep (fun _ h => by cases h) (.split hp2_ne hp2_pref
-            (.keep (fun _ h => by cases h) (.keep (fun _ h => by cases h) (.split hp3_ne hp3_pref
-              (.keep (fun _ h => by cases h) .nil))))))))))
-  have hms_from_1 : ms = (ms₀ ++ δ₀) ++ (δ₁ ++ δ₂ ++ δ₃ ++ δ₄) := by
-    simp [hms₄_eq, hms₃_eq, hms₂_eq, hms₁_eq, hms₀_eq, List.append_assoc]
-  have hb0_eq : b0 = .recv PtDead35.bundle0 :: PtDead35.call0Rng := by
-    have h := init_blk_cut_eq cliCoins0_length hcs_b0
-      ⟨hmp₀_comp, hms₀_eq ▸ hmp₁_comp.2.1, hfor₀⟩ (hms₀_eq ▸ hmp₁_nil)
-      (hms_from_1 ▸ hof) (hms_from_1 ▸ hrng) (by rw [halice]; rfl) rfl
-    rw [init_draws_cliCoins0_eq] at h; exact h
-  have hcc_pre4 : (callStarts (((b0 ++ b1) ++ b2) ++ b3)).length = 4 := by
-    rw [coinSplit_callStarts_eq hcs_pre4]; rfl
-  have hms_from_4 : ms = (ms₄ ++ δ₄) ++ [] := by simp [hms₄_eq]
-  have hb4_eq : b4 = seg 43 35 := by
-    have h := init_blk_cut_eq cliCoins4_length hcs_b4
-      ⟨hmp₄_comp, hms₄_eq ▸ hmp_assoc.2.1, hfor₄⟩ (hms₄_eq ▸ hmp_assoc)
-      (hms_from_4 ▸ hof) (hms_from_4 ▸ hrng) (by rw [hcc_pre4, halice]; rfl) (by rw [hcc_pre4]; rfl)
-    rw [init_draws_cliCoins4_eq] at h; exact h
-  obtain ⟨rs₁, hb1_eq, hrs₁_kind, hrs₁_inits⟩ :=
-    send_blk_inits_of_xplBlock6 hcs_b1
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₁_comp,
-       hms₁_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂_comp).2.1, hfor₁⟩
-  obtain ⟨rs₂, hb2_eq, hrs₂_kind, hrs₂_inits'⟩ :=
-    send_blk_inits_of_xplBlock6 hcs_b2
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂_comp,
-       hms₂_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃_comp).2.1, hfor₂⟩
-  have hrs₂_inits : ∀ c, .rng c ∈ rs₂ → c ∈ PtPrefixInv78b.cliCoins2Fast.inits :=
-    fun c hc => cliCoins2_inits_sub c (hrs₂_inits' c hc)
-  obtain ⟨p40, hp40⟩ := wireAt40_parses
-  have hb0_bd : AllBobDone (fun _ => False) (runTraceMoves r ms₁) := by
-    rw [hms₀_eq]
-    exact allBobDone_xplBlock_ini
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₀_comp,
-       hms₀_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₁_comp).2.1, hfor₀⟩
-      map_rng_kind_local
-      (allBobDone_matchedPrefix_nil (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₀_comp))
-  have hb1_bd : AllBobDone (fun _ => False) (runTraceMoves r ms₂) := by
-    rw [hms₁_eq]
-    exact allBobDone_xplBlock_send
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₁_comp,
-       hms₁_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂_comp).2.1, hfor₁⟩
-      map_rng_snoc_send_kind_local hb0_bd
-  have hb2_bd : AllBobDone (fun _ => False) (runTraceMoves r ms₃) := by
-    rw [hms₂_eq]
-    exact allBobDone_xplBlock_send
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₂_comp,
-       hms₂_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃_comp).2.1, hfor₂⟩
-      map_rng_snoc_send_kind_local hb1_bd
-  have hnk40 : ¬ KnownBaseKey interp r S g ms₃ p40 := not_knownBaseKey_of_allBobDone_false hb2_bd
-  have hms_from_3 : ms = (ms₃ ++ δ₃) ++ δ₄ := by simp [hms₄_eq, hms₃_eq]
-  have hb3_eq : b3 = seg 40 3 :=
-    rpk_blk_cut_eq_real PtPrefixInv78b.rngAt41_length hcs_b3 wireAt40_head? hp40 hnk40
-      ⟨Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₃_comp,
-       hms₃_eq ▸ (Symbolic.Swarm.CREF.MatchedPrefix.of_composed hmp₄_comp).2.1, hfor₃⟩
-      (hms_from_3 ▸ hrng)
+  obtain ⟨b1, b2, _, _, _, _, _, hcs_b1, _, hcs_b2, hτ, hB1, hB2, _, _⟩ :=
+    explainsCli_take13_cut_core_real (ms_tail := []) hfit hex.1 hex.2.1
+      (by simpa using hex.2.2.1) (by simpa using hex.2.2.2)
+  obtain ⟨rs₁, hb1_eq, hrs₁_kind, hrs₁_inits⟩ := send_blk_inits_of_xplBlock6 hcs_b1 hB1
+  obtain ⟨rs₂, hb2_eq, hrs₂_kind, hrs₂_inits'⟩ := send_blk_inits_of_xplBlock6 hcs_b2 hB2
   have hwire40_eq_send39 : wireAt 40 = sendAt 39 := rfl
   rw [hwire40_eq_send39] at hb2_eq
-  rw [hb0_eq, hb1_eq, hb2_eq, hb3_eq, hb4_eq] at hmp_assoc
-  have hpref := ptAvoidFull_prefixTerms_pre78_rs_real hlaws hhooks hwf hnb
-    hrs₁_kind hrs₁_inits hrs₂_kind hrs₂_inits hmp_assoc
+  have hseg0 : seg 0 35 = .recv PtDead35.bundle0 :: PtDead35.call0Rng := rfl
+  have hmp' := hex.2.1; rw [hτ, hseg0, hb1_eq, hb2_eq] at hmp'
+  have hpref := ptAvoidFull_prefixTerms_pre78_rs_real hfit.1.2.1.1 hfit.1.2.2 hfit.1.1.1 hnb
+    hrs₁_kind hrs₁_inits hrs₂_kind (fun c hc => cliCoins2_inits_sub c (hrs₂_inits' c hc)) hmp'
   exact CompMemoInjGt.not_pt_collision_of_ne_bytes_full hem hpref hmemo
 
 end Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealPtDead

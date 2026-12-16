@@ -44,6 +44,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunRecv1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow ptsTo ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add fdCredit fsEntries)
@@ -158,7 +159,7 @@ theorem run_recv_none_07a4_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         CliCallOwn m.Block callPtr .full (.recv rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur)
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗
         RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input

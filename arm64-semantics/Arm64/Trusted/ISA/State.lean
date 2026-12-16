@@ -9,8 +9,10 @@ limitations under the License.
 
 module
 
+public import AsmCore.ExecStatus
 public import Arm64.Trusted.ISA.Syntax
 public import Arm64.Trusted.ISA.Memory
+public import Arm64.Trusted.ISA.SveState
 
 /-!
 # ARM64 Architectural Machine State (`Arm64.CpuState`)
@@ -32,27 +34,10 @@ public import Arm64.Trusted.ISA.Memory
 
 namespace Arm64
 
-/-- Processor condition flags (`N`, `Z`, `C`, `V`). -/
-@[ext]
-structure PState where
-  n : Bool := false
-  z : Bool := false
-  c : Bool := false
-  v : Bool := false
-  deriving DecidableEq, Repr, Inhabited, BEq
+export AsmCore (PState)
 
 namespace PState
-
-/-- All condition flags clear (`NZCV = 0b0000`). -/
-def zero : PState := { n := false, z := false, c := false, v := false }
-
-/-- Construct `PState` from a 4-bit `nzcv` immediate (`N=bit 3, Z=bit 2, C=bit 1, V=bit 0`). -/
-def ofBits4 (b : BitVec 4) : PState :=
-  { n := b.getLsbD 3
-    z := b.getLsbD 2
-    c := b.getLsbD 1
-    v := b.getLsbD 0 }
-
+export AsmCore.PState (mk n z c v zero ofBits4 ext ext_iff)
 end PState
 
 /-- General-purpose register file (`X0..X30`, indexed by `BitVec 5`). -/
@@ -103,19 +88,11 @@ def write (vf : VRegFile) (idx : BitVec 5) (val : BitVec 128) : VRegFile :=
 
 end VRegFile
 
-/-- Execution status of the machine state. -/
-inductive ExecStatus where
-  | Running
-  | Halted
-  | Exited (code : BitVec 64)
-  /-- Fatal signal termination (for example delivering `SIGABRT = 6` to the calling thread). -/
-  | Signaled (sig : BitVec 7)
-  /-- A panic entry point was reached (with `panic = abort`, never returns). -/
-  | Panicked
-  /-- A virtual-memory or physical-memory exhaustion condition occurred. -/
-  | OutOfMemory
-  | Exception (msg : String)
-  deriving DecidableEq, Repr, Inhabited, BEq
+export AsmCore (ExecStatus)
+
+namespace ExecStatus
+export AsmCore.ExecStatus (Running Halted Exited Signaled Panicked OutOfMemory Exception)
+end ExecStatus
 
 /-- Modeled `FPSR` mask (`0x0800009f`): cumulative IEEE 754 exception flags
     `IOC` (bit 0), `DZC` (bit 1), `OFC` (bit 2), `UFC` (bit 3), `IXC` (bit 4),
@@ -174,6 +151,9 @@ structure CpuState (OsExt : Type := Unit) (VmExt : Type := Unit) where
       memory unchanged) on `true` and succeeding (`Ws := 0`, performing the store) on `false`
       or once `exclFails` is empty. -/
   exclFails : List Bool := []
+  /-- ARMv9 SVE / SVE2 architectural state (`vlLen`, upper `Z0..Z31`, `P0..P15`, `FFR`).
+      Defaults to 128-bit zeroed SVE state (`SveState.empty`). -/
+  sve       : SveState := SveState.empty
   status    : ExecStatus := .Running
   /-- Operating-system-specific state extension (`Unit` for pure architectural ISA runs). -/
   os        : OsExt
@@ -187,10 +167,53 @@ namespace CpuState
 def readVReg128 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 128 :=
   s.vregs.read idx
 
-/-- Write a 128-bit SIMD/FP register (`V0..V31` / `Q0..Q31`). -/
+/-- Write a 128-bit SIMD/FP register (`V0..V31` / `Q0..Q31`). Per ARMv9 SVE architecture
+    (`accessor_V_2`), writing a 128-bit or narrower `V` register zeros the upper SVE bits
+    `Z[idx][VL-1:128]`. -/
 def writeVReg128 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 128) :
     CpuState OsExt VmExt :=
-  { s with vregs := s.vregs.write idx val }
+  { s with
+    vregs := s.vregs.write idx val
+    sve   := s.sve.clearZHigh idx }
+
+/-- Read a scalable vector register `Z[idx]` (`Z0..Z31`), combining the shared low 128 bits in
+    `s.vregs` with the upper bits in `s.sve.zHigh`, masked to active `[VL-1:0]` bits. -/
+def readZReg {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 2048 :=
+  let lo : BitVec 2048 := (s.vregs.read idx).zeroExtend 2048
+  let hi : BitVec 2048 := (s.sve.zHigh.read idx).zeroExtend 2048 <<< 128
+  (hi ||| lo) &&& s.sve.zMask
+
+/-- Write a scalable vector register `Z[idx]` (`Z0..Z31`), masking to active `[VL-1:0]` bits,
+    storing `[127:0]` in `s.vregs` and `[2047:128]` in `s.sve.zHigh`. -/
+def writeZReg {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 2048) :
+    CpuState OsExt VmExt :=
+  let masked := val &&& s.sve.zMask
+  { s with
+    vregs := s.vregs.write idx (masked.truncate 128)
+    sve   := { s.sve with zHigh := s.sve.zHigh.write idx ((masked >>> 128).truncate 1920) } }
+
+/-- Read predicate register `P[idx]` (`P0..P15`), masked to active `[PL-1:0]` bits. -/
+def readPReg {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 4) : BitVec 256 :=
+  s.sve.readPReg idx
+
+/-- Write predicate register `P[idx]` (`P0..P15`), zeroing bits `[255:PL]`. -/
+def writePReg {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 4) (val : BitVec 256) :
+    CpuState OsExt VmExt :=
+  { s with sve := s.sve.writePReg idx val }
+
+/-- Read First-Fault Register `FFR`, masked to active `[PL-1:0]` bits. -/
+def readFfr {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : BitVec 256 :=
+  s.sve.readFfr
+
+/-- Write First-Fault Register `FFR`, zeroing bits `[255:PL]`. -/
+def writeFfr {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (val : BitVec 256) :
+    CpuState OsExt VmExt :=
+  { s with sve := s.sve.writeFfr val }
+
+/-- Set the entire SVE state record. -/
+def setSve {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (sve : SveState) :
+    CpuState OsExt VmExt :=
+  { s with sve := sve }
 
 /-- Read the low 64 bits (`D0..D31`) of SIMD/FP register `idx`. -/
 def readVReg64 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 64 :=
@@ -207,6 +230,15 @@ def readVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) 
 
 /-- Write a 32-bit value (`S0..S31`), zero-extending to 128 bits per AArch64 architecture. -/
 def writeVReg32 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 32) :
+    CpuState OsExt VmExt :=
+  s.writeVReg128 idx (val.zeroExtend 128)
+
+/-- Read the low 16 bits (`H0..H31`) of SIMD/FP register `idx`. -/
+def readVReg16 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 16 :=
+  (s.readVReg128 idx).truncate 16
+
+/-- Write a 16-bit value (`H0..H31`), zero-extending to 128 bits per AArch64 architecture. -/
+def writeVReg16 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) (val : BitVec 16) :
     CpuState OsExt VmExt :=
   s.writeVReg128 idx (val.zeroExtend 128)
 

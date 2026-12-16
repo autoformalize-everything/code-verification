@@ -472,6 +472,14 @@ structure PureRestAdvSimHoles {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited P
             (J.enc g' x')),
           A g' x' (J.dec g' x' u))
 
+private theorem simBound_of_cnt_eq_isQueryBoundP {ι ι' : Type} {spec : OracleSpec ι}
+    {spec' : OracleSpec ι'} {α : Type} {X Y : OracleComp spec α} {ps : ι → Bool}
+    (sim : QueryImpl spec (OracleComp spec')) {k : ℕ}
+    (hcnt : (simulateQ (cntSim ps sim) X).run 0 = (simulateQ (cntSim ps sim) Y).run 0)
+    (hqb : Y.IsQueryBoundP (fun i => ps i = true) k) :
+    SimBound X sim ps k := fun z hz =>
+  simBound_of_isQueryBoundP sim hqb z (hcnt ▸ hz)
+
 theorem compilePureRestAdv_runAdv {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
@@ -614,15 +622,11 @@ theorem compilePureRestAdv_runAdv {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
       (totalQueries_zero R_rs qF) F hQA hGA (cntSim (advCls ℓ Pt ιW 0) (P.simAdv W))
       (fun _ _ => True) (answersInSInvQ_cntSim (J := J_rs) _ (P.simAdv W) Q A himpl) 0 trivial]
   have hSim0 : SimBound (T_ram.eval w RAMMacros.none wt F () qF) (P.simAdv W)
-      (advCls ℓ Pt ιW 0) qOut := by
-    intro z hz
-    rw [hcnt0] at hz
-    exact simBound_of_isQueryBoundP (P.simAdv W) hqb0 z hz
+      (advCls ℓ Pt ιW 0) qOut :=
+    simBound_of_cnt_eq_isQueryBoundP (P.simAdv W) hcnt0 hqb0
   have hSim1 : SimBound (T_ram.eval w RAMMacros.none wt F () qF) (P.simAdv W)
-      (advCls ℓ Pt ιW 1) c := by
-    intro z hz
-    rw [hcnt] at hz
-    exact simBound_of_isQueryBoundP (P.simAdv W) hqb1 z hz
+      (advCls ℓ Pt ιW 1) c :=
+    simBound_of_cnt_eq_isQueryBoundP (P.simAdv W) hcnt hqb1
   have : ∀ t, Nonempty ((unifSpec + W).Range t) := by
     rintro (n | t)
     · exact ⟨⟨0, Nat.succ_pos n⟩⟩

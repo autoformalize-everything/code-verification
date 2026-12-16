@@ -18,7 +18,6 @@ import Symbolic.Proofs.RngG.R3ModelInv
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.DecCryptoAPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewDecrypt
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewModel
-import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewSpqrSalt
 import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyNewTieCrypto
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptTieNormPure -- shake: keep
@@ -49,8 +48,7 @@ open DY.Libsignal.HwEvents (StateAndMessage)
 open DY.Libsignal.Refinement (sha256CompressFunction aesCbcDecryptSymbol)
 open DY.Libsignal.Composed.Refinement
 open DY.Libsignal.Composed.Refinement.Cli
-open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
-open Symbolic.Swarm.CREF.Cli
+open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.Cli
 
 open CryptoGames.HKDF (bytesToKey32)
 open CryptoVerification.SessionModel (chainStepN)
@@ -60,32 +58,10 @@ open Symbolic.Swarm.SHARED.SpqrBytes (spqrInitOf)
 
 theorem vector_eq_ofFn_getD_of_toList_eq {n : Nat} (v : List.Vector (BitVec 8) n) (l : HwBytes)
     (h : v.toList = l) : v = List.Vector.ofFn (fun i => l.getD i.val 0#8) := by
-  apply List.Vector.eq
-  have hl : l.length = n := h ▸ v.2
-  rw [h, List.Vector.toList_ofFn]
-  apply List.ext_getElem
-  · rw [List.length_ofFn, hl]
-  · intro j hj1 _hj2
-    rw [List.getElem_ofFn]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj1, Option.getD_some]
-
-theorem bobSaltSeedBytes_eq_of_kdf (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (pf : PreKeyFields) (ct_wire : HwBytes) :
-    let F := sha256CompressFunction interp
-    let ikABytes := pubBytes interp (secretBytes r 0)
-    let ikBskBytes := secretBytes r 1
-    let spkBytes := secretBytes r 2
-    let ek := TR.ekBytes pf
-    let dh1 := TR.dhAgreeBytes interp spkBytes ikABytes
-    let dh2 := TR.dhAgreeBytes interp ikBskBytes ek
-    let dh3 := TR.dhAgreeBytes interp spkBytes ek
-    let dh4 := pf.preKeyId.map (fun _ => TR.dhAgreeBytes interp (secretBytes r 6) ek)
-    let ss := (kyberDecapsBytes interp r ct_wire).getD []
-    let kdf := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss)
-    TR.bobSaltSeedBytes interp r S pf ct_wire = (TR.spqrSaltBytes S kdf.2.2 (preKeySpqrIndex pf), TR.recvSeedBytes F
-         (TR.createChainKeyBytes interp kdf.1 pf.inner.senderRatchetKey.bytes.toList spkBytes)
-         pf.inner.counter.toNat) := by
-  dsimp only [TR.bobSaltSeedBytes]
+  apply List.Vector.eq; rw [h, List.Vector.toList_ofFn]
+  apply List.ext_getElem (by rw [List.length_ofFn, ← h]; exact v.2)
+  intro j hj1 _
+  rw [List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj1, Option.getD_some]
 
 /-- Combines `AcceptSt0ModelInvs` and `tryDecryptWithStateW_nil_unpack` to derive the cryptographic
 postconditions for Bob's fresh pre-key decrypt. -/
@@ -93,7 +69,8 @@ theorem bobSaltSeed_keys_of_st0Invs
     {interp : ExternInterpretation} (hExt : ExternContractsHoldCli interp)
     {r : ProtocolSetup} (hspk_len : (secretBytes r 2).length = 32)
     {pf : PreKeyFields} {expected : Option HwBytes}
-    {coins : BitVec 256} {st0 st' : SessionState HwBytes} {pt : HwBytes} (hinv : AcceptSt0ModelInvs interp r pf st0)
+    {coins : BitVec 256} {st0 st' : SessionState HwBytes} {pt : HwBytes}
+    (hinv : AcceptSt0ModelInvs interp r pf st0)
     (hok : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
       (Proofs.libsignal.Hooks2.cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
       (Symbolic.Swarm.CREF.Cli.pureSpqrOf interp) expected pf.inner .preKey coins) st0 =
@@ -118,72 +95,59 @@ theorem bobSaltSeed_keys_of_st0Invs
             (TR.bobSaltSeedBytes interp r S pf ct_wire).1
             (TR.bobSaltSeedBytes interp r S pf ct_wire).2)) = true) ∧
       (∀ S : OpaqueSymbolSemantics, S.chainKey = Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyOf interp →
-        interp aesCbcDecryptSymbol [pf.inner.ciphertext, TR.trCipherKeyBytes (sha256CompressFunction interp)
-             (TR.bobSaltSeedBytes interp r S pf ct_wire).1 (TR.bobSaltSeedBytes interp r S pf ct_wire).2,
-           (TR.trIvBytes (sha256CompressFunction interp) (TR.bobSaltSeedBytes interp r S pf ct_wire).1
-             (TR.bobSaltSeedBytes interp r S pf ct_wire).2).take 16] = some pt) := by
-  obtain ⟨ct_wire, _hver0, hr0, hct, hct_len, hbase, hmsg, hrem0, hloc0, hrk0, ⟨pubKp, hsc0_eq⟩, hpq0⟩ := hinv
+        interp aesCbcDecryptSymbol [pf.inner.ciphertext,
+          TR.trCipherKeyBytes (sha256CompressFunction interp)
+            (TR.bobSaltSeedBytes interp r S pf ct_wire).1
+            (TR.bobSaltSeedBytes interp r S pf ct_wire).2,
+          (TR.trIvBytes (sha256CompressFunction interp)
+            (TR.bobSaltSeedBytes interp r S pf ct_wire).1
+            (TR.bobSaltSeedBytes interp r S pf ct_wire).2).take 16] = some pt) := by
+  obtain ⟨ct_wire, _, hr0, hct, hct_len, hbase, hmsg, hrem0, hloc0, hrk0, ⟨_, hsc0_eq⟩, hpq0⟩ := hinv
   obtain ⟨hppk, hst'_cl, hctr_le, remIk, sc0, newRk, ck, newPqrState, pqrKey,
     hrem1, hsc0_1, hrc1, hspqr, hmac, hdec⟩ := tryDecryptWithStateW_nil_unpack hr0 hok
-  have hrem_eq : remIk = ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 0)).getD i.val 0#8)⟩⟩ :=
-    Option.some.inj (hrem1.symm.trans hrem0)
+  have hrem_eq := Option.some.inj (hrem1.symm.trans hrem0)
   have hsc0_val := Option.some.inj (hsc0_1.symm.trans hsc0_eq)
   set F := sha256CompressFunction interp
-  set ikABytes := pubBytes interp (secretBytes r 0)
-  set ikBskBytes := secretBytes r 1
   set spkBytes := secretBytes r 2
   set ek := TR.ekBytes pf
-  set dh1 := TR.dhAgreeBytes interp spkBytes ikABytes
-  set dh2 := TR.dhAgreeBytes interp ikBskBytes ek
-  set dh3 := TR.dhAgreeBytes interp spkBytes ek
-  set dh4 := pf.preKeyId.map (fun _ => TR.dhAgreeBytes interp (secretBytes r 6) ek)
-  set ss := (kyberDecapsBytes interp r ct_wire).getD []
-  set kdf := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss)
-  have hrk_len : kdf.1.length = 32 := TR.length_hmacWith F _ _
-  have hpqr_len : kdf.2.2.length = 32 := TR.length_hmacWith F _ _
+  set kdf := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes
+    (TR.dhAgreeBytes interp spkBytes (pubBytes interp (secretBytes r 0)))
+    (TR.dhAgreeBytes interp (secretBytes r 1) ek) (TR.dhAgreeBytes interp spkBytes ek)
+    (pf.preKeyId.map (fun _ => TR.dhAgreeBytes interp (secretBytes r 6) ek))
+    ((kyberDecapsBytes interp r ct_wire).getD []))
   have hsc0_cl : (Ratchet.clampScalar sc0.ratchetKey.privateKey.bytes).toList = clamp spkBytes := by
-    rw [hsc0_val]; dsimp only; exact clampScalar_ofFn_clamp_toList hspk_len
+    rw [hsc0_val]; exact clampScalar_ofFn_clamp_toList hspk_len
   rw [hrk0] at hrc1
-  obtain ⟨hlow, hck_eq, hck0_len⟩ := rootCreateChain_ok_bytes_and_not_lowOrder hExt hrk_len hspk_len hsc0_cl hrc1
-  have hseed_eq : ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed = TR.recvSeedBytes F
-          (TR.createChainKeyBytes interp kdf.1 pf.inner.senderRatchetKey.bytes.toList spkBytes)
-          pf.inner.counter.toNat := by
-    rw [hck_eq]; exact chainStepN_messageKeys_seed_eq_recvSeedBytes F pf.inner.counter.toNat _ 0 hck0_len
-  have hsm_eq := spqrModelOf_eq_hookAuth_of_ext hExt
-  have hspqr' := hspqr
-  rw [hpq0, hsm_eq] at hspqr'
-  have hspqr_sem : (Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac (sha256CompressFunction interp) (mlkemOf interp)
-          (hmacFnOf interp)).recv
-        (Symbolic.Swarm.SHARED.SpqrBytes.spqrInitB (sha256CompressFunction interp) (mlkemOf interp)
-          (hmacFnOf interp) kdf.2.2 [1#8])
-        pf.inner.pqRatchet = .ok (newPqrState, pqrKey) := hspqr'
-  have hpq_ne : pf.inner.pqRatchet ≠ [] := spqrV1WithMac_recv_spqrInitB_ok_pqRatchet_ne_nil hpqr_len hspqr_sem
-  refine ⟨hppk, hst'_cl, hctr_le, hpq_ne, hbase, hlow, hmsg, ct_wire, hct, hct_len, ?_, ?_⟩
-  · intro S hS_ck
-    have hprk := spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem interp S hS_ck pf kdf.2.2 newPqrState pqrKey
-      (TR.recvSeedBytes F (TR.createChainKeyBytes interp kdf.1 pf.inner.senderRatchetKey.bytes.toList spkBytes)
-        pf.inner.counter.toNat)
-      hpqr_len hspqr_sem
-    have hbss := bobSaltSeedBytes_eq_of_kdf interp r S pf ct_wire
-    have hprk_bss : CryptoGames.HKDF.hkdfExtract F pqrKey
-          ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed =
-        CryptoGames.HMAC.hmacWith F (TR.bobSaltSeedBytes interp r S pf ct_wire).1
-          (TR.bobSaltSeedBytes interp r S pf ct_wire).2 := by
-      rw [hbss, hseed_eq]; exact hprk
-    obtain ⟨_, _, _, hm_key⟩ := generateKeys_eq_trMsgKeys_of_prk F _ pqrKey _ _ hprk_bss
+  obtain ⟨hlow, hck_eq, hck0_len⟩ := rootCreateChain_ok_bytes_and_not_lowOrder hExt
+    (TR.length_hmacWith F _ _) hspk_len hsc0_cl hrc1
+  have hseed_eq : ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed =
+      TR.recvSeedBytes F
+        (TR.createChainKeyBytes interp kdf.1 pf.inner.senderRatchetKey.bytes.toList spkBytes)
+        pf.inner.counter.toNat := by
+    rw [hck_eq]
+    exact chainStepN_messageKeys_seed_eq_recvSeedBytes F pf.inner.counter.toNat _ 0 hck0_len
+  have hspqr_sem : (Symbolic.Swarm.SHARED.HookAuth.spqrV1WithMac F (mlkemOf interp)
+        (hmacFnOf interp)).recv
+      (Symbolic.Swarm.SHARED.SpqrBytes.spqrInitB F (mlkemOf interp)
+        (hmacFnOf interp) kdf.2.2 [1#8]) pf.inner.pqRatchet = .ok (newPqrState, pqrKey) := by
+    rwa [hpq0, spqrModelOf_eq_hookAuth_of_ext hExt] at hspqr
+  have hprk_bss : ∀ S : OpaqueSymbolSemantics,
+      S.chainKey = Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyOf interp →
+      CryptoGames.HKDF.hkdfExtract F pqrKey
+        ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed =
+      CryptoGames.HMAC.hmacWith F (TR.bobSaltSeedBytes interp r S pf ct_wire).1
+        (TR.bobSaltSeedBytes interp r S pf ct_wire).2 := fun S hS_ck => by
+    have hprk := spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem interp S hS_ck pf kdf.2.2
+      newPqrState pqrKey ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed
+      (TR.length_hmacWith F _ _) hspqr_sem
+    dsimp only [TR.bobSaltSeedBytes]; rw [hseed_eq] at hprk ⊢; exact hprk
+  refine ⟨hppk, hst'_cl, hctr_le,
+    spqrV1WithMac_recv_spqrInitB_ok_pqRatchet_ne_nil (TR.length_hmacWith F _ _) hspqr_sem,
+    hbase, hlow, hmsg, ct_wire, hct, hct_len, fun S hS_ck => ?_, fun S hS_ck => ?_⟩
+  · obtain ⟨_, _, _, hm_key⟩ := generateKeys_eq_trMsgKeys_of_prk F _ pqrKey _ _ (hprk_bss S hS_ck)
     rw [← hm_key, ← hrem_eq, ← hloc0]; exact hmac
-  · intro S hS_ck
-    have hprk := spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem interp S hS_ck pf kdf.2.2 newPqrState pqrKey
-      (TR.recvSeedBytes F (TR.createChainKeyBytes interp kdf.1 pf.inner.senderRatchetKey.bytes.toList spkBytes)
-        pf.inner.counter.toNat)
-      hpqr_len hspqr_sem
-    have hbss := bobSaltSeedBytes_eq_of_kdf interp r S pf ct_wire
-    have hprk_bss : CryptoGames.HKDF.hkdfExtract F pqrKey
-          ((chainStepN F pf.inner.counter.toNat ck).messageKeys F).seed =
-        CryptoGames.HMAC.hmacWith F (TR.bobSaltSeedBytes interp r S pf ct_wire).1
-          (TR.bobSaltSeedBytes interp r S pf ct_wire).2 := by
-      rw [hbss, hseed_eq]; exact hprk
-    obtain ⟨hc_key, _, hiv_blk, _⟩ := generateKeys_eq_trMsgKeys_of_prk F _ pqrKey _ _ hprk_bss
+  · obtain ⟨hc_key, _, hiv_blk, _⟩ :=
+      generateKeys_eq_trMsgKeys_of_prk F _ pqrKey _ _ (hprk_bss S hS_ck)
     rw [← hc_key, ← hiv_blk]; exact hdec
 
 theorem tryDecryptFromRecord_ok_to_emptyAsNone
@@ -191,7 +155,8 @@ theorem tryDecryptFromRecord_ok_to_emptyAsNone
     (hExt : ExternContractsHoldCli interp) (hb : RpkModelHookBridge interp P)
     {expected : Option HwBytes} {msg : SignalMessage} {ty : MessageType}
     {coins : BitVec 256} {st0 st' : SessionState HwBytes} {pt : HwBytes}
-    (hdec : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P) expected msg ty coins st0 = (.ok pt, st')) :
+    (hdec : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P) expected msg ty coins st0 =
+      (.ok pt, st')) :
     st0.version.toNat = msg.messageVersion.toNat ∧
     Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
       (Proofs.libsignal.Hooks2.cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
@@ -199,16 +164,13 @@ theorem tryDecryptFromRecord_ok_to_emptyAsNone
     Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
       (Proofs.libsignal.Hooks2.cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
       (Symbolic.Swarm.CREF.CliPure.pureSpqrEmptyAsNone (sha256CompressFunction interp) (mlkemOf interp)
-        (hmacFnOf interp))
-      expected msg ty coins) st0 = (.ok pt, st') := by
+        (hmacFnOf interp)) expected msg ty coins) st0 = (.ok pt, st') := by
   rw [tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_rpkBridge hb] at hdec
   obtain ⟨hver, hdecW⟩ := Proofs.libsignal.RngG.R3.tryDecryptFromRecordW_ok_inv hdec
   have hsm := spqrModelOf_eq_hookAuth_of_ext hExt
-  refine ⟨hver, hdecW, tryDecryptWithStateW_emptyAsNone_of_spqrV1WithMac_ok hdecW ?_ ?_ rfl⟩
-  · show _ = (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).recvPanics
-    rw [hsm]; rfl
-  · show (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).recv = _
-    rw [hsm]
+  exact ⟨hver, hdecW, tryDecryptWithStateW_emptyAsNone_of_spqrV1WithMac_ok hdecW
+    (by show _ = (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).recvPanics; rw [hsm]; rfl)
+    (by show (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).recv = _; rw [hsm]) rfl⟩
 
 theorem signalMessage_tryFrom_ok_serialized_and_len
     {codec : SignalMessageProtoCodec} {value : HwBytes} {inner : SignalMessage}
@@ -216,33 +178,22 @@ theorem signalMessage_tryFrom_ok_serialized_and_len
     inner.serialized = value ∧ value.length ≥ 8 := by
   unfold SignalMessage.tryFrom at hok
   dsimp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at hok
+  split at hok; · cases hok
+  rename_i hlen; have hm : macLength = 8 := rfl
+  split at hok; · cases hok
+  split at hok; · cases hok
   split at hok
-  · cases hok
-  · rename_i hlen; have hm : macLength = 8 := rfl
-    split at hok
-    · cases hok
-    · split at hok
-      · cases hok
-      · split at hok
+  · split at hok
+    · rcases hrk : PublicKey.deserialize _ with _ | v
+      · rw [hrk] at hok; cases hok
+      · rw [hrk] at hok; dsimp only at hok
+        split at hok
         · split at hok
-          · rcases hrk : PublicKey.deserialize _ with _ | v
-            · rw [hrk] at hok; cases hok
-            · rw [hrk] at hok; dsimp only at hok
-              split at hok
-              · split at hok
-                · injection hok with h; subst h; exact ⟨rfl, by omega⟩
-                · cases hok
-              · cases hok
+          · injection hok with h; subst h; exact ⟨rfl, by omega⟩
           · cases hok
         · cases hok
-
-theorem verifyMac_true_eq_computeMac
-    {F : CryptoGames.LibsignalSession.ShaCompress} {m : SignalMessage} {msg : HwBytes}
-    {sender receiver : IdentityKey} {macKey : BitVec 256}
-    (hser : m.serialized = msg) (hv : m.verifyMac F sender receiver macKey = true) :
-    CryptoGames.LibsignalSession.computeMac F sender receiver macKey
-      (msg.take (msg.length - 8)) = msg.drop (msg.length - 8) := by
-  unfold SignalMessage.verifyMac at hv; rw [hser] at hv; exact beq_iff_eq.mp hv
+    · cases hok
+  · cases hok
 
 theorem initializeRecipientSession_fields {PQ PQC : Type}
     (spqr : Spqr PQ PQC) (ourId theirId : IdentityKey) (ourSpk : KeyPair) (rk ck pqr : BitVec 256) :
@@ -252,67 +203,47 @@ theorem initializeRecipientSession_fields {PQ PQC : Type}
     st0.senderChain = some ⟨ourSpk, ⟨ck, 0#32⟩⟩ ∧ st0.pqRatchetState = spqr.init .b2a pqr :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem bobExpectedMacBytes_eq_computeMacBytes
-    (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (pf : PreKeyFields) (ct_wire : HwBytes) :
-    TR.bobExpectedMacBytes interp r S pf ct_wire = TR.computeMacBytes (sha256CompressFunction interp)
-        (TR.trMacKeyBytes (sha256CompressFunction interp) (TR.bobSaltSeedBytes interp r S pf ct_wire).1
-          (TR.bobSaltSeedBytes interp r S pf ct_wire).2)
-        (ecKey (pubBytes interp (secretBytes r 0)))
-        (ecKey (pubBytes interp (secretBytes r 1)))
-        (pf.message.take (pf.message.length - 8)) := by
-  dsimp only [TR.bobExpectedMacBytes, TR.bobSaltSeedBytes]
-
-theorem toList_ofFn_getD_32 {b : HwBytes} (hb : b.length = 32) :
-    (List.Vector.ofFn (n := 32) (fun i => b.getD i.val 0#8)).toList = b := by
-  rw [List.Vector.toList_ofFn]; apply List.ext_getElem
-  · rw [List.length_ofFn, hb]
-  · intro j hj1 hj2
-    rw [List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj2, Option.getD_some]
-
-theorem identityKey_serialize_ofFn_getD {b : HwBytes} (hb : b.length = 32) :
-    (IdentityKey.mk ⟨List.Vector.ofFn (n := 32) (fun i => b.getD i.val 0#8)⟩).serialize = 0x05#8 :: b := by
-  unfold IdentityKey.serialize PublicKey.serialize djbType; rw [toList_ofFn_getD_32 hb]; rfl
-
-theorem serialize_ofFn_eq_ecKey {b : HwBytes} (hb : b.length = 32) :
-    (IdentityKey.mk ⟨List.Vector.ofFn (n := 32) (fun i => b.getD i.val 0#8)⟩).serialize = ecKey b := by
-  rw [identityKey_serialize_ofFn_getD hb]; rfl
-
-private theorem macIds_toList (a b : IdentityKey) :
-    (CryptoGames.LibsignalSession.macIds a b).toList = a.serialize ++ b.serialize := rfl
-
 theorem verifyMac_true_imp_bobExpectedMacBytes
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {pf : PreKeyFields} {ct_wire : HwBytes} (hp0 : (pubBytes interp (secretBytes r 0)).length = 32)
+    {pf : PreKeyFields} {ct_wire : HwBytes}
+    (hp0 : (pubBytes interp (secretBytes r 0)).length = 32)
     (hp1 : (pubBytes interp (secretBytes r 1)).length = 32) (hser : pf.inner.serialized = pf.message)
     (hv : pf.inner.verifyMac (sha256CompressFunction interp)
       ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 0)).getD i.val 0#8)⟩⟩
       ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 1)).getD i.val 0#8)⟩⟩
-      (bytesToKey32 (TR.trMacKeyBytes (sha256CompressFunction interp) (TR.bobSaltSeedBytes interp r S pf ct_wire).1
+      (bytesToKey32 (TR.trMacKeyBytes (sha256CompressFunction interp)
+        (TR.bobSaltSeedBytes interp r S pf ct_wire).1
         (TR.bobSaltSeedBytes interp r S pf ct_wire).2)) = true) :
     TR.bobExpectedMacBytes interp r S pf ct_wire = pf.message.drop (pf.message.length - 8) := by
-  have hm_eq := verifyMac_true_eq_computeMac hser hv
   set F := sha256CompressFunction interp
   set mk := TR.trMacKeyBytes F (TR.bobSaltSeedBytes interp r S pf ct_wire).1
     (TR.bobSaltSeedBytes interp r S pf ct_wire).2
-  have hmk_len : mk.length = 32 := TR.length_hmacWith F _ _
-  have hhmac_bs : CryptoGames.HMAC.hmacWith = ByteSpecs.hmacWith := rfl
+  have hm_eq := beq_iff_eq.mp (by unfold SignalMessage.verifyMac at hv; rwa [hser] at hv)
+  have hser_ec : ∀ {b : HwBytes}, b.length = 32 →
+      (IdentityKey.mk ⟨List.Vector.ofFn (n := 32) (fun i => b.getD i.val 0#8)⟩).serialize =
+        ecKey b := fun {b} hb => by
+    unfold IdentityKey.serialize PublicKey.serialize djbType ecKey
+    have htl : (List.Vector.ofFn (n := 32) (fun i => b.getD i.val 0#8)).toList = b := by
+      rw [List.Vector.toList_ofFn]; apply List.ext_getElem (by rw [List.length_ofFn, hb])
+      intro j _ hj2
+      rw [List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj2, Option.getD_some]
+    rw [htl]; rfl
   unfold CryptoGames.LibsignalSession.computeMac CryptoGames.HMAC.hmacSha256Trunc8 at hm_eq
-  rw [macIds_toList, Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 mk hmk_len,
-      serialize_ofFn_eq_ecKey hp0, serialize_ofFn_eq_ecKey hp1, hhmac_bs] at hm_eq
-  rw [bobExpectedMacBytes_eq_computeMacBytes]
-  simpa [TR.computeMacBytes, List.append_assoc] using hm_eq
-
-theorem clampScalar_bytesToVec_eq_ofFn_clamp {b : HwBytes} (hb : b.length = 32) :
-    Ratchet.clampScalar (Symbolic.Swarm.TRREF.SpqrSemOf.bytesToVec 32 b) =
-      List.Vector.ofFn (fun i => (clamp b).getD i.val 0#8) := by
-  apply vector_eq_ofFn_getD_of_toList_eq
-  rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_toList_eq_clamp_toList, bytesToVec_toList_of_len hb]
+  rw [show ∀ a b : IdentityKey, (CryptoGames.LibsignalSession.macIds a b).toList =
+        a.serialize ++ b.serialize from fun _ _ => rfl,
+    Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 mk
+      (TR.length_hmacWith F _ _),
+    hser_ec hp0, hser_ec hp1,
+    show CryptoGames.HMAC.hmacWith = ByteSpecs.hmacWith from rfl] at hm_eq
+  dsimp only [TR.bobExpectedMacBytes, TR.bobSaltSeedBytes]
+  simpa [TR.computeMacBytes, macLength, List.append_assoc, F, mk, TR.bobSaltSeedBytes] using hm_eq
 
 theorem keyPairOf_bytesToVec_privateKey_eq_ofFn (C : Crypto) {b : HwBytes} (hb : b.length = 32) :
     (keyPairOf C (Symbolic.Swarm.TRREF.SpqrSemOf.bytesToVec 32 b)).privateKey.bytes =
-      List.Vector.ofFn (fun i => (clamp b).getD i.val 0#8) :=
-  clampScalar_bytesToVec_eq_ofFn_clamp hb
+      List.Vector.ofFn (fun i => (clamp b).getD i.val 0#8) := by
+  apply vector_eq_ofFn_getD_of_toList_eq; unfold keyPairOf
+  rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_toList_eq_clamp_toList,
+      bytesToVec_toList_of_len hb]
 
 /-- Establishes `AcceptSt0ModelInvs` and the clamped sender-chain private-key invariant for
 `initializeRecipientSession`. -/
@@ -326,11 +257,13 @@ theorem acceptSt0ModelInvs_of_initializeRecipientSession
       DY.X25519.leValue (((p.baseKey.take 33).drop 1).map BitVec.toNat) < DY.X25519.p25519 ∧
       DY.X25519.isLowOrderKey (((p.baseKey.take 33).drop 1).map BitVec.toNat) = false ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionFree ((p.baseKey.take 33).drop 1))
-    (hmsg : p.inner.serialized = p.message ∧ p.message.length ≥ 8) (htheir : theirId =
+    (hmsg : p.inner.serialized = p.message ∧ p.message.length ≥ 8)
+    (htheir : theirId =
       ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 0)).getD i.val 0#8)⟩⟩)
-    (hour : ourId = ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 1)).getD i.val 0#8)⟩⟩)
-    (hspk_priv : ourSpk.privateKey.bytes = List.Vector.ofFn (fun i =>
-        (clamp (secretBytes r 2)).getD i.val 0#8))
+    (hour : ourId =
+      ⟨⟨List.Vector.ofFn (fun i => (pubBytes interp (secretBytes r 1)).getD i.val 0#8)⟩⟩)
+    (hspk_priv : ourSpk.privateKey.bytes =
+      List.Vector.ofFn (fun i => (clamp (secretBytes r 2)).getD i.val 0#8))
     (hkdf :
       let F := sha256CompressFunction interp
       let dh1 := TR.dhAgreeBytes interp (secretBytes r 2) (pubBytes interp (secretBytes r 0))
@@ -341,35 +274,29 @@ theorem acceptSt0ModelInvs_of_initializeRecipientSession
       let kdf := TR.pqxdhKdfBytes F (TR.pqxdhIkmBytes dh1 dh2 dh3 dh4 ss)
       rk0 = kdf.1 ∧ ck0 = kdf.2.1 ∧
       spqr.init .b2a (bytesToKey32 pqr0) = spqrInitOf interp kdf.2.2 [1#8]) :
-    let st0 := initializeRecipientSession spqr ourId theirId ourSpk (bytesToKey32 rk0) (bytesToKey32 ck0)
-      (bytesToKey32 pqr0)
+    let st0 := initializeRecipientSession spqr ourId theirId ourSpk (bytesToKey32 rk0)
+      (bytesToKey32 ck0) (bytesToKey32 pqr0)
     AcceptSt0ModelInvs interp r p st0 ∧
-    (∀ sc, st0.senderChain = some sc → sc.ratchetKey.privateKey.bytes = List.Vector.ofFn (fun i =>
-          (clamp (secretBytes r 2)).getD i.val 0#8)) := by
+    (∀ sc, st0.senderChain = some sc →
+      sc.ratchetKey.privateKey.bytes =
+        List.Vector.ofFn (fun i => (clamp (secretBytes r 2)).getD i.val 0#8)) := by
   intro st0
   obtain ⟨hv, hrc, hloc, hrem, hrk_st0, hsc_st0, hpq_st0⟩ :=
-    initializeRecipientSession_fields spqr ourId theirId ourSpk (bytesToKey32 rk0) (bytesToKey32 ck0)
-      (bytesToKey32 pqr0)
-  dsimp only at hkdf
-  obtain ⟨hrk_eq, hck_eq, hpq_eq⟩ := hkdf
-  refine ⟨⟨ct_wire, hv, hrc, hct, hct_len, hbase, hmsg, ?_, ?_, ?_⟩, ?_⟩
-  · rw [hrem, htheir]
-  · rw [hloc, hour]
-  · dsimp only
-    refine ⟨?_, ⟨ourSpk.publicKey, ?_⟩, ?_⟩
-    · change st0.rootKey = _; rw [hrk_st0, hrk_eq]
-    · change st0.senderChain = _
-      rw [hsc_st0, hck_eq]
-      cases ourSpk with | mk pub priv =>
-      cases priv with | mk bytes =>
-      dsimp only at hspk_priv; subst hspk_priv; rfl
-    · change st0.pqRatchetState = _; rw [hpq_st0, hpq_eq]
-  · intro sc hsc
-    change st0.senderChain = some sc at hsc
-    rw [hsc_st0] at hsc; injection hsc with hsc'; rw [← hsc']; exact hspk_priv
+    initializeRecipientSession_fields spqr ourId theirId ourSpk (bytesToKey32 rk0)
+      (bytesToKey32 ck0) (bytesToKey32 pqr0)
+  dsimp only at hkdf; obtain ⟨hrk_eq, hck_eq, hpq_eq⟩ := hkdf
+  refine ⟨⟨ct_wire, hv, hrc, hct, hct_len, hbase, hmsg, hrem.trans (congrArg some htheir),
+      hloc.trans hour, hrk_st0.trans (congrArg bytesToKey32 hrk_eq), ⟨ourSpk.publicKey, ?_⟩,
+      hpq_st0.trans hpq_eq⟩,
+    fun sc hsc => by
+      change st0.senderChain = some sc at hsc; rw [hsc_st0] at hsc
+      injection hsc with hsc'; rw [← hsc']; exact hspk_priv⟩
+  change st0.senderChain = _; rw [hsc_st0, hck_eq]
+  rcases ourSpk with ⟨pub, ⟨bytes⟩⟩; dsimp only at hspk_priv; subst hspk_priv; rfl
 
 theorem spqrPq_init_b2a_eq_spqrInitOf
-    {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P) (hmlkem : mlkemOf interp = P.Q.K)
+    {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P)
+    (hmlkem : mlkemOf interp = P.Q.K)
     (hhmac : hmacFnOf interp = Symbolic.Swarm.SHARED.HookAuth.hmacFnOfSha P.C.F)
     {pqr : HwBytes} (hpqr : pqr.length = 32) :
     (pqxdhSpqrSession P).init .b2a (bytesToKey32 pqr) = spqrInitOf interp pqr [1#8] := by
@@ -379,12 +306,11 @@ theorem spqrPq_init_b2a_eq_spqrInitOf
     CryptoVerification.LibsignalSpqrV1.spqrV1InitialStateFor
     spqrInitOf Symbolic.Swarm.SHARED.SpqrBytes.spqrInitB
   dsimp only
-  have hdir : Symbolic.Swarm.SHARED.SpqrBytes.spqrDirOfParams? [1#8] = some .b2a := rfl
-  have hkey : CryptoGames.HMAC.keyToBytes32 (bytesToKey32 pqr) = pqr :=
-    Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 pqr hpqr
-  rw [hdir, hhmac, hmlkem, ← hagree.1, Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
+  rw [show Symbolic.Swarm.SHARED.SpqrBytes.spqrDirOfParams? [1#8] = some .b2a from rfl,
+    hhmac, hmlkem, ← hagree.1, Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac_hmacFnOfSha]
   dsimp only [CryptoVerification.LibsignalSpqrV1.libsignalSpqrParams,
     CryptoVerification.LibsignalSpqrV1.Direction.ofSpqrDirection]
-  rw [hkey]; rfl
+  rw [Proofs.libsignal.RngG.CliPure.DecCrypto.keyToBytes32_bytesToKey32_of_length_eq_32 pqr hpqr]
+  rfl
 
 end Symbolic.Swarm.CREF.Cli.Slots

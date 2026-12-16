@@ -9,11 +9,11 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeGrow -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SignalSession.PqStep -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs -- proof-setup: allow-public-import
 import Computational.Proofs.E2E.BhAdapterIjHelpersV1Core
-import LibsignalBinary.Proofs.SignalSession.PqClosure
-import LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 
 /-!
 # Reachable PQXDH session invariants, SPQR-V1 state growth, and spec-domain closure
@@ -33,7 +33,8 @@ open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoGames.HKDF (Salt)
 open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec CryptoVerification.SignalSession
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1 spqrV1Init spqrV1Session)
-open CryptoVerification.SpqrV1.Top.StateSize (ValidState validState_spqrV1Init spqrV1_send_validState_length_le spqrV1_recv_validState_length_le)
+open CryptoVerification.SpqrV1.Top.StateSize (ValidState)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize (validState_spqrV1Init spqrV1_send_validState_length_le spqrV1_recv_validState_length_le)
 open CryptoVerification.E2E.BhAdapterIjHelpersV1 (spqrV1_send_validState_length_le_tight spqrV1_recv_validState_length_le_tight)
 
 private theorem Mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :

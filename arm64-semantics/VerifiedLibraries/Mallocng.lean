@@ -53,12 +53,15 @@ public import VerifiedLibraries.Mallocng.Proofs.AlignedAllocBase
 public import VerifiedLibraries.Mallocng.Proofs.AlignedAlloc
 public import VerifiedLibraries.Mallocng.Proofs.TablePoolBase
 public import VerifiedLibraries.Mallocng.Proofs.TablePoolStep
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
 public import VerifiedLibraries.Mallocng.Proofs.TablePool
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolBase
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolAlloc
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolRealloc
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolLive
 public import VerifiedLibraries.Mallocng.Proofs.SlabPoolIface
+public import VerifiedLibraries.Mallocng.Proofs.V4.BudgetIface
+public import VerifiedLibraries.Mallocng.Proofs.V4.OomIface
 
 /-!
 # Verified `musl` `mallocng` Allocator Umbrella (`VerifiedLibraries.Mallocng`)
@@ -181,8 +184,8 @@ private theorem maxMmapSlotReqAt_of_mmapAllocPageBytes {vg : VaGranularity} {req
     have hm : maxMmapSlotReqAt .mib256 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
     omega
   | mib64 =>
-    have hs : VaGranularity.mib64.maxLargeVmaBytes = 2 ^ 28 + 2 ^ 17 := rfl
-    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 28 + 2 ^ 17 - 4096 := rfl
+    have hs : VaGranularity.mib64.maxLargeVmaBytes = 2 ^ 29 + 2 ^ 17 := rfl
+    have hm : maxMmapSlotReqAt .mib64 = 2 ^ 29 + 2 ^ 17 - 4096 := rfl
     omega
 
 /-- Closed fixed-`newReq` `__libc_realloc(ptr, newReq)` contract stepping `P → Q → R` at any `vg`
@@ -989,11 +992,11 @@ private theorem gib2_mremap_arith {m gsum gsum_new oldPages newPages pa pe cap :
 set_option maxRecDepth 10000 in
 private theorem gib2IfacePred_mremap (oldReq pa sa : Nat) :
     ReallocMremapStepAt .gib2 Gib2IfacePred Gib2IfacePred oldReq pa sa := by
-  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 _ hmp hnp _ hthr _ hpc _ _ _ _
+  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 hsc63 hmp hnp _ hthr _ hpc _ _ _ _
   dsimp only [Gib2IfacePred] at hP ⊢
   have hgw := inv_groups_wf hinv (st.groups[gPos]'hgPos) (List.getElem_mem hgPos)
   have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx0 hsl0
-  have hmono := mmapAllocPageBytes_mono_off (req := newReq) hsf.off_le255
+  have hmono := mmapAllocPageBytes_mono_off (req := newReq) (hsf.off_ok.1 hsc63)
   have hub4080 : Pure.mmapAllocPageBytes newReq 4080 ≤ newReq + 20 + 4080 + 4096 - 1 :=
     Nat.div_mul_le_self (newReq + 20 + 4080 + 4096 - 1) 4096
   have hlb0 : newReq + 20 ≤ Arm64.Process.pageAlignUp (newReq + 20) := by
@@ -1111,6 +1114,11 @@ def mkMallocngIfaceGib2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               exact libc_realloc_null_atom_ok (MallocngHeapPAt .gib2 Gib2IfacePred γ pl)
                 (MallocngBlock γ) pa sa hpl
                 (mngCtx_lr pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+                (by
+                  rw [MallocngHeapPAt_eq_errno_sep]
+                  exact Entails.trans (sepConj_mono_left _ ShallowHelpers.errnoOwn_dup_tpidr)
+                    (Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _))
+                      (sepExists_mono fun _ => by sep_perm)))
                 (gib2IfacePred_libc_malloc_impl_ok hpl deps auxvPtr pairs randPtr rand16 secureByte γ pa sa))
     libc_realloc_null_ok := by
       let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
@@ -1119,6 +1127,11 @@ def mkMallocngIfaceGib2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         exact libc_realloc_null_atom_ok (MallocngHeapPAt .gib2 Gib2IfacePred γ pl)
           (MallocngBlock γ) pa sa hpl
           (mngCtx_lr pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (by
+            rw [MallocngHeapPAt_eq_errno_sep]
+            exact Entails.trans (sepConj_mono_left _ ShallowHelpers.errnoOwn_dup_tpidr)
+              (Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _))
+                (sepExists_mono fun _ => by sep_perm)))
           (gib2IfacePred_libc_malloc_impl_ok hpl deps auxvPtr pairs randPtr rand16 secureByte γ pa sa)
     realloc_ok := by
       let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
@@ -1227,6 +1240,562 @@ theorem mkMallocngIfaceGib2_init_heapCore {onExit : ProcessOutcome → Prop} {pl
   simp only [sepConj_assoc]
   exact MallocngHeapCorePAt_init .gib2 pl brk0 physInit slotsInit hmin hbrk hphys_max hP0
 
+/-! ## Turnkey Granularity-Parameterized `mkMallocngIfaceAt` Constructor (Decoupled `maxSingleReq`) -/
+
+/-- Minimum `slotsExtra` VA-slot reserve held inside `VaGranularityIfacePred vg` (`0` for all
+    `vg ≠ .mib64`; `VaGranularity.mib64LargeVaReserve = 3,259,200` on `.mib64` so multi-slot
+    allocations up to `512 MiB` are always permitted regardless of `slotsAvail`). -/
+def ifaceVaReserveAt : VaGranularity → Nat
+  | .mib64 => VaGranularity.mib64LargeVaReserve
+  | _      => 0
+
+/-- Maximum usable `slotsAvail` accepted by `VaGranularityIfacePred vg` (`vg.initSupply - ifaceVaReserveAt vg`,
+    e.g., `930,800` on `.mib64`, `1,046,400` on `.mib256`, `523,200` on `.mib512`, `261,600` on
+    `.gib1`, `130,800` on `.gib2`, `3,998` on `.gib64`). -/
+def ifaceMaxUsableSlotsAt (vg : VaGranularity) : Nat :=
+  vg.initSupply - ifaceVaReserveAt vg
+
+/-- Granularity-parameterized `HeapStatePred` decoupling per-request ceiling (`maxMallocReqAt vg`)
+    from aggregate physical memory (up to `Pure.MAX_HEAP_PHYS_INIT = 120 GiB`), while maintaining
+    `Pure.PoolStructInv`, `metaShiftGuardAt vg st 25`, and `largeVaReserveGuardAt vg _ (sa + se)`
+    across every `malloc`, `realloc`, `free`, and downward budget shift. -/
+def VaGranularityIfacePred (vg : VaGranularity) : HeapStatePred :=
+  fun st _ _ sa se =>
+    Pure.PoolStructInv st ∧
+    metaShiftGuardAt vg st 25 ∧
+    st.groups.length + sa ≤ ifaceMaxUsableSlotsAt vg ∧
+    ifaceVaReserveAt vg ≤ se
+
+private theorem vaGranularityIfacePred_shiftMono (vg : VaGranularity) :
+    (VaGranularityIfacePred vg).ShiftMono :=
+  HeapStatePred.ShiftMono.mk fun _ hs h => by
+    rcases h with ⟨hp, hm, hg, hr⟩
+    exact ⟨hp, hm, by omega, by omega⟩
+
+private theorem vaGranularityIfacePred_metaShift_of_supply {vg : VaGranularity}
+    {st st' : Pure.MallocngState}
+    (hma : st'.metaAreas.length = st.metaAreas.length + 1)
+    (hsup : 101 * st.metaAreas.length ≤ ifaceMaxUsableSlotsAt vg) :
+    metaShiftGuardAt vg st' 25 := by
+  cases vg <;>
+    simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+      metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64,
+      ifaceMaxUsableSlotsAt, ifaceVaReserveAt, VaGranularity.initSupply,
+      VaGranularity.mib64LargeVaReserve] at hsup ⊢ <;>
+    first | trivial | omega
+
+private theorem vaGranularityIfacePred_largeReserve (vg : VaGranularity) (pgLen sa se : Nat)
+    (hr : ifaceVaReserveAt vg ≤ se) :
+    largeVaReserveGuardAt vg pgLen (sa + se) := by
+  cases vg with
+  | mib64 =>
+    dsimp only [largeVaReserveGuardAt]
+    dsimp only [ifaceVaReserveAt] at hr
+    exact Or.inr (Or.inr (by omega))
+  | gib64 | gib2 | gib1 | mib512 | mib256 => trivial
+
+private theorem groups_len_le_of_sub_preserved {gs' gs : List Pure.GroupDesc}
+    (hnd' : (gs'.map Pure.GroupDesc.groupId).Nodup)
+    (hsub : GroupsSubPreserved gs' gs) :
+    gs'.length ≤ gs.length := by
+  induction gs' generalizing gs with
+  | nil => exact Nat.zero_le _
+  | cons g' tl' ih =>
+    simp only [List.map_cons, List.nodup_cons] at hnd'
+    obtain ⟨hg'_notin, hnd_tl'⟩ := hnd'
+    obtain ⟨g, hg_mem, hg_id, _⟩ := hsub g' List.mem_cons_self
+    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem hg_mem
+    have hsub_rem : GroupsSubPreserved tl' (l1 ++ l2) := fun x' hx' => by
+      obtain ⟨x, hx_mem, hx_pres⟩ := hsub x' (List.mem_cons_of_mem _ hx')
+      rw [List.mem_append] at hx_mem
+      rcases hx_mem with h1 | hcons
+      · exact ⟨x, List.mem_append_left l2 h1, hx_pres⟩
+      · rcases List.mem_cons.mp hcons with rfl | h2
+        · exfalso; apply hg'_notin
+          rw [hg_id, ← hx_pres.1]; exact List.mem_map_of_mem hx'
+        · exact ⟨x, List.mem_append_right l1 h2, hx_pres⟩
+    have hih := ih hnd_tl' hsub_rem
+    simp only [List.length_cons, List.length_append] at hih ⊢
+    omega
+
+private theorem vaGranularityIfacePred_slotted {vg : VaGranularity} {pa sa : Nat}
+    {st st'' : Pure.MallocngState} {pe se req physRem slotsRem : Nat}
+    (_h1 : 1 ≤ req) (hlt : req < Pure.MMAP_THRESHOLD)
+    (hscost : Pure.mallocSlotsCost req ≤ sa)
+    (hP : VaGranularityIfacePred vg st pa pe sa se)
+    (hstep : SlottedOpenStepAt vg false req (pa + pe) (sa + se) st st'' physRem slotsRem) :
+    VaGranularityIfacePred vg st'' (pa - Pure.mallocPhysCost req)
+      (physRem - (pa - Pure.mallocPhysCost req))
+      (sa - Pure.mallocSlotsCost req) (slotsRem - (sa - Pure.mallocSlotsCost req)) := by
+  rcases hP with ⟨hp, hm, hglen, hres⟩
+  have hcost_s : Pure.mallocSlotsCost req = 32 := by
+    unfold Pure.mallocSlotsCost; simp [hlt]
+  have hder := SlottedOpenStepAt.openPoolDerived hp hstep
+  have hp'' : Pure.PoolStructInv st'' := hder.1
+  obtain ⟨_, _, _, _, sc, gPos, st', hgPos, off, hsc48, hchoice, _, hextra, _, _, hst''⟩ := hstep
+  have ⟨_, hsl_rem, _, htr⟩ := hextra.2.2.2.2.2.2
+  have hneed_s := Pure.allocSlotSlotsNeed_le_mallocSlotsCost sc req hlt
+  have hgl_eq : st''.groups.length = st'.groups.length := by
+    rw [hst'']; simp [Pure.commitUserAllocState]
+  have hgl_up : st'.groups.length ≤ st.groups.length + Pure.allocSlotMaxDepth sc + 1 :=
+    htr.2.2.groups_len_upper hsc48
+  have hdepth6 : Pure.allocSlotMaxDepth sc ≤ 6 := Pure.allocSlotMaxDepth_le_6 sc
+  have hglen'' : st''.groups.length + (sa - Pure.mallocSlotsCost req) ≤ ifaceMaxUsableSlotsAt vg := by
+    omega
+  have hm'' : metaShiftGuardAt vg st'' 25 := by
+    obtain ⟨_, _, _, _, _, _, hma_or, _⟩ := hder.2.2.2.2.2.2.2.2
+    rcases hma_or with hma_eq | ⟨hma_inc, hsup⟩
+    · exact metaShiftGuardAt_mono hm (by omega)
+    · exact vaGranularityIfacePred_metaShift_of_supply hma_inc (by omega)
+  have hres'' : ifaceVaReserveAt vg ≤ slotsRem - (sa - Pure.mallocSlotsCost req) := by
+    omega
+  exact ⟨hp'', hm'', hglen'', hres''⟩
+
+private theorem vaGranularityIfacePred_mmap {vg : VaGranularity} {pa sa : Nat}
+    {st st' : Pure.MallocngState} {newG : Pure.GroupDesc} {pe se req physRem slotsRem : Nat}
+    (hge : Pure.MMAP_THRESHOLD ≤ req) (hscost : Pure.mallocSlotsCost req ≤ sa)
+    (hP : VaGranularityIfacePred vg st pa pe sa se)
+    (hstep : Mmap63OpenStepAt vg false req (pa + pe) (sa + se) st st' newG physRem slotsRem) :
+    VaGranularityIfacePred vg st' (pa - Pure.mallocPhysCost req)
+      (physRem - (pa - Pure.mallocPhysCost req))
+      (sa - Pure.mallocSlotsCost req) (slotsRem - (sa - Pure.mallocSlotsCost req)) := by
+  rcases hP with ⟨hp, hm, hglen, hres⟩
+  have hcost_s : Pure.mallocSlotsCost req = 12 := by
+    unfold Pure.mallocSlotsCost; simp [Nat.not_lt.mpr hge]
+  have hp' : Pure.PoolStructInv st' := (Mmap63OpenStepAt.poolStructInv hp hstep).2.1
+  have hgrps : st'.groups = st.groups ++ [newG] := hstep.2.2.2.2.2.2.2.2.2.2.2.1
+  have hgl' : st'.groups.length = st.groups.length + 1 := by rw [hgrps]; simp
+  have hglen' : st'.groups.length + (sa - Pure.mallocSlotsCost req) ≤ ifaceMaxUsableSlotsAt vg := by
+    omega
+  have hout := Mmap63OpenStepAt.slot_outcome hstep
+  have hsc_le10 : vmaTokenSlotCost vg (Arm64.pageAlignUp (req + 20)) ≤ 10 :=
+    vmaTokenSlotCost_le_ten vg (Arm64.pageAlignUp (req + 20))
+  have hm' : metaShiftGuardAt vg st' 25 := by
+    rcases hout with ⟨_, hma_eq, _, _, _⟩ | ⟨_, hring0, hav0, hma_inc, _, _, _, _, _, _⟩
+    · exact metaShiftGuardAt_mono hm (by omega)
+    · have hsup := hp.meta_supply
+      rw [hring0, hav0, List.length_nil] at hsup
+      exact vaGranularityIfacePred_metaShift_of_supply hma_inc (by omega)
+  have hres' : ifaceVaReserveAt vg ≤ slotsRem - (sa - Pure.mallocSlotsCost req) := by
+    rcases hout with ⟨_, _, _, _, hsr⟩ | ⟨_, _, _, _, _, _, _, _, hsr, _⟩ <;> omega
+  exact ⟨hp', hm', hglen', hres'⟩
+
+private theorem vaGranularityIfacePred_free {vg : VaGranularity} {r pa sa : Nat}
+    {st st2 : Pure.MallocngState} {pe se gPos idx allocId off unmapPages : Nat}
+    (hP : VaGranularityIfacePred vg st pa pe sa se)
+    (hpost : FreeBlockOpenPost st gPos idx allocId r off st2 unmapPages) :
+    VaGranularityIfacePred vg st2 (pa + Pure.freePhysRefund r)
+      (pe + (unmapPages * 4096 - Pure.freePhysRefund r))
+      sa (se + (if 0 < unmapPages then vmaTokenSlotCost vg (unmapPages * 4096) else 0)) := by
+  rcases hP with ⟨hp, hm, hglen, hres⟩
+  have hvac_len : (Pure.vacateSlotState st gPos idx (vacatedHdr3 off)).groups.length =
+      st.groups.length := by
+    unfold Pure.vacateSlotState
+    cases hget : st.groups[gPos]? <;> simp
+  have hgl2 : st2.groups.length ≤ st.groups.length := by
+    rw [← hvac_len]
+    exact groups_len_le_of_sub_preserved (inv_groups_nodup hpost.inv).1 hpost.vac_counts_sub.2
+  exact ⟨hpost.pool_inv hp, metaShiftGuardAt_mono hm (by have := hpost.meta_next.1; omega),
+    by omega, by omega⟩
+
+private theorem vaGranularityIfacePred_inplace (vg : VaGranularity) (oldReq pa sa : Nat) :
+    ReallocInplaceStepAt vg (VaGranularityIfacePred vg) (VaGranularityIfacePred vg) oldReq pa sa := by
+  intro st pe se allocId newReq gPos idx off hgPos hidx _ _ hP hsl _ _ _ _ _ _
+  rcases hP with ⟨hp, hm, hglen, hres⟩
+  have hp' := (Pure.PoolStructInv_inPlaceResize (newReq := newReq) (off := off) hp hgPos hidx hsl).1
+  let g' : Pure.GroupDesc :=
+    { (st.groups[gPos]'hgPos) with
+      slots := (st.groups[gPos]'hgPos).slots.set idx (.userAlloc allocId newReq off) }
+  have hst' : Pure.inPlaceResizeState st gPos idx allocId newReq off =
+      { st with groups := st.groups.set gPos g' } := by
+    unfold Pure.inPlaceResizeState; rw [List.getElem?_eq_getElem hgPos]
+  rw [hst'] at hp' ⊢
+  refine ⟨hp', metaShiftGuardAt_mono hm (by dsimp only; omega), ?_, by omega⟩
+  dsimp only; rw [List.length_set]; omega
+
+private theorem vaGranularityIfacePred_mremap (vg : VaGranularity) (oldReq pa sa : Nat) :
+    ReallocMremapStepAt vg (VaGranularityIfacePred vg) (VaGranularityIfacePred vg) oldReq pa sa := by
+  intro st pe se allocId newReq gPos off hgPos hidx0 newBase newPages hinv _ hP hsl0 hsc63
+    hmp hnp _ hge_thresh _ _ _ _ _ _
+  rcases hP with ⟨hp, hm, hglen, hres⟩
+  have hnp_pos : 0 < newPages := by
+    unfold Pure.mmapAllocPageBytes Process.pageAlignUp Obj.pageSize at hnp
+    unfold Pure.MMAP_THRESHOLD at hge_thresh
+    omega
+  have hp' := (Pure.PoolStructInv_mremapResize (newReq := newReq) (off := off)
+    (newGroupAddr := newBase) hinv hp hgPos hsc63 hidx0 hsl0 hnp_pos).1
+  let g' : Pure.GroupDesc :=
+    Pure.mremapResizeGroup (st.groups[gPos]'hgPos) newBase newPages allocId newReq off
+  have hst' : Pure.mremapResizeState st gPos newBase newPages allocId newReq off =
+      { st with groups := st.groups.set gPos g' } := by
+    unfold Pure.mremapResizeState; rw [List.getElem?_eq_getElem hgPos]
+  rw [hst'] at hp' ⊢
+  refine ⟨hp', metaShiftGuardAt_mono hm (by dsimp only; omega), ?_, hres⟩
+  dsimp only; rw [List.length_set]; omega
+
+private theorem vaGranularityIfacePred_libc_malloc_impl_ok (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (pa sa : Nat) :
+    AbiCallOk onExit (pl.symAddr "__libc_malloc_impl")
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (mallocNonOomSpec
+        (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl) (MallocngBlock γ)
+        pa sa 4880 (maxMallocReqAt vg)) :=
+  libc_malloc_impl_pq_sym_ok_at (vg := vg)
+    (P := VaGranularityIfacePred vg) (Q := VaGranularityIfacePred vg) (γ := γ)
+    hpl deps Entails.rfl pa sa
+    (fun _ _ _ _ _ _ _ h1 hlt _ hsc _ _ hP hstep =>
+      vaGranularityIfacePred_slotted h1 hlt hsc hP hstep)
+    (fun _ _ _ _ _ _ _ _ hge _ _ hsc _ _ hP hstep =>
+      vaGranularityIfacePred_mmap hge hsc hP hstep)
+    (fun _ _ _ _ _ hP => hP.2.1)
+    (fun req _ _ se _ _ _ _ _ _ hP =>
+      vaGranularityIfacePred_largeReserve vg (Arm64.pageAlignUp (req + 20)) sa se hP.2.2.2)
+
+private theorem vaGranularityIfacePred_libc_free_ok (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (rf pa sa : Nat) :
+    AbiCallOk onExit (pl.symAddr "__libc_free")
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (freeBudgetSpec (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl) (MallocngBlock γ)
+        rf pa sa 1680) :=
+  libc_free_p_sym_ok_at (vg := vg) (P := VaGranularityIfacePred vg) (γ := γ) hpl deps
+    (mngCtx_lf pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_nf pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_sc_ro pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_nl0 pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_deps pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    rf pa sa (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP _ _ hpost =>
+      vaGranularityIfacePred_free hP hpost)
+
+private theorem vaGranularityIfacePred_libc_realloc_ok (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq pa sa : Nat) :
+    AbiCallOk onExit (pl.symAddr "__libc_realloc")
+      (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      (reallocGrowSpec
+        (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl) (MallocngBlock γ)
+        ptr bs oldReq pa sa 4960 (maxMallocReqAt vg)) :=
+  libc_realloc_grow_p_sym_ok_at (vg := vg) (P := VaGranularityIfacePred vg) (γ := γ)
+    hpl deps (vaGranularityIfacePred_shiftMono vg)
+    (mngCtx_lr pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_sc_ro pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_deb_ro pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (mngCtx_deps pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (fun pa' sa' =>
+      vaGranularityIfacePred_libc_malloc_impl_ok vg hpl deps auxvPtr pairs randPtr rand16
+        secureByte γ pa' sa')
+    (fun p r pa' sa' => by
+      refine AbiCallOk.conseq
+        (spec := freeBudgetSpec (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl)
+          (MallocngBlock γ) (Pure.freePhysRefund r) pa' sa' 1680)
+        (Nat.le_refl _) ?_ (fun _ _ => Entails.rfl)
+        (vaGranularityIfacePred_libc_free_ok vg hpl deps auxvPtr pairs randPtr rand16
+          secureByte γ (Pure.freePhysRefund r) pa' sa')
+      intro rb
+      dsimp only [freeBlockBudgetSpec, freeBudgetSpec]
+      apply pure_sepConj_elim_left
+      rintro ⟨rfl, hne⟩
+      have hcomm :
+          (ptsToUninit rb.x0 r ∗ MallocngBlock γ rb.x0 r ∗
+              MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl pa' sa') =
+            (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl pa' sa' ∗
+              (ptsToUninit rb.x0 r ∗ MallocngBlock γ rb.x0 r)) := by
+        rw [← sepConj_assoc, sepConj_comm]
+      refine Entails.trans (Entails.of_eq hcomm) ?_
+      refine sepConj_mono_right _ ?_
+      refine Entails.trans ?_ (sepOr_intro_right _ _)
+      refine Entails.trans ?_
+        (sepExists_intro
+          (fun r' => ⌜rb.x0 ≠ 0#64 ∧ Pure.freePhysRefund r = Pure.freePhysRefund r'⌝ ∗
+            ptsToUninit rb.x0 r' ∗ MallocngBlock γ rb.x0 r') r)
+      exact pure_sepConj_intro_left ⟨hne, rfl⟩ Entails.rfl)
+    ptr bs oldReq pa sa
+    (vaGranularityIfacePred_inplace vg oldReq pa sa)
+    (vaGranularityIfacePred_mremap vg oldReq pa sa)
+    (fun newReq _ _ se _ _ _ _ _ _ hP =>
+      vaGranularityIfacePred_largeReserve vg (Pure.mmapAllocPageBytes newReq 4080) sa se hP.2.2.2)
+
+/-- Construct an existential `MallocngIface onExit pl (maxMallocReqAt vg)` at arbitrary VA-slot
+    granularity `vg`, decoupling single-request ceiling (`maxMallocReqAt vg`: `20 GiB` on `.gib64`,
+    `1 GiB` on `.gib2`/`.gib1`, `384 MiB` on `.mib512`, `256 MiB` on `.mib256`, `512 MiB` on
+    `.mib64`) from aggregate physical memory (`physInit ≤ Pure.MAX_HEAP_PHYS_INIT = 120 GiB`). -/
+def mkMallocngIfaceAt (vg : VaGranularity) {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName) :
+    MallocngIface onExit pl (maxMallocReqAt vg) :=
+  { Ctx := MallocngCodeRodataCtx pl (MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps).Ctx
+      auxvPtr pairs randPtr rand16 secureByte
+    Heap := MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl
+    HeapCore := MallocngHeapCorePAt vg (VaGranularityIfacePred vg) γ pl
+    Block := MallocngBlock γ
+    heap_eq_errno_sep := MallocngHeapPAt_eq_errno_sep vg (VaGranularityIfacePred vg) γ pl
+    Heap_mono := by
+      exact fun hp hs => MallocngHeapPAt_mono (vaGranularityIfacePred_shiftMono vg) hp hs
+    HeapCore_mono := by
+      exact fun hp hs => MallocngHeapCorePAt_mono (vaGranularityIfacePred_shiftMono vg) hp hs
+    mallocStackNeed := 4880
+    reallocStackNeed := 4960
+    freeStackNeed := 1680
+    mallocStackNeed_le := by decide
+    reallocStackNeed_le := by decide
+    freeStackNeed_le := by decide
+    malloc_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun pa sa =>
+        malloc_wrap_sym_ok hpl (by unfold MallocngCodeRodataCtx; sep_frame)
+          (vaGranularityIfacePred_libc_malloc_impl_ok vg hpl deps auxvPtr pairs randPtr rand16
+            secureByte γ pa sa)
+    libc_malloc_impl_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun pa sa =>
+        vaGranularityIfacePred_libc_malloc_impl_ok vg hpl deps auxvPtr pairs randPtr rand16
+          secureByte γ pa sa
+    realloc_null_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun pa sa =>
+        realloc_wrap_sym_ok hpl
+          (mngCtx_wrap_r pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (by rw [hpl.sym_libc_realloc]
+              exact libc_realloc_null_atom_ok_at (vg := vg)
+                (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl)
+                (MallocngBlock γ) pa sa hpl
+                (mngCtx_lr pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+                (by
+                  rw [MallocngHeapPAt_eq_errno_sep]
+                  exact Entails.trans (sepConj_mono_left _ ShallowHelpers.errnoOwn_dup_tpidr)
+                    (Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _))
+                      (sepExists_mono fun _ => by sep_perm)))
+                (vaGranularityIfacePred_libc_malloc_impl_ok vg hpl deps auxvPtr pairs randPtr rand16
+                  secureByte γ pa sa))
+    libc_realloc_null_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun pa sa => by
+        rw [hpl.sym_libc_realloc]
+        exact libc_realloc_null_atom_ok_at (vg := vg)
+          (MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl)
+          (MallocngBlock γ) pa sa hpl
+          (mngCtx_lr pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (by
+            rw [MallocngHeapPAt_eq_errno_sep]
+            exact Entails.trans (sepConj_mono_left _ ShallowHelpers.errnoOwn_dup_tpidr)
+              (Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _))
+                (sepExists_mono fun _ => by sep_perm)))
+          (vaGranularityIfacePred_libc_malloc_impl_ok vg hpl deps auxvPtr pairs randPtr rand16
+            secureByte γ pa sa)
+    realloc_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun ptr bs oldReq pa sa =>
+        realloc_wrap_sym_ok hpl
+          (mngCtx_wrap_r pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (vaGranularityIfacePred_libc_realloc_ok vg hpl deps auxvPtr pairs randPtr rand16
+            secureByte γ ptr bs oldReq pa sa)
+    libc_realloc_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun ptr bs oldReq pa sa =>
+        vaGranularityIfacePred_libc_realloc_ok vg hpl deps auxvPtr pairs randPtr rand16
+          secureByte γ ptr bs oldReq pa sa
+    free_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun rf pa sa =>
+        free_p_sym_ok_at (vg := vg) (P := VaGranularityIfacePred vg) (γ := γ) hpl deps
+          (mngCtx_wrap_f pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (mngCtx_lf pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (mngCtx_nf pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (mngCtx_sc_ro pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (mngCtx_nl0 pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          (mngCtx_deps pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+          rf pa sa (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP _ _ hpost =>
+            vaGranularityIfacePred_free hP hpost)
+    libc_free_ok := by
+      let deps := MallocngDepsIfaceAt.ofMuslAllocDeps muslDeps
+      exact fun rf pa sa =>
+        vaGranularityIfacePred_libc_free_ok vg hpl deps auxvPtr pairs randPtr rand16
+          secureByte γ rf pa sa }
+
+@[simp] theorem mkMallocngIfaceAt_mallocStackNeed (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).mallocStackNeed = 4880 := rfl
+
+@[simp] theorem mkMallocngIfaceAt_reallocStackNeed (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).reallocStackNeed = 4960 := rfl
+
+@[simp] theorem mkMallocngIfaceAt_freeStackNeed (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).freeStackNeed = 1680 := rfl
+
+/-- Entailment assembling `(mkMallocngIfaceAt vg ...).Ctx` from `MallocngLoadedAtoms pl`,
+    `MallocngLibcAuxvCtx`, and `muslDeps.Ctx`. -/
+theorem mkMallocngIfaceAt_ctx_of_loaded (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (MallocngLoadedAtoms pl ∗
+      MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr pairs randPtr rand16 secureByte ∗
+      muslDeps.Ctx) ⊢
+      (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx := by
+  change (MallocngLoadedAtoms pl ∗
+    MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr pairs randPtr rand16 secureByte ∗
+    muslDeps.Ctx) ⊢
+    MallocngCodeRodataCtx pl muslDeps.Ctx auxvPtr pairs randPtr rand16 secureByte
+  unfold MallocngLoadedAtoms MallocngCodeRodataCtx
+  sep_perm
+
+/-- Allocate ghost map `γ` from `MallocngGlobalsInit pl`, `brkOwn brk0 brk0`, `physMem physInit`
+    (any aggregate `physInit ≤ Pure.MAX_HEAP_PHYS_INIT = 120 GiB`, decoupled from `maxMallocReqAt vg`),
+    and `vaSlotsAt vg (slotsInit + ifaceVaReserveAt vg)` (`slotsInit ≤ ifaceMaxUsableSlotsAt vg`),
+    yielding `(mkMallocngIfaceAt vg ... γ).HeapCore physInit slotsInit`. -/
+theorem mkMallocngIfaceAt_init_heapCore (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (brk0 : BitVec 64) (physInit slotsInit : Nat)
+    (hmin : MMAP_MIN_ADDR ≤ brk0.toNat)
+    (hbrk : brk0.toNat + 2 ^ 40 ≤ USER_VA_LIMIT)
+    (hphys : physInit ≤ Pure.MAX_HEAP_PHYS_INIT)
+    (hslots : slotsInit ≤ ifaceMaxUsableSlotsAt vg) :
+    (MallocngGlobalsInit pl ∗
+      brkOwn brk0 brk0 ∗
+      physMem physInit ∗
+      vaSlotsAt vg (slotsInit + ifaceVaReserveAt vg)) ⊢
+      |==> ∃ₛ γ : GName,
+        (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).HeapCore
+          physInit slotsInit := by
+  have hctx_bss :
+      BssDataAtomInit malloc_contextAtom pl =
+        ptsTo (pl.atomAddr malloc_contextAtom.id) .full (List.replicate 928 0#8) := rfl
+  have hlock_bss :
+      BssDataAtomInit malloc_lockAtom pl =
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 := rfl
+  have hrep_bss :
+      BssDataAtomInit malloc_replacedAtom pl =
+        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 := rfl
+  have hphys_max : physInit ≤ maxHeapPhysInit vg := by
+    rw [maxHeapPhysInit_eq_max]; exact hphys
+  let initP : HeapStatePred := fun st _ _ _ _ => st = Pure.MallocngState.empty brk0
+  have hinit := MallocngHeapCorePAt_init vg (P := initP) pl brk0 physInit
+    (slotsInit + ifaceVaReserveAt vg) hmin hbrk hphys_max rfl
+  unfold MallocngGlobalsInit
+  rw [hctx_bss, hlock_bss, hrep_bss]
+  simp only [sepConj_assoc]
+  refine Entails.trans hinit (bupd_mono (sepExists_mono fun γ => ?_))
+  refine MallocngHeapCorePAt_rebudget (P := initP) (Q := VaGranularityIfacePred vg) ?_
+  intro st pe1 se1 _ hst
+  subst hst
+  refine ⟨pe1, ifaceVaReserveAt vg + se1, rfl, by omega,
+    Pure.PoolStructInv_empty brk0, ?_, ?_, by omega⟩
+  · cases vg <;>
+      simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+        metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64,
+        Pure.MallocngState.empty, List.length_nil] <;>
+      first | trivial | omega
+  · simp only [Pure.MallocngState.empty, List.length_nil, Nat.zero_add]; exact hslots
+
+/-- Every `mkMallocngIfaceAt vg` instance satisfies `HasBlockVaLimit` (`2 ^ 48 < 2 ^ 64`). -/
+theorem mkMallocngIfaceAt_hasBlockVaLimit (vg : VaGranularity)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt vg onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    HasBlockVaLimit (mkMallocngIfaceAt vg hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ) := by
+  intro ptr req physAvail slotsAvail hptr_nz
+  change (MallocngBlock γ ptr req ∗
+      MallocngHeapPAt vg (VaGranularityIfacePred vg) γ pl physAvail slotsAvail) ⊢
+    ⌜ptr.toNat + req ≤ USER_VA_LIMIT⌝
+  unfold MallocngBlock MallocngHeapPAt
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun allocId => ?_
+  rw [sepExists_sepConj_left]; refine sepExists_elim fun info => ?_
+  rw [sepExists_sepConj_right]; refine sepExists_elim fun st => ?_
+  rw [sepExists_sepConj_right]; refine sepExists_elim fun physExtra => ?_
+  rw [sepExists_sepConj_right]; refine sepExists_elim fun slotsExtra => ?_
+  rw [sepExists_sepConj_right]; refine sepExists_elim fun retiredIds => ?_
+  have hpure_pull :
+      ((⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64 ∧
+          info.ptr = ptr ∧ info.reqSize = req⌝ ∗
+        ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info)) ∗
+      (⌜Pure.MallocngStateInv st ∧
+          4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+            physAvail + physExtra ≤ maxHeapPhysInit vg ∧
+          VaGranularityIfacePred vg st physAvail physExtra slotsAvail slotsExtra⌝ ∗
+        ghostNatMapAuth γ st.allocTable ∗
+        sepList (fun aid => ghostNatMapFrag γ aid .full []) retiredIds ∗
+        mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
+        ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
+        brkOwn st.brkStart st.brkCur ∗
+        ErrnoOwn ∗
+        protNoneRange st.availMetaAreaBrk (4096 * st.availMetaAreas) ∗
+        sepList (metaAreaSep st.secret) st.metaAreas ∗
+        sepList (freeMetaNodeSep st.freeMetaRing) st.freeMetaRing.zipIdx ∗
+        sepList (groupSepAt vg) st.groups ∗
+        physMem (physAvail + physExtra) ∗
+        vaSlotsAt vg (slotsAvail + slotsExtra))) ⊢
+      (⌜ptr.toNat + req ≤ 2 ^ 64 ∧ info.ptr = ptr ∧ info.reqSize = req ∧
+          Pure.MallocngStateInv st⌝ ∗
+        (ghostNatMapAuth γ st.allocTable ∗
+          ghostNatMapFrag γ allocId .full (Pure.encodeBlockInfo info))) := by
+    sep_cancel
+    exact ⟨‹_ ∧ _ ∧ _ ∧ _ ∧ _›.2.2.1, ‹_ ∧ _ ∧ _ ∧ _ ∧ _›.2.2.2.1,
+      ‹_ ∧ _ ∧ _ ∧ _ ∧ _›.2.2.2.2, ‹Pure.MallocngStateInv st ∧ _›.1⟩
+  refine Entails.trans hpure_pull (pure_sepConj_elim_left ?_)
+  rintro ⟨hptr_64, hinfo_ptr, hinfo_req, hinv⟩
+  refine Entails.trans ghostNatMap_lookup
+    (Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left fun htbl => ?_))
+  have hptr_pos : 0 < ptr.toNat :=
+    Nat.pos_of_ne_zero (fun h => hptr_nz (BitVec.eq_of_toNat_eq h))
+  have hreq_lt : info.reqSize < 2 ^ 64 := by rw [hinfo_req]; omega
+  obtain ⟨gPos, idx, hgPos, hidx, off, _, hsl_raw, hptr_raw, hgw⟩ :=
+    Pure.lookupUserAlloc hinv hreq_lt htbl
+  rw [hinfo_req] at hsl_raw
+  rw [hinfo_ptr] at hptr_raw
+  have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx hsl_raw
+  have hidx_le_last : idx + 1 ≤ (st.groups[gPos]'hgPos).lastIdx + 1 := by
+    have := hsf.idx_le_act; have := hsf.act_le_last; omega
+  have hmul_le :
+      (idx + 1) * (st.groups[gPos]'hgPos).stride ≤
+        ((st.groups[gPos]'hgPos).lastIdx + 1) * (st.groups[gPos]'hgPos).stride :=
+    Nat.mul_le_mul_right (st.groups[gPos]'hgPos).stride hidx_le_last
+  have hmul_split :
+      (idx + 1) * (st.groups[gPos]'hgPos).stride =
+        idx * (st.groups[gPos]'hgPos).stride + (st.groups[gPos]'hgPos).stride :=
+    Nat.succ_mul idx (st.groups[gPos]'hgPos).stride
+  have hfit := hsf.fit_stride
+  have hva_end := hsf.va_end_le
+  have hpure_va : Pure.PURE_USER_VA_LIMIT = 2 ^ 48 := rfl
+  have hva_lim : USER_VA_LIMIT = 2 ^ 48 := rfl
+  have hslot_nat :
+      ((st.groups[gPos]'hgPos).slotAddr idx + BitVec.ofNat 64 (16 * off)).toNat =
+        (st.groups[gPos]'hgPos).groupAddr.toNat +
+          (16 + idx * (st.groups[gPos]'hgPos).stride + 16 * off) := by
+    unfold Pure.GroupDesc.slotAddr
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  exact pure_intro (by rw [hptr_raw, hslot_nat]; omega)
+
 /-! ## Additive `MallocngCallocIface` (`calloc`, `aligned_alloc`, & `posix_memalign`) -/
 
 /-- Additive existential `mallocng` interface extending `MallocngIface` with zeroed (`calloc`) and
@@ -1262,8 +1831,9 @@ structure MallocngCallocIface (onExit : ProcessOutcome → Prop) (pl : LinkPlace
 /-- Extend the persistent context of any `MallocngIface` with an extra persistent resource `extCtx`
     while keeping `Heap`, `HeapCore`, and `Block` definitionally unchanged. -/
 def MallocngIface.withExtCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (extCtx : SepProp) [SepPersistent extCtx] :
-    MallocngIface onExit pl :=
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) (extCtx : SepProp)
+    [SepPersistent extCtx] :
+    MallocngIface onExit pl maxSingleReq :=
   let ctx' : SepProp := m.Ctx ∗ extCtx
   have hbase : ctx' ⊢ m.Ctx := by dsimp only [ctx']; sep_frame
   { Ctx := ctx'
@@ -1400,6 +1970,419 @@ def mkMallocngCallocIfaceGib2 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     posix_memalign_ok := fun oldVal pa sa =>
       posix_memalign_of_aligned_alloc_sym_ok oldVal hplExt.sym_posix_memalign hcode_pm
         hplExt.ven_pm_aa (haa_ok pa sa) }
+
+/-! ## Turnkey Unbounded `.oomAllowed` & `B = Unit` Constructors -/
+
+/-- Turnkey genuine `B = Unit` unbounded OOM-tolerant `MallocngUnitOomIface` backed by `.gib64`
+    `mkMallocngIface` and on-demand `mallocngHeapCore_oom_replenish`: unlimited concurrent live
+    blocks and unlimited alloc/realloc/free cycles under `AtomSep.oomAllowed`. -/
+def mkMallocngUnitOomIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName) :
+    MallocngUnitOomIface onExit pl :=
+  mkMallocngUnitOomIfaceOf
+    (mkMallocngIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+    (Nat.le_refl _)
+    (fun _pa _sa pa' sa' hsa hpa' => mallocngHeapCore_oom_replenish γ pl hsa pa' sa' hpa')
+
+theorem mkMallocngUnitOomIface_ctx_of_loaded {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (MallocngLoadedAtoms pl ∗
+      MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr pairs randPtr rand16 secureByte ∗
+      muslDeps.Ctx) ⊢
+      (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx := by
+  have hctx :
+      (mkMallocngUnitOomIface (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
+        secureByte γ).Ctx =
+      (mkMallocngIface (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
+        secureByte γ).Ctx :=
+    mkMallocngUnitOomIfaceOf_ctx _ _ _
+  rw [hctx]
+  exact mkMallocngIface_ctx_of_loaded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+
+/-- Initialize `(mkMallocngUnitOomIface ... γ).HeapCore ()` from `oomAllowed`, zero-initialized
+    `.bss` globals, `brkOwn brk0 brk0`, **any** `physMem physInit` (even `physInit = 0`), and
+    `vaSlots slotsInit` (`1 ≤ slotsInit`, e.g., `4094` from `fullStateWorld s0`). -/
+theorem mkMallocngUnitOomIface_init_heapCore {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (brk0 : BitVec 64) (physInit slotsInit : Nat)
+    (hmin : MMAP_MIN_ADDR ≤ brk0.toNat)
+    (hbrk : brk0.toNat + 2 ^ 40 ≤ USER_VA_LIMIT)
+    (hslots : 1 ≤ slotsInit) :
+    (oomAllowed ∗
+      MallocngGlobalsInit pl ∗
+      brkOwn brk0 brk0 ∗
+      physMem physInit ∗
+      vaSlots slotsInit) ⊢
+      |==> ∃ₛ γ : GName,
+        (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).HeapCore () := by
+  have hphys0 : physMem physInit ⊢ physMem 0 := by
+    have hadd := physMem_add 0 physInit
+    rw [Nat.zero_add] at hadd
+    rw [hadd]
+    sep_frame
+  have hinit :=
+    mkMallocngIface_init_heapCore (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
+      secureByte brk0 0 slotsInit hmin hbrk (Nat.zero_le _)
+  refine Entails.trans (sepConj_mono_right oomAllowed
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ hphys0)))) ?_
+  refine Entails.trans (sepConj_mono_right oomAllowed hinit) ?_
+  refine Entails.trans (bupd_frame_l oomAllowed _) (bupd_mono ?_)
+  rw [sepExists_sepConj_right]
+  refine sepExists_mono fun γ => ?_
+  exact mkMallocngUnitOomIfaceOf_enter_heapCore
+    (mkMallocngIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+    (Nat.le_refl _)
+    (fun _pa _sa pa' sa' hsa hpa' => mallocngHeapCore_oom_replenish γ pl hsa pa' sa' hpa')
+    0 slotsInit hslots
+
+/-- Turnkey budget-invariant `MallocngIface onExit pl` backed by `mkMallocngUnitOomIface`:
+    drops directly into existing `MallocngIface`-based proofs with zero pool rewrites and zero
+    finite op or live-block cap. -/
+def mkMallocngIfaceUnboundedOom {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName) :
+    MallocngIface onExit pl :=
+  (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).toMallocngIface
+
+theorem mkMallocngIfaceUnboundedOom_heap_rebudget {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (pa sa pa' sa' : Nat) :
+    (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Heap pa sa ⊢
+      (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Heap pa' sa' :=
+  (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).toMallocngIface_heap_rebudget
+    pa sa pa' sa'
+
+theorem mkMallocngIfaceUnboundedOom_init_heapCore {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (brk0 : BitVec 64) (physInit slotsInit pa sa : Nat)
+    (hmin : MMAP_MIN_ADDR ≤ brk0.toNat)
+    (hbrk : brk0.toNat + 2 ^ 40 ≤ USER_VA_LIMIT)
+    (hslots : 1 ≤ slotsInit) :
+    (oomAllowed ∗
+      MallocngGlobalsInit pl ∗
+      brkOwn brk0 brk0 ∗
+      physMem physInit ∗
+      vaSlots slotsInit) ⊢
+      |==> ∃ₛ γ : GName,
+        (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).HeapCore
+          pa sa := by
+  refine Entails.trans
+    (mkMallocngUnitOomIface_init_heapCore (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr
+      rand16 secureByte brk0 physInit slotsInit hmin hbrk hslots)
+    (bupd_mono (sepExists_mono fun γ => ?_))
+  unfold mkMallocngIfaceUnboundedOom
+  rw [MallocngUnitOomIface.toMallocngIface_heapCore]
+  exact Entails.rfl
+
+theorem mkMallocngIfaceUnboundedOom_hasBlockVaLimit {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    HasBlockVaLimit
+      (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ) :=
+  mkMallocngUnitOomIfaceOf_hasBlockVaLimit
+    (mkMallocngIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+    (Nat.le_refl _)
+    (fun _pa _sa pa' sa' hsa hpa' => mallocngHeapCore_oom_replenish γ pl hsa pa' sa' hpa')
+    (mkMallocngIface_hasBlockVaLimit hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+
+/-- Project non-null, 16-byte alignment, positive/bounded size (`0 < req ∧ req ≤ Pure.MAX_MALLOC_REQ`,
+    hence `req < 2 ^ 63`), and user-VA bounds out of `(mkMallocngUnitOomIface ...).Block ptr req`. -/
+theorem mkMallocngUnitOomIface_block_bounds {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (ptr : BitVec 64) (req : Nat) :
+    (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block ptr req ⊢
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        0 < req ∧
+        req ≤ Pure.MAX_MALLOC_REQ ∧
+        req < 2 ^ 63 ∧
+        ptr.toNat + req ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+      (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block ptr req :=
+  (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).block_bounds ptr req
+
+/-- Project non-null, 16-byte alignment, positive/bounded size (`0 < req ∧ req ≤ Pure.MAX_MALLOC_REQ`,
+    hence `req < 2 ^ 63`), and user-VA bounds out of
+    `(mkMallocngIfaceUnboundedOom ...).Block ptr req`. -/
+theorem mkMallocngIfaceUnboundedOom_block_bounds {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (ptr : BitVec 64) (req : Nat) :
+    (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block ptr req ⊢
+      ⌜ptr ≠ 0#64 ∧
+        ptr.toNat % 16 = 0 ∧
+        0 < req ∧
+        req ≤ Pure.MAX_MALLOC_REQ ∧
+        req < 2 ^ 63 ∧
+        ptr.toNat + req ≤ USER_VA_LIMIT ∧
+        ptr.toNat + req ≤ 2 ^ 64⌝ ∗
+      (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block ptr req :=
+  (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).toMallocngIface_block_bounds
+    ptr req
+
+/-- Lift any budget-indexed `callocNonOomSpec` contract over `m.Heap` / `m.Block` to a budget-free
+    `callocUnitSpec` contract over `mkMallocngUnitOomIfaceOf m hMaxReq hReplenish` using
+    on-demand `unboundedOomHeap_replenish`. -/
+theorem mkMallocngUnitOomIfaceOf_calloc_ok {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {maxSingleReq stackNeed : Nat}
+    (m : MallocngIface onExit pl maxSingleReq)
+    (hMaxReq : maxSingleReq ≤ Pure.MAX_MALLOC_REQ)
+    (hReplenish : ∀ (pa sa pa' sa' : Nat), 1 ≤ sa → pa' ≤ 2 ^ 95 →
+      (oomAllowed ∗ m.HeapCore pa sa) ⊢ |==> (oomAllowed ∗ m.HeapCore pa' sa'))
+    (hcalloc : ∀ pa sa : Nat,
+      AbiCallOk onExit (pl.symAddr "calloc") ctx
+        (callocNonOomSpec m.Heap m.Block maxSingleReq pa sa stackNeed)) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocUnitSpec
+        ((mkMallocngUnitOomIfaceOf m hMaxReq hReplenish).Heap ())
+        (mkMallocngUnitOomIfaceOf m hMaxReq hReplenish).Block
+        stackNeed maxSingleReq) := by
+  rw [mkMallocngUnitOomIfaceOf_heap, mkMallocngUnitOomIfaceOf_block]
+  apply AbiCallOk.of_exact_stack
+  intro rb hsp
+  dsimp only [callocUnitSpec]
+  refine Reaches.assert_pure
+    (φ := 1 ≤ rb.x0.toNat * rb.x1.toNat ∧ rb.x0.toNat * rb.x1.toNat ≤ maxSingleReq)
+    (by sep_frame) fun ⟨h1, hmr⟩ => ?_
+  let total := rb.x0.toNat * rb.x1.toNat
+  let pa' := Pure.mallocPhysCost total
+  let sa' := Pure.mallocSlotsCost total + 1
+  have hpa' : pa' ≤ 2 ^ 95 := mallocPhysCost_le_pow95 (Nat.le_trans hmr hMaxReq)
+  refine Reaches.bupd_in_pre
+    (Pre := ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed)
+    (A := unboundedOomHeap m) (B := oomAllowed ∗ m.Heap pa' sa')
+    (by sep_frame) (unboundedOomHeap_replenish m hReplenish pa' sa' hpa') ?_
+  have hcall := hcalloc pa' sa' rb stackNeed hsp (Nat.le_refl _)
+  have hframed := Reaches.frame oomAllowed hcall
+  refine Reaches.conseq ?_ ?_ hframed
+  · dsimp only [callocNonOomSpec]
+    refine Entails.trans (by sep_perm :
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed) ∗ oomAllowed ∗ m.Heap pa' sa' ⊢
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗ m.Heap pa' sa') ∗ oomAllowed) ?_
+    refine sepConj_mono_left oomAllowed ?_
+    refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+    exact pure_sepConj_intro_left ⟨h1, hmr, Nat.le_refl _, by dsimp only [sa', total]; omega⟩ Entails.rfl
+  · intro pc
+    dsimp only [callocNonOomSpec]
+    refine Entails.trans (by sep_perm :
+        (⌜pc = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
+          StackBelow rb.sp stackNeed ∗
+          ⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧
+            rb'.x0.toNat + total ≤ USER_VA_LIMIT ∧ rb'.x0.toNat + total ≤ 2 ^ 64⌝ ∗
+          ptsTo rb'.x0 .full (List.replicate total 0#8) ∗ m.Block rb'.x0 total ∗
+          m.Heap (pa' - Pure.mallocPhysCost total) (sa' - Pure.mallocSlotsCost total)) ∗
+          oomAllowed ⊢
+        ⌜pc = rb.x30⌝ ∗
+          (∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
+            StackBelow rb.sp stackNeed ∗
+            ⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧
+              rb'.x0.toNat + total ≤ USER_VA_LIMIT ∧ rb'.x0.toNat + total ≤ 2 ^ 64⌝ ∗
+            ptsTo rb'.x0 .full (List.replicate total 0#8) ∗ m.Block rb'.x0 total ∗
+            m.Heap (pa' - Pure.mallocPhysCost total) (sa' - Pure.mallocSlotsCost total)) ∗
+          oomAllowed) ?_
+    refine sepConj_mono_right _ ?_
+    rw [sepExists_sepConj_left]
+    refine sepExists_mono fun rb' => ?_
+    refine Entails.trans (by sep_perm) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    refine pure_sepConj_elim_left fun ⟨hne, hal, hva, h64⟩ => ?_
+    refine pure_sepConj_intro_left ⟨hne, hal, hva, h64⟩ ?_
+    refine sepConj_mono_right _ (sepConj_mono
+      (unboundedOomBlock_intro hne hal h1 hmr hva h64)
+      (unboundedOomHeap_pack_r m _ _ (by dsimp only [sa', total]; omega)))
+
+/-- Project any budget-free `callocUnitSpec` contract over `u : MallocngUnitOomIface` into a
+    budget-invariant `callocNonOomSpec` contract over `u.toMallocngIface` (for any
+    `physAvail slotsAvail : Nat`). -/
+theorem callocNonOomSpec_of_callocUnitSpec {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} {pl : LinkPlacement} {maxSingleReq maxReq stackNeed : Nat}
+    (u : MallocngUnitOomIface onExit pl maxSingleReq)
+    (hcalloc : AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocUnitSpec (u.Heap ()) u.Block stackNeed maxReq))
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocNonOomSpec u.toMallocngIface.Heap u.toMallocngIface.Block
+        maxReq physAvail slotsAvail stackNeed) := by
+  refine AbiCallOk.conseq
+    (spec := callocUnitSpec (u.Heap ()) u.Block stackNeed maxReq)
+    (Nat.le_refl _) ?_ (fun _ _ => by
+      dsimp only [callocUnitSpec, callocNonOomSpec]
+      rw [u.toMallocngIface_heap, u.toMallocngIface_block]
+      exact Entails.rfl)
+    hcalloc
+  intro rb
+  dsimp only [callocNonOomSpec, callocUnitSpec]
+  rw [u.toMallocngIface_heap]
+  exact pure_sepConj_elim_left fun ⟨h1, hmr, _, _⟩ =>
+    pure_sepConj_intro_left ⟨h1, hmr⟩ Entails.rfl
+
+/-- Turnkey full-range (`1 ≤ nmemb * sz ≤ Pure.MAX_MALLOC_REQ`, including `> CALLOC_ALLZEROP_ZERO_MAX`
+    and individual-`mmap` sizes) `callocUnitSpec` contract over `mkMallocngUnitOomIface`. -/
+theorem mkMallocngUnitOomIface_calloc_ok {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName)
+    (hctx : ctx ⊢ (mkMallocngUnitOomIface (onExit := onExit) hpl muslDeps auxvPtr pairs
+      randPtr rand16 secureByte γ).Ctx)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocUnitSpec
+        ((mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Heap ())
+        (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block
+        CALLOC_STACK_NEED Pure.MAX_MALLOC_REQ) := by
+  have hctx' :
+      ctx ⊢ MallocngCodeRodataCtx pl (MallocngDepsIface.ofMuslAllocDeps muslDeps).Ctx
+        auxvPtr pairs randPtr rand16 secureByte := by
+    simpa only [mkMallocngUnitOomIface, mkMallocngUnitOomIfaceOf_ctx, mkMallocngIface] using hctx
+  exact mkMallocngUnitOomIfaceOf_calloc_ok
+    (mkMallocngIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+    (Nat.le_refl _)
+    (fun _pa _sa pa' sa' hsa hpa' => mallocngHeapCore_oom_replenish γ pl hsa pa' sa' hpa')
+    (fun pa sa =>
+      calloc_full_sym_ok (γ := γ) hpl hplExt (MallocngDepsIface.ofMuslAllocDeps muslDeps)
+        hctx' hcode_calloc hcode_allzerop hmemset pa sa)
+
+/-- Turnkey full-range (`1 ≤ nmemb * sz ≤ Pure.MAX_MALLOC_REQ`, including `> CALLOC_ALLZEROP_ZERO_MAX`
+    and individual-`mmap` sizes) budget-invariant `callocNonOomSpec` contract over
+    `mkMallocngIfaceUnboundedOom`. -/
+theorem mkMallocngIfaceUnboundedOom_calloc_ok {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName)
+    (hctx : ctx ⊢ (mkMallocngIfaceUnboundedOom (onExit := onExit) hpl muslDeps auxvPtr pairs
+      randPtr rand16 secureByte γ).Ctx)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocNonOomSpec
+        (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Heap
+        (mkMallocngIfaceUnboundedOom hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Block
+        Pure.MAX_MALLOC_REQ physAvail slotsAvail CALLOC_STACK_NEED) := by
+  have hctx_u :
+      ctx ⊢ (mkMallocngUnitOomIface (onExit := onExit) hpl muslDeps auxvPtr pairs
+        randPtr rand16 secureByte γ).Ctx := by
+    simpa only [mkMallocngIfaceUnboundedOom, MallocngUnitOomIface.toMallocngIface_ctx] using hctx
+  exact callocNonOomSpec_of_callocUnitSpec
+    (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+    (mkMallocngUnitOomIface_calloc_ok hpl hplExt muslDeps auxvPtr pairs randPtr rand16
+      secureByte γ hctx_u hcode_calloc hcode_allzerop hmemset)
+    physAvail slotsAvail
+
+/-- Turnkey unbounded `MallocngOomIface onExit pl` (`allocModel := .oomAllowed`,
+    `maxLiveAllocs := none`, `maxTotalOps := none`, `initPhysNeed := 0`, `vaGranularity := .gib64`). -/
+def mkMallocngOomIfaceUnbounded {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName) :
+    MallocngOomIface onExit pl :=
+  (mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).toMallocngOomIface
+
+@[simp] theorem mkMallocngOomIfaceUnbounded_allocModel {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).allocModel =
+      .oomAllowed := by
+  unfold mkMallocngOomIfaceUnbounded; simp
+
+@[simp] theorem mkMallocngOomIfaceUnbounded_maxLiveAllocs {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).backend.maxLiveAllocs =
+      none := by
+  unfold mkMallocngOomIfaceUnbounded; simp
+
+@[simp] theorem mkMallocngOomIfaceUnbounded_maxTotalOps {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).backend.maxTotalOps =
+      none := by
+  unfold mkMallocngOomIfaceUnbounded; simp
+
+@[simp] theorem mkMallocngOomIfaceUnbounded_initPhysNeed {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).initPhysNeed =
+      0 := by
+  unfold mkMallocngOomIfaceUnbounded; simp
+
+@[simp] theorem mkMallocngOomIfaceUnbounded_vaGranularity {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).vaGranularity =
+      .gib64 := by
+  unfold mkMallocngOomIfaceUnbounded; simp
+
+/-- Initialize `(mkMallocngOomIfaceUnbounded ... γ).backend.Heap AllocState.empty` directly from
+    `oomAllowed`, `ErrnoOwn`, zero-initialized `.bss` globals, `brkOwn brk0 brk0`, **any**
+    `physMem physInit` (including `physInit = 0`), and `vaSlots slotsInit` (`1 ≤ slotsInit`). -/
+theorem mkMallocngOomIfaceUnbounded_init_heap {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
+    (brk0 : BitVec 64) (physInit slotsInit : Nat)
+    (hmin : MMAP_MIN_ADDR ≤ brk0.toNat)
+    (hbrk : brk0.toNat + 2 ^ 40 ≤ USER_VA_LIMIT)
+    (hslots : 1 ≤ slotsInit) :
+    (oomAllowed ∗
+      ErrnoOwn ∗
+      MallocngGlobalsInit pl ∗
+      brkOwn brk0 brk0 ∗
+      physMem physInit ∗
+      vaSlots slotsInit) ⊢
+      |==> ∃ₛ γ : GName,
+        (mkMallocngOomIfaceUnbounded hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).backend.Heap
+          ProofLib.V4.Shallow.AllocState.empty := by
+  refine Entails.trans (by sep_perm :
+      oomAllowed ∗ ErrnoOwn ∗ MallocngGlobalsInit pl ∗ brkOwn brk0 brk0 ∗
+        physMem physInit ∗ vaSlots slotsInit ⊢
+      ErrnoOwn ∗ (oomAllowed ∗ MallocngGlobalsInit pl ∗ brkOwn brk0 brk0 ∗
+        physMem physInit ∗ vaSlots slotsInit)) ?_
+  refine Entails.trans (sepConj_mono_right ErrnoOwn
+      (mkMallocngUnitOomIface_init_heapCore (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr
+        rand16 secureByte brk0 physInit slotsInit hmin hbrk hslots)) ?_
+  refine Entails.trans (bupd_frame_l ErrnoOwn _) (bupd_mono ?_)
+  rw [sepExists_sepConj_right]
+  refine sepExists_mono fun γ => ?_
+  unfold mkMallocngOomIfaceUnbounded
+  rw [MallocngUnitOomIface.toMallocngOomIface_heap]
+  rw [(mkMallocngUnitOomIface hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ).heap_eq_errno_sep ()]
+  exact pure_sepConj_intro_left ProofLib.V4.Shallow.AllocState.wellFormed_empty Entails.rfl
 
 end VerifiedLibraries.Mallocng
 

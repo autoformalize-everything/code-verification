@@ -18,29 +18,24 @@ public section
 
 set_option autoImplicit false
 
-open MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMData RAMInstr RAMBinOp RAMCond Fits)
-open ReductionDsl (Sig Ty SigCodec)
-
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (NavIn fits_mono fne_of navCode navCode_data
-  navCode_length_le navCode_safe navFrom navFrom_append rC rD rI rN rONE rR rSB rT rWR rX rZ set_mem
-  set_regs)
-
-open Computational.Proofs.WordRAM.Compile.MacroWord.Des (DesPost DesPre NavInc Repr_lower desAlloc
-  desCode desPre_safe_dst desTime des_base des_bool des_nat des_unit dst dstCode dstCode_data
-  dstCode_length dst_append navInc_append navInc_mono navInc_stable)
-
 namespace Computational.Proofs.WordRAM.Compile.MacroWord.DesComp
 
-open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec BlockAt)
-open Computational.Proofs.WordRAM.RamLib.Instr (goto condHolds goto_data)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Repr ValFitsW)
-open Computational.Proofs.WordRAM.Compile.Prims (exec execs SafeAll Safe safeAll_append
-  execs_append execs_cons execs_nil Repr_stable Repr_mono AgreeOn)
-open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_straight det_seq
-  det_ite_true det_ite_false)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc iteC iteC_parts)
-open Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec (execs_onlyWrites)
-open Computational.Proofs.WordRAM.DslBitCodecProofs (tyFlat tyNodes)
+open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMData RAMInstr RAMBinOp RAMCond Fits)
+open _root_.ReductionDsl (Sig Ty SigCodec)
+open MacroWord.Nav (NavIn fits_mono fne_of navCode navCode_data navCode_length_le navCode_safe
+  navFrom navFrom_append rC rD rI rN rONE rR rSB rT rWR rX rZ set_mem set_regs)
+open MacroWord.Des (DesPost DesPre NavInc Repr_lower_all ValFlat desAlloc desCode desPre_safe_dst
+  desTime des_base des_bool des_nat des_unit dst dstCode dstCode_data dstCode_length dst_append
+  navInc_append navInc_mono navInc_stable valFlat_of_tyFlat)
+open RamLib.Spec (BlockSpec BlockAt)
+open RamLib.Instr (goto condHolds goto_data)
+open Interface (numRegs regHp regFp Repr ValFitsW)
+open Prims (exec execs SafeAll Safe safeAll_append execs_append execs_cons execs_nil Repr_stable
+  Repr_mono AgreeOn)
+open MacroExtDet (DetB det_straight det_seq det_ite_true det_ite_false)
+open MacroWord.Ser (sEnc iteC iteC_parts)
+open RamSymExec.SymExec (execs_onlyWrites)
+open DslBitCodecProofs (tyFlat tyNodes)
 open OracleComp OracleSpec
 
 variable {S : Sig}
@@ -253,7 +248,7 @@ variable {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
 
 private theorem child_arm {o : Nat} {ρ : List Bool} {b b' : Bool} {R n : Nat} {t t' : Ty S}
     {v : t.denote} {a : t'.denote} {tag : Nat} {ws' : List Nat} {P : List (RAMInstr numRegs)}
-    (ht' : tyFlat t') (hb' : (if b' then 1 else 0) < n)
+    (hb' : (if b' then 1 else 0) < n)
     (halloc : desAlloc w t v = n + desAlloc w t' a)
     (hmid : ∀ c0 c1 : RAMCfg numRegs, DesPre w R t v ρ b (tag :: ws') c0 →
       c1.data = (execs P c0).data →
@@ -296,7 +291,7 @@ private theorem child_arm {o : Nat} {ρ : List Bool} {b b' : Bool} {R n : Nat} {
     have e2 : c0.data.regs regHp + desAlloc w t v = c0.data.regs regHp + n + desAlloc w t' a := by
       rw [halloc]; omega
     exact ⟨by rw [q1, e2], by rw [q2, hsb, List.length_cons]; omega,
-      by rw [q3, e2]; exact hrepr c0 c1 _ h0 e q5 (Repr_lower (by omega) t' ht' _ _ q4),
+      by rw [q3, e2]; exact hrepr c0 c1 _ h0 e q5 (Repr_lower_all (by omega) t' _ _ q4),
       fun x hx hout => q6 x hx (e2 ▸ hout),
       fun i i1 i2 i3 i4 i5 i6 i7 i8 => by
         rw [q7 i i1 i2 i3 i4 i5 i6 i7 i8, hr i i1 i2 i3 i4 i5 i6 i7 i8]⟩
@@ -314,17 +309,17 @@ private theorem wrap_pref {o o2 L T : Nat} {ρ : List Bool} {b : Bool} {R : Nat}
   ⟨_, Ser.DetB.len_eq ((det_prefix (spec := spec) hP ho hsafe hB).mono'
     (fun _ h => h) (fun _ _ _ h => h) ht) hl⟩
 
-/-- **The result deserializer.** -/
-theorem des_det (hw : 0 < w) :
-    ∀ (t : Ty S), tyFlat t → ∀ (o : Nat) (ρ : List Bool) (b : Bool) (R : Nat) (v : t.denote)
-      (ws : List Nat), ValFitsW w sEnc t v → t.LooseWordEnc w v ws → BlockAt p o (desCode t o ρ b) →
+/-- **The result deserializer** (value-relative flatness `ValFlat t v`). -/
+theorem des_det_valFlat (hw : 0 < w) :
+    ∀ (t : Ty S) (o : Nat) (ρ : List Bool) (b : Bool) (R : Nat) (v : t.denote) (ws : List Nat),
+      ValFlat t v → ValFitsW w sEnc t v → t.LooseWordEnc w v ws → BlockAt p o (desCode t o ρ b) →
       ∃ g, DetB (spec := spec) w M p o (desCode t o ρ b).length (DesPre w R t v ρ b ws) g
         (DesPost w R t v ρ b ws) (desTime w t v ρ b)
-  | .unit, _, o, ρ, b, R, v, ws, _, he, hc => des_unit o ρ b R v ws he hc
-  | .bool, _, o, ρ, b, R, v, ws, _, he, hc => des_bool o ρ b R v ws he hc
-  | .nat, _, o, ρ, b, R, v, ws, hv, he, hc => des_nat hw o ρ b R v ws he hv hc
-  | .base bs, _, o, ρ, b, R, v, ws, hv, he, hc => des_base hw o ρ b R bs v ws he hv hc
-  | .opt t, ht, o, ρ, b, R, v, ws, hv, henc, hcode => by
+  | .unit, o, ρ, b, R, v, ws, _, _, he, hc => des_unit o ρ b R v ws he hc
+  | .bool, o, ρ, b, R, v, ws, _, _, he, hc => des_bool o ρ b R v ws he hc
+  | .nat, o, ρ, b, R, v, ws, _, hv, he, hc => des_nat hw o ρ b R v ws he hv hc
+  | .base bs, o, ρ, b, R, v, ws, _, hv, he, hc => des_base hw o ρ b R bs v ws he hv hc
+  | .opt t, o, ρ, b, R, v, ws, ht, hv, henc, hcode => by
       have hc' : BlockAt p o (optP ρ b ++ iteC (.eq rT rZ) (o + (dstCode ρ b).length + 2)
           (fun o' => [.store rD regHp, .bin .add regHp regHp rONE] ++ desCode t (o' + 2) (ρ ++ [b]) false)
           (fun _ => [.store rD rZ])) := by simp only [desCode] at hcode; rwa [optP, List.append_assoc]
@@ -360,12 +355,12 @@ theorem des_det (hw : 0 < w) :
         have hE' : BlockAt p (o + (dstCode ρ b).length + 2 + 1)
             ([.store rD regHp, .bin .add regHp regHp rONE] ++
               desCode t (o + (dstCode ρ b).length + 2 + 1 + 2) (ρ ++ [b]) false) := hE
-        obtain ⟨_, dC⟩ := des_det hw t ht _ (ρ ++ [b]) false R a ws' hv henc' hE'.right
+        obtain ⟨_, dC⟩ := des_det_valFlat hw t _ (ρ ++ [b]) false R a ws' ht hv henc' hE'.right
         let P2 := optP ρ b ++ [.store rD regHp, .bin .add regHp regHp rONE]
         have hP2 : ∀ c0, DesPre w R (.opt t) (some a) ρ b (1 :: ws') c0 →
             (execs P2 c0).data = (execs [.store rD regHp, .bin .add regHp regHp rONE] (execs (optP ρ b) c0)).data :=
           fun c0 _ => by rw [execs_append]
-        have dA := child_arm (P := P2) (t := .opt t) (t' := t) (v := some a) (a := a) (b' := false) (n := 1) ht
+        have dA := child_arm (P := P2) (t := .opt t) (t' := t) (v := some a) (a := a) (b' := false) (n := 1)
           (by simp) rfl (fun c0 c2 h0 e => by
             rw [hP2 c0 h0] at e
             obtain ⟨m1, d1, -, s1, r1⟩ := optP_data ρ b c0 h0.one; rw [h0.hR] at d1
@@ -396,7 +391,7 @@ theorem des_det (hw : 0 < w) :
               rw [e, t1, r1 rZ fne fne fne fne, h0.zero]; simp only [Nat.add_zero, List.getElem_cons_zero] at hb0; omega)
             (fun _ _ h => h)).mono' (fun _ h => h)
             (fun _ _ _ hq c0 h0 e => desPost_data rfl (goto_data _ _) (hq c0 h0 e)) le_rfl)
-  | .sum t u, ht, o, ρ, b, R, v, ws, hv, henc, hcode => by
+  | .sum t u, o, ρ, b, R, v, ws, ht, hv, henc, hcode => by
       have hc' : BlockAt p o (sumP ρ b ++ iteC (.eq rT rZ) (o + (dstCode ρ b).length + 7)
           (fun o' => desCode u o' (ρ ++ [b]) true) (fun o' => desCode t o' (ρ ++ [b]) true)) := by
         simp only [desCode] at hcode; rwa [sumP, List.append_assoc]
@@ -426,8 +421,8 @@ theorem des_det (hw : 0 < w) :
       cases v with
       | inl a =>
         obtain ⟨ws', rfl, henc'⟩ := henc
-        obtain ⟨_, dC⟩ := des_det hw t ht.1 _ (ρ ++ [b]) true R a ws' hv henc' hT
-        have dA := child_arm (P := sumP ρ b) (t := .sum t u) (t' := t) (v := .inl a) (a := a) (b' := true) (n := 2) ht.1 (by simp) rfl
+        obtain ⟨_, dC⟩ := des_det_valFlat hw t _ (ρ ++ [b]) true R a ws' ht hv henc' hT
+        have dA := child_arm (P := sumP ρ b) (t := .sum t u) (t' := t) (v := .inl a) (a := a) (b' := true) (n := 2) (by simp) rfl
           (hmidS 0 ws') (fun c0 c1 _ h0 e q5 hr =>
             ⟨by have := h0.dlt; omega, le_rfl, by omega,
               by rw [q5 _ (by simp) (Or.inl (by omega)), htagS 0 ws' c0 c1 h0 e], hr⟩) dC
@@ -440,8 +435,8 @@ theorem des_det (hw : 0 < w) :
             (fun _ _ h => h))
       | inr a =>
         obtain ⟨ws', rfl, henc'⟩ := henc
-        obtain ⟨_, dC⟩ := des_det hw u ht.2 _ (ρ ++ [b]) true R a ws' hv henc' hE
-        have dA := child_arm (P := sumP ρ b) (t := .sum t u) (t' := u) (v := .inr a) (a := a) (b' := true) (n := 2) ht.2 (by simp) rfl
+        obtain ⟨_, dC⟩ := des_det_valFlat hw u _ (ρ ++ [b]) true R a ws' ht hv henc' hE
+        have dA := child_arm (P := sumP ρ b) (t := .sum t u) (t' := u) (v := .inr a) (a := a) (b' := true) (n := 2) (by simp) rfl
           (hmidS 1 ws') (fun c0 c1 _ h0 e q5 hr =>
             ⟨by have := h0.dlt; omega, le_rfl, by omega,
               by rw [q5 _ (by simp) (Or.inl (by omega)), htagS 1 ws' c0 c1 h0 e], hr⟩) dC
@@ -453,7 +448,7 @@ theorem des_det (hw : 0 < w) :
               obtain ⟨t1, z1⟩ := sumP_tag ρ b c0 h0; simp only [condHolds, decide_eq_false_iff_not]; rw [e, t1, z1]; omega)
             (fun _ _ h => h)).mono' (fun _ h => h)
             (fun _ _ _ hq c0 h0 e => desPost_data rfl (goto_data _ _) (hq c0 h0 e)) le_rfl)
-  | .prod t u, ht, o, ρ, b, R, v, ws, hv, henc, hcode => by
+  | .prod t u, o, ρ, b, R, v, ws, ht, hv, henc, hcode => by
       obtain ⟨w1, w2, rfl, he1, he2⟩ := henc
       set o1 := o + (dstCode ρ b).length + 3
       have hc' : BlockAt p o (prodP ρ b ++ (desCode t o1 (ρ ++ [b]) false ++
@@ -462,8 +457,8 @@ theorem des_det (hw : 0 < w) :
       have ho : o + (prodP ρ b).length = o1 := by
         simp only [prodP, o1, List.length_append, List.length_cons, List.length_nil]; omega
       have hI := hc'.right; rw [ho] at hI
-      obtain ⟨g1, d1⟩ := des_det hw t ht.1 o1 (ρ ++ [b]) false R v.1 w1 hv.1 he1 hI.left
-      obtain ⟨_, d2⟩ := des_det hw u ht.2 _ (ρ ++ [b]) true R v.2 w2 hv.2 he2 hI.right
+      obtain ⟨g1, d1⟩ := des_det_valFlat hw t o1 (ρ ++ [b]) false R v.1 w1 ht.1 hv.1 he1 hI.left
+      obtain ⟨_, d2⟩ := des_det_valFlat hw u _ (ρ ++ [b]) true R v.2 w2 ht.2 hv.2 he2 hI.right
       let Pre0 : RAMCfg numRegs → Prop := DesPre w R (.prod t u) v ρ b (w1 ++ w2)
       let PreA : RAMCfg numRegs → Prop := fun c1 => ∃ c0, Pre0 c0 ∧ c1.data = (execs (prodP ρ b) c0).data
       have mid : ∀ c0 c1 : RAMCfg numRegs, Pre0 c0 → c1.data = (execs (prodP ρ b) c0).data →
@@ -522,12 +517,20 @@ theorem des_det (hw : 0 < w) :
             fun i i1 i2 i3 i4 i5 i6 i7 i8 => by
               rw [q7 i i1 i2 i3 i4 i5 i6 i7 i8, hr i i1 i2 i3 i4 i5 i6 i7 i8]⟩
           rw [q3, e2]
-          refine ⟨by omega, le_rfl, by omega, ?_, Repr_lower (hb' := h) (by omega) u ht.2 _ _ q4⟩
+          refine ⟨by omega, le_rfl, by omega, ?_, Repr_lower_all (hb' := h) (by omega) u _ _ q4⟩
           rw [q5 h (by omega) (Or.inl (by omega))]
-          exact Repr_lower (hb' := h) (Nat.le_add_right h 2) t ht.1 _ _
+          exact Repr_lower_all (hb' := h) (Nat.le_add_right h 2) t _ _
             (Repr_mono w sEnc _ (by omega) t v.1 _
               (Repr_stable w sEnc (fun x _ _ => q5 x (by omega) (Or.inl (by omega))) t v.1 _ hr1))) le_rfl)
-  | .list _, ht, _, _, _, _, _, _, _, _, _ | .tbl _, ht, _, _, _, _, _, _, _, _, _ => ht.elim
+  | .list _, _, _, _, _, _, _, ht, _, _, _ | .tbl _, _, _, _, _, _, _, ht, _, _, _ => ht.elim
+
+/-- **The result deserializer** for statically flat types (`tyFlat t`). -/
+theorem des_det (hw : 0 < w) (t : Ty S) (ht : tyFlat t) (o : Nat) (ρ : List Bool) (b : Bool)
+    (R : Nat) (v : t.denote) (ws : List Nat) (hv : ValFitsW w sEnc t v)
+    (henc : t.LooseWordEnc w v ws) (hcode : BlockAt p o (desCode t o ρ b)) :
+    ∃ g, DetB (spec := spec) w M p o (desCode t o ρ b).length (DesPre w R t v ρ b ws) g
+      (DesPost w R t v ρ b ws) (desTime w t v ρ b) :=
+  des_det_valFlat hw t o ρ b R v ws (valFlat_of_tyFlat t ht v) hv henc hcode
 
 end Main
 

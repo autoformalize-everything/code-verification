@@ -14,11 +14,13 @@ public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Proofs.Startup.LibcStartInit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.Exit
+import VerifiedLibraries.MuslRust.Proofs.V4.StartupMainV4
 
 /-!
 # MuslRust `__libc_start_main` & `libc_start_main_stage2` Proofs
 
-Verifies GCC-compiled `libc_start_main_stage2Atom` and `libc_start_mainAtom` in `MuslRust`:
+Verifies GCC-compiled `libc_start_main_stage2Atom` and `libc_start_mainAtom` in `MuslRust` via
+ProofLib V4 (`StartupMainV4`):
 1. `libc_start_main_stage2(main, argc, argv)` (`48`-byte frame): calls `__libc_start_init`
    (`_init` + 3-entry `.init_array`), computes `envp = (argv + (w1 sxtw #3)) + 8`, invokes
    `main(argc, argv, envp)` indirectly via `blr x21`, and passes `x0` to non-returning `exit`.
@@ -30,11 +32,12 @@ Verifies GCC-compiled `libc_start_main_stage2Atom` and `libc_start_mainAtom` in 
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+open VerifiedLibraries.MuslRust.V4
+
+public section
 
 /-- Pure symbol-resolution, veneer-absence, `.init_array` (3 entries), and `.fini_array` (1 entry)
     placement facts for `__libc_start_main`, `libc_start_main_stage2`, `libc_start_init`, and
@@ -57,7 +60,7 @@ structure MuslRustLibcStartMainPlacement (pl : LinkPlacement) : Prop extends
   ven_exit : pl.veneerAt libc_start_main_stage2Atom.id 0x38 = none := by decide
 
 /-- Persistent context for `libc_start_main_stage2Atom` (post-`__init_libc`). -/
-def libcStartMainStage2RustCtx (pl : LinkPlacement)
+@[expose] def libcStartMainStage2RustCtx (pl : LinkPlacement)
     (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
   CodeAtomLoaded libc_start_main_stage2Atom pl ∗
   libcStartInitRustCtx pl (pl.symAddr "__init_array_start") fn0 fn1 fn2 ∗
@@ -70,7 +73,7 @@ instance instSepPersistentLibcStartMainStage2RustCtx (pl : LinkPlacement)
 
 /-- Pre-`__init_libc` persistent context for `libc_start_mainAtom`: purely read-only code, GOT,
     `.init_array`, and `.fini_array` atoms, without requiring `libc.need_locks` to be frozen yet. -/
-def libcStartMainRustCtx (pl : LinkPlacement)
+@[expose] def libcStartMainRustCtx (pl : LinkPlacement)
     (fn0 fn1 fn2 fnFini0 : BitVec 64) : SepProp :=
   CodeAtomLoaded libc_start_mainAtom pl ∗
   CodeAtomLoaded libc_start_main_stage2Atom pl ∗
@@ -99,11 +102,11 @@ theorem libcStartMainRustCtx_to_stage2 (pl : LinkPlacement)
 
 /-- Computes `envp = (argv + (w_argc sxtw #3)) + 8` as constructed by `__libc_start_main`
     and `libc_start_main_stage2`. -/
-def libcStartEnvpPtr (argcReg argvPtr : BitVec 64) : BitVec 64 :=
+@[expose] def libcStartEnvpPtr (argcReg argvPtr : BitVec 64) : BitVec 64 :=
   (argvPtr + ((argcReg.truncate 32).signExtend 64 <<< 3)) + 8#64
 
 /-- Stack bytes required inside `libc_start_main_stage2` (`48` B frame + max of callees). -/
-def stage2StackNeed (sInit mainNeed sFini : Nat) : Nat :=
+@[expose] def stage2StackNeed (sInit mainNeed sFini : Nat) : Nat :=
   48 + max (32 + max 16 sInit) (max mainNeed (32 + max (32 + sFini) 48))
 
 /-- Bundled `.init_array` (3 entries), `.fini_array` (1 entry), and untouched-stdio `exit`
@@ -174,23 +177,15 @@ abbrev MuslRustStage2Hooks.exitSpec {onExit : ProcessOutcome → Prop}
   exitRustSpec onExit pl hk.sFini hk.QFini0 hk.dqOfl hk.dqStdin hk.dqStdout hk.dqStderr hk.dqFile
     hk.fPtr hk.fileBs hk.outBytes hk.errBytes hk.dqFs hk.entries
 
-private theorem zext32_zero : BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 := by decide
-
-private theorem zext32_orr_zero (v : BitVec 64) :
-    BitVec.zeroExtend 64 (BitVec.truncate 32 (0#64 ||| BitVec.zeroExtend 64 (BitVec.truncate 32 v))) =
-      BitVec.zeroExtend 64 (BitVec.truncate 32 v) := by
-  simp [BitVec.zero_or]
+end -- public section
 
 private theorem truncate32_zeroExtend64 (x : BitVec 32) :
     BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x := by
   simp
 
-private theorem sp_sub48_aligned {sp : BitVec 64} (hsp : sp.toNat % 16 = 0)
-    (hbound : 48 ≤ sp.toNat) :
+private theorem sp_sub48_mod16 {sp : BitVec 64} (hsp : sp.toNat % 16 = 0) :
     (sp - 48#64).toNat % 16 = 0 := by
-  have hle : 48#64 ≤ sp := BitVec.le_def.mpr hbound
-  have h48 : (48#64 : BitVec 64).toNat = 48 := rfl
-  rw [BitVec.toNat_sub_of_le hle, h48]; omega
+  bv_omega
 
 private theorem abiCallOk_specialize2 {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx preS postS : SepProp} {spec : AbiSpec} {v0 v1 : BitVec 64}
@@ -262,6 +257,8 @@ private theorem step_atom_blr_dep {onExit : ProcessOutcome → Prop}
   exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
     (sepConj_mono_left _ (hpost rb' hcs))))
 
+public section
+
 /-- `libc_start_main_stage2Atom` runs `__libc_start_init`, invokes `main(argc, argv, envp)`, and
     exits via `exit(ret)`. -/
 theorem libc_start_main_stage2_reaches {onExit : ProcessOutcome → Prop}
@@ -294,19 +291,104 @@ theorem libc_start_main_stage2_reaches {onExit : ProcessOutcome → Prop}
     Entails.trans hr1 (sepConj_elim_right _ _)
   dsimp only [stage2StackNeed] at hcap
   have hcap48 : 48 ≤ cap := by omega
+  have hsp48 : (rb.sp - 48#64).toNat % 16 = 0 := sp_sub48_mod16 hsp
   have hcap_init : (libcStartInitRustSpec hk.sInit hk.P0 hk.P3).stackNeed ≤ cap - 48 := by
     dsimp only [libcStartInitRustSpec]; omega
-  sym_stack_alloc 48
-  have hsp48 : (rb.sp - 48#64).toNat % 16 = 0 := sp_sub48_aligned hsp hsp_bound
+  -- Stage 1 (+0x00..+0x20): V4 prologue lowering
+  let F1 : SepProp := ctx ∗ hk.P0 ∗ R
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded libc_start_main_stage2Atom pl ∗ regsOwn rb ∗ StackBelow rb.sp cap) ∗ F1)
+    (by
+      dsimp only [F1]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hcode_self)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F1 (libc_start_main_stage2_prologue_reaches_v4 pl rb cap hsp hcap48))
+      fun pc1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = pl.atomAddr libc_start_main_stage2Atom.id + 0x24#64⌝ ∗
+      ((∃ₛ rb1 : MachineRegs,
+        ⌜rb1.sp = rb.sp - 48#64 ∧
+          rb1.x19 = BitVec.zeroExtend 64 (rb.x1.truncate 32) ∧
+          rb1.x20 = rb.x2 ∧
+          rb1.x21 = rb.x0 ∧
+          rb1.x22 = (rb.x2 + ((rb.x1.truncate 32).signExtend 64 <<< 3)) + 8#64⌝ ∗
+        regsOwn rb1 ∗ StackBelow (rb.sp - 48#64) (cap - 48)) ∗ F1))
+    (by sep_perm) (Reaches.pure_left fun hpc1 => ?_)
+  subst hpc1
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb1.sp = rb.sp - 48#64 ∧
+        rb1.x19 = BitVec.zeroExtend 64 (rb.x1.truncate 32) ∧
+        rb1.x20 = rb.x2 ∧
+        rb1.x21 = rb.x0 ∧
+        rb1.x22 = (rb.x2 + ((rb.x1.truncate 32).signExtend 64 <<< 3)) + 8#64⌝ ∗
+      (ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 48#64) (cap - 48) ∗ hk.P0 ∗ R))
+    (by dsimp only [F1]; sep_perm)
+    (Reaches.pure_left fun ⟨h1Sp, h1X19, h1X20, h1X21, h1X22⟩ => ?_)
+  -- Stage 2 (+0x24): `bl __libc_start_init`
   have hok_init := libc_start_init_sym_ok hpl.start_init_sym hctx_init
     hpl.init_sym hpl.fall_init hpl.ndef_init hpl.ven_init rfl hpl.init_array_end
     hpl.init_array_bound hk.hs0 hk.hs1 hk.hs2 hk.hx30_0 hk.hx30_1 hk.hx30_2
     hk.hfn0 hk.hfn1 hk.hfn2 hk.hpre0 hk.hpost0 hk.hpre1 hk.hpost1 hk.hpre2 hk.hpost2
-  have hnd_si := hpl.ndef_start_init
-  have hv_si := hpl.ven_start_init
-  sym_steps
-  sym_call hok_init
-  sym_steps 3
+  have hrel_init : relocSiteAt libc_start_main_stage2Atom.relocs 0x24 =
+      some { offset := 0x24, kind := .call26, target := .sym "__libc_start_init" true, addend := 0 } := by
+    decide
+  have htgt_init :
+      pl.callTarget libc_start_main_stage2Atom.id 0x24 (.sym "__libc_start_init" true) =
+        pl.symAddr "__libc_start_init" := by
+    simp [LinkPlacement.callTarget, hpl.ven_start_init, LinkPlacement.targetBase]
+  have h1SpAl : rb1.sp.toNat % 16 = 0 := by rw [h1Sp]; exact hsp48
+  rw [← h1Sp]
+  refine step_atom_call26 (atom := libc_start_main_stage2Atom) (pl := pl) (off := 0x24)
+    (R := R) hcode_self hrel_init (by decide) (by decide)
+    (by simpa [LinkPlacement.isUndefWeakTarget] using hpl.ndef_start_init)
+    (by decide) (by decide) h1SpAl hcap_init (by rw [htgt_init]; exact hok_init)
+    fun rb2 hcs2 => ?_
+  have hpc28 : pl.atomAddr libc_start_main_stage2Atom.id + BitVec.ofNat 64 0x24 + 4#64 =
+      pl.atomAddr libc_start_main_stage2Atom.id + 0x28#64 := by bv_omega
+  rw [hpc28]
+  have h2SpAl : rb2.sp.toNat % 16 = 0 := by rw [hcs2.sp_eq]; exact h1SpAl
+  -- Stage 3 (+0x28..+0x30): V4 `main` argument setup
+  let F2 : SepProp := ctx ∗ StackBelow rb1.sp (cap - 48) ∗ hk.P3 ∗ R
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded libc_start_main_stage2Atom pl ∗ regsOwn rb2) ∗ F2)
+    (by
+      dsimp only [F2, libcStartInitRustSpec]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hcode_self)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F2 (libc_start_main_stage2_prep_main_reaches_v4 pl rb2 h2SpAl))
+      fun pc2 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc2 = pl.atomAddr libc_start_main_stage2Atom.id + 0x34#64⌝ ∗
+      ((∃ₛ rb3 : MachineRegs,
+        ⌜rb3.sp = rb2.sp ∧
+          rb3.x0 = BitVec.zeroExtend 64 (rb2.x19.truncate 32) ∧
+          rb3.x1 = rb2.x20 ∧ rb3.x2 = rb2.x22 ∧ rb3.x21 = rb2.x21⌝ ∗
+        regsOwn rb3) ∗ F2))
+    (by sep_perm) (Reaches.pure_left fun hpc2 => ?_)
+  subst hpc2
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb3 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb3.sp = rb2.sp ∧
+        rb3.x0 = BitVec.zeroExtend 64 (rb2.x19.truncate 32) ∧
+        rb3.x1 = rb2.x20 ∧ rb3.x2 = rb2.x22 ∧ rb3.x21 = rb2.x21⌝ ∗
+      (ctx ∗ regsOwn rb3 ∗ StackBelow rb3.sp (cap - 48) ∗ (hk.P3 ∗ R)))
+    (by
+      dsimp only [F2]
+      refine Entails.trans (by sep_perm : _ ⊢
+        ⌜rb3.sp = rb2.sp ∧
+          rb3.x0 = BitVec.zeroExtend 64 (rb2.x19.truncate 32) ∧
+          rb3.x1 = rb2.x20 ∧ rb3.x2 = rb2.x22 ∧ rb3.x21 = rb2.x21⌝ ∗
+        (ctx ∗ regsOwn rb3 ∗ StackBelow rb1.sp (cap - 48) ∗ (hk.P3 ∗ R))) ?_
+      refine pure_sepConj_elim_left fun h => ?_
+      refine pure_sepConj_intro_left h ?_
+      rw [h.1, hcs2.sp_eq]; exact Entails.refl _)
+    (Reaches.pure_left fun ⟨h3Sp, h3X0, h3X1, h3X2, h3X21⟩ => ?_)
+  -- Stage 4 (+0x34): `blr x21` (`main(argc, argv, envp)`)
   have hcap_main : mainSpec.stackNeed ≤ cap - 48 := by omega
   let mainSpecS : AbiSpec :=
     { stackNeed := mainSpec.stackNeed
@@ -331,40 +413,48 @@ theorem libc_start_main_stage2_reaches {onExit : ProcessOutcome → Prop}
         pure_sepConj_elim_left fun hcs_m => pure_sepConj_intro_left hcs_m
           (sepConj_mono_right _ (sepConj_mono_right _ (hmain_post rb_in rb_main hcs_m hx0 hx1 hx2)))))
       (AbiCallOk.frame R_main hmain rb_in cap_m hsp_m hle_m)
-  apply step_atom_blr_dep (atom := libc_start_main_stage2Atom) (off := 0x34)
-    (rn := .gpr 21#5) (P_cur := hk.P3 ∗ R)
-    (R_frame := ptsTo (rb.sp - 48#64 + 16#64) .full (leBytes64 rb.x19 ++ leBytes64 rb.x20) ∗
-      ptsTo (rb.sp - 48#64 + 32#64) .full (leBytes64 rb.x21 ++ leBytes64 rb.x22) ∗
-      ptsTo (rb.sp - 48#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30))
+  have h3SpAl : rb3.sp.toNat % 16 = 0 := by rw [h3Sp]; exact h2SpAl
+  have h3X0' : rb3.x0 = BitVec.zeroExtend 64 (rb.x1.truncate 32) := by
+    rw [h3X0, hcs2.x19_eq, h1X19, truncate32_zeroExtend64]
+  have h3X1' : rb3.x1 = rb.x2 := by rw [h3X1, hcs2.x20_eq, h1X20]
+  have h3X2' : rb3.x2 = libcStartEnvpPtr rb.x1 rb.x2 := by rw [h3X2, hcs2.x22_eq, h1X22]; rfl
+  have h3Tgt : rb3.readReg64 (.gpr 21#5) = rb.x0 := by
+    change rb3.x21 = rb.x0; rw [h3X21, hcs2.x21_eq, h1X21]
+  refine step_atom_blr_dep (atom := libc_start_main_stage2Atom) (off := 0x34)
+    (rn := .gpr 21#5) (P_cur := hk.P3 ∗ R) (R_frame := emp)
     (postS := fun rb_main => hk.exitSpec.pre rb_main ∗ R_exit)
-    hx30_mainS hcode_self hcap_main ?_ (fun _ _ => Entails.rfl) hok_mainS
-  · sep_cancel
-  · rfl
-  · exact hsp48
-  · intro rb_main hcs_main
-    have hok_exit := exit_sym_ok (dqOfl := hk.dqOfl) (dqStdin := hk.dqStdin)
-      (dqStdout := hk.dqStdout) (dqStderr := hk.dqStderr) (dqFile := hk.dqFile)
-      (outBytes := hk.outBytes) (errBytes := hk.errBytes)
-      (dqFs := hk.dqFs) (entries := hk.entries)
-      hpl.toMuslRustExitPlacement hctx_exit hk.hsFini hk.hx30_fini hk.hfnFini0
-      hk.hpreFini0 hk.hpostFini0 hk.hf_ne hk.huntouched hk.hlock
-    have hv_exit := hpl.ven_exit
-    have hsp_m : rb_main.sp.toNat % 16 = 0 := by rw [hcs_main.sp_eq]; exact hsp48
-    have hcap_exit :
-        (exitRustSpec onExit pl hk.sFini hk.QFini0 hk.dqOfl hk.dqStdin hk.dqStdout hk.dqStderr
-          hk.dqFile hk.fPtr hk.fileBs hk.outBytes hk.errBytes hk.dqFs hk.entries).stackNeed ≤
-          cap - 48 := by
-      change 32 + max (32 + hk.sFini) 48 ≤ cap - 48
-      omega
-    dsimp only [MuslRustStage2Hooks.exitSpec, exitRustSpec]
-    sym_call hok_exit
-    refine Reaches.mono_pre (P' := ⌜False⌝ ∗ emp) ?hpre (Reaches.pure_left False.elim)
-    case hpre => sep_cancel
-  · dsimp only [mainSpecS]
-    refine pure_sepConj_intro_left ⟨?_, ?_, ?_⟩ Entails.rfl
-    · simp_all only [zext32_zero, zext32_orr_zero]
-    · simp_all only
-    · simp_all only [libcStartEnvpPtr]
+    hx30_mainS hcode_self hcap_main
+    (by dsimp only [mainSpecS]; exact pure_sepConj_intro_left ⟨h3X0', h3X1', h3X2'⟩ (Entails.refl _))
+    (fun _ _ => Entails.refl _) hok_mainS (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by sep_perm) h3Tgt h3SpAl fun rb_main hcs_main => ?_
+  -- Stage 5 (+0x38): `bl exit`
+  have hok_exit := exit_sym_ok (dqOfl := hk.dqOfl) (dqStdin := hk.dqStdin)
+    (dqStdout := hk.dqStdout) (dqStderr := hk.dqStderr) (dqFile := hk.dqFile)
+    (outBytes := hk.outBytes) (errBytes := hk.errBytes)
+    (dqFs := hk.dqFs) (entries := hk.entries)
+    hpl.toMuslRustExitPlacement hctx_exit hk.hsFini hk.hx30_fini hk.hfnFini0
+    hk.hpreFini0 hk.hpostFini0 hk.hf_ne hk.huntouched hk.hlock
+  have hrel_exit : relocSiteAt libc_start_main_stage2Atom.relocs 0x38 =
+      some { offset := 0x38, kind := .call26, target := .sym "exit" false, addend := 0 } := by
+    decide
+  have htgt_exit :
+      pl.callTarget libc_start_main_stage2Atom.id 0x38 (.sym "exit" false) = pl.symAddr "exit" := by
+    simp [LinkPlacement.callTarget, hpl.ven_exit, LinkPlacement.targetBase]
+  have hsp_m : rb_main.sp.toNat % 16 = 0 := by rw [hcs_main.sp_eq]; exact h3SpAl
+  have hcap_exit : hk.exitSpec.stackNeed ≤ cap - 48 := by
+    change 32 + max (32 + hk.sFini) 48 ≤ cap - 48; omega
+  refine Reaches.mono_pre
+    (P' := ctx ∗ regsOwn rb_main ∗ StackBelow rb_main.sp (cap - 48) ∗
+      hk.exitSpec.pre { rb_main with x30 := (pl.atomAddr libc_start_main_stage2Atom.id + BitVec.ofNat 64 0x38) + 4#64 } ∗
+      (R_exit ∗ emp))
+    (by
+      dsimp only [MuslRustStage2Hooks.exitSpec, exitRustSpec]
+      sep_perm)
+    (step_atom_call26 (atom := libc_start_main_stage2Atom) (pl := pl) (off := 0x38)
+      (R := R_exit ∗ emp) hcode_self hrel_exit (by decide) (by decide) rfl (by decide)
+      (by decide) hsp_m hcap_exit (by rw [htgt_exit]; exact hok_exit) fun _ _ => ?_)
+  refine Reaches.mono_pre (P' := ⌜False⌝ ∗ emp) (by dsimp only [MuslRustStage2Hooks.exitSpec, exitRustSpec]; sep_cancel)
+    (Reaches.pure_left False.elim)
 
 /-- `libc_start_mainAtom` runs `__init_libc(envp, argv[0])`, absorbs the newly-frozen persistent
     `postCtx` into `ctx ∗ postCtx`, frees its 48-byte frame, and jumps via `br x16` into
@@ -405,35 +495,155 @@ theorem libc_start_main_reaches {onExit : ProcessOutcome → Prop}
   have hcap48 : 48 ≤ cap := by omega
   have hcap_il : initLibcSpec.stackNeed ≤ cap - 48 := by omega
   have hcap_s2 : stage2StackNeed hk.sInit mainSpec.stackNeed hk.sFini ≤ cap := by omega
-  have hv_il := hpl.ven_init_libc
-  sym_stack_alloc 48
-  sym_steps
-  sym_call (abiCallOk_specialize2 hinit_pre hinit_post hinit_libc)
-  sym_steps 8
-  sym_stack_free
-  sym_step
+  -- Stage 1 (+0x00..+0x24): V4 prologue lowering
+  let F1 : SepProp := ctx ∗ preInit ∗ R
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded libc_start_mainAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+      ptsToU64 rb.x2 argv0Dq argv0Ptr) ∗ F1)
+    (by
+      dsimp only [F1]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hcode_lsm)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F1 (libc_start_main_prologue_reaches_v4 pl rb cap argv0Dq argv0Ptr hsp hcap48))
+      fun pc1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = pl.atomAddr libc_start_mainAtom.id + 0x28#64⌝ ∗
+      ((∃ₛ rb1 : MachineRegs,
+        ⌜rb1.sp = rb.sp - 48#64 ∧
+          48 ≤ rb.sp.toNat ∧
+          rb1.x0 = (rb.x2 + ((rb.x1.truncate 32).signExtend 64 <<< 3)) + 8#64 ∧
+          rb1.x1 = argv0Ptr ∧
+          rb1.x19 = rb.x2 ∧
+          rb1.x20 = BitVec.zeroExtend 64 (rb.x1.truncate 32) ∧
+          rb1.x21 = rb.x0⌝ ∗
+        regsOwn rb1 ∗ StackBelow (rb.sp - 48#64) (cap - 48) ∗
+        ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ lsmSavedFrame rb.sp rb) ∗ F1))
+    (by sep_perm) (Reaches.pure_left fun hpc1 => ?_)
+  subst hpc1
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb1 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb1.sp = rb.sp - 48#64 ∧
+        48 ≤ rb.sp.toNat ∧
+        rb1.x0 = (rb.x2 + ((rb.x1.truncate 32).signExtend 64 <<< 3)) + 8#64 ∧
+        rb1.x1 = argv0Ptr ∧
+        rb1.x19 = rb.x2 ∧
+        rb1.x20 = BitVec.zeroExtend 64 (rb.x1.truncate 32) ∧
+        rb1.x21 = rb.x0⌝ ∗
+      (ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 48#64) (cap - 48) ∗
+        (⌜rb1.x0 = libcStartEnvpPtr rb.x1 rb.x2 ∧ rb1.x1 = argv0Ptr⌝ ∗ preInit) ∗
+        (ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ lsmSavedFrame rb.sp rb ∗ R)))
+    (by
+      dsimp only [F1]
+      refine Entails.trans (by sep_perm : _ ⊢
+        ⌜rb1.sp = rb.sp - 48#64 ∧
+          48 ≤ rb.sp.toNat ∧
+          rb1.x0 = (rb.x2 + ((rb.x1.truncate 32).signExtend 64 <<< 3)) + 8#64 ∧
+          rb1.x1 = argv0Ptr ∧
+          rb1.x19 = rb.x2 ∧
+          rb1.x20 = BitVec.zeroExtend 64 (rb.x1.truncate 32) ∧
+          rb1.x21 = rb.x0⌝ ∗
+        (ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 48#64) (cap - 48) ∗ preInit ∗
+          (ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ lsmSavedFrame rb.sp rb ∗ R))) ?_
+      refine pure_sepConj_elim_left fun h => ?_
+      refine pure_sepConj_intro_left h ?_
+      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+        (sepConj_mono_left _ (pure_sepConj_intro_left ⟨h.2.2.1, h.2.2.2.1⟩ (Entails.refl _))))))
+    (Reaches.pure_left fun ⟨h1Sp, hSpBound, _h1X0, _h1X1, h1X19, h1X20, h1X21⟩ => ?_)
+  -- Stage 2 (+0x28): `bl __init_libc`
+  have hok_il := abiCallOk_specialize2 hinit_pre hinit_post hinit_libc
+  have hrel_il : relocSiteAt libc_start_mainAtom.relocs 0x28 =
+      some { offset := 0x28, kind := .call26, target := .sym "__init_libc" false, addend := 0 } := by
+    decide
+  have htgt_il :
+      pl.callTarget libc_start_mainAtom.id 0x28 (.sym "__init_libc" false) =
+        pl.symAddr "__init_libc" := by
+    simp [LinkPlacement.callTarget, hpl.ven_init_libc, LinkPlacement.targetBase]
+  have h1SpAl : rb1.sp.toNat % 16 = 0 := by rw [h1Sp]; exact sp_sub48_mod16 hsp
+  rw [← h1Sp]
+  refine step_atom_call26 (atom := libc_start_mainAtom) (pl := pl) (off := 0x28)
+    (spec := { stackNeed := initLibcSpec.stackNeed
+               pre := fun rb_i => ⌜rb_i.x0 = libcStartEnvpPtr rb.x1 rb.x2 ∧ rb_i.x1 = argv0Ptr⌝ ∗ preInit
+               post := fun _ _ => postCtx ∗ hk.P0 })
+    (R := ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ lsmSavedFrame rb.sp rb ∗ R)
+    hcode_lsm hrel_il (by decide) (by decide) rfl (by decide) (by decide)
+    h1SpAl hcap_il (by rw [htgt_il]; exact hok_il) fun rb2 hcs2 => ?_
+  have hpc2c : pl.atomAddr libc_start_mainAtom.id + BitVec.ofNat 64 0x28 + 4#64 =
+      pl.atomAddr libc_start_mainAtom.id + 0x2c#64 := by bv_omega
+  rw [hpc2c]
+  -- Stage 3 (+0x2c..+0x4c): V4 epilogue + `adrp+add libc_start_main_stage2` + stack free
+  have h2Sp : rb2.sp = rb.sp - 48#64 := by rw [hcs2.sp_eq, h1Sp]
+  let F2 : SepProp := (ctx ∗ postCtx) ∗ hk.P0 ∗ ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ R
+  refine Reaches.mono_pre
+    (P' := (CodeAtomLoaded libc_start_mainAtom pl ∗ regsOwn rb2 ∗
+      StackBelow (rb.sp - 48#64) (cap - 48) ∗ lsmSavedFrame rb.sp rb) ∗ F2)
+    (by
+      dsimp only [F2]
+      rw [h1Sp]
+      refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hcode_lsm)) ?_
+      sep_perm)
+    (Reaches.bind (Reaches.frame F2
+      (libc_start_main_epilogue_reaches_v4 pl rb.sp rb rb2 cap hsp hSpBound hcap48 h2Sp))
+      fun pc2 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜pc2 = pl.atomAddr libc_start_mainAtom.id + 0x50#64⌝ ∗
+      ((∃ₛ rb3 : MachineRegs,
+        ⌜rb3.sp = rb.sp ∧
+          rb3.x0 = rb2.x21 ∧
+          rb3.x1 = BitVec.zeroExtend 64 (rb2.x20.truncate 32) ∧
+          rb3.x2 = rb2.x19 ∧
+          rb3.x16 = pl.atomAddr libc_start_main_stage2Atom.id⌝ ∗
+        regsOwn rb3 ∗ StackBelow rb.sp cap) ∗ F2))
+    (by sep_perm) (Reaches.pure_left fun hpc2 => ?_)
+  subst hpc2
+  refine Reaches.mono_pre (Entails.of_eq (sepExists_sepConj_left _ _))
+    (Reaches.exists_left fun rb3 => ?_)
+  refine Reaches.mono_pre
+    (P' := ⌜rb3.sp = rb.sp ∧
+        rb3.x0 = rb2.x21 ∧
+        rb3.x1 = BitVec.zeroExtend 64 (rb2.x20.truncate 32) ∧
+        rb3.x2 = rb2.x19 ∧
+        rb3.x16 = pl.atomAddr libc_start_main_stage2Atom.id⌝ ∗
+      ((ctx ∗ postCtx) ∗ regsOwn rb3 ∗
+        (StackBelow rb.sp cap ∗ hk.P0 ∗ (ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ R))))
+    (by dsimp only [F2]; sep_perm)
+    (Reaches.pure_left fun ⟨h3Sp, h3X0, h3X1, h3X2, h3X16⟩ => ?_)
+  -- Stage 4 (+0x50): `br x16` → `libc_start_main_stage2_reaches`
+  have hcode_lsm2 : (ctx ∗ postCtx) ⊢ CodeAtomLoaded libc_start_mainAtom pl :=
+    Entails.trans (sepConj_elim_left _ _) hcode_lsm
+  refine step_atom_pure_noReloc (atom := libc_start_mainAtom) (pl := pl) (off := 0x50)
+    hcode_lsm2 (by decide) (by decide) (by decide) (by decide)
+    (by decide : Arm64.decode (word32OfBytesLE libc_start_mainAtom.bytes 0x50) =
+      some (.br (.gpr 16#5)))
+    (by rfl) ?_
+  have hBrTgt : rb3.readReg64 (.gpr 16#5) = pl.atomAddr libc_start_main_stage2Atom.id := h3X16
+  rw [hBrTgt]
   have hctx_s2 : (ctx ∗ postCtx) ⊢ libcStartMainStage2RustCtx pl hk.fn0 hk.fn1 hk.fn2 hk.fnFini0 :=
     Entails.trans (sepConj_mono hctx hpost_locks)
       (libcStartMainRustCtx_to_stage2 pl hk.fn0 hk.fn1 hk.fn2 hk.fnFini0)
+  have h3X0' : rb3.x0 = rb.x0 := by rw [h3X0, hcs2.x21_eq, h1X21]
+  have h3X1' : rb3.x1 = BitVec.zeroExtend 64 (rb.x1.truncate 32) := by
+    rw [h3X1, hcs2.x20_eq, h1X20, truncate32_zeroExtend64]
+  have h3X2' : rb3.x2 = rb.x2 := by rw [h3X2, hcs2.x19_eq, h1X19]
   refine Reaches.mono_pre
-    (P' := (ctx ∗ postCtx) ∗ regsOwn _ ∗ StackBelow rb.sp cap ∗ hk.P0 ∗
+    (P' := (ctx ∗ postCtx) ∗ regsOwn rb3 ∗ StackBelow rb3.sp cap ∗ hk.P0 ∗
       (ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ R))
-    (by sep_cancel) ?_
+    (by rw [h3Sp]; sep_perm) ?_
   exact libc_start_main_stage2_reaches
     (ctx := ctx ∗ postCtx) (R := ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ R)
     (R_main := R_main) (R_exit := R_exit)
-    hpl hk hctx_s2 hsp hcap_s2 hmain hmain_x30
+    hpl hk hctx_s2 (by rw [h3Sp]; exact hsp) hcap_s2 (by rw [h3X0']; exact hmain) hmain_x30
     (fun rb_in hx0 hx1 hx2 => by
-      simp only [zext32_zero, BitVec.zero_or, truncate32_zeroExtend64, libcStartEnvpPtr]
-        at hx0 hx2
+      simp only [h3X1', h3X2', libcStartEnvpPtr, truncate32_zeroExtend64] at hx0 hx1 hx2
       exact hmain_pre rb_in hx0 hx1 hx2)
     (fun rb_in rb_main hcs_m hx0 hx1 hx2 => by
-      simp only [zext32_zero, BitVec.zero_or, truncate32_zeroExtend64, libcStartEnvpPtr]
-        at hx0 hx2
+      simp only [h3X1', h3X2', libcStartEnvpPtr, truncate32_zeroExtend64] at hx0 hx1 hx2
       exact hmain_post rb_in rb_main hcs_m hx0 hx1 hx2)
 
 /-- Non-returning AAPCS64 contract for `__libc_start_main`. -/
-def libcStartMainRustSpec (mainAddr argcReg argvPtr : BitVec 64)
+@[expose] def libcStartMainRustSpec (mainAddr argcReg argvPtr : BitVec 64)
     (argv0Dq : Dfrac) (argv0Ptr : BitVec 64)
     (sInit sFini : Nat) (initLibcSpec mainSpec : AbiSpec)
     (preInit R : SepProp) : AbiSpec where
@@ -489,6 +699,6 @@ theorem libc_start_main_sym_ok {onExit : ProcessOutcome → Prop}
   exact libc_start_main_reaches hpl hk hctx hsp (Nat.le_refl _)
     hinit_libc hinit_pre hinit_post hpost_locks hmain hmain_x30 hmain_pre hmain_post
 
-end VerifiedLibraries.MuslRust
+end -- public section
 
-end
+end VerifiedLibraries.MuslRust

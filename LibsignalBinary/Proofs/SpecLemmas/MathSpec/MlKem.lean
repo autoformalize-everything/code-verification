@@ -129,14 +129,14 @@ theorem toTq_zeroPoly : toTq zeroPoly = 0 := by
 theorem toRq_polyAdd (a b : Poly) : toRq (polyAdd a b) = toRq a + toRq b := by
   unfold toRq polyAdd
   rw [← map_add, ← Finset.sum_add_distrib]
-  congr 1
+  apply congrArg (AdjoinRoot.mk ringModPoly)
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [getD_ofFn _ _ _ j.isLt, natCast_mod_q, Nat.cast_add, map_add, add_mul]
 
 theorem toRq_polySub (a b : Poly) : toRq (polySub a b) = toRq a - toRq b := by
   unfold toRq polySub
   rw [← map_sub, ← Finset.sum_sub_distrib]
-  congr 1
+  apply congrArg (AdjoinRoot.mk ringModPoly)
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [getD_ofFn _ _ _ j.isLt, natCast_mod_q]
   have hle : b.getD j.val 0 % mlkemQ ≤ a.getD j.val 0 + mlkemQ := by
@@ -969,7 +969,7 @@ theorem polyNtt_polyInvNtt_coeff (g : Poly) (hcan : PolyCanonical g) (idx : Nat)
 theorem toRq_polyInvNtt_polyNtt (f : Poly) (hsz : f.size = 256) :
     toRq (polyInvNtt (polyNtt f)) = toRq f := by
   unfold toRq
-  congr 1
+  apply congrArg (AdjoinRoot.mk ringModPoly)
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [polyInvNtt_polyNtt_coeff f hsz j.val j.isLt]
 

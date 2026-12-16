@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.ISA.Syntax
+public import Arm64.Trusted.ISA.SveDecode
 
 /-!
 # `Arm64.Trusted.ISA.Decode`: AArch64 32-Bit Machine Instruction Decoder
@@ -624,7 +625,7 @@ def decode (w : BitVec 32) : Option Instr :=
     some (.prfm (w.extractLsb' 0 5) (.UnscaledOffset rn (imm9.signExtend 64)))
   else if (w &&& 0xffe00c00#32) == 0xf8a00800#32 then
     let extBits := w.extractLsb' 13 3
-    if !extBits.getLsbD 1 then none
+    if !extBits.getLsbD 1 || w.extractLsb' 3 2 == 3#2 then none
     else
       let rm := Reg.fromZRBits (w.extractLsb' 16 5)
       let ext := ExtendType.ofBits extBits
@@ -1292,7 +1293,13 @@ def decode (w : BitVec 32) : Option Instr :=
     let rd : BitVec 5 := w.extractLsb' 0 5
     some (.fpFixedConv sfBit ftype rmode opcode scale rn rd)
 
-  -- 50. AdvSIMD vector/scalar by indexed element (`simdElem`) and scalar AdvSIMD (`simdScalar`).
+  -- 50. ARMv9 SVE / SVE2 (`op0 = 0b0010`: bits[28:25] == 0b0010; architecturally disjoint from
+  --     all base/FP/AdvSIMD encodings above, placed last so symbolic non-SVE decode lemmas reduce
+  --     without encountering an extra leading guard).
+  else if (w &&& 0x1e000000#32) == 0x04000000#32 then
+    (Sve.decode w).map .sve
+
+  -- 51. AdvSIMD vector/scalar by indexed element (`simdElem`) and scalar AdvSIMD (`simdScalar`).
   else
     match decodeSimdElem w with
     | some op => some (.simdElem op)
@@ -1436,7 +1443,7 @@ def describeUnsupportedWord (w : BitVec 32) : String :=
     s!"unsupported AdvSIMD encoding class single-structure LD1-LD4/ST1-ST4 (insn {insnHex}, q={q} L={isLoad} R={rBit} opcode={opcode} size={size}) — not modeled in Arm64/Trusted/ISA"
   -- 12. SVE (`op0 = 0010`)
   else if (w &&& 0x1e000000#32) == 0x04000000#32 then
-    s!"unsupported SVE instruction (insn {insnHex}) — SVE not modeled in Arm64/Trusted/ISA"
+    s!"unsupported SVE instruction (insn {insnHex}) — encoding not modeled in Arm64/Trusted/ISA/SveDecode"
   else
     s!"unsupported instruction encoding (insn {insnHex}) — not modeled in Arm64/Trusted/ISA"
 

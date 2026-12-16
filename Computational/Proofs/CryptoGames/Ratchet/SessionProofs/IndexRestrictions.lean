@@ -13,7 +13,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInst
 public import Computational.Proofs.CryptoGames.SM.ReductionsQueries -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.FSAEAD.AeadRedBound
 public import Computational.Proofs.CryptoGames.FSAEAD.PubProofDefs
-import Computational.Proofs.GameHop.StateSim
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.PubToAD
 
 /-!
 # Query and AD-class preservation for `FSAEAD.pubRed`
@@ -66,97 +66,21 @@ variable {SS RS AD Pub M C : Type}
 theorem pubRed_makesAtMostDecQueries (pubOf : C → Option Pub)
     (A : FSAEAD.Adversary SS RS AD (Pub × M) C) {qd : ℕ}
     (hqd : FSAEAD.MakesAtMostDecQueries A qd) :
-    FSAEAD.MakesAtMostDecQueries (FSAEAD.pubRed pubOf A) qd := by
-  unfold FSAEAD.MakesAtMostDecQueries FSAEAD.pubRed
-  rw [StateT.run'_eq]; refine (isQueryBoundP_map_iff _ _ _).mpr ?_
-  simpa only [Nat.mul_one] using
-    Computational.Proofs.GameHop.StateSim.isQueryBoundP_simulateQ_stateT_inv
-      (FSAEAD.pubRedImpl pubOf) (fun _ _ => True) 1
-      (fun t _ _ hp _ => ⟨by
-        rcases t with n | (((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩)
-        · cases hp
-        · cases hp
-        · cases hp
-        · cases hp
-        · cases hp
-        · unfold FSAEAD.pubRedImpl FSAEAD.deliverQuery; dsimp only
-          cases pubOf c with
-          | none => simp
-          | some _ =>
-            simp only [stateT_lift_run, bind_assoc]
-            exact isQueryBoundP_query_bind_pure_one _ _
-        · unfold FSAEAD.pubRedImpl FSAEAD.injectQuery; dsimp only
-          cases pubOf c with
-          | none => simp [StateT.run_get]
-          | some _ =>
-            simp only [stateT_lift_run, bind_assoc]
-            exact isQueryBoundP_query_bind_pure_one _ _,
-        fun _ _ => trivial⟩)
-      (fun t _ _ hnp _ => ⟨by
-        rcases t with n | (((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩)
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.isDecQuery]) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.isDecQuery]) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.isDecQuery]) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.isDecQuery]) _
-        · unfold FSAEAD.pubRedImpl FSAEAD.corruptReceiverQuery
-          simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
-          rw [query_eq_liftM, isQueryBoundP_query_bind_iff]
-          refine ⟨Or.inl (by simp [FSAEAD.isDecQuery]), fun r => by cases r <;> simp⟩
-        · exact absurd rfl hnp
-        · exact absurd rfl hnp, fun _ _ => trivial⟩)
-      A qd hqd false trivial
+    FSAEAD.MakesAtMostDecQueries (FSAEAD.pubRed pubOf A) qd :=
+  PubToAD.pubRed_queryBound_transfer pubOf A hqd
+    (fun _ _ => by simp [FSAEAD.isDecQuery])
+    (fun _ _ _ => by simp [FSAEAD.isDecQuery])
+    (fun _ _ _ _ => by simp [FSAEAD.isDecQuery])
+    (fun _ _ => by simp [FSAEAD.isDecQuery])
+    (fun _ _ => by simp [FSAEAD.isDecQuery])
+    (fun _ _ _ h _ => absurd rfl h) (fun _ _ _ h _ => absurd rfl h)
 
 theorem pubRed_adClassConst {κ : Type} [DecidableEq κ] (cls : AD → κ)
     (pubOf : C → Option Pub) (A : FSAEAD.Adversary SS RS AD (Pub × M) C)
     (hcls : FSAEAD.AllQueriesInOneADClass cls A) :
-    FSAEAD.AllQueriesInOneADClass (fun ap : AD × Pub => cls ap.1) (FSAEAD.pubRed pubOf A) := by
-  rcases hcls with ⟨k₀, hk₀⟩; refine ⟨k₀, ?_⟩
-  unfold FSAEAD.pubRed; rw [StateT.run'_eq]; refine (isQueryBoundP_map_iff _ _ _).mpr ?_
-  simpa using
-    Computational.Proofs.GameHop.StateSim.isQueryBoundP_simulateQ_stateT_inv
-      (FSAEAD.pubRedImpl pubOf) (fun n _ => n = 0) 0
-      (fun _ _ _ _ hm => nomatch hm)
-      (fun t _ _ hnp hn => ⟨by
-        rcases t with n | (((((⟨a, pm⟩ | ⟨a, pm₀, pm₁⟩) | u) | u) | ⟨a, c⟩) | ⟨a, c⟩)
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.queryADOutsideClass]) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simpa [FSAEAD.queryADOutsideClass] using hnp) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simpa [FSAEAD.queryADOutsideClass] using hnp) _
-        · exact isQueryBoundP_query_bind_pure_zero _ (by simp [FSAEAD.queryADOutsideClass]) _
-        · unfold FSAEAD.pubRedImpl FSAEAD.corruptReceiverQuery
-          simp only [StateT.run_bind, stateT_lift_run, bind_assoc]
-          rw [query_eq_liftM, isQueryBoundP_query_bind_iff]
-          refine ⟨Or.inl (by simp [FSAEAD.queryADOutsideClass]), fun r => by cases r <;> simp⟩
-        · unfold FSAEAD.pubRedImpl FSAEAD.deliverQuery; dsimp only
-          cases pubOf c with
-          | none => simp
-          | some p =>
-            simp only [stateT_lift_run, bind_assoc]
-            exact isQueryBoundP_query_bind_pure_zero _ (by simpa [FSAEAD.queryADOutsideClass] using hnp) _
-        · unfold FSAEAD.pubRedImpl FSAEAD.injectQuery; dsimp only
-          cases pubOf c with
-          | none => simp [StateT.run_get]
-          | some p =>
-            simp only [stateT_lift_run, bind_assoc]
-            exact isQueryBoundP_query_bind_pure_zero _ (by simpa [FSAEAD.queryADOutsideClass] using hnp) _,
-        fun _ _ => hn⟩)
-      A 0 hk₀ false rfl
+    FSAEAD.AllQueriesInOneADClass (fun ap : AD × Pub => cls ap.1) (FSAEAD.pubRed pubOf A) :=
+  PubToAD.pubRed_adClassConst cls pubOf A hcls
 
 end PubRed
-
-section IdxBound
-
-variable {CK MK AD M C : Type}
-
-local notation "St" => HSt CK MK AD M C
-local notation "HS" => HState CK MK AD M C
-local notation "RMo" => RM CK MK AD M C
-
-end IdxBound
-
-section Main
-
-variable {Pt : Type}
-
-end Main
 
 end CryptoGames.LibsignalSM.Proofs.IndexRestrictions

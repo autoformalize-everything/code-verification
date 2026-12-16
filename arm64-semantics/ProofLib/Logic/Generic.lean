@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Core.MachineSemantics
 public import ProofLib.Logic.Core
+public import ProofLib.Logic.GenericCore
 import ProofLib.Core.World
 import ProofLib.Core.GenericModel
 
@@ -18,18 +19,19 @@ import ProofLib.Core.GenericModel
 # Sealed OS-Portable Separation Logic & Reactive Safety (`ProofLib.Logic.Generic`)
 
 - **Layer / Role**: Sealed public logic boundary (`ProofLib:Proof`, zero `Iris` public exports).
-- **Purpose**: Wraps `AtomSep`'s OS-parameterized camera (`WorldURFor W`) and relational execution
-  judgments (`ProofLib.Core.GenericModel`, imported privately) behind an opaque proposition type
-  `SepPropFor W` (`private mk ::`), providing:
-  1. Universal BI connectives, basic updates, and persistence for any `W : WorldModel`.
+- **Purpose**: Specializes the ISA-neutral sealed OS-portable separation logic
+  (`ProofLib.Logic.GenericCore`) to AArch64 (`WorldModel`, `MachineModel`, `MachineRegs`,
+  `Arm64.decode`, `evalPureInstr?`), providing:
+  1. Universal BI connectives, basic updates, and persistence for any AArch64 `W : WorldModel`.
   2. Universal AArch64 CPU assertions (`regsOwnFor`, `tpidrOwnFor`, `ptsToFor`, `ptsToUninitFor`,
      `codeAtFor`, `StackBelowFor`) alongside pluggable OS ownership (`osOwnFor`).
   3. Sealed finite (`ReachesFor`), partial (`ReachesOrRunsForever`), step-indexed
      (`SafeForHorizon`), and reactive/non-terminating (`SafeForever`) judgments with unconditional
-     lifting, coinductive loop safety (`SafeForever.coind_loop`), and OS-portable `AbiSpecFor` /
-     `AbiCallOkFor` (composing terminating callees directly inside `SafeForever` loops!).
-  4. End-to-end adequacy (`ReachesFor.adequate`, `SafeForever.adequate_reachable`) and bridges
-     back to Linux `ProcessRunsTo` / `ProcessPartialRunsTo`.
+     lifting, coinductive loop safety (`SafeForever.coind_loop`), AArch64 pure-instruction step
+     rules, and OS-portable `AbiSpecFor` / `AbiCallOkFor` (composing terminating callees directly
+     inside `SafeForever` loops).
+  4. End-to-end adequacy (`ReachesFor.adequate_cpu_os`, `SafeForever.adequate_reachable_cpu_os`)
+     and bridges back to Linux `ProcessRunsTo` / `ProcessPartialRunsTo`.
 -/
 
 public section
@@ -40,309 +42,223 @@ namespace AtomSep
 
 open Arm64 Arm64.Process
 
-private def dfracToIris : Dfrac → Iris.DFrac
-  | .own q => .own ⟨q.val, q.pos⟩
-  | .discarded => .discard
-
 /-! ## 1. Sealed `SepPropFor W` & BI Connectives -/
 
-/-- Sealed separation-logic assertion over any pluggable `W : WorldModel` (zero `Iris` exposed). -/
-structure SepPropFor (W : WorldModel) where
-  private mk ::
-  private raw : Iris.UPred (WorldURFor W)
+/-- Sealed separation-logic assertion over any pluggable AArch64 `W : WorldModel`
+    (zero `Iris` exposed). -/
+abbrev SepPropFor (W : WorldModel) : Type := SepPropForCore W
 
 /-- Entailment between `SepPropFor W` assertions. -/
-def EntailsFor {W : WorldModel} (P Q : SepPropFor W) : Prop :=
-  Iris.BI.BIBase.Entails P.raw Q.raw
+abbrev EntailsFor {W : WorldModel} (P Q : SepPropFor W) : Prop := EntailsForCore P Q
 
 /-- Propositional equality from mutual entailment. -/
 theorem EntailsFor.antisymm {W : WorldModel} {P Q : SepPropFor W}
-    (h1 : EntailsFor P Q) (h2 : EntailsFor Q P) : P = Q := by
-  cases P; cases Q
-  exact congrArg SepPropFor.mk (Iris.BI.BIBase.BiEntails.mk h1 h2).to_eq
+    (h1 : EntailsFor P Q) (h2 : EntailsFor Q P) : P = Q :=
+  EntailsForCore.antisymm h1 h2
 
 theorem EntailsFor.rfl {W : WorldModel} {P : SepPropFor W} : EntailsFor P P :=
-  Iris.BI.BIBase.Entails.refl P.raw
+  EntailsForCore.rfl
 
 theorem EntailsFor.trans {W : WorldModel} {P Q R : SepPropFor W}
     (h1 : EntailsFor P Q) (h2 : EntailsFor Q R) : EntailsFor P R :=
-  Iris.BI.BIBase.Entails.trans h1 h2
+  EntailsForCore.trans h1 h2
 
 theorem EntailsFor.of_eq {W : WorldModel} {P Q : SepPropFor W} (h : P = Q) :
     EntailsFor P Q :=
-  h ▸ EntailsFor.rfl
+  EntailsForCore.of_eq h
 
 /-- Empty spatial assertion `emp`. -/
-def empFor (W : WorldModel) : SepPropFor W := ⟨Iris.BI.BIBase.emp⟩
+abbrev empFor (W : WorldModel) : SepPropFor W := empForCore W
 
 /-- Pure assertion `⌜φ⌝`. -/
-def pureFor (W : WorldModel) (φ : Prop) : SepPropFor W := ⟨Iris.BI.BIBase.pure φ⟩
+abbrev pureFor (W : WorldModel) (φ : Prop) : SepPropFor W := pureForCore W φ
 
 /-- Separating conjunction `P ∗ Q`. -/
-def sepConjFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.sep P.raw Q.raw⟩
+abbrev sepConjFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W := sepConjForCore P Q
 
 /-- Magic wand `P -∗ Q`. -/
-def sepImpFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.wand P.raw Q.raw⟩
+abbrev sepImpFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W := sepImpForCore P Q
 
 /-- Intuitionistic conjunction `P ∧ Q`. -/
-def sepAndFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.and P.raw Q.raw⟩
+abbrev sepAndFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W := sepAndForCore P Q
 
 /-- Intuitionistic disjunction `P ∨ Q`. -/
-def sepOrFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.or P.raw Q.raw⟩
+abbrev sepOrFor {W : WorldModel} (P Q : SepPropFor W) : SepPropFor W := sepOrForCore P Q
 
 /-- Existential quantification `∃ x, Φ x`. -/
-def sepExistsFor {W : WorldModel} {α : Sort _} (Φ : α → SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.exists (fun x => (Φ x).raw)⟩
+abbrev sepExistsFor {W : WorldModel} {α : Sort _} (Φ : α → SepPropFor W) : SepPropFor W :=
+  sepExistsForCore Φ
 
 /-- Universal quantification `∀ x, Φ x`. -/
-def sepForallFor {W : WorldModel} {α : Sort _} (Φ : α → SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BI.BIBase.forall (fun x => (Φ x).raw)⟩
+abbrev sepForallFor {W : WorldModel} {α : Sort _} (Φ : α → SepPropFor W) : SepPropFor W :=
+  sepForallForCore Φ
 
 /-- Basic update modality `|==> P`. -/
-def bupdFor {W : WorldModel} (P : SepPropFor W) : SepPropFor W :=
-  ⟨Iris.BUpd.bupd P.raw⟩
+abbrev bupdFor {W : WorldModel} (P : SepPropFor W) : SepPropFor W := bupdForCore P
 
 /-- Persistence witness for a sealed `SepPropFor W` assertion. -/
-class SepPersistentFor {W : WorldModel} (P : SepPropFor W) : Prop where
-  private raw_pers : Iris.BI.Persistent P.raw
+abbrev SepPersistentFor {W : WorldModel} (P : SepPropFor W) : Prop := SepPersistentForCore P
 
 theorem sepConjFor_comm {W : WorldModel} (P Q : SepPropFor W) :
     sepConjFor P Q = sepConjFor Q P :=
-  EntailsFor.antisymm Iris.BI.sep_symm Iris.BI.sep_symm
+  sepConjForCore_comm P Q
 
 theorem sepConjFor_assoc {W : WorldModel} (P Q R : SepPropFor W) :
     sepConjFor (sepConjFor P Q) R = sepConjFor P (sepConjFor Q R) :=
-  EntailsFor.antisymm Iris.BI.sep_assoc.mp Iris.BI.sep_assoc.mpr
+  sepConjForCore_assoc P Q R
 
 theorem empFor_sepConj {W : WorldModel} (P : SepPropFor W) :
     sepConjFor (empFor W) P = P :=
-  EntailsFor.antisymm Iris.BI.emp_sep.mp Iris.BI.emp_sep.mpr
+  empForCore_sepConj P
 
 theorem sepConj_empFor {W : WorldModel} (P : SepPropFor W) :
     sepConjFor P (empFor W) = P :=
-  EntailsFor.antisymm Iris.BI.sep_emp.mp Iris.BI.sep_emp.mpr
+  sepConj_empForCore P
 
 theorem sepConjFor_mono {W : WorldModel} {P1 P2 Q1 Q2 : SepPropFor W}
     (h1 : EntailsFor P1 P2) (h2 : EntailsFor Q1 Q2) :
     EntailsFor (sepConjFor P1 Q1) (sepConjFor P2 Q2) :=
-  Iris.BI.sep_mono h1 h2
+  sepConjForCore_mono h1 h2
 
 theorem sepConjFor_elim_left {W : WorldModel} (P Q : SepPropFor W) :
     EntailsFor (sepConjFor P Q) P :=
-  Iris.BI.sep_elim_left
+  sepConjForCore_elim_left P Q
 
 theorem sepConjFor_elim_right {W : WorldModel} (P Q : SepPropFor W) :
     EntailsFor (sepConjFor P Q) Q :=
-  Iris.BI.sep_elim_right
+  sepConjForCore_elim_right P Q
 
 theorem pureFor_sepConj_intro_left {W : WorldModel} {φ : Prop} {P Q : SepPropFor W}
     (hφ : φ) (h : EntailsFor P Q) :
     EntailsFor P (sepConjFor (pureFor W φ) Q) :=
-  pure_sep_intro_l_for hφ h
+  pureForCore_sepConj_intro_left hφ h
 
 theorem pureFor_sepConj_elim_left {W : WorldModel} {φ : Prop} {P Q : SepPropFor W}
     (h : φ → EntailsFor P Q) :
     EntailsFor (sepConjFor (pureFor W φ) P) Q :=
-  pure_sep_elim_l_for h
+  pureForCore_sepConj_elim_left h
 
 theorem sepExistsFor_intro {W : WorldModel} {α : Sort _} (Φ : α → SepPropFor W) (x : α) :
     EntailsFor (Φ x) (sepExistsFor Φ) :=
-  Iris.BI.exists_intro (Ψ := fun a => (Φ a).raw) x
+  sepExistsForCore_intro Φ x
 
 theorem sepExistsFor_elim {W : WorldModel} {α : Sort _} {Φ : α → SepPropFor W} {Q : SepPropFor W}
     (h : ∀ x, EntailsFor (Φ x) Q) :
     EntailsFor (sepExistsFor Φ) Q :=
-  Iris.BI.exists_elim h
+  sepExistsForCore_elim h
 
 theorem sepImpFor_intro {W : WorldModel} {P Q R : SepPropFor W}
     (h : EntailsFor (sepConjFor P Q) R) :
     EntailsFor P (sepImpFor Q R) :=
-  Iris.BI.wand_intro h
+  sepImpForCore_intro h
 
 theorem sepImpFor_elim {W : WorldModel} {P Q R : SepPropFor W}
     (h : EntailsFor P (sepImpFor Q R)) :
     EntailsFor (sepConjFor P Q) R :=
-  Iris.BI.wand_elim h
+  sepImpForCore_elim h
 
 theorem bupdFor_intro {W : WorldModel} (P : SepPropFor W) :
     EntailsFor P (bupdFor P) :=
-  Iris.BIUpdate.intro
+  bupdForCore_intro P
 
 theorem bupdFor_mono {W : WorldModel} {P Q : SepPropFor W} (h : EntailsFor P Q) :
     EntailsFor (bupdFor P) (bupdFor Q) :=
-  Iris.BIUpdate.mono h
+  bupdForCore_mono h
 
 theorem bupdFor_trans {W : WorldModel} (P : SepPropFor W) :
     EntailsFor (bupdFor (bupdFor P)) (bupdFor P) :=
-  Iris.BIUpdate.trans
+  bupdForCore_trans P
 
 theorem bupdFor_frame_right {W : WorldModel} (P Q : SepPropFor W) :
     EntailsFor (sepConjFor (bupdFor P) Q) (bupdFor (sepConjFor P Q)) :=
-  Iris.BIUpdate.frame_right
+  bupdForCore_frame_right P Q
 
-theorem persFor_dup {W : WorldModel} (P : SepPropFor W) [hP : SepPersistentFor P] :
+theorem persFor_dup {W : WorldModel} (P : SepPropFor W) [SepPersistentFor P] :
     P = sepConjFor P P :=
-  letI := hP.raw_pers
-  EntailsFor.antisymm
-    ((Iris.BI.and_intro (Iris.BI.persistent (P := P.raw)) .rfl).trans
-      (Iris.BI.persistently_and_imp_sep.trans (Iris.BI.sep_mono_left Iris.BI.persistently_elim)))
-    (Iris.BI.sep_elim_left)
-
-instance instSepPersistentForPure {W : WorldModel} {φ : Prop} :
-    SepPersistentFor (pureFor W φ) := by
-  refine ⟨?_⟩
-  dsimp only [pureFor]
-  exact inferInstance
-
-instance instSepPersistentForEmp {W : WorldModel} :
-    SepPersistentFor (empFor W) := by
-  refine ⟨?_⟩
-  dsimp only [empFor]
-  exact inferInstance
-
-instance instSepPersistentForSepConj {W : WorldModel} {P Q : SepPropFor W}
-    [hP : SepPersistentFor P] [hQ : SepPersistentFor Q] :
-    SepPersistentFor (sepConjFor P Q) := by
-  letI := hP.raw_pers
-  letI := hQ.raw_pers
-  refine ⟨?_⟩
-  dsimp only [sepConjFor]
-  exact inferInstance
+  persForCore_dup P
 
 /-! ## 2. Universal CPU & Pluggable OS Resource Assertions -/
 
 /-- Exclusive ownership of the architectural AArch64 register bank (`x0`–`x30`, `sp`, NZCV, SIMD). -/
-def regsOwnFor (W : WorldModel) (rb : MachineRegs) : SepPropFor W :=
-  ⟨ownCpuFragFor W (cpuFragRegs rb)⟩
+abbrev regsOwnFor (W : WorldModel) (rb : MachineRegs) : SepPropFor W := regsOwnForCore W rb
 
 /-- Fractional/persistent ownership of `TPIDR_EL0`. -/
-def tpidrOwnFor (W : WorldModel) (dq : Dfrac) (tp : BitVec 64) : SepPropFor W :=
-  ⟨ownCpuFragFor W (cpuFragTpidr (dfracToIris dq) tp)⟩
+abbrev tpidrOwnFor (W : WorldModel) (dq : Dfrac) (tp : BitVec 64) : SepPropFor W :=
+  tpidrOwnForCore W dq tp
 
 /-- Fractional/persistent ownership of initialized data bytes `[addr, addr + bs.length)`. -/
-def ptsToFor (W : WorldModel) (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
+abbrev ptsToFor (W : WorldModel) (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
     SepPropFor W :=
-  ⟨ownCpuFragFor W (cpuFragPtsTo addr (dfracToIris dq) bs)⟩
+  ptsToForCore W addr dq bs
 
 /-- Exclusive ownership of uninitialized writable bytes `[addr, addr + len)`. -/
-def ptsToUninitFor (W : WorldModel) (addr : BitVec 64) (len : Nat) : SepPropFor W :=
-  ⟨ownCpuFragFor W (cpuFragPtsToUninit addr len)⟩
+abbrev ptsToUninitFor (W : WorldModel) (addr : BitVec 64) (len : Nat) : SepPropFor W :=
+  ptsToUninitForCore W addr len
 
 /-- Persistent ownership of frozen read-execute instruction bytes `[addr, addr + bs.length)`. -/
-def codeAtFor (W : WorldModel) (addr : BitVec 64) (bs : List (BitVec 8)) : SepPropFor W :=
-  ⟨ownCpuFragFor W (cpuFragCodeAt addr bs)⟩
+abbrev codeAtFor (W : WorldModel) (addr : BitVec 64) (bs : List (BitVec 8)) : SepPropFor W :=
+  codeAtForCore W addr bs
 
 /-- Pluggable OS resource ownership for any `os : W.OsUR.Carrier`. -/
-def osOwnFor (W : WorldModel) (os : W.OsUR.Carrier) : SepPropFor W :=
-  ⟨ownOsFor W os⟩
+abbrev osOwnFor (W : WorldModel) (os : W.OsUR.Carrier) : SepPropFor W := osOwnForCore W os
 
 /-- Exclusive stack space of `n` uninitialized bytes immediately below `sp`. -/
-def StackBelowFor (W : WorldModel) (sp : BitVec 64) (n : Nat) : SepPropFor W :=
-  sepConjFor (pureFor W (n ≤ sp.toNat)) (ptsToUninitFor W (sp - BitVec.ofNat 64 n) n)
-
-instance instSepPersistentForCodeAt {W : WorldModel} {addr : BitVec 64} {bs : List (BitVec 8)} :
-    SepPersistentFor (codeAtFor W addr bs) := by
-  refine ⟨?_⟩
-  haveI : Iris.CMRA.CoreId
-      (machineFragWorldFor W (MachineFragFor.ofCpuOs (cpuFragCodeAt addr bs) Iris.UCMRA.unit)) :=
-    coreId_cpuFragCodeAtFor W addr bs
-  dsimp only [codeAtFor, ownCpuFragFor, ownFragFor]
-  exact inferInstance
-
-instance instSepPersistentForPtsToDiscarded {W : WorldModel} {addr : BitVec 64}
-    {bs : List (BitVec 8)} :
-    SepPersistentFor (ptsToFor W addr .discarded bs) := by
-  refine ⟨?_⟩
-  haveI : Iris.CMRA.CoreId
-      (machineFragWorldFor W (MachineFragFor.ofCpuOs (cpuFragPtsTo addr .discard bs) Iris.UCMRA.unit)) :=
-    coreId_cpuFragPtsTo_discardFor W addr bs
-  dsimp only [ptsToFor, dfracToIris, ownCpuFragFor, ownFragFor]
-  exact inferInstance
-
-instance instSepPersistentForTpidrDiscarded {W : WorldModel} {tp : BitVec 64} :
-    SepPersistentFor (tpidrOwnFor W .discarded tp) := by
-  refine ⟨?_⟩
-  haveI : Iris.CMRA.CoreId
-      (machineFragWorldFor W (MachineFragFor.ofCpuOs (cpuFragTpidr .discard tp) Iris.UCMRA.unit)) :=
-    coreId_cpuFragTpidr_discardFor W tp
-  dsimp only [tpidrOwnFor, dfracToIris, ownCpuFragFor, ownFragFor]
-  exact inferInstance
+abbrev StackBelowFor (W : WorldModel) (sp : BitVec 64) (n : Nat) : SepPropFor W :=
+  StackBelowForCore W sp n
 
 theorem osOwnFor_op (W : WorldModel) (o1 o2 : W.OsUR.Carrier) :
-    osOwnFor W (W.OsUR.op o1 o2) = sepConjFor (osOwnFor W o1) (osOwnFor W o2) := by
-  unfold osOwnFor sepConjFor
-  exact congrArg SepPropFor.mk (ownOsFor_op W o1 o2)
+    osOwnFor W (W.OsUR.op o1 o2) = sepConjFor (osOwnFor W o1) (osOwnFor W o2) :=
+  osOwnForCore_op W o1 o2
 
 theorem osOwnFor_unit (W : WorldModel) :
-    osOwnFor W W.OsUR.unit = empFor W := by
-  unfold osOwnFor empFor ownOsFor
-  have h : (MachineFragFor.ofCpuOs {} ⟨W.OsUR.unit⟩ : MachineFragFor (DiscreteUCMRA.Wrap W.OsUR)) =
-      Iris.UCMRA.unit := rfl
-  rw [h]
-  exact congrArg SepPropFor.mk (ownFragFor_unit W)
+    osOwnFor W W.OsUR.unit = empFor W :=
+  osOwnForCore_unit W
 
 theorem codeAtFor_append (W : WorldModel) (addr : BitVec 64) (bs1 bs2 : List (BitVec 8))
     (h : bs1.length + bs2.length ≤ 2 ^ 64) :
     codeAtFor W addr (bs1 ++ bs2) =
-      sepConjFor (codeAtFor W addr bs1) (codeAtFor W (addr + BitVec.ofNat 64 bs1.length) bs2) := by
-  have hcpu : cpuFragCodeAt addr (bs1 ++ bs2) =
-      cpuFragCodeAt addr bs1 • cpuFragCodeAt (addr + BitVec.ofNat 64 bs1.length) bs2 :=
-    congrArg MachineFragFor.cpu (fragCodeAt_append h)
-  unfold codeAtFor sepConjFor
-  rw [hcpu]
-  exact congrArg SepPropFor.mk (ownCpuFragFor_op W _ _)
+      sepConjFor (codeAtFor W addr bs1) (codeAtFor W (addr + BitVec.ofNat 64 bs1.length) bs2) :=
+  codeAtForCore_append W addr bs1 bs2 h
 
 theorem ptsToUninitFor_zero (W : WorldModel) (addr : BitVec 64) :
-    ptsToUninitFor W addr 0 = empFor W := by
-  have hcpu : cpuFragPtsToUninit addr 0 = {} :=
-    CpuFrag.ext rfl rfl (funext fun a => by simp [cpuFragPtsToUninit]) rfl rfl
-  unfold ptsToUninitFor empFor ownCpuFragFor
-  rw [hcpu]
-  exact congrArg SepPropFor.mk (ownFragFor_unit W)
+    ptsToUninitFor W addr 0 = empFor W :=
+  ptsToUninitForCore_zero W addr
 
 theorem stackBelowFor_zero (W : WorldModel) (sp : BitVec 64) :
-    StackBelowFor W sp 0 = empFor W := by
-  unfold StackBelowFor
-  rw [ptsToUninitFor_zero]
-  exact EntailsFor.antisymm
-    (sepConjFor_elim_right _ _)
-    (pureFor_sepConj_intro_left (Nat.zero_le _) EntailsFor.rfl)
+    StackBelowFor W sp 0 = empFor W :=
+  stackBelowForCore_zero W sp
 
 /-! ## 3. Sealed Execution Judgments (`ReachesFor`, `ReachesOrRunsForever`, `SafeForHorizon`, `SafeForever`) -/
 
-/-- Sealed stopping reachability over any `MachineModel`. -/
-def ReachesFor (M : MachineModel) (prefixOk : List M.Event → Prop)
+/-- Sealed stopping reachability over any AArch64 `MachineModel`. -/
+abbrev ReachesFor (M : MachineModel) (prefixOk : List M.Event → Prop)
     (onExit : M.Outcome → Prop) (pc : BitVec 64)
     (P : SepPropFor M.world) (Q : BitVec 64 → SepPropFor M.world) : Prop :=
-  ReachesRawFor M prefixOk onExit pc P.raw (fun pc' => (Q pc').raw)
+  ReachesForCore M prefixOk onExit pc P Q
 
-/-- Sealed reactive/partial reachability over any `MachineModel`: either reaches `Q pc'` safely
-    or runs forever maintaining `prefixOk` (and `onExit` on any terminating branch). -/
-def ReachesOrRunsForever (M : MachineModel) (prefixOk : List M.Event → Prop)
+/-- Sealed reactive/partial reachability over any AArch64 `MachineModel`: either reaches `Q pc'`
+    safely or runs forever maintaining `prefixOk` (and `onExit` on any terminating branch). -/
+abbrev ReachesOrRunsForever (M : MachineModel) (prefixOk : List M.Event → Prop)
     (onExit : M.Outcome → Prop) (pc : BitVec 64)
     (P : SepPropFor M.world) (Q : BitVec 64 → SepPropFor M.world) : Prop :=
-  ReachesOrRunsForeverRaw M prefixOk onExit pc P.raw (fun pc' => (Q pc').raw)
+  ReachesOrRunsForeverForCore M prefixOk onExit pc P Q
 
 /-- Sealed step-indexed reactive safety for horizon `k : Nat`. -/
-def SafeForHorizon (M : MachineModel) (prefixOk : List M.Event → Prop)
+abbrev SafeForHorizon (M : MachineModel) (prefixOk : List M.Event → Prop)
     (onExit : M.Outcome → Prop) (k : Nat) (pc : BitVec 64) (P : SepPropFor M.world) : Prop :=
-  P.raw ⊢ ExecAtInfRawFor M prefixOk onExit k pc
+  SafeForHorizonForCore M prefixOk onExit k pc P
 
 /-- Sealed reactive/non-terminating all-horizons safety (`∀ k, SafeForHorizon ... k pc P`). -/
-def SafeForever (M : MachineModel) (prefixOk : List M.Event → Prop)
+abbrev SafeForever (M : MachineModel) (prefixOk : List M.Event → Prop)
     (onExit : M.Outcome → Prop) (pc : BitVec 64) (P : SepPropFor M.world) : Prop :=
-  SafeForeverRaw M prefixOk onExit pc P.raw
+  SafeForeverForCore M prefixOk onExit pc P
 
 theorem ReachesFor.refl {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
     {P : SepPropFor M.world} {Q : BitVec 64 → SepPropFor M.world}
     (h : EntailsFor P (Q pc)) :
     ReachesFor M prefixOk onExit pc P Q :=
-  ReachesRawFor.refl h
+  ReachesForCore.refl h
 
 theorem ReachesFor.conseq {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
@@ -350,7 +266,7 @@ theorem ReachesFor.conseq {M : MachineModel} {prefixOk : List M.Event → Prop}
     (hpre : EntailsFor P' P) (hpost : ∀ pc', EntailsFor (Q pc') (Q' pc'))
     (h : ReachesFor M prefixOk onExit pc P Q) :
     ReachesFor M prefixOk onExit pc P' Q' :=
-  ReachesRawFor.conseq hpre hpost h
+  ReachesForCore.conseq hpre hpost h
 
 theorem ReachesFor.frame {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
@@ -358,7 +274,7 @@ theorem ReachesFor.frame {M : MachineModel} {prefixOk : List M.Event → Prop}
     (R : SepPropFor M.world)
     (h : ReachesFor M prefixOk onExit pc P Q) :
     ReachesFor M prefixOk onExit pc (sepConjFor P R) (fun pc' => sepConjFor (Q pc') R) :=
-  ReachesRawFor.frame R.raw h
+  ReachesForCore.frame R h
 
 theorem ReachesFor.bind {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
@@ -366,21 +282,21 @@ theorem ReachesFor.bind {M : MachineModel} {prefixOk : List M.Event → Prop}
     (h1 : ReachesFor M prefixOk onExit pc P Q)
     (h2 : ∀ pc', ReachesFor M prefixOk onExit pc' (Q pc') R) :
     ReachesFor M prefixOk onExit pc P R :=
-  ReachesRawFor.bind h1 h2
+  ReachesForCore.bind h1 h2
 
 theorem ReachesFor.exists_pre {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64} {α : Type}
     {P : α → SepPropFor M.world} {Q : BitVec 64 → SepPropFor M.world}
     (h : ∀ a, ReachesFor M prefixOk onExit pc (P a) Q) :
     ReachesFor M prefixOk onExit pc (sepExistsFor P) Q :=
-  ReachesRawFor.exists_pre h
+  ReachesForCore.exists_pre h
 
 theorem ReachesFor.pure_pre {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64} {φ : Prop}
     {P : SepPropFor M.world} {Q : BitVec 64 → SepPropFor M.world}
     (h : φ → ReachesFor M prefixOk onExit pc P Q) :
     ReachesFor M prefixOk onExit pc (sepConjFor (pureFor M.world φ) P) Q :=
-  ReachesRawFor.pure_pre h
+  ReachesForCore.pure_pre h
 
 /-- Unconditional lifting of stopping `ReachesFor` into `ReachesOrRunsForever`. -/
 theorem ReachesFor.to_reachesOrRunsForever {M : MachineModel} {prefixOk : List M.Event → Prop}
@@ -388,7 +304,7 @@ theorem ReachesFor.to_reachesOrRunsForever {M : MachineModel} {prefixOk : List M
     {P : SepPropFor M.world} {Q : BitVec 64 → SepPropFor M.world}
     (h : ReachesFor M prefixOk onExit pc P Q) :
     ReachesOrRunsForever M prefixOk onExit pc P Q :=
-  ReachesRawFor.to_reachesOrRunsForever h
+  ReachesForCore.to_reachesOrRunsForever h
 
 theorem ReachesOrRunsForever.bind_reaches {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
@@ -396,38 +312,38 @@ theorem ReachesOrRunsForever.bind_reaches {M : MachineModel} {prefixOk : List M.
     (h1 : ReachesFor M prefixOk onExit pc P Q)
     (h2 : ∀ pc', ReachesOrRunsForever M prefixOk onExit pc' (Q pc') R) :
     ReachesOrRunsForever M prefixOk onExit pc P R :=
-  ReachesOrRunsForeverRaw.bind_reaches h1 h2
+  ReachesOrRunsForeverForCore.bind_reaches h1 h2
 
 theorem SafeForHorizon.zero {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64} {P : SepPropFor M.world} :
     SafeForHorizon M prefixOk onExit 0 pc P :=
-  ExecAtInfRawFor.zero
+  SafeForHorizonForCore.zero
 
 theorem SafeForHorizon.anti_mono {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {k1 k2 : Nat} {pc : BitVec 64} {P : SepPropFor M.world}
     (hle : k1 ≤ k2) (h : SafeForHorizon M prefixOk onExit k2 pc P) :
     SafeForHorizon M prefixOk onExit k1 pc P :=
-  Iris.BI.BIBase.Entails.trans h (ExecAtInfRawFor.anti_mono hle)
+  SafeForHorizonForCore.anti_mono hle h
 
 theorem SafeForHorizon.conseq {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {k : Nat} {pc : BitVec 64} {P P' : SepPropFor M.world}
     (hpre : EntailsFor P' P) (h : SafeForHorizon M prefixOk onExit k pc P) :
     SafeForHorizon M prefixOk onExit k pc P' :=
-  Iris.BI.BIBase.Entails.trans hpre h
+  SafeForHorizonForCore.conseq hpre h
 
 theorem SafeForHorizon.exists_pre {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {k : Nat} {pc : BitVec 64} {α : Type}
     {P : α → SepPropFor M.world}
     (h : ∀ a, SafeForHorizon M prefixOk onExit k pc (P a)) :
     SafeForHorizon M prefixOk onExit k pc (sepExistsFor P) :=
-  Iris.BI.exists_elim h
+  SafeForHorizonForCore.exists_pre h
 
 theorem SafeForHorizon.pure_pre {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {k : Nat} {pc : BitVec 64} {φ : Prop}
     {P : SepPropFor M.world}
     (h : φ → SafeForHorizon M prefixOk onExit k pc P) :
     SafeForHorizon M prefixOk onExit k pc (sepConjFor (pureFor M.world φ) P) :=
-  pure_sep_elim_l_for h
+  SafeForHorizonForCore.pure_pre h
 
 /-- Prepend any terminating `ReachesFor` segment before a horizon-`k` continuation. -/
 theorem SafeForHorizon.prepend_reaches {M : MachineModel} {prefixOk : List M.Event → Prop}
@@ -435,13 +351,8 @@ theorem SafeForHorizon.prepend_reaches {M : MachineModel} {prefixOk : List M.Eve
     {P : SepPropFor M.world} {Q : BitVec 64 → SepPropFor M.world}
     (h1 : ReachesFor M prefixOk onExit pc P Q)
     (h2 : ∀ pc', SafeForHorizon M prefixOk onExit k pc' (Q pc')) :
-    SafeForHorizon M prefixOk onExit k pc P := by
-  have hcont : Iris.BI.BIBase.Entails (Iris.BI.BIBase.emp : Iris.UPred (WorldURFor M.world))
-      (Iris.BI.BIBase.forall fun pc' =>
-        Iris.BI.BIBase.wand (Q pc').raw (ExecAtInfRawFor M prefixOk onExit k pc')) :=
-    Iris.BI.forall_intro fun pc' =>
-      Iris.BI.wand_intro (Iris.BI.emp_sep.mp.trans (h2 pc'))
-  exact Iris.BI.sep_emp.mpr.trans ((Iris.BI.sep_mono .rfl hcont).trans (h1.to_reachesOrRunsForever k))
+    SafeForHorizon M prefixOk onExit k pc P :=
+  SafeForHorizonForCore.prepend_reaches h1 h2
 
 theorem SafeForever.prepend_reaches {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {pc : BitVec 64}
@@ -449,29 +360,22 @@ theorem SafeForever.prepend_reaches {M : MachineModel} {prefixOk : List M.Event 
     (h1 : ReachesFor M prefixOk onExit pc P Q)
     (h2 : ∀ pc', SafeForever M prefixOk onExit pc' (Q pc')) :
     SafeForever M prefixOk onExit pc P :=
-  SafeForeverRaw.prepend_reaches h1 h2
+  SafeForeverForCore.prepend_reaches h1 h2
 
-/-- **Sealed Coinductive Loop Rule**: if each iteration of `Inv a pc` takes at least one
-    productive step (`k → k + 1`, using `SafeForHorizon.step_pure_succ` or
-    `SafeForHorizon.step_os_event_succ`, with any number of terminating `ReachesFor` /
-    `AbiCallOkFor` callees prepended via `SafeForHorizon.prepend_reaches`), then `SafeForever`
-    holds for all horizons. -/
+/-- Sealed coinductive loop rule: if each iteration of `Inv a pc` takes at least one productive
+    step (`k → k + 1`, using `SafeForHorizon.step_pure_succ` or `SafeForHorizon.step_os_event_succ`,
+    with any number of terminating `ReachesFor` / `AbiCallOkFor` callees prepended via
+    `SafeForHorizon.prepend_reaches`), then `SafeForever` holds for all horizons. -/
 theorem SafeForever.coind_loop {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {α : Type}
     (Inv : α → BitVec 64 → SepPropFor M.world)
     (hstep : ∀ k a pc,
       (∀ a' pc', SafeForHorizon M prefixOk onExit k pc' (Inv a' pc')) →
       SafeForHorizon M prefixOk onExit (k + 1) pc (Inv a pc)) :
-    ∀ a pc, SafeForever M prefixOk onExit pc (Inv a pc) := by
-  have hall : ∀ k a pc, SafeForHorizon M prefixOk onExit k pc (Inv a pc) := by
-    intro k
-    induction k with
-    | zero => intro a pc; exact SafeForHorizon.zero
-    | succ k ih => intro a pc; exact hstep k a pc ih
-  intro a pc k
-  exact hall k a pc
+    ∀ a pc, SafeForever M prefixOk onExit pc (Inv a pc) :=
+  SafeForeverForCore.coind_loop Inv hstep
 
-/-! ## 4. Universal CPU & Pluggable OS Event Step Rules -/
+/-! ## 4. Universal AArch64 CPU & Pluggable OS Event Step Rules -/
 
 /-- Universal OS-independent architectural AArch64 pure instruction step for `ReachesFor`. -/
 theorem ReachesFor.step_pure {M : MachineModel} {prefixOk : List M.Event → Prop}
@@ -486,8 +390,11 @@ theorem ReachesFor.step_pure {M : MachineModel} {prefixOk : List M.Event → Pro
         (sepConjFor (regsOwnFor M.world rb') P)) Q) :
     ReachesFor M prefixOk onExit pc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
-        (sepConjFor (regsOwnFor M.world rb) P)) Q :=
-  ReachesRawFor.step_pure halign hdec heval hcont
+        (sepConjFor (regsOwnFor M.world rb) P)) Q := by
+  refine ReachesForCore.step_code32_pure (fun s hinv hrun hpc hcan hread hrb => ?_) hcont
+  exact M.sem.step_pure s word inst nextPc rb' hinv hrun
+    (by rw [hpc]; exact halign) (by rw [hpc]; exact hcan) (by rw [hpc]; exact hread)
+    hdec (by rw [hpc, hrb]; exact heval)
 
 /-- Universal OS-independent step-productive (`k → k + 1`) pure AArch64 instruction step for
     `SafeForHorizon`. -/
@@ -504,32 +411,10 @@ theorem SafeForHorizon.step_pure_succ {M : MachineModel} {prefixOk : List M.Even
     SafeForHorizon M prefixOk onExit (k + 1) pc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
         (sepConjFor (regsOwnFor M.world rb) P)) := by
-  let C := (codeAtFor M.world pc (leBytes32 word)).raw
-  have hdup : Iris.BI.BIBase.Entails C (Iris.BI.BIBase.sep C C) := by
-    haveI : Iris.CMRA.CoreId
-        (machineFragWorldFor M.world (MachineFragFor.ofCpuOs (cpuFragCodeAt pc (leBytes32 word)) Iris.UCMRA.unit)) :=
-      coreId_cpuFragCodeAtFor M.world pc (leBytes32 word)
-    dsimp only [C, codeAtFor, ownCpuFragFor, ownFragFor]
-    exact (Iris.BI.and_intro (Iris.BI.persistent (P := UPred.ownM _)) .rfl).trans
-      (Iris.BI.persistently_and_imp_sep.trans (Iris.BI.sep_mono_left Iris.BI.persistently_elim))
-  have h1 :
-      Iris.BI.BIBase.Entails
-        (Iris.BI.BIBase.sep C (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb)) P.raw))
-        (Iris.BI.BIBase.sep C (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb))
-          (Iris.BI.BIBase.wand (ownCpuFragFor M.world (cpuFragRegs rb'))
-            (ExecAtInfRawFor M prefixOk onExit k nextPc)))) := by
-    refine (Iris.BI.sep_mono hdup .rfl).trans ?_
-    refine Iris.BI.sep_assoc.mp.trans ?_
-    refine Iris.BI.sep_mono .rfl ?_
-    refine Iris.BI.sep_assoc.mpr.trans ?_
-    refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
-    refine Iris.BI.sep_assoc.mp.trans ?_
-    refine Iris.BI.sep_mono .rfl ?_
-    refine Iris.BI.wand_intro ?_
-    refine Iris.BI.sep_assoc.mp.trans ?_
-    refine (Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans ?_
-    exact hcont
-  exact h1.trans (ExecAtInfRawFor.step_pure_succ halign hdec heval)
+  refine SafeForHorizonForCore.step_code32_pure_succ (fun s hinv hrun hpc hcan hread hrb => ?_) hcont
+  exact M.sem.step_pure s word inst nextPc rb' hinv hrun
+    (by rw [hpc]; exact halign) (by rw [hpc]; exact hcan) (by rw [hpc]; exact hread)
+    hdec (by rw [hpc, hrb]; exact heval)
 
 /-- Pluggable OS / MMIO / hypercall / interrupt 1-step transition rule for `SafeForHorizon`
     (`k → k + 1`), updating `(rb, os) ↦ (rb', os')` while framing all untouched `CpuFrag`
@@ -563,113 +448,8 @@ theorem SafeForHorizon.step_os_event_succ {M : MachineModel} {prefixOk : List M.
       SafeForHorizon M prefixOk onExit k pc'
         (sepConjFor (regsOwnFor M.world rb') (sepConjFor (osOwnFor M.world os') P))) :
     SafeForHorizon M prefixOk onExit (k + 1) pc
-      (sepConjFor (regsOwnFor M.world rb) (sepConjFor (osOwnFor M.world os) P)) := by
-  let Qraw : BitVec 64 → Iris.UPred (WorldURFor M.world) := fun pc' =>
-    Iris.BI.BIBase.exists fun rb' => Iris.BI.BIBase.exists fun os' =>
-      Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q pc' rb' os'))
-        (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb')) (ownOsFor M.world os'))
-  have hraw_step : ∀ (tr : List M.Event) (s : M.world.State),
-      M.sem.isRunning s → (M.world.cpuOf s).pc = pc → prefixOk tr →
-      Iris.BI.BIBase.Entails
-        (Iris.BI.BIBase.sep (StateInterpFor M.world s)
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb)) (ownOsFor M.world os)))
-        (Iris.BUpd.bupd (Iris.BI.BIBase.sep
-          (Iris.BI.BIBase.pure
-            ((∃ ev s', M.sem.step s ev s') ∧
-              ∀ ev s', M.sem.step s ev s' →
-                prefixOk (tr ++ ev.toList) ∧
-                ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
-                 (M.sem.isRunning s' ∧ ∃ nextPc, (M.world.cpuOf s').pc = nextPc))))
-          (Iris.BI.BIBase.forall fun ev => Iris.BI.BIBase.forall fun s' =>
-            Iris.BI.BIBase.wand (Iris.BI.BIBase.pure (M.sem.step s ev s' ∧ M.sem.isRunning s'))
-              (Iris.BUpd.bupd (Iris.BI.BIBase.sep (StateInterpFor M.world s')
-                (Qraw (M.world.cpuOf s').pc)))))) := by
-    intro tr s hrun hpc hpref
-    have hcomb :
-        Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb)) (ownOsFor M.world os) =
-        ownFragFor M.world (MachineFragFor.ofCpuOs (cpuFragRegs rb) ⟨os⟩) := by
-      unfold ownCpuFragFor ownOsFor
-      rw [← ownFragFor_op]
-      congr 1
-      exact MachineFragFor.ext_cpu_os
-        (by change cpuFragRegs rb • ({} : CpuFrag) = cpuFragRegs rb
-            exact Iris.CMRA.comm.trans Iris.UCMRA.unit_left_id)
-        (by change (Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) • DiscreteUCMRA.Wrap.mk os =
-              DiscreteUCMRA.Wrap.mk os
-            exact Iris.UCMRA.unit_left_id)
-    rw [hcomb]
-    refine (assert_pure_l_for (stateInterpFor_ownFragFor_rel M.world s _)).trans ?_
-    refine pure_sep_elim_l_for fun ⟨hinv, hcpu, hos⟩ => ?_
-    have hrb : (M.world.cpuOf s).regs = rb := hcpu.1
-    obtain ⟨hprog, hall⟩ := hstep tr s hinv hrun hpc hrb hos hpref
-    have hprog_all : (∃ ev s', M.sem.step s ev s') ∧
-        ∀ ev s', M.sem.step s ev s' →
-          prefixOk (tr ++ ev.toList) ∧
-          ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
-           (M.sem.isRunning s' ∧ ∃ nextPc, (M.world.cpuOf s').pc = nextPc)) := by
-      refine ⟨hprog, fun ev s' hs' => ?_⟩
-      obtain ⟨hpref', hcase⟩ := hall ev s' hs'
-      refine ⟨hpref', ?_⟩
-      rcases hcase with hex | ⟨hrun', _⟩
-      · exact Or.inl hex
-      · exact Or.inr ⟨hrun', (M.world.cpuOf s').pc, rfl⟩
-    refine (pure_sep_intro_l_for hprog_all ?_).trans Iris.BIUpdate.intro
-    refine Iris.BI.forall_intro fun ev => Iris.BI.forall_intro fun s' => Iris.BI.wand_intro ?_
-    refine Iris.BI.sep_symm.trans (pure_sep_elim_l_for fun ⟨hs', hrun'⟩ => ?_)
-    obtain ⟨_, hcase⟩ := hall ev s' hs'
-    rcases hcase with ⟨out, hterm, _⟩ | ⟨_, hinv', hmem', htp', hexcl', os', hq', hos_upd⟩
-    · exact False.elim (M.sem.running_not_terminated _ _ hrun' hterm)
-    · have hupd := stateInterpFor_frame_update M.world s s'
-        (MachineFragFor.ofCpuOs (cpuFragRegs rb) ⟨os⟩)
-        (MachineFragFor.ofCpuOs (cpuFragRegs (M.world.cpuOf s').regs) ⟨os'⟩)
-        (fun bf _ hcpu_bf hos_bf => by
-          refine ⟨hinv', ?_, hos_upd bf.os.val hos_bf⟩
-          rcases hcpu_bf with ⟨hr, htp_bf, hd, hc, hex⟩
-          obtain ⟨hbc_none, _⟩ := exclOptRel_op_some_frame_none
-            (show ExclOptRel (fun r => (M.world.cpuOf s).regs = r)
-              ((cpuFragRegs rb).regs • bf.cpu.regs) from hr)
-          refine ⟨?_, by rw [htp']; exact htp_bf, by rw [hmem']; exact hd,
-                  by rw [hmem']; exact hc, by rw [hexcl']; exact hex⟩
-          change ExclOptRel (fun r => (M.world.cpuOf s').regs = r)
-            (some (Iris.Excl.excl ⟨(M.world.cpuOf s').regs⟩) • bf.cpu.regs)
-          rw [hbc_none]; rfl)
-      refine hupd.trans (Iris.BIUpdate.mono ?_)
-      refine Iris.BI.sep_mono .rfl ?_
-      have hsplit :
-          ownFragFor M.world (MachineFragFor.ofCpuOs (cpuFragRegs (M.world.cpuOf s').regs) ⟨os'⟩) =
-          Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs (M.world.cpuOf s').regs))
-            (ownOsFor M.world os') := by
-        unfold ownCpuFragFor ownOsFor
-        rw [← ownFragFor_op]
-        congr 1
-        exact MachineFragFor.ext_cpu_os
-          (by change cpuFragRegs (M.world.cpuOf s').regs = cpuFragRegs (M.world.cpuOf s').regs • ({} : CpuFrag)
-              exact (Iris.CMRA.comm.trans Iris.UCMRA.unit_left_id).symm)
-          (by change (DiscreteUCMRA.Wrap.mk os' : DiscreteUCMRA.Wrap M.world.OsUR) =
-                (Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) • DiscreteUCMRA.Wrap.mk os'
-              exact Iris.UCMRA.unit_left_id.symm)
-      rw [hsplit]
-      refine (pure_sep_intro_l_for hq' .rfl).trans ?_
-      refine (Iris.BI.exists_intro (Ψ := fun os'' =>
-        Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q (M.world.cpuOf s').pc (M.world.cpuOf s').regs os''))
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs (M.world.cpuOf s').regs))
-            (ownOsFor M.world os''))) os').trans ?_
-      exact Iris.BI.exists_intro (Ψ := fun rb'' => Iris.BI.BIBase.exists fun os'' =>
-        Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q (M.world.cpuOf s').pc rb'' os''))
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb''))
-            (ownOsFor M.world os''))) (M.world.cpuOf s').regs
-  have hcont_raw :
-      Iris.BI.BIBase.Entails P.raw
-        (Iris.BI.BIBase.forall fun nextPc =>
-          Iris.BI.BIBase.wand (Qraw nextPc) (ExecAtInfRawFor M prefixOk onExit k nextPc)) := by
-    refine Iris.BI.forall_intro fun nextPc => Iris.BI.wand_intro ?_
-    refine Iris.BI.sep_symm.trans ?_
-    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun rb' => ?_)
-    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun os' => ?_)
-    refine Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l_for fun hq => ?_)
-    exact Iris.BI.sep_assoc.mp.trans (hcont nextPc rb' os' hq)
-  exact (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono .rfl hcont_raw)).trans
-    (ExecAtInfRawFor.step_raw_event_succ hraw_step)
+      (sepConjFor (regsOwnFor M.world rb) (sepConjFor (osOwnFor M.world os) P)) :=
+  SafeForHorizonForCore.step_os_event_succ hstep hcont
 
 /-- Code-bearing OS / MMIO / syscall / hypercall 1-step transition rule for `SafeForHorizon`
     (`k → k + 1`): identical to `step_os_event_succ` except it carries `codeAtFor pc (leBytes32 word)`
@@ -707,150 +487,8 @@ theorem SafeForHorizon.step_code_os_event_succ {M : MachineModel} {prefixOk : Li
           (sepConjFor (regsOwnFor M.world rb') (sepConjFor (osOwnFor M.world os') P)))) :
     SafeForHorizon M prefixOk onExit (k + 1) pc
       (sepConjFor (codeAtFor M.world pc (leBytes32 word))
-        (sepConjFor (regsOwnFor M.world rb) (sepConjFor (osOwnFor M.world os) P))) := by
-  let Qraw : BitVec 64 → Iris.UPred (WorldURFor M.world) := fun pc' =>
-    Iris.BI.BIBase.exists fun rb' => Iris.BI.BIBase.exists fun os' =>
-      Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q pc' rb' os'))
-        (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb')) (ownOsFor M.world os')))
-  let fIn : MachineFragFor (DiscreteUCMRA.Wrap M.world.OsUR) :=
-    MachineFragFor.ofCpuOs (cpuFragCodeAt pc (leBytes32 word) • cpuFragRegs rb) ⟨os⟩
-  have hcomb_in :
-      Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-        (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb)) (ownOsFor M.world os)) =
-      ownFragFor M.world fIn := by
-    unfold ownCpuFragFor ownOsFor
-    rw [← ownFragFor_op, ← ownFragFor_op]
-    congr 1
-    exact MachineFragFor.ext_cpu_os
-      (by change cpuFragCodeAt pc (leBytes32 word) • (cpuFragRegs rb • ({} : CpuFrag)) =
-            cpuFragCodeAt pc (leBytes32 word) • cpuFragRegs rb
-          rw [show ({} : CpuFrag) = Iris.UCMRA.unit from rfl, Iris.CMRA.comm (x := cpuFragRegs rb),
-              Iris.UCMRA.unit_left_id])
-      (by change (Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) •
-            ((Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) • DiscreteUCMRA.Wrap.mk os) =
-              DiscreteUCMRA.Wrap.mk os
-          rw [Iris.UCMRA.unit_left_id, Iris.UCMRA.unit_left_id])
-  have hraw_step : ∀ (tr : List M.Event) (s : M.world.State),
-      M.sem.isRunning s → (M.world.cpuOf s).pc = pc → prefixOk tr →
-      Iris.BI.BIBase.Entails
-        (Iris.BI.BIBase.sep (StateInterpFor M.world s) (ownFragFor M.world fIn))
-        (Iris.BUpd.bupd (Iris.BI.BIBase.sep
-          (Iris.BI.BIBase.pure
-            ((∃ ev s', M.sem.step s ev s') ∧
-              ∀ ev s', M.sem.step s ev s' →
-                prefixOk (tr ++ ev.toList) ∧
-                ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
-                 (M.sem.isRunning s' ∧ ∃ nextPc, (M.world.cpuOf s').pc = nextPc))))
-          (Iris.BI.BIBase.forall fun ev => Iris.BI.BIBase.forall fun s' =>
-            Iris.BI.BIBase.wand (Iris.BI.BIBase.pure (M.sem.step s ev s' ∧ M.sem.isRunning s'))
-              (Iris.BUpd.bupd (Iris.BI.BIBase.sep (StateInterpFor M.world s')
-                (Qraw (M.world.cpuOf s').pc)))))) := by
-    intro tr s hrun hpc hpref
-    refine (assert_pure_l_for (stateInterpFor_ownFragFor_rel M.world s fIn)).trans ?_
-    refine pure_sep_elim_l_for fun ⟨hinv, hcpu, hos⟩ => ?_
-    have hcode_rel : CpuRelProp (M.world.cpuOf s) (cpuFragCodeAt pc (leBytes32 word)) :=
-      cpuRelProp_mono_left hcpu
-    obtain ⟨hcan, hread⟩ := cpuRelProp_codeAt_fetch hcode_rel
-    have hregs_rel : CpuRelProp (M.world.cpuOf s) (cpuFragRegs rb) := by
-      have hcpu0 : CpuRelProp (M.world.cpuOf s) (cpuFragCodeAt pc (leBytes32 word) • cpuFragRegs rb) := hcpu
-      have hcpu' : CpuRelProp (M.world.cpuOf s) (cpuFragRegs rb • cpuFragCodeAt pc (leBytes32 word)) := by
-        rwa [Iris.CMRA.comm] at hcpu0
-      exact cpuRelProp_mono_left hcpu'
-    have hrb : (M.world.cpuOf s).regs = rb := hregs_rel.1
-    obtain ⟨hprog, hall⟩ := hstep tr s hinv hrun hpc hcan hread hrb hos hpref
-    have hprog_all : (∃ ev s', M.sem.step s ev s') ∧
-        ∀ ev s', M.sem.step s ev s' →
-          prefixOk (tr ++ ev.toList) ∧
-          ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
-           (M.sem.isRunning s' ∧ ∃ nextPc, (M.world.cpuOf s').pc = nextPc)) := by
-      refine ⟨hprog, fun ev s' hs' => ?_⟩
-      obtain ⟨hpref', hcase⟩ := hall ev s' hs'
-      refine ⟨hpref', ?_⟩
-      rcases hcase with hex | ⟨hrun', _⟩
-      · exact Or.inl hex
-      · exact Or.inr ⟨hrun', (M.world.cpuOf s').pc, rfl⟩
-    refine (pure_sep_intro_l_for hprog_all ?_).trans Iris.BIUpdate.intro
-    refine Iris.BI.forall_intro fun ev => Iris.BI.forall_intro fun s' => Iris.BI.wand_intro ?_
-    refine Iris.BI.sep_symm.trans (pure_sep_elim_l_for fun ⟨hs', hrun'⟩ => ?_)
-    obtain ⟨_, hcase⟩ := hall ev s' hs'
-    rcases hcase with ⟨out, hterm, _⟩ | ⟨_, hinv', hmem', htp', hexcl', os', hq', hos_upd⟩
-    · exact False.elim (M.sem.running_not_terminated _ _ hrun' hterm)
-    · let fOut : MachineFragFor (DiscreteUCMRA.Wrap M.world.OsUR) :=
-        MachineFragFor.ofCpuOs (cpuFragCodeAt pc (leBytes32 word) • cpuFragRegs (M.world.cpuOf s').regs) ⟨os'⟩
-      have hupd := stateInterpFor_frame_update M.world s s' fIn fOut
-        (fun bf _ hcpu_bf hos_bf => by
-          refine ⟨hinv', ?_, hos_upd bf.os.val hos_bf⟩
-          rcases hcpu_bf with ⟨hr, htp_bf, hd, hc, hex⟩
-          have hr' : ExclOptRel (fun r => (M.world.cpuOf s).regs = r)
-              ((cpuFragRegs rb).regs • bf.cpu.regs) := by
-            change ExclOptRel (fun r => (M.world.cpuOf s).regs = r)
-              ((none • (cpuFragRegs rb).regs) • bf.cpu.regs) at hr
-            exact hr
-          obtain ⟨hbc_none, _⟩ := exclOptRel_op_some_frame_none hr'
-          refine ⟨?_, by rw [htp']; exact htp_bf, by rw [hmem']; exact hd,
-                  by rw [hmem']; exact hc, by rw [hexcl']; exact hex⟩
-          change ExclOptRel (fun r => (M.world.cpuOf s').regs = r)
-            (((none : Option (Iris.Excl (DiscreteVal MachineRegs))) •
-              some (Iris.Excl.excl ⟨(M.world.cpuOf s').regs⟩)) • bf.cpu.regs)
-          rw [hbc_none]; rfl)
-      refine hupd.trans (Iris.BIUpdate.mono ?_)
-      refine Iris.BI.sep_mono .rfl ?_
-      have hsplit :
-          ownFragFor M.world fOut =
-          Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-            (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs (M.world.cpuOf s').regs))
-              (ownOsFor M.world os')) := by
-        unfold ownCpuFragFor ownOsFor
-        rw [← ownFragFor_op, ← ownFragFor_op]
-        congr 1
-        exact MachineFragFor.ext_cpu_os
-          (by change cpuFragCodeAt pc (leBytes32 word) • (cpuFragRegs (M.world.cpuOf s').regs) =
-                cpuFragCodeAt pc (leBytes32 word) • (cpuFragRegs (M.world.cpuOf s').regs • ({} : CpuFrag))
-              rw [show ({} : CpuFrag) = Iris.UCMRA.unit from rfl,
-                  Iris.CMRA.comm (x := cpuFragRegs (M.world.cpuOf s').regs), Iris.UCMRA.unit_left_id])
-          (by change (DiscreteUCMRA.Wrap.mk os' : DiscreteUCMRA.Wrap M.world.OsUR) =
-                (Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) •
-                  ((Iris.UCMRA.unit : DiscreteUCMRA.Wrap M.world.OsUR) • DiscreteUCMRA.Wrap.mk os')
-              rw [Iris.UCMRA.unit_left_id, Iris.UCMRA.unit_left_id])
-      rw [hsplit]
-      refine (pure_sep_intro_l_for hq' .rfl).trans ?_
-      refine (Iris.BI.exists_intro (Ψ := fun os'' =>
-        Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q (M.world.cpuOf s').pc (M.world.cpuOf s').regs os''))
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-            (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs (M.world.cpuOf s').regs))
-              (ownOsFor M.world os'')))) os').trans ?_
-      exact Iris.BI.exists_intro (Ψ := fun rb'' => Iris.BI.BIBase.exists fun os'' =>
-        Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (Q (M.world.cpuOf s').pc rb'' os''))
-          (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-            (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb''))
-              (ownOsFor M.world os'')))) (M.world.cpuOf s').regs
-  have hcont_raw :
-      Iris.BI.BIBase.Entails P.raw
-        (Iris.BI.BIBase.forall fun nextPc =>
-          Iris.BI.BIBase.wand (Qraw nextPc) (ExecAtInfRawFor M prefixOk onExit k nextPc)) := by
-    refine Iris.BI.forall_intro fun nextPc => Iris.BI.wand_intro ?_
-    refine Iris.BI.sep_symm.trans ?_
-    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun rb' => ?_)
-    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun os' => ?_)
-    refine Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l_for fun hq => ?_)
-    refine Iris.BI.sep_assoc.mp.trans ?_
-    refine (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mp).trans ?_
-    exact hcont nextPc rb' os' hq
-  have hpre_raw :
-      Iris.BI.BIBase.Entails
-        (sepConjFor (codeAtFor M.world pc (leBytes32 word))
-          (sepConjFor (regsOwnFor M.world rb) (sepConjFor (osOwnFor M.world os) P))).raw
-        (Iris.BI.BIBase.sep (ownFragFor M.world fIn) P.raw) := by
-    change Iris.BI.BIBase.Entails
-      (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)))
-        (Iris.BI.BIBase.sep (ownCpuFragFor M.world (cpuFragRegs rb))
-          (Iris.BI.BIBase.sep (ownOsFor M.world os) P.raw)))
-      (Iris.BI.BIBase.sep (ownFragFor M.world fIn) P.raw)
-    rw [← hcomb_in]
-    exact (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_assoc.mpr
-  exact (hpre_raw.trans (Iris.BI.sep_mono .rfl hcont_raw)).trans
-    (ExecAtInfRawFor.step_raw_event_succ hraw_step)
+        (sepConjFor (regsOwnFor M.world rb) (sepConjFor (osOwnFor M.world os) P))) :=
+  SafeForHorizonForCore.step_code_os_event_succ hstep hcont
 
 /-! ## 5. OS-Portable Subroutine Contracts (`AbiSpecFor` & `AbiCallOkFor`) -/
 
@@ -886,9 +524,9 @@ private local instance {W : WorldModel} : Std.Associative (α := SepPropFor W) s
 private local instance {W : WorldModel} : Std.Commutative (α := SepPropFor W) sepConjFor :=
   ⟨fun a b => sepConjFor_comm a b⟩
 
-/-- **Terminating-Callee-in-Reactive-Loop Composition (`AbiCallOkFor.step_bl_horizon`)**:
+/-- Terminating-callee-in-reactive-loop composition (`AbiCallOkFor.step_bl_horizon`):
     executes a `BL` instruction to a terminating `AbiCallOkFor` callee inside a `SafeForHorizon`
-    (and thus `SafeForever.coind_loop`) reactive server loop! -/
+    (and thus `SafeForever.coind_loop`) reactive server loop. -/
 theorem AbiCallOkFor.step_bl_horizon {M : MachineModel} {prefixOk : List M.Event → Prop}
     {onExit : M.Outcome → Prop} {k : Nat}
     {pc target : BitVec 64} {word : BitVec 32} {offset : BitVec 64}
@@ -978,7 +616,6 @@ theorem AbiCallOkFor.step_bl_horizon {M : MachineModel} {prefixOk : List M.Event
             ac_rfl
   refine SafeForHorizon.conseq hpre_call ?_
   refine SafeForHorizon.prepend_reaches hcall_reach fun pc' => ?_
-  -- Unpack `pc' = pc + 4#64`, `rb'`, `CalleeSavedPreserved rbCall rb'`:
   have hret1 :
       EntailsFor
         (sepConjFor
@@ -998,7 +635,8 @@ theorem AbiCallOkFor.step_bl_horizon {M : MachineModel} {prefixOk : List M.Event
                       (sepConjFor (spec.post rbCall rb') R))))))) := by
     rw [sepConjFor_assoc]
     refine sepConjFor_mono EntailsFor.rfl ?_
-    refine (Iris.BI.sep_exists_right.mp).trans (Iris.BI.exists_elim fun rb' => ?_)
+    refine (EntailsForCore.of_eq (sepExistsForCore_sepConj_left _ _)).trans ?_
+    refine sepExistsFor_elim fun rb' => ?_
     have heq :
         sepConjFor
           (sepConjFor (pureFor M.world (CalleeSavedPreserved rbCall rb'))
@@ -1055,44 +693,8 @@ theorem ReachesFor.adequate_cpu_os {M : MachineModel} {prefixOk : List M.Event �
       (sepConjFor (codeAtFor M.world codeAddr codeBytes)
         (sepConjFor (regsOwnFor M.world rb0) (osOwnFor M.world os0))) P)
     (hreach : ReachesFor M prefixOk onExit pc0 P (fun _ => pureFor M.world False)) :
-    SafeRunUntil M prefixOk onExit (fun _ _ => False) tr0 s0 := by
-  let f0 : MachineFragFor (DiscreteUCMRA.Wrap M.world.OsUR) :=
-    MachineFragFor.ofCpuOs (cpuFragCodeAt codeAddr codeBytes • cpuFragRegs rb0) ⟨os0⟩
-  have hcpu : CpuRelProp (M.world.cpuOf s0) f0.cpu := by
-    refine ⟨hrb, trivial, (fun _ _ h => nomatch h), ?_, (fun _ h => nomatch h)⟩
-    intro a ag hag
-    have hag' : (cpuFragCodeAt codeAddr codeBytes).codeMem a = some ag := by
-      change (cpuFragCodeAt codeAddr codeBytes).codeMem a • none = some ag at hag
-      exact (Iris.CMRA.comm.trans Iris.UCMRA.unit_left_id).symm.trans hag
-    simp only [cpuFragCodeAt, hcode_len, ↓reduceIte] at hag'
-    split at hag'
-    · rename_i hIdx
-      injection hag' with hag_eq
-      have ha_eq : codeAddr + BitVec.ofNat 64 (a - codeAddr).toNat = a := by
-        rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm codeAddr, BitVec.sub_add_cancel]
-      obtain ⟨hperm, hnlf, hr8⟩ := hcode (a - codeAddr).toNat hIdx
-      rw [ha_eq] at hperm hnlf hr8
-      exact ⟨codeBytes[(a - codeAddr).toNat]'hIdx, hag_eq.symm, hperm, hnlf, hr8⟩
-    · cases hag'
-  have hf0_eq :
-      ownFragFor M.world f0 =
-        (sepConjFor (codeAtFor M.world codeAddr codeBytes)
-          (sepConjFor (regsOwnFor M.world rb0) (osOwnFor M.world os0))).raw := by
-    unfold sepConjFor codeAtFor regsOwnFor osOwnFor ownCpuFragFor ownOsFor
-    rw [← ownFragFor_op, ← ownFragFor_op]
-    congr 1
-    exact MachineFragFor.ext_cpu_os
-      (by change cpuFragCodeAt codeAddr codeBytes • cpuFragRegs rb0 =
-            cpuFragCodeAt codeAddr codeBytes • (cpuFragRegs rb0 • ({} : CpuFrag))
-          rw [show ({} : CpuFrag) = Iris.UCMRA.unit from rfl,
-              Iris.CMRA.comm (x := cpuFragRegs rb0), Iris.UCMRA.unit_left_id])
-      (by change (DiscreteUCMRA.Wrap.mk os0 : DiscreteUCMRA.Wrap M.world.OsUR) =
-            Iris.UCMRA.unit • (Iris.UCMRA.unit • DiscreteUCMRA.Wrap.mk os0)
-          rw [Iris.UCMRA.unit_left_id, Iris.UCMRA.unit_left_id])
-  have hreach_false : ReachesRawFor M prefixOk onExit pc0 P.raw (fun _ => Iris.BI.BIBase.pure False) :=
-    ReachesRawFor.conseq .rfl (fun _ => Iris.BI.pure_elim' False.elim) hreach
-  exact ReachesRawFor.adequate hrun hpc hpref hinv hcpu hos
-    (by rw [hf0_eq]; exact hpre) hreach_false
+    SafeRunUntil M prefixOk onExit (fun _ _ => False) tr0 s0 :=
+  ReachesForCore.adequate_cpu_os hrun hpc hpref hinv hrb hcode_len hcode hos hpre hreach
 
 /-- End-to-end reachability adequacy of `SafeForever` from an initial `(rb0, code, os0)` state:
     every state reachable from `(tr0, s0)` preserves `prefixOk` and never faults or gets stuck. -/
@@ -1118,42 +720,8 @@ theorem SafeForever.adequate_reachable_cpu_os {M : MachineModel} {prefixOk : Lis
     (hreach : Reachable M tr0 s0 tr' s') :
     prefixOk tr' ∧
       ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
-       (M.sem.isRunning s' ∧ ∃ ev s'', M.sem.step s' ev s'')) := by
-  let f0 : MachineFragFor (DiscreteUCMRA.Wrap M.world.OsUR) :=
-    MachineFragFor.ofCpuOs (cpuFragCodeAt codeAddr codeBytes • cpuFragRegs rb0) ⟨os0⟩
-  have hcpu : CpuRelProp (M.world.cpuOf s0) f0.cpu := by
-    refine ⟨hrb, trivial, (fun _ _ h => nomatch h), ?_, (fun _ h => nomatch h)⟩
-    intro a ag hag
-    have hag' : (cpuFragCodeAt codeAddr codeBytes).codeMem a = some ag := by
-      change (cpuFragCodeAt codeAddr codeBytes).codeMem a • none = some ag at hag
-      exact (Iris.CMRA.comm.trans Iris.UCMRA.unit_left_id).symm.trans hag
-    simp only [cpuFragCodeAt, hcode_len, ↓reduceIte] at hag'
-    split at hag'
-    · rename_i hIdx
-      injection hag' with hag_eq
-      have ha_eq : codeAddr + BitVec.ofNat 64 (a - codeAddr).toNat = a := by
-        rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm codeAddr, BitVec.sub_add_cancel]
-      obtain ⟨hperm, hnlf, hr8⟩ := hcode (a - codeAddr).toNat hIdx
-      rw [ha_eq] at hperm hnlf hr8
-      exact ⟨codeBytes[(a - codeAddr).toNat]'hIdx, hag_eq.symm, hperm, hnlf, hr8⟩
-    · cases hag'
-  have hf0_eq :
-      ownFragFor M.world f0 =
-        (sepConjFor (codeAtFor M.world codeAddr codeBytes)
-          (sepConjFor (regsOwnFor M.world rb0) (osOwnFor M.world os0))).raw := by
-    unfold sepConjFor codeAtFor regsOwnFor osOwnFor ownCpuFragFor ownOsFor
-    rw [← ownFragFor_op, ← ownFragFor_op]
-    congr 1
-    exact MachineFragFor.ext_cpu_os
-      (by change cpuFragCodeAt codeAddr codeBytes • cpuFragRegs rb0 =
-            cpuFragCodeAt codeAddr codeBytes • (cpuFragRegs rb0 • ({} : CpuFrag))
-          rw [show ({} : CpuFrag) = Iris.UCMRA.unit from rfl,
-              Iris.CMRA.comm (x := cpuFragRegs rb0), Iris.UCMRA.unit_left_id])
-      (by change (DiscreteUCMRA.Wrap.mk os0 : DiscreteUCMRA.Wrap M.world.OsUR) =
-            Iris.UCMRA.unit • (Iris.UCMRA.unit • DiscreteUCMRA.Wrap.mk os0)
-          rw [Iris.UCMRA.unit_left_id, Iris.UCMRA.unit_left_id])
-  exact SafeForeverRaw.adequate_reachable hrun hpc hpref hinv hcpu hos
-    (by rw [hf0_eq]; exact hpre) hsafe hreach
+       (M.sem.isRunning s' ∧ ∃ ev s'', M.sem.step s' ev s'')) :=
+  SafeForeverForCore.adequate_reachable_cpu_os hrun hpc hpref hinv hrb hcode_len hcode hos hpre hsafe hreach
 
 /-- Sealed Linux OS resource algebra (opaque to callers; zero `Iris` types exposed). -/
 noncomputable def linuxOsURSealed : DiscreteUCMRA := linuxOsUR

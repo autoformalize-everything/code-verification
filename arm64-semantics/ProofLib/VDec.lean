@@ -12,30 +12,22 @@ module
 public import ProofLib.VDec.Extract.GotBridge
 public import ProofLib.VDec.Extract.LiftMacro
 public import ProofLib.VDec.Extract.MProgAuto
-public import ProofLib.VDec.Extract.Oracle
 public import ProofLib.VDec.Extract.RWArray
 public import ProofLib.VDec.IR.Ergonomics
-public import ProofLib.VDec.High.EnumLens
 public import ProofLib.VDec.High.Functional
-public import ProofLib.VDec.High.LangCxx
 public import ProofLib.VDec.High.LoopCtx
-public import ProofLib.VDec.High.NatLoops
 public import ProofLib.VDec.High.Norm
-public import ProofLib.VDec.High.Rodata
 public import ProofLib.VDec.High.StoreCoalesce
 public import ProofLib.VDec.Lift.FnCert
-public import ProofLib.VDec.Lift.LeafSound
 public import ProofLib.VDec.Transfer.AutoEquiv
 public import ProofLib.VDec.Transfer.CallLoop
 public import ProofLib.VDec.Transfer.CrossOpt
 public import ProofLib.VDec.Transfer.Functionalize
 public import ProofLib.VDec.Transfer.MemIntrinsics
-public import ProofLib.VDec.Transfer.MonoReuse
 public meta import ProofLib.VDec.Extract.LiftMacro
 public meta import ProofLib.VDec.Extract.MProgAuto
 public meta import ProofLib.VDec.IR.Ergonomics
 public meta import ProofLib.VDec.High.Norm
-public meta import ProofLib.VDec.High.Rodata
 public meta import ProofLib.VDec.High.StoreCoalesce
 public meta import ProofLib.VDec.Transfer.AutoEquiv
 public meta import ProofLib.VDec.Transfer.CrossOpt

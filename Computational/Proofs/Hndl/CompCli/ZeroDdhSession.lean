@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.Hndl.CompCli.Defs
 public import Computational.Proofs.LibsignalCli.HeadlineSession -- proof-setup: allow-public-import
+public import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2Defs -- proof-setup: allow-public-import privAllGame, redFSPrivUni, redFSPrivUniCoin appear in public signature
 import Computational.Proofs.CryptoGames.CKA.DHProof
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.PrivRedQueries
 import Computational.Proofs.CryptoGames.SM.BucketAuthBridge
@@ -20,7 +21,6 @@ import Computational.Proofs.CryptoGames.SM.Theorem12
 import Computational.Proofs.CryptoGames.SM.Theorem12.Lemma13
 import Computational.Proofs.CryptoGames.SM.Theorem12.Lemma14
 import Computational.Proofs.CryptoGames.SM.Theorem12.Lemma15
-import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2Defs
 import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2L13USend
 import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2L14U
 import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2L15Uni
@@ -3140,7 +3140,7 @@ private lemma boolBias_mix_fsCoin_eq_lintegral_hndl
 /-- Zero-DDH Stage-2 mixture Theorem 12 under `SmFsGuarded false`: eliminates ALL `CKA.advantage`
 terms and all `tL = some l` terms (permitting real `corr-P` Forward Secrecy), retaining only
 `redPRNGPriv ... none t` and `redFSPrivUni` / `redFSPrivUniCoin`. -/
-private theorem theorem12_stage2_mix_fsGuarded
+theorem theorem12_stage2_mix_fsGuarded
     {KC Γ CCoins T I KR Sig K SS RS M E α : Type}
     [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]

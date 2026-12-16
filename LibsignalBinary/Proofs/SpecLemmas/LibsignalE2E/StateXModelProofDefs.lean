@@ -12,6 +12,7 @@ module
 public import LibsignalBinary.Specifications.LibsignalE2E.StateXModel
 public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
+public import LibsignalBinary.UntrustedSpecs.E2E.PqxdhDefs
 
 /-!
 # Proof-Side `RecordExtras` Scope Definitions
@@ -24,17 +25,6 @@ public section
 
 namespace CryptoVerification.E2E
 open CryptoGames CryptoGames.LibsignalSession CryptoVerification.LibsignalProtoCodec
-
-/-- The constant extras that `encodeRecord` (`State.lean`) writes, the same for both parties:
-pending pre-key `{pre_key_id: none, signed_pre_key_id: 0, base_key: 0x05 ‖ 0^32, timestamp: 0}`,
-no Kyber pre-key, registration ids 0, empty `alice_base_key`. -/
-@[expose] def seedRecordExtras : Party → RecordExtras := fun _ =>
-  { pending := { preKeyId := none, signedPreKeyId := 0#32, baseKey := placeholderBaseKey,
-                 timestamp := 0#64 }
-    kyber := none
-    remoteRegistrationId := 0#32
-    localRegistrationId := 0#32
-    aliceBaseKey := [] }
 
 /-- A restricted scope of one party's extras (fixed ids, bounded lengths): registration ids 0,
 no one-time pre-key, signed pre-key id 0, timestamp 0, a Kyber pre-key (if any) with id 0 and a

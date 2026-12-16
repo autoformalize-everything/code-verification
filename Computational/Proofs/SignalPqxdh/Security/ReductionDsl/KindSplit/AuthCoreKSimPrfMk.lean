@@ -1963,12 +1963,15 @@ private theorem mkBaseArm_sim (S : Setup) (b : QueryBudget) {arg : Ty pqSig}
           (Δ := [authHybridStateFixedTy, arg]) .zero .zero).eval
         (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal arg xAtom) .nil)) >>=
         fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2))))))) :
-    let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
-    Prod.map id forgetMk <$> (mkBaseArmC S stepK).eval ρ =
+    Prod.map id forgetMk <$> (mkBaseArmC S stepK).eval
+        (.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))) =
       (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc t) .nil)) ∧
-    ∀ p ∈ support ((mkBaseArmC S stepK).eval ρ),
+    ∀ p ∈ support ((mkBaseArmC S stepK).eval
+        (.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil)))),
       AuthMkInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  intro ρ
+  let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
+  change Prod.map id forgetMk <$> (mkBaseArmC S stepK).eval ρ = _ ∧
+    ∀ p ∈ support ((mkBaseArmC S stepK).eval ρ), _
   have hLhsLift :
       (liftPrfMk1
         (liftPrimComp (C := msgKeyPrfOracle)
@@ -2052,8 +2055,11 @@ private theorem roArm_sim (S : Setup) (b : QueryBudget)
     (hInv : AuthMkInv S b c s') :
     let F := AuthKindFuels.ofBudget S b
     let t := AuthQuery.roQuery (S := S) sec
-    let ρ := Env.cons sec (.cons s' (.cons ((authCodec S).qenc t) .nil))
-    let arm := Comp.bind
+    let ρ : Env [PB 192, authMkShadowStTy, (authCodec S).Q] :=
+      Env.cons sec (.cons s' (.cons ((authCodec S).qenc t) .nil))
+    let arm : Comp pqAtomicOps pqPrfMkIface
+        [PB 192, authMkShadowStTy, (authCodec S).Q]
+        (.prod (authCodec S).R authMkShadowStTy) := Comp.bind
       (roFixedShadowArmC aiPrfMk F.K_cap (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (mkRebuildE (.fst .v2) (.snd .v0))))
     Prod.map id forgetMk <$> arm.eval ρ =
@@ -2085,8 +2091,11 @@ private theorem roRootArm_sim (S : Setup) (b : QueryBudget)
     (hInv : AuthMkInv S b c s') :
     let F := AuthKindFuels.ofBudget S b
     let t := AuthQuery.roRootQuery (S := S) rk dh
-    let ρ := Env.cons (rk, dh) (.cons s' (.cons ((authCodec S).qenc t) .nil))
-    let arm := Comp.bind
+    let ρ : Env [.prod (PB 32) (PB 32), authMkShadowStTy, (authCodec S).Q] :=
+      Env.cons (rk, dh) (.cons s' (.cons ((authCodec S).qenc t) .nil))
+    let arm : Comp pqAtomicOps pqPrfMkIface
+        [.prod (PB 32) (PB 32), authMkShadowStTy, (authCodec S).Q]
+        (.prod (authCodec S).R authMkShadowStTy) := Comp.bind
       (roRootFixedShadowArmC aiPrfMk F.K_cap (.pair (.snd (.snd (.snd (.snd (.fst .v1))))) (.snd .v1)) .v0)
       (.ret (.pair (.fst .v0) (mkRebuildE (.fst .v2) (.snd .v0))))
     Prod.map id forgetMk <$> arm.eval ρ =
@@ -2117,16 +2126,29 @@ private theorem revealDh_sim (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote)
     (hroom : ∀ j : Fin 4, authSimPred S j .revealDhSecrets → c j + 1 ≤ authSimBounds b j)
     (hInv : AuthMkInv S b c s') :
-    let t := AuthQuery.revealDhSecrets (S := S)
-    let ρ := Env.cons (() : (Ty.unit : Ty pqAtomicSig).denote) (.cons s' (.cons ((authCodec S).qenc t) .nil))
-    let arm : Comp pqAtomicOps pqPrfMkIface
-        [.unit, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
-        (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy)) :=
-      .ret (.pair aNoneAtomicE .v1)
-    Prod.map id forgetMk <$> arm.eval ρ =
+    Prod.map id forgetMk <$>
+        (Comp.ret (I := pqPrfMkIface) (.pair aNoneAtomicE .v1) :
+          Comp pqAtomicOps pqPrfMkIface
+            [.unit, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+            (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy))).eval
+          (.cons (() : (Ty.unit : Ty pqAtomicSig).denote) (.cons s' (.cons ((authCodec S).qenc .revealDhSecrets) .nil))) =
+      (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc .revealDhSecrets) .nil)) ∧
+    ∀ p ∈ support ((Comp.ret (I := pqPrfMkIface) (.pair aNoneAtomicE .v1) :
+          Comp pqAtomicOps pqPrfMkIface
+            [.unit, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+            (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy))).eval
+          (.cons (() : (Ty.unit : Ty pqAtomicSig).denote) (.cons s' (.cons ((authCodec S).qenc .revealDhSecrets) .nil)))),
+      AuthMkInv S b (bumpPred (authSimPred S) c .revealDhSecrets) p.2 := by
+  let t := AuthQuery.revealDhSecrets (S := S)
+  let ρ : Env [.unit, authMkShadowStTy, (authCodec S).Q] :=
+    Env.cons (() : (Ty.unit : Ty pqAtomicSig).denote) (.cons s' (.cons ((authCodec S).qenc t) .nil))
+  let arm : Comp pqAtomicOps pqPrfMkIface
+      [.unit, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+      (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy)) :=
+    .ret (.pair aNoneAtomicE .v1)
+  change Prod.map id forgetMk <$> arm.eval ρ =
       (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc t) .nil)) ∧
-    ∀ p ∈ support (arm.eval ρ), AuthMkInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  intro t ρ arm
+    ∀ p ∈ support (arm.eval ρ), AuthMkInv S b (bumpPred (authSimPred S) c t) p.2
   refine ⟨?_, ?_⟩
   · rw [oldHandle_eval]
     have hRhs : ∀ (s0 : prfMkStTy.denote),
@@ -2186,28 +2208,64 @@ private theorem mkOnlineArm_sim (S : Setup) (b : QueryBudget) {arg : PT}
           (Γ₂ := [arg, prfMkStTy, .prod prfMkStTy arg])
           (Δ := [prfMkCoreTy, .nat, arg, prfMkStTy, .prod prfMkStTy arg]) .zero .zero).eval
           (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))))) :
-    let F := AuthKindFuels.ofBudget S b
-    let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
-    let arm : Comp pqAtomicOps pqPrfMkIface
-        [embedTy arg, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
-        (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy)) :=
-      .bind (liftPrfMk1
-          (letV (.fst (.var .zero)) fun s =>
-           letV (.snd (.var (.succ .zero))) fun x =>
-           letV (.fst (v s)) fun _bud =>
-           letV (.snd (v s)) fun core =>
-           bindV (liftPrimComp (preStepK core x)) fun _pre =>
-           mkPostRunC S F.K_on (.succ (.succ .zero)) (.succ .zero) .zero)
-          (.pair (.fst .v1) .v0))
-        (.bind (syncRoBothC F.K_cap
-            (fixedRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
-            (fixedRootRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
-            (.snd .v2))
-          (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0))))
-    Prod.map id forgetMk <$> arm.eval ρ =
+    Prod.map id forgetMk <$>
+        (Comp.bind (liftPrfMk1
+            (letV (.fst (.var .zero)) fun s =>
+             letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun _bud =>
+             letV (.snd (v s)) fun core =>
+             bindV (liftPrimComp (preStepK core x)) fun _pre =>
+             mkPostRunC S (AuthKindFuels.ofBudget S b).K_on (.succ (.succ .zero)) (.succ .zero) .zero)
+            (.pair (.fst .v1) .v0))
+          (.bind (syncRoBothC (AuthKindFuels.ofBudget S b).K_cap
+              (fixedRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+              (fixedRootRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+              (.snd .v2))
+            (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0)))) :
+          Comp pqAtomicOps pqPrfMkIface
+            [embedTy arg, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+            (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy))).eval
+          (.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))) =
       (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc t) .nil)) ∧
-    ∀ p ∈ support (arm.eval ρ), AuthMkInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  intro F ρ arm
+    ∀ p ∈ support ((Comp.bind (liftPrfMk1
+            (letV (.fst (.var .zero)) fun s =>
+             letV (.snd (.var (.succ .zero))) fun x =>
+             letV (.fst (v s)) fun _bud =>
+             letV (.snd (v s)) fun core =>
+             bindV (liftPrimComp (preStepK core x)) fun _pre =>
+             mkPostRunC S (AuthKindFuels.ofBudget S b).K_on (.succ (.succ .zero)) (.succ .zero) .zero)
+            (.pair (.fst .v1) .v0))
+          (.bind (syncRoBothC (AuthKindFuels.ofBudget S b).K_cap
+              (fixedRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+              (fixedRootRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+              (.snd .v2))
+            (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0)))) :
+          Comp pqAtomicOps pqPrfMkIface
+            [embedTy arg, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+            (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy))).eval
+          (.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil)))),
+      AuthMkInv S b (bumpPred (authSimPred S) c t) p.2 := by
+  let F := AuthKindFuels.ofBudget S b
+  let ρ := Env.cons xAtom (.cons s' (.cons ((authCodec S).qenc t) .nil))
+  let arm : Comp pqAtomicOps pqPrfMkIface
+      [embedTy arg, .prod (embedTy prfMkStTy) roBothAvlTy, (authCodec S).Q]
+      (.prod (authCodec S).R (.prod (embedTy prfMkStTy) roBothAvlTy)) :=
+    .bind (liftPrfMk1
+        (letV (.fst (.var .zero)) fun s =>
+         letV (.snd (.var (.succ .zero))) fun x =>
+         letV (.fst (v s)) fun _bud =>
+         letV (.snd (v s)) fun core =>
+         bindV (liftPrimComp (preStepK core x)) fun _pre =>
+         mkPostRunC S F.K_on (.succ (.succ .zero)) (.succ .zero) .zero)
+        (.pair (.fst .v1) .v0))
+      (.bind (syncRoBothC F.K_cap
+          (fixedRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+          (fixedRootRoCacheE (.snd (.snd (.snd (.snd (.snd .v0))))))
+          (.snd .v2))
+        (.ret (.pair (.fst .v1) (.pair (.snd .v1) .v0))))
+  change Prod.map id forgetMk <$> arm.eval ρ =
+      (prfMkOldAtomicProg S b).handle.eval (.cons (forgetMk s') (.cons ((authCodec S).qenc t) .nil)) ∧
+    ∀ p ∈ support (arm.eval ρ), AuthMkInv S b (bumpPred (authSimPred S) c t) p.2
   have ⟨hnOn, hRoStepB, hRootStepB, hKroCap⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv hOn hroom
   have hKonQ : F.K_on ≤ b.q_total := AuthKindFuels.K_on_le_q_total S b
   set x0 := projVal arg xAtom
@@ -2438,8 +2496,102 @@ local macro "mk_base_pre" oldC:term : tactic => `(tactic| (
     env_get_zero, env_get_succ, projVal]
   exact bind_const_congr (eval_ren2_eq $oldC rfl rfl rfl)))
 
+private theorem mk_initPrin_pre (S : Setup) (b : QueryBudget) (s' : authMkShadowStTy.denote) (u : Fin S.N_id) :
+    (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) (.initPrin u)) =
+      ((initPrin1KeyFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat])
+          (Δ := [authHybridStateFixedTy, .nat]) .zero .zero).eval
+        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal .nat (u : ℕ)) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
+  mk_base_pre (initPrin1KeyFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero)
+
+private theorem mk_corruptIK_pre (S : Setup) (b : QueryBudget) (s' : authMkShadowStTy.denote) (u : Fin S.N_id) :
+    (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) (.corruptIK u)) =
+      ((corruptFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat])
+          (Δ := [authHybridStateFixedTy, .nat]) .zero .zero).eval
+        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal .nat (u : ℕ)) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
+  mk_base_pre (corruptFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero)
+
+private theorem mk_genSPK_pre (S : Setup) (b : QueryBudget) (s' : authMkShadowStTy.denote)
+    (u : Fin S.N_id) (j : Fin S.N_recv) :
+    (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) (.genSPK u j)) =
+      ((genSpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat .nat]) (Γ₂ := [.prod .nat .nat])
+          (Δ := [authHybridStateFixedTy, .prod .nat .nat]) .zero .zero).eval
+        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2)
+          (.cons (projVal (.prod .nat .nat) ((u : ℕ), (j : ℕ))) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
+  mk_base_pre (genSpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat .nat]) (Γ₂ := [.prod .nat .nat]) (Δ := [authHybridStateFixedTy, .prod .nat .nat]) .zero .zero)
+
+private theorem mk_genOPK_pre (S : Setup) (b : QueryBudget) (s' : authMkShadowStTy.denote)
+    (u : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) :
+    (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) (.genOPK u j o)) =
+      ((genOpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)])
+          (Γ₂ := [.prod .nat (.prod .nat .nat)])
+          (Δ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) .zero .zero).eval
+        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2)
+          (.cons (projVal (.prod .nat (.prod .nat .nat)) ((u : ℕ), ((j : ℕ), (o : ℕ)))) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
+  mk_base_pre (genOpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) (Γ₂ := [.prod .nat (.prod .nat .nat)]) (Δ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) .zero .zero)
+
+private theorem mk_registerKey_pre (S : Setup) (b : QueryBudget) (s' : authMkShadowStTy.denote)
+    (sk : (PB 32).denote) :
+    (prfMkStepPre1KeyC S b.q_total
+        (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy)
+        (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy)).eval
+        (mkPreEnv S (projVal prfMkStTy s'.1) (.registerKey sk)) =
+      ((registerFixedB (Γ₁ := [authHybridStateFixedTy, B 32]) (Γ₂ := [B 32])
+          (Δ := [authHybridStateFixedTy, B 32]) .zero .zero).eval
+        (.cons (projVal authHybridStateFixedTy s'.1.2.2.2.2) (.cons (projVal (B 32) sk) .nil)) >>=
+        fun r => pure (Sum.inl (r.1, (s'.1.2.1, (s'.1.2.2.1, (s'.1.2.2.2.1, r.2)))))) := by
+  mk_base_pre (registerFixedB (Γ₁ := [authHybridStateFixedTy, B 32]) (Γ₂ := [B 32]) (Δ := [authHybridStateFixedTy, B 32]) .zero .zero)
+
+private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {S : Setup} {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (qE : Expr pqAtomicOps Γ (authCodec S).Q) (ρ : Env Γ) (t : AuthQuery S)
+    (hQ : qE.eval ρ = (authCodec S).qenc t)
+    (a1 a2 : Comp pqAtomicOps I (.nat :: Γ) out)
+    (a3 : Comp pqAtomicOps I (.prod .nat .nat :: Γ) out)
+    (a4 : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: Γ) out)
+    (a5 a6 : Comp pqAtomicOps I (authSendQAtomicTy :: Γ) out)
+    (a7 a8 : Comp pqAtomicOps I (authRecvQAtomicTy :: Γ) out)
+    (a9 : Comp pqAtomicOps I (PB 192 :: Γ) out)
+    (a10 : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: Γ) out)
+    (a11 : Comp pqAtomicOps I (.unit :: Γ) out)
+    (a12 : Comp pqAtomicOps I (PB 32 :: Γ) out) :
+    (AuthCoreK.dispatchAuthQ qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12).eval ρ =
+      match t with
+      | .initPrin u => a1.eval (.cons u.val ρ)
+      | .corruptIK u => a2.eval (.cons u.val ρ)
+      | .genSPK u j => a3.eval (.cons (u.val, j.val) ρ)
+      | .genOPK u j o => a4.eval (.cons (u.val, (j.val, o.val)) ρ)
+      | .sendOPK u i bu m0 m1 =>
+        a5.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .sendNoOPK u i bu m0 m1 =>
+        a6.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .recvOPK k j o msg =>
+        a7.eval (.cons (k.val, (j.val, (o.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+      | .recvNoOPK k j l msg =>
+        a8.eval (.cons (k.val, (j.val, (l.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+      | .roQuery sec => a9.eval (.cons sec ρ)
+      | .roRootQuery rk dh => a10.eval (.cons (rk, dh) ρ)
+      | .revealDhSecrets => a11.eval (.cons () ρ)
+      | .registerKey sk => a12.eval (.cons sk ρ) := by
+  rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
+  cases t <;> rfl
+
 set_option linter.constructorNameAsVariable false in
-set_option maxHeartbeats 400000 in
 private theorem prfMsgKeys1KeyKindProg_handle_sim (S : Setup) (b : QueryBudget)
     (c : Fin 4 → ℕ) (s' : authMkShadowStTy.denote) (t : AuthQuery S)
     (hroom : ∀ j : Fin 4, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
@@ -2457,126 +2609,167 @@ private theorem prfMsgKeys1KeyKindProg_handle_sim (S : Setup) (b : QueryBudget)
     ∀ p ∈ support ((prfMkKindHandleC S F).eval
       (.cons s' (.cons ((authCodec S).qenc t) .nil))), _
   dsimp only [prfMkKindHandleC]
-  erw [dispatchAuthQ_eval_qenc (.var (.succ .zero)) (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl]
+  erw [dispatchAuthQ_eval_match (.var (.succ .zero)) (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl]
   cases t with
   | initPrin u =>
-    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .initPrin u) trivial hroom
-    exact mkBaseArm_sim S b (arg := .nat) (fun fhst x => initPrin1KeyFixedKB F fhst x) (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
-      (fun _ _ => rfl) c s' (.initPrin u) u trivial hroom hInv
-      (initPrinFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
-          (mkShadowFixed s') u hInv.shadow_ok hn)
-      (by mk_base_pre (initPrin1KeyFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero))
+    dsimp only
+    have hOn : authSimPred S 0 (.initPrin u) := trivial
+    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .initPrin u) hOn hroom
+    with_reducible
+      refine mkBaseArm_sim S b (arg := .nat)
+        (fun fhst x => initPrin1KeyFixedKB F fhst x) (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
+        ?_ c s' (.initPrin u) u hOn hroom hInv ?_ (mk_initPrin_pre S b s' u)
+    · intro _ _ _ _ _ _ _; rfl
+    · have h := initPrinFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+        (mkShadowFixed s') u hInv.shadow_ok hn
+      dsimp only at h; with_reducible exact h
   | corruptIK u =>
-    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .corruptIK u) trivial hroom
-    exact mkBaseArm_sim S b (arg := .nat) (fun fhst x => corruptFixedKB F fhst x) (fun fhst x => corruptFixedB b.q_total fhst x)
-      (fun _ _ => rfl) c s' (.corruptIK u) u trivial hroom hInv
-      (corruptFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
-          (mkShadowFixed s') u hInv.shadow_ok hn)
-      (by mk_base_pre (corruptFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .nat]) (Γ₂ := [.nat]) (Δ := [authHybridStateFixedTy, .nat]) .zero .zero))
+    dsimp only
+    have hOn : authSimPred S 0 (.corruptIK u) := trivial
+    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .corruptIK u) hOn hroom
+    with_reducible
+      refine mkBaseArm_sim S b (arg := .nat)
+        (fun fhst x => corruptFixedKB F fhst x) (fun fhst x => corruptFixedB b.q_total fhst x)
+        ?_ c s' (.corruptIK u) u hOn hroom hInv ?_ (mk_corruptIK_pre S b s' u)
+    · intro _ _ _ _ _ _ _; rfl
+    · have h := corruptFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+        (mkShadowFixed s') u hInv.shadow_ok hn
+      dsimp only at h; with_reducible exact h
   | genSPK u j =>
-    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genSPK u j) trivial hroom
-    exact mkBaseArm_sim S b (arg := .prod .nat .nat) (fun fhst x => genSpkFixedKB F fhst x) (fun fhst x => genSpkFixedB b.q_total fhst x)
-      (fun _ _ => rfl) c s' (.genSPK u j) (u, j) trivial hroom hInv
-      (genSpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
-          (mkShadowFixed s') (u, j) hInv.shadow_ok hn)
-      (by mk_base_pre (genSpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat .nat]) (Γ₂ := [.prod .nat .nat]) (Δ := [authHybridStateFixedTy, .prod .nat .nat]) .zero .zero))
+    dsimp only
+    have hOn : authSimPred S 0 (.genSPK u j) := trivial
+    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genSPK u j) hOn hroom
+    with_reducible
+      refine mkBaseArm_sim S b (arg := .prod .nat .nat)
+        (fun fhst x => genSpkFixedKB F fhst x) (fun fhst x => genSpkFixedB b.q_total fhst x)
+        ?_ c s' (.genSPK u j) (u, j) hOn hroom hInv ?_ (mk_genSPK_pre S b s' u j)
+    · intro _ _ _ _ _ _ _; rfl
+    · have h := genSpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+        (mkShadowFixed s') (u, j) hInv.shadow_ok hn
+      dsimp only at h; with_reducible exact h
   | genOPK u j o =>
-    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genOPK u j o) trivial hroom
-    exact mkBaseArm_sim S b (arg := .prod .nat
-        (.prod .nat .nat)) (fun fhst x => genOpkFixedKB F fhst x) (fun fhst x => genOpkFixedB b.q_total fhst x)
-      (fun _ _ => rfl) c s' (.genOPK u j o) (u, (j, o)) trivial hroom hInv
-      (genOpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
-          (mkShadowFixed s') (u, (j, o)) hInv.shadow_ok hn)
-      (by mk_base_pre (genOpkFixedB b.q_total (Γ₁ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) (Γ₂ := [.prod .nat (.prod .nat .nat)]) (Δ := [authHybridStateFixedTy, .prod .nat (.prod .nat .nat)]) .zero .zero))
+    dsimp only
+    have hOn : authSimPred S 0 (.genOPK u j o) := trivial
+    have ⟨hn, _, _, _⟩ := AuthCounterInv.online_step_bounds hInv.counter_inv (t := .genOPK u j o) hOn hroom
+    with_reducible
+      refine mkBaseArm_sim S b (arg := .prod .nat (.prod .nat .nat))
+        (fun fhst x => genOpkFixedKB F fhst x) (fun fhst x => genOpkFixedB b.q_total fhst x)
+        ?_ c s' (.genOPK u j o) (u, (j, o)) hOn hroom hInv ?_ (mk_genOPK_pre S b s' u j o)
+    · intro _ _ _ _ _ _ _; rfl
+    · have h := genOpkFixedShadowB_sim tlPrfMk liftPrimComp liftPrimComp_eval_congr mem_support_liftPrimComp S b
+        (mkShadowFixed s') (u, (j, o)) hInv.shadow_ok hn
+      dsimp only at h; with_reducible exact h
   | sendOPK u i bu m0 m1 =>
+    dsimp only
     let s0 := projVal prfMkStTy s'.1
+    have hOn : authSimPred S 0 (.sendOPK u i bu m0 m1) := trivial
     have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.sendOPK u i bu m0 m1) s0 rfl trivial hroom hInv
-    exact mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro true core x)
-      c s' (.sendOPK u i bu m0 m1) s0 rfl trivial hroom hInv
-      (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
-          simp only [env_get_zero, env_get_succ]
-          exact authMkSendPreKB_eval_eq S true _ _ _ _ _ _ rfl
-            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-                cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
-            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
-      (by intro x0
-          exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) true
-            (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
+      mkOnlineStep_bounds S b c s' (.sendOPK u i bu m0 m1) s0 rfl hOn hroom hInv
+    with_reducible
+      refine mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro true core x)
+        c s' (.sendOPK u i bu m0 m1) s0 rfl hOn hroom hInv ?_ ?_
+    · dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
+      dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+        Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero, env_get_succ]
+      exact authMkSendPreKB_eval_eq S true _ _ _ _ _ _ rfl
+        (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+            cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
+        hb0 hKon hK hRoK hRoOld hRootK hRootOld
+    · intro x0
+      exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) true
+        (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK
   | sendNoOPK u i bu m0 m1 =>
+    dsimp only
     let s0 := projVal prfMkStTy s'.1
+    have hOn : authSimPred S 0 (.sendNoOPK u i bu m0 m1) := trivial
     have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.sendNoOPK u i bu m0 m1) s0 rfl trivial hroom hInv
-    exact mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro false core x)
-      c s' (.sendNoOPK u i bu m0 m1) s0 rfl trivial hroom hInv
-      (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
-          simp only [env_get_zero, env_get_succ]
-          exact authMkSendPreKB_eval_eq S false _ _ _ _ _ _ rfl
-            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-                cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
-            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
-      (by intro x0
-          exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) false
-            (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
+      mkOnlineStep_bounds S b c s' (.sendNoOPK u i bu m0 m1) s0 rfl hOn hroom hInv
+    with_reducible
+      refine mkOnlineArm_sim S b (arg := sendQTy) (fun core x => authMkSendPreKB S F.K_on F.K_ro false core x)
+        c s' (.sendNoOPK u i bu m0 m1) s0 rfl hOn hroom hInv ?_ ?_
+    · dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
+      dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+        Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero, env_get_succ]
+      exact authMkSendPreKB_eval_eq S false _ _ _ _ _ _ rfl
+        (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+            cases bu with | mk _ _ _ _ opk? _ _ _ => cases opk? <;> rfl)
+        hb0 hKon hK hRoK hRoOld hRootK hRootOld
+    · intro x0
+      exact authMkSendPreKB_leaves S F.K_on F.K_ro (c 0) false
+        (Γ₁ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        (Γ₂ := [sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        (Δ := [prfMkCoreTy, .nat, sendQTy, prfMkStTy, .prod prfMkStTy sendQTy])
+        .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK
   | recvOPK k j o msg =>
+    dsimp only
     let s0 := projVal prfMkStTy s'.1
+    have hOn : authSimPred S 0 (.recvOPK k j o msg) := trivial
     have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.recvOPK k j o msg) s0 rfl trivial hroom hInv
-    exact mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro true core x)
-      c s' (.recvOPK k j o msg) s0 rfl trivial hroom hInv
-      (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
-          simp only [env_get_zero, env_get_succ]
-          exact authMkRecvPreKB_eval_eq S true _ _ _ _ _ _ rfl
-            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-                cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
-            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
-      (by intro x0
-          exact authMkRecvPreKB_leaves S F.K_on F.K_ro true
-            (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
+      mkOnlineStep_bounds S b c s' (.recvOPK k j o msg) s0 rfl hOn hroom hInv
+    with_reducible
+      refine mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro true core x)
+        c s' (.recvOPK k j o msg) s0 rfl hOn hroom hInv ?_ ?_
+    · dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
+      dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+        Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero, env_get_succ]
+      exact authMkRecvPreKB_eval_eq S true _ _ _ _ _ _ rfl
+        (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+            cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
+        hb0 hKon hK hRoK hRoOld hRootK hRootOld
+    · intro x0
+      exact authMkRecvPreKB_leaves S F.K_on F.K_ro true
+        (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK
   | recvNoOPK k j l msg =>
+    dsimp only
     let s0 := projVal prfMkStTy s'.1
+    have hOn : authSimPred S 0 (.recvNoOPK k j l msg) := trivial
     have ⟨hb0, hKon, hK, hRoK, hRoOld, hRootK, hRootOld⟩ :=
-      mkOnlineStep_bounds S b c s' (.recvNoOPK k j l msg) s0 rfl trivial hroom hInv
-    exact mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro false core x)
-      c s' (.recvNoOPK k j l msg) s0 rfl trivial hroom hInv
-      (by dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
-          dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-              Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
-          simp only [env_get_zero, env_get_succ]
-          exact authMkRecvPreKB_eval_eq S false _ _ _ _ _ _ rfl
-            (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
-                cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
-            hb0 hKon hK hRoK hRoOld hRootK hRootOld)
-      (by intro x0
-          exact authMkRecvPreKB_leaves S F.K_on F.K_ro false
-            (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
-            .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK)
-  | roQuery sec => exact roArm_sim S b c s' sec hroom hInv
-  | roRootQuery rk dh => exact roRootArm_sim S b c s' rk dh hroom hInv
-  | revealDhSecrets => exact revealDh_sim S b c s' hroom hInv
+      mkOnlineStep_bounds S b c s' (.recvNoOPK k j l msg) s0 rfl hOn hroom hInv
+    with_reducible
+      refine mkOnlineArm_sim S b (arg := recvQTy) (fun core x => authMkRecvPreKB S F.K_on F.K_ro false core x)
+        c s' (.recvNoOPK k j l msg) s0 rfl hOn hroom hInv ?_ ?_
+    · dsimp only [mkPreEnv, prfMkStepPre1KeyC, letV, caseSumV]; rw [eval_letC]
+      dsimp only [v, _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
+        Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk]
+      simp only [env_get_zero, env_get_succ]
+      exact authMkRecvPreKB_eval_eq S false _ _ _ _ _ _ rfl
+        (by dsimp only [Ext.step_wk, Ext.refl_wk]; simp only [env_get_zero, env_get_succ]
+            cases msg with | mk hdr _ _ _ => cases hdr with | mk _ _ _ opk? _ _ => cases opk? <;> rfl)
+        hb0 hKon hK hRoK hRoOld hRootK hRootOld
+    · intro x0
+      exact authMkRecvPreKB_leaves S F.K_on F.K_ro false
+        (Γ₁ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        (Γ₂ := [recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        (Δ := [prfMkCoreTy, .nat, recvQTy, prfMkStTy, .prod prfMkStTy recvQTy])
+        .zero .zero (.cons s0.2 (.cons s0.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil))))) hb0 hRoK hRootK
+  | roQuery sec =>
+    dsimp only
+    have h := roArm_sim S b c s' sec hroom hInv
+    dsimp only at h; with_reducible exact h
+  | roRootQuery rk dh =>
+    dsimp only
+    have h := roRootArm_sim S b c s' rk dh hroom hInv
+    dsimp only at h; with_reducible exact h
+  | revealDhSecrets => dsimp only; with_reducible exact revealDh_sim S b c s' hroom hInv
   | registerKey sk =>
-    exact mkBaseArm_sim S b (arg := B 32) (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
-      (fun _ _ => rfl) c s' (.registerKey sk) sk trivial hroom hInv
-      ⟨rfl, registerFixedShadowB_sim tlPrfMk liftPrimComp mem_support_liftPrimComp S b
-          (mkShadowFixed s') sk hInv.shadow_ok⟩
-      (by mk_base_pre (registerFixedB (Γ₁ := [authHybridStateFixedTy, B 32]) (Γ₂ := [B 32]) (Δ := [authHybridStateFixedTy, B 32]) .zero .zero))
+    dsimp only
+    have hOn : authSimPred S 0 (.registerKey sk) := trivial
+    with_reducible
+      refine mkBaseArm_sim S b (arg := B 32)
+        (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
+        ?_ c s' (.registerKey sk) sk hOn hroom hInv ?_ (mk_registerKey_pre S b s' sk)
+    · intro _ _ _ _ _ _ _; rfl
+    · exact ⟨rfl, registerFixedShadowB_sim tlPrfMk liftPrimComp mem_support_liftPrimComp S b
+        (mkShadowFixed s') sk hInv.shadow_ok⟩
 
 /-- Forgetful simulation bundle for `prfMsgKeys1KeyKindProg` against `prfMkOldAtomicProg`. -/
 theorem prfMsgKeys1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget) (x : Unit) :

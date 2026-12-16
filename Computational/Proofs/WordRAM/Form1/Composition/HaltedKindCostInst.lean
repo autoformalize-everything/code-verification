@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPCCapsChain  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseCount  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPhaseWrappers  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompXBExact  -- proof-setup: allow-public-import
@@ -60,7 +60,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compKindA
   compXB_exactX_on)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (haltedPureKindRedSat
   haltedPureKindRedSat_queriesIn_active)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseCount (cStepKC)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (cStepKC)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPhaseWrappers (compNatFB compNatHB
   compNatRC_phaseOverhead_bounds compNatTDF compNatTDI compNatTDS compNatTSF compNatTSI compNatTSS
   two_pow_28_le_sessionIOBound)

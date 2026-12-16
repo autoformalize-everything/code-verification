@@ -48,18 +48,14 @@ open OracleSpec OracleComp
   ∀ x ∈ support mx, P x
 
 theorem AllOut.pure_of {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type} {P : α → Prop} {a : α}
-    (h : P a) : AllOut (pure a : OracleComp spec α) P := by
-  intro x hx
-  simp only [support_pure, Set.mem_singleton_iff] at hx
-  exact hx ▸ h
+    (h : P a) : AllOut (pure a : OracleComp spec α) P := fun _ hx => by
+  simp only [support_pure, Set.mem_singleton_iff] at hx; exact hx ▸ h
 
 theorem AllOut.bind_of {ι : Type} {spec : OracleSpec.{0, 0} ι} {α β : Type} {P : β → Prop}
     {mx : OracleComp spec α} {f : α → OracleComp spec β} (h : ∀ a, AllOut (f a) P) :
-    AllOut (mx >>= f) P := by
-  intro x hx
+    AllOut (mx >>= f) P := fun x hx => by
   simp only [support_bind, Set.mem_iUnion, exists_prop] at hx
-  obtain ⟨a, _, hx⟩ := hx
-  exact h a x hx
+  obtain ⟨a, _, hx⟩ := hx; exact h a x hx
 
 theorem checkAndMarkKyberUsed_snd_length (L : List (Nat × KeyId × KeyId × Bytes)) (k : Nat)
     (a b : KeyId) (c : Bytes) :
@@ -68,7 +64,8 @@ theorem checkAndMarkKyberUsed_snd_length (L : List (Nat × KeyId × KeyId × Byt
   split <;> simp only [List.length_cons] <;> omega
 
 theorem AGrow.refl {S : Setup} (st : FgAuthSimState S) : AGrow st st := by
-  simp only [AGrow]; omega
+  simp only [AGrow]
+  omega
 
 theorem AGrow.send {S : Setup} (st : FgAuthSimState S) (se : AuthInitiatorEntry S)
     (sid : SessionId S) (fgL' : List FgPatchEntry) (fgRootL' : List FgRootEntry) :
@@ -103,8 +100,7 @@ theorem fgRoQueryAuthGdh_grow {S : Setup} (K : Nat) (secrets : Bytes) (st : FgAu
   agrow_loop
   all_goals agrow_leaf
 
-theorem fgRoRootQueryAuthGdh_grow {S : Setup} (K : Nat) (rk dh : Bytes)
-    (st : FgAuthSimState S) :
+theorem fgRoRootQueryAuthGdh_grow {S : Setup} (K : Nat) (rk dh : Bytes) (st : FgAuthSimState S) :
     AllOut (fgRoRootQueryAuthGdh K rk dh st) (fun x => AGrow st x.2) := by
   unfold fgRoRootQueryAuthGdh
   agrow_loop
@@ -124,11 +120,11 @@ theorem fgRunRecvOPKAuthGdh_grow {S : Setup} (K : Nat) (k : Fin S.N_id) (j : Fin
       (fun x => AGrow st x.2) := by
   unfold fgRunRecvOPKAuthGdh fgFinishRecvAuthGdh fgFinishRecvStep2AuthGdh
   dsimp only
-  have hlen := checkAndMarkKyberUsed_snd_length st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId
-    msg.hdr.spkId msg.hdr.ekAPk
+  have hlen := checkAndMarkKyberUsed_snd_length st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
+    msg.hdr.ekAPk
   generalize checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
     msg.hdr.ekAPk = c at hlen ⊢
-  obtain ⟨b, L'⟩ := c
+  obtain ⟨_, _⟩ := c
   dsimp only at hlen
   agrow_loop
   all_goals agrow_leaf
@@ -139,11 +135,11 @@ theorem fgRunRecvNoOPKAuthGdh_grow {S : Setup} (K : Nat) (k : Fin S.N_id) (j : F
       (fun x => AGrow st x.2) := by
   unfold fgRunRecvNoOPKAuthGdh fgFinishRecvAuthGdh fgFinishRecvStep2AuthGdh
   dsimp only
-  have hlen := checkAndMarkKyberUsed_snd_length st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId
-    msg.hdr.spkId msg.hdr.ekAPk
+  have hlen := checkAndMarkKyberUsed_snd_length st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
+    msg.hdr.ekAPk
   generalize checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
     msg.hdr.ekAPk = c at hlen ⊢
-  obtain ⟨b, L'⟩ := c
+  obtain ⟨_, _⟩ := c
   dsimp only at hlen
   agrow_loop
   all_goals agrow_leaf
@@ -152,21 +148,16 @@ theorem fgAuthStep_grow {S : Setup} (useDh1 : Bool) (t s K : Nat) (U V : Bytes) 
     (st : FgAuthSimState S) : ∀ x ∈ support (fgAuthStep useDh1 t s S K U V q st), AGrow st x.2 := by
   show AllOut (fgAuthStep useDh1 t s S K U V q st) (fun x => AGrow st x.2)
   cases q with
-  | recvOPK k j o msg => exact fgRunRecvOPKAuthGdh_grow _ _ _ _ _ _ _
-  | recvNoOPK k j l msg => exact fgRunRecvNoOPKAuthGdh_grow _ _ _ _ _ _ _
-  | roQuery secrets => exact fgRoQueryAuthGdh_grow _ _ _
-  | roRootQuery rk dh => exact fgRoRootQueryAuthGdh_grow _ _ _ _
+  | recvOPK => exact fgRunRecvOPKAuthGdh_grow _ _ _ _ _ _ _
+  | recvNoOPK => exact fgRunRecvNoOPKAuthGdh_grow _ _ _ _ _ _ _
+  | roQuery => exact fgRoQueryAuthGdh_grow _ _ _
+  | roRootQuery => exact fgRoRootQueryAuthGdh_grow _ _ _ _
   | revealDhSecrets => exact AllOut.pure_of (AGrow.refl _)
-  | sendOPK u i bundle m0 m1 =>
+  | sendOPK | sendNoOPK =>
     dsimp only [fgAuthStep]
     split
     · exact AllOut.pure_of (AGrow.refl _)
-    · exact fgRunSendAuthGdh_grow _ _ _ _ _ _ _ _ _ _
-  | sendNoOPK u i bundle m0 m1 =>
-    dsimp only [fgAuthStep]
-    split
-    · exact AllOut.pure_of (AGrow.refl _)
-    · exact fgRunSendAuthGdh_grow _ _ _ _ _ _ _ _ _ _
+    exact fgRunSendAuthGdh_grow _ _ _ _ _ _ _ _ _ _
   | _ =>
     dsimp only [fgAuthStep]
     agrow_loop
@@ -178,91 +169,42 @@ theorem fgAuthStepHalt_grow {S : Setup} (useDh1 : Bool) (t s K : Nat) (U V : Byt
   unfold fgAuthStepHalt
   split
   · exact AllOut.pure_of (by agrow_leaf)
-  · exact fgAuthStep_grow _ _ _ _ _ _ _ _
+  exact fgAuthStep_grow _ _ _ _ _ _ _ _
 
 /-! ## `respRecs` growth bound -/
 
-private theorem fgRoQueryAuthGdh_respRecs_eq {S : Setup} (K : Nat) (secrets : Bytes)
-    (st : FgAuthSimState S) :
-    AllOut (fgRoQueryAuthGdh K secrets st) (fun x => x.2.respRecs = st.respRecs) := by
-  unfold fgRoQueryAuthGdh
-  agrow_loop
-
-private theorem fgRoRootQueryAuthGdh_respRecs_eq {S : Setup} (K : Nat) (rk dh : Bytes)
-    (st : FgAuthSimState S) :
-    AllOut (fgRoRootQueryAuthGdh K rk dh st) (fun x => x.2.respRecs = st.respRecs) := by
-  unfold fgRoRootQueryAuthGdh
-  agrow_loop
-
-private theorem fgRunSendAuthGdh_respRecs_eq {S : Setup} (useDh1 : Bool) (t K : Nat) (U : Bytes)
-    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-    (st : FgAuthSimState S) :
-    AllOut (fgRunSendAuthGdh useDh1 t S K U sid u bundle m0 m1 st)
-      (fun x => x.2.respRecs = st.respRecs) := by
-  unfold fgRunSendAuthGdh
-  agrow_loop
-
-private theorem fgRunRecvOPKAuthGdh_respRecs_eq {S : Setup} (K : Nat) (k : Fin S.N_id)
-    (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg) (st : FgAuthSimState S) :
-    AllOut (fgRunRecvOPKAuthGdh S K k j o msg st) (fun x => x.2.respRecs = st.respRecs) := by
-  unfold fgRunRecvOPKAuthGdh fgFinishRecvAuthGdh fgFinishRecvStep2AuthGdh
-  dsimp only
-  generalize checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId
-    msg.hdr.spkId msg.hdr.ekAPk = c
-  obtain ⟨_, _⟩ := c
-  agrow_loop
-
-private theorem fgRunRecvNoOPKAuthGdh_respRecs_eq {S : Setup} (K : Nat) (k : Fin S.N_id)
-    (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg) (st : FgAuthSimState S) :
-    AllOut (fgRunRecvNoOPKAuthGdh S K k j l msg st) (fun x => x.2.respRecs = st.respRecs) := by
-  unfold fgRunRecvNoOPKAuthGdh fgFinishRecvAuthGdh fgFinishRecvStep2AuthGdh
-  dsimp only
-  generalize checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId
-    msg.hdr.spkId msg.hdr.ekAPk = c
-  obtain ⟨_, _⟩ := c
-  agrow_loop
+private theorem fgRecv_respRecs_eq {S : Setup} (K : Nat) (k : Fin S.N_id) (j : Fin S.N_recv)
+    (msg : PreKeyMsg) (st : FgAuthSimState S) :
+    (∀ o : Fin S.N_opk, AllOut (fgRunRecvOPKAuthGdh S K k j o msg st) (fun x => x.2.respRecs = st.respRecs)) ∧
+    (∀ l : Fin S.N_no_opk, AllOut (fgRunRecvNoOPKAuthGdh S K k j l msg st) (fun x => x.2.respRecs = st.respRecs)) :=
+    by
+  refine ⟨fun _ => ?_, fun _ => ?_⟩
+  all_goals
+    dsimp only [fgRunRecvOPKAuthGdh, fgRunRecvNoOPKAuthGdh, fgFinishRecvAuthGdh, fgFinishRecvStep2AuthGdh]
+    generalize checkAndMarkKyberBaseKeySeen st.base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
+      msg.hdr.ekAPk = c
+    obtain ⟨_, _⟩ := c
+    agrow_loop
 
 theorem fgAuthStep_respRecs_grow {S : Setup} (useDh1 : Bool) (t s K : Nat) (U V : Bytes)
     (q : AuthQuery S) (st : FgAuthSimState S) :
     ∀ x ∈ support (fgAuthStep useDh1 t s S K U V q st),
       x.2.respRecs.length ≤ st.respRecs.length + 1 := by
-  show AllOut (fgAuthStep useDh1 t s S K U V q st)
-    (fun x => x.2.respRecs.length ≤ st.respRecs.length + 1)
+  show AllOut (fgAuthStep useDh1 t s S K U V q st) (fun x => x.2.respRecs.length ≤ st.respRecs.length + 1)
   cases q with
   | recvOPK k j o msg =>
     intro x hx
-    have heq := fgRunRecvOPKAuthGdh_respRecs_eq K k j o msg _ x hx
-    rw [heq]
+    rw [(fgRecv_respRecs_eq K k j msg _).1 o x hx]
     split <;> simp only [List.length_cons, le_refl, Nat.le_succ]
   | recvNoOPK k j l msg =>
     intro x hx
-    have heq := fgRunRecvNoOPKAuthGdh_respRecs_eq K k j l msg _ x hx
-    rw [heq]
+    rw [(fgRecv_respRecs_eq K k j msg _).2 l x hx]
     split <;> simp only [List.length_cons, le_refl, Nat.le_succ]
-  | roQuery secrets =>
-    intro x hx
-    rw [fgRoQueryAuthGdh_respRecs_eq K secrets st x hx]
-    exact Nat.le_succ _
-  | roRootQuery rk dh =>
-    intro x hx
-    rw [fgRoRootQueryAuthGdh_respRecs_eq K rk dh st x hx]
-    exact Nat.le_succ _
-  | revealDhSecrets =>
-    exact AllOut.pure_of (Nat.le_succ _)
-  | sendOPK u i bundle m0 m1 =>
-    dsimp only [fgAuthStep]
-    split
-    · exact AllOut.pure_of (Nat.le_succ _)
-    · intro x hx
-      rw [fgRunSendAuthGdh_respRecs_eq useDh1 t K U _ u bundle m0 m1 st x hx]
-      exact Nat.le_succ _
-  | sendNoOPK u i bundle m0 m1 =>
-    dsimp only [fgAuthStep]
-    split
-    · exact AllOut.pure_of (Nat.le_succ _)
-    · intro x hx
-      rw [fgRunSendAuthGdh_respRecs_eq useDh1 t K U _ u bundle m0 m1 st x hx]
-      exact Nat.le_succ _
+  | roQuery | roRootQuery | sendOPK | sendNoOPK =>
+    dsimp only [fgAuthStep, fgRoQueryAuthGdh, fgRoRootQueryAuthGdh, fgRunSendAuthGdh]
+    agrow_loop
+    all_goals exact Nat.le_succ _
+  | revealDhSecrets => exact AllOut.pure_of (Nat.le_succ _)
   | _ =>
     dsimp only [fgAuthStep]
     agrow_loop
@@ -275,6 +217,6 @@ theorem fgAuthStepHalt_respRecs_grow {S : Setup} (useDh1 : Bool) (t s K : Nat) (
   unfold fgAuthStepHalt
   split
   · exact AllOut.pure_of (Nat.le_succ _)
-  · exact fgAuthStep_respRecs_grow _ _ _ _ _ _ _ _
+  exact fgAuthStep_respRecs_grow _ _ _ _ _ _ _ _
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

@@ -17,6 +17,12 @@ public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 public import VerifiedLibraries.RustStd.Proofs.Io.UnixStdout
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockBase
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
+import ProofLib.Arm64.V4.Upper
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockWriteAllV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockWriteAllWpV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutAdapterV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutAdapterWpV4
 
 /-!
 # `StdoutLock::write_all` & `Adapter<StdoutLock>` `fmt::Write` (`Io.StdoutLock`)
@@ -71,201 +77,246 @@ theorem stdout_lock_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         (unixStdoutWriteAllSpec strPtr dq s outBytes)) :
     AbiCallOk onExit (pl.atomAddr lockWriteAllAtom.id) ctx
       (stdoutLockWriteAllSpec lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [stdoutLockWriteAllSpec]
-  conv => arg 3; dsimp only [stdoutRefCellWriter, bufWriterStdoutFields]
-  simp only [stdout_rl_off_20, stdout_rl_off_28, stdout_rl_off_30]
-  refine stdout_reaches_pure_4th
-    fun ⟨hx0, hx1, hx2, hlock_align, hr_align, hr_bound, hbuf_bound, hstr_bound, hcap_err, hfit⟩ => ?_
-  subst hx0 hx1
-  obtain ⟨hr10, hr18, hr20, hr28, hbw_bound⟩ := stdout_reentrant_align_bounds hr_align hr_bound
-  have hcap_u64 : cap.toNat < 2 ^ 64 := cap.isLt
-  have hbs_u64 : bs.length < 2 ^ 64 := by omega
-  have hbuf_u64 : bufBytes.length < 2 ^ 64 := by omega
-  sym_stack_alloc 64
-  have hsp64 : (rb.sp - 64#64).toNat % 16 = 0 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 64 ≤ rb.sp.toNat; exact hsp_bound)]
-    change (rb.sp.toNat - 64) % 16 = 0; omega
-  · sym_steps
-    simp only [stdout_sl_off_24, stdout_sl_off_48b]
-    rw [hx2]
-    sym_call hmemrchr
-    have hcs_mr := hcs
-    have htrunc10 :
-        BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 10#64)) = Pure.NEWLINE_BYTE := rfl
-    simp only [htrunc10]
-    cases hfind : Pure.findLastByte bs Pure.NEWLINE_BYTE with
-    | none =>
-      simp only [Pure.lineWriterStep_of_none hfind]
-      apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-      intro hx0_mr
-      sym_steps
-      sym_branch hne_one
-      · sym_steps
-        sym_branch hcbz_blen
-        · -- `bufBytes = []` -> jumps to `+0xbc`
-          have hnil : bufBytes = [] := by
-            have hz := congrArg BitVec.toNat (eq_of_beq hcbz_blen)
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbuf_u64] at hz
-            exact List.eq_nil_of_length_eq_zero (by simpa using hz)
-          refine Reaches.mono_pre ?hpre_bc0 (stdout_lock_write_all_at_bc
-            reentrantPtr cap bufPtr rb.x1 dq bs bufBytes outBytes
-            (ptsToU64 rb.x0 ldq reentrantPtr)
-            rb ?rb_bc0 hsp hsp_bound ⟨hr10, hr18, hr20, hr28⟩ hbuf_bound hstr_bound hcap_err hfit
-            ?hx19_0 ?hx20_0 ?hx21_0 ?hx22_0 ?hsp_0 hcode hven_mc2 (hmemcpy bs) ?hcs_0)
-          case hpre_bc0 => dsimp only [stdoutLockStackSaved]; sep_cancel; exact sepConj_elim_right _ _
-          case hx19_0 => rfl
-          case hx20_0 => rfl
-          case hx21_0 => rfl
-          case hx22_0 => rfl
-          case hsp_0 => rfl
-          case hcs_0 =>
-            exact {
-              x24_eq := rfl, x25_eq := rfl, x26_eq := rfl, x27_eq := rfl, x28_eq := rfl
-              d8_eq := hcs_mr.d8_eq, d9_eq := hcs_mr.d9_eq
-              d10_eq := hcs_mr.d10_eq, d11_eq := hcs_mr.d11_eq
-              d12_eq := hcs_mr.d12_eq, d13_eq := hcs_mr.d13_eq
-              d14_eq := hcs_mr.d14_eq, d15_eq := hcs_mr.d15_eq }
-        · -- `0 < bufBytes.length` -> checks trailing byte `≠ 0x0a#8`, takes `b.ne +0xbc`
-          have hpos : 0 < bufBytes.length := by
-            cases hlen0 : bufBytes.length with
-            | zero => rw [hlen0] at hcbz_blen; simp at hcbz_blen
-            | succ _ => omega
-          have hlast_ne := Pure.LineWriterBufInv_last_ne_newline hinv hpos
-          let lastB := bufBytes[bufBytes.length - 1]'(by omega)
-          have hbuf_split : bufBytes = bufBytes.take (bufBytes.length - 1) ++ [lastB] := by
-            conv => lhs; rw [← List.take_append_drop (bufBytes.length - 1) bufBytes]
-            congr 1
-            have hdrop_take :
-                (bufBytes.drop (bufBytes.length - 1)).take 1 = bufBytes.drop (bufBytes.length - 1) :=
-              List.take_of_length_le (by rw [List.length_drop]; omega)
-            rw [← hdrop_take]
-            exact Pure.readSlice_last_byte hpos
-          have htake_len : (bufBytes.take (bufBytes.length - 1)).length = bufBytes.length - 1 := by
-            rw [List.length_take]; omega
-          have heq1 : BitVec.ofNat 64 bufBytes.length =
-              BitVec.ofNat 64 (bufBytes.length - 1) + 1#64 := by
-            have h1 : bufBytes.length = (bufBytes.length - 1) + 1 := by omega
-            have h1_bv : (1#64 : BitVec 64) = BitVec.ofNat 64 1 := rfl
-            conv => lhs; rw [h1]
-            rw [h1_bv]
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_ofNat, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          have hpts_last :
-              bufWriterStdoutBuf cap bufPtr bufBytes =
-              (ptsTo bufPtr .full (bufBytes.take (bufBytes.length - 1)) ∗
-                ptsTo (bufPtr + BitVec.ofNat 64 (bufBytes.length - 1)) .full [lastB] ∗
-                ptsToUninit (bufPtr + BitVec.ofNat 64 bufBytes.length) (cap.toNat - bufBytes.length)) := by
-            dsimp only [bufWriterStdoutBuf]
-            conv => lhs; arg 1; rw [hbuf_split]
-            rw [ptsTo_append (by rw [htake_len]; simp; omega), htake_len]
-            ac_rfl
-          conv => arg 3; rw [hpts_last]
-          sym_steps 2
-          conv => arg 3; arg 2; arg 1; rw [heq1, ← BitVec.add_assoc]
-          generalize hlastPtr : bufPtr + BitVec.ofNat 64 (bufBytes.length - 1) = lastPtr
-          sym_steps
-          sym_branch hne_nl
-          · subst hlastPtr
-            rw [← heq1]
-            refine Reaches.mono_pre ?hpre_bc1 (stdout_lock_write_all_at_bc
-              reentrantPtr cap bufPtr rb.x1 dq bs bufBytes outBytes
-              (ptsToU64 rb.x0 ldq reentrantPtr)
-              rb ?rb_bc1 hsp hsp_bound ⟨hr10, hr18, hr20, hr28⟩ hbuf_bound hstr_bound hcap_err hfit
-              ?hx19_1 ?hx20_1 ?hx21_1 ?hx22_1 ?hsp_1 hcode hven_mc2 (hmemcpy bs) ?hcs_1)
-            case hpre_bc1 =>
-              rw [hpts_last]
-              dsimp only [stdoutLockStackSaved]; sep_cancel; exact sepConj_elim_right _ _
-            case hx19_1 => rfl
-            case hx20_1 => rfl
-            case hx21_1 => rfl
-            case hx22_1 => rfl
-            case hsp_1 => rfl
-            case hcs_1 =>
-              exact {
-                x24_eq := rfl, x25_eq := rfl, x26_eq := rfl, x27_eq := rfl, x28_eq := rfl
-                d8_eq := hcs_mr.d8_eq, d9_eq := hcs_mr.d9_eq
-                d10_eq := hcs_mr.d10_eq, d11_eq := hcs_mr.d11_eq
-                d12_eq := hcs_mr.d12_eq, d13_eq := hcs_mr.d13_eq
-                d14_eq := hcs_mr.d14_eq, d15_eq := hcs_mr.d15_eq }
-          · exfalso
-            simp only [bne_eq_false_iff_eq] at hne_nl
-            have hlb : lastB = Pure.NEWLINE_BYTE := by
-              have h8 := congrArg (BitVec.truncate 8) hne_nl
-              simpa [Pure.NEWLINE_BYTE] using h8
-            exact hlast_ne hlb
-      · exfalso
-        rw [hx0_mr] at hne_one
-        simp at hne_one
-    | some idx =>
-      simp only [Pure.lineWriterStep_of_some hfind]
-      obtain ⟨hidx_lt, _, _⟩ := Pure.findLastByte_some_props hfind
-      apply Reaches.assert_pure (φ := rb_ret.x0 = 1#64 ∧ rb_ret.x1 = BitVec.ofNat 64 idx) (by sep_frame)
-      intro ⟨hx0_mr, hx1_mr⟩
-      let pre := bs.take (idx + 1)
-      let suf := bs.drop (idx + 1)
-      have hpre_len : pre.length = idx + 1 := by rw [List.length_take]; omega
-      have hsuf_len : suf.length = bs.length - (idx + 1) := by rw [List.length_drop]
-      have hbs_split : bs = pre ++ suf := (List.take_append_drop (idx + 1) bs).symm
-      have hidx1_bv : BitVec.ofNat 64 idx + 1#64 = BitVec.ofNat 64 pre.length := by
-        rw [hpre_len]
-        apply BitVec.eq_of_toNat_eq
-        have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-        rw [BitVec.toNat_add, h1, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      have hsuf_bv :
-          BitVec.ofNat 64 bs.length - BitVec.ofNat 64 pre.length = BitVec.ofNat 64 suf.length := by
-        rw [hpre_len, hsuf_len]
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_sub_of_le (by
-          rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega),
-          BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      sym_steps
-      sym_branch hne_one
-      · exfalso; rw [hx0_mr] at hne_one; simp at hne_one
-      · sym_steps
-        rw [hx1_mr, hidx1_bv]
-        sym_branch hblo
-        · exfalso
-          rw [hpre_len] at hblo
-          simp only [decide_eq_true_iff, BitVec.lt_def, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt hbs_u64] at hblo
-          have hidx_mod : (idx + 1) % 2 ^ 64 = idx + 1 := Nat.mod_eq_of_lt (by omega)
-          omega
-        · rw [hsuf_bv]
-          have hstr_split :
-              ptsTo rb.x1 dq bs =
-              (ptsTo rb.x1 dq pre ∗ ptsTo (rb.x1 + BitVec.ofNat 64 pre.length) dq suf) := by
-            conv => lhs; rw [hbs_split]
-            exact ptsTo_append (by rw [hpre_len, hsuf_len]; omega)
-          conv => arg 3; rw [hstr_split]
-          sym_steps
-          refine Reaches.mono_pre ?hpre_50 (stdout_lock_write_all_at_50
-            reentrantPtr cap bufPtr rb.x1 dq bs pre suf bufBytes outBytes hbs_split
-            (ptsToU64 rb.x0 ldq reentrantPtr)
-            rb ?rb_50 hsp hsp_bound ⟨hr10, hr18, hr20, hr28, hbw_bound⟩ hbuf_bound
-            (by rw [hpre_len, hsuf_len]; omega) hcap_err (by rw [hpre_len, hsuf_len]; omega)
-            ?hx19_50 ?hx20_50 ?hx21_50 ?hx22_50 ?hx23_50 ?hsp_50
-            hcode hven_mc1 hven_fl hven_uw hven_mc3 hmemcpy hflush huwrite ?hcs_50)
-          case hpre_50 => dsimp only [stdoutLockStackSaved]; sep_cancel; exact sepConj_elim_right _ _
-          case hx19_50 => rfl
-          case hx20_50 => rfl
-          case hx21_50 => rfl
-          case hx22_50 => rfl
-          case hx23_50 => rfl
-          case hsp_50 => rfl
-          case hcs_50 =>
-            exact {
-              x24_eq := rfl, x25_eq := rfl, x26_eq := rfl, x27_eq := rfl, x28_eq := rfl
-              d8_eq := hcs_mr.d8_eq, d9_eq := hcs_mr.d9_eq
-              d10_eq := hcs_mr.d10_eq, d11_eq := hcs_mr.d11_eq
-              d12_eq := hcs_mr.d12_eq, d13_eq := hcs_mr.d13_eq
-              d14_eq := hcs_mr.d14_eq, d15_eq := hcs_mr.d15_eq }
+  by_cases hcond :
+      lockPtr.toNat % 8 = 0 ∧
+      reentrantPtr.toNat % 8 = 0 ∧
+      reentrantPtr.toNat + 56 ≤ 2 ^ 64 ∧
+      bufPtr.toNat + cap.toNat ≤ 2 ^ 64 ∧
+      strPtr.toNat + bs.length ≤ 2 ^ 64 ∧
+      cap.toNat < syscallErrThreshold.toNat ∧
+      bufBytes.length + bs.length < cap.toNat
+  · rcases hcond with ⟨hlock_al, hr_al, hr_bnd, hbuf_bnd, hstr_bnd, hcap_err, hfit⟩
+    have hrb := stdout_reentrant_align_bounds hr_al hr_bnd
+    have hsys_lt : syscallErrThreshold.toNat < 2 ^ 64 := by decide
+    have hva_lt : USER_VA_LIMIT < 2 ^ 64 := by decide
+    let mrSpec : ProofLib.V4.V4CallSpec SepProp :=
+      { cc := ccId_gpr 3 2
+        pre := fun args =>
+          ⌜args = [.int .w64 0x0a#64, .int .w64 strPtr, .int .w64 (BitVec.ofNat 64 bs.length)]⌝ ∗
+            ptsTo strPtr dq bs
+        post := fun args rets =>
+          let needle := match args with | .int .w64 x0 :: _ => x0.truncate 8 | _ => 0#8
+          (match Pure.findLastByte bs needle with
+           | none => ∃ₛ r1 : BitVec 64, ⌜rets = [.int .w64 0#64, .int .w64 r1]⌝
+           | some idx => ⌜rets = [.int .w64 1#64, .int .w64 (BitVec.ofNat 64 idx)]⌝) ∗
+            ptsTo strPtr dq bs }
+    let mcSpec (dst src : BitVec 64) (s : List (BitVec 8)) : ProofLib.V4.V4CallSpec SepProp :=
+      { cc := ccId_gpr 3 1
+        pre := fun args =>
+          ⌜args = [.int .w64 dst, .int .w64 src, .int .w64 (BitVec.ofNat 64 s.length)]⌝ ∗
+            ptsToUninit dst s.length ∗ ptsTo src dq s
+        post := fun args rets =>
+          match args with
+          | [.int .w64 d, .int .w64 sr, _] => ⌜rets = [.int .w64 d]⌝ ∗ ptsTo d .full s ∗ ptsTo sr dq s
+          | _ => ⌜False⌝ }
+    let flSpec (b : List (BitVec 8)) : ProofLib.V4.V4CallSpec SepProp :=
+      { cc := ccId_gpr 1 1
+        pre := fun args =>
+          ⌜args = [.int .w64 (reentrantPtr + 0x18#64)] ∧ b.length ≤ cap.toNat⌝ ∗
+            bufWriterStdoutFields (reentrantPtr + 0x18#64) cap bufPtr b.length ∗
+            bufWriterStdoutBuf cap bufPtr b ∗ stdoutStream outBytes
+        post := fun _ rets =>
+          ⌜rets = [.int .w64 0#64]⌝ ∗
+            bufWriterStdoutFields (reentrantPtr + 0x18#64) cap bufPtr 0 ∗
+            bufWriterStdoutBuf cap bufPtr [] ∗ stdoutStream (outBytes ++ b) }
+    let uwSpec (s : List (BitVec 8)) : ProofLib.V4.V4CallSpec SepProp :=
+      { cc := ccId_gpr 2 1
+        pre := fun args =>
+          ⌜args = [.int .w64 strPtr, .int .w64 (BitVec.ofNat 64 s.length)] ∧
+            s.length < syscallErrThreshold.toNat⌝ ∗
+            ptsTo strPtr dq s ∗ stdoutStream outBytes
+        post := fun _ rets =>
+          ⌜rets = [.int .w64 0#64]⌝ ∗ ptsTo strPtr dq s ∗ stdoutStream (outBytes ++ s) }
+    let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+      { symAddr := fun _ => 0#64
+        calls := fun sym cc spec =>
+          (sym = 0 ∧ cc = ccId_gpr 3 2 ∧ spec = mrSpec) ∨
+          (sym = 1 ∧ cc = ccId_gpr 3 1 ∧ ∃ dst src s, spec = mcSpec dst src s) ∨
+          (sym = 2 ∧ cc = ccId_gpr 1 1 ∧ ∃ b, spec = flSpec b) ∨
+          (sym = 3 ∧ cc = ccId_gpr 2 1 ∧ ∃ s, spec = uwSpec s)
+        callsInd := fun _ _ _ => False }
+    have hLower := lockWriteAllBounded_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+      hcode hven_mr hven_mc1 hven_fl hven_mc2 hven_uw hven_mc3
+      (by
+        intro spec hcall
+        rcases hcall with ⟨_, _, rfl⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩
+        · refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc3_2) (stackNeed := 16)
+            (flavor := .sysv) (callConvToCallSig?_cc3_2 16 .sysv)
+            (by dsimp only [memrchrSpec]; decide)
+            (fun rb => by
+              dsimp only [mrSpec, memrchrSpec]
+              apply pure_sepConj_elim_left; intro hargs
+              change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+                ProofLib.V4.Val.int .w64 rb.x2] = _ at hargs
+              simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+              rcases hargs with ⟨_, hx1, hx2⟩
+              exact pure_sepConj_intro_left ⟨hx1, hx2, hstr_bnd, by omega⟩ Entails.rfl)
+            (fun rb rb' => by
+              dsimp only [mrSpec, memrchrSpec]
+              apply pure_sepConj_elim_left; intro hres
+              change _ ⊢ (match Pure.findLastByte bs (rb.x0.truncate 8) with
+                | none => ∃ₛ r1 : BitVec 64, ⌜[ProofLib.V4.Val.int .w64 rb'.x0, ProofLib.V4.Val.int .w64 rb'.x1] =
+                    [.int .w64 0#64, .int .w64 r1]⌝
+                | some idx => ⌜[ProofLib.V4.Val.int .w64 rb'.x0, ProofLib.V4.Val.int .w64 rb'.x1] =
+                    [.int .w64 1#64, .int .w64 (BitVec.ofNat 64 idx)]⌝) ∗ ptsTo strPtr dq bs
+              cases hfl : Pure.findLastByte bs (rb.x0.truncate 8) with
+              | none =>
+                rw [hfl] at hres
+                rw [sepExists_sepConj_left]
+                refine Entails.trans ?_ (sepExists_intro _ rb'.x1)
+                exact pure_sepConj_intro_left (by simp [hres]) Entails.rfl
+              | some idx =>
+                rw [hfl] at hres
+                exact pure_sepConj_intro_left (by simp [hres.1, hres.2]) Entails.rfl)
+            hmemrchr⟩
+        · cases h
+        · cases h
+        · cases h)
+      (by
+        intro spec hcall
+        rcases hcall with ⟨h, _⟩ | ⟨_, _, dst, src, s, rfl⟩ | ⟨h, _⟩ | ⟨h, _⟩
+        · cases h
+        · refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc3_1) (stackNeed := 0)
+            (flavor := .sysv) (callConvToCallSig?_cc3_1 0 .sysv)
+            (by dsimp only [memcpyUninitSpec]; decide)
+            (fun rb => by
+              dsimp only [mcSpec, memcpyUninitSpec]
+              apply pure_sepConj_elim_left; intro hargs
+              change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+                ProofLib.V4.Val.int .w64 rb.x2] = _ at hargs
+              simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+              rcases hargs with ⟨hx0, hx1, hx2⟩
+              rw [hx0, hx1, hx2]
+              cases s with
+              | nil =>
+                have hx0_lt := dst.isLt; have hx1_lt := src.isLt
+                exact pure_sepConj_intro_left ⟨by decide, by simp; omega, by simp; omega⟩ Entails.rfl
+              | cons b tl =>
+                by_cases hdb : dst.toNat + (b :: tl).length ≤ USER_VA_LIMIT
+                · by_cases hsb : src.toNat + (b :: tl).length ≤ USER_VA_LIMIT
+                  · have hslen : (BitVec.ofNat 64 (b :: tl).length).toNat = (b :: tl).length := by
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                    rw [hslen]
+                    exact pure_sepConj_intro_left ⟨rfl, by omega, by omega⟩ Entails.rfl
+                  · refine Entails.trans (sepConj_mono_right _ (ptsTo_va_bound (by simp))) ?_
+                    rw [sepConj_comm]
+                    exact pure_sepConj_elim_left (fun h => absurd h hsb)
+                · refine Entails.trans (sepConj_mono_left _ (ptsToUninit_va_bound (by simp))) ?_
+                  exact pure_sepConj_elim_left (fun h => absurd h hdb))
+            (fun rb rb' => by
+              dsimp only [mcSpec, memcpyUninitSpec]
+              refine Entails.trans (by sep_perm : _ ⊢ ⌜rb'.x0 = rb.x0⌝ ∗ (ptsTo rb.x0 .full s ∗ ptsTo rb.x1 dq s)) ?_
+              apply pure_sepConj_elim_left; intro hret
+              change _ ⊢ ⌜[ProofLib.V4.Val.int .w64 rb'.x0] = [.int .w64 rb.x0]⌝ ∗ _
+              exact pure_sepConj_intro_left (by simp [hret]) Entails.rfl)
+            (hmemcpy s)⟩
+        · cases h
+        · cases h)
+      (by
+        intro spec hcall
+        rcases hcall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, _, b, rfl⟩ | ⟨h, _⟩
+        · cases h
+        · cases h
+        · exact ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc1_1) (stackNeed := 144)
+            (flavor := .sysv) (callConvToCallSig?_cc1_1 144 .sysv)
+            (by dsimp only [bufWriterFlushBufSpec]; decide)
+            (fun rb => by
+              dsimp only [flSpec, bufWriterFlushBufSpec]
+              apply pure_sepConj_elim_left; rintro ⟨hargs, hble⟩
+              change [ProofLib.V4.Val.int .w64 rb.x0] = _ at hargs
+              simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+              exact pure_sepConj_intro_left ⟨hargs, hrb.2.1, hrb.2.2.2.2, hble, hbuf_bnd, hcap_err⟩ Entails.rfl)
+            (fun _ rb' => by
+              dsimp only [flSpec, bufWriterFlushBufSpec, bufWriterStdoutBuf]
+              apply pure_sepConj_elim_left; intro hret
+              simp only [List.length_nil, ptsTo_nil, emp_sepConj, BitVec.add_zero, Nat.sub_zero]
+              exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb'.x0] = _; simp [hret]) Entails.rfl)
+            (hflush b)
+        · cases h)
+      (by
+        intro spec hcall
+        rcases hcall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, _, s, rfl⟩
+        · cases h
+        · cases h
+        · cases h
+        · exact ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := 144)
+            (flavor := .sysv) (callConvToCallSig?_cc2_1 144 .sysv)
+            (by dsimp only [unixStdoutWriteAllSpec]; decide)
+            (fun rb => by
+              dsimp only [uwSpec, unixStdoutWriteAllSpec]
+              apply pure_sepConj_elim_left; rintro ⟨hargs, hslt⟩
+              change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1] = _ at hargs
+              simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+              rcases hargs with ⟨hx0, hx1⟩
+              cases s with
+              | nil =>
+                have := strPtr.isLt
+                exact pure_sepConj_intro_left ⟨hx0, hx1, by simp; omega, hslt⟩ Entails.rfl
+              | cons b tl =>
+                by_cases hsb : strPtr.toNat + (b :: tl).length ≤ USER_VA_LIMIT
+                · exact pure_sepConj_intro_left ⟨hx0, hx1, by omega, hslt⟩ Entails.rfl
+                · refine Entails.trans (sepConj_mono_left _ (ptsTo_va_bound (by simp))) ?_
+                  exact pure_sepConj_elim_left (fun h => absurd h hsb))
+            (fun _ rb' => by
+              dsimp only [uwSpec, unixStdoutWriteAllSpec]
+              apply pure_sepConj_elim_left; intro hret
+              exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb'.x0] = _; simp [hret]) Entails.rfl)
+            (huwrite s))
+    let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+      { cc := ccId_gpr 3 1
+        pre := fun args =>
+          ⌜args = [.int .w64 lockPtr, .int .w64 strPtr, .int .w64 (BitVec.ofNat 64 bs.length)]⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo strPtr dq bs ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr bufBytes ∗ stdoutStream outBytes
+        post := fun _ rets =>
+          let res := Pure.lineWriterStep outBytes bufBytes bs
+          ⌜rets = [.int .w64 0#64]⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo strPtr dq bs ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗ stdoutStream res.1 }
+    have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := v4Spec) hLower (by
+      intro args ab
+      change (v4Spec.pre args ∗ emp) ⊢ _
+      dsimp only [v4Spec]
+      rw [sepConj_emp]
+      apply pure_sepConj_elim_left; intro hargs; subst hargs
+      have hwp := lockWriteAll_bounded_wp (onExit := onExit) (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
+        lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes hinv
+        (Or.inl ⟨rfl, rfl, rfl⟩)
+        (pure_sepConj_intro_left rfl Entails.rfl)
+        (fun _ => Entails.rfl)
+        (fun dst src s => Or.inr (Or.inl ⟨rfl, rfl, dst, src, s, rfl⟩))
+        (fun _ _ _ => pure_sepConj_intro_left rfl Entails.rfl)
+        (fun _ _ _ _ => Entails.rfl)
+        (fun b => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, b, rfl⟩)))
+        (fun b hble => pure_sepConj_intro_left ⟨rfl, hble⟩ Entails.rfl)
+        (fun _ _ => Entails.rfl)
+        (fun s => Or.inr (Or.inr (Or.inr ⟨rfl, rfl, s, rfl⟩)))
+        (fun s hslt => pure_sepConj_intro_left ⟨rfl, hslt⟩ Entails.rfl)
+        (fun _ _ => Entails.rfl)
+      refine Entails.trans (pure_sepConj_intro_left ⟨hlock_al, hr_al, hr_bnd, hbuf_bnd, hstr_bnd, hcap_err, hfit⟩ Entails.rfl)
+        (Entails.trans hwp ?_)
+      exact ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 }
+        lockWriteAllBounded_l2 ab
+        (fun rets => bupd_mono (by change _ ⊢ emp ∗ _; rw [emp_sepConj]; exact Entails.rfl))
+        (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+        (fun _ _ h => h) _)
+    exact AbiCallOk.conseq (Nat.le_refl 208)
+      (fun rb => by
+        dsimp only [stdoutLockWriteAllSpec, v4Spec]
+        apply pure_sepConj_elim_left; rintro ⟨hx0, hx1, hx2, _⟩
+        exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+          ProofLib.V4.Val.int .w64 rb.x2] = _; simp [hx0, hx1, hx2]) Entails.rfl)
+      (fun _ rb' => by
+        dsimp only [stdoutLockWriteAllSpec, v4Spec]
+        apply pure_sepConj_elim_left; intro hrets
+        change [ProofLib.V4.Val.int .w64 rb'.x0] = _ at hrets
+        simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hrets
+        exact pure_sepConj_intro_left hrets Entails.rfl)
+      hOk
+  · apply AbiCallOk.of_exact_stack; intro rb _
+    dsimp only [stdoutLockWriteAllSpec]
+    exact stdout_reaches_pure_4th fun ⟨_, _, _, h1, h2, h3, h4, h5, h6, h7⟩ =>
+      False.elim (hcond ⟨h1, h2, h3, h4, h5, h6, h7⟩)
 
 @[fn_spec "_RNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_all"]
 theorem stdout_lock_write_all_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -446,27 +497,95 @@ theorem adapter_stdout_lock_write_str_atom_ok {onExit : ProcessOutcome → Prop}
         rNvXNvNtCsiKaSbYLw9fL_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write9write_strB6Atom.id)
       ctx
       (adapterStdoutLockWriteStrSpec adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [adapterStdoutLockWriteStrSpec]
-  refine stdout_reaches_pure_4th
-    fun ⟨hx0, hx1, hx2, hadapt_align, hlock_align, hr_align, hr_bound, hbuf_bound, hstr_bound, hcap_err, hfit⟩ => ?_
-  cases hx0.symm; cases hx1.symm
-  sym_stack_alloc 48
-  have hsp48 : (rb.sp - 48#64).toNat % 16 = 0 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 48 ≤ rb.sp.toNat; exact hsp_bound)]
-    change (rb.sp.toNat - 48) % 16 = 0; omega
-  sym_steps
-  rw [hx2]
-  sym_call hwrite_all
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-  intro hx0_w
-  sym_steps
-  sym_branch hcbz_ok
-  · sym_steps
-    sym_stack_free
-    sym_ret
-  · exfalso; rw [hx0_w] at hcbz_ok; simp at hcbz_ok
+  let waSpec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 3 1
+      pre := fun args =>
+        ⌜args = [.int .w64 lockPtr, .int .w64 strPtr, .int .w64 (BitVec.ofNat 64 bs.length)] ∧
+          lockPtr.toNat % 8 = 0 ∧ reentrantPtr.toNat % 8 = 0 ∧
+          reentrantPtr.toNat + 56 ≤ 2 ^ 64 ∧ bufPtr.toNat + cap.toNat ≤ 2 ^ 64 ∧
+          strPtr.toNat + bs.length ≤ 2 ^ 64 ∧ cap.toNat < syscallErrThreshold.toNat ∧
+          bufBytes.length + bs.length < cap.toNat⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo strPtr dq bs ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr bufBytes ∗ stdoutStream outBytes
+      post := fun _ rets =>
+        let res := Pure.lineWriterStep outBytes bufBytes bs
+        ⌜rets = [.int .w64 0#64]⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo strPtr dq bs ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗ stdoutStream res.1 }
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun sym cc spec => sym = 0 ∧ cc = ccId_gpr 3 1 ∧ spec = waSpec
+      callsInd := fun _ _ _ => False }
+  have hLower := adapterWriteStr_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+    hcode hven
+    (by
+      intro spec hcall
+      rcases hcall with ⟨_, _, rfl⟩
+      refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc3_1) (stackNeed := 208)
+        (flavor := .sysv) (callConvToCallSig?_cc3_1 208 .sysv)
+        (by dsimp only [stdoutLockWriteAllSpec]; decide)
+        (fun rb => by
+          dsimp only [waSpec, stdoutLockWriteAllSpec]
+          apply pure_sepConj_elim_left; rintro ⟨hargs, h1, h2, h3, h4, h5, h6, h7⟩
+          change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+            ProofLib.V4.Val.int .w64 rb.x2] = _ at hargs
+          simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+          rcases hargs with ⟨hx0, hx1, hx2⟩
+          exact pure_sepConj_intro_left ⟨hx0, hx1, hx2, h1, h2, h3, h4, h5, h6, h7⟩ Entails.rfl)
+        (fun _ rb' => by
+          dsimp only [waSpec, stdoutLockWriteAllSpec]
+          apply pure_sepConj_elim_left; intro hret
+          exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb'.x0] = _; simp [hret]) Entails.rfl)
+        hwrite_all⟩)
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 3 1
+      pre := fun args =>
+        ⌜args = [.int .w64 adapterPtr, .int .w64 strPtr, .int .w64 (BitVec.ofNat 64 bs.length)] ∧
+          adapterPtr.toNat % 8 = 0 ∧ lockPtr.toNat % 8 = 0 ∧ reentrantPtr.toNat % 8 = 0 ∧
+          reentrantPtr.toNat + 56 ≤ 2 ^ 64 ∧ bufPtr.toNat + cap.toNat ≤ 2 ^ 64 ∧
+          strPtr.toNat + bs.length ≤ 2 ^ 64 ∧ cap.toNat < syscallErrThreshold.toNat ∧
+          bufBytes.length + bs.length < cap.toNat⌝ ∗
+        ptsToU64 adapterPtr adq lockPtr ∗ ptsToU64 lockPtr ldq reentrantPtr ∗
+        ptsTo strPtr dq bs ∗ stdoutRefCellWriter reentrantPtr cap bufPtr bufBytes ∗
+        stdoutStream outBytes
+      post := fun _ rets =>
+        let res := Pure.lineWriterStep outBytes bufBytes bs
+        ⌜rets = [.int .w64 0#64]⌝ ∗
+        ptsToU64 adapterPtr adq lockPtr ∗ ptsToU64 lockPtr ldq reentrantPtr ∗
+        ptsTo strPtr dq bs ∗ stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗
+        stdoutStream res.1 }
+  have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidrWith (spec := v4Spec) hLower (by
+    intro args ab _
+    dsimp only [v4Spec]
+    rw [sepConj_assoc]
+    apply pure_sepConj_elim_left; rintro ⟨rfl, hrest⟩
+    have hwp := adapterWriteStr_wp (onExit := onExit) (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
+      adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes
+      ⟨rfl, rfl, rfl⟩
+      (by apply pure_sepConj_elim_left; intro h; exact pure_sepConj_intro_left ⟨rfl, h⟩ Entails.rfl)
+      (fun _ => Entails.rfl)
+    refine Entails.trans ?_ (Entails.trans hwp
+      (ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 }
+        adapterWriteStr_l2 ab (fun _ => Entails.rfl)
+        (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+        (fun _ _ h => h) _))
+    refine Entails.trans (by sep_perm) (sepConj_mono_left _ (pure_sepConj_intro_left hrest Entails.rfl)))
+  exact AbiCallOk.conseq (Nat.le_refl 256)
+    (fun rb => by
+      dsimp only [adapterStdoutLockWriteStrSpec, v4Spec]
+      apply pure_sepConj_elim_left; rintro ⟨hx0, hx1, hx2, hrest⟩
+      refine pure_sepConj_intro_left ?_ Entails.rfl
+      refine ⟨?_, hrest⟩
+      change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+        ProofLib.V4.Val.int .w64 rb.x2] = _
+      simp [hx0, hx1, hx2])
+    (fun _ rb' => by
+      dsimp only [adapterStdoutLockWriteStrSpec, v4Spec]
+      apply pure_sepConj_elim_left; intro hrets
+      change [ProofLib.V4.Val.int .w64 rb'.x0] = _ at hrets
+      simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hrets
+      exact pure_sepConj_intro_left hrets Entails.rfl)
+    hOk
 
 /-! ## 3. `<Adapter<StdoutLock> as fmt::Write>::write_char` (ASCII `< 0x80`) -/
 
@@ -518,57 +637,95 @@ theorem adapter_stdout_lock_write_char_atom_ok {onExit : ProcessOutcome → Prop
         rNvYINtNvNtCsiKaSbYLw9fL_3std2io17default_write_fmt7AdapterNtNtB7_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write10write_charB9Atom.id)
       ctx
       (adapterStdoutLockWriteCharAsciiSpec adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr c bufBytes outBytes) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [adapterStdoutLockWriteCharAsciiSpec]
-  refine stdout_reaches_pure_4th
-    fun ⟨hx0, hx1, hc_lt, hadapt_align, hlock_align, hr_align, hr_bound, hbuf_bound, hcap_err, hfit⟩ => ?_
-  cases hx0.symm
-  simp only [Pure.encodeUtf8Char_ascii hc_lt]
-  sym_stack_alloc 64
-  have hsp64 : (rb.sp - 64#64).toNat % 16 = 0 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 64 ≤ rb.sp.toNat; exact hsp_bound)]
-    change (rb.sp.toNat - 64) % 16 = 0; omega
-  sym_steps
-  sym_branch hhs_c
-  · exfalso
-    rw [hx1] at hhs_c
-    simp only [decide_eq_true_iff, BitVec.le_def] at hhs_c
-    change 0x80 ≤ c.toNat at hhs_c
-    omega
-  · sym_steps
-    have htrunc8 : rb.x1.truncate 8 = c.truncate 8 := by
-      have h32 := congrArg (BitVec.truncate 8) hx1
-      simpa using h32
-    rw [htrunc8]
-    have hws :
-        Pure.writeSlice (leBytes32 (BitVec.truncate 32 0#64)) 0 [c.truncate 8] =
-        [c.truncate 8] ++ [0#8, 0#8, 0#8] := rfl
-    have h4_split :
-        ptsTo (rb.sp - 64#64 + 12#64) .full
-          (Pure.writeSlice (leBytes32 (BitVec.truncate 32 0#64)) 0 [c.truncate 8]) =
-        (ptsTo (rb.sp - 64#64 + 12#64) .full [c.truncate 8] ∗
-          ptsTo (rb.sp - 64#64 + 12#64 + 1#64) .full [0#8, 0#8, 0#8]) := by
-      rw [hws]
-      exact ptsTo_append (by simp)
-    rw [h4_split]
-    have hsp_c_bound : (rb.sp - 64#64 + 12#64).toNat + 1 ≤ 2 ^ 64 := by
-      rw [BitVec.toNat_add, BitVec.toNat_sub_of_le
-        (by rw [BitVec.le_def]; change 64 ≤ rb.sp.toNat; exact hsp_bound)]
-      have hlt : rb.sp.toNat - 64 + 12 < 2 ^ 64 := by have := rb.sp.isLt; omega
-      change (rb.sp.toNat - 64 + 12) % 2 ^ 64 + 1 ≤ 2 ^ 64
-      rw [Nat.mod_eq_of_lt hlt]; have := rb.sp.isLt; omega
-    have hwa := hwrite_all (rb.sp - 64#64 + 12#64)
-    sym_call hwa
-    apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-    intro hx0_w
-    rw [hx0_w]
-    sym_steps
-    have h13 : rb.sp - 64#64 + 12#64 + 1#64 = rb.sp - 64#64 + 13#64 := by
-      rw [BitVec.add_assoc]; rfl
-    rw [h13]
-    sym_stack_free
-    sym_ret
+  let waSpec (scratchPtr : BitVec 64) : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 3 1
+      pre := fun args =>
+        ⌜args = [.int .w64 lockPtr, .int .w64 scratchPtr, .int .w64 1#64] ∧
+          lockPtr.toNat % 8 = 0 ∧ reentrantPtr.toNat % 8 = 0 ∧
+          reentrantPtr.toNat + 56 ≤ 2 ^ 64 ∧ bufPtr.toNat + cap.toNat ≤ 2 ^ 64 ∧
+          scratchPtr.toNat + 1 ≤ 2 ^ 64 ∧ cap.toNat < syscallErrThreshold.toNat ∧
+          bufBytes.length + 1 < cap.toNat⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo scratchPtr .full [c.truncate 8] ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr bufBytes ∗ stdoutStream outBytes
+      post := fun _ rets =>
+        let res := Pure.lineWriterStep outBytes bufBytes [c.truncate 8]
+        ⌜rets = [.int .w64 0#64]⌝ ∗
+          ptsToU64 lockPtr ldq reentrantPtr ∗ ptsTo scratchPtr .full [c.truncate 8] ∗
+          stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗ stdoutStream res.1 }
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun sym cc spec =>
+        sym = 0 ∧ cc = ccId_gpr 3 1 ∧ ∃ scratchPtr, spec = waSpec scratchPtr
+      callsInd := fun _ _ _ => False }
+  have hLower := adapterWriteChar_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+    hcode hven
+    (by
+      intro spec hcall
+      rcases hcall with ⟨_, _, scratchPtr, rfl⟩
+      refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc3_1) (stackNeed := 208)
+        (flavor := .sysv) (callConvToCallSig?_cc3_1 208 .sysv)
+        (by dsimp only [stdoutLockWriteAllSpec]; decide)
+        (fun rb => by
+          dsimp only [waSpec, stdoutLockWriteAllSpec]
+          apply pure_sepConj_elim_left; rintro ⟨hargs, h1, h2, h3, h4, h5, h6, h7⟩
+          change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+            ProofLib.V4.Val.int .w64 rb.x2] = _ at hargs
+          simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+          rcases hargs with ⟨hx0, hx1, hx2⟩
+          exact pure_sepConj_intro_left ⟨hx0, hx1, hx2, h1, h2, h3, h4, h5, h6, h7⟩ Entails.rfl)
+        (fun _ rb' => by
+          dsimp only [waSpec, stdoutLockWriteAllSpec]
+          apply pure_sepConj_elim_left; intro hret
+          exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb'.x0] = _; simp [hret]) Entails.rfl)
+        (hwrite_all scratchPtr)⟩)
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 2 1
+      pre := fun args =>
+        ⌜∃ cVal : BitVec 64,
+          args = [.int .w64 adapterPtr, .int .w64 cVal] ∧
+          cVal.truncate 32 = c ∧ c.toNat < 0x80 ∧
+          adapterPtr.toNat % 8 = 0 ∧ lockPtr.toNat % 8 = 0 ∧ reentrantPtr.toNat % 8 = 0 ∧
+          reentrantPtr.toNat + 56 ≤ 2 ^ 64 ∧ bufPtr.toNat + cap.toNat ≤ 2 ^ 64 ∧
+          cap.toNat < syscallErrThreshold.toNat ∧ bufBytes.length + 1 < cap.toNat⌝ ∗
+        ptsToU64 adapterPtr adq lockPtr ∗ ptsToU64 lockPtr ldq reentrantPtr ∗
+        stdoutRefCellWriter reentrantPtr cap bufPtr bufBytes ∗ stdoutStream outBytes
+      post := fun _ rets =>
+        let res := Pure.lineWriterStep outBytes bufBytes (Pure.encodeUtf8Char c)
+        ⌜rets = [.int .w64 0#64]⌝ ∗
+        ptsToU64 adapterPtr adq lockPtr ∗ ptsToU64 lockPtr ldq reentrantPtr ∗
+        stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗ stdoutStream res.1 }
+  have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidrWith (spec := v4Spec) hLower (by
+    intro args ab _
+    dsimp only [v4Spec]
+    rw [sepConj_assoc]
+    apply pure_sepConj_elim_left; rintro ⟨cVal, rfl, hx1, hc_lt, hrest⟩
+    have hwp := adapterWriteChar_wp (onExit := onExit) (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
+      adapterPtr adq lockPtr ldq reentrantPtr cap bufPtr cVal c bufBytes outBytes
+      hx1 hc_lt
+      (fun scratchPtr => ⟨rfl, rfl, scratchPtr, rfl⟩)
+      (fun _ => by apply pure_sepConj_elim_left; intro h; exact pure_sepConj_intro_left ⟨rfl, h⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl)
+    refine Entails.trans ?_ (Entails.trans hwp
+      (ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 }
+        adapterWriteChar_l2 ab (fun _ => Entails.rfl)
+        (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+        (fun _ _ h => h) _))
+    refine Entails.trans (by sep_perm) (sepConj_mono_left _ (pure_sepConj_intro_left hrest Entails.rfl)))
+  exact AbiCallOk.conseq (Nat.le_refl 272)
+    (fun rb => by
+      dsimp only [adapterStdoutLockWriteCharAsciiSpec, v4Spec]
+      apply pure_sepConj_elim_left; rintro ⟨hx0, hx1, hc_lt, hrest⟩
+      refine pure_sepConj_intro_left ?_ Entails.rfl
+      refine ⟨rb.x1, ?_, hx1, hc_lt, hrest⟩
+      change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1] = _
+      simp [hx0])
+    (fun _ rb' => by
+      dsimp only [adapterStdoutLockWriteCharAsciiSpec, v4Spec]
+      apply pure_sepConj_elim_left; intro hrets
+      change [ProofLib.V4.Val.int .w64 rb'.x0] = _ at hrets
+      simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hrets
+      exact pure_sepConj_intro_left hrets Entails.rfl)
+    hOk
 
 /-! ## 4. `<Adapter<StdoutLock> as fmt::Write>::write_fmt` -/
 
@@ -610,13 +767,77 @@ theorem adapter_stdout_lock_write_fmt_atom_ok {onExit : ProcessOutcome → Prop}
       ctx
       (adapterStdoutLockWriteFmtSpec adapterPtr
         templatePtr argsPtr innerNeed P Q expectedRet) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [adapterStdoutLockWriteFmtSpec]
-  refine stdout_reaches_pure_4th fun ⟨hx0, hx1, hx2⟩ => ?_
-  cases hx0.symm; cases hx1.symm; cases hx2.symm
-  sym_steps
-  sym_call hfmt
+  let fmtSpec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 4 1
+      pre := fun args =>
+        ⌜args = [.int .w64 adapterPtr,
+          .int .w64 (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_54AtomId),
+          .int .w64 templatePtr, .int .w64 argsPtr]⌝ ∗ P
+      post := fun _ rets =>
+        ∃ₛ r : BitVec 64, ⌜rets = [.int .w64 r] ∧ r.truncate 32 = expectedRet⌝ ∗ Q }
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun sym =>
+        if sym = 1 then pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_54AtomId else 0#64
+      calls := fun sym cc spec => sym = 0 ∧ cc = ccId_gpr 4 1 ∧ spec = fmtSpec
+      callsInd := fun _ _ _ => False }
+  have hLower := adapterWriteFmt_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+    innerNeed hcode hven rfl
+    (by
+      intro spec hcall
+      rcases hcall with ⟨_, _, rfl⟩
+      refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc4_1) (stackNeed := innerNeed)
+        (flavor := .sysv) (callConvToCallSig?_cc4_1 innerNeed .sysv)
+        (by dsimp only [coreFmtWriteTargetSpec]; omega)
+        (fun rb => by
+          dsimp only [fmtSpec, coreFmtWriteTargetSpec]
+          apply pure_sepConj_elim_left; intro hargs
+          change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+            ProofLib.V4.Val.int .w64 rb.x2, ProofLib.V4.Val.int .w64 rb.x3] = _ at hargs
+          simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+          rcases hargs with ⟨hx0, hx1, hx2, hx3⟩
+          exact pure_sepConj_intro_left ⟨hx0, hx1, hx2, hx3⟩ Entails.rfl)
+        (fun _ rb' => by
+          dsimp only [fmtSpec, coreFmtWriteTargetSpec]
+          apply pure_sepConj_elim_left; intro hret
+          refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+          exact pure_sepConj_intro_left ⟨rfl, hret⟩ Entails.rfl)
+        hfmt⟩)
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 3 1
+      pre := fun args =>
+        ⌜args = [.int .w64 adapterPtr, .int .w64 templatePtr, .int .w64 argsPtr]⌝ ∗ P
+      post := fun _ rets =>
+        ∃ₛ r : BitVec 64, ⌜rets = [.int .w64 r] ∧ r.truncate 32 = expectedRet⌝ ∗ Q }
+  have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := v4Spec) hLower (by
+    intro args ab
+    change (v4Spec.pre args ∗ emp) ⊢ _
+    dsimp only [v4Spec]
+    rw [sepConj_emp]
+    apply pure_sepConj_elim_left; intro hargs; subst hargs
+    have hwp := adapterWriteFmt_wp (onExit := onExit) (pl := pl) (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
+      adapterPtr templatePtr argsPtr P Q expectedRet
+      rfl ⟨rfl, rfl, rfl⟩
+      (pure_sepConj_intro_left rfl Entails.rfl)
+      (fun _ => Entails.rfl)
+    exact Entails.trans hwp (ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 }
+      adapterWriteFmt_l2 ab
+      (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+      (fun _ => bupd_mono (by change _ ⊢ emp ∗ _; rw [emp_sepConj]; exact Entails.rfl))
+      (fun _ _ h => h) _))
+  exact AbiCallOk.conseq (Nat.le_refl innerNeed)
+    (fun rb => by
+      dsimp only [adapterStdoutLockWriteFmtSpec, v4Spec]
+      apply pure_sepConj_elim_left; rintro ⟨hx0, hx1, hx2⟩
+      exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1,
+        ProofLib.V4.Val.int .w64 rb.x2] = _; simp [hx0, hx1, hx2]) Entails.rfl)
+    (fun _ rb' => by
+      dsimp only [adapterStdoutLockWriteFmtSpec, v4Spec]
+      apply sepExists_elim; intro r
+      apply pure_sepConj_elim_left; rintro ⟨hrets, htr⟩
+      change [ProofLib.V4.Val.int .w64 rb'.x0] = _ at hrets
+      simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hrets
+      exact pure_sepConj_intro_left (by rw [hrets]; exact htr) Entails.rfl)
+    hOk
 
 @[fn_spec "_RNvXNvNtCsiKaSbYLw9fL_3std2io17default_write_fmtINtB2_7AdapterNtNtB4_5stdio10StdoutLockENtNtCs2kXltWtc1W_4core3fmt5Write9write_strB6_"]
 theorem adapter_stdout_lock_write_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

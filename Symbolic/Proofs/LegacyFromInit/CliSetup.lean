@@ -32,9 +32,9 @@ namespace DY.Libsignal.Composed.Refinement.Cli
 open DY DY.Comparse
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.Composed.Refinement
-open CryptoVerification.SignalSession (Address filesOf addressFile identityKeyPairFile
-  registrationIdFile identityFile sessionFile signedPreKeyFile oneTimePreKeyFile
-  lastResortKyberPreKeyFile baseKeysFile le32)
+open CryptoVerification.SignalSession
+  (filesOf addressFile identityKeyPairFile registrationIdFile identityFile signedPreKeyFile
+   oneTimePreKeyFile lastResortKyberPreKeyFile baseKeysFile le32)
 open CryptoVerification.RecordCodecs (IdentityKeyPairStructure SignedPreKeyRecordStructure
   PreKeyRecordStructure)
 

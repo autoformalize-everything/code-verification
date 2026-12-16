@@ -15,15 +15,19 @@ public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Tls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.CopyTls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitTp
+public import VerifiedLibraries.MuslRust.Proofs.V4.StaticInitTlsV4
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
 
 /-!
-# MuslRust `static_init_tls` Spec & Tail Proof (`VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsTail`)
+# MuslRust `static_init_tls` Spec & V4 Setup Tail (`VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsTail`)
 
 Defines `staticInitTlsLibcSetup`, `staticInitTlsLibcOut`, and `staticInitTlsRustSpec` (`stackNeed := 96`),
-and proves the post-scan tail (`+0xb0 .. +0x1a0`) of `init_tlsAtom` (`static_init_tls` / `__init_tls`):
-populating `main_tls`, writing `tls_head`/`tls_size`/`tls_align`/`tls_cnt` into `__libc`, taking the
-static `builtin_tls` (`0x140 ≤ 0x150`) fast path (`0` `mmap` syscalls), and invoking `__copy_tls`
-followed by `__init_tp`.
+and proves the post-scan setup tail (Blocks `13 → 14 → 15 → 19`, `+0xb0 .. +0x188`) of
+`init_tls_setup_l2` directly on ProofLib V4: populating `main_tls`, writing
+`tls_head`/`tls_size`/`tls_align`/`tls_cnt` into `__libc`, and taking the static `builtin_tls`
+(`0x140 ≤ 0x150`) fast path (`0` `mmap` syscalls).
 -/
 
 set_option autoImplicit false
@@ -36,6 +40,12 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+open ProofLib.V4
+open ProofLib.V4.Shallow
+open ProofLib.V4.Tactics
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.MuslRust.V4
 
 /-- `struct __libc` byte image after `static_init_tls` writes `tls_head = mainTlsAddr` (`+0x10`),
     `tls_cnt = 1` (`+0x28`), and `(tls_size = 0x140, tls_align = 8)` (`+0x18..0x28`). -/
@@ -49,6 +59,11 @@ def staticInitTlsLibcSetup (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) 
 /-- `struct __libc` byte image after `static_init_tls` + `__init_tp` (`can_do_threads = 1` at `+0x0`). -/
 def staticInitTlsLibcOut (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) : List (BitVec 8) :=
   AtomSep.Pure.writeSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0 [1#8]
+
+theorem staticInitTlsLibcOut_def (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) :
+    staticInitTlsLibcOut mainTlsAddr libcBs =
+      AtomSep.Pure.writeSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0 [1#8] := by
+  rfl
 
 theorem staticInitTlsLibcSetup_length (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
@@ -232,7 +247,7 @@ theorem truncate32_zeroExtend64 (w : BitVec 32) :
   change BitVec.setWidth 32 (BitVec.setWidth 64 w) = w
   rw [BitVec.setWidth_setWidth_of_le w (by decide), BitVec.setWidth_eq]
 
-private theorem pack_stacksize_out (pl : LinkPlacement) (bs : List (BitVec 8))
+theorem pack_stacksize_out (pl : LinkPlacement) (bs : List (BitVec 8))
     (hlen : bs.length = default_stacksizeAtom.size) :
     ptsTo (pl.symAddr "__default_stacksize") .full bs ⊢
       ∃ₛ stackSzOut,
@@ -262,6 +277,26 @@ private theorem take_append_exact {xs ys : List (BitVec 8)} {n : Nat} (h : xs.le
 private theorem drop_append_exact {xs ys : List (BitVec 8)} {n : Nat} (h : xs.length = n) :
     (xs ++ ys).drop n = ys := by
   rw [List.drop_append_of_le_length (by omega), ← h, List.drop_length, List.nil_append]
+
+private theorem writeSlice_adj {bs b1 b2 : List (BitVec 8)} {off : Nat}
+    (hb : off + b1.length + b2.length ≤ bs.length) :
+    AtomSep.Pure.writeSlice (AtomSep.Pure.writeSlice bs off b1) (off + b1.length) b2 =
+      AtomSep.Pure.writeSlice bs off (b1 ++ b2) := by
+  unfold AtomSep.Pure.writeSlice
+  have hTakeLen : (bs.take off).length = off := List.length_take_of_le (by omega)
+  have hPrefLen : (bs.take off ++ b1).length = off + b1.length := by
+    rw [List.length_append, hTakeLen]
+  rw [show bs.take off ++ b1 ++ bs.drop (off + b1.length) =
+        (bs.take off ++ b1) ++ bs.drop (off + b1.length) from rfl,
+      take_append_exact hPrefLen,
+      List.drop_append,
+      List.drop_eq_nil_of_le (by omega),
+      List.nil_append,
+      show off + b1.length + b2.length - (bs.take off ++ b1).length = b2.length by omega,
+      List.drop_drop,
+      List.length_append,
+      Nat.add_assoc]
+  simp only [List.append_assoc]
 
 private theorem writeSlices_six_words {b0 b1 b2 b3 b4 b5 : List (BitVec 8)}
     (h0 : b0.length = 8) (h1 : b1.length = 8) (h2 : b2.length = 8)
@@ -317,12 +352,18 @@ private theorem writeSlices_mainTls_eq (tdataVaddr : BitVec 64) :
     AtomSep.Pure.writeSlice
       (AtomSep.Pure.writeSlice
         (AtomSep.Pure.writeSlice
-          (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-            (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
+          (AtomSep.Pure.writeSlice
+            (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8 (leBytes64 tdataVaddr))
+            16 (leBytes64 0x30#64))
           32 (leBytes64 8#64))
         24 (leBytes64 0x50#64))
       40 (leBytes64 0x10#64) =
       mainTlsModuleBytes tdataVaddr := by
+  have hAdj := writeSlice_adj (bs := List.replicate 48 0#8) (off := 8)
+    (b1 := leBytes64 tdataVaddr) (b2 := leBytes64 0x30#64)
+    (by rw [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length, List.length_replicate]; decide)
+  rw [AtomSep.Pure.leBytes64_length] at hAdj
+  rw [hAdj]
   have hrep48 :
       List.replicate 48 0#8 =
         leBytes64 0#64 ++ leBytes64 0#64 ++ leBytes64 0#64 ++
@@ -333,7 +374,7 @@ private theorem writeSlices_mainTls_eq (tdataVaddr : BitVec 64) :
     (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
     (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
 
-private theorem staticInitTlsLibcSetup_slices (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
+theorem staticInitTlsLibcSetup_slices (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
     AtomSep.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x10 16 =
       leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
@@ -434,205 +475,74 @@ theorem with_cur_regs_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (h : let r := rb; let b := bs; Reaches onExit pc (ctx ∗ regsOwn r ∗ ptsTo addr dq b ∗ rest) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ rest) post := h
 
-/-! ## Tail (`0xb0 .. 0x1a0`): `main_tls` Setup, `tls_size = 0x140`, `__copy_tls`, & `__init_tp` -/
+/-! ## V4 Slice-Store Helpers (`w32` / `w64`) -/
 
-private theorem static_init_tls_at_0xec
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (ctx : SepProp) [SepPersistent ctx]
-    (rb0 rb : MachineRegs)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
-    (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs stackSzCur libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
-    (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
-    (hcopy : ∀ (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x190 (.sym "__copy_tls" false))
-        ctx (copyTlsRustSpec pl (pl.atomAddr main_tlsAtom.id) tdataVaddr
-          .full tdataDq .full tdataBytes libcBs'))
-    (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x194 (.sym "__init_tp" false))
-        ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
-    (hsp0 : rb0.sp.toNat % 16 = 0)
-    (hsp_bound : 16 ≤ rb0.sp.toNat)
-    (hf : StaticTlsFramePreserved rb0 rb)
-    (hx2 : rb.x2 = Arm64.Obj.pageOf (pl.atomAddr main_tlsAtomId))
-    (hx3 : rb.x3 = tdataVaddr)
-    (hx4 : rb.x4 = Arm64.Obj.pageOf (pl.symAddr "__libc"))
-    (hx5 : rb.x5 = 8#64)
-    (hx6 : rb.x6 = 0x50#64)
-    (htdata_align : tdataVaddr.toNat % 8 = 0)
-    (htdata_bound : tdataVaddr.toNat + 48 ≤ 2 ^ 64)
-    (htdata_len : tdataBytes.length = 48)
-    (hmain_ne : pl.atomAddr main_tlsAtom.id ≠ 0#64)
-    (hbuiltin_bound : (pl.atomAddr builtin_tlsAtom.id).toNat + Pure.builtinTlsBytes ≤ 2 ^ 64)
-    (hstack_len : stackSzCur.length = default_stacksizeAtom.size)
-    (hlibc_len : libcBs.length = libcAtom.size)
-    (hsys_len : sysinfoBs.length = sysinfoAtom.size) :
-    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0xec#64)
-      (ctx ∗ regsOwn rb ∗
-        StackBelow (rb0.sp - 16#64) 80 ∗
-        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-        ptsTo rb0.x0 auxDq auxBytes ∗
-        ptsTo phdrAddr phdrDq phdrBytes ∗
-        ptsTo tdataVaddr tdataDq tdataBytes ∗
-        ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
-        ptsTo (pl.symAddr "__libc") .full
-          (AtomSep.Pure.writeSlice
-            (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
-            0x28 (leBytes64 1#64)) ∗
-        ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs ∗
-        ptsTo (pl.atomAddr main_tlsAtom.id) .full
-          (AtomSep.Pure.writeSlice
-            (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-              (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
-            32 (leBytes64 8#64)) ∗
-        BssDataAtomInit builtin_tlsAtom pl ∗
-        tpidrOwn .full oldTp)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp 96 ∗
-          (staticInitTlsRustSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-            auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
-            stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
-  have _ := hcode
-  have _ := hsp0
-  have _ := hsp_bound
-  have _ := hstack_len
-  have hlibc_len' : libcBs.length = 104 := hlibc_len
-  have hlibc_cur_len :
-      (AtomSep.Pure.writeSlice
-        (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
-        0x28 (leBytes64 1#64)).length = 104 := by
-    have h1 : (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id))).length = 104 := by
-      rw [AtomSep.Pure.writeSlice_length (by rw [hlibc_len', AtomSep.Pure.leBytes64_length]; decide), hlibc_len']
-    rw [AtomSep.Pure.writeSlice_length (by rw [h1, AtomSep.Pure.leBytes64_length]; decide), h1]
-  have hmain_cur_len :
-      (AtomSep.Pure.writeSlice
-        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-          (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
-        32 (leBytes64 8#64)).length = 48 := by
-    have h1 :
-        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-          (leBytes64 tdataVaddr ++ leBytes64 0x30#64)).length = 48 := by
-      rw [AtomSep.Pure.writeSlice_length
-        (by rw [List.length_replicate, List.length_append, AtomSep.Pure.leBytes64_length,
-          AtomSep.Pure.leBytes64_length]; decide), List.length_replicate]
-    rw [AtomSep.Pure.writeSlice_length (by rw [h1, AtomSep.Pure.leBytes64_length]; decide), h1]
-  have hmain_cur3_len :
-      (AtomSep.Pure.writeSlice
-        (AtomSep.Pure.writeSlice
-          (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-            (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
-          32 (leBytes64 8#64))
-        24 (leBytes64 0x50#64)).length = 48 := by
-    rw [AtomSep.Pure.writeSlice_length (by rw [hmain_cur_len, AtomSep.Pure.leBytes64_length]; decide), hmain_cur_len]
-  unfold StaticTlsFramePreserved at hf
-  have hsp_cur : rb.sp = rb0.sp - 16#64 := hf.sp_eq
-  have hregs :
-      regsOwn rb =
-        regsOwn
-          { rb with
-            x2 := Arm64.Obj.pageOf (pl.atomAddr main_tlsAtomId),
-            x3 := tdataVaddr,
-            x4 := Arm64.Obj.pageOf (pl.symAddr "__libc"),
-            x5 := 8#64, x6 := 0x50#64, sp := rb0.sp - 16#64 } := by
-    rw [← hx2, ← hx3, ← hx4, ← hx5, ← hx6, ← hsp_cur]
-  rw [hregs]
-  dsimp only [BssDataAtomInit, main_tlsAtom, builtin_tlsAtom] at hlibc_cur_len ⊢
-  sym_steps 9
-  simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    AtomSep.Pure.pageOf_add_lo12Of,
-    size_pad_sub_zero htdata_align,
-    offset_mask_zero_7 htdata_align,
-    BitVec.zero_add]
-  sym_steps 6
-  simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    AtomSep.Pure.pageOf_add_lo12Of]
-  sym_steps
-  rw [writeSlices_mainTls_eq tdataVaddr]
-  have hsetup_fold :
-      AtomSep.Pure.writeSlice
-        (AtomSep.Pure.writeSlice
-          (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId)))
-          0x28 (leBytes64 1#64))
-        0x18 (leBytes64 0x140#64 ++ leBytes64 8#64) =
-      staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs := rfl
-  rw [hsetup_fold]
-  have hsetup_len := staticInitTlsLibcSetup_length (pl.atomAddr main_tlsAtom.id) hlibc_len
-  have ⟨hs10, hs20, hs28⟩ := staticInitTlsLibcSetup_slices (pl.atomAddr main_tlsAtom.id) hlibc_len
-  have htdata_le : tdataVaddr.toNat ≤ 2 ^ 64 - 48 := by omega
-  have hcopy_pre :
-      (pl.atomAddr builtin_tlsAtomId).toNat + Pure.builtinTlsBytes ≤ 2 ^ 64 ∧
-      pl.atomAddr main_tlsAtom.id ≠ 0#64 ∧
-      tdataVaddr.toNat ≤ 2 ^ 64 - 48 ∧
-      tdataBytes.length = 48 ∧
-      (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs).length = libcAtom.size ∧
-      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x10 16 =
-        leBytes64 (pl.atomAddr main_tlsAtom.id) ++ leBytes64 0x140#64 ∧
-      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x20 8 =
-        leBytes64 8#64 ∧
-      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x28 8 =
-        leBytes64 1#64 :=
-    ⟨hbuiltin_bound, hmain_ne, htdata_le, htdata_len, hsetup_len, hs10, hs20, hs28⟩
-  sym_call (hcopy (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs))
-  apply Reaches.assert_pure
-    (φ := rb_ret.x0 = Pure.copyTlsTd8 (pl.atomAddr builtin_tlsAtomId) ∧
-      (Pure.copyTlsTd8 (pl.atomAddr builtin_tlsAtomId)).toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
-      Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtomId) =
-        Pure.copyTlsTd8 (pl.atomAddr builtin_tlsAtomId) + 0xc8#64 ∧
-      (Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtomId)).toNat % 8 = 0)
-    (by sep_cancel)
-  rintro ⟨hx0_td, htd_bound, htp_eq_td, htp_mod8⟩
-  have htd_len : (copyTlsRustTdBs (pl.atomAddr builtin_tlsAtomId)).length = Pure.pthreadPrefixBytes :=
-    copyTlsRustTdBs_length _
-  have hinit_pre :
-      (Pure.copyTlsTd8 (pl.atomAddr builtin_tlsAtomId)).toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
-      (copyTlsRustTdBs (pl.atomAddr builtin_tlsAtomId)).length = Pure.pthreadPrefixBytes ∧
-      (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs).length = libcAtom.size ∧
-      sysinfoBs.length = sysinfoAtom.size :=
-    ⟨htd_bound, htd_len, hsetup_len, hsys_len⟩
-  conv => arg 3; rw [hx0_td]
-  sym_call (hinit_tp
-    (copyTlsRustTdBs (pl.atomAddr builtin_tlsAtomId))
-    (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs))
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_cancel)
-  intro hx0_zero
-  conv => arg 3; rw [hx0_zero, ← htp_eq_td]
-  sym_steps 2
-  sym_stack_free
-  sep_apply pack_stacksize_out
-  have hout_fold :
-      AtomSep.Pure.writeSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0 [1#8] =
-        staticInitTlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs := rfl
-  rw [hout_fold]
-  dsimp only [staticInitTlsRustSpec]
-  sym_ret
+/-- V4 `wpOps` store of a `w32` into a slice of a `ptsTo base .full bs` buffer. -/
+theorem wpOps_store_u32_slice {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {bs : List (BitVec 8)} {idx : Nat} {v : BitVec 32} {R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 idx)
+    (hVal : envGet env valVar = .int .w32 v)
+    (hBnd : idx + 4 ≤ bs.length) (hLen64 : bs.length ≤ 2 ^ 64)
+    (hCont : (ptsTo base .full (AtomSep.Pure.writeSlice bs idx (Arm64.leBytes32 v)) ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    (ptsTo base .full bs ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w32 addrVar valVar :: rest) env k := by
+  have _ := hLen64
+  refine wpOps_store_slice_erased (A := arm64V4Arch) hAddr hBnd ?_
+  rw [hVal, val_encodeLE_w32]
+  unfold AtomSep.Pure.writeSlice at hCont
+  rw [AtomSep.Pure.leBytes32_length] at hCont
+  exact hCont
 
-theorem static_init_tls_at_0xb0
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (ctx : SepProp) [SepPersistent ctx]
-    (rb0 rb : MachineRegs)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
+/-- V4 `wpOps` store of a `w64` into a slice of a `ptsTo base .full bs` buffer. -/
+theorem wpOps_store_u64_slice {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {base : BitVec 64} {bs : List (BitVec 8)} {idx : Nat} {v : BitVec 64} {R : SepProp}
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 idx)
+    (hVal : envGet env valVar = .int .w64 v)
+    (hBnd : idx + 8 ≤ bs.length) (hLen64 : bs.length ≤ 2 ^ 64)
+    (hCont : (ptsTo base .full (AtomSep.Pure.writeSlice bs idx (Arm64.leBytes64 v)) ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    (ptsTo base .full bs ∗ R) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w64 addrVar valVar :: rest) env k := by
+  have _ := hLen64
+  refine wpOps_store_slice_erased (A := arm64V4Arch) hAddr hBnd ?_
+  rw [hVal, val_encodeLE_w64]
+  unfold AtomSep.Pure.writeSlice at hCont
+  rw [AtomSep.Pure.leBytes64_length] at hCont
+  exact hCont
+
+/-! ## V4 Setup Tail (`Blocks 13 → 14 → 15 → 19`, `+0xb0 .. +0x188`) -/
+
+private theorem bv_page_lo12_add (x : BitVec 64) :
+    (x &&& 0xfffffffffffff000#64) + (x &&& 0xfff#64) = x := by
+  have h := AtomSep.Pure.pageOf_add_lo12Of x
+  simpa [Arm64.Obj.pageOf, Arm64.Obj.lo12Of] using h
+
+private theorem wellSized_storeVal_u64 {st : MemState} {oid off : Nat} {o : Origin} {v : Val}
+    (hWs : st.WellSized) (hO : st.origins[oid]? = some (some o)) (hBnd : off + 8 ≤ o.ext.len) :
+    (st.storeVal .w64 ⟨oid, off, 8⟩ v).WellSized :=
+  wellSized_storeVal hWs rfl fun o' ho' => by
+    rw [hO] at ho'
+    injection ho' with hEq
+    injection hEq with hEq'
+    subst hEq'
+    exact hBnd
+
+/-- V4 WP proof for Blocks `13 → 14 → 15 → 19` of `init_tls_setup_l2` (`+0xb0 .. +0x188`):
+    populates `main_tls` with `mainTlsModuleBytes tdataVaddr`, writes `staticInitTlsLibcSetup`
+    into `__libc`, checks `0x140 ≤ 0x150`, and returns cleanly at Block `19`. -/
+theorem static_init_tls_setup_at_blk13
+    (pl : LinkPlacement) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64) (onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
     (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs stackSzCur libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8))
-    (hcode : ctx ⊢ CodeAtomLoaded init_tlsAtom pl)
-    (hcopy : ∀ (libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x190 (.sym "__copy_tls" false))
-        ctx (copyTlsRustSpec pl (pl.atomAddr main_tlsAtom.id) tdataVaddr
-          .full tdataDq .full tdataBytes libcBs'))
-    (hinit_tp : ∀ (tdBs libcBs' : List (BitVec 8)),
-      AbiCallOk onExit (pl.callTarget init_tlsAtom.id 0x194 (.sym "__init_tp" false))
-        ctx (initTpSpec pl oldTp tdBs libcBs' sysinfoDq sysinfoBs))
-    (hsp0 : rb0.sp.toNat % 16 = 0)
-    (hsp_bound : 16 ≤ rb0.sp.toNat)
-    (hf : StaticTlsFramePreserved rb0 rb)
-    (hx3 : rb.x3 = 0#64)
-    (hx6 : rb.x6 = phdrAddr + BitVec.ofNat 64 (56 * tlsIdx))
+    (libcBs : List (BitVec 8)) (R : SepProp)
+    (hMainTls : envCtx.symAddr 3 = pl.atomAddr main_tlsAtomId)
+    (hLibc : envCtx.symAddr 4 = pl.symAddr "__libc")
     (hphdr_pos : 0 < phdrAddr.toNat)
     (hphdr_len : phdrBytes.length = 56 * phnum.toNat)
     (hphdr_bound : phdrAddr.toNat + 56 * phnum.toNat ≤ 2 ^ 64)
@@ -642,95 +552,276 @@ theorem static_init_tls_at_0xb0
     (htls_memsz : word64OfBytesLE phdrBytes (56 * tlsIdx + 0x28) = 0x50#64)
     (htls_align : word64OfBytesLE phdrBytes (56 * tlsIdx + 0x30) = 8#64)
     (htdata_align : tdataVaddr.toNat % 8 = 0)
-    (htdata_bound : tdataVaddr.toNat + 48 ≤ 2 ^ 64)
-    (htdata_len : tdataBytes.length = 48)
-    (hmain_ne : pl.atomAddr main_tlsAtom.id ≠ 0#64)
-    (hbuiltin_bound : (pl.atomAddr builtin_tlsAtom.id).toNat + Pure.builtinTlsBytes ≤ 2 ^ 64)
-    (hstack_len : stackSzCur.length = default_stacksizeAtom.size)
-    (hlibc_len : libcBs.length = libcAtom.size)
-    (hsys_len : sysinfoBs.length = sysinfoAtom.size) :
-    Reaches onExit (pl.atomAddr init_tlsAtom.id + 0xb0#64)
-      (ctx ∗ regsOwn rb ∗
-        StackBelow (rb0.sp - 16#64) 80 ∗
-        ptsTo (rb0.sp - 16#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-        ptsTo rb0.x0 auxDq auxBytes ∗
-        ptsTo phdrAddr phdrDq phdrBytes ∗
-        ptsTo tdataVaddr tdataDq tdataBytes ∗
-        ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
-        ptsTo (pl.symAddr "__libc") .full libcBs ∗
-        ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs ∗
-        BssDataAtomInit main_tlsAtom pl ∗
-        BssDataAtomInit builtin_tlsAtom pl ∗
-        tpidrOwn .full oldTp)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb0.sp 96 ∗
-          (staticInitTlsRustSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-            auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
-            stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
-  have _ := hcode
-  have hlibc_len' : libcBs.length = 104 := hlibc_len
+    (hlibc_len : libcBs.length = libcAtom.size) :
+    let post : List Val → SepProp := fun _ =>
+      |==> (ptsTo phdrAddr phdrDq phdrBytes ∗
+            ptsTo (pl.atomAddr main_tlsAtom.id) .full (mainTlsModuleBytes tdataVaddr) ∗
+            ptsTo (pl.symAddr "__libc") .full (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) ∗
+            R)
+    (ptsTo phdrAddr phdrDq phdrBytes ∗
+      ptsTo (pl.atomAddr main_tlsAtomId) .full (List.replicate 48 0#8) ∗
+      ptsTo (pl.symAddr "__libc") .full libcBs ∗ R) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab post (fun _ => ⌜False⌝) onExit 13
+        [.int .w64 0#64, .int .w64 (phdrAddr + BitVec.ofNat 64 (56 * tlsIdx))] := by
+  intro post
   have htls_ne_zero : phdrAddr + BitVec.ofNat 64 (56 * tlsIdx) ≠ 0#64 := by
     intro hz
-    have ht := congrArg BitVec.toNat hz
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)] at ht
-    change phdrAddr.toNat + 56 * tlsIdx = 0 at ht
+    have hsum : (phdrAddr + BitVec.ofNat 64 (56 * tlsIdx)).toNat = phdrAddr.toNat + 56 * tlsIdx := by
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [hz] at hsum
+    change 0 = phdrAddr.toNat + 56 * tlsIdx at hsum
     omega
-  have hcur_len : (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx) 56).length = 56 :=
-    AtomSep.Pure.readSlice_length (by omega)
-  rw [ptsTo_split_slice (base := phdrAddr) (dq := phdrDq) (fullBs := phdrBytes)
-      (off := 56 * tlsIdx) (width := 56) (by omega) (by omega)]
-  generalize htls_eq : phdrAddr + BitVec.ofNat 64 (56 * tlsIdx) = tlsPhdr at hx6 htls_ne_zero ⊢
-  have hregs : regsOwn rb = regsOwn { rb with x3 := 0#64, x6 := tlsPhdr } := by
-    rw [← hx3, ← hx6]
-  rw [hregs]
-  dsimp only [BssDataAtomInit, main_tlsAtom, builtin_tlsAtom]
-  sym_steps 1
-  sym_branch hcbz6
-  · exfalso
-    rw [beq_iff_eq] at hcbz6
-    exact htls_ne_zero hcbz6
-  · sym_steps 4
-    simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-      AtomSep.Pure.pageOf_add_lo12Of]
-    rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x10)
-        (by decide) (by omega), word64OfBytesLE_leBytes64, htls_vaddr]
-    sym_steps 3
-    rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x20)
-        (by decide) (by omega), word64OfBytesLE_leBytes64, htls_filesz]
-    sym_steps 2
-    rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x30)
-        (by decide) (by omega), word64OfBytesLE_leBytes64, htls_align]
-    have hm1_len :
-        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
-          (leBytes64 tdataVaddr ++ leBytes64 0x30#64)).length = 48 := by
-      rw [AtomSep.Pure.writeSlice_length
-        (by rw [List.length_replicate, List.length_append, AtomSep.Pure.leBytes64_length,
-          AtomSep.Pure.leBytes64_length]; decide), List.length_replicate]
-    have hl1_len :
-        (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId))).length = 104 := by
+  have hlibc_len' : libcBs.length = 104 := hlibc_len
+  have hA3 : arm64V4Arch.symAddr envCtx 3 = pl.atomAddr main_tlsAtomId := hMainTls
+  have hA4 : arm64V4Arch.symAddr envCtx 4 = pl.symAddr "__libc" := hLibc
+  -- Extract `NoWrap` for `main_tls` and `__libc` and pack `(phdr, main_tls, __libc)` into a 3-origin `MemState`.
+  refine Entails.trans
+    (Q := (⌜(pl.atomAddr main_tlsAtomId).toNat + (List.replicate 48 0#8).length ≤ 2 ^ 64⌝ ∗
+        ptsTo (pl.atomAddr main_tlsAtomId) .full (List.replicate 48 0#8)) ∗
+      (⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64⌝ ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs) ∗
+      (ptsTo phdrAddr phdrDq phdrBytes ∗ R))
+    (Entails.trans (by sep_perm)
+      (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
+        (sepConj_mono (shallow_ptsTo_noWrap _ _ _) (Entails.refl _)))) ?_
+  refine Entails.trans
+    (Q := ⌜(pl.atomAddr main_tlsAtomId).toNat + (List.replicate 48 0#8).length ≤ 2 ^ 64⌝ ∗
+      ⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64⌝ ∗
+      ((ptsTo phdrAddr phdrDq phdrBytes ∗
+        ptsTo (pl.atomAddr main_tlsAtomId) .full (List.replicate 48 0#8) ∗
+        ptsTo (pl.symAddr "__libc") .full libcBs ∗ emp) ∗ R))
+    (by sep_perm) ?_
+  refine pure_sepConj_elim_left fun hMainNw0 => pure_sepConj_elim_left fun hLibcNw0 => ?_
+  let oPhdr : Origin := ⟨.immut phdrDq, ⟨phdrAddr, phdrBytes.length⟩⟩
+  let oMain : Origin := ⟨.mut, ⟨pl.atomAddr main_tlsAtomId, 48⟩⟩
+  let oLibc : Origin := ⟨.mut, ⟨pl.symAddr "__libc", 104⟩⟩
+  have hPhdrNw : oPhdr.ext.NoWrap := by dsimp only [oPhdr, Extent.NoWrap]; omega
+  have hMainNw : oMain.ext.NoWrap := by
+    dsimp only [oMain, Extent.NoWrap]
+    rw [List.length_replicate] at hMainNw0; exact hMainNw0
+  have hLibcNw : oLibc.ext.NoWrap := by
+    dsimp only [oLibc, Extent.NoWrap]; omega
+  let st0 : MemState := memState3 oPhdr phdrBytes oMain (List.replicate 48 0#8) oLibc libcBs
+  have hWs0 : st0.WellSized := by
+    intro i o h
+    match i with
+    | 0 => simp [st0, memState3, memStateOfEntries] at h; subst h; rfl
+    | 1 => simp [st0, memState3, memStateOfEntries] at h; subst h; rfl
+    | 2 => simp [st0, memState3, memStateOfEntries] at h; subst h; exact hlibc_len'
+    | _ + 3 => simp [st0, memState3, memStateOfEntries] at h
+  change (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ R) ⊢ _
+  -- Block 13 (`+0xb0`): `adrp x2, main_tls; cbz x6, +0x160`
+  wp_erased_enter
+  wp_erased_pure
+  wp_erased_split hZero
+  · exact False.elim (htls_ne_zero (beq_iff_eq.mp hZero))
+  -- Block 14 (`+0xb8`): load `p_vaddr`/`p_filesz`/`p_align`/`p_memsz`, store `main_tls` & `__libc`
+  wp_erased_enter
+  wp_erased_pure
+  -- Load `p_vaddr` at `tlsPhdr + 0x10` (origin 0)
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oPhdr) (off := 56 * tlsIdx + 0x10)
+    rfl hPhdrNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+      BitVec.add_assoc, ofNat64_add])
+    (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
+  have hLdVaddr : st0.loadVal .w64 ⟨0, 56 * tlsIdx + 0x10, 8⟩ = .int .w64 tdataVaddr := by
+    change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx + 0x10) 8) = _
+    rw [readSlice8_eq_leBytes64_word64 (by omega), htls_vaddr, val_decodeLE_w64]
+  rw [hLdVaddr]
+  wp_erased_pure
+  -- Load `p_filesz` (`0x30`) at `tlsPhdr + 0x20` (origin 0)
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oPhdr) (off := 56 * tlsIdx + 0x20)
+    rfl hPhdrNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+      BitVec.add_assoc, ofNat64_add])
+    (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
+  have hLdFilesz : st0.loadVal .w64 ⟨0, 56 * tlsIdx + 0x20, 8⟩ = .int .w64 0x30#64 := by
+    change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx + 0x20) 8) = _
+    rw [readSlice8_eq_leBytes64_word64 (by omega), htls_filesz, val_decodeLE_w64]
+  rw [hLdFilesz]
+  wp_erased_pure
+  -- Store `tdataVaddr` at `main_tls + 8` (origin 1)
+  refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oMain) (off := 8)
+    rfl rfl hMainNw hWs0
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oMain,
+      hA3, bv_page_lo12_add])
+    (by dsimp only [oMain, MemW.bytes]; omega) ?_
+  let st1 := st0.storeVal .w64 ⟨1, 8, 8⟩ (.int .w64 tdataVaddr)
+  have hWs1 : st1.WellSized := wellSized_storeVal_u64 hWs0 rfl (by dsimp only [oMain]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st1 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Store `0x30` at `main_tls + 16` (origin 1)
+  refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oMain) (off := 16)
+    rfl rfl hMainNw hWs1
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oMain,
+      hA3, bv_page_lo12_add, BitVec.add_assoc]; rfl)
+    (by dsimp only [oMain, MemW.bytes]; omega) ?_
+  let st2 := st1.storeVal .w64 ⟨1, 16, 8⟩ (.int .w64 0x30#64)
+  have hWs2 : st2.WellSized := wellSized_storeVal_u64 hWs1 rfl (by dsimp only [oMain]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st2 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Load `p_align` (`8`) at `tlsPhdr + 0x30` (origin 0)
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oPhdr) (off := 56 * tlsIdx + 0x30)
+    rfl hPhdrNw hWs2
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+      BitVec.add_assoc, ofNat64_add])
+    (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
+  have hLdAlign : st2.loadVal .w64 ⟨0, 56 * tlsIdx + 0x30, 8⟩ = .int .w64 8#64 := by
+    change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx + 0x30) 8) = _
+    rw [readSlice8_eq_leBytes64_word64 (by omega), htls_align, val_decodeLE_w64]
+  rw [hLdAlign]
+  wp_erased_pure
+  -- Store `main_tls` at `__libc + 0x10` (origin 2)
+  refine wpOps_cons_store_shallow_off_erased (oid := 2) (o := oLibc) (off := 0x10)
+    rfl rfl hLibcNw hWs2
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oLibc,
+      hA4, bv_page_lo12_add])
+    (by dsimp only [oLibc, MemW.bytes]; omega) ?_
+  let st3 := st2.storeVal .w64 ⟨2, 0x10, 8⟩ (.int .w64 (pl.atomAddr main_tlsAtomId))
+  have hWs3 : st3.WellSized := wellSized_storeVal_u64 hWs2 rfl (by dsimp only [oLibc]; omega)
+  simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
+    hA3, bv_page_lo12_add]
+  change (Shallow.interp (L := arm64V4Arch.logic) st3 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Store `8` at `main_tls + 32` (origin 1)
+  refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oMain) (off := 32)
+    rfl rfl hMainNw hWs3
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oMain])
+    (by dsimp only [oMain, MemW.bytes]; omega) ?_
+  let st4 := st3.storeVal .w64 ⟨1, 32, 8⟩ (.int .w64 8#64)
+  have hWs4 : st4.WellSized := wellSized_storeVal_u64 hWs3 rfl (by dsimp only [oMain]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st4 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Load `p_memsz` (`0x50`) at `tlsPhdr + 0x28` (origin 0)
+  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oPhdr) (off := 56 * tlsIdx + 0x28)
+    rfl hPhdrNw hWs4
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+      BitVec.add_assoc, ofNat64_add])
+    (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
+  have hLdMemsz : st4.loadVal .w64 ⟨0, 56 * tlsIdx + 0x28, 8⟩ = .int .w64 0x50#64 := by
+    change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx + 0x28) 8) = _
+    rw [readSlice8_eq_leBytes64_word64 (by omega), htls_memsz, val_decodeLE_w64]
+  rw [hLdMemsz]
+  wp_erased_pure
+  -- Store `1` at `__libc + 0x28` (origin 2)
+  refine wpOps_cons_store_shallow_off_erased (oid := 2) (o := oLibc) (off := 0x28)
+    rfl rfl hLibcNw hWs4
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oLibc,
+      hA4])
+    (by dsimp only [oLibc, MemW.bytes]; omega) ?_
+  let st5 := st4.storeVal .w64 ⟨2, 0x28, 8⟩ (.int .w64 1#64)
+  have hWs5 : st5.WellSized := wellSized_storeVal_u64 hWs4 rfl (by dsimp only [oLibc]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st5 ∗ R) ⊢ _
+  wp_erased_pure
+  have hPad0' : ((0#64 - (0x50#64 + tdataVaddr)) &&& (8#64 - 1#64)) = 0#64 := by
+    simpa [BitVec.zero_sub] using Pure.staticInitTls_size_pad_zero htdata_align
+  have hOff0' : ((tdataVaddr - 0x10#64) &&& (8#64 - 1#64)) = 0#64 := by
+    simpa using offset_mask_zero_7 htdata_align
+  simp only [hPad0', hOff0', BitVec.zero_add]
+  -- Store `0x50` at `main_tls + 24` (origin 1)
+  refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oMain) (off := 24)
+    rfl rfl hMainNw hWs5
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oMain,
+      hA3, bv_page_lo12_add])
+    (by dsimp only [oMain, MemW.bytes]; omega) ?_
+  let st6 := st5.storeVal .w64 ⟨1, 24, 8⟩ (.int .w64 0x50#64)
+  have hWs6 : st6.WellSized := wellSized_storeVal_u64 hWs5 rfl (by dsimp only [oMain]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st6 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Store `0x10` at `main_tls + 40` (origin 1)
+  refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oMain) (off := 40)
+    rfl rfl hMainNw hWs6
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oMain,
+      hA3, bv_page_lo12_add])
+    (by dsimp only [oMain, MemW.bytes]; omega) ?_
+  let st7 := st6.storeVal .w64 ⟨1, 40, 8⟩ (.int .w64 0x10#64)
+  have hWs7 : st7.WellSized := wellSized_storeVal_u64 hWs6 rfl (by dsimp only [oMain]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st7 ∗ R) ⊢ _
+  wp_erased_pure
+  -- `cmp .ule 8 7` (`false`) → Block 15
+  wp_erased_split hUle
+  · exfalso; exact absurd hUle (by decide)
+  -- Block 15 (`+0x120`): compute `tls_size = 0x140`, store `(0x140, 8)` at `__libc + 0x18`, check `≤ 0x150`
+  wp_erased_enter
+  wp_erased_pure
+  -- Store `0x140` at `__libc + 0x18` (origin 2)
+  refine wpOps_cons_store_shallow_off_erased (oid := 2) (o := oLibc) (off := 0x18)
+    rfl rfl hLibcNw hWs7
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oLibc,
+      hA4, bv_page_lo12_add])
+    (by dsimp only [oLibc, MemW.bytes]; omega) ?_
+  let st8 := st7.storeVal .w64 ⟨2, 0x18, 8⟩ (.int .w64 0x140#64)
+  have hWs8 : st8.WellSized := wellSized_storeVal_u64 hWs7 rfl (by dsimp only [oLibc]; omega)
+  change (Shallow.interp (L := arm64V4Arch.logic) st8 ∗ R) ⊢ _
+  wp_erased_pure
+  -- Store `8` at `__libc + 0x20` (origin 2)
+  refine wpOps_cons_store_shallow_off_erased (oid := 2) (o := oLibc) (off := 0x20)
+    rfl rfl hLibcNw hWs8
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oLibc,
+      hA4, bv_page_lo12_add, BitVec.add_assoc]; rfl)
+    (by dsimp only [oLibc, MemW.bytes]; omega) ?_
+  let st9 := st8.storeVal .w64 ⟨2, 0x20, 8⟩ (.int .w64 8#64)
+  change (Shallow.interp (L := arm64V4Arch.logic) st9 ∗ R) ⊢ _
+  wp_erased_pure
+  -- `0x140 ≤ 0x150` (`true`) → Block 19
+  wp_erased_split hFast
+  rotate_left
+  · exfalso; exact absurd hFast (by decide)
+  -- Block 19 (`+0x188`): exit to `init_tls_tail_reaches_v4`
+  wp_erased_enter
+  dsimp only [wpOps]
+  refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+  refine Entails.trans ?_ (bupd_intro _)
+  have hSt9Interp :
+      Shallow.interp (L := arm64V4Arch.logic) st9 =
+        (ptsTo phdrAddr phdrDq phdrBytes ∗
+         ptsTo (pl.atomAddr main_tlsAtomId) .full
+           (AtomSep.Pure.writeSlice
+             (AtomSep.Pure.writeSlice
+               (AtomSep.Pure.writeSlice
+                 (AtomSep.Pure.writeSlice
+                   (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8 (leBytes64 tdataVaddr))
+                   16 (leBytes64 0x30#64))
+                 32 (leBytes64 8#64))
+               24 (leBytes64 0x50#64))
+             40 (leBytes64 0x10#64)) ∗
+         ptsTo (pl.symAddr "__libc") .full
+           (AtomSep.Pure.writeSlice
+             (AtomSep.Pure.writeSlice
+               (AtomSep.Pure.writeSlice
+                 (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId)))
+                 0x28 (leBytes64 1#64))
+               0x18 (leBytes64 0x140#64))
+             0x20 (leBytes64 8#64)) ∗ emp) := rfl
+  rw [hSt9Interp, writeSlices_mainTls_eq tdataVaddr]
+  have hLibcEq :
+      AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice
+          (AtomSep.Pure.writeSlice
+            (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId)))
+            0x28 (leBytes64 1#64))
+          0x18 (leBytes64 0x140#64))
+        0x20 (leBytes64 8#64) =
+      staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs := by
+    let l1 := AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId))
+    have hl1Len : l1.length = 104 := by
+      dsimp only [l1]
       rw [AtomSep.Pure.writeSlice_length (by rw [hlibc_len', AtomSep.Pure.leBytes64_length]; decide), hlibc_len']
-    sym_steps 3
-    rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x28)
-        (by decide) (by omega), word64OfBytesLE_leBytes64, htls_memsz]
-    sym_steps 1
-    subst htls_eq
-    sep_apply (Entails.of_eq (recombine_phdr_slice phdrAddr phdrDq phdrBytes (56 * tlsIdx) (by omega) (by omega)))
-    rw [sepConj_left_comm]
-    conv => arg 3; arg 2; rw [sepConj_left_comm]
-    apply with_cur_regs; intro rb_next
-    refine Reaches.mono_pre ?_
-      (static_init_tls_at_0xec onExit pl ctx rb0 rb_next
-        oldTp phdrAddr phnum tdataVaddr tlsIdx
-        auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
-        stackSzBs stackSzCur libcBs sysinfoDq sysinfoBs
-        hcode hcopy hinit_tp hsp0 hsp_bound (framePreserved_of_mk hf)
-        rfl rfl rfl rfl rfl
-        htdata_align htdata_bound htdata_len hmain_ne hbuiltin_bound
-        hstack_len hlibc_len hsys_len)
-    dsimp only [BssDataAtomInit, main_tlsAtom, builtin_tlsAtom]
-    sep_cancel
+    let l2 := AtomSep.Pure.writeSlice l1 0x28 (leBytes64 1#64)
+    have hl2Len : l2.length = 104 := by
+      dsimp only [l2]
+      rw [AtomSep.Pure.writeSlice_length (by rw [hl1Len, AtomSep.Pure.leBytes64_length]; decide), hl1Len]
+    have hAdj := writeSlice_adj (bs := l2) (off := 0x18)
+      (b1 := leBytes64 0x140#64) (b2 := leBytes64 8#64)
+      (by rw [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length, hl2Len]; decide)
+    rw [AtomSep.Pure.leBytes64_length] at hAdj
+    exact hAdj
+  rw [hLibcEq]
+  change _ ⊢ ptsTo phdrAddr phdrDq phdrBytes ∗
+    ptsTo (pl.atomAddr main_tlsAtomId) .full (mainTlsModuleBytes tdataVaddr) ∗
+    ptsTo (pl.symAddr "__libc") .full (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) ∗ R
+  sep_perm
 
 end StaticInitTlsInternal
 

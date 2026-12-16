@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.LegacySpec.LibsignalCli.StatementPqElf  -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SignalSession.PqModelRun
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
 
 /-!
 # Patching Excused Aborts of a CLI Run with the Model's Outcomes
@@ -30,8 +30,8 @@ set_option autoImplicit false
 namespace Computational.Proofs.LibsignalCli.Oom.PatchRun
 
 open CryptoVerification.E2E (CliPqxdhExcusedAbort PEParams UnreachedPqxdhPrimitives)
-open CryptoVerification.SignalSession (CliPqxdhInputs CliRun CliSpecPqxdh
-  CliSpecPqxdhOrExcusedAbort Inputs Outcome OutcomeOrExcusedAbort cliSpecPq_pqModelRun pqModelRun)
+open CryptoVerification.SignalSession (CliPqxdhInputs CliRun CliSpecPqxdh CliSpecPqxdhOrExcusedAbort Inputs Outcome OutcomeOrExcusedAbort pqModelRun)
+open LibsignalBinary.UntrustedSpecs.SignalSession (cliSpecPq_pqModelRun)
 
 open Classical in
 /-- **The run with its excused aborts replaced by the model's outcomes.** -/

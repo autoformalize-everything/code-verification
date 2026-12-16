@@ -42,6 +42,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   CodeAtomLoaded StackBelow Reaches ReachesAt emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64
   ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc
@@ -1194,7 +1195,7 @@ private theorem initiate_poll_id_kp_43c_to_5e8 {Keep Out : SepProp} {rb0 r2 : Ma
     (hsp2 : r2.sp = rb0.sp - 7408#64) (hx0_2 : r2.x0 = idPtr) (hx8_2 : r2.x8 = pl.atomAddr identityStoreVtAtom.id) (hx19_2 : r2.x19 = sretPtr)
     (hx20_2 : r2.x20 = (rb0.sp - 7408#64) + 0x8b0#64) (hx21_2 : r2.x21 = (rb0.sp - 7408#64) + 0x298#64) (hx29_2 : r2.x29 = (rb0.sp - 7408#64) + 0x1c90#64) (hsimd2 : SimdCsEq rb0 r2)
     (herr : evalGetIdentityKeyPair entries chIdOwn = none → ∀ pa' sa', pa1 - (132608 + sops.keyPollPhys) ≤ pa' → sa1 - (32 + sops.keyPollSlots) ≤ sa' →
-      PollReadyUnitResultOwn m.Block sretPtr false ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Keep ⊢ Out)
+      PollReadyUnitResultOwn m.Block sretPtr false ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ∗ Keep ⊢ Out)
     (hok : ∀ (ourIk : IdentityKey) (ourIdSk : PrivateKey) pa2 sa2 (r3 : MachineRegs), let spF := rb0.sp - 7408#64
       evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk) → pa1 - (132608 + sops.keyPollPhys) ≤ pa2 → sa1 - (32 + sops.keyPollSlots) ≤ sa2 →
       r3.sp = spF → r3.x2 = bundlePtr + 0x78#64 → r3.x8 = spF + 0x298#64 → r3.x9 = spF + 0x2d8#64 → r3.x10 = spF + 0x308#64 → r3.x19 = sretPtr →
@@ -1206,7 +1207,7 @@ private theorem initiate_poll_id_kp_43c_to_5e8 {Keep Out : SepProp} {rb0 r2 : Ma
           KeyPairAt (spF + 0x298#64) .full baseKp ∗ PublicKeyAt (spF + 0x2d8#64) .full bundle.signedPreKeyPublic ∗
           ptsToU64 (spF + 0x2f8#64) .full (bundlePtr + 0x58#64) ∗ OptPreKeyIdAt (spF + 0x300#64) .full bundle.preKeyId ∗
           IdentityKeyPairAt (spF + 0x308#64) .full ourIk ourIdSk ∗ ptsToUninit (spF + 0x348#64) 0x290 ∗ InitiateWakerSlots pl spF ∗
-          ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Keep)
+          ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Keep)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out)) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr handshakeInitiateAtom.id + 0x43c#64)
@@ -1215,7 +1216,7 @@ private theorem initiate_poll_id_kp_43c_to_5e8 {Keep Out : SepProp} {rb0 r2 : Ma
         KeyPairAt (spF + 0x298#64) .full baseKp ∗ PublicKeyAt (spF + 0x2d8#64) .full bundle.signedPreKeyPublic ∗
         ptsToU64 (spF + 0x2f8#64) .full (bundlePtr + 0x58#64) ∗ OptPreKeyIdAt (spF + 0x300#64) .full bundle.preKeyId ∗
         ptsToUninit (spF + 0x308#64) 0x2d0 ∗ InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗
-        SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
+        SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
   have hcode := hsInit_ctx_code hctx; have _ := hcode; intro spF
   have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
@@ -1260,7 +1261,7 @@ private theorem initiate_poll_id_kp_43c_to_5e8 {Keep Out : SepProp} {rb0 r2 : Ma
     have hm298 := uninit_seg ((rb0.sp - 7408#64) + 0x298#64) [64, 32, 8, 8, 0x2b8] (N := 0x328)
     exact Reaches.mono_pre (by rw [hm298]; dsimp only [UninitSegments]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm)
       (initiate_poll_id_kp_err_460 (rb0 := rb0) (rP := rP) (rem := rem) (paP := paP) (saP := saP)
-        (Frame := DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+        (Frame := DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Keep)
         sretPtr remotePtr localPtr sessPtr idPtr bundlePtr rF.x0 prev curr hpl hctx hm hs hsp0 hf_le (by omega) hsret_al hsret_48
         hcsP.sp_eq hcsP.x19_eq hcsP.x20_eq hcsP.x29_eq hsimdP (Entails.trans (by sep_perm) (herr hidkp paP saP hpa_bound hsa_bound)))
   | some p =>
@@ -1269,7 +1270,7 @@ private theorem initiate_poll_id_kp_43c_to_5e8 {Keep Out : SepProp} {rb0 r2 : Ma
       (initiate_poll_id_kp_ok_460 (rb0 := rb0) (rP := rP) (rem := rem) (paP := paP) (saP := saP)
         (Keep := ptsToUninit sretPtr 48 ∗ SessionRecordRawOwn m.Block ((rb0.sp - 7408#64) + 0x128#64) .full prev curr ∗
           InitiateWakerSlots pl (rb0.sp - 7408#64) ∗ SavedRegs96 ((rb0.sp - 7408#64) + 0x1c90#64) rb0 ∗
-          DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+          DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Keep)
         sretPtr remotePtr localPtr sessPtr idPtr bundlePtr rF.x0 baseKp bundle ourIk ourIdSk
         hpl hctx hm hs hsp0 hf_le (by omega) hcsP.sp_eq hcsP.x19_eq hcsP.x20_eq hcsP.x21_eq hcsP.x29_eq hsimdP
         fun r3 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 => Reaches.mono_pre (by sep_perm) (hok ourIk ourIdSk paP saP r3 hidkp hpa_bound hsa_bound h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13))
@@ -1610,7 +1611,7 @@ theorem initiate_step_3b4_to_75c {onExit : ProcessOutcome → Prop} {pl : LinkPl
       pa1 - (340480 + sops.keyPollPhys) ≤ pa' → sa1 - (64 + sops.keyPollSlots) ≤ sa' →
       PollReadyUnitResultOwn m.Block sretPtr false ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np' tp' ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np' tp' ∗ openatCap ∗ fsEntries dqFs entries ∗
         m.Heap pa' sa' ∗ Keep ⊢ Out)
     (hok : ∀ (ourIk : IdentityKey) (ourIdSk : PrivateKey) (kpkClonePtr : BitVec 64) pa2 sa2 (r5 : MachineRegs),
       let spF := rb0.sp - 7408#64
@@ -1629,7 +1630,7 @@ theorem initiate_step_3b4_to_75c {onExit : ProcessOutcome → Prop} {pl : LinkPl
           InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗
           CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
           DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-          CoinsState pl dqTape np1 tape1 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Keep)
+          CoinsState pl dqTape np1 tape1 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Keep)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out)) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr handshakeInitiateAtom.id + 0x3b4#64)
@@ -1639,14 +1640,14 @@ theorem initiate_step_3b4_to_75c {onExit : ProcessOutcome → Prop} {pl : LinkPl
         ptsToUninit (spF + 0x298#64) 0x340 ∗ InitiateWakerSlots pl spF ∗ ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗
         CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
         DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        CoinsState pl dqTape nextPtr tape0 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
+        CoinsState pl dqTape nextPtr tape0 ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
   intro spF
   refine Reaches.mono_pre (by dsimp only [spF]; sep_perm)
     (initiate_base_kp_3b4_to_43c (rb0 := rb0) (r1 := r1) (rem := rem) (dqB := dqB) (dqTape := dqTape)
       (Keep := ptsToUninit sretPtr 48 ∗ ptsToUninit spF 0x80 ∗ SessionRecordRawOwn m.Block (spF + 0x128#64) .full prev curr ∗
         InitiateWakerSlots pl spF ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
-        CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
+        CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗ Keep)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr bundle tape0 hpl hctx hproto hsp0 hf_le (by omega) hsp hx0 hx1 hx19 hx21 hx23 hx29 hsimd
       fun r2 h2_sp h2_0 h2_8 h2_19 h2_20 h2_21 _ h2_29 h2_simd => ?_)
   refine Reaches.mono_pre (by dsimp only [spF]; sep_perm)
@@ -1663,7 +1664,7 @@ theorem initiate_step_3b4_to_75c {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (dqR := dqR) (dqL := dqL) (dqB := dqB) (rName := rName) (lName := lName) (rDev := rDev) (lDev := lDev)
       (Keep := ptsToUninit sretPtr 48 ∗ ptsToUninit spF 0x80 ∗ SessionRecordRawOwn m.Block (spF + 0x128#64) .full prev curr ∗
         InitiateWakerSlots pl spF ∗ SavedRegs96 (spF + 0x1c90#64) rb0 ∗ DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗
-        CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 (min tape0.length 32)) (tape0.drop 32) ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+        CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 (min tape0.length 32)) (tape0.drop 32) ∗ openatCap ∗ fsEntries dqFs entries ∗ Keep)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr (initKeyPairFromRaw32 (coinsDraw tape0 32).1 (coinsDraw_fst_length tape0 32)) bundle ourIk ourIdSk
       hpl hctx hm hproto hs hsp0 hf_le (by omega) hkpk_len (by omega) (by omega) h3_sp h3_2 h3_8 h3_9 h3_10 h3_19 h3_22 h3_23 h3_27 h3_29 hv0 hv1 h3_simd
       fun kpkClonePtr r4 hk_ne hk_bnd h4_sp h4_0 h4_19 h4_22 h4_23 h4_25 h4_26 h4_27 h4_29 h4_simd => ?_)
@@ -1672,7 +1673,7 @@ theorem initiate_step_3b4_to_75c {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (Keep := ptsToUninit sretPtr 48 ∗ SessionRecordRawOwn m.Block (spF + 0x128#64) .full prev curr ∗ InitiateWakerSlots pl spF ∗
         SavedRegs96 (spF + 0x1c90#64) rb0 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
         DirOwn m.Block idPtr 1#64 0 dqOwn chIdOwn ∗ CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 (min tape0.length 32)) (tape0.drop 32) ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (pa2 - mallocPhysCost 1568) (sa2 - mallocSlotsCost 1568) ∗ Keep)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap (pa2 - mallocPhysCost 1568) (sa2 - mallocSlotsCost 1568) ∗ Keep)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr (initKeyPairFromRaw32 (coinsDraw tape0 32).1 (coinsDraw_fst_length tape0 32)) bundle ourIk ourIdSk
       (isSameAccountBool ourIk lName bundle.identityKey rName) hctx hsp0 hf_le hk_ne hk_bnd h4_sp h4_0 h4_19 h4_22 h4_23 h4_25 h4_26 h4_27 h4_29 h4_simd
       fun r5 h5_sp h5_19 h5_20 h5_21 h5_22 h5_23 h5_24 h5_29 h5_simd =>

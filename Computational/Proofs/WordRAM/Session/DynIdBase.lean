@@ -11,16 +11,15 @@ module
 
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import Computational.Specifications.Session.StatementIdsModel
-public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound  -- proof-setup: allow-public-import evalTwoStage1 appears in elimDynRed2_evalTwoStage1
 public import Computational.Proofs.ReductionDsl.MacroLift  -- proof-setup: allow-public-import Expr.renameM/Comp.renameM appear in public definitions
-public import Computational.Proofs.ReductionDsl.OpQuery  -- proof-setup: allow-public-import OpQTbl/SampQTbl/liftC/liftRed/liftRed2 appear in public query/cost theorems
+public import Computational.Proofs.ReductionDsl.OpQuery  -- proof-setup: allow-public-import OpQTbl/SampQTbl/liftC/liftRed appear in public query/cost theorems
 public import Computational.Proofs.WordRAM.Compile.CodeSizeDepth  -- proof-setup: allow-public-import ExprOps/CompOps/RedOps appear in public operator-coverage theorems
 public import Computational.Proofs.WordRAM.Compile.CodeSizeFuel  -- proof-setup: allow-public-import Red2Ops appears in public two-stage operator-coverage theorems
 public import Computational.Proofs.WordRAM.Compile.CompileSimOn  -- proof-setup: allow-public-import QueriesIn/RedQueriesIn appear in public query-set theorems
-public import Computational.Proofs.WordRAM.Compile.CompileSim2On  -- proof-setup: allow-public-import RedQueriesIn2 appears in public two-stage query-set theorems
 import Computational.Proofs.ReductionDsl.FsAtomicMacros
 import Computational.Proofs.ReductionDsl.OpQueryCost
 import Computational.Proofs.ReductionDsl.Soundness
+import ProofLib.Solvers
 
 /-!
 # Core dynamic-identity DSL combinators (`DynIdBase`)
@@ -41,18 +40,16 @@ open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey macIds)
 open CryptoGames.Ratchet.LibsignalInst (lIds)
 open CryptoVerification.E2E (Bytes idsOf ofU8 toU8 u8Vec vecU8)
-open CryptoVerification.LibsignalSession (evalTwoStage1)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open ReductionDsl (AtomicPureOp B Comp CostedReduction Env Expr GameCodec IdKey Iface Mid Ops Sig
+open ReductionDsl (AtomicPureOp B Comp CostedReduction Env Expr GameCodec IdKey Iface Ops Sig
   TwoStageCostedReduction Ty Var atomicFig8Ops atomicFsOps atomicPureOps atomicSessionOps atomicSig
-  bits get_liftRen handlerImpl liftRen runFuel)
+  bits get_liftRen handlerImpl liftRen)
 open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl SampQTbl TEmbed guardQ liftC liftE liftRed
-  liftRed2 qFree withOpQ)
+  qFree withOpQ)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps RedOps)
 open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
-open Computational.Proofs.WordRAM.Compile.CompileSim2On (RedQueriesIn2)
 
 namespace Computational.Proofs.WordRAM.Session.DynIdBase
 
@@ -104,16 +101,7 @@ inductive DynIdOp where
   | .idKey _ => 32
   | .lIds66 _ => 66
 
-/-- Operation table of syntactic `DynIdOp` placeholders. -/
-@[expose, reducible] def dynIdOps (ℓ : ℕ) (Pt : Type := Empty) : Ops (atomicSig ℓ Pt) where
-  Op := DynIdOp
-  dom := DynIdOp.dom ℓ Pt
-  cod := DynIdOp.cod ℓ Pt
-  eval := DynIdOp.eval ℓ Pt
-  cost := DynIdOp.cost
-  opSize := DynIdOp.opSize
-
-/-- Reducible sum `O ⊕ dynIdOps ℓ Pt` (`@[reducible]` with iota-reducible match arms so `.Op`,
+/-- Reducible sum `O ⊕ DynIdOp` (`@[reducible]` with iota-reducible match arms so `.Op`,
 `.dom`, `.cod`, `.cost`, and `.opSize` reduce under `simp`/`rw` `implicit` transparency). -/
 @[expose, reducible] def dynExtOps {ℓ : ℕ} {Pt : Type} (O : Ops (atomicSig ℓ Pt)) :
     Ops (atomicSig ℓ Pt) where
@@ -248,29 +236,37 @@ structure PureOpLift (ℓ : ℕ) (Pt : Type) (O : Ops (atomicSig ℓ Pt)) where
       (p = .idKeySerialize ∨ p = .bytesCat 33 33) → ExprOps P e → ExprOps P (mkPure p e)
 
 
+theorem opLift_qFree {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} (tbl : OpQTbl O T) (o : O.Op)
+    (h0 : qFree tbl (@Expr.op (atomicSig ℓ Pt) O [O.dom o] o (.var .zero)) = true)
+    {Γ : List (Ty (atomicSig ℓ Pt))} (e : Expr O Γ (O.dom o)) :
+    qFree tbl (@Expr.op (atomicSig ℓ Pt) O Γ o e) = qFree tbl e := by
+  simp only [qFree, Bool.and_true] at h0; simp only [qFree, h0, Bool.true_and]
+
+theorem opLift_liftE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'} (I : Iface (atomicSig ℓ Pt) T)
+    (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl I T')
+    (qz : ∀ {Δ : List (Ty (atomicSig ℓ Pt))} {u : Ty (atomicSig ℓ Pt)} (x : Expr O Δ u)
+      (w : (withOpQ I Emb tbl stbl).Tag → ℕ) (ws : (withOpQ I Emb tbl stbl).smp.Samp → ℕ),
+      qFree tbl x = true → (liftE I Emb tbl stbl x).queries w ws = 0)
+    (w : (withOpQ I Emb tbl stbl).Tag → ℕ) (ws : (withOpQ I Emb tbl stbl).smp.Samp → ℕ)
+    (o : O.Op) (h0 : qFree tbl (@Expr.op (atomicSig ℓ Pt) O [O.dom o] o (.var .zero)) = true)
+    {Γ : List (Ty (atomicSig ℓ Pt))} (e : Expr O Γ (O.dom o)) :
+    (liftE I Emb tbl stbl (@Expr.op (atomicSig ℓ Pt) O Γ o e)).queries w ws =
+      (liftE I Emb tbl stbl e).queries w ws := by
+  simp only [qFree, Bool.and_true, Bool.not_eq_true'] at h0
+  exact liftE_op_untabled_queries I Emb tbl stbl w ws (fun x hx => qz x w ws hx) o h0 e
+
 @[expose] def pureOpLiftFs (ℓ : ℕ) (Pt : Type) (C : Crypto) (encT : Pt → PublicKey) :
     PureOpLift ℓ Pt (atomicFsOps ℓ Pt C encT) where
   mkPure p e := @Expr.op (atomicSig ℓ Pt) (atomicFsOps ℓ Pt C encT) _ (Sum.inl p) e
   eval_mkPure _ _ _ := rfl
   cost_mkPure _ _ := rfl
   renameM_mkPure _ _ _ := rfl
-  qFree_mkPure := by
-    intro _ _ tbl h0 _ p e
-    let o : (atomicFsOps ℓ Pt C encT).Op := Sum.inl p
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicFsOps ℓ Pt C encT) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true] at hp
-    change (!(tbl o).isSome && qFree tbl e) = qFree tbl e
-    simp only [hp, Bool.true_and]
-  liftE_mkPure_queries := by
-    intro _ _ _ _ I Emb tbl stbl h0 qz w ws _ p e
-    let o : (atomicFsOps ℓ Pt C encT).Op := Sum.inl p
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicFsOps ℓ Pt C encT) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true, Bool.not_eq_true'] at hp
-    exact liftE_op_untabled_queries I Emb tbl stbl w ws (fun x hx => qz x w ws hx) o hp e
-  ops_mkPure := by
-    intro P h0 _ p e hp he
-    have h1 : P (Sum.inl p) ∧ True := h0 p hp
-    exact ⟨h1.1, he⟩
+  qFree_mkPure tbl h0 _ p e := opLift_qFree tbl (Sum.inl p) (h0 p) e
+  liftE_mkPure_queries I Emb tbl stbl h0 qz w ws _ p e :=
+    opLift_liftE I Emb tbl stbl qz w ws (Sum.inl p) (h0 p) e
+  ops_mkPure _ h0 _ p _ hp he := ⟨(h0 p hp).1, he⟩
 
 @[expose] def pureOpLiftFig8 (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -281,23 +277,10 @@ structure PureOpLift (ℓ : ℕ) (Pt : Type) (O : Ops (atomicSig ℓ Pt)) where
   eval_mkPure _ _ _ := rfl
   cost_mkPure _ _ := rfl
   renameM_mkPure _ _ _ := rfl
-  qFree_mkPure := by
-    intro _ _ tbl h0 _ p e
-    let o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op := Sum.inl (Sum.inl p)
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true] at hp
-    change (!(tbl o).isSome && qFree tbl e) = qFree tbl e
-    simp only [hp, Bool.true_and]
-  liftE_mkPure_queries := by
-    intro _ _ _ _ I Emb tbl stbl h0 qz w ws _ p e
-    let o : (atomicFig8Ops ℓ Pt C Dh encPt encT lam).Op := Sum.inl (Sum.inl p)
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true, Bool.not_eq_true'] at hp
-    exact liftE_op_untabled_queries I Emb tbl stbl w ws (fun x hx => qz x w ws hx) o hp e
-  ops_mkPure := by
-    intro P h0 _ p e hp he
-    have h1 : P (Sum.inl (Sum.inl p)) ∧ True := h0 p hp
-    exact ⟨h1.1, he⟩
+  qFree_mkPure tbl h0 _ p e := opLift_qFree tbl (Sum.inl (Sum.inl p)) (h0 p) e
+  liftE_mkPure_queries I Emb tbl stbl h0 qz w ws _ p e :=
+    opLift_liftE I Emb tbl stbl qz w ws (Sum.inl (Sum.inl p)) (h0 p) e
+  ops_mkPure _ h0 _ p _ hp he := ⟨(h0 p hp).1, he⟩
 
 @[expose] def pureOpLiftSession (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
@@ -309,25 +292,10 @@ structure PureOpLift (ℓ : ℕ) (Pt : Type) (O : Ops (atomicSig ℓ Pt)) where
   eval_mkPure _ _ _ := rfl
   cost_mkPure _ _ := rfl
   renameM_mkPure _ _ _ := rfl
-  qFree_mkPure := by
-    intro _ _ tbl h0 _ p e
-    let o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op :=
-      Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true] at hp
-    change (!(tbl o).isSome && qFree tbl e) = qFree tbl e
-    simp only [hp, Bool.true_and]
-  liftE_mkPure_queries := by
-    intro _ _ _ _ I Emb tbl stbl h0 qz w ws _ p e
-    let o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op :=
-      Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))
-    have hp : qFree tbl (@Expr.op (atomicSig ℓ Pt) (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) [p.dom ℓ Pt] o (.var .zero)) = true := h0 p
-    simp only [qFree, Bool.and_true, Bool.not_eq_true'] at hp
-    exact liftE_op_untabled_queries I Emb tbl stbl w ws (fun x hx => qz x w ws hx) o hp e
-  ops_mkPure := by
-    intro P h0 _ p e hp he
-    have h1 : P (Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))) ∧ True := h0 p hp
-    exact ⟨h1.1, he⟩
+  qFree_mkPure tbl h0 _ p e := opLift_qFree tbl (Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))) (h0 p) e
+  liftE_mkPure_queries I Emb tbl stbl h0 qz w ws _ p e :=
+    opLift_liftE I Emb tbl stbl qz w ws (Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))) (h0 p) e
+  ops_mkPure _ h0 _ p _ hp he := ⟨(h0 p hp).1, he⟩
 
 /-- Leaf dynamic identity-key expression (`false` = `idA`, `true` = `idB`). -/
 @[expose] def dynIdKeyE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -761,65 +729,34 @@ theorem elimDynExpr_eval {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L
       (instDynExpr L idA idB e).eval ρ := by
   induction e with
   | var v => exact appendEnv_get_wkBotVar (u := IdsT ℓ Pt) ρ (idA, idB) v
-  | unit | bool _ | nat _ | none | nil => rfl
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
-  | tget _ _ iha ihb =>
-    simp only [elimDynExpr, instDynExpr, Expr.eval, iha ρ, ihb ρ]
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih
-  | some _ ih | len _ ih | tconst _ ih =>
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ih ρ]
-  | ite _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ihc ρ, iha ρ, ihb ρ]
   | caseOpt e _ _ ihe ihn ihs =>
     simp only [elimDynExpr, instDynExpr, Expr.eval, ihe ρ]
     cases (instDynExpr L idA idB e).eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
+    | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
   | caseSum e _ _ ihe ihl ihr =>
     simp only [elimDynExpr, instDynExpr, Expr.eval, ihe ρ]
     cases (instDynExpr L idA idB e).eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
+    | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
   | letE e _ ihe ihb =>
     simp only [elimDynExpr, instDynExpr, Expr.eval, ihe ρ]
     exact ihb (.cons ((instDynExpr L idA idB e).eval ρ) ρ)
-  | op o a iha =>
+  | op o _ iha =>
     rcases o with o | (isB | odd)
     · exact congrArg (O.eval o) (iha ρ)
     · dsimp only [elimDynExpr, instDynExpr, Expr.eval]
-      rw [L.eval_mkPure, L.eval_mkPure]
-      dsimp only [AtomicPureOp.eval]
-      rw [idKey_ofPbytes_vecU8]
-      have hbot := appendEnv_get_botVar (u := IdsT ℓ Pt) ρ (idA, idB)
-      cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, Expr.eval, Env.get, hbot]
+      rw [L.eval_mkPure, L.eval_mkPure]; dsimp only [AtomicPureOp.eval]; rw [idKey_ofPbytes_vecU8]
+      cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, Expr.eval, Env.get, appendEnv_get_botVar]
     · dsimp only [elimDynExpr, instDynExpr, Expr.eval]
-      have hbot := appendEnv_get_botVar (u := IdsT ℓ Pt) ρ (idA, idB)
       cases odd <;>
         simp only [↓reduceIte, Bool.false_eq_true, mkPure_bytesCat33_eval, L.eval_mkPure,
-          Expr.eval, Env.get, AtomicPureOp.eval, hbot] <;>
-        rfl
-  | findB _ _ p ihl ihp =>
-    have hp : (fun x => (elimDynExpr L p).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynExpr L idA idB p).eval (.cons x ρ) :=
-      funext fun x => ihp (.cons x ρ)
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ihl ρ, hp]
-  | anyB _ _ p ihl ihp =>
-    have hp : (fun x => (elimDynExpr L p).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynExpr L idA idB p).eval (.cons x ρ) :=
-      funext fun x => ihp (.cons x ρ)
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ihl ρ, hp]
-  | mapB _ _ f ihl ihf =>
-    have hf : (fun x => (elimDynExpr L f).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynExpr L idA idB f).eval (.cons x ρ) :=
-      funext fun x => ihf (.cons x ρ)
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ihl ρ, hf]
-  | foldrB _ _ _ f ihl ihz ihf =>
-    have hf : (fun x acc =>
-          (elimDynExpr L f).eval (.cons x (.cons acc (appendEnv ρ (.cons (idA, idB) .nil))))) =
-        fun x acc => (instDynExpr L idA idB f).eval (.cons x (.cons acc ρ)) :=
-      funext fun x => funext fun acc => ihf (.cons x (.cons acc ρ))
-    simp only [elimDynExpr, instDynExpr, Expr.eval, ihl ρ, ihz ρ, hf]
+          Expr.eval, Env.get, AtomicPureOp.eval, appendEnv_get_botVar] <;> rfl
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+    dsimp only [elimDynExpr, instDynExpr, Expr.eval]
+    rw [ihl ρ]; congr 1; funext x; exact ihp (.cons x ρ)
+  | foldrB _ _ _ _ ihl ihz ihf =>
+    dsimp only [elimDynExpr, instDynExpr, Expr.eval]
+    rw [ihl ρ, ihz ρ]; congr 1; funext x acc; exact ihf (.cons x (.cons acc ρ))
+  | _ => simp only [elimDynExpr, instDynExpr, Expr.eval, *]
 
 /-- **Core computation evaluation theorem**: evaluating `elimDynComp L c` with `(idA, idB)` at the
 bottom of `ρ` equals evaluating `instDynComp L idA idB c` in `ρ`. -/
@@ -830,169 +767,77 @@ theorem elimDynComp_eval {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L
     (elimDynComp L c).eval (appendEnv ρ (.cons (idA, idB) .nil)) =
       (instDynComp L idA idB c).eval ρ := by
   induction c with
-  | ret e => simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB e ρ]
-  | bind c k ihc ihk =>
+  | ret e | sample _ e | query _ e =>
+    dsimp only [elimDynComp, instDynComp, Comp.eval]; rw [elimDynExpr_eval L idA idB e ρ]
+  | bind _ _ ihc ihk =>
     simp only [elimDynComp, instDynComp, Comp.eval, ihc ρ]
     exact bind_congr fun x => ihk (.cons x ρ)
-  | ite b c d ihc ihd =>
+  | ite b _ _ ihc ihd =>
     simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB b ρ]
-    split_ifs
-    · exact ihc ρ
-    · exact ihd ρ
-  | caseOpt e n s ihn ihs =>
+    split_ifs <;> [exact ihc ρ; exact ihd ρ]
+  | caseOpt e _ _ ihn ihs =>
     simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB e ρ]
     cases (instDynExpr L idA idB e).eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihl ihr =>
+    | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihl ihr =>
     simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB e ρ]
     cases (instDynExpr L idA idB e).eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | sample s e =>
+    | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
     dsimp only [elimDynComp, instDynComp, Comp.eval]
-    rw [elimDynExpr_eval L idA idB e ρ]
-  | query g e =>
+    rw [elimDynExpr_eval L idA idB e ρ]; congr 1; funext x; exact ih (.cons x ρ)
+  | consumeFirstM _ l _ mk ih =>
     dsimp only [elimDynComp, instDynComp, Comp.eval]
-    rw [elimDynExpr_eval L idA idB e ρ]
-  | iter n e body ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB e ρ]
-    have hb : (fun a => (elimDynComp L body).eval (.cons a (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun a => (instDynComp L idA idB body).eval (.cons a ρ) :=
-      funext fun a => ih (.cons a ρ)
-    rw [hb]
-  | findM K l p ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB l ρ]
-    have hp : (fun x => (elimDynComp L p).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynComp L idA idB p).eval (.cons x ρ) :=
-      funext fun x => ih (.cons x ρ)
-    rw [hp]
-  | anyM K l p ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB l ρ]
-    have hp : (fun x => (elimDynComp L p).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynComp L idA idB p).eval (.cons x ρ) :=
-      funext fun x => ih (.cons x ρ)
-    rw [hp]
-  | mapM K l f ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB l ρ]
-    have hf : (fun x => (elimDynComp L f).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynComp L idA idB f).eval (.cons x ρ) :=
-      funext fun x => ih (.cons x ρ)
-    rw [hf]
-  | consumeFirstM K l p mk ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB l ρ]
-    have hp : (fun x => (elimDynComp L p).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynComp L idA idB p).eval (.cons x ρ) :=
-      funext fun x => ih (.cons x ρ)
-    have hmk : (fun x => (elimDynExpr L mk).eval (.cons x (appendEnv ρ (.cons (idA, idB) .nil)))) =
-        fun x => (instDynExpr L idA idB mk).eval (.cons x ρ) :=
-      funext fun x => elimDynExpr_eval L idA idB mk (.cons x ρ)
-    rw [hp, hmk]
-  | foldM K l z f ih =>
-    simp only [elimDynComp, instDynComp, Comp.eval, elimDynExpr_eval L idA idB l ρ,
-      elimDynExpr_eval L idA idB z ρ]
-    have hf : (fun x acc =>
-          (elimDynComp L f).eval (.cons x (.cons acc (appendEnv ρ (.cons (idA, idB) .nil))))) =
-        fun x acc => (instDynComp L idA idB f).eval (.cons x (.cons acc ρ)) :=
-      funext fun x => funext fun acc => ih (.cons x (.cons acc ρ))
-    rw [hf]
+    rw [elimDynExpr_eval L idA idB l ρ]; congr 1
+    · funext x; exact ih (.cons x ρ)
+    · funext x; exact elimDynExpr_eval L idA idB mk (.cons x ρ)
+  | foldM _ l z _ ih =>
+    dsimp only [elimDynComp, instDynComp, Comp.eval]
+    rw [elimDynExpr_eval L idA idB l ρ, elimDynExpr_eval L idA idB z ρ]
+    congr 1; funext x acc; exact ih (.cons x (.cons acc ρ))
 
-/-- Exact `1×` step-cost nonincrease on `.lIds66`-free expressions (33 of 34 reductions). -/
+private theorem mul_two_step_le {K a b : ℕ} (h : a ≤ 2 * b) : K * (a + 1) ≤ 2 * (K * (b + 1)) := by
+  have := Nat.mul_le_mul_left K (show a + 1 ≤ 2 * (b + 1) by bound_solve)
+  rwa [Nat.mul_left_comm K 2] at this
+
+/-- Exact `1×` step-cost nonincrease on `.lIds66`-free expressions. -/
 theorem elimDynExpr_cost_le_of_noLIds {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (e : Expr (dynExtOps O) Γ t) (h : noLIdsE e = true) :
     (elimDynExpr L e).cost ≤ e.cost := by
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => simp [elimDynExpr, Expr.cost]
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih
-  | some _ ih | len _ ih | tconst _ ih =>
-    simp only [noLIdsE] at h
-    have := ih h
-    simp only [elimDynExpr, Expr.cost]; omega
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [noLIdsE, Bool.and_eq_true] at h
-    have := ih1 h.1; have := ih2 h.2
-    simp only [elimDynExpr, Expr.cost]; omega
   | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3 =>
     simp only [noLIdsE, Bool.and_eq_true] at h
-    have := ih1 h.1.1
-    have hmx := max_le_max (ih2 h.1.2) (ih3 h.2)
-    simp only [elimDynExpr, Expr.cost]; omega
+    have := ih1 h.1.1; have hmx := max_le_max (ih2 h.1.2) (ih3 h.2)
+    simp only [elimDynExpr, Expr.cost]; bound_solve
   | findB K _ _ ih1 ih2 | anyB K _ _ ih1 ih2 | mapB K _ _ ih1 ih2 =>
     simp only [noLIdsE, Bool.and_eq_true] at h
-    have := ih1 h.1
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (ih2 h.2) 1)
-    simp only [elimDynExpr, Expr.cost]; omega
+    have := ih1 h.1; have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (ih2 h.2) 1)
+    simp only [elimDynExpr, Expr.cost]; bound_solve
   | foldrB K _ _ _ ih1 ih2 ih3 =>
     simp only [noLIdsE, Bool.and_eq_true] at h
     have := ih1 h.1.1; have := ih2 h.1.2
     have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (ih3 h.2) 1)
-    simp only [elimDynExpr, Expr.cost]; omega
+    simp only [elimDynExpr, Expr.cost]; bound_solve
   | tset _ _ _ ih1 ih2 ih3 =>
     simp only [noLIdsE, Bool.and_eq_true] at h
     have := ih1 h.1.1; have := ih2 h.1.2; have := ih3 h.2
-    simp only [elimDynExpr, Expr.cost]; omega
-  | op o a ih =>
-    rcases o with o | (isB | odd)
-    · simp only [noLIdsE] at h
-      have := ih h
-      simp only [elimDynExpr, Expr.cost, dynExtOps]
-      omega
-    · simp only [noLIdsE] at h
-      have := ih h
-      cases isB <;>
-        simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, dynExtOps] <;>
-        omega
+    simp only [elimDynExpr, Expr.cost]; bound_solve
+  | op o _ ih =>
+    rcases o with o | (isB | _)
+    · simp only [noLIdsE] at h; have := ih h; simp only [elimDynExpr, Expr.cost, dynExtOps]; bound_solve
+    · simp only [noLIdsE] at h; have := ih h
+      cases isB <;> simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, dynExtOps] <;> bound_solve
     · exact nomatch h
-
-/-- Unconditional `2×` step-cost bound on all expressions (including `.lIds66` in `lWireRed`). -/
-theorem elimDynExpr_cost_le_two {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (dynExtOps O) Γ t) :
-    (elimDynExpr L e).cost ≤ 2 * e.cost := by
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [elimDynExpr, Expr.cost]; omega
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih
-  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    simp only [elimDynExpr, Expr.cost]; omega
   | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
   | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
   | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    simp only [elimDynExpr, Expr.cost]; omega
-  | ite _ a b ih1 ih2 ih3 | caseOpt _ a b ih1 ih2 ih3 | caseSum _ a b ih1 ih2 ih3 =>
-    have hm1 := le_max_left a.cost b.cost
-    have hm2 := le_max_right a.cost b.cost
-    have hmx : max (elimDynExpr L a).cost (elimDynExpr L b).cost ≤ 2 * max a.cost b.cost :=
-      max_le (by omega) (by omega)
-    simp only [elimDynExpr, Expr.cost]; omega
-  | findB K _ p ih1 ih2 | anyB K _ p ih1 ih2 | mapB K _ p ih1 ih2 =>
-    have hm : K * ((elimDynExpr L p).cost + 1) ≤ 2 * (K * (p.cost + 1)) := by
-      have h2 : (elimDynExpr L p).cost + 1 ≤ 2 * (p.cost + 1) := by omega
-      have h3 := Nat.mul_le_mul_left K h2
-      rw [Nat.mul_left_comm K 2] at h3
-      exact h3
-    simp only [elimDynExpr, Expr.cost]; omega
-  | foldrB K _ _ f ih1 ih2 ih3 =>
-    have hm : K * ((elimDynExpr L f).cost + 1) ≤ 2 * (K * (f.cost + 1)) := by
-      have h2 : (elimDynExpr L f).cost + 1 ≤ 2 * (f.cost + 1) := by omega
-      have h3 := Nat.mul_le_mul_left K h2
-      rw [Nat.mul_left_comm K 2] at h3
-      exact h3
-    simp only [elimDynExpr, Expr.cost]; omega
-  | tset _ _ _ ih1 ih2 ih3 =>
-    simp only [elimDynExpr, Expr.cost]; omega
-  | op o a ih =>
-    rcases o with o | (isB | odd)
-    · simp only [elimDynExpr, Expr.cost, dynExtOps]; omega
-    · cases isB <;>
-        simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, dynExtOps] <;> omega
-    · cases odd <;>
-        simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, mkPure_bytesCat33_cost,
-          L.cost_mkPure, AtomicPureOp.cost, dynExtOps] <;>
-        omega
+    simp only [noLIdsE, Bool.and_eq_true] at h; have := ih1 h.1; have := ih2 h.2
+    simp only [elimDynExpr, Expr.cost]; bound_solve
+  | _ =>
+    simp only [noLIdsE] at h; simp only [elimDynExpr, Expr.cost]
+    all_goals first | bound_solve | (have := ‹_ → _› h; bound_solve)
 
 /-- Exact `1×` step-cost nonincrease on `.lIds66`-free computations. -/
 theorem elimDynComp_cost_le_of_noLIds {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1002,36 +847,56 @@ theorem elimDynComp_cost_le_of_noLIds {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSi
     (elimDynComp L c).cost ≤ c.cost := by
   induction c with
   | ret e | sample _ e | query _ e =>
-    simp only [noLIdsC] at h
-    have := elimDynExpr_cost_le_of_noLIds L e h
-    simp only [elimDynComp, Comp.cost]; omega
+    have := elimDynExpr_cost_le_of_noLIds L e h; simp only [elimDynComp, Comp.cost]; bound_solve
   | bind _ _ ih1 ih2 =>
-    simp only [noLIdsC, Bool.and_eq_true] at h
-    have := ih1 h.1; have := ih2 h.2
-    simp only [elimDynComp, Comp.cost]; omega
+    simp only [noLIdsC, Bool.and_eq_true] at h; have := ih1 h.1; have := ih2 h.2
+    simp only [elimDynComp, Comp.cost]; bound_solve
   | ite b _ _ ih1 ih2 | caseOpt b _ _ ih1 ih2 | caseSum b _ _ ih1 ih2 =>
     simp only [noLIdsC, Bool.and_eq_true] at h
     have hb := elimDynExpr_cost_le_of_noLIds L b h.1.1
-    have hmx := max_le_max (ih1 h.1.2) (ih2 h.2)
-    simp only [elimDynComp, Comp.cost]; omega
+    have hmx := max_le_max (ih1 h.1.2) (ih2 h.2); simp only [elimDynComp, Comp.cost]; bound_solve
   | iter K e _ ih | findM K e _ ih | anyM K e _ ih | mapM K e _ ih =>
     simp only [noLIdsC, Bool.and_eq_true] at h
     have he := elimDynExpr_cost_le_of_noLIds L e h.1
     have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (ih h.2) 1)
-    simp only [elimDynComp, Comp.cost]; omega
+    simp only [elimDynComp, Comp.cost]; bound_solve
   | consumeFirstM K l _ mk ih =>
     simp only [noLIdsC, Bool.and_eq_true] at h
     have hl := elimDynExpr_cost_le_of_noLIds L l h.1.1
     have hmk := elimDynExpr_cost_le_of_noLIds L mk h.2
-    have hm := Nat.mul_le_mul_left K
-      (Nat.add_le_add_right (Nat.add_le_add (ih h.1.2) hmk) 1)
-    simp only [elimDynComp, Comp.cost]; omega
+    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (Nat.add_le_add (ih h.1.2) hmk) 1)
+    simp only [elimDynComp, Comp.cost]; bound_solve
   | foldM K l z _ ih =>
     simp only [noLIdsC, Bool.and_eq_true] at h
     have hl := elimDynExpr_cost_le_of_noLIds L l h.1.1
     have hz := elimDynExpr_cost_le_of_noLIds L z h.1.2
     have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (ih h.2) 1)
-    simp only [elimDynComp, Comp.cost]; omega
+    simp only [elimDynComp, Comp.cost]; bound_solve
+
+/-- Unconditional `2×` step-cost bound on all expressions (including `.lIds66` in `lWireRed`). -/
+theorem elimDynExpr_cost_le_two {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (e : Expr (dynExtOps O) Γ t) :
+    (elimDynExpr L e).cost ≤ 2 * e.cost := by
+  induction e with
+  | ite _ a b ih1 ih2 ih3 | caseOpt _ a b ih1 ih2 ih3 | caseSum _ a b ih1 ih2 ih3 =>
+    have hmx : max (elimDynExpr L a).cost (elimDynExpr L b).cost ≤ 2 * max a.cost b.cost :=
+      max_le (ih2.trans (Nat.mul_le_mul_left 2 (le_max_left _ _)))
+        (ih3.trans (Nat.mul_le_mul_left 2 (le_max_right _ _)))
+    simp only [elimDynExpr, Expr.cost]; bound_solve
+  | findB K _ _ ih1 ih2 | anyB K _ _ ih1 ih2 | mapB K _ _ ih1 ih2 =>
+    have hm := mul_two_step_le (K := K) ih2; simp only [elimDynExpr, Expr.cost]; bound_solve
+  | foldrB K _ _ _ ih1 ih2 ih3 =>
+    have hm := mul_two_step_le (K := K) ih3; simp only [elimDynExpr, Expr.cost]; bound_solve
+  | op o _ ih =>
+    rcases o with o | (isB | odd)
+    · simp only [elimDynExpr, Expr.cost, dynExtOps]; bound_solve
+    · cases isB <;>
+        simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, dynExtOps] <;> bound_solve
+    · cases odd <;>
+        simp only [elimDynExpr, ↓reduceIte, Bool.false_eq_true, Expr.cost, mkPure_bytesCat33_cost,
+          L.cost_mkPure, AtomicPureOp.cost, dynExtOps] <;> bound_solve
+  | _ => simp only [elimDynExpr, Expr.cost]; bound_solve
 
 /-- Unconditional `2×` step-cost bound on all computations. -/
 theorem elimDynComp_cost_le_two {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1041,45 +906,25 @@ theorem elimDynComp_cost_le_two {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ 
     (elimDynComp L c).cost ≤ 2 * c.cost := by
   induction c with
   | ret e | sample _ e | query _ e =>
-    have := elimDynExpr_cost_le_two L e
-    simp only [elimDynComp, Comp.cost]; omega
-  | bind _ _ ih1 ih2 =>
-    simp only [elimDynComp, Comp.cost]; omega
+    have := elimDynExpr_cost_le_two L e; simp only [elimDynComp, Comp.cost]; bound_solve
+  | bind _ _ ih1 ih2 => simp only [elimDynComp, Comp.cost]; bound_solve
   | ite b c d ih1 ih2 | caseOpt b c d ih1 ih2 | caseSum b c d ih1 ih2 =>
     have hb := elimDynExpr_cost_le_two L b
-    have hm1 := le_max_left c.cost d.cost
-    have hm2 := le_max_right c.cost d.cost
     have hmx : max (elimDynComp L c).cost (elimDynComp L d).cost ≤ 2 * max c.cost d.cost :=
-      max_le (by omega) (by omega)
-    simp only [elimDynComp, Comp.cost]; omega
-  | iter K e body ih | findM K e body ih | anyM K e body ih | mapM K e body ih =>
-    have he := elimDynExpr_cost_le_two L e
-    have hm : K * ((elimDynComp L body).cost + 1) ≤ 2 * (K * (body.cost + 1)) := by
-      have h2 : (elimDynComp L body).cost + 1 ≤ 2 * (body.cost + 1) := by omega
-      have h3 := Nat.mul_le_mul_left K h2
-      rw [Nat.mul_left_comm K 2] at h3
-      exact h3
-    simp only [elimDynComp, Comp.cost]; omega
+      max_le (ih1.trans (Nat.mul_le_mul_left 2 (le_max_left _ _)))
+        (ih2.trans (Nat.mul_le_mul_left 2 (le_max_right _ _)))
+    simp only [elimDynComp, Comp.cost]; bound_solve
+  | iter K e _ ih | findM K e _ ih | anyM K e _ ih | mapM K e _ ih =>
+    have he := elimDynExpr_cost_le_two L e; have hm := mul_two_step_le (K := K) ih
+    simp only [elimDynComp, Comp.cost]; bound_solve
   | consumeFirstM K l p mk ih =>
-    have hl := elimDynExpr_cost_le_two L l
-    have hmk := elimDynExpr_cost_le_two L mk
-    have hm : K * ((elimDynComp L p).cost + (elimDynExpr L mk).cost + 1) ≤
-        2 * (K * (p.cost + mk.cost + 1)) := by
-      have h2 : (elimDynComp L p).cost + (elimDynExpr L mk).cost + 1 ≤
-          2 * (p.cost + mk.cost + 1) := by omega
-      have h3 := Nat.mul_le_mul_left K h2
-      rw [Nat.mul_left_comm K 2] at h3
-      exact h3
-    simp only [elimDynComp, Comp.cost]; omega
-  | foldM K l z f ih =>
-    have hl := elimDynExpr_cost_le_two L l
-    have hz := elimDynExpr_cost_le_two L z
-    have hm : K * ((elimDynComp L f).cost + 1) ≤ 2 * (K * (f.cost + 1)) := by
-      have h2 : (elimDynComp L f).cost + 1 ≤ 2 * (f.cost + 1) := by omega
-      have h3 := Nat.mul_le_mul_left K h2
-      rw [Nat.mul_left_comm K 2] at h3
-      exact h3
-    simp only [elimDynComp, Comp.cost]; omega
+    have hl := elimDynExpr_cost_le_two L l; have hmk := elimDynExpr_cost_le_two L mk
+    have hm := mul_two_step_le (K := K)
+      (show (elimDynComp L p).cost + (elimDynExpr L mk).cost ≤ 2 * (p.cost + mk.cost) by bound_solve)
+    simp only [elimDynComp, Comp.cost]; bound_solve
+  | foldM K l z _ ih =>
+    have hl := elimDynExpr_cost_le_two L l; have hz := elimDynExpr_cost_le_two L z
+    have hm := mul_two_step_le (K := K) ih; simp only [elimDynComp, Comp.cost]; bound_solve
 
 @[simp] theorem elimDynComp_queries {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (L : PureOpLift ℓ Pt O) {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
@@ -1169,69 +1014,29 @@ theorem liftE_elimDynExpr_queries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig
     liftE_qFree_queries_zero I Emb tbl stbl w' ws' x hx
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a iha =>
+  | op o _ iha =>
     rcases o with o | (isB | odd)
     · dsimp only [elimDynExpr, instDynExpr, liftE]
       by_cases ho : (tbl o).isSome = true
       · simp only [ho, ↓reduceDIte, Comp.queries, iha]
       · simp only [ho, Bool.false_eq_true, ↓reduceDIte]
-        refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-        · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-        · simp only [Comp.queries, iha]
+        exact guardQ_queries_congr tbl w ws _ _ _ _
+          (by simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]) (by simp only [Comp.queries, iha])
     · dsimp only [elimDynExpr, instDynExpr]
       rw [L.liftE_mkPure_queries I Emb tbl stbl hPure qz w ws,
           L.liftE_mkPure_queries I Emb tbl stbl hPure qz w ws, ← iha]
-      refine liftE_letE_qFree_rhs_queries I Emb tbl stbl w ws (elimDynExpr L a) _ ?_
-      cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, qFree]
+      exact liftE_letE_qFree_rhs_queries I Emb tbl stbl w ws _ _
+        (by cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, qFree])
     · dsimp only [elimDynExpr, instDynExpr]
       rw [L.liftE_mkPure_queries I Emb tbl stbl hPure qz w ws, ← iha]
-      refine liftE_letE_qFree_rhs_queries I Emb tbl stbl w ws (elimDynExpr L a) _ ?_
-      cases odd <;>
-        simp only [↓reduceIte, Bool.false_eq_true, mkPure_bytesCat33_qFree L tbl hPure,
-          L.qFree_mkPure tbl hPure, qFree, Bool.and_true]
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
-  | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
+      exact liftE_letE_qFree_rhs_queries I Emb tbl stbl w ws _ _
+        (by cases odd <;> simp only [↓reduceIte, Bool.false_eq_true, mkPure_bytesCat33_qFree L tbl hPure,
+          L.qFree_mkPure tbl hPure, qFree, Bool.and_true])
+  | _ =>
     dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, ih]
-  | letE _ _ ih1 ih2 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, ih1, ih2]
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, Comp.wk1, comp_renameM_queries_eq, ih1, ih2]
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, Comp.wk1, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | caseSum _ _ _ ih1 ih2 ih3 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, comp_renameM_queries_eq, ih1, ih2]
-  | foldrB _ _ _ _ ih1 ih2 ih3 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, Comp.wk2, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | tset _ _ _ ih1 ih2 ih3 =>
-    dsimp only [elimDynExpr, instDynExpr, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB]
-    · simp only [Comp.queries, Comp.wk1, Comp.wk2, comp_renameM_queries_eq, ih1, ih2, ih3]
+    exact guardQ_queries_congr tbl w ws _ _ _ _
+      (by simp only [qFree, qFree_elimDynExpr_eq L tbl hPure idA idB])
+      (by simp only [Comp.queries, Comp.wk1, Comp.wk2, comp_renameM_queries_eq, *])
 
 /-- Exact query-count equality after `liftC` for any query weight `w` and sampler weight `ws`. -/
 theorem liftC_elimDynComp_queries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1243,85 +1048,11 @@ theorem liftC_elimDynComp_queries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig
     (c : Comp (dynExtOps O) I Γ t) :
     (liftC I Emb tbl stbl (elimDynComp L c)).queries w ws =
       (liftC I Emb tbl stbl (instDynComp L idA idB c)).queries w ws := by
-  induction c with
-  | ret e => exact liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws e
-  | bind _ _ ih1 ih2 => simp only [elimDynComp, instDynComp, liftC, Comp.queries, ih1, ih2]
-  | ite b _ _ ih1 ih2 =>
-    have hb := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws b
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB b]
-    by_cases hq : qFree tbl (instDynExpr L idA idB b) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hb, ih1, ih2]
-  | caseOpt b _ _ ih1 ih2 =>
-    have hb := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws b
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB b]
-    by_cases hq : qFree tbl (instDynExpr L idA idB b) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hb, ih1, ih2]
-  | caseSum b _ _ ih1 ih2 =>
-    have hb := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws b
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB b]
-    by_cases hq : qFree tbl (instDynExpr L idA idB b) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq,
-        hb, ih1, ih2]
-  | sample s e =>
-    have he := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws e
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB e]
-    by_cases hs : (stbl s).isSome = true
-    · simp only [hs, ↓reduceDIte]
-      by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
-      · simp only [hq, ↓reduceIte, Comp.queries]
-      · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-    · simp only [hs, Bool.false_eq_true, ↓reduceDIte]
-      by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
-      · simp only [hq, ↓reduceIte, Comp.queries]
-      · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-  | query g e =>
-    have he := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws e
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB e]
-    by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
-    · simp only [hq, ↓reduceIte, Comp.queries]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-  | iter n e _ ih =>
-    have he := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws e
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB e]
-    by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq, he, ih]
-  | findM K l _ ih | anyM K l _ ih | mapM K l _ ih =>
-    have hl := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws l
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB l]
-    by_cases hq : qFree tbl (instDynExpr L idA idB l) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq, hl, ih]
-  | consumeFirstM K l _ mk ih =>
-    have hl := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws l
-    have hmk := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws mk
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB l, qFree_elimDynExpr_eq L tbl hPure idA idB mk]
-    by_cases hq : (qFree tbl (instDynExpr L idA idB l) && qFree tbl (instDynExpr L idA idB mk)) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq,
-        hl, hmk, ih]
-  | foldM K l z _ ih =>
-    have hl := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws l
-    have hz := liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws z
-    dsimp only [elimDynComp, instDynComp, liftC]
-    rw [qFree_elimDynExpr_eq L tbl hPure idA idB l, qFree_elimDynExpr_eq L tbl hPure idA idB z]
-    by_cases hq : (qFree tbl (instDynExpr L idA idB l) && qFree tbl (instDynExpr L idA idB z)) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hl, hz, ih]
+  induction c <;> (
+    simp only [elimDynComp, instDynComp, liftC, qFree_elimDynExpr_eq L tbl hPure idA idB]
+    try split_ifs
+    all_goals simp only [Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
+      comp_renameM_queries_eq, liftE_elimDynExpr_queries_eq L I Emb tbl stbl hPure idA idB w ws, *])
 
 /-- Operator-predicate preservation for `elimDynExpr`. -/
 theorem exprOps_elimDynExpr {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1333,17 +1064,7 @@ theorem exprOps_elimDynExpr {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (he : ExprOps (Sum.elim P (fun _ => True)) e) :
     ExprOps P (elimDynExpr L e) := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => trivial
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih
-  | some _ ih | len _ ih | tconst _ ih => exact ih he
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 | tget _ _ ih1 ih2
-  | letE _ _ ih1 ih2 => exact ⟨ih1 he.1, ih2 he.2⟩
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
-  | foldrB _ _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
-    exact ⟨ih1 he.1, ih2 he.2.1, ih3 he.2.2⟩
-  | op o a ih =>
+  | op o _ ih =>
     rcases o with o | (isB | odd)
     · exact ⟨he.1, ih he.2⟩
     · cases isB <;> exact ⟨ih he.2, trivial⟩
@@ -1351,6 +1072,13 @@ theorem exprOps_elimDynExpr {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
         exact ⟨ih he.2, L.ops_mkPure P hPure (.bytesCat 33 33) _ (Or.inr rfl)
           ⟨L.ops_mkPure P hPure .idKeySerialize _ (Or.inl rfl) trivial,
            L.ops_mkPure P hPure .idKeySerialize _ (Or.inl rfl) trivial⟩⟩
+  | _ =>
+    dsimp only [elimDynExpr, ExprOps] at he ⊢
+    repeat' constructor
+    all_goals first
+      | trivial | (apply_assumption; exact he) | (apply_assumption; exact he.1)
+      | (apply_assumption; exact he.2) | (apply_assumption; exact he.2.1)
+      | (apply_assumption; exact he.2.2)
 
 /-- Operator-predicate preservation for `elimDynComp`. -/
 theorem compOps_elimDynComp {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1408,64 +1136,31 @@ private theorem comp_renameM_eval_gen {S : Sig} {O' : Ops S} {ι : Type} {T : Or
     (hξ : ∀ ⦃u⦄ (v : Var Γ u), ρ₂.get (ξ v) = ρ₁.get v) :
     (Comp.renameM ξ c).eval ρ₂ = c.eval ρ₁ := by
   induction c generalizing Δ with
-  | ret e => simp only [Comp.renameM, Comp.eval, Expr.renameM_eval e hξ]
-  | bind c k ihc ihk =>
-    simp only [Comp.renameM, Comp.eval, ihc hξ]
-    exact bind_congr fun x => ihk (get_liftRen hξ x)
-  | ite b c d ihc ihd =>
+  | ret e | sample _ e | query _ e =>
+    dsimp only [Comp.renameM, Comp.eval]; rw [Expr.renameM_eval e hξ]
+  | bind _ _ ihc ihk =>
+    simp only [Comp.renameM, Comp.eval, ihc hξ]; exact bind_congr fun x => ihk (get_liftRen hξ x)
+  | ite b _ _ ihc ihd =>
     simp only [Comp.renameM, Comp.eval, Expr.renameM_eval b hξ]
-    split_ifs
-    · exact ihc hξ
-    · exact ihd hξ
-  | caseOpt e n s ihn ihs =>
+    split_ifs <;> [exact ihc hξ; exact ihd hξ]
+  | caseOpt e _ _ ihn ihs =>
     simp only [Comp.renameM, Comp.eval, Expr.renameM_eval e hξ]
-    cases e.eval ρ₁ with
-    | none => exact ihn hξ
-    | some x => exact ihs (get_liftRen hξ x)
-  | caseSum e l r ihl ihr =>
+    cases e.eval ρ₁ with | none => exact ihn hξ | some x => exact ihs (get_liftRen hξ x)
+  | caseSum e _ _ ihl ihr =>
     simp only [Comp.renameM, Comp.eval, Expr.renameM_eval e hξ]
-    cases e.eval ρ₁ with
-    | inl x => exact ihl (get_liftRen hξ x)
-    | inr y => exact ihr (get_liftRen hξ y)
-  | sample s e =>
+    cases e.eval ρ₁ with | inl x => exact ihl (get_liftRen hξ x) | inr y => exact ihr (get_liftRen hξ y)
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
     dsimp only [Comp.renameM, Comp.eval]
-    rw [Expr.renameM_eval e hξ]
-  | query g e =>
+    rw [Expr.renameM_eval e hξ]; congr 1; funext x; exact ih (get_liftRen hξ x)
+  | consumeFirstM _ l _ mk ih =>
     dsimp only [Comp.renameM, Comp.eval]
-    rw [Expr.renameM_eval e hξ]
-  | iter n e body ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval e hξ]
-    have hb : (fun a => (Comp.renameM (liftRen ξ) body).eval (.cons a ρ₂)) =
-        fun a => body.eval (.cons a ρ₁) := funext fun a => ih (get_liftRen hξ a)
-    rw [hb]
-  | findM K l p ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval l hξ]
-    have hp : (fun x => (Comp.renameM (liftRen ξ) p).eval (.cons x ρ₂)) =
-        fun x => p.eval (.cons x ρ₁) := funext fun x => ih (get_liftRen hξ x)
-    rw [hp]
-  | anyM K l p ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval l hξ]
-    have hp : (fun x => (Comp.renameM (liftRen ξ) p).eval (.cons x ρ₂)) =
-        fun x => p.eval (.cons x ρ₁) := funext fun x => ih (get_liftRen hξ x)
-    rw [hp]
-  | mapM K l f ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval l hξ]
-    have hf : (fun x => (Comp.renameM (liftRen ξ) f).eval (.cons x ρ₂)) =
-        fun x => f.eval (.cons x ρ₁) := funext fun x => ih (get_liftRen hξ x)
-    rw [hf]
-  | consumeFirstM K l p mk ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval l hξ]
-    have hp : (fun x => (Comp.renameM (liftRen ξ) p).eval (.cons x ρ₂)) =
-        fun x => p.eval (.cons x ρ₁) := funext fun x => ih (get_liftRen hξ x)
-    have hmk : (fun x => (Expr.renameM (liftRen ξ) mk).eval (.cons x ρ₂)) =
-        fun x => mk.eval (.cons x ρ₁) := funext fun x => Expr.renameM_eval mk (get_liftRen hξ x)
-    rw [hp, hmk]
-  | foldM K l z f ih =>
-    simp only [Comp.renameM, Comp.eval, Expr.renameM_eval l hξ, Expr.renameM_eval z hξ]
-    have hf : (fun x acc => (Comp.renameM (liftRen (liftRen ξ)) f).eval (.cons x (.cons acc ρ₂))) =
-        fun x acc => f.eval (.cons x (.cons acc ρ₁)) :=
-      funext fun x => funext fun acc => ih (get_liftRen (get_liftRen hξ acc) x)
-    rw [hf]
+    rw [Expr.renameM_eval l hξ]; congr 1
+    · funext x; exact ih (get_liftRen hξ x)
+    · funext x; exact Expr.renameM_eval mk (get_liftRen hξ x)
+  | foldM _ l z _ ih =>
+    dsimp only [Comp.renameM, Comp.eval]
+    rw [Expr.renameM_eval l hξ, Expr.renameM_eval z hξ]
+    congr 1; funext x acc; exact ih (get_liftRen (get_liftRen hξ acc) x)
 
 /-- Eliminate `DynIdOp` across a 1-stage `CostedReduction`, augmenting `rIn` to `IdsT × rIn` and
 `σ` to `R.σ × IdsT`. -/
@@ -1608,189 +1303,6 @@ theorem elimDynRed_eval {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L 
     (idA, idB) hHdl (A p.1) p.2, bind_map_left]
   exact bind_congr fun (q : aOut.denote × R.σ.denote) => hFin q.2 q.1
 
-/-- Map a two-stage `Mid` state by pairing its `σ` component with `ids`. -/
-@[expose] def mapMidIds {κ : Type} {G : OracleSpec κ} {α π σ χ : Type}
-    (ids : IdentityKey × IdentityKey) :
-    Mid G α π σ χ → Mid G α π (σ × (IdentityKey × IdentityKey)) χ
-  | .done a s => .done a (s, ids)
-  | .paused t c p s k => .paused t c p (s, ids) k
-
-private theorem run1_elimDynRed2 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (s : R.σ.denote) :
-    (elimDynRed2 L R).run1 dflt oa fuel (s, (idA, idB)) =
-      mapMidIds (idA, idB) <$> (instDynRed2 L idA idB R).run1 dflt oa fuel s := by
-  have hPre : ∀ (s' : R.σ.denote) qv,
-      (elimDynRed2 L R).handlePre.eval
-        (.cons (t := (elimDynRed2 L R).σ) (s', (idA, idB)) (.cons qv .nil)) =
-      (fun u => match u with
-        | .inl (v, s1) =>
-          (Sum.inl (v, (s1, (idA, idB))) :
-            (Cd.R.denote × (elimDynRed2 L R).σ.denote) ⊕
-              (ch.denote × (elimDynRed2 L R).π.denote × (elimDynRed2 L R).σ.denote))
-        | .inr (c, p, s1) => Sum.inr (c, p, (s1, (idA, idB)))) <$>
-        (instDynRed2 L idA idB R).handlePre.eval (.cons s' (.cons qv .nil)) := fun s' qv => by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Expr.v4, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.handlePre)
-      (ρ₁ := .cons s' (.cons qv (.cons (idA, idB) .nil)))
-      (fun ⦃_⦄ v => match v with | .zero => rfl | .succ .zero => rfl | .succ (.succ .zero) => rfl)]
-    erw [elimDynComp_eval L idA idB R.handlePre (.cons s' (.cons qv .nil)), map_eq_bind_pure_comp]
-    refine bind_congr fun u => ?_
-    rcases u with ⟨v, s1⟩ | ⟨c, p, s1⟩ <;> rfl
-  induction oa using OracleComp.inductionOn generalizing fuel s with
-  | pure a => simp [TwoStageCostedReduction.run1, mapMidIds]
-  | query_bind q k ih =>
-    simp only [TwoStageCostedReduction.run1, OracleComp.construct_query_bind]
-    rcases q with n | t
-    · simp only [map_bind]
-      exact bind_congr fun u => ih u fuel s
-    · cases fuel with
-      | zero => simp [mapMidIds]
-      | succ f =>
-        simp only [hPre s (Cd.qenc t), bind_map_left, map_bind]
-        refine bind_congr fun u => ?_
-        rcases u with ⟨v, s1⟩ | ⟨c, p, s1⟩
-        · exact ih (Cd.rdec t v) f s1
-        · simp [mapMidIds]
-
-private theorem runFuel_elimDynRed2_post {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface (atomicSig ℓ Pt) T} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (s : R.σ.denote) :
-    runFuel (C := Cd) (elimDynRed2 L R).handlePost dflt oa fuel (s, (idA, idB)) =
-      (fun p => (p.1, (p.2, (idA, idB)))) <$>
-        runFuel (C := Cd) (instDynRed2 L idA idB R).handlePost dflt oa fuel s := by
-  have hPost : ∀ (s' : R.σ.denote) qv,
-      (elimDynRed2 L R).handlePost.eval
-        (.cons (t := (elimDynRed2 L R).σ) (s', (idA, idB)) (.cons qv .nil)) =
-      (fun p => (p.1, ((p.2, (idA, idB)) : (elimDynRed2 L R).σ.denote))) <$>
-        (instDynRed2 L idA idB R).handlePost.eval (.cons s' (.cons qv .nil)) := fun s' qv => by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.handlePost)
-      (ρ₁ := .cons s' (.cons qv (.cons (idA, idB) .nil)))
-      (fun ⦃_⦄ v => match v with | .zero => rfl | .succ .zero => rfl | .succ (.succ .zero) => rfl)]
-    erw [elimDynComp_eval L idA idB R.handlePost (.cons s' (.cons qv .nil))]
-    exact Eq.symm (map_eq_bind_pure_comp _ _ _)
-  induction oa using OracleComp.inductionOn generalizing fuel s with
-  | pure a => simp [runFuel]
-  | query_bind q k ih =>
-    simp only [runFuel, OracleComp.construct_query_bind]
-    rcases q with n | t
-    · simp only [map_bind]
-      exact bind_congr fun u => ih u fuel s
-    · cases fuel with
-      | zero => simp
-      | succ f =>
-        simp only [hPost s (Cd.qenc t), bind_map_left, map_bind]
-        exact bind_congr fun (p : Cd.R.denote × R.σ.denote) => ih (Cd.rdec t p.1) f p.2
-
-/-- Stage-1 dynamic evaluation theorem for `elimDynRed2`. -/
-theorem elimDynRed2_eval1 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L : PureOpLift ℓ Pt O)
-    {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) (fuel : ℕ)
-    (dflt : aOut.denote) :
-    (elimDynRed2 L R).eval1 A ((idA, idB), x) fuel dflt =
-      (fun p => (p.1, mapMidIds (idA, idB) p.2)) <$>
-        (instDynRed2 L idA idB R).eval1 A x fuel dflt := by
-  have hInit : (elimDynRed2 L R).init.eval (.cons ((idA, idB), x) .nil) =
-      (fun p => (p.1, ((p.2, (idA, idB)) : (elimDynRed2 L R).σ.denote))) <$>
-        (instDynRed2 L idA idB R).init.eval (.cons x .nil) := by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.init) (ρ₁ := .cons x (.cons (idA, idB) .nil))
-      (fun ⦃_⦄ v => match v with | .zero => rfl | .succ .zero => rfl)]
-    erw [elimDynComp_eval L idA idB R.init (.cons x .nil)]
-    exact Eq.symm (map_eq_bind_pure_comp _ _ _)
-  have hCD : ∀ (s' : R.σ.denote) b,
-      (elimDynRed2 L R).chDone.eval
-        (.cons (t := (elimDynRed2 L R).σ) (s', (idA, idB)) (.cons b .nil)) =
-      (instDynRed2 L idA idB R).chDone.eval (.cons s' (.cons b .nil)) := fun s' b => by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.chDone)
-      (ρ₁ := .cons s' (.cons b (.cons (idA, idB) .nil)))
-      (fun ⦃_⦄ v => match v with | .zero => rfl | .succ .zero => rfl | .succ (.succ .zero) => rfl)]
-    exact elimDynComp_eval L idA idB R.chDone (.cons s' (.cons b .nil))
-  dsimp only [TwoStageCostedReduction.eval1]
-  rw [hInit, bind_map_left, map_bind]
-  refine bind_congr fun (p : aIn.denote × R.σ.denote) => ?_
-  rw [run1_elimDynRed2 L idA idB R dflt (A p.1) fuel p.2, bind_map_left, map_bind]
-  refine bind_congr fun m => ?_
-  rcases m with ⟨b, s'⟩ | ⟨t, c, pv, s', k⟩
-  · simp [mapMidIds, hCD s' b]
-  · simp [mapMidIds]
-
-/-- Stage-2 dynamic evaluation theorem for `elimDynRed2`. -/
-theorem elimDynRed2_eval2 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L : PureOpLift ℓ Pt O)
-    {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    (m : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ)
-    (dflt : aOut.denote) :
-    (elimDynRed2 L R).eval2 (mapMidIds (idA, idB) m) y fuel dflt =
-      (instDynRed2 L idA idB R).eval2 m y fuel dflt := by
-  have hRes : ∀ (s : R.σ.denote) (p : R.π.denote),
-      (elimDynRed2 L R).resume.eval
-        (.cons (t := (elimDynRed2 L R).σ) (s, (idA, idB))
-          (.cons (t := (elimDynRed2 L R).π) p (.cons y .nil))) =
-      (fun u => (u.1, ((u.2, (idA, idB)) : (elimDynRed2 L R).σ.denote))) <$>
-        (instDynRed2 L idA idB R).resume.eval (.cons s (.cons p (.cons y .nil))) := fun s p => by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v3, Expr.v4, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.resume)
-      (ρ₁ := .cons s (.cons p (.cons y (.cons (idA, idB) .nil))))
-      (fun ⦃_⦄ v => match v with
-        | .zero => rfl | .succ .zero => rfl | .succ (.succ .zero) => rfl
-        | .succ (.succ (.succ .zero)) => rfl)]
-    erw [elimDynComp_eval L idA idB R.resume (.cons s (.cons p (.cons y .nil)))]
-    exact Eq.symm (map_eq_bind_pure_comp _ _ _)
-  have hFin : ∀ (s' : R.σ.denote) b,
-      (elimDynRed2 L R).finish.eval
-        (.cons (t := (elimDynRed2 L R).σ) (s', (idA, idB)) (.cons b (.cons y .nil))) =
-      (instDynRed2 L idA idB R).finish.eval (.cons s' (.cons b (.cons y .nil))) := fun s' b => by
-    unfold elimDynRed2 instDynRed2
-    simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v3, Env.get, pure_bind]
-    rw [comp_renameM_eval_gen (elimDynComp L R.finish)
-      (ρ₁ := .cons s' (.cons b (.cons y (.cons (idA, idB) .nil))))
-      (fun ⦃_⦄ v => match v with
-        | .zero => rfl | .succ .zero => rfl | .succ (.succ .zero) => rfl
-        | .succ (.succ (.succ .zero)) => rfl)]
-    exact elimDynComp_eval L idA idB R.finish (.cons s' (.cons b (.cons y .nil)))
-  rcases m with ⟨b, s⟩ | ⟨t, c, p, s, k⟩
-  · simp only [TwoStageCostedReduction.eval2, mapMidIds, pure_bind]
-    exact hFin s b
-  · dsimp only [TwoStageCostedReduction.eval2, mapMidIds]
-    rw [hRes s p, bind_map_left]
-    refine bind_congr fun (r : Cd.R.denote × R.σ.denote) => ?_
-    erw [runFuel_elimDynRed2_post L idA idB R dflt (k (Cd.rdec t r.1)) fuel r.2, bind_map_left]
-    exact bind_congr fun (q : aOut.denote × R.σ.denote) => hFin q.2 q.1
-
-/-- **Combined two-stage `evalTwoStage1` dynamic evaluation theorem**. -/
-theorem elimDynRed2_evalTwoStage1 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut .unit .unit out)
-    (fuel : ℕ) (dflt : aOut.denote)
-    (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    evalTwoStage1 (elimDynRed2 L R) fuel dflt A ((idA, idB), x) =
-      evalTwoStage1 (instDynRed2 L idA idB R) fuel dflt A x := by
-  dsimp only [evalTwoStage1]
-  rw [elimDynRed2_eval1 L idA idB R A x fuel dflt, bind_map_left]
-  exact bind_congr fun (cm : Unit × Mid G aOut.denote R.π.denote R.σ.denote Unit) =>
-    elimDynRed2_eval2 L idA idB R cm.2 () fuel dflt
-
 private theorem qFree_renameM_eq {S : Sig} {O' : Ops S} {ι' : Type} {T' : OracleSpec ι'}
     (tbl : OpQTbl O' T') {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
     {t : Ty S} (e : Expr O' Γ t) :
@@ -1806,56 +1318,18 @@ private theorem liftE_renameM_queries_eq {S : Sig} {O' : Ops S} {ι ι' : Type}
       (liftE I Emb tbl stbl e).queries w ws := by
   induction e generalizing Δ with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | op o a iha =>
+  | op o _ iha =>
     dsimp only [Expr.renameM, liftE]
     by_cases ho : (tbl o).isSome = true
     · simp only [ho, ↓reduceDIte, Comp.queries, iha]
     · simp only [ho, Bool.false_eq_true, ↓reduceDIte]
-      refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-      · simp only [qFree, qFree_renameM_eq]
-      · simp only [Comp.queries, iha]
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
-  | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
+      exact guardQ_queries_congr tbl w ws _ _ _ _
+        (by simp only [qFree, qFree_renameM_eq]) (by simp only [Comp.queries, iha])
+  | _ =>
     dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ (qFree_renameM_eq tbl ξ _) ?_
-    simp only [Comp.queries, ih]
-  | letE _ _ ih1 ih2 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, ih1, ih2]
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, Comp.wk1, comp_renameM_queries_eq, ih1, ih2]
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, Comp.wk1, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | caseSum _ _ _ ih1 ih2 ih3 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, comp_renameM_queries_eq, ih1, ih2]
-  | foldrB _ _ _ _ ih1 ih2 ih3 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, Comp.wk2, comp_renameM_queries_eq, ih1, ih2, ih3]
-  | tset _ _ _ ih1 ih2 ih3 =>
-    dsimp only [Expr.renameM, liftE]
-    refine guardQ_queries_congr tbl w ws _ _ _ _ ?_ ?_
-    · simp only [qFree, qFree_renameM_eq]
-    · simp only [Comp.queries, Comp.wk1, Comp.wk2, comp_renameM_queries_eq, ih1, ih2, ih3]
+    exact guardQ_queries_congr tbl w ws _ _ _ _
+      (by simp only [qFree, qFree_renameM_eq])
+      (by simp only [Comp.queries, Comp.wk1, Comp.wk2, comp_renameM_queries_eq, *])
 
 private theorem liftC_renameM_queries_eq {S : Sig} {O' : Ops S} {ι ι' : Type}
     {T : OracleSpec ι} {T' : OracleSpec ι'} (I : Iface S T) (Emb : TEmbed T T')
@@ -1864,85 +1338,11 @@ private theorem liftC_renameM_queries_eq {S : Sig} {O' : Ops S} {ι ι' : Type}
     {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O' I Γ t) :
     (liftC I Emb tbl stbl (Comp.renameM ξ c)).queries w ws =
       (liftC I Emb tbl stbl c).queries w ws := by
-  induction c generalizing Δ with
-  | ret e => exact liftE_renameM_queries_eq I Emb tbl stbl w ws ξ e
-  | bind _ _ ih1 ih2 => simp only [Comp.renameM, liftC, Comp.queries, ih1, ih2]
-  | ite b _ _ ih1 ih2 =>
-    have hb := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ b
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ b]
-    by_cases hq : qFree tbl b = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hb, ih1, ih2]
-  | caseOpt b _ _ ih1 ih2 =>
-    have hb := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ b
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ b]
-    by_cases hq : qFree tbl b = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hb, ih1, ih2]
-  | caseSum b _ _ ih1 ih2 =>
-    have hb := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ b
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ b]
-    by_cases hq : qFree tbl b = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih1, ih2]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq,
-        hb, ih1, ih2]
-  | sample s e =>
-    have he := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ e
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ e]
-    by_cases hs : (stbl s).isSome = true
-    · simp only [hs, ↓reduceDIte]
-      by_cases hq : qFree tbl e = true
-      · simp only [hq, ↓reduceIte, Comp.queries]
-      · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-    · simp only [hs, Bool.false_eq_true, ↓reduceDIte]
-      by_cases hq : qFree tbl e = true
-      · simp only [hq, ↓reduceIte, Comp.queries]
-      · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-  | query g e =>
-    have he := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ e
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ e]
-    by_cases hq : qFree tbl e = true
-    · simp only [hq, ↓reduceIte, Comp.queries]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, he]
-  | iter n e _ ih =>
-    have he := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ e
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ e]
-    by_cases hq : qFree tbl e = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq, he, ih]
-  | findM K l _ ih | anyM K l _ ih | mapM K l _ ih =>
-    have hl := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ l
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ l]
-    by_cases hq : qFree tbl l = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq, hl, ih]
-  | consumeFirstM K l _ mk ih =>
-    have hl := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ l
-    have hmk := liftE_renameM_queries_eq I Emb tbl stbl w ws (liftRen ξ) mk
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ l, qFree_renameM_eq tbl (liftRen ξ) mk]
-    by_cases hq : (qFree tbl l && qFree tbl mk) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, comp_renameM_queries_eq,
-        hl, hmk, ih]
-  | foldM K l z _ ih =>
-    have hl := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ l
-    have hz := liftE_renameM_queries_eq I Emb tbl stbl w ws ξ z
-    dsimp only [Comp.renameM, liftC]
-    rw [qFree_renameM_eq tbl ξ l, qFree_renameM_eq tbl ξ z]
-    by_cases hq : (qFree tbl l && qFree tbl z) = true
-    · simp only [hq, ↓reduceIte, Comp.queries, ih]
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
-        comp_renameM_queries_eq, hl, hz, ih]
+  induction c generalizing Δ <;> (
+    simp only [Comp.renameM, liftC, qFree_renameM_eq]
+    try split_ifs
+    all_goals simp only [Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.wk1,
+      comp_renameM_queries_eq, liftE_renameM_queries_eq I Emb tbl stbl w ws, *])
 
 /-- Exact lifted `totalQueries` equality for `elimDynRed`. -/
 theorem liftRed_elimDynRed_totalQueries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -1960,130 +1360,18 @@ theorem liftRed_elimDynRed_totalQueries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (ato
     ↓reduceIte, Comp.queries, liftC_renameM_queries_eq, Nat.zero_add, Nat.add_zero,
     liftC_elimDynComp_queries_eq L I Emb tbl stbl hPure idA idB w ws]
 
-/-- Exact lifted `totalQueries` equality for `elimDynRed2`. -/
-theorem liftRed2_elimDynRed2_totalQueries_eq {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι ι' κ : Type} {T : OracleSpec ι}
-    {T' : OracleSpec ι'} (I : Iface (atomicSig ℓ Pt) T) (Emb : TEmbed T T') (tbl : OpQTbl O T')
-    (stbl : SampQTbl I T')
-    (hPure : ∀ (p : AtomicPureOp), qFree tbl (L.mkPure (Γ := [p.dom ℓ Pt]) p (.var .zero)) = true)
-    (idA idB : IdentityKey) (w : (withOpQ I Emb tbl stbl).Tag → ℕ) (ws : (withOpQ I Emb tbl stbl).smp.Samp → ℕ)
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    (q : ℕ) :
-    (liftRed2 I Emb tbl stbl (elimDynRed2 L R)).totalQueries w ws q =
-      (liftRed2 I Emb tbl stbl (instDynRed2 L idA idB R)).totalQueries w ws q := by
-  unfold TwoStageCostedReduction.totalQueries liftRed2 elimDynRed2 instDynRed2
-  simp only [liftC, liftE, guardQ, qFree, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
-    Bool.and_self, ↓reduceIte, Comp.queries, liftC_renameM_queries_eq, Nat.zero_add, Nat.add_zero,
-    max_self, liftC_elimDynComp_queries_eq L I Emb tbl stbl hPure idA idB w ws]
-
-/-- Unconditional `totalCost` bound for `elimDynRed` (`≤ 2 * R.totalCost q + 40 * (q + 1)`). -/
-theorem elimDynRed_totalCost_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction (dynExtOps O) I G Cd rIn aIn aOut out) (q : ℕ) :
-    (elimDynRed L R).totalCost q ≤ 2 * R.totalCost q + 40 * (q + 1) := by
-  have hi := elimDynComp_cost_le_two L R.init
-  have hh := elimDynComp_cost_le_two L R.handle
-  have hf := elimDynComp_cost_le_two L R.finish
-  have hcInit : (elimDynRed L R).init.cost ≤ 2 * R.init.cost + 20 := by
-    unfold elimDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Comp.renameM_cost]
-    omega
-  have hcHdl : (elimDynRed L R).handle.cost ≤ 2 * R.handle.cost + 25 := by
-    unfold elimDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3, Comp.renameM_cost]
-    omega
-  have hcFin : (elimDynRed L R).finish.cost ≤ 2 * R.finish.cost + 15 := by
-    unfold elimDynRed
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Comp.renameM_cost]
-    omega
-  have hmh : max I.uCost ((elimDynRed L R).handle.cost + Cd.codecCost) ≤
-      2 * max I.uCost (R.handle.cost + Cd.codecCost) + 25 := by
-    have hm1 := le_max_left I.uCost (R.handle.cost + Cd.codecCost)
-    have hm2 := le_max_right I.uCost (R.handle.cost + Cd.codecCost)
-    exact max_le (by omega) (by omega)
-  have hqm := Nat.mul_le_mul_left q hmh
-  rw [Nat.mul_add, Nat.mul_left_comm q 2] at hqm
-  unfold CostedReduction.totalCost
-  omega
-
-/-- Unconditional `totalCost` bound for `elimDynRed2` (`≤ 2 * R.totalCost q + 80 * (q + 1)`). -/
-theorem elimDynRed2_totalCost_le {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out)
-    (q : ℕ) :
-    (elimDynRed2 L R).totalCost q ≤ 2 * R.totalCost q + 80 * (q + 1) := by
-  have hi := elimDynComp_cost_le_two L R.init
-  have hpre := elimDynComp_cost_le_two L R.handlePre
-  have hcd := elimDynComp_cost_le_two L R.chDone
-  have hres := elimDynComp_cost_le_two L R.resume
-  have hpost := elimDynComp_cost_le_two L R.handlePost
-  have hfin := elimDynComp_cost_le_two L R.finish
-  have hcPre : (elimDynRed2 L R).handlePre.cost ≤ 2 * R.handlePre.cost + 30 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v4, Comp.renameM_cost]
-    omega
-  have hcPost : (elimDynRed2 L R).handlePost.cost ≤ 2 * R.handlePost.cost + 25 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v3, Comp.renameM_cost]
-    omega
-  have hcCD : (elimDynRed2 L R).chDone.cost ≤ 2 * R.chDone.cost + 15 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Comp.renameM_cost]
-    omega
-  have hcRes : (elimDynRed2 L R).resume.cost ≤ 2 * R.resume.cost + 30 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v4, Comp.renameM_cost]
-    omega
-  have hcInit : (elimDynRed2 L R).init.cost ≤ 2 * R.init.cost + 20 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Comp.renameM_cost]
-    omega
-  have hcFin : (elimDynRed2 L R).finish.cost ≤ 2 * R.finish.cost + 15 := by
-    unfold elimDynRed2
-    simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3, Comp.renameM_cost]
-    omega
-  have hmH : max (elimDynRed2 L R).handlePre.cost (elimDynRed2 L R).handlePost.cost ≤
-      2 * max R.handlePre.cost R.handlePost.cost + 30 := by
-    have hm1 := le_max_left R.handlePre.cost R.handlePost.cost
-    have hm2 := le_max_right R.handlePre.cost R.handlePost.cost
-    exact max_le (by omega) (by omega)
-  have hmU : max I.uCost
-      (max (elimDynRed2 L R).handlePre.cost (elimDynRed2 L R).handlePost.cost + Cd.codecCost) ≤
-      2 * max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) + 30 := by
-    have hm1 := le_max_left I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost)
-    have hm2 := le_max_right I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost)
-    exact max_le (by omega) (by omega)
-  have hmCR : max (elimDynRed2 L R).chDone.cost (elimDynRed2 L R).resume.cost ≤
-      2 * max R.chDone.cost R.resume.cost + 30 := by
-    have hm1 := le_max_left R.chDone.cost R.resume.cost
-    have hm2 := le_max_right R.chDone.cost R.resume.cost
-    exact max_le (by omega) (by omega)
-  have hqm := Nat.mul_le_mul_left q hmU
-  rw [Nat.mul_add, Nat.mul_left_comm q 2] at hqm
-  unfold TwoStageCostedReduction.totalCost
-  omega
-
 private theorem exprOps_renameM_of {S : Sig} {O' : Ops S} {P : O'.Op → Prop}
     {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} {e : Expr O' Γ t}
     (he : ExprOps P e) : ExprOps P (Expr.renameM ξ e) := by
   induction e generalizing Δ with
-  | var _ | unit | bool _ | nat _ | none | nil => trivial
   | op _ _ ih => exact ⟨he.1, ih _ he.2⟩
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih
-  | some _ ih | len _ ih | tconst _ ih => exact ih _ he
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 | tget _ _ ih1 ih2
-  | letE _ _ ih1 ih2 => exact ⟨ih1 _ he.1, ih2 _ he.2⟩
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
-  | foldrB _ _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
-    exact ⟨ih1 _ he.1, ih2 _ he.2.1, ih3 _ he.2.2⟩
+  | _ =>
+    dsimp only [Expr.renameM, ExprOps] at he ⊢
+    repeat' constructor
+    all_goals first
+      | trivial | (apply_assumption; exact he) | (apply_assumption; exact he.1)
+      | (apply_assumption; exact he.2) | (apply_assumption; exact he.2.1)
+      | (apply_assumption; exact he.2.2)
 
 private theorem compOps_renameM_of {S : Sig} {O' : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {P : O'.Op → Prop} {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
@@ -2114,13 +1402,10 @@ theorem redOps_elimDynRed {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (
       ExprOps P (L.mkPure (Γ := [p.dom ℓ Pt]) p (.var .zero)))
     {R : CostedReduction (dynExtOps O) I G Cd rIn aIn aOut out}
     (hR : RedOps (Sum.elim P (fun _ => True)) R) :
-    RedOps P (elimDynRed L R) := by
-  refine ⟨?_, ?_, ?_⟩
-  · exact ⟨trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.1),
-      ⟨trivial, trivial, trivial⟩⟩
-  · exact ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.1),
-      ⟨trivial, trivial, trivial⟩⟩
-  · exact ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2)⟩
+    RedOps P (elimDynRed L R) :=
+  ⟨⟨trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.1), ⟨trivial, trivial, trivial⟩⟩,
+   ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.1), ⟨trivial, trivial, trivial⟩⟩,
+   ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2)⟩⟩
 
 /-- `Red2Ops` preservation for `elimDynRed2`. -/
 theorem red2Ops_elimDynRed2 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (L : PureOpLift ℓ Pt O)
@@ -2131,20 +1416,16 @@ theorem red2Ops_elimDynRed2 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
       ExprOps P (L.mkPure (Γ := [p.dom ℓ Pt]) p (.var .zero)))
     {R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out}
     (hR : Red2Ops (Sum.elim P (fun _ => True)) R) :
-    Red2Ops P (elimDynRed2 L R) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · exact ⟨trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.1),
-      ⟨trivial, trivial, trivial⟩⟩
-  · exact ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.1),
-      ⟨trivial, ⟨trivial, trivial, trivial⟩, ⟨trivial, trivial, trivial, trivial⟩⟩⟩
-  · exact ⟨trivial, trivial, trivial,
-      compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.1)⟩
-  · exact ⟨trivial, trivial, trivial, trivial,
-      compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.1), ⟨trivial, trivial, trivial⟩⟩
-  · exact ⟨trivial, trivial, trivial,
-      compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.2.1), ⟨trivial, trivial, trivial⟩⟩
-  · exact ⟨trivial, trivial, trivial, trivial,
-      compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.2.2)⟩
+    Red2Ops P (elimDynRed2 L R) :=
+  ⟨⟨trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.1), ⟨trivial, trivial, trivial⟩⟩,
+   ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.1),
+     ⟨trivial, ⟨trivial, trivial, trivial⟩, ⟨trivial, trivial, trivial, trivial⟩⟩⟩,
+   ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.1)⟩,
+   ⟨trivial, trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.1),
+     ⟨trivial, trivial, trivial⟩⟩,
+   ⟨trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.2.1),
+     ⟨trivial, trivial, trivial⟩⟩,
+   ⟨trivial, trivial, trivial, trivial, compOps_renameM_of _ (compOps_elimDynComp L hPure hR.2.2.2.2.2)⟩⟩
 
 /-- `RedQueriesIn` preservation for `elimDynRed`. -/
 theorem redQueriesIn_elimDynRed {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
@@ -2154,34 +1435,9 @@ theorem redQueriesIn_elimDynRed {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ 
     {R : CostedReduction (dynExtOps O) I G Cd rIn aIn aOut out}
     (hU : RedQueriesIn U R) :
     RedQueriesIn U (elimDynRed L R) where
-  init := ⟨trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.init).2 hU.init), trivial⟩
-  handle := ⟨trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.handle).2 hU.handle), trivial⟩
-  finish := ⟨trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.finish).2 hU.finish)⟩
-
-/-- `RedQueriesIn2` preservation for `elimDynRed2`. -/
-theorem redQueriesIn2_elimDynRed2 {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (L : PureOpLift ℓ Pt O) {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)} {U : I.Tag → Prop}
-    {R : TwoStageCostedReduction (dynExtOps O) I G Cd rIn aIn aOut ch rIn2 out}
-    (hU : RedQueriesIn2 U R) :
-    RedQueriesIn2 U (elimDynRed2 L R) where
-  init := ⟨trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.init).2 hU.init), trivial⟩
-  handlePre := ⟨trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.handlePre).2 hU.handlePre),
-    ⟨trivial, trivial⟩⟩
-  chDone := ⟨trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.chDone).2 hU.chDone)⟩
-  resume := ⟨trivial, trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.resume).2 hU.resume), trivial⟩
-  handlePost := ⟨trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.handlePost).2 hU.handlePost), trivial⟩
-  finish := ⟨trivial, trivial, trivial, trivial,
-    (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.finish).2 hU.finish)⟩
+  init := ⟨trivial, trivial, (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.init).2 hU.init), trivial⟩
+  handle := ⟨trivial, trivial, trivial, (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.handle).2 hU.handle), trivial⟩
+  finish := ⟨trivial, trivial, trivial, (queriesIn_renameM_iff _ _).2 ((queriesIn_elimDynComp L R.finish).2 hU.finish)⟩
 
 end ElimDyn
 
@@ -2205,44 +1461,13 @@ is uniformly `dynInTy rIn = .prod (IdsT ℓ Pt) rIn`, ignoring the prepended `(i
   handle := R.handle
   finish := R.finish
 
-theorem prependIdsRed_eval {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (idA idB : IdentityKey)
-    (A : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
-    (prependIdsRed R).eval A ((idA, idB), x) = R.eval A x := by
-  have hInit : (prependIdsRed R).init.eval (.cons ((idA, idB), x) .nil) =
-      R.init.eval (.cons x .nil) := by
-    unfold prependIdsRed
-    simp only [Comp.eval, Expr.eval, Expr.v0, Env.get, pure_bind]
-    exact comp_renameM_eval_gen R.init (fun ⦃_⦄ v => match v with | .zero => rfl)
-  exact congrArg
-    (fun m => do
-      let p ← m
-      let q ← (simulateQ (handlerImpl R.handle) (A p.1)).run p.2
-      R.finish.eval (.cons q.2 (.cons q.1 .nil)))
-    hInit
-
 @[simp] theorem prependIdsRed_totalCost {ι κ : Type} {T : OracleSpec ι}
     {I : Iface (atomicSig ℓ Pt) T} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
     {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
     (R : CostedReduction O I G Cd rIn aIn aOut out) (q : ℕ) :
     (prependIdsRed R).totalCost q = R.totalCost q + 4 := by
   unfold CostedReduction.totalCost prependIdsRed
-  simp only [Comp.cost, Expr.cost, Expr.v0, Comp.renameM_cost]
-  omega
-
-theorem liftRed_prependIdsRed_totalQueries {ι ι' κ : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-    (I : Iface (atomicSig ℓ Pt) T) (Emb : TEmbed T T') (tbl : OpQTbl O T') (stbl : SampQTbl I T')
-    (w : (withOpQ I Emb tbl stbl).Tag → ℕ) (ws : (withOpQ I Emb tbl stbl).smp.Samp → ℕ)
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (q : ℕ) :
-    (liftRed I Emb tbl stbl (prependIdsRed R)).totalQueries w ws q =
-      (liftRed I Emb tbl stbl R).totalQueries w ws q := by
-  unfold CostedReduction.totalQueries liftRed prependIdsRed
-  simp only [liftC, liftE, guardQ, qFree, Expr.v0, ↓reduceIte, Comp.queries,
-    liftC_renameM_queries_eq, Nat.zero_add]
+  simp only [Comp.cost, Expr.cost, Expr.v0, Comp.renameM_cost]; bound_solve
 
 theorem redOps_prependIdsRed {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
     {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
@@ -2250,15 +1475,6 @@ theorem redOps_prependIdsRed {ι κ : Type} {T : OracleSpec ι} {I : Iface (atom
     {R : CostedReduction O I G Cd rIn aIn aOut out} (hR : RedOps P R) :
     RedOps P (prependIdsRed R) :=
   ⟨⟨trivial, compOps_renameM_of _ hR.1⟩, hR.2.1, hR.2.2⟩
-
-theorem redQueriesIn_prependIdsRed {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
-    {rIn aIn aOut out : Ty (atomicSig ℓ Pt)} {U : I.Tag → Prop}
-    {R : CostedReduction O I G Cd rIn aIn aOut out} (hU : RedQueriesIn U R) :
-    RedQueriesIn U (prependIdsRed R) where
-  init := ⟨trivial, (queriesIn_renameM_iff _ _).2 hU.init⟩
-  handle := hU.handle
-  finish := hU.finish
 
 end PrependIds
 

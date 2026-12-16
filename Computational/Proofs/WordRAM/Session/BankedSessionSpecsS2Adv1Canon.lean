@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Session.BankedSessionCanonBase -- proof-setup: allow-public-import PrimClampOKC, QueryCodeClampOKOn, QueryCodeCanonOn, GenCanonC appear in public signatures
-public import Computational.Proofs.WordRAM.Session.BankedSessionCanonQ -- proof-setup: allow-public-import stageQBufOK appears in public signatures
+public import Computational.Proofs.WordRAM.Session.BankedSessionCanonQ -- proof-setup: allow-public-import PrimClampOKC, QueryCodeClampOKOn, QueryCodeCanonOn, GenCanonC, stageQBufOK appear in public signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ -- proof-setup: allow-public-import StagePhaseQBound appears in public signatures
 public import Computational.Proofs.WordRAM.Session.FsExtCode -- proof-setup: allow-public-import lWireAd66 and CompSafeAt appear in public signatures
 public import Computational.Proofs.WordRAM.Session.FsIterSum -- proof-setup: allow-public-import CompXBSum appears in public signatures
@@ -83,7 +82,7 @@ open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf sLayPt sLayPtDesCod
 open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer fsaeadPubChalSer fsaeadPubChalSer_bits_inr layNoNatTag ptEncDomSer regQ_ge13 saltPrfChalSer saltPrfChalSer_bits_inr sessDomSer_bits_add slotOtccaChalSer slotOtccaChalSer_bits_inr symOpDomSer tyFlat valFitsW_of_layNoNatTag)
 open Computational.Proofs.WordRAM.RamLib.Instr (condHolds goto queryCfg queryOK)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt BlockAt.singleton)
-open Computational.Proofs.WordRAM.Session.BankedSessionCanonBase (primCanonC_mono_time qfree_pqLenGuardBlk queryPrimCanonClamp_cap runCanonWhere_of_qfree_abort)
+open Computational.Proofs.WordRAM.Session.BankedSessionCanonQ (primCanonC_mono_time qfree_pqLenGuardBlk queryPrimCanonClamp_cap runCanonWhere_of_qfree_abort)
 open Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ (PrimClampOKC PrimClampOKC.mono_time QueryCodeClampOKOn splitQWithin_restrictAnsAt_iff_wCost3 wCost_evalRAMPhase_iff)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (clampNat clampNat_eq_self layEnc_clampNat_length_le natLeavesLt_clampNat sLayPtDesCodeCap_length sLayPt_desFOKN_clamp valFitsW_clampNat)
 open Computational.Proofs.WordRAM.Session.Fig8ExtCode (primAddAnsBits)

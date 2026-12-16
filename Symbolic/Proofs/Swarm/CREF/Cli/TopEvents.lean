@@ -238,6 +238,4 @@ theorem signalSessionSecureFor_of_refines
     {R : Inputs → Option Outcome → Prop} (hR : CompRefinesCliForLegacy R) : SignalSessionSecureForLegacy R :=
   comp_refinement_preservation_cli R all_model_security_queries_hold hR
 
-abbrev signalSessionSecureForReal_of_refinesReal := @signalSessionSecureFor_of_refines
-
 end DY.Libsignal.Composed.Refinement.Cli

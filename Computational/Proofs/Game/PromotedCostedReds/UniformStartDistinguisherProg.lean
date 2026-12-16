@@ -40,8 +40,8 @@ set_option autoImplicit false
 namespace Computational.Proofs.Game.PromotedCostedReds.UniformStartDistinguisherProg
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Ty Var Env Ops Iface Expr Comp CostedReduction bits bits_mono handlerImpl
-  bind_congr_of_mem_support' atomicSig atomicSessionOps coinOnlyIface e2eSessionCodec BV256
+open _root_.ReductionDsl (Ty Env Iface Expr Comp CostedReduction bits bits_mono
+  bind_congr_of_mem_support' atomicSessionOps coinOnlyIface e2eSessionCodec BV256
   reductionSizeBudget)
 open Computational.Proofs.ReductionDsl.SizeBudgetBridge (size_le_budget_of_log_cost)
 open CryptoGames (Party)
@@ -58,10 +58,10 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.LibsignalSession (ratchetCostBudget GRedBounded)
 open CryptoVerification.E2E (Bytes paramsIdsWithSpqr paramsV1 sessionSchemeFixedSpk
   uniformStartDistinguisher oracleImplR_preserves_b)
-open CryptoVerification.E2E.Costed (e2eSig e2eOps GhostStT PlainT B BV512 smQT smQenc smRT
-  partyToBool)
-open CryptoVerification.E2E.Costed (gRedBounded_of_bounds)
-open Computational.Proofs.E2E.Dsl.SmReachInv (SmListBounded SmReachBounded smReachBounded_oracleImplR)
+open CryptoVerification.E2E.Costed (e2eSig e2eOps GhostStT smQT smQenc smRT
+  gRedBounded_of_bounds)
+open Computational.Proofs.E2E.Dsl.SmReachInv (SmListBounded SmReachBounded
+  smReachBounded_oracleImplR)
 open Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping (partyToBool_eq_partyEnc smRenc smRCorrE
   eval_smRCorrE cost_smRCorrE e2eGsTy e2eGsEnc e2eGsSt e2eGsB e2eGsWin e2eGsEpoch
   e2eCorrAllowedE eval_e2eCorrAllowedE cost_e2eCorrAllowedE_le
@@ -79,22 +79,19 @@ open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (zeroPqxdh
   liftCompCoins liftCompCoins_queries_zero liftCompCoins_cost liftCompCoins_eval)
 open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon (eval_eq_simulateQ_of_enc
   isQueryBoundP_of_makesAtMostQueries liftP_unif_eq_self liftVal_smQenc
-  liftExpr_size_le liftCompCoins_size_le
-  initEpoch0GsC initEpoch0GsC_queries_zero initEpoch0GsC_cost initEpoch0GsC_size_le initEpoch0GsC_eval
-  epoch0InitImpl smReachBounded_epoch0InitImpl oracleImplR_epoch0Keys_eq_fixedSpk
+  e2eSessionCodec_rdec_liftVal_smRenc liftExpr_size_le liftCompCoins_size_le
+  initEpoch0GsC initEpoch0GsC_queries_zero initEpoch0GsC_cost initEpoch0GsC_size_le
+  initEpoch0GsC_eval epoch0InitImpl smReachBounded_epoch0InitImpl oracleImplR_epoch0Keys_eq_fixedSpk
   bits_succ_le session_cost_le_ratchetCostBudget
   dummyBoolSessionRed dummyBoolSessionRed_totalQueries dummyBoolSessionRed_totalCost_le
   dummyBoolSessionRed_size_le)
-
-private theorem liftP_pure {S0 : ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
-    (I : Iface S0 T) {α : Type} (a : α) :
-    I.liftP (pure a) = pure a := by
-  simp [Iface.liftP]
-
 open Computational.Proofs.Game.PromotedCostedReds.DrSessionSimSize (
   size_smRCorrE_le size_e2eCorrAllowedE_le size_e2eAfterCorrAllowedE_le size_e2eInWindowE_le
   drTrArmC_spqr_size_le drChArmC_spqr_size_le drDlArmC_spqr_size_le drIjArmC_spqr_size_le)
 
+private theorem liftP_pure {S0 : ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
+    (I : Iface S0 T) {α : Type} (a : α) : I.liftP (pure a) = pure a := by
+  simp [Iface.liftP]
 
 /-! ## Step handler over `EOps` -/
 
@@ -127,17 +124,13 @@ theorem cost_noAliceBelow10E_le {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (pE : Expr EOps Γ .bool) :
     (noAliceBelow10E (C := C) (K := K) (decT := decT) (encT := encT) gsE pE).cost ≤
       gsE.cost + pE.cost + 15 := by
-  have hb10 : bits 10 = 4 := by decide
-  simp only [noAliceBelow10E, e2eGsEpoch, Expr.cost, hb10]
-  omega
+  rdsl_ub [noAliceBelow10E, e2eGsEpoch]
 
 theorem size_noAliceBelow10E_le {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (pE : Expr EOps Γ .bool) :
     (noAliceBelow10E (C := C) (K := K) (decT := decT) (encT := encT) gsE pE).size ≤
       gsE.size + pE.size + 15 := by
-  have hb10 : bits 10 = 4 := by decide
-  simp only [noAliceBelow10E, e2eGsEpoch, Expr.size, hb10]
-  omega
+  rdsl_ub [noAliceBelow10E, e2eGsEpoch]
 
 @[expose] def r1CrArmC {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (q : ℕ) {Γ : List (Ty ESig)}
@@ -183,7 +176,8 @@ theorem r1CrArmC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
 
 theorem e2eCrArmC_eval_core {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (q : ℕ) {Γ : List (Ty ESig)}
-    (corrOKE : ∀ {Δ : List (Ty ESig)}, Expr EOps Δ (e2eGsTy ℓ) → Expr EOps Δ .bool → Expr EOps Δ .bool)
+    (corrOKE : ∀ {Δ : List (Ty ESig)},
+      Expr EOps Δ (e2eGsTy ℓ) → Expr EOps Δ .bool → Expr EOps Δ .bool)
     (cfg : CryptoGames.SM.ConfigR (GhostState Bytes) (Plain ℓ) Bytes)
     (hr1 : cfg.r1 = true)
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (crArg : Expr EOps Γ .bool) (ρ : Env Γ)
@@ -204,13 +198,8 @@ theorem e2eCrArmC_eval_core {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
            (e2eAfterCorrAllowedE gs0 p0))))).eval ρ =
       Prod.map (fun st? => (none, (none, st?))) e2eGsEnc <$>
         I.liftP ((corrR cfg party).run st) := by
-  unfold corrR
-  simp only [Comp.eval, Expr.eval, hgs, harg, pure_bind]
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  set ρ₁ := Env.cons (t := t0) (e2eGsEnc st, partyEnc party) ρ
-  have hAllow := eval_e2eCorrAllowedE q (.fst (Expr.v0 (O := EOps))) (.snd .v0) ρ₁ st party h rfl rfl
-  have hInWin := eval_e2eInWindowE (.fst (Expr.v0 (O := EOps))) (.snd .v0) ρ₁ st party rfl rfl
-  have hOK := hCorrOK ρ₁ rfl rfl
+  unfold corrR; simp only [Comp.eval, Expr.eval, hgs, harg, pure_bind]
+  set ρ₁ : Env (.prod (e2eGsTy ℓ) .bool :: Γ) := .cons (e2eGsEnc st, partyEnc party) ρ
   have hRefuse :
       (orE (e2eGsWin (.fst (Expr.v0 (O := EOps))))
         (orE (.not (e2eCorrAllowedE q (.fst .v0) (.snd .v0)))
@@ -218,23 +207,21 @@ theorem e2eCrArmC_eval_core {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
             (.not (corrOKE (.fst .v0) (.snd .v0)))))).eval ρ₁ =
       (st.win || !st.corrAllowed party || (cfg.r1 && inWindow st party) ||
         !cfg.corrOK st party) := by
-    simp only [orE_eval, Expr.eval, hAllow, hInWin, hOK, hr1, Bool.true_and]
+    simp only [orE_eval, Expr.eval,
+      eval_e2eCorrAllowedE q (.fst (Expr.v0 (O := EOps))) (.snd .v0) ρ₁ st party h rfl rfl,
+      eval_e2eInWindowE (.fst (Expr.v0 (O := EOps))) (.snd .v0) ρ₁ st party rfl rfl,
+      hCorrOK ρ₁ rfl rfl, hr1, Bool.true_and]
     simp [ρ₁, e2eGsWin, e2eGsEnc, Expr.eval, Expr.v0, Bool.or_assoc]
   rw [hRefuse]
   by_cases href :
       st.win || !st.corrAllowed party || (cfg.r1 && inWindow st party) || !cfg.corrOK st party
   · simp only [href, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure,
       pure_bind, liftP_pure, map_pure, Prod.map]; rfl
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      StateT.run_set, StateT.run_pure, pure_bind, liftP_pure, map_pure, Prod.map]
-    have hallowTrue : st.corrAllowed party = true := by
-      cases hc : st.corrAllowed party
-      · simp [hc] at href
-      · rfl
-    have hAfter := eval_e2eAfterCorrAllowedE (.fst (Expr.v0 (O := EOps))) (.snd .v0)
-      ρ₁ st party hallowTrue rfl rfl
-    have hpGet := pGet_eval (e2eGsSt (.fst (Expr.v0 (O := EOps)))) (.snd .v0) ρ₁ st.st party rfl rfl
-    simp only [eval_smRCorrE, some_eval, hpGet, hAfter]
+  · have hallow : st.corrAllowed party = true := by cases hc : st.corrAllowed party <;> simp_all
+    simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
+      StateT.run_set, StateT.run_pure, pure_bind, liftP_pure, map_pure, Prod.map, eval_smRCorrE,
+      some_eval, pGet_eval (e2eGsSt (.fst (Expr.v0 (O := EOps)))) (.snd .v0) ρ₁ st.st party rfl rfl,
+      eval_e2eAfterCorrAllowedE (.fst (Expr.v0 (O := EOps))) (.snd .v0) ρ₁ st party hallow rfl rfl]
 
 theorem r1CrArmC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (q : ℕ) {Γ : List (Ty ESig)}
@@ -246,7 +233,8 @@ theorem r1CrArmC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
       Prod.map (fun st? => (none, (none, st?))) e2eGsEnc <$>
         I.liftP ((corrR (configR1OnCurve (ratchetKeyAdmissible protoSignalCodec decT encT))
           party).run st) :=
-  e2eCrArmC_eval_core q (fun g p => noAliceBelow10E (C := C) (K := K) (decT := decT) (encT := encT) g p)
+  e2eCrArmC_eval_core q
+    (fun g p => noAliceBelow10E (C := C) (K := K) (decT := decT) (encT := encT) g p)
     _ rfl gsE crArg ρ st party h hgs harg fun ρ₁ hg hp =>
       eval_noAliceBelow10E _ _ ρ₁ st party hg hp
 
@@ -266,14 +254,7 @@ theorem r1CrArmC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
             (drIjArmC hooks coins q Δ qep (.fst .v4) .v0)
             (r1CrArmC q (.fst .v4) .v0)))))
 
-theorem r1OracleStepE2EC_queries_zero (q Δ qep : ℕ) {Γ : List (Ty ESig)}
-    (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) (w : Empty → ℕ) :
-    (r1OracleStepE2EC (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
-      q Δ qep gsE qryE).queries w (fun _ => 0) = 0 := by
-  simp [r1OracleStepE2EC, Comp.queries, drTrArmC_queries_zero, drChArmC_queries_zero,
-    drDlArmC_queries_zero, drIjArmC_queries_zero, r1CrArmC_queries]
-
-theorem r1OracleStepE2EC_cost (q Δ qep : ℕ) {Γ : List (Ty ESig)}
+private theorem r1OracleStepE2EC_cost (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) :
     (r1OracleStepE2EC (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
       q Δ qep gsE qryE).cost ≤
@@ -282,11 +263,12 @@ theorem r1OracleStepE2EC_cost (q Δ qep : ℕ) {Γ : List (Ty ESig)}
   rdsl_ub [r1OracleStepE2EC]
     using [drTrArmC_cost, drChArmC_cost, drDlArmC_cost, drIjArmC_cost, r1CrArmC_cost]
 
-theorem r1OracleStepE2EC_size_le (q Δ qep : ℕ) {Γ : List (Ty ESig)}
+private theorem r1OracleStepE2EC_size_le (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) :
     (r1OracleStepE2EC (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
       q Δ qep gsE qryE).size ≤
-      gsE.size + qryE.size + 110000 + 17 * bits q + 7 * bits Δ + 4 * bits qep + bits (qep + 1) := by
+      gsE.size + qryE.size + 110000 + 17 * bits q + 7 * bits Δ + 4 * bits qep +
+        bits (qep + 1) := by
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt)
   have h512 : ∀ {Γ'}, (coins.draw512 (Γ := Γ')).size ≤ 4 := fun {_} => by change 2 ≤ 4; decide
   have h256 : ∀ {Γ'}, (coins.draw256 (Γ := Γ')).size ≤ 4 := fun {_} => by change 2 ≤ 4; decide
@@ -294,7 +276,7 @@ theorem r1OracleStepE2EC_size_le (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     using [drTrArmC_spqr_size_le coins h512, drChArmC_spqr_size_le coins h512,
       drDlArmC_spqr_size_le coins h256, drIjArmC_spqr_size_le coins h256, r1CrArmC_size_le]
 
-theorem r1OracleStepE2EC_eval (q Δ qep : ℕ) {Γ : List (Ty ESig)}
+private theorem r1OracleStepE2EC_eval (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) (ρ : Env Γ)
     (idA idB : IdentityKey) (spkCoins : BitVec 256)
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes)
@@ -310,26 +292,15 @@ theorem r1OracleStepE2EC_eval (q Δ qep : ℕ) {Γ : List (Ty ESig)}
           Δ qep (configR1OnCurve (ratchetKeyAdmissible protoSignalCodec decT encT)) sq).run st) := by
   let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt)
-  unfold r1OracleStepE2EC
-  simp only [Comp.eval, Expr.eval, hgs, hqry, pure_bind]
-  rcases sq with (((⟨party, m, optR⟩ | ⟨party, m0, m1, optR⟩) | ⟨party, c⟩) | ⟨party, c⟩) | party
-  · dsimp only [smQenc, partyToBool_eq_partyEnc]
-    exact drTrArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st party m optR h rfl rfl
-  · dsimp only [smQenc, partyToBool_eq_partyEnc]
-    exact drChArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st party m0 m1 optR h rfl rfl
-  · dsimp only [smQenc, partyToBool_eq_partyEnc]
-    exact drDlArmC_eval hooks coins q _ _ _ idA idB spkCoins st party c h rfl rfl
-  · dsimp only [smQenc, partyToBool_eq_partyEnc]
-    exact drIjArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st party c h rfl rfl
-  · dsimp only [smQenc, partyToBool_eq_partyEnc, Expr.v0, Expr.eval, Env.get]
-    refine Eq.trans (r1CrArmC_eval (C := C) (K := K) (decT := decT) (encT := encT)
-      (I := coinE2EIface (coinOnlyIface ℓ Pt)) q _ _ _ st party h.lists ?_ ?_) ?_
-    · rfl
-    · rfl
-    · dsimp only [oracleImplR]
-      congr 1
-      funext ⟨st?, s'⟩
-      cases st? <;> rfl
+  unfold r1OracleStepE2EC; simp only [Comp.eval, Expr.eval, hgs, hqry, pure_bind]
+  rcases sq with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p <;>
+    dsimp only [smQenc, partyToBool_eq_partyEnc]
+  · exact drTrArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st p m r h rfl rfl
+  · exact drChArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st p m0 m1 r h rfl rfl
+  · exact drDlArmC_eval hooks coins q _ _ _ idA idB spkCoins st p c h rfl rfl
+  · exact drIjArmC_eval hooks coins q Δ qep _ _ _ idA idB spkCoins st p c h rfl rfl
+  · refine (r1CrArmC_eval q _ _ _ st p h.lists rfl rfl).trans ?_
+    dsimp only [oracleImplR]; congr 1; funext ⟨st?, _⟩; cases st? <;> rfl
 
 end StepE2E
 
@@ -342,198 +313,112 @@ variable (C : Crypto) (K : MlKem) {Pt : Type} [DecidableEq Pt] [Zero Pt] [Sample
   (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
   (idA idB : IdentityKey) (lam : Pt) (ℓ q qep : ℕ)
 
+local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+local notation "EOps" => e2eOps ℓ zeroPqxdhPrims C K decT encT
+local notation "SmSpec" => CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes
+local notation "liftCoins" => liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
+local notation "liftE" => liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+local notation "initGs" => initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+
 @[expose] def uniformStartRedReal :
-    CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool where
+    CostedReduction AOps (coinOnlyIface ℓ Pt) SmSpec (e2eSessionCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .bool where
   σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-  init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-  handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-    (r1OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
-      q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1)
-  finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (orE (O' := e2eOps ℓ zeroPqxdhPrims C K decT encT) (Γ := [e2eGsTy ℓ, .bool])
-      (boolEq (e2eGsB .v0) .v1) (e2eGsWin .v0)))
+  init := initGs idA idB
+  handle := liftCoins (r1OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
+    q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1)
+  finish := .ret (liftE (orE (O' := EOps) (Γ := [e2eGsTy ℓ, .bool]) (boolEq (e2eGsB .v0) .v1) (e2eGsWin .v0)))
 
 /-- Promoted `CostedReduction` for `uniformStartDistinguisher`, guarded by `if ℓ < 10 ^ 6`. -/
 @[expose] def uniformStartRed :
-    CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool :=
-  if ℓ < 10 ^ 6 then
-    uniformStartRedReal C K Dh encPt encT decT idA idB lam ℓ q qep
-  else
-    dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 BV256)
+    CostedReduction AOps (coinOnlyIface ℓ Pt) SmSpec (e2eSessionCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .bool :=
+  if ℓ < 10 ^ 6 then uniformStartRedReal C K Dh encPt encT decT idA idB lam ℓ q qep
+  else dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 BV256)
 
-/-! ## Cost, size, and `GRedBounded` bounds -/
+/-! ## Shared bounds and `.eval` core -/
 
-private theorem q_add_eleven_le_ratchetCostBudget (q' qep' : ℕ) :
-    q' + 11 ≤ ratchetCostBudget q' qep' := by
-  have h := session_cost_le_ratchetCostBudget q' qep' 100 (400 * q') 0 0 0
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-  omega
+abbrev mkEpoch0SessionRedReal
+    (stepE2E : Comp EOps (coinE2EIface (coinOnlyIface ℓ Pt)) [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
+    (finE2E : Expr EOps [e2eGsTy ℓ, .bool] .bool) :
+    CostedReduction AOps (coinOnlyIface ℓ Pt) SmSpec (e2eSessionCodec ℓ Pt)
+      (.prod BV256 BV256) .unit .bool .bool where
+  σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
+  init := initGs idA idB
+  handle := liftCoins stepE2E
+  finish := .ret (liftE finE2E)
 
-theorem uniformStartRed_totalQueries_zero :
-    (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep).totalQueries
-      Empty.elim (fun _ => 0) q = 0 := by
-  unfold uniformStartRed
-  split_ifs with hℓ
-  · simp [uniformStartRedReal, CostedReduction.totalQueries, initEpoch0GsC_queries_zero,
-      liftCompCoins_queries_zero, Comp.queries]
-  · exact dummyBoolSessionRed_totalQueries _ _ _ _ _
-
-theorem epoch0SessionRed_totalCost_le_core {qep' : ℕ} (hqep : qep ≤ qep')
-    (stepE2E : Comp (e2eOps ℓ zeroPqxdhPrims C K decT encT) (coinE2EIface (coinOnlyIface ℓ Pt))
-      [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
-    (finE2E : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) [e2eGsTy ℓ, .bool] .bool)
-    (hstep : stepE2E.cost ≤ 5106010 + 10 * (ℓ / 32 + 1) + 420 * q +
-      3 * bits (2 + 1) + bits qep + bits (qep + 1))
-    (hfin : finE2E.cost ≤ 12 * q + 150) :
-    (if ℓ < 10 ^ 6 then
-      ({ σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-         init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-           (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-         handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-           (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-         finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-           (encT := encT) (decT := decT) (lam := lam) finE2E) } :
-        CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-          (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-          (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool)
-    else dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 BV256)).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  split_ifs with hℓ
-  · have hinit := initEpoch0GsC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-    have hstep1 := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-    have hfin1 := liftExpr_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) finE2E
-    have hb3 : bits (2 + 1) = 2 := by decide
-    have hbQep1 : bits qep ≤ bits qep' := bits_mono hqep
-    have hbQep2 : bits (qep + 1) ≤ bits qep' + 1 :=
-      (bits_succ_le qep).trans (Nat.add_le_add_right (bits_mono hqep) 1)
-    have hdiv : ℓ / 32 + 1 ≤ 31251 := by omega
-    have hhandle : max 1 ((liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E).cost + 16) ≤
-        173600000 + 13440 * q + 64 * bits qep' := by omega
-    have hmul := Nat.mul_le_mul_left q hhandle
-    have htot :
-        ({ σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-           init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-             (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-           handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-             (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-           finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-             (encT := encT) (decT := decT) (lam := lam) finE2E) } :
-          CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-            (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-            (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool).totalCost q ≤
-          3020000 + q * (173600000 + 13440 * q + 64 * bits qep') + (5000 + 400 * q) := by
-      dsimp only [CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec, Comp.cost]; omega
-    exact htot.trans (session_cost_le_ratchetCostBudget q qep' 3020000 (5000 + 400 * q)
-      173600000 13440 64 (by omega) (by omega) (by omega) (by omega) (by omega))
-  · exact dummyBoolSessionRed_totalCost_le _ rfl _ q qep'
-
-theorem epoch0SessionRed_size_raw_le_core
-    (stepE2E : Comp (e2eOps ℓ zeroPqxdhPrims C K decT encT) (coinE2EIface (coinOnlyIface ℓ Pt))
-      [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
-    (finE2E : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) [e2eGsTy ℓ, .bool] .bool)
-    (hstep : stepE2E.size ≤ 200002 + 17 * bits q + 7 * bits (2 + 1) +
-      4 * bits qep + bits (qep + 1))
-    (hfin : finE2E.size ≤ bits q + 50) :
-    (if ℓ < 10 ^ 6 then
-      ({ σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-         init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-           (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-         handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-           (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-         finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-           (encT := encT) (decT := decT) (lam := lam) finE2E) } :
-        CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-          (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-          (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool)
-    else dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 BV256)).size ≤
-      1810000 + 162 * bits q + 36 * bits qep + 9 * bits (qep + 1) := by
-  split_ifs with hℓ
-  · have hinit := initEpoch0GsC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-    have hstep1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-    have hfin1 := liftExpr_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) finE2E
-    have hb3 : bits (2 + 1) = 2 := by decide
-    dsimp only [CostedReduction.size, Comp.size]; omega
-  · have hd := dummyBoolSessionRed_size_le (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt) (.prod BV256 BV256)
-    have hraw : (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt) (.prod BV256 BV256)).size = 14 := rfl
-    omega
-
-theorem epoch0SessionRed_size_of_raw {qep' : ℕ}
-    {R : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool}
-    (hraw : R.size ≤ 1810000 + 162 * bits q + 36 * bits qep + 9 * bits (qep + 1))
-    (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    R.size ≤ reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  exact size_le_budget_of_log_cost (C₀ := 1810000) (C₁ := 207) (by decide) (by decide) (by omega)
-
-theorem epoch0SessionRed_gRedBounded_core {qep' : ℕ}
-    {R : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool}
-    (hcost : R.totalCost q ≤ ratchetCostBudget q qep')
-    (hsize : R.size ≤ reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep'))
-    (hq : R.totalQueries Empty.elim (fun _ => 0) q = 0) :
-    GRedBounded R Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
-    hcost hsize (Nat.le_of_eq hq)
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
+theorem epoch0SessionRed_gRedBounded_succ_core (hqep : qep ≤ q + 10)
+    (stepE2E : Comp EOps (coinE2EIface (coinOnlyIface ℓ Pt)) [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
+    (finE2E : Expr EOps [e2eGsTy ℓ, .bool] .bool)
+    (hstepC : stepE2E.cost ≤ 5106010 + 10 * (ℓ / 32 + 1) + 420 * q + 3 * bits (2 + 1) + bits qep + bits (qep + 1))
+    (hstepS : stepE2E.size ≤ 200002 + 17 * bits q + 7 * bits (2 + 1) + 4 * bits qep + bits (qep + 1))
+    (hfinC : finE2E.cost ≤ 12 * q + 150) (hfinS : finE2E.size ≤ bits q + 50) :
+    GRedBounded
+      (if ℓ < 10 ^ 6 then mkEpoch0SessionRedReal C K Dh encPt encT decT idA idB lam ℓ stepE2E finE2E
+       else dummyBoolSessionRed (coinOnlyIface ℓ Pt) (.prod BV256 BV256))
+      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q (qep + 1)) := by
+  have hb3 : bits (2 + 1) = 2 := by decide
+  refine gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q (qep + 1))
+    ?_ ?_ (Nat.le_of_eq ?_)
+    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam) (atomicSamplers_sizeHonest ℓ Pt)
     (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
     (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
     (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+  · split_ifs with hℓ
+    · have := initEpoch0GsC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
+      have := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
+      have := liftExpr_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) finE2E
+      have := bits_mono (show qep ≤ qep + 1 by omega)
+      have := Nat.mul_le_mul_left q
+        (show max 1 ((liftCoins stepE2E).cost + 16) ≤ 173600000 + 13440 * q + 64 * bits (qep + 1) by omega)
+      exact (show _ ≤ 3020000 + q * (173600000 + 13440 * q + 64 * bits (qep + 1)) + (5000 + 400 * q) by
+        dsimp only [mkEpoch0SessionRedReal, CostedReduction.totalCost, coinOnlyIface,
+          e2eSessionCodec, Comp.cost]; omega).trans
+        (session_cost_le_ratchetCostBudget q (qep + 1) 3020000 (5000 + 400 * q)
+          173600000 13440 64 (by omega) (by omega) (by omega) (by omega) (by omega))
+    · exact dummyBoolSessionRed_totalCost_le _ rfl _ q (qep + 1)
+  · split_ifs with hℓ
+    · have hqB : q + 11 ≤ ratchetCostBudget q (qep + 1) := by
+        have := session_cost_le_ratchetCostBudget q (qep + 1) 100 (400 * q) 0 0 0
+          (by omega) (by omega) (by omega) (by omega) (by omega); omega
+      have := bits_mono (show q ≤ ratchetCostBudget q (qep + 1) by omega)
+      have := bits_mono (show qep ≤ ratchetCostBudget q (qep + 1) by omega)
+      have := bits_mono (show qep + 1 ≤ ratchetCostBudget q (qep + 1) by omega)
+      have := initEpoch0GsC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
+      have := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
+      have := liftExpr_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finE2E
+      exact size_le_budget_of_log_cost (C₀ := 1810000) (C₁ := 207) (by decide) (by decide)
+        (by dsimp only [mkEpoch0SessionRedReal, CostedReduction.size, Comp.size]; omega)
+    · exact (dummyBoolSessionRed_size_le (coinOnlyIface ℓ Pt) (.prod BV256 BV256)).trans (Nat.le_add_right _ _)
+  · split_ifs with hℓ
+    · simp [mkEpoch0SessionRedReal, CostedReduction.totalQueries, initEpoch0GsC_queries_zero,
+        liftCompCoins_queries_zero, Comp.queries]
+    · exact dummyBoolSessionRed_totalQueries _ _ _ _ _
 
 theorem epoch0SessionRed_eval_core
     (cfg : CryptoGames.SM.ConfigR (GhostState Bytes) (Plain ℓ) Bytes)
-    (stepE2E : Comp (e2eOps ℓ zeroPqxdhPrims C K decT encT) (coinE2EIface (coinOnlyIface ℓ Pt))
-      [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
-    (finE2E : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) [e2eGsTy ℓ, .bool] .bool)
+    (stepE2E : Comp EOps (coinE2EIface (coinOnlyIface ℓ Pt)) [e2eGsTy ℓ, smQT] (.prod (smRT GhostStT) (e2eGsTy ℓ)))
+    (finE2E : Expr EOps [e2eGsTy ℓ, .bool] .bool)
     (finSem : GameState (GhostState Bytes) (Plain ℓ) Bytes → Bool → Bool)
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (rc : RootKey × BitVec 256) (hA : MakesAtMostQueries A q)
-    (hstep : ∀ (s : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-      (sq : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain),
+    (hstep : ∀ (s : GameState (GhostState Bytes) (Plain ℓ) Bytes) (sq : (SmSpec).Domain),
       SmReachBounded C K q s →
       stepE2E.eval (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil)) =
         Prod.map (smRenc (stT := GhostStT) id sq) e2eGsEnc <$>
           (coinE2EIface (coinOnlyIface ℓ Pt)).liftP ((oracleImplR
-            (sessionSchemeFixedSpk
-              (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ 0)
+            (sessionSchemeFixedSpk (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ 0)
             3 qep cfg sq).run s))
     (hfin : ∀ (s : GameState (GhostState Bytes) (Plain ℓ) Bytes) (b' : Bool),
-      SmReachBounded C K q s →
-      finE2E.eval (.cons (e2eGsEnc s) (.cons b' .nil)) = finSem s b') :
-    ({ σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-       init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-       handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-         (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-       finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-         (encT := encT) (decT := decT) (lam := lam) finE2E) } :
-      CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-        (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-        (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool).eval (fun _ => A) rc =
+      SmReachBounded C K q s → finE2E.eval (.cons (e2eGsEnc s) (.cons b' .nil)) = finSem s b') :
+    (mkEpoch0SessionRedReal C K Dh encPt encT decT idA idB lam ℓ stepE2E finE2E).eval (fun _ => A) rc =
       (do
         let r ← epoch0InitImpl C K idA idB ℓ rc
         let out ← (simulateQ
@@ -546,125 +431,55 @@ theorem epoch0SessionRed_eval_core
   let so : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
       (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) :=
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-      (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) +
-      oracleImplR sm 3 qep cfg
-  let enc : GameState (GhostState Bytes) (Plain ℓ) Bytes →
-      (liftTy (Pt := Pt) (e2eGsTy ℓ)).denote := fun st => liftVal (Pt := Pt) (e2eGsEnc st)
-  let Inv : ℕ → GameState (GhostState Bytes) (Plain ℓ) Bytes → Prop :=
-    fun m st => m ≤ q ∧ SmReachBounded C K (q - m) st
-  let R : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .bool :=
-    { σ := liftTy (Pt := Pt) (e2eGsTy ℓ)
-      init := initEpoch0GsC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-      handle := liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-      finish := .ret (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finE2E) }
-  exact eval_eq_simulateQ_of_enc R enc Inv (epoch0InitImpl C K idA idB ℓ) so
-    (fun s₁ b' => pure (finSem s₁ b')) q rc
+      (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) + oracleImplR sm 3 qep cfg
+  let enc : GameState (GhostState Bytes) (Plain ℓ) Bytes → (liftTy (Pt := Pt) (e2eGsTy ℓ)).denote :=
+    fun st => liftVal (Pt := Pt) (e2eGsEnc st)
+  exact eval_eq_simulateQ_of_enc
+    (mkEpoch0SessionRedReal C K Dh encPt encT decT idA idB lam ℓ stepE2E finE2E)
+    enc (fun m st => m ≤ q ∧ SmReachBounded C K (q - m) st)
+    (epoch0InitImpl C K idA idB ℓ) so (fun s₁ b' => pure (finSem s₁ b')) q rc
     (initEpoch0GsC_eval idA idB rc)
-    (fun r hr => ⟨Nat.le_refl q, by rw [Nat.sub_self]; exact smReachBounded_epoch0InitImpl C K idA idB ℓ rc hr⟩)
+    (fun r hr => ⟨Nat.le_refl q, (Nat.sub_self q).symm ▸ smReachBounded_epoch0InitImpl C K idA idB ℓ rc hr⟩)
     (fun _ _ => rfl)
     (fun m sq s hs => by
-      have hreachQ : SmReachBounded C K q s := hs.2.mono (by omega)
       have horacle := oracleImplR_epoch0Keys_eq_fixedSpk C K idA idB ℓ 3 qep rc 0 cfg
-      refine ⟨?_, ?_⟩
-      · change (do
-            let p ← (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-              (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E).eval
-              (.cons (enc s) (.cons ((e2eSessionCodec ℓ Pt).qenc sq) .nil))
-            pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
-          Prod.map id enc <$> (oracleImplR sm 3 qep cfg sq).run s
-        have hev := liftCompCoins_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      refine ⟨?_, fun r hr => ?_⟩
+      · have hev := liftCompCoins_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
           (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
           (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil))
-        change (liftCompCoins rfl stepE2E).eval
-            (.cons (enc s) (.cons (liftVal (Pt := Pt) (smQenc (St := GhostState Bytes) sq)) .nil)) =
-          liftVal (Pt := Pt) <$>
-            stepE2E.eval (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil)) at hev
+        change (liftCompCoins rfl stepE2E).eval (.cons (enc s) (.cons (liftVal (Pt := Pt) _) .nil)) =
+          liftVal (Pt := Pt) <$> _ at hev
         rw [liftVal_smQenc] at hev
-        rw [hev, hstep s sq hreachQ, liftP_unif_eq_self _ (fun _ => rfl), ← horacle]
+        change (liftCompCoins rfl stepE2E).eval _ >>= _ = _
+        rw [hev, hstep s sq (hs.2.mono (by omega)),
+          liftP_unif_eq_self (coinE2EIface (coinOnlyIface ℓ Pt)) (fun _ => rfl), ← horacle]
         simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        refine bind_congr fun ⟨ans, s'⟩ => congrArg pure ?_
-        change ((e2eSessionCodec ℓ Pt).rdec sq
-            (liftVal (Pt := Pt) (smRenc (stT := GhostStT) id sq ans)), enc s') = (ans, enc s')
-        rcases sq with (((_ | _) | _) | _) | _ <;> rcases ans with _ | v <;> (try rfl) <;>
-          rcases v with _ | ⟨_, _, _ | _⟩ <;> rfl
-      · intro r hr
-        dsimp only [so, Sum.elim_inr] at hr
-        rw [horacle] at hr
-        have hr' := smReachBounded_oracleImplR C K idA idB ℓ 3 qep (q - (m + 1)) 0 cfg sq hs.2 hr
-        exact ⟨by omega, (show q - (m + 1) + 1 = q - m by omega) ▸ hr'⟩)
+        exact bind_congr fun ⟨ans, s'⟩ => congrArg pure
+          (Prod.ext (e2eSessionCodec_rdec_liftVal_smRenc (Pt := Pt) sq ans) rfl)
+      · dsimp only [so, Sum.elim_inr] at hr; rw [horacle] at hr
+        exact ⟨by omega, (show q - (m + 1) + 1 = q - m by omega) ▸
+          smReachBounded_oracleImplR C K idA idB ℓ 3 qep (q - (m + 1)) 0 cfg sq hs.2 hr⟩)
     (fun s₁ b' hs => by
-      dsimp only [R, Comp.eval]
-      have hreachQ : SmReachBounded C K q s₁ := (Nat.sub_zero q) ▸ hs.2
+      dsimp only [mkEpoch0SessionRedReal, Comp.eval]
       have hev := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) finE2E (.cons (e2eGsEnc s₁) (.cons b' .nil))
       change (liftExpr finE2E).eval (.cons (enc s₁) (.cons b' .nil)) = _ at hev
-      rw [hev, hfin s₁ b' hreachQ]; rfl)
+      rw [hev, hfin s₁ b' (Nat.sub_zero q ▸ hs.2)]; rfl)
     (fun {m n} s hmn hn => ⟨by omega, hn.2.mono (by omega)⟩)
     (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hA)
-
-theorem uniformStartRed_totalCost_le {qep' : ℕ} (hqep : qep ≤ qep') :
-    (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep).totalCost q ≤
-      ratchetCostBudget q qep' :=
-  epoch0SessionRed_totalCost_le_core C K Dh encPt encT decT idA idB lam ℓ q qep hqep _ _
-    (by have h := r1OracleStepE2EC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
-          (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-        simp only [Expr.v0, Expr.v1, Expr.cost] at h
-        dsimp only [Expr.v0, Expr.v1]; omega)
-    (by simp only [orE, boolEq, e2eGsB, e2eGsWin, Expr.v0, Expr.v1, Expr.cost]; omega)
-
-theorem uniformStartRed_size_le_of_clamp {qep' : ℕ}
-    (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
-  epoch0SessionRed_size_of_raw C K Dh encPt encT decT lam ℓ q qep
-    (epoch0SessionRed_size_raw_le_core C K Dh encPt encT decT idA idB lam ℓ q qep _ _
-      (by have h := r1OracleStepE2EC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
-            (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-          simp only [Expr.v0, Expr.v1, Expr.size] at h
-          dsimp only [Expr.v0, Expr.v1]; omega)
-      (by simp only [orE, boolEq, e2eGsB, e2eGsWin, Expr.v0, Expr.v1, Expr.size]; omega))
-    hqep_B
-
-theorem uniformStartRed_size_le {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
-    (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB := q_add_eleven_le_ratchetCostBudget q qep'
-  exact uniformStartRed_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep (by omega)
-
-theorem uniformStartRed_gRedBounded_of_clamp {qep' : ℕ}
-    (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
-    GRedBounded (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  epoch0SessionRed_gRedBounded_core C K Dh encPt encT decT lam ℓ q
-    (uniformStartRed_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep)
-    (uniformStartRed_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep hqep_B)
-    (uniformStartRed_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep)
-
-theorem uniformStartRed_gRedBounded_of_le {qep' : ℕ}
-    (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
-    GRedBounded (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  epoch0SessionRed_gRedBounded_core C K Dh encPt encT decT lam ℓ q
-    (uniformStartRed_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep)
-    (uniformStartRed_size_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep_q)
-    (uniformStartRed_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep)
-
-theorem uniformStartRed_gRedBounded (hqep : qep ≤ q + 10) :
-    GRedBounded (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep)
-      Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep) :=
-  uniformStartRed_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep (Nat.le_refl qep)
 
 theorem uniformStartRed_gRedBounded_succ (hqep : qep ≤ q + 10) :
     GRedBounded (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep)
       Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q (qep + 1)) :=
-  uniformStartRed_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep (Nat.le_succ qep)
-
-/-! ## `.eval` equivalence -/
+  epoch0SessionRed_gRedBounded_succ_core C K Dh encPt encT decT idA idB lam ℓ q qep hqep _ _
+    (by have h := r1OracleStepE2EC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
+          (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
+        simp only [Expr.v0, Expr.v1, Expr.cost] at h ⊢; omega)
+    (by have h := r1OracleStepE2EC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
+          (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
+        simp only [Expr.v0, Expr.v1, Expr.size] at h ⊢; omega)
+    (by simp only [orE, boolEq, e2eGsB, e2eGsWin, Expr.v0, Expr.v1, Expr.cost]; omega)
+    (by simp only [orE, boolEq, e2eGsB, e2eGsWin, Expr.v0, Expr.v1, Expr.size]; omega)
 
 theorem uniformStartRed_eval
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
@@ -673,8 +488,7 @@ theorem uniformStartRed_eval
     (uniformStartRed C K Dh encPt encT decT idA idB lam ℓ q qep).eval (fun _ => A) rc =
       uniformStartDistinguisher (paramsV1 C K idA idB) ℓ
         (configR1OnCurve (ratchetKeyAdmissible protoSignalCodec decT encT)) qep A rc := by
-  unfold uniformStartRed uniformStartRedReal
-  simp only [hℓ, ↓reduceIte]
+  unfold uniformStartRed uniformStartRedReal; simp only [hℓ, ↓reduceIte]
   set cfg := configR1OnCurve (ratchetKeyAdmissible protoSignalCodec decT encT)
   set sm := libsignalSessionSchemeFromEpoch0Keys (paramsV1 C K idA idB) ℓ rc.1 rc.2
   rw [epoch0SessionRed_eval_core C K Dh encPt encT decT idA idB lam ℓ q qep cfg _ _
@@ -686,33 +500,21 @@ theorem uniformStartRed_eval
   simp only [bind_assoc, pure_bind]
   refine bind_congr fun b => bind_congr fun k =>
     bind_congr_of_mem_support' _ fun ⟨b', s₁⟩ hr => ?_
-  have hb_pres : ∀ {α : Type} {oa : OracleComp (unifSpec +
-        CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) α}
-      (s : GameState (GhostState Bytes) (Plain ℓ) Bytes)
+  have hb_pres : ∀ {α : Type} {oa : OracleComp _ α} (s : GameState (GhostState Bytes) (Plain ℓ) Bytes)
       (r : α × GameState (GhostState Bytes) (Plain ℓ) Bytes),
-      r ∈ support ((simulateQ
-        ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-            (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) +
-          oracleImplR sm 3 qep cfg) oa).run s) → r.2.b = s.b := by
-    intro α oa
-    induction oa using OracleComp.inductionOn with
-    | pure a =>
-      intro s r hr0
-      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr0
-      subst hr0; rfl
-    | query_bind qy mx ih =>
-      intro s r hr0
-      rw [run_simulateQ_query_bind, mem_support_bind_iff] at hr0
-      obtain ⟨⟨u, s'⟩, hst, hr0⟩ := hr0
-      have hs' : s'.b = s.b := by
-        cases qy with
-        | inl n =>
-          change (u, s') ∈ support ((StateT.lift (query (spec := unifSpec) n)).run s) at hst
-          simp only [StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hst
-          obtain ⟨_, -, h0⟩ := hst; exact congrArg GameState.b (Prod.mk.inj h0).2
-        | inr sq =>
-          exact oracleImplR_preserves_b sm 3 qep cfg sq s hst
-      exact (ih u s' r hr0).trans hs'
+      r ∈ support ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
+        (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) +
+        oracleImplR sm 3 qep cfg) oa).run s) → r.2.b = s.b := by
+    intro α oa; induction oa using OracleComp.inductionOn with
+    | pure _ => intro _ _ h0; simp at h0; subst h0; rfl
+    | query_bind qy _ ih =>
+      intro s r h0; rw [run_simulateQ_query_bind, mem_support_bind_iff] at h0
+      obtain ⟨⟨u, s'⟩, hst, h0⟩ := h0; refine (ih u s' r h0).trans ?_
+      rcases qy with n | sq
+      · change (u, s') ∈ support ((StateT.lift (query (spec := unifSpec) n)).run s) at hst
+        simp only [StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hst
+        obtain ⟨_, -, h1⟩ := hst; exact congrArg GameState.b (Prod.mk.inj h1).2
+      · exact oracleImplR_preserves_b sm 3 qep cfg sq s hst
   rw [hb_pres (initState sm.sendPart k b) (b', s₁) hr]; rfl
 
 end Reduction

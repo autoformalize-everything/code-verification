@@ -45,6 +45,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2d
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Qp Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsTo_split_own ptsTo_agree extract_pers word64OfBytesLE_leBytes64)
 open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -518,7 +519,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x3558#64)
           (MdpErr3558Pre m a rb0 rErr rem paE saE w0 tail40 [] curr' ctx
             (DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗
-              fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)) post)
+              openatCap ∗ fsEntries dqFs entries ∗ Frame)) post)
     (hok : ∀ opkRec ourOpkKp idKpFut paN saN wB0' wD0' rId,
       evalGetPreKey entries chOpk opkId = some opkRec →
       curveKeyPairDecode opkRec.preKey.publicKey opkRec.preKey.privateKey = .ok ourOpkKp →
@@ -546,7 +547,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           ptsToUninit (a.futPtr + 0x508#64) 0x2d0 ∗
           BoxedFuture16SelfOwn m.Block idKpFut a.identityStorePtr 0#8 ∗
           DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗
+          openatCap ∗ fsEntries dqFs entries ∗
           ptsToUninit spF 0x90 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗
           ptsToUninit (spF + 0x98#64) 0x10 ∗ ptsToU64 (spF + 0xa8#64) .full (a.futPtr + 0x4f2#64) ∗
           ptsToU64 (spF + 0xb0#64) .full wB0' ∗ ptsToU64 (spF + 0xb8#64) .full (a.futPtr + 0x390#64) ∗
@@ -569,7 +570,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         ptsToUninit (a.futPtr + 0x508#64) 0x2d0 ∗
         BoxedFuture16IdOwn m.Block opkFut a.preKeyStorePtr opkId 0#8 ∗
         DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗
+        openatCap ∗ fsEntries dqFs entries ∗
         ptsToUninit spF 0x90 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗
         ptsToUninit (spF + 0x98#64) 0x10 ∗ ptsToU64 (spF + 0xa8#64) .full (a.futPtr + 0x4f2#64) ∗
         ptsToU64 (spF + 0xb0#64) .full wB0 ∗ ptsToU64 (spF + 0xb8#64) .full (a.futPtr + 0x390#64) ∗
@@ -716,7 +717,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           sym_steps; sym_bind_regs rToE58; exit_mdp2b_to ctx 0x0e58#64
           refine reaches_apply_sub hrepack_err (by dsimp only [ptsToU8, spF]; sep_frame; exact Entails.rfl) ?_
           exact Reaches.mono_pre (by dsimp only [ptsToU64, spF]; refine Entails.trans (by sep_frame; try exact Entails.rfl) (sepConj_elim_left _ _))
-            (mdp_ppi_opk_err_0e58 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame) (r := rToE58) (futOpk := opkFut) (vtOpk := pl.atomAddr getPreKeyFutVtAtom.id) (wB0 := wId8) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (err := err) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by omega) hcapPub63 hcapPriv63 hpub_ne hpriv_ne rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdKp)
+            (mdp_ppi_opk_err_0e58 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (r := rToE58) (futOpk := opkFut) (vtOpk := pl.atomAddr getPreKeyFutVtAtom.id) (wB0 := wId8) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (err := err) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by omega) hcapPub63 hcapPriv63 hpub_ne hpriv_ne rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdKp)
               (fun w0 t40 rErr ht40 => hcont_err (Or.inr ⟨opkRec, err, hopk, hdec⟩) paO saO w0 t40 rErr hpaO hsaO ht40))
         | ok ourOpkKp =>
           dsimp only [CurveKeyPairSerdeResultOwn]; sym_open_inv as ⟨pad7Ok, h3f0_b, hl7Ok⟩
@@ -725,7 +726,7 @@ theorem mdp_ppi_get_opk_0968 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           sym_steps; sym_bind_regs rTo14b8; exit_mdp2b_to ctx 0x14b8#64
           refine reaches_apply_sub hrepack_ok (by dsimp only [ptsToU8, spF]; sep_frame; exact Entails.rfl) ?_
           exact Reaches.mono_pre (by dsimp only [ptsToU64, spF]; refine Entails.trans (by sep_frame; try exact Entails.rfl) (sepConj_elim_left _ _))
-            (mdp_ppi_opk_ok_14b8 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame) (r := rTo14b8) (futOpk := opkFut) (vtOpk := pl.atomAddr getPreKeyFutVtAtom.id) (wB0 := wId8) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hs ha hsp0 hf_le (by omega) (by omega) (by omega) hcapPub63 hcapPriv63 hpub_ne hpriv_ne rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdKp)
+            (mdp_ppi_opk_ok_14b8 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (r := rTo14b8) (futOpk := opkFut) (vtOpk := pl.atomAddr getPreKeyFutVtAtom.id) (wB0 := wId8) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hs ha hsp0 hf_le (by omega) (by omega) (by omega) hcapPub63 hcapPriv63 hpub_ne hpriv_ne rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdKp)
               (fun idKpFut rId a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 => Reaches.mono_pre (by sep_perm) (hok opkRec ourOpkKp idKpFut (paO - VerifiedLibraries.Mallocng.Pure.mallocPhysCost 16) (saO - VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 16) wId8 privPtr rId hopk hdec (by omega) (by omega) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13)))
 
 end LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2d

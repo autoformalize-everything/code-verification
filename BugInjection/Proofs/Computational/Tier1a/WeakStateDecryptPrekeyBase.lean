@@ -39,6 +39,7 @@ public import LibsignalBinary.Proofs.Cli.RatchetDefs
 public import LibsignalBinary.Proofs.Cli.RatchetDrop1
 public import LibsignalBinary.Proofs.Cli.RatchetDrop3
 public import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
+public import BugInjection.Proofs.Computational.Tier1a.MdpCommon
 public import BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 import GeneratedLean.CliAtoms
 import GeneratedLean.SpqrAtoms
@@ -69,139 +70,68 @@ namespace BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (
-  AbiCallOk AbiSpec Dfrac Entails GName Reaches SepPersistent SepProp emp
-  pers_dup ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit
-  pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
-  sepConj_elim_left sepConj_elim_right sepConj_mono_left sepConj_mono_right
-)
-open AtomSep.ObjLink (
-  AtomId CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded
-  roDataAtomLoaded_extract_slice roDataAtomLoaded_noRelocs
-)
-open VerifiedLibraries.Mallocng (
-  MallocngIface MallocngPlacement mkMallocngIfaceGib2
-)
-open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
-open VerifiedLibraries.MuslRust (
-  MuslAllocVmaDepsIfaceAt memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok
-  memmoveAtom
-)
-open VerifiedLibraries.RustStd (
-  rdlAllocSpec rustAllocSym rustNoAllocShimSpec rustNoAllocShimSym
-  rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-)
+open AtomSep
+open AtomSep.ObjLink
+open VerifiedLibraries.Mallocng
+open VerifiedLibraries.Mallocng.Pure
+open VerifiedLibraries.MuslRust
+open VerifiedLibraries.RustStd hiding ptsToU64_pair_eq
 open VerifiedLibraries.RustStd.Pure (
   rawVecGrowCap rawVecGrowCap_ge_eight rawVecGrowCap_ge_req
 )
 open CryptoVerification.LibsignalProtoCodec (
   decodeVarint decodeVarint_encodeVarint encodeVarint
 )
-open LibsignalBinary.Generated.Cli (
-  cst8_off10Atom cst8_off10AtomId cst8_off18Atom cst8_off18AtomId
-  lanon_f338034f43cf1bed19add95adef97012_1Atom
-  lanon_f338034f43cf1bed19add95adef97012_5Atom
-  lanon_f338034f43cf1bed19add95adef97012_17Atom
-  lanon_f338034f43cf1bed19add95adef97012_89Atom
-  libsignal_cli_handshake_cst16_off0Atom
-  libsignal_cli_handshake_cst16_off10Atom
-  libsignal_cli_handshake_cst16_off20Atom
-  libsignal_cli_handshake_cst16_off20AtomId
-  libsignal_cli_handshake_cst16_off30Atom
-  libsignal_cli_handshake_cst16_off50AtomId
-  libsignal_cli_handshake_cst16_off70AtomId
-  libsignal_cli_handshake_rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management22message_decrypt_prekeyNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsE0B1oAtomId
-)
-open LibsignalBinary.Proofs.Runtime.Spec (
-  RuntimeLoadedCtx RuntimePlacement RuntimeSatisfiesModule
-)
+open LibsignalBinary.Generated.Cli
+open LibsignalBinary.Proofs.Runtime.Spec
 open LibsignalBinary.Proofs.Runtime.AllocShims (
-  rust_alloc_in_runtime_ctx rust_no_alloc_shim_in_runtime_ctx
+  rust_no_alloc_shim_in_runtime_ctx
 )
 open LibsignalBinary.Proofs.Wire.Spec (WireLoadedCtx WireSatisfiesModule)
 open LibsignalBinary.Proofs.Protocol.Placement (
   decodeVarintSlowSym maxLogLevelFilterSym
 )
-open LibsignalBinary.Proofs.Protocol.DefsLayout (
-  ProstDecodeErrorInnerOwn ProtoChainData ProtoSessionData SpeRuntimeVal
-)
-open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
-  MaxLogOffCtx ProtocolExtWire decodeVarintSlowCallSpec
-  prostDecodeErrorFromCallSpec
-)
+open LibsignalBinary.Proofs.Protocol.DefsLayout
+open LibsignalBinary.Proofs.Protocol.DefsSpecsWire
 open LibsignalBinary.Proofs.Protocol.DropGlue (dropGlueSessionStructureSpec)
-open LibsignalBinary.Proofs.Cli.AutoCliTransfer (
-  PlRemap abiCallOk_of_twin_entry checkTwinCodeAtom ctx_codeAtomLoaded_of_checkTwin
-)
+open LibsignalBinary.Proofs.Cli.AutoCliTransfer
 open LibsignalBinary.Proofs.Cli.Coins (CoinsCodeCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement)
 open LibsignalBinary.Proofs.Cli.HandshakeBase (
   dropGlueProcessPrekeyImplAtom dropGlueProcessPrekeyImplNoopSpec
   getLsbD_63_false_of_toNat_lt handshakeBytesMergeAtom handshakeChainCloneAtom
   handshakeDecodeVarintAtom handshakeDecryptPrekeyAtom handshakeDoReserveAtom
-  handshakeDropGlueChainAtom handshakeDropGlueSessionStructureAtom
-  handshakeDropGlueSpeAtom handshakeDropGlueSpeJtAtom handshakeFinishGrowAtom
-  handshakeMessageMergeChainAtom messageDecryptPrekeyClosureAtom
-  messageDecryptPrekeyJtAtom pers_pair ptsToU64_pair_eq reaches_contradict_false
-  reaches_pure_4th tryDecryptFromRecordClosureAtom
-  tryDecryptFromRecordClosureSpec tryDecryptWithStateAtom
+  handshakeDropGlueSessionStructureAtom handshakeDropGlueSpeAtom
+  handshakeFinishGrowAtom handshakeMessageMergeChainAtom
+  messageDecryptPrekeyClosureAtom messageDecryptPrekeyJtAtom pers_pair
+  reaches_contradict_false reaches_pure_4th
+  tryDecryptFromRecordClosureAtom tryDecryptFromRecordClosureSpec
 )
 open LibsignalBinary.Proofs.Cli.HandshakeRawVec (handshakeDoReserveFreshSpec)
 open LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1 (
   handshake_dr_fresh_ok handshake_fg_fresh_ok
 )
 open LibsignalBinary.Proofs.Cli.HandshakeTryDecrypt1 (TryDecryptLoadedCtx)
-open LibsignalBinary.Proofs.Cli.SmallClonePool (
-  SmallClonePoolHeap enter_smallClonePool exit_smallClonePool
-  rust_alloc_amortized_in_runtime_ctx rust_alloc_std_small_pool_in_runtime_ctx
-  smallClonePoolHeap_mono
-)
-open LibsignalBinary.Proofs.Cli.SmallClonePool2 (
-  amortized_chain_clone_raw_ok
-)
-open LibsignalBinary.Proofs.Cli.SmallDeserPool3 (
-  DESER_SMALL_ALLOC_PHYS DESER_SMALL_ALLOC_SLOTS enter_deserPoolHeap
-  exit_deserPoolHeap finishGrowU8Small64Spec finishGrowU8Small64Spec_frameX16
-  finishGrowU8Small64Spec_frameX30 handshakeDoReserveSmall64Spec
-  mkDeserPoolIface mkDeserPoolIface_ctx_eq protocolExtWire_reheap
-  rdlAllocSmall64Spec rust_alloc_small64_deserPool_ok
-)
+open LibsignalBinary.Proofs.Cli.SmallClonePool
+open LibsignalBinary.Proofs.Cli.SmallClonePool2
+open LibsignalBinary.Proofs.Cli.SmallDeserPool3
 open LibsignalBinary.Proofs.Cli.ParseProstVarint1 (
-  CliProstBufCursorOwn codeAtomLoaded_rebindAtoms rebindPlAtoms
-  reaches_pull_pure_4
+  codeAtomLoaded_rebindAtoms rebindPlAtoms reaches_pull_pure_4
 )
-open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (
-  HandshakeSmallPool HandshakeSmallPoolFor
-)
+open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a (HandshakeSmallPool)
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0 (
   handshakeDecodeVarintSomeSpec
 )
 open LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a (
   handshakeDecodeVarintEncodeSpec
 )
-open LibsignalBinary.Proofs.Cli.RatchetDefs (
-  chainCloneAtom dropChainAtom dropSessionStructureAtom
-)
-open LibsignalBinary.Proofs.Cli.RatchetDrop1 (dealloc_no_refund_in_rt_ctx)
-open LibsignalBinary.Proofs.Cli.RatchetDrop3 (
-  drop_glue_session_structure_code_ok
-)
-open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (
-  leBytes64_word64_exact leBytes128_word128_exact
-)
-open LibsignalBinary.Proofs.Cli.StoresDrop1 (dealloc_no_refund_in_runtime_ctx)
-open LibsignalBinary.Proofs.Cli.StoresDropSpe (
-  dropGlueSpeValSpec handshake_drop_glue_spe_val_raw_ok
-)
-open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (
-  shiftAtomPl shiftAtomPl_atomAddr_ne shiftAtomPl_atomAddr_self
-)
-open BugInjection.Proofs.Computational.Tier1a.SubAtomTransfer (
-  reaches_with_subWindow subAtomsLoaded_mem
-)
-open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms (
-  WeakStateCst8Off18Ctx WeakStateDecryptPrekeyCtx wsMdpWins wsMdpWin_209c
-)
+open LibsignalBinary.Proofs.Cli.RatchetDefs (chainCloneAtom)
+open LibsignalBinary.Proofs.Cli.RatchetEncrypt1
+open LibsignalBinary.Proofs.Cli.StoresDropSpe (dropGlueSpeValSpec)
+open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
+open BugInjection.Proofs.Computational.Tier1a.MdpCommon
+open BugInjection.Proofs.Computational.Tier1a.SubAtomTransfer
+open BugInjection.Proofs.Computational.Tier1a.WeakStateDecryptPrekeyAtoms
 
 /-! ## 1. Minimal `WeakStatePlacement` & Projections from `WeakStateDecryptPrekeyCtx` -/
 
@@ -230,10 +160,21 @@ theorem weakStatePlacement_of_hrm {pl : LinkPlacement}
   shf_libsignal_cli_handshake_cst16_off70 :=
     hpl.shf_libsignal_cli_handshake_cst16_off70
 
-theorem ws_ctx_outer {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeDecryptPrekeyAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
+local macro "def_ws_ctx_code" nm:ident atom:ident : command => `(
+  theorem $nm {pl : LinkPlacement} {ctx : SepProp}
+      (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
+      ctx ⊢ CodeAtomLoaded $atom pl :=
+    Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
+
+local macro "def_ws_ctx_ro_bytes" nm:ident atom:ident : command => `(
+  theorem $nm {pl : LinkPlacement} {ctx : SepProp}
+      (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
+      ctx ⊢ ptsTo (pl.atomAddr ($atom).id) .discarded ($atom).bytes :=
+    Entails.trans
+      (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
+      (roDataAtomLoaded_noRelocs rfl rfl))
+
+def_ws_ctx_code ws_ctx_outer handshakeDecryptPrekeyAtom
 
 theorem ws_ctx_mdp_win {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) {startOff : Nat} {sub : CodeAtom}
@@ -244,77 +185,22 @@ theorem ws_ctx_mdp_win {pl : LinkPlacement} {ctx : SepProp}
     Entails.trans (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
       (subAtomsLoaded_mem hmem)
 
-theorem ws_ctx_decode_varint {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeDecodeVarintAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_bytes_merge {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeBytesMergeAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_do_reserve {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeDoReserveAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_finish_grow {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeFinishGrowAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_merge_chain {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeMessageMergeChainAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_chain_clone {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ CodeAtomLoaded handshakeChainCloneAtom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
+def_ws_ctx_code ws_ctx_decode_varint handshakeDecodeVarintAtom
+def_ws_ctx_code ws_ctx_bytes_merge handshakeBytesMergeAtom
+def_ws_ctx_code ws_ctx_do_reserve handshakeDoReserveAtom
+def_ws_ctx_code ws_ctx_finish_grow handshakeFinishGrowAtom
+def_ws_ctx_code ws_ctx_merge_chain handshakeMessageMergeChainAtom
+def_ws_ctx_code ws_ctx_chain_clone handshakeChainCloneAtom
 
 theorem ws_ctx_mdp_jt {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
     ctx ⊢ RODataAtomLoaded messageDecryptPrekeyJtAtom pl :=
   Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
 
-theorem ws_ctx_lanon_1 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_1Atom pl :=
-  Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-
-theorem ws_ctx_lanon_17 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ ptsTo (pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_17Atom.id)
-      .discarded lanon_f338034f43cf1bed19add95adef97012_17Atom.bytes :=
-  Entails.trans
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (roDataAtomLoaded_noRelocs rfl rfl)
-
-theorem ws_ctx_lanon_89 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ ptsTo (pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_89Atom.id)
-      .discarded lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes :=
-  Entails.trans
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (roDataAtomLoaded_noRelocs rfl rfl)
-
-theorem ws_ctx_cst16_20 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ ptsTo (pl.atomAddr libsignal_cli_handshake_cst16_off20Atom.id)
-      .discarded libsignal_cli_handshake_cst16_off20Atom.bytes :=
-  Entails.trans
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (roDataAtomLoaded_noRelocs rfl rfl)
-
-theorem ws_ctx_cst16_30 {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
-    ctx ⊢ ptsTo (pl.atomAddr libsignal_cli_handshake_cst16_off30Atom.id)
-      .discarded libsignal_cli_handshake_cst16_off30Atom.bytes :=
-  Entails.trans
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (roDataAtomLoaded_noRelocs rfl rfl)
+def_ws_ctx_ro_bytes ws_ctx_lanon_17 lanon_f338034f43cf1bed19add95adef97012_17Atom
+def_ws_ctx_ro_bytes ws_ctx_lanon_89 lanon_f338034f43cf1bed19add95adef97012_89Atom
+def_ws_ctx_ro_bytes ws_ctx_cst16_20 libsignal_cli_handshake_cst16_off20Atom
+def_ws_ctx_ro_bytes ws_ctx_cst16_30 libsignal_cli_handshake_cst16_off30Atom
 
 theorem ws_ctx_cst16_20_u128 {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
@@ -380,31 +266,12 @@ theorem ws_ctx_cst8_18_exists_u64 {pl : LinkPlacement} {ctx : SepProp}
   rw [leBytes64_word64_exact hlen]
   exact Entails.rfl
 
-theorem ws_ctx_try_decrypt_loaded {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hmemmove : ctx ⊢ CodeAtomLoaded memmoveAtom pl)
-    (hcoins : ctx ⊢ CoinsCodeCtx pl) :
-    ctx ⊢ TryDecryptLoadedCtx pl := by
-  unfold TryDecryptLoadedCtx
-  exact pers_pair
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (pers_pair
-      (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-      (pers_pair
-        (Entails.trans hrt (by unfold RuntimeLoadedCtx; sep_cancel))
-        (pers_pair hmemmove
-          (pers_pair hcoins
-            (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))))))
-
 theorem ws_memcpy_uninit_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dq : Dfrac) (srcBs : List (BitVec 8))
     (hpl : WeakStatePlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) :
     AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) :=
-  AbiCallOk.mono_ctx
-    (Entails.trans hrt (by unfold RuntimeLoadedCtx; sep_cancel))
-    (memcpy_uninit_sym_ok dq srcBs hpl.sym_memcpy)
+  mdp_memcpy_uninit_ok dq srcBs hpl.runtime hrt
 
 /-! ## 2. Narrow `drop_glue` & `try_decrypt_from_record` Closure Contracts -/
 
@@ -413,22 +280,9 @@ theorem ws_drop_glue_ppi_noop_ok {onExit : ProcessOutcome → Prop}
     (selfPtr : BitVec 64) (dq : Dfrac) (st : BitVec 8)
     (hctx : ctx ⊢ WeakStateDecryptPrekeyCtx pl) :
     AbiCallOk onExit (pl.atomAddr dropGlueProcessPrekeyImplAtom.id) ctx
-      (dropGlueProcessPrekeyImplNoopSpec selfPtr dq st) := by
-  have hcode : ctx ⊢ CodeAtomLoaded dropGlueProcessPrekeyImplAtom pl :=
-    Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [dropGlueProcessPrekeyImplNoopSpec]
-  refine reaches_pure_4th fun ⟨hx0, hst⟩ => ?_
-  subst hx0
-  have hcases : st = 0#8 ∨ st = 1#8 ∨ st = 2#8 := by
-    have : st.toNat = 0 ∨ st.toNat = 1 ∨ st.toNat = 2 := by omega
-    rcases this with h | h | h
-    · left; exact BitVec.eq_of_toNat_eq h
-    · right; left; exact BitVec.eq_of_toNat_eq h
-    · right; right; exact BitVec.eq_of_toNat_eq h
-  rcases hcases with rfl | rfl | rfl <;>
-    (sym_stack_alloc 48; sym_steps; sym_stack_free; sym_ret)
+      (dropGlueProcessPrekeyImplNoopSpec selfPtr dq st) :=
+  mdp_drop_glue_ppi_noop_ok selfPtr dq st
+    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
 
 theorem ws_drop_glue_spe_val_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -440,30 +294,9 @@ theorem ws_drop_glue_spe_val_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.atomAddr handshakeDropGlueSpeAtom.id) ctx
       (dropGlueSpeValSpec m.Heap m.Block selfPtr rv physAvail slotsAvail
         m.freeStackNeed) :=
-  handshake_drop_glue_spe_val_raw_ok m selfPtr rv physAvail slotsAvail
-    hpl.no_veneers
+  mdp_drop_glue_spe_val_ok m selfPtr rv physAvail slotsAvail hpl.runtime hpl.no_veneers
     (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
-    (fun ptr req =>
-      dealloc_no_refund_in_runtime_ctx m ptr req physAvail slotsAvail
-        ⟨hpl.runtime, hpl.no_veneers⟩ hrt hm)
-
-private def wsDropSsRemap : PlRemap :=
-  { atoms := [
-      (dropSessionStructureAtom.id,
-        .atom handshakeDropGlueSessionStructureAtom.id 0),
-      (dropChainAtom.id, .atom handshakeDropGlueChainAtom.id 0)
-    ] }
-
-private theorem wsDropSs_twin_ok :
-    checkTwinCodeAtom wsDropSsRemap
-      handshakeDropGlueSessionStructureAtom dropSessionStructureAtom = true := by
-  decide +kernel
-
-private theorem wsDropChain_twin_ok :
-    checkTwinCodeAtom wsDropSsRemap
-      handshakeDropGlueChainAtom dropChainAtom = true := by
-  decide +kernel
+    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)) hrt hm
 
 theorem ws_drop_glue_session_structure_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -474,29 +307,10 @@ theorem ws_drop_glue_session_structure_ok {onExit : ProcessOutcome → Prop}
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr handshakeDropGlueSessionStructureAtom.id) ctx
       (dropGlueSessionStructureSpec m.Heap m.Block selfPtr sd pa sa
-        m.freeStackNeed) := by
-  have hsess : ctx ⊢ CodeAtomLoaded handshakeDropGlueSessionStructureAtom pl :=
-    Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-  have hchain : ctx ⊢ CodeAtomLoaded handshakeDropGlueChainAtom pl :=
-    Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)
-  have hok := drop_glue_session_structure_code_ok (wsDropSsRemap.liftMallocng m)
-    selfPtr sd pa sa
-    ⟨wsDropSsRemap.apply_no_veneers hpl.no_veneers,
-     fun ptr req pa' sa' =>
-       dealloc_no_refund_in_rt_ctx m ptr req pa' sa' hpl.runtime hrt hm⟩
-    (ctx_codeAtomLoaded_of_checkTwin hsess wsDropSs_twin_ok)
-    (ctx_codeAtomLoaded_of_checkTwin hchain wsDropChain_twin_ok)
-  have hok' := abiCallOk_of_twin_entry (m := wsDropSsRemap)
-    (aSrc := handshakeDropGlueSessionStructureAtom)
-    (aDst := dropSessionStructureAtom) (by decide) hok
-  exact AbiCallOk.conseq
-    (spec := LibsignalBinary.Proofs.Cli.RatchetDrop3.dropGlueSessionStructureSpec
-      m.Heap m.Block selfPtr sd pa sa m.freeStackNeed)
-    (by
-      dsimp [LibsignalBinary.Proofs.Cli.RatchetDrop3.dropGlueSessionStructureSpec,
-        dropGlueSessionStructureSpec]
-      omega)
-    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hok'
+        m.freeStackNeed) :=
+  mdp_drop_glue_session_structure_ok m selfPtr sd pa sa hpl.runtime hpl.no_veneers
+    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel))
+    (Entails.trans hctx (by unfold WeakStateDecryptPrekeyCtx; sep_cancel)) hrt hm
 
 theorem ws_try_decrypt_from_record_closure_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -707,15 +521,7 @@ theorem ws_handshake_do_reserve_fresh_ok {onExit : ProcessOutcome → Prop}
 private theorem ws_sp64_sret_props {sp : BitVec 64} (hsp : sp.toNat % 16 = 0) (h64 : 64 ≤ sp.toNat) :
     ((sp - 64#64) + 8#64) ≠ 0#64 ∧ ((sp - 64#64) + 8#64).toNat % 8 = 0 ∧
       ((sp - 64#64) + 8#64).toNat + 24 ≤ 2 ^ 64 := by
-  have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
-  have hsub : (sp - 64#64).toNat = sp.toNat - 64 := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 64 ≤ sp.toNat; exact h64)]; rfl
-  have hadd : ((sp - 64#64) + 8#64).toNat = (sp.toNat - 64) + 8 := by
-    rw [BitVec.toNat_add, hsub]; change (sp.toNat - 64 + 8) % 2 ^ 64 = _
-    exact Nat.mod_eq_of_lt (by omega)
-  refine ⟨fun heq => ?_, by omega, by omega⟩
-  have hz : ((sp - 64#64) + 8#64).toNat = 0 := by rw [heq]; rfl
-  omega
+  refine ⟨?_, ?_, ?_⟩ <;> bv_omega
 
 private theorem ws_bv_max_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
     (if BitVec.ofNat 64 y < BitVec.ofNat 64 x then BitVec.ofNat 64 x else BitVec.ofNat 64 y) =
@@ -723,10 +529,9 @@ private theorem ws_bv_max_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
   have hlt_iff : BitVec.ofNat 64 y < BitVec.ofNat 64 x ↔ y < x := by
     rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt hx]
-  by_cases hlt : y < x
-  · simp [hlt_iff.mpr hlt, Nat.max_eq_left (Nat.le_of_lt hlt)]
-  · simp [show ¬ (BitVec.ofNat 64 y < BitVec.ofNat 64 x) from fun h => hlt (hlt_iff.mp h),
-      Nat.max_eq_right (Nat.le_of_not_lt hlt)]
+  by_cases h : y < x
+  · simp [hlt_iff, h, Nat.max_eq_left (Nat.le_of_lt h)]
+  · simp [hlt_iff, h, Nat.max_eq_right (Nat.le_of_not_lt h)]
 
 private theorem ws_grow_cap_reg_small64 {x1 x2 : BitVec 64}
     (h64 : rawVecGrowCap 0 (x1.toNat + x2.toNat) ≤ 64) :
@@ -813,7 +618,7 @@ theorem ws_handshake_do_reserve_small64_ok {onExit : ProcessOutcome → Prop}
   have hcap_ge8 : 8 ≤ newCap := rawVecGrowCap_ge_eight 0 (rb.x1.toNat + rb.x2.toNat)
   have hcap_toNat : (BitVec.ofNat 64 newCap).toNat = newCap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
-  sep_rw [Entails.of_eq (ptsToU64_pair_eq rb.x0 0#64 oldPtr)]
+  sep_rw [Entails.of_eq (LibsignalBinary.Proofs.Cli.HandshakeBase.ptsToU64_pair_eq rb.x0 0#64 oldPtr)]
   sym_stack_alloc 64; sym_steps; sym_branch hbr_ovf
   · exfalso; simp at hbr_ovf; omega
   · sym_steps; rw [ws_grow_cap_reg_small64 hcap64]
@@ -829,7 +634,7 @@ theorem ws_handshake_do_reserve_small64_ok {onExit : ProcessOutcome → Prop}
       physAvail slotsAvail allocStackNeed hpl hctx hrt_ctx hrt halloc
     sym_call hfg; rw [hcap_toNat]
     sym_open_inv as ⟨newPtr, hnew_nz, hnew_al, hnew_va, hnew_bnd⟩
-    sym_steps; sym_stack_free; rw [← ptsToU64_pair_eq]; sym_ret; sym_pack_post [newPtr]
+    sym_steps; sym_stack_free; rw [← LibsignalBinary.Proofs.Cli.HandshakeBase.ptsToU64_pair_eq]; sym_ret; sym_pack_post [newPtr]
 
 private def wsChainCloneRemap : PlRemap :=
   { atoms := [(chainCloneAtom.id, .atom handshakeChainCloneAtom.id 0)] }

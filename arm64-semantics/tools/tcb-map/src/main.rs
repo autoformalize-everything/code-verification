@@ -64,7 +64,7 @@ struct Cli {
     no_case_studies: bool,
 
     /// Print the engine (`Arm64`) modules and line counts in the trusted `Spec`/`Theorems`
-    /// closure of each `WHOLE_PROCESS_PACKAGES` case study, `FormalRfcs`, and of their union.
+    /// closure of each `WHOLE_PROCESS_PACKAGES` case study and of their union.
     #[arg(long = "whole-process-closure")]
     whole_process_closure: bool,
 }
@@ -111,13 +111,16 @@ fn main() -> Result<ExitCode> {
             println!("CaseStudies/{pkg}: {n} engine modules, {lines} lines");
             union.extend(closure.into_keys());
         }
-        let rfc_closure = ws.formal_rfcs_trusted_closure();
-        let (n, lines) = ws.engine_closure_lines(rfc_closure.keys());
-        println!("FormalRfcs: {n} engine modules, {lines} lines");
-        union.extend(rfc_closure.into_keys());
         let (n, lines) = ws.engine_closure_lines(union.iter());
         println!("union: {n} engine modules, {lines} lines");
-        for name in union.iter().filter(|n| n.starts_with("Arm64")) {
+        for name in union.iter().filter(|n| {
+            tcb_map::policy::classify(n).is_some_and(|c| {
+                matches!(
+                    c.lib,
+                    tcb_map::policy::Lib::AsmCore | tcb_map::policy::Lib::Arm64
+                )
+            })
+        }) {
             println!("  {name}");
         }
         return Ok(ExitCode::SUCCESS);

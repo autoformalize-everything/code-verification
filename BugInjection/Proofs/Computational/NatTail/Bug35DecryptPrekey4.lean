@@ -67,6 +67,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
@@ -589,7 +590,7 @@ private theorem b35_save_identity_to_03e8 {onExit : ProcessOutcome → Prop} {pl
           DirOwn m.Block (a.identityStorePtr + 40#64)
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post) :
     let spF := rb0.sp - 0xcf0#64
     Reaches onExit (pl.atomAddr bug35MdpClosureAtom.id + 0x3510#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗
@@ -609,7 +610,7 @@ private theorem b35_save_identity_to_03e8 {onExit : ProcessOutcome → Prop} {pl
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block (a.identityStorePtr + 40#64)
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Rest) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Rest) post := by
   intro spF
   have hfut_lt : a.futPtr.toNat + 0x790 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
   have hsp_lt : spF.toNat + 0xc80 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
@@ -786,7 +787,7 @@ private theorem b35_save_identity_to_03e8 {onExit : ProcessOutcome → Prop} {pl
           DirOwn m.Block (a.identityStorePtr + 40#64)
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post := by
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post := by
     intro rD hcsD
     have hsimdD : SimdV10To15Eq rb0 rD := simdV10To15Eq_step hsimdPreD hcsD
     rw [regs_eq_of_fields rD ({ rD with
@@ -903,7 +904,7 @@ private theorem b35_store_session_to_ret {onExit : ProcessOutcome → Prop} {pl 
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full
           (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2) ∗ Frame ⊢ Out) :
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2) ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 0xcf0#64
     Reaches onExit (pl.atomAddr bug35MdpClosureAtom.id + 0x03e8#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit a.pollSretPtr 48 ∗
@@ -916,7 +917,7 @@ private theorem b35_store_session_to_ret {onExit : ProcessOutcome → Prop} {pl 
         ptsToUninit spF 0xc80 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out) := by
   intro spF
@@ -1050,7 +1051,7 @@ private theorem b35_store_session_to_ret {onExit : ProcessOutcome → Prop} {pl 
           CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
           DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full
             (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame) post := by
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Frame) post := by
     intro rD hcsD
     have hsimdD : SimdV10To15Eq rb0 rD := simdV10To15Eq_step hsimdPreD hcsD
     rw [regs_eq_of_fields rD ({ rD with

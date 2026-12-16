@@ -16,10 +16,10 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 /-!
 # Computational Bug-Injection Disproof Predicates and Soundness Bridges
 
-**Checked by Lean.** Binary-level (`List (BitVec 8) → Prop`) disproof predicates and soundness
-bridges for computational bug injection on `libsignal-cli`, aligned with
-`CliSecureStandardModel`, `CliSecureRandomOracleHkdf`, and the concrete benchmark corollaries
-`CliBinaryBenchmarkClause{1,2}` (`Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`).
+Binary-level (`List (BitVec 8) → Prop`) disproof predicates and soundness bridges for computational
+bug injection on `libsignal-cli`, aligned with `CliSecureStandardModel`,
+`CliSecureRandomOracleHkdf`, and the concrete benchmark corollaries `CliBinaryBenchmarkClause{1,2}`
+(`Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean`).
 
 ## Disproof Targets
 
@@ -418,7 +418,7 @@ private theorem step_status_running {prog : Program} {s s' : State}
 
 private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
     (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp [hst]
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp at hst <;> simp [hst]
 
 private theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
     (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) :

@@ -58,6 +58,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt4a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent
   SepProp StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8
   ptsToUninit ptsTo_append pure_sepConj_elim_left regsOwn sepConj_assoc sepConj_comm sepConj_emp
@@ -205,7 +206,7 @@ theorem decWin0690Atom_ok : checkSubCodeAtom decryptSignalAtom decWin0690Atom 0x
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
   | .ok (pt, c1, c2, c3) =>
     ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
       ⌜paOrig ≤ pa ∧ saOrig ≤ sa⌝ ∗
@@ -214,7 +215,7 @@ theorem decWin0690Atom_ok : checkSubCodeAtom decryptSignalAtom decWin0690Atom 0x
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 @[expose] def ratchetDecAfterTryEval (sops : CliStoresSpqrOps)
     (entries : FsPath → Option FsEntry) (rName : List (BitVec 8)) (rDev : BitVec 8)
@@ -370,7 +371,7 @@ theorem decSignalPost_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ⊢
+      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ⊢
       DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
         dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig res := by
   dsimp only [DecSignalPost]; rw [herr]; dsimp only
@@ -394,7 +395,7 @@ private theorem decSignalPost_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ⊢
+      CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ⊢
       DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
         dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig res := by
   dsimp only [DecSignalPost]; rw [hok]; dsimp only
@@ -634,7 +635,7 @@ private theorem dec_restore_remote_err {onExit : ProcessOutcome → Prop} {pl : 
       DirOwn m.Block idPtr 1#64 0 .full c1 ∗
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗
       (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗
         SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
         CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ⊢
@@ -644,7 +645,7 @@ private theorem dec_restore_remote_err {onExit : ProcessOutcome → Prop} {pl : 
     CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full c1 ∗
     DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗
-    CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2
+    CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2
   refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
     (CliAddressRef m.Block remotePtr dqR rName rDev ∗
       (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev)) ∗ rest) ?_
@@ -711,7 +712,7 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if tryRes.isPanic then abortEnv else emp))
       (DecExitPost rb0 rem (DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
         dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig subRes)) := by
@@ -773,7 +774,7 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+            CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
           hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48 (by omega) (by omega) hw0 hl40 rfl rfl (simdV10To15Eq_upd hs1)
           fun pa2 sa2 hpa2 hsa2 => Entails.trans (by sep_perm)
             (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := np') (tp' := tp') (pa := pa2) (sa := sa2) hsub_err (by omega) (by omega)))
@@ -843,7 +844,7 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
                     DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
                       (dirUpsert chIdPeers rName tr.remoteIdentityKey.publicKey.serialize) ∗
                     DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-                    CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2
+                    CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2
                   refine Entails.trans (by dsimp only [rest]; sep_perm : _ ⊢
                     (CliAddressRef m.Block remotePtr dqR rName rDev ∗
                       (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev)) ∗ rest) ?_
@@ -1071,7 +1072,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if loadedRes.isPanic then abortEnv else emp))
       (DecExitPost rb0 rem (DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
         dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig loadedRes)) := by
@@ -1087,7 +1088,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
         CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if loadedRes.isPanic then abortEnv else emp))
       hpl hctx hspF_al hf_bnd (by omega) hsm_ne hpv_lt hpv_24 hpv_ne hpv_al hpv_bnd hl336 hsp hx20 hx21 hx23 hx25 hx27 hsimd
       fun isNone rOut hopt q_sp q_23 hsO => ?_)
@@ -1108,7 +1109,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
           hpl hctx hproto.maxLogOff hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48
           (have := mallocPhysCost_le_linear 17; by omega) (have := mallocSlotsCost_le_const 17; by omega) q_sp hsO
           fun pa' sa' hpa' hsa' => Entails.trans (by sep_perm)
@@ -1144,7 +1145,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
             DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+            CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
             fsEntries dqFs entries ∗ (if loadedRes.isPanic then abortEnv else emp))
           (DecExitPost rb0 rem (DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
             dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig loadedRes))
@@ -1173,7 +1174,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
               DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
             hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48
             (have := mallocPhysCost_le_linear 17; by dsimp only [paCl]; omega)
             (have := mallocSlotsCost_le_const 17; by dsimp only [saCl]; omega) hcl_sp hcl_simd

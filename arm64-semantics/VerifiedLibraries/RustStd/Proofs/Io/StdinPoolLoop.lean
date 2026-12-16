@@ -11,14 +11,19 @@ module
 
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinPoolProbe
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndRead
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.StdinDefaultReadToEndV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdinDefaultReadToEndWpV4
 
 /-!
-# Heap-Generic `default_read_to_end::<Stdin>` Read & Growth Loop (`StdinPoolLoop`)
+# ProofLib V4 Staged-Heap `default_read_to_end::<Stdin>` Bridge (`StdinPoolLoop`)
 
-Generalizes the clamped `read` step (`+0x128..+0x178`), capacity growth step (`+0x1f8..+0x23c`),
-and strong-induction read/grow loop (`+0x118..+0x278`) of `default_read_to_end::<Stdin>` over
-arbitrary `(heap : Nat → Nat → SepProp)` and `(block : BitVec 64 → Nat → SepProp)`, enabling
-staged initialization heaps (`initHeap 2`) without duplicating a full `MallocngIface`.
+Connects the ProofLib V4 lowered certificate (`stdinDefaultReadToEnd_lower_l2`) and erased WP
+proof (`stdinDefaultReadToEnd_wp`) for `default_read_to_end::<Stdin>` over staged initialization
+heaps (`initHeap 1 → initHeap 2`) and arbitrary `block : BitVec 64 → Nat → SepProp`, enabling
+`StdinPool.default_read_to_end_pool_init_atom_ok` with zero low-level V1 symbolic execution.
 -/
 
 set_option autoImplicit false
@@ -29,891 +34,709 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
+open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
-attribute [local simp]
-  muslStdinReadSpec_frameX16 muslStdinReadSpec_frameX30
-  finishGrowReallocSpec_frameX16 finishGrowReallocSpec_frameX30
+/-- Generic staged-heap postcondition properties for `default_read_to_end::<Stdin>` under
+    arbitrary physical/slot slack floors `(physSlack, slotsSlack)`. -/
+def StdinPoolVecResultProps (oldPtr finalPtr : BitVec 64) (origStdin : List (BitVec 8))
+    (physAvail slotsAvail physSlack slotsSlack finalCap physFinal slotsFinal : Nat) : Prop :=
+  origStdin.length ≤ finalCap ∧
+  finalCap ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
+  finalPtr.toNat + finalCap ≤ 2 ^ 64 ∧
+  (finalCap = 0 →
+    origStdin = [] ∧ finalPtr = oldPtr ∧ physFinal = physAvail ∧ slotsFinal = slotsAvail) ∧
+  (finalCap ≠ 0 →
+    8 ≤ finalCap ∧ finalPtr ≠ 0#64 ∧ finalPtr.toNat % 16 = 0 ∧
+    finalPtr.toNat + finalCap ≤ USER_VA_LIMIT) ∧
+  physSlack ≤ physFinal ∧
+  physFinal ≤ physAvail ∧
+  slotsSlack ≤ slotsFinal ∧
+  slotsFinal ≤ slotsAvail
 
-/-! ## 1. Heap-Generic Clamped `read` Step (`+0x128..+0x178`) -/
-
-private theorem compl_zero64_pool : ~~~(0#64 : BitVec 64) = 0xffffffffffffffff#64 := by decide
-
-set_option maxRecDepth 8192 in
-private theorem bound_dr_364_pool : 364 + 4 ≤ defaultReadToEndAtom.bytes.length := by decide
-
-set_option maxRecDepth 8192 in
-private theorem noreloc_dr_364_pool : relocSiteAt defaultReadToEndAtom.relocs 364 = none := by decide
-
-set_option maxRecDepth 8192 in
-private theorem decode_dr_364_pool :
-    Arm64.decode (word32OfBytesLE defaultReadToEndAtom.bytes 364) =
-      some (.condSelect .W64 .CSINV (.gpr 25#5) (.gpr 20#5) .xzr .NE) := by decide
-
-private theorem eval_csinv_x25_pool (pc : BitVec 64) (r : MachineRegs)
-    (hp : r.pstate = logicalPState 0#32) :
-    evalPureInstr? pc (.condSelect .W64 .CSINV (.gpr 25#5) (.gpr 20#5) .xzr .NE) r =
-      some (pc + 4#64, { r with x25 := 0xffffffffffffffff#64 }) := by
-  have hcond : ConditionHolds .NE r.pstate = false := by rw [hp]; decide
-  dsimp only [evalPureInstr?, evalCondSelectPure]
-  rw [hcond]
-  simp +zetaHave only [Bool.false_eq_true, ↓reduceIte,
-    MachineRegs.readReg, MachineRegs.readReg64,
-    MachineRegs.writeReg, MachineRegs.writeReg64, MachineRegs.writeGpr,
-    BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, compl_zero64_pool]
-
-set_option maxHeartbeats 400000 in
-private theorem default_read_after_call_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (rb rb_ret : MachineRegs)
-    (vecPtr ptr : BitVec 64)
-    (cap physCur slotsCur stackRest : Nat)
-    (origStdin acc rem : List (BitVec 8))
-    (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hsp_bound : 144 ≤ rb.sp.toNat)
-    (hvec24 : vecPtr.toNat + 24 ≤ 2 ^ 64)
-    (hlen_lt : acc.length < cap)
-    (hcap_ge8 : 8 ≤ cap)
-    (hcap_max : cap ≤ Mallocng.Pure.MAX_MALLOC_REQ)
-    (_hptr_64 : ptr.toNat + cap ≤ 2 ^ 64)
-    (hacc_rem : acc ++ rem = origStdin)
-    (hret_sp : rb_ret.sp = rb.sp - 144#64)
-    (hret_0 : rb_ret.x0 =
-      BitVec.ofNat 64 (rem.take (min (cap - acc.length) MAX_RW_COUNT)).length)
-    (hret_19 : rb_ret.x19 = vecPtr)
-    (hret_22 : rb_ret.x22 = BitVec.ofNat 64 cap)
-    (hret_26 : rb_ret.x26 = 0#64)
-    (hret_27 : rb_ret.x27 = 0#64)
-    (hret_28 : rb_ret.x28 = BitVec.ofNat 64 acc.length)
-    (hsimd_ret : SimdCalleeSaved rb rb_ret)
-    (hk_done : ∀ r_done : MachineRegs,
-      r_done.x0 = 0#64 →
-      r_done.x1 = BitVec.ofNat 64 origStdin.length →
-      CalleeSavedPreserved rb r_done →
-      r_done.x30 = rb.x30 →
-      origStdin.length ≤ cap →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 616#64)
-        (ctx ∗ regsOwn r_done ∗ StackBelow rb.sp (stackRest + 144) ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (vecPtr + 8#64) .full ptr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
-          ptsTo ptr .full origStdin ∗
-          ptsToUninit (ptr + BitVec.ofNat 64 origStdin.length) (cap - origStdin.length) ∗
-          block ptr cap ∗
-          stdinStream [] ∗
-          heap physCur slotsCur ∗
-          Frame)
-        post)
-    (hk_cont : ∀ (r_next : MachineRegs) (acc' rem' : List (BitVec 8)),
-      r_next.sp = rb.sp - 144#64 →
-      r_next.x19 = vecPtr →
-      r_next.x22 = BitVec.ofNat 64 cap →
-      r_next.x25 = 0xffffffffffffffff#64 →
-      r_next.x26 = 0#64 →
-      r_next.x27 = 0#64 →
-      r_next.x28 = BitVec.ofNat 64 acc'.length →
-      SimdCalleeSaved rb r_next →
-      acc'.length ≤ cap →
-      acc' ++ rem' = origStdin →
-      rem'.length < rem.length →
-      ReadMaxInv cap 0xffffffffffffffff#64 →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 280#64)
-        (ctx ∗ regsOwn r_next ∗
-          defaultReadLoopScratch (rb.sp - 144#64) ∗
-          HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-          StackBelow (rb.sp - 144#64) stackRest ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (vecPtr + 8#64) .full ptr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc'.length) ∗
-          ptsTo ptr .full acc' ∗
-          ptsToUninit (ptr + BitVec.ofNat 64 acc'.length) (cap - acc'.length) ∗
-          block ptr cap ∗
-          stdinStream rem' ∗
-          heap physCur slotsCur ∗
-          Frame)
-        post) :
-    Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 340#64)
-      (ctx ∗ regsOwn rb_ret ∗
-        defaultReadLoopScratch (rb.sp - 144#64) ∗
-        HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗
-        ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (vecPtr + 8#64) .full ptr ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-        ptsTo ptr .full acc ∗
-        ptsTo (ptr + BitVec.ofNat 64 acc.length) .full
-          (rem.take (min (cap - acc.length) MAX_RW_COUNT)) ∗
-        ptsToUninit ((ptr + BitVec.ofNat 64 acc.length) +
-          BitVec.ofNat 64 (rem.take (min (cap - acc.length) MAX_RW_COUNT)).length)
-          ((cap - acc.length) - (rem.take (min (cap - acc.length) MAX_RW_COUNT)).length) ∗
-        block ptr cap ∗
-        stdinStream (rem.drop (min (cap - acc.length) MAX_RW_COUNT)) ∗
-        heap physCur slotsCur ∗
-        Frame)
-      post := by
-  have hsp0_al : (rb.sp - 144#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
-  have hfacts :=
-    read_step_bv_facts (ptr := ptr)
-      (rem := rem.take (min (cap - acc.length) MAX_RW_COUNT)) hlen_lt hcap_ge8 hcap_max
-  dsimp only at hfacts
-  rw [List.take_of_length_le (Nat.le_trans (List.length_take_le _ _) (Nat.min_le_left _ _))]
-    at hfacts
-  obtain ⟨_hspare_toNat, _hspare_lt_err, hno_err, hadd_len, hptr_add, hsub_spare,
-          happend_le64, happend_le_cap, _⟩ := hfacts
-  have hno_err_fn :
-      True → ¬ (BitVec.ofNat 64 (rem.take (min (cap - acc.length) MAX_RW_COUNT)).length + 1#64 == 0#64) = true :=
-    fun _ => hno_err
-  clear hno_err
-  have hpts_merge :
-      ptsTo ptr .full (acc ++ rem.take (min (cap - acc.length) MAX_RW_COUNT)) =
-        (ptsTo ptr .full acc ∗
-          ptsTo (ptr + BitVec.ofNat 64 acc.length) .full
-            (rem.take (min (cap - acc.length) MAX_RW_COUNT))) :=
-    ptsTo_append happend_le64
-  have hr_eq :
-      rb_ret = { rb_ret with
-        sp := rb.sp - 144#64,
-        x0 := BitVec.ofNat 64 (rem.take (min (cap - acc.length) MAX_RW_COUNT)).length,
-        x19 := vecPtr, x22 := BitVec.ofNat 64 cap, x26 := 0#64, x27 := 0#64,
-        x28 := BitVec.ofNat 64 acc.length } := by
-    cases rb_ret
-    dsimp at hret_sp hret_0 hret_19 hret_22 hret_26 hret_27 hret_28
-    subst_vars; rfl
-  conv => arg 3; arg 2; arg 1; rw [hr_eq]
-  clear hr_eq hret_sp hret_0 hret_19 hret_22 hret_26 hret_27 hret_28
-  generalize hsp0_eq : rb.sp - 144#64 = sp0 at hsp0_al ⊢
-  have hsp0_saved : True → rb.sp - 144#64 = sp0 := fun _ => hsp0_eq
-  clear hsp0_eq
-  sym_steps
-  sym_branch hbr_err
-  · exfalso
-    exact (hno_err_fn trivial) hbr_err
-  · sym_steps
-    conv => arg 3; simp only [hadd_len, ← List.length_append, hptr_add, hsub_spare]
-    by_cases hrem_nil : rem = []
-    · subst hrem_nil
-      have hacc_eq : acc = origStdin := by simpa using hacc_rem
-      subst hacc_eq
-      have hlen0 :
-          (List.take (min (cap - acc.length) MAX_RW_COUNT) ([] : List (BitVec 8))).length = 0 := by
-        simp
-      have h0bv : BitVec.ofNat 64 0 = 0#64 := rfl
-      conv =>
-        arg 3
-        simp only [List.take_nil, List.drop_nil, List.append_nil, List.length_nil,
-          hlen0, h0bv, BitVec.zero_add, ptsTo_nil, emp_sepConj, sepConj_emp, Nat.add_zero]
-      dsimp only [defaultReadLoopScratch]
-      sym_step; sym_step; sym_step; sym_step
-      conv => arg 3; simp only [BitVec.sub_zero]
-      refine Reaches.mono_pre
-        (P' := defaultReadLoopScratch sp0 ∗
-          (ctx ∗ regsOwn _ ∗ HiddenSep (defaultReadSavedStack sp0 rb) ∗
-            StackBelow sp0 stackRest ∗
-            ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-            ptsToU64 (vecPtr + 8#64) .full ptr ∗
-            ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-            ptsTo ptr .full acc ∗
-            ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-            block ptr cap ∗ stdinStream [] ∗ heap physCur slotsCur ∗ Frame))
-        (by dsimp only [defaultReadLoopScratch]; sep_cancel)
-        (reaches_reunite_scratch48 ?_)
-      refine Reaches.mono_pre
-        (P' := ctx ∗ regsOwn _ ∗ HiddenSep (defaultReadSavedStack sp0 rb) ∗
-          ptsToUninit sp0 48 ∗ StackBelow sp0 stackRest ∗
-          (ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-            ptsToU64 (vecPtr + 8#64) .full ptr ∗
-            ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-            ptsTo ptr .full acc ∗
-            ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-            block ptr cap ∗ stdinStream [] ∗ heap physCur slotsCur ∗ Frame))
-        (by sep_cancel) ?_
-      rw [← hsp0_saved trivial]
-      clear hsp0_saved hsp0_al
-      refine default_read_epilogue rb _ stackRest _ _ hcode hsp hsp_bound rfl ?_
-      refine reaches_let_regs_dr ?_; intro r_done
-      exact Reaches.mono_pre (by sep_cancel)
-        (hk_done r_done rfl rfl
-          ((hsimd_ret.of_simd_eq (r2 := r_done) rfl).to_csp
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
-          rfl (Nat.le_of_lt hlen_lt))
-    · have hacc'_rem' :
-          (acc ++ rem.take (min (cap - acc.length) MAX_RW_COUNT)) ++
-            rem.drop (min (cap - acc.length) MAX_RW_COUNT) = origStdin := by
-        rw [List.append_assoc, List.take_append_drop]; exact hacc_rem
-      have hmax_rw_pos : 0 < MAX_RW_COUNT := by decide
-      have hclamp_ge1 : 1 ≤ min (cap - acc.length) MAX_RW_COUNT :=
-        Nat.le_min.mpr ⟨by omega, hmax_rw_pos⟩
-      have hclamp_max : min (cap - acc.length) MAX_RW_COUNT ≤ Mallocng.Pure.MAX_MALLOC_REQ :=
-        Nat.le_trans (Nat.min_le_left _ _) (by omega)
-      sym_branch hbr_eof
-      · exfalso
-        have ⟨hch_ne0, _⟩ :=
-          chunk_nonempty_facts hclamp_ge1 hclamp_max hrem_nil
-        exact hch_ne0 hbr_eof
-      · have ⟨_, hrem'_lt⟩ :=
-          chunk_nonempty_facts hclamp_ge1 hclamp_max hrem_nil
-        sym_step
-        refine step_atom_pure_noReloc (off := 364) hcode
-          (by decide) bound_dr_364_pool noreloc_dr_364_pool (by decide)
-          decode_dr_364_pool (eval_csinv_x25_pool _ _ rfl) ?_
-        rw [BitVec.add_assoc]
-        conv => arg 2; arg 2; change 368#64
-        sym_steps
-        sym_branch hbr_full
-        · sym_step; sym_step
-          rw [← hsp0_saved trivial]
-          clear hsp0_saved hsp0_al
-          refine reaches_let_regs_dr ?_; intro r_next
-          exact Reaches.mono_pre
-            (by rw [hpts_merge]; sep_cancel)
-            (hk_cont r_next
-              (acc ++ rem.take (min (cap - acc.length) MAX_RW_COUNT))
-              (rem.drop (min (cap - acc.length) MAX_RW_COUNT))
-              rfl rfl rfl rfl rfl rfl rfl
-              (hsimd_ret.of_simd_eq (r2 := r_next) rfl)
-              happend_le_cap hacc'_rem' hrem'_lt (Or.inr rfl))
-        · sym_step
-          rw [← hsp0_saved trivial]
-          clear hsp0_saved hsp0_al
-          refine reaches_let_regs_dr ?_; intro r_next
-          exact Reaches.mono_pre
-            (by rw [hpts_merge]; sep_cancel)
-            (hk_cont r_next
-              (acc ++ rem.take (min (cap - acc.length) MAX_RW_COUNT))
-              (rem.drop (min (cap - acc.length) MAX_RW_COUNT))
-              rfl rfl rfl rfl rfl rfl rfl
-              (hsimd_ret.of_simd_eq (r2 := r_next) rfl)
-              happend_le_cap hacc'_rem' hrem'_lt (Or.inr rfl))
-
-set_option maxHeartbeats 400000 in
-theorem default_read_at_128_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (rb r : MachineRegs)
-    (vecPtr ptr readMax : BitVec 64)
-    (cap physCur slotsCur stackRest : Nat)
-    (origStdin acc rem : List (BitVec 8))
-    (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
-    (hven_read : pl.veneerAt defaultReadToEndAtom.id 0x150 = none)
-    (hread : ∀ rem', AbiCallOk onExit (pl.symAddr "read") ctx (muslStdinReadSpec rem'))
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hsp_bound : 144 ≤ rb.sp.toNat)
-    (hstack32 : 32 ≤ stackRest)
-    (hvec24 : vecPtr.toNat + 24 ≤ 2 ^ 64)
-    (hr_sp : r.sp = rb.sp - 144#64)
-    (hr_19 : r.x19 = vecPtr)
-    (hr_22 : r.x22 = BitVec.ofNat 64 cap)
-    (hr_23 : r.x23 = ptr)
-    (hr_25 : r.x25 = readMax)
-    (hr_26 : r.x26 = 0#64)
-    (hr_27 : r.x27 = 0#64)
-    (hr_28 : r.x28 = BitVec.ofNat 64 acc.length)
-    (hlen_lt : acc.length < cap)
-    (hcap_ge8 : 8 ≤ cap)
-    (hcap_max : cap ≤ Mallocng.Pure.MAX_MALLOC_REQ)
-    (hrmax : cap - acc.length ≤ readMax.toNat)
-    (hptr_64 : ptr.toNat + cap ≤ 2 ^ 64)
-    (hacc_rem : acc ++ rem = origStdin)
-    (hk_done : ∀ r_done : MachineRegs,
-      r_done.x0 = 0#64 →
-      r_done.x1 = BitVec.ofNat 64 origStdin.length →
-      CalleeSavedPreserved rb r_done →
-      r_done.x30 = rb.x30 →
-      origStdin.length ≤ cap →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 616#64)
-        (ctx ∗ regsOwn r_done ∗ StackBelow rb.sp (stackRest + 144) ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (vecPtr + 8#64) .full ptr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
-          ptsTo ptr .full origStdin ∗
-          ptsToUninit (ptr + BitVec.ofNat 64 origStdin.length) (cap - origStdin.length) ∗
-          block ptr cap ∗
-          stdinStream [] ∗
-          heap physCur slotsCur ∗
-          Frame)
-        post)
-    (hk_cont : ∀ (r_next : MachineRegs) (acc' rem' : List (BitVec 8)),
-      r_next.sp = rb.sp - 144#64 →
-      r_next.x19 = vecPtr →
-      r_next.x22 = BitVec.ofNat 64 cap →
-      r_next.x25 = 0xffffffffffffffff#64 →
-      r_next.x26 = 0#64 →
-      r_next.x27 = 0#64 →
-      r_next.x28 = BitVec.ofNat 64 acc'.length →
-      SimdCalleeSaved rb r_next →
-      acc'.length ≤ cap →
-      acc' ++ rem' = origStdin →
-      rem'.length < rem.length →
-      ReadMaxInv cap 0xffffffffffffffff#64 →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 280#64)
-        (ctx ∗ regsOwn r_next ∗
-          defaultReadLoopScratch (rb.sp - 144#64) ∗
-          HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-          StackBelow (rb.sp - 144#64) stackRest ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (vecPtr + 8#64) .full ptr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc'.length) ∗
-          ptsTo ptr .full acc' ∗
-          ptsToUninit (ptr + BitVec.ofNat 64 acc'.length) (cap - acc'.length) ∗
-          block ptr cap ∗
-          stdinStream rem' ∗
-          heap physCur slotsCur ∗
-          Frame)
-        post)
-    (hsimd_r : SimdCalleeSaved rb r) :
-    Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 296#64)
-      (ctx ∗ regsOwn r ∗
-        defaultReadLoopScratch (rb.sp - 144#64) ∗
-        HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗
-        ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (vecPtr + 8#64) .full ptr ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-        ptsTo ptr .full acc ∗
-        ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-        block ptr cap ∗
-        stdinStream rem ∗
-        heap physCur slotsCur ∗
-        Frame)
-      post := by
-  have hsp0_al : (rb.sp - 144#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
-  have hr_eq :
-      r = { r with
-        sp := rb.sp - 144#64, x19 := vecPtr, x22 := BitVec.ofNat 64 cap,
-        x23 := ptr, x25 := readMax, x26 := 0#64, x27 := 0#64,
-        x28 := BitVec.ofNat 64 acc.length } := by
-    cases r; dsimp at hr_sp hr_19 hr_22 hr_23 hr_25 hr_26 hr_27 hr_28; subst_vars; rfl
-  conv => arg 3; arg 2; arg 1; rw [hr_eq]
-  clear hr_eq hr_sp hr_19 hr_22 hr_23 hr_25 hr_26 hr_27 hr_28
-  generalize hsp0_eq : rb.sp - 144#64 = sp0 at hsp0_al ⊢
-  have hsp0_saved : True → rb.sp - 144#64 = sp0 := fun _ => hsp0_eq
-  clear hsp0_eq
-  sym_steps
-  have hclamp := Pure.defaultReadClamp_bv_eq (Nat.le_of_lt hlen_lt) hcap_max hrmax
-  dsimp only at hclamp
-  conv => arg 3; arg 2; arg 1; simp only [conditionHolds_CC_subPState, hclamp]
-  clear hclamp
-  have hfacts :=
-    read_step_bv_facts (ptr := ptr)
-      (rem := rem.take (min (cap - acc.length) MAX_RW_COUNT)) hlen_lt hcap_ge8 hcap_max
-  dsimp only at hfacts
-  rw [List.take_of_length_le (Nat.le_trans (List.length_take_le _ _) (Nat.min_le_left _ _))]
-    at hfacts
-  obtain ⟨hspare_toNat, hspare_lt_err, _, _, hptr_add, _⟩ := hfacts
-  have hspare_nz :
-      BitVec.ofNat 64 (cap - acc.length) = 0#64 →
-        (ptr + BitVec.ofNat 64 acc.length).toNat ≤ USER_VA_LIMIT := by
-    intro h0
-    have ht := congrArg BitVec.toNat h0
-    rw [hspare_toNat] at ht
-    change cap - acc.length = 0 at ht
-    omega
-  have hread_pre :
-      (0#64 : BitVec 64).truncate 32 = 0#32 ∧
-      BitVec.ofNat 64 (cap - acc.length) < syscallErrThreshold ∧
-      (BitVec.ofNat 64 (cap - acc.length) = 0#64 →
-        (ptr + BitVec.ofNat 64 acc.length).toNat ≤ USER_VA_LIMIT) :=
-    ⟨rfl, hspare_lt_err, hspare_nz⟩
-  have hread_rem := hread rem
-  rw [show stackRest = 32 + (stackRest - 32) by omega]
-  conv =>
-    arg 3
-    rw [show ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) =
-      ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (BitVec.ofNat 64 (cap - acc.length)).toNat
-      by rw [hspare_toNat]]
-  sym_call hread_rem
-  rw [show 32 + (stackRest - 32) = stackRest by omega]
-  clear hread_pre hspare_nz hread_rem hspare_lt_err
-  conv =>
-    arg 3
-    simp only [hspare_toNat, ← List.length_append, ← hptr_add]
-  refine reaches_pure_4th_dr fun hx0_read => ?_
-  have hsimd_ret : SimdCalleeSaved rb rb_ret :=
-    hsimd_r.trans_csp hcs rfl rfl rfl rfl rfl rfl rfl rfl
-  rw [← hsp0_saved trivial] at hcs ⊢
-  clear hsp0_saved hsp0_al hptr_add
-  refine reaches_let_regs_dr ?_; intro r_after
-  exact Reaches.mono_pre (by sep_cancel)
-    (default_read_after_call_gen heap block rb r_after vecPtr ptr cap physCur slotsCur stackRest
-      origStdin acc rem Frame post hcode hsp hsp_bound hvec24 hlen_lt hcap_ge8 hcap_max
-      hptr_64 hacc_rem rfl hx0_read rfl rfl rfl rfl rfl
-      (hsimd_ret.of_simd_eq (r2 := r_after) rfl) hk_done hk_cont)
-
-/-! ## 2. Heap-Generic Capacity Growth Step at `+0x1f8` (`504#64`) -/
-
-private theorem ubfm_lsl1_eq_pool (v : BitVec 64) :
-    (if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then v <<< 1
-     else (v &&& BitVec.ofNat 64 (Nat.shiftLeft 1 63 - 1)) <<< 1) = v <<< 1 := by
-  have hc : (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true := by decide
-  rw [hc]; rfl
-
-private theorem w32_one_eq_pool : BitVec.zeroExtend 64 (BitVec.truncate 32 1#64) = 1#64 := rfl
-
-private theorem ptsToU64_pair_eq_dr_pool (addr a b : BitVec 64) :
-    (ptsToU64 addr .full a ∗ ptsToU64 (addr + 8#64) .full b) =
-      ptsTo addr .full (leBytes64 a ++ leBytes64 b) := by
-  have hlen1 : (leBytes64 a).length = 8 := by simp [leBytes64]
-  have hlen2 : (leBytes64 b).length = 8 := by simp [leBytes64]
-  have happ := ptsTo_append (addr := addr) (dq := .full) (bs1 := leBytes64 a) (bs2 := leBytes64 b)
-    (by rw [hlen1, hlen2]; decide)
-  rw [hlen1] at happ
-  exact happ.symm
-
-set_option maxHeartbeats 400000 in
-theorem default_read_grow_at_1f8_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (rb r : MachineRegs)
-    (vecPtr ptr readMax : BitVec 64)
-    (fuel cap physCur slotsCur physSlack slotsSlack reallocStackNeed stackRest : Nat)
-    (origStdin acc rem : List (BitVec 8))
-    (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
-    (hcode_fg : ctx ⊢ CodeAtomLoaded finishGrowAtom pl)
-    (hven_fg : pl.veneerAt defaultReadToEndAtom.id 0x220 = none)
-    (hven_realloc : pl.veneerAt finishGrowAtom.id 0x58 = none)
-    (hrealloc :
-      ∀ (oldPtr : BitVec 64) (bs : List (BitVec 8)) (oldReq pAvail sAvail : Nat),
-        AbiCallOk onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc")
-          ctx (rdlReallocGrowSpec heap block oldPtr bs oldReq pAvail sAvail reallocStackNeed))
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hsp_bound : 144 ≤ rb.sp.toNat)
-    (hstack_fg : 48 + reallocStackNeed ≤ stackRest)
-    (hvec24 : vecPtr.toNat + 24 ≤ 2 ^ 64)
-    (hr_sp : r.sp = rb.sp - 144#64)
-    (hr_19 : r.x19 = vecPtr)
-    (hr_22 : r.x22 = BitVec.ofNat 64 cap)
-    (hr_23 : r.x23 = ptr)
-    (hr_25 : r.x25 = readMax)
-    (hr_26 : r.x26 = 0#64)
-    (hr_27 : r.x27 = 0#64)
-    (hr_28 : r.x28 = BitVec.ofNat 64 acc.length)
-    (hsimd_r : SimdCalleeSaved rb r)
-    (hlen_eq : acc.length = cap)
-    (hcap_ge8 : 8 ≤ cap)
-    (hptr_ne0 : ptr ≠ 0#64)
-    (horig_max : origStdin.length ≤ Pure.MAX_STDIN_LEN)
-    (hacc_rem : acc ++ rem = origStdin)
-    (hphys : Pure.growLoopPhysNeed (fuel + 1) cap origStdin.length + physSlack ≤ physCur)
-    (hslots : Pure.growLoopSlotsNeed (fuel + 1) cap origStdin.length + slotsSlack ≤ slotsCur)
-    (hk : ∀ (r' : MachineRegs) (newPtr : BitVec 64) (physNext slotsNext : Nat),
-      let newCap := Pure.defaultReadGrowCap cap
-      r'.sp = rb.sp - 144#64 →
-      r'.x19 = vecPtr →
-      r'.x22 = BitVec.ofNat 64 newCap →
-      r'.x23 = newPtr →
-      r'.x25 = readMax →
-      r'.x26 = 0#64 →
-      r'.x27 = 0#64 →
-      r'.x28 = BitVec.ofNat 64 acc.length →
-      SimdCalleeSaved rb r' →
-      acc.length < newCap →
-      8 ≤ newCap →
-      newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ →
-      newPtr ≠ 0#64 →
-      newPtr.toNat % 16 = 0 →
-      newPtr.toNat + newCap ≤ USER_VA_LIMIT →
-      newPtr.toNat + newCap ≤ 2 ^ 64 →
-      Pure.growLoopPhysNeed fuel newCap origStdin.length + physSlack ≤ physNext →
-      Pure.growLoopSlotsNeed fuel newCap origStdin.length + slotsSlack ≤ slotsNext →
-      physNext ≤ physCur →
-      slotsNext ≤ slotsCur →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 296#64)
-        (ctx ∗ regsOwn r' ∗
-          defaultReadLoopScratch (rb.sp - 144#64) ∗
-          HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-          StackBelow (rb.sp - 144#64) stackRest ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 newCap) ∗
-          ptsToU64 (vecPtr + 8#64) .full newPtr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-          ptsTo newPtr .full acc ∗
-          ptsToUninit (newPtr + BitVec.ofNat 64 acc.length) (newCap - acc.length) ∗
-          block newPtr newCap ∗
-          stdinStream rem ∗
-          heap physNext slotsNext ∗
-          Frame)
-        post) :
-    Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 504#64)
-      (ctx ∗ regsOwn r ∗
-        defaultReadLoopScratch (rb.sp - 144#64) ∗
-        HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗
-        ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-        ptsToU64 (vecPtr + 8#64) .full ptr ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-        ptsTo ptr .full acc ∗
-        ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-        block ptr cap ∗
-        stdinStream rem ∗
-        heap physCur slotsCur ∗
-        Frame)
-      post := by
-  have hsp0_al : (rb.sp - 144#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
-  have hout24 : ((rb.sp - 144#64) + 24#64).toNat + 24 ≤ 2 ^ 64 := (sp0_outPtr_bounds hsp_bound).2
-  have hcap_le_orig : cap ≤ origStdin.length := by
-    have := congrArg List.length hacc_rem
-    rw [List.length_append] at this
-    omega
-  let newCap := Pure.defaultReadGrowCap cap
-  have hnew_max : newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ :=
-    Pure.defaultReadGrowCap_le_max_malloc_req hcap_le_orig horig_max
-  have hnew_gt : cap < newCap := Pure.defaultReadGrowCap_gt cap
-  have ⟨hphys_cost, hphys_next⟩ := Pure.growLoopPhysNeed_step_slack hcap_le_orig hphys
-  have ⟨hslots_cost, hslots_next⟩ := Pure.growLoopSlotsNeed_step_slack hcap_le_orig hslots
-  have hmax_val : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
-  have hcap_lt64 : cap < 2 ^ 64 := by omega
-  have hnew_lt64 : newCap < 2 ^ 64 := by omega
-  have hold_mul : 1 * (BitVec.ofNat 64 cap).toNat = cap := by
-    rw [Nat.one_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
-  have hnew_mul : 1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat = Pure.defaultReadGrowCap cap := by
-    rw [Nat.one_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnew_lt64]
-  have hcap_ne0 : BitVec.ofNat 64 cap ≠ 0#64 := by
-    intro h0
-    have ht := congrArg BitVec.toNat h0
-    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64] at ht
-    omega
-  have hr_eq :
-      r = { r with
-        sp := rb.sp - 144#64, x19 := vecPtr, x22 := BitVec.ofNat 64 cap,
-        x23 := ptr, x25 := readMax, x26 := 0#64, x27 := 0#64,
-        x28 := BitVec.ofNat 64 acc.length } := by
-    cases r; dsimp at hr_sp hr_19 hr_22 hr_23 hr_25 hr_26 hr_27 hr_28; subst_vars; rfl
-  conv => arg 3; arg 2; arg 1; rw [hr_eq]
-  clear hr_eq hr_sp hr_19 hr_22 hr_23 hr_25 hr_26 hr_27 hr_28
-  dsimp only [defaultReadLoopScratch]
-  generalize hsp0_eq : rb.sp - 144#64 = sp0 at hsp0_al hout24 ⊢
-  have hsp0_saved : True → rb.sp - 144#64 = sp0 := fun _ => hsp0_eq
-  clear hsp0_eq
-  sym_steps
-  have hgrow_bv := Pure.defaultReadGrowCap_bv_eq (Nat.le_trans hcap_le_orig horig_max)
-  dsimp only at hgrow_bv
-  conv => arg 3; arg 2; arg 1; simp only [ubfm_lsl1_eq_pool, conditionHolds_HI_subPState, hgrow_bv, w32_one_eq_pool]
-  clear hgrow_bv
-  have hout24_le : (sp0 + 24#64).toNat ≤ 18446744073709551592 := by omega
-  have hfg := finish_grow_realloc_gen_atom_ok heap block (sp0 + 24#64) ptr acc
-    physCur slotsCur reallocStackNeed
-    hcode_fg hven_realloc (fun oldReq => hrealloc ptr acc oldReq physCur slotsCur)
-  have hfg_pre :
-      True ∧
-      (sp0 + 24#64).toNat ≤ 18446744073709551592 ∧
-      BitVec.ofNat 64 cap ≠ 0#64 ∧
-      True ∧
-      ptr ≠ 0#64 ∧
-      acc.length ≤ 1 * (BitVec.ofNat 64 cap).toNat ∧
-      1 * (BitVec.ofNat 64 cap).toNat ≤ 1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat ∧
-      1 ≤ 1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat ∧
-      1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧
-      True ∧
-      1 ≤ 1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat ∧
-      Mallocng.Pure.reallocPhysCost (1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat) ≤ physCur ∧
-      Mallocng.Pure.reallocSlotsCost (1 * (BitVec.ofNat 64 (Pure.defaultReadGrowCap cap)).toNat) ≤ slotsCur := by
-    dsimp only [newCap] at hnew_max hnew_gt
-    rw [hold_mul, hnew_mul]
-    exact ⟨trivial, hout24_le, hcap_ne0, trivial, hptr_ne0, by omega, by omega, by omega,
-      hnew_max, trivial, by omega, hphys_cost, hslots_cost⟩
-  rw [show stackRest = (48 + reallocStackNeed) + (stackRest - (48 + reallocStackNeed)) by omega]
-  conv =>
-    arg 3
-    rw [show cap - acc.length = 1 * (BitVec.ofNat 64 cap).toNat - acc.length by rw [hold_mul]]
-    rw [show block ptr cap = block ptr (1 * (BitVec.ofNat 64 cap).toNat) by rw [hold_mul]]
-  sym_call hfg
-  rw [show (48 + reallocStackNeed) + (stackRest - (48 + reallocStackNeed)) = stackRest by omega]
-  clear hfg hfg_pre hout24_le
-  conv => arg 3; simp only [hold_mul, hnew_mul]
-  refine reaches_pure_4th_dr fun ⟨hnew_ne0, hnew_al, hnew_va, hnew_64⟩ => ?_
-  have hsimd_ret : SimdCalleeSaved rb rb_ret :=
-    hsimd_r.trans_csp hcs rfl rfl rfl rfl rfl rfl rfl rfl
-  have hr_ret_eq :
-      rb_ret = { rb_ret with
-        sp := sp0, x19 := vecPtr, x24 := BitVec.ofNat 64 newCap,
-        x25 := readMax, x26 := 0#64, x27 := 0#64,
-        x28 := BitVec.ofNat 64 acc.length } := by
-    have hsp_r := hcs.sp_eq; have h19_r := hcs.x19_eq; have h24_r := hcs.x24_eq
-    have h25_r := hcs.x25_eq; have h26_r := hcs.x26_eq; have h27_r := hcs.x27_eq
-    have h28_r := hcs.x28_eq
-    cases rb_ret
-    dsimp at hsp_r h19_r h24_r h25_r h26_r h27_r h28_r
-    subst_vars; rfl
-  conv => arg 3; arg 2; arg 1; rw [hr_ret_eq]
-  clear hr_ret_eq hcs hsimd_r
-  sym_steps to 0x128
-  refine Reaches.mono_pre
-    (P' := ptsToU64 (sp0 + 24#64) .full 0#64 ∗
-      ptsToU64 ((sp0 + 24#64) + 8#64) .full rb_ret.x0 ∗
-      ptsToU64 ((sp0 + 24#64) + 16#64) .full (BitVec.ofNat 64 newCap) ∗
-      (ctx ∗ regsOwn _ ∗
-        ptsToU64 sp0 .full 0#64 ∗
-        ptsTo (sp0 + 8#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-        HiddenSep (defaultReadSavedStack sp0 rb) ∗
-        StackBelow sp0 stackRest ∗
-        ptsToU64 vecPtr .full (BitVec.ofNat 64 newCap) ∗
-        ptsToU64 (vecPtr + 8#64) .full rb_ret.x0 ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-        ptsTo rb_ret.x0 .full acc ∗
-        ptsToUninit (rb_ret.x0 + BitVec.ofNat 64 acc.length) (newCap - acc.length) ∗
-        block rb_ret.x0 newCap ∗
-        stdinStream rem ∗
-        heap (physCur - Mallocng.Pure.reallocPhysCost newCap + Mallocng.Pure.freePhysRefund cap)
-          (slotsCur - Mallocng.Pure.reallocSlotsCost newCap) ∗
-        Frame))
-    (by dsimp only [newCap]; simp only [BitVec.add_assoc]; sep_cancel)
-    (reaches_reunite_out24 ?_)
-  rw [← hsp0_saved trivial]
-  clear hsp0_saved hsp0_al hout24
-  have href_le : Mallocng.Pure.freePhysRefund cap ≤ Mallocng.Pure.reallocPhysCost newCap :=
-    Mallocng.Pure.freePhysRefund_le_mallocPhysCost (Nat.le_of_lt hnew_gt)
-  dsimp only [newCap] at hnew_max hnew_gt hnew_lt64 href_le
-  refine Reaches.mono_pre
-    (P' := ctx ∗ regsOwn _ ∗
-      (defaultReadLoopScratch (rb.sp - 144#64) ∗
-        HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-        StackBelow (rb.sp - 144#64) stackRest ∗
-        ptsToU64 vecPtr .full (BitVec.ofNat 64 newCap) ∗
-        ptsToU64 (vecPtr + 8#64) .full rb_ret.x0 ∗
-        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-        ptsTo rb_ret.x0 .full acc ∗
-        ptsToUninit (rb_ret.x0 + BitVec.ofNat 64 acc.length) (newCap - acc.length) ∗
-        block rb_ret.x0 newCap ∗
-        stdinStream rem ∗
-        heap (physCur - Mallocng.Pure.reallocPhysCost newCap + Mallocng.Pure.freePhysRefund cap)
-          (slotsCur - Mallocng.Pure.reallocSlotsCost newCap) ∗
-        Frame))
-    (by dsimp only [defaultReadLoopScratch, newCap]; sep_cancel) ?_
-  refine reaches_let_regs_dr ?_; intro r'
-  exact Reaches.mono_pre
-    (by sep_cancel)
-    (hk r' rb_ret.x0
-      (physCur - Mallocng.Pure.reallocPhysCost newCap + Mallocng.Pure.freePhysRefund cap)
-      (slotsCur - Mallocng.Pure.reallocSlotsCost newCap)
-      rfl rfl rfl rfl rfl rfl rfl rfl
-      (hsimd_ret.of_simd_eq (r2 := r') rfl)
-      (by omega) (by omega) hnew_max hnew_ne0 hnew_al hnew_va hnew_64
-      hphys_next hslots_next (by dsimp only [newCap]; omega) (by dsimp only [newCap]; omega))
-
-/-! ## 3. Heap-Generic Strong-Induction Read/Grow Loop from `+0x118` (`280#64`) -/
-
-set_option maxHeartbeats 400000 in
-theorem default_read_loop_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (rb : MachineRegs)
-    (vecPtr : BitVec 64)
-    (physStart slotsStart physSlack slotsSlack reallocStackNeed stackRest : Nat)
+/-- Generic staged-heap `AbiSpec` for `default_read_to_end::<Stdin>` stepping `initHeap 1` to
+    `initHeap 2` with slack floors `(physSlack, slotsSlack)`. -/
+def defaultReadToEndPoolV4Spec (initHeap : Nat → Nat → Nat → SepProp)
+    (block : BitVec 64 → Nat → SepProp) (vecPtr oldPtr : BitVec 64)
     (origStdin : List (BitVec 8))
-    (Frame : SepProp) (post : BitVec 64 → SepProp)
-    (hcode : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
+    (physAvail slotsAvail physSlack slotsSlack allocStackNeed reallocStackNeed : Nat) : AbiSpec where
+  stackNeed := 144 + defaultReadToEndStackRest allocStackNeed reallocStackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = vecPtr ∧
+      rb.x1 = 0#64 ∧
+      vecPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      origStdin.length ≤ Pure.MAX_STDIN_LEN ∧
+      (origStdin ≠ [] →
+        let n0 := (origStdin.take 32).length
+        let cap0 := Pure.rawVecGrowCap 0 n0
+        Mallocng.Pure.mallocPhysCost cap0 +
+          Pure.growLoopPhysNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + physSlack ≤ physAvail ∧
+        Mallocng.Pure.mallocSlotsCost cap0 +
+          Pure.growLoopSlotsNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + slotsSlack ≤ slotsAvail) ∧
+      (origStdin = [] → physSlack ≤ physAvail ∧ slotsSlack ≤ slotsAvail)⌝ ∗
+    ptsToU64 vecPtr .full 0#64 ∗
+    ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+    ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
+    stdinStream origStdin ∗
+    initHeap 1 physAvail slotsAvail
+  post := fun _ rb' =>
+    ∃ₛ finalCap : Nat, ∃ₛ finalPtr : BitVec 64, ∃ₛ physFinal : Nat, ∃ₛ slotsFinal : Nat,
+      ⌜rb'.x0 = 0#64 ∧
+        rb'.x1 = BitVec.ofNat 64 origStdin.length ∧
+        StdinPoolVecResultProps oldPtr finalPtr origStdin
+          physAvail slotsAvail physSlack slotsSlack finalCap physFinal slotsFinal⌝ ∗
+      ptsToU64 vecPtr .full (BitVec.ofNat 64 finalCap) ∗
+      ptsToU64 (vecPtr + 8#64) .full finalPtr ∗
+      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
+      ptsTo finalPtr .full origStdin ∗
+      ptsToUninit (finalPtr + BitVec.ofNat 64 origStdin.length) (finalCap - origStdin.length) ∗
+      (if finalCap = 0 then emp else block finalPtr finalCap) ∗
+      stdinStream [] ∗
+      initHeap 2 physFinal slotsFinal
+
+#derive_abi_frames defaultReadToEndPoolV4Spec
+
+private theorem abiCallOk_frame_r_pool {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {s : AbiSpec} (F : SepProp)
+    (hok : AbiCallOk onExit entry ctx s) :
+    AbiCallOk onExit entry ctx
+      { stackNeed := s.stackNeed
+        pre := fun rb => s.pre rb ∗ F
+        post := fun rb rb' => s.post rb rb' ∗ F } := by
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  have h1 := Reaches.frame F (hok rb s.stackNeed hsp (Nat.le_refl _))
+  refine Reaches.mono_post (fun pc' => ?_)
+    (Reaches.mono_pre (by dsimp only; sep_cancel) h1)
+  rw [sepConj_assoc]
+  refine sepConj_mono_right _ ?_
+  rw [sepExists_sepConj_left]
+  refine sepExists_mono fun rb' => ?_
+  dsimp only; sep_cancel
+
+private theorem abiCallOk_bupd_pre_pool {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {s1 s2 : AbiSpec}
+    (hstack : s1.stackNeed ≤ s2.stackNeed)
+    (hpre : ∀ rb, s2.pre rb ⊢ |==> s1.pre rb)
+    (hpost : ∀ rb rb', s1.post rb rb' ⊢ s2.post rb rb')
+    (hok : AbiCallOk onExit entry ctx s1) :
+    AbiCallOk onExit entry ctx s2 := by
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  refine Reaches.bupd_left
+    (Entails.trans (by sep_cancel : _ ⊢ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp s2.stackNeed) ∗ s2.pre rb)
+      (Entails.trans (sepConj_mono_right (ctx ∗ regsOwn rb ∗ StackBelow rb.sp s2.stackNeed) (hpre rb))
+        (bupd_frame_l _ _))) ?_
+  have h1 := hok rb s2.stackNeed hsp hstack
+  refine Reaches.mono_post (fun pc' => ?_)
+    (Reaches.mono_pre (by sep_cancel) h1)
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+  refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+  exact Entails.trans (by sep_cancel) (hpost rb rb')
+
+private theorem sepExists4_intro_pool {α β γ δ : Type} (Φ : α → β → γ → δ → SepProp)
+    (a : α) (b : β) (c : γ) (d : δ) :
+    Φ a b c d ⊢ ∃ₛ x, ∃ₛ y, ∃ₛ z, ∃ₛ w, Φ x y z w :=
+  Entails.trans (sepExists_intro (fun w => Φ a b c w) d)
+    (Entails.trans (sepExists_intro (fun z => ∃ₛ w, Φ a b z w) c)
+      (Entails.trans (sepExists_intro (fun y => ∃ₛ z, ∃ₛ w, Φ a y z w) b)
+        (sepExists_intro (fun x => ∃ₛ y, ∃ₛ z, ∃ₛ w, Φ x y z w) a)))
+
+private theorem max_malloc_req_lt_err_pool {n : Nat}
+    (hle : n ≤ Mallocng.Pure.MAX_MALLOC_REQ) :
+    BitVec.ofNat 64 n < syscallErrThreshold := by
+  have hmax : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
+  have hthr : syscallErrThreshold.toNat = 2 ^ 64 - 4095 := by decide
+  rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hthr]
+  omega
+
+/-- ProofLib V4 staged-heap theorem for `default_read_to_end::<Stdin>` (`initHeap 1 → initHeap 2`). -/
+theorem default_read_to_end_pool_v4_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (initHeap : Nat → Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
+    (vecPtr oldPtr : BitVec 64) (origStdin : List (BitVec 8))
+    (physAvail slotsAvail physSlack slotsSlack allocStackNeed reallocStackNeed : Nat)
+    (hcode_dr : ctx ⊢ CodeAtomLoaded defaultReadToEndAtom pl)
+    (hcode_probe : ctx ⊢ CodeAtomLoaded smallProbeReadAtom pl)
+    (hcode_res : ctx ⊢ CodeAtomLoaded doReserveU8Atom pl)
     (hcode_fg : ctx ⊢ CodeAtomLoaded finishGrowAtom pl)
-    (hven_read : pl.veneerAt defaultReadToEndAtom.id 0x150 = none)
-    (hven_fg : pl.veneerAt defaultReadToEndAtom.id 0x220 = none)
-    (hven_realloc : pl.veneerAt finishGrowAtom.id 0x58 = none)
+    (hven_dr_probe : pl.veneerAt defaultReadToEndAtom.id 0x90 = none)
+    (hven_dr_read : pl.veneerAt defaultReadToEndAtom.id 0x150 = none)
+    (hven_dr_fg : pl.veneerAt defaultReadToEndAtom.id 0x220 = none)
+    (hven_probe_read : pl.veneerAt smallProbeReadAtom.id 0x38 = none)
+    (hven_probe_mc : pl.veneerAt smallProbeReadAtom.id 0x78 = none)
+    (hven_probe_res : pl.veneerAt smallProbeReadAtom.id 0x154 = none)
+    (hven_res_fg : pl.veneerAt doReserveU8Atom.id 0x54 = none)
+    (hven_fg_shim : pl.veneerAt finishGrowAtom.id 0x68 = none)
+    (hven_fg_alloc : pl.veneerAt finishGrowAtom.id 0x74 = none)
+    (hven_fg_realloc : pl.veneerAt finishGrowAtom.id 0x58 = none)
+    (hmono12 : ∀ pa sa : Nat, initHeap 1 pa sa ⊢ initHeap 2 pa sa)
     (hread : ∀ rem', AbiCallOk onExit (pl.symAddr "read") ctx (muslStdinReadSpec rem'))
-    (hrealloc :
-      ∀ (oldPtr : BitVec 64) (bs : List (BitVec 8)) (oldReq pAvail sAvail : Nat),
-        AbiCallOk onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc")
-          ctx (rdlReallocGrowSpec heap block oldPtr bs oldReq pAvail sAvail reallocStackNeed))
-    (hsp : rb.sp.toNat % 16 = 0)
-    (hsp_bound : 144 ≤ rb.sp.toNat)
-    (hstack_need : 48 + reallocStackNeed ≤ stackRest)
-    (hvec24 : vecPtr.toNat + 24 ≤ 2 ^ 64)
-    (horig_max : origStdin.length ≤ Pure.MAX_STDIN_LEN)
-    (hk_done : ∀ (r_done : MachineRegs) (finalCap physFinal slotsFinal : Nat) (finalPtr : BitVec 64),
-      r_done.x0 = 0#64 →
-      r_done.x1 = BitVec.ofNat 64 origStdin.length →
-      CalleeSavedPreserved rb r_done →
-      r_done.x30 = rb.x30 →
-      8 ≤ finalCap →
-      finalCap ≤ Mallocng.Pure.MAX_MALLOC_REQ →
-      origStdin.length ≤ finalCap →
-      finalPtr ≠ 0#64 →
-      finalPtr.toNat % 16 = 0 →
-      finalPtr.toNat + finalCap ≤ USER_VA_LIMIT →
-      finalPtr.toNat + finalCap ≤ 2 ^ 64 →
-      physSlack ≤ physFinal →
-      slotsSlack ≤ slotsFinal →
-      physFinal ≤ physStart →
-      slotsFinal ≤ slotsStart →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 616#64)
-        (ctx ∗ regsOwn r_done ∗ StackBelow rb.sp (stackRest + 144) ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 finalCap) ∗
-          ptsToU64 (vecPtr + 8#64) .full finalPtr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
-          ptsTo finalPtr .full origStdin ∗
-          ptsToUninit (finalPtr + BitVec.ofNat 64 origStdin.length) (finalCap - origStdin.length) ∗
-          block finalPtr finalCap ∗
+    (hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx
+      (memcpyUninitSpec .full (origStdin.take 32)))
+    (hshim : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+      ctx rustNoAllocShimSpec)
+    (halloc : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
+      ctx (rdlAllocInitStepSpec initHeap block 1 physAvail slotsAvail allocStackNeed))
+    (hrealloc : ∀ (oldP : BitVec 64) (bs : List (BitVec 8)) (oldReq pAvail sAvail : Nat),
+      AbiCallOk onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc")
+        ctx (rdlReallocGrowSpec (initHeap 2) block oldP bs oldReq pAvail sAvail reallocStackNeed)) :
+    AbiCallOk onExit (pl.atomAddr defaultReadToEndAtom.id) ctx
+      (defaultReadToEndPoolV4Spec initHeap block vecPtr oldPtr origStdin
+        physAvail slotsAvail physSlack slotsSlack allocStackNeed reallocStackNeed) := by
+  let chunk0 := origStdin.take 32
+  let cap0 := Pure.rawVecGrowCap 0 chunk0.length
+  let phys1 := physAvail - Mallocng.Pure.mallocPhysCost cap0
+  let slots1 := slotsAvail - Mallocng.Pure.mallocSlotsCost cap0
+  let probeV4 : V4CallSpec SepProp :=
+    if origStdin = [] then
+      { cc := ccId_gpr 1 2
+        pre := fun args =>
+          ⌜args = [.int .w64 vecPtr] ∧ vecPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+          ptsToU64 vecPtr .full 0#64 ∗
+          ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+          ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
           stdinStream [] ∗
-          heap physFinal slotsFinal ∗
-          Frame)
-        post) :
-    ∀ (fuel cap physCur slotsCur : Nat) (r : MachineRegs) (ptr readMax : BitVec 64)
-      (acc rem : List (BitVec 8)),
-      r.sp = rb.sp - 144#64 →
-      r.x19 = vecPtr →
-      r.x22 = BitVec.ofNat 64 cap →
-      r.x25 = readMax →
-      r.x26 = 0#64 →
-      r.x27 = 0#64 →
-      r.x28 = BitVec.ofNat 64 acc.length →
-      SimdCalleeSaved rb r →
-      acc.length ≤ cap →
-      8 ≤ cap →
-      cap ≤ Mallocng.Pure.MAX_MALLOC_REQ →
-      ReadMaxInv cap readMax →
-      ptr ≠ 0#64 →
-      ptr.toNat % 16 = 0 →
-      ptr.toNat + cap ≤ USER_VA_LIMIT →
-      ptr.toNat + cap ≤ 2 ^ 64 →
-      acc ++ rem = origStdin →
-      origStdin.length < cap * 2 ^ fuel →
-      Pure.growLoopPhysNeed fuel cap origStdin.length + physSlack ≤ physCur →
-      Pure.growLoopSlotsNeed fuel cap origStdin.length + slotsSlack ≤ slotsCur →
-      physCur ≤ physStart →
-      slotsCur ≤ slotsStart →
-      Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 280#64)
-        (ctx ∗ regsOwn r ∗
-          defaultReadLoopScratch (rb.sp - 144#64) ∗
-          HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-          StackBelow (rb.sp - 144#64) stackRest ∗
-          ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (vecPtr + 8#64) .full ptr ∗
-          ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-          ptsTo ptr .full acc ∗
-          ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-          block ptr cap ∗
-          stdinStream rem ∗
-          heap physCur slotsCur ∗
-          Frame)
-        post := by
-  have hMain :
-      ∀ n : Nat,
-      ∀ (fuel cap physCur slotsCur : Nat) (r : MachineRegs) (ptr readMax : BitVec 64)
-        (acc rem : List (BitVec 8)),
-        fuel + rem.length = n →
-        r.sp = rb.sp - 144#64 →
-        r.x19 = vecPtr →
-        r.x22 = BitVec.ofNat 64 cap →
-        r.x25 = readMax →
-        r.x26 = 0#64 →
-        r.x27 = 0#64 →
-        r.x28 = BitVec.ofNat 64 acc.length →
-        SimdCalleeSaved rb r →
-        acc.length ≤ cap →
-        8 ≤ cap →
-        cap ≤ Mallocng.Pure.MAX_MALLOC_REQ →
-        ReadMaxInv cap readMax →
-        ptr ≠ 0#64 →
-        ptr.toNat % 16 = 0 →
-        ptr.toNat + cap ≤ USER_VA_LIMIT →
-        ptr.toNat + cap ≤ 2 ^ 64 →
-        acc ++ rem = origStdin →
-        origStdin.length < cap * 2 ^ fuel →
-        Pure.growLoopPhysNeed fuel cap origStdin.length + physSlack ≤ physCur →
-        Pure.growLoopSlotsNeed fuel cap origStdin.length + slotsSlack ≤ slotsCur →
-        physCur ≤ physStart →
-        slotsCur ≤ slotsStart →
-        Reaches onExit (pl.atomAddr defaultReadToEndAtom.id + 280#64)
-          (ctx ∗ regsOwn r ∗
-            defaultReadLoopScratch (rb.sp - 144#64) ∗
-            HiddenSep (defaultReadSavedStack (rb.sp - 144#64) rb) ∗
-            StackBelow (rb.sp - 144#64) stackRest ∗
-            ptsToU64 vecPtr .full (BitVec.ofNat 64 cap) ∗
-            ptsToU64 (vecPtr + 8#64) .full ptr ∗
-            ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 acc.length) ∗
-            ptsTo ptr .full acc ∗
-            ptsToUninit (ptr + BitVec.ofNat 64 acc.length) (cap - acc.length) ∗
-            block ptr cap ∗
-            stdinStream rem ∗
-            heap physCur slotsCur ∗
-            Frame)
-          post := by
-    intro n
-    refine Nat.strongRecOn n fun n ih => ?_
-    intro fuel cap physCur slotsCur r ptr readMax acc rem hn
-      hr_sp hr_19 hr_22 hr_25 hr_26 hr_27 hr_28 hsimd_r
-      hlen_le hcap_ge8 hcap_max hinv_rmax hptr_ne0 hptr_al hptr_va hptr_64
-      hacc_rem hfuel hphys hslots hphys_le hslots_le
-    subst hn
-    have hr_eq :
-        r = { r with
-          sp := rb.sp - 144#64, x19 := vecPtr, x22 := BitVec.ofNat 64 cap,
-          x25 := readMax, x26 := 0#64, x27 := 0#64,
-          x28 := BitVec.ofNat 64 acc.length } := by
-      cases r; dsimp at hr_sp hr_19 hr_22 hr_25 hr_26 hr_27 hr_28; subst_vars; rfl
-    conv => arg 3; arg 2; arg 1; rw [hr_eq]
-    clear hr_eq hr_sp hr_19 hr_22 hr_25 hr_26 hr_27 hr_28
-    sym_step; sym_step
-    by_cases heq : acc.length = cap
-    · cases fuel with
-      | zero =>
-        exfalso
-        have hlen_sum := congrArg List.length hacc_rem
-        rw [List.length_append] at hlen_sum
-        simp only [Nat.pow_zero, Nat.mul_one] at hfuel
-        omega
-      | succ f =>
-        conv => arg 3; arg 2; arg 1; simp only [heq]
-        sym_step
-        refine reaches_let_regs_dr ?_; intro r_mid
-        refine Reaches.mono_pre (by sep_cancel)
-          (default_read_grow_at_1f8_gen heap block rb r_mid vecPtr ptr readMax
-            f cap physCur slotsCur physSlack slotsSlack reallocStackNeed stackRest
-            origStdin acc rem Frame post
-            hcode hcode_fg hven_fg hven_realloc hrealloc hsp hsp_bound hstack_need hvec24
-            rfl rfl rfl rfl rfl rfl rfl (congrArg (BitVec.ofNat 64) heq).symm
-            (hsimd_r.of_simd_eq (r2 := r_mid) rfl) heq hcap_ge8 hptr_ne0 horig_max hacc_rem hphys hslots ?_)
-        intro r' newPtr physNext slotsNext _newCap
-          hr'_sp hr'_19 hr'_22 hr'_23 hr'_25 hr'_26 hr'_27 hr'_28 hsimd_r'
-          hlen_lt' hnew_ge8 hnew_max hnew_ne0 hnew_al hnew_va hnew_64
-          hphys_next hslots_next hphys_step hslots_step
-        have hfuel_next : origStdin.length < Pure.defaultReadGrowCap cap * 2 ^ f :=
-          Pure.defaultReadGrowCap_fuel_step hfuel
-        have hrmax_next : Pure.defaultReadGrowCap cap - acc.length ≤ readMax.toNat :=
-          hinv_rmax.spare_le_after_grow hnew_max
-        refine default_read_at_128_gen heap block rb r' vecPtr newPtr readMax
-          (Pure.defaultReadGrowCap cap) physNext slotsNext stackRest origStdin acc rem Frame post
-          hcode hven_read hread hsp hsp_bound (by omega) hvec24
-          hr'_sp hr'_19 hr'_22 hr'_23 hr'_25 hr'_26 hr'_27 hr'_28
-          hlen_lt' hnew_ge8 hnew_max hrmax_next hnew_64 hacc_rem
-          (fun r_done hx0 hx1 hcs_done hx30 horig_le =>
-            hk_done r_done (Pure.defaultReadGrowCap cap) physNext slotsNext newPtr
-              hx0 hx1 hcs_done hx30 hnew_ge8 hnew_max horig_le
-              hnew_ne0 hnew_al hnew_va hnew_64
-              (by omega) (by omega) (by omega) (by omega))
-          (fun r_next acc' rem' h1 h2 h3 h4 h5 h6 h7 hsimd_next hle' hacc_rem' hrem_lt hinv' =>
-            ih (f + rem'.length) (by omega) f (Pure.defaultReadGrowCap cap) physNext slotsNext
-              r_next newPtr 0xffffffffffffffff#64 acc' rem' rfl
-              h1 h2 h3 h4 h5 h6 h7 hsimd_next hle' hnew_ge8 hnew_max hinv'
-              hnew_ne0 hnew_al hnew_va hnew_64 hacc_rem' hfuel_next
-              hphys_next hslots_next (by omega) (by omega))
-          hsimd_r'
-    · have hlen_lt : acc.length < cap := by omega
-      sym_branch hbr_eq
-      · exfalso
-        exact bv64_ne_of_lt_max (by omega) hcap_max heq hbr_eq
-      · sym_step
-        refine reaches_let_regs_dr ?_; intro r_mid
-        exact Reaches.mono_pre (by sep_cancel)
-          (default_read_at_128_gen heap block rb r_mid vecPtr ptr readMax
-            cap physCur slotsCur stackRest origStdin acc rem Frame post
-            hcode hven_read hread hsp hsp_bound (by omega) hvec24
-            rfl rfl rfl rfl rfl rfl rfl rfl
-            hlen_lt hcap_ge8 hcap_max (hinv_rmax.spare_le hcap_max) hptr_64 hacc_rem
-            (fun r_done hx0 hx1 hcs_done hx30 horig_le =>
-              hk_done r_done cap physCur slotsCur ptr
-                hx0 hx1 hcs_done hx30 hcap_ge8 hcap_max horig_le
-                hptr_ne0 hptr_al hptr_va hptr_64
-                (by omega) (by omega) hphys_le hslots_le)
-            (fun r_next acc' rem' h1 h2 h3 h4 h5 h6 h7 hsimd_next hle' hacc_rem' hrem_lt hinv' =>
-              ih (fuel + rem'.length) (by omega) fuel cap physCur slotsCur
-                r_next ptr 0xffffffffffffffff#64 acc' rem' rfl
-                h1 h2 h3 h4 h5 h6 h7 hsimd_next hle' hcap_ge8 hcap_max hinv'
-                hptr_ne0 hptr_al hptr_va hptr_64 hacc_rem' hfuel
-                hphys hslots hphys_le hslots_le)
-            (hsimd_r.of_simd_eq (r2 := r_mid) rfl))
-  intro fuel cap physCur slotsCur r ptr readMax acc rem
-  exact hMain (fuel + rem.length) fuel cap physCur slotsCur r ptr readMax acc rem rfl
+          initHeap 1 physAvail slotsAvail
+        post := fun _ rv =>
+          ⌜rv = [.int .w64 0#64, .int .w64 0#64]⌝ ∗
+          ptsToU64 vecPtr .full 0#64 ∗
+          ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+          ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
+          stdinStream [] ∗
+          initHeap 1 physAvail slotsAvail }
+    else
+      { cc := ccId_gpr 1 2
+        pre := fun args =>
+          ⌜args = [.int .w64 vecPtr] ∧
+            vecPtr.toNat + 24 ≤ 2 ^ 64 ∧
+            Mallocng.Pure.mallocPhysCost cap0 ≤ physAvail ∧
+            Mallocng.Pure.mallocSlotsCost cap0 ≤ slotsAvail⌝ ∗
+          ptsToU64 vecPtr .full 0#64 ∗
+          ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+          ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
+          stdinStream origStdin ∗
+          initHeap 1 physAvail slotsAvail
+        post := fun _ rv =>
+          ∃ₛ ptr0 : BitVec 64,
+            ⌜rv = [.int .w64 0#64, .int .w64 (BitVec.ofNat 64 chunk0.length)] ∧
+              ptr0 ≠ 0#64 ∧ ptr0.toNat % 16 = 0 ∧
+              ptr0.toNat + cap0 ≤ USER_VA_LIMIT ∧ ptr0.toNat + cap0 ≤ 2 ^ 64⌝ ∗
+            ptsToU64 vecPtr .full (BitVec.ofNat 64 cap0) ∗
+            ptsToU64 (vecPtr + 8#64) .full ptr0 ∗
+            ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 chunk0.length) ∗
+            ptsTo ptr0 .full chunk0 ∗
+            ptsToUninit (ptr0 + BitVec.ofNat 64 chunk0.length) (cap0 - chunk0.length) ∗
+            block ptr0 cap0 ∗
+            stdinStream (origStdin.drop 32) ∗
+            initHeap 2 phys1 slots1 }
+  let readV4 (rem' : List (BitVec 8)) : V4CallSpec SepProp := {
+    cc := ccId_gpr 3 1
+    pre := fun args => match args with
+      | [.int .w64 fd, .int .w64 buf, .int .w64 cnt] =>
+        ⌜fd = 0#64 ∧ 1 ≤ cnt.toNat ∧ cnt.toNat ≤ Mallocng.Pure.MAX_MALLOC_REQ⌝ ∗
+        ptsToUninit buf cnt.toNat ∗
+        stdinStream rem'
+      | _ => ⌜False⌝
+    post := fun args rv => match args with
+      | [.int .w64 _, .int .w64 buf, .int .w64 cnt] =>
+        let m := min cnt.toNat MAX_RW_COUNT
+        let chunk := rem'.take m
+        ⌜rv = [.int .w64 (BitVec.ofNat 64 chunk.length)]⌝ ∗
+        ptsTo buf .full chunk ∗
+        ptsToUninit (buf + BitVec.ofNat 64 chunk.length) (cnt.toNat - chunk.length) ∗
+        stdinStream (rem'.drop m)
+      | _ => ⌜False⌝
+  }
+  let fgV4 (outPtr ptr' : BitVec 64) (bs' : List (BitVec 8)) (p' s' : Nat) : V4CallSpec SepProp := {
+    cc := ccId_gpr 6 0
+    pre := fun args => match args with
+      | [.int .w64 outP, .int .w64 x1, .int .w64 x2, .int .w64 x3, .int .w64 x4, .int .w64 x5] =>
+        let oldReq := x5.toNat * x1.toNat
+        let newReq := x5.toNat * x3.toNat
+        let align := x4.toNat
+        ⌜outP = outPtr ∧ outPtr.toNat + 24 ≤ 2 ^ 64 ∧ x1 ≠ 0#64 ∧ x2 = ptr' ∧ ptr' ≠ 0#64 ∧
+          bs'.length ≤ oldReq ∧ oldReq ≤ newReq ∧ 1 ≤ newReq ∧
+          newReq ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧ align ≤ 16 ∧ align ≤ newReq ∧
+          Mallocng.Pure.reallocPhysCost newReq ≤ p' ∧
+          Mallocng.Pure.reallocSlotsCost newReq ≤ s'⌝ ∗
+        drOut24Slot outPtr ∗
+        ptsTo ptr' .full bs' ∗
+        ptsToUninit (ptr' + BitVec.ofNat 64 bs'.length) (oldReq - bs'.length) ∗
+        block ptr' oldReq ∗
+        initHeap 2 p' s'
+      | _ => ⌜False⌝
+    post := fun args rv => match args with
+      | [.int .w64 _, .int .w64 x1, .int .w64 _, .int .w64 x3, .int .w64 _, .int .w64 x5] =>
+        let oldReq := x5.toNat * x1.toNat
+        let newReq := x5.toNat * x3.toNat
+        ∃ₛ newPtr : BitVec 64,
+          ⌜rv = [] ∧
+            newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
+            newPtr.toNat + newReq ≤ USER_VA_LIMIT ∧ newPtr.toNat + newReq ≤ 2 ^ 64⌝ ∗
+          ptsToU64 outPtr .full 0#64 ∗
+          ptsToU64 (outPtr + 8#64) .full newPtr ∗
+          ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 newReq) ∗
+          ptsTo newPtr .full bs' ∗
+          ptsToUninit (newPtr + BitVec.ofNat 64 bs'.length) (newReq - bs'.length) ∗
+          block newPtr newReq ∗
+          initHeap 2
+            (p' - Mallocng.Pure.reallocPhysCost newReq + Mallocng.Pure.freePhysRefund oldReq)
+            (s' - Mallocng.Pure.reallocSlotsCost newReq)
+      | _ => ⌜False⌝
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_71AtomId
+    calls := fun sym cc spec =>
+      (sym = 0 ∧ cc = ccId_gpr 1 2 ∧ spec = probeV4) ∨
+      (sym = 1 ∧ cc = ccId_gpr 3 1 ∧ ∃ rem', spec = readV4 rem') ∨
+      (sym = 2 ∧ cc = ccId_gpr 6 0 ∧ ∃ outPtr ptr' bs' p' s', spec = fgV4 outPtr ptr' bs' p' s')
+    callsInd := fun _ _ _ => False
+  }
+  have hLower := stdinDefaultReadToEnd_lower_l2 (onExit := onExit) (envCtx := envCtx)
+    (256 + allocStackNeed) (48 + reallocStackNeed)
+    hcode_dr hven_dr_probe hven_dr_read hven_dr_fg rfl
+    (fun spec hcall => by
+      rcases hcall with ⟨_, _, rfl⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩
+      · refine ⟨rfl, ?_⟩
+        by_cases hempty : origStdin = []
+        · have hprobe_eof := abiCallOk_frame_r_pool (initHeap 1 physAvail slotsAvail)
+            (small_probe_read_eof_atom_ok vecPtr oldPtr hcode_probe hven_probe_read (hread []))
+          refine fnSpecAt_of_abiCallOk_v4 (cc := cc1_2) (stackNeed := 256 + allocStackNeed)
+            (flavor := .sysv) rfl (by dsimp only [smallProbeReadEofSpec]; omega)
+            (fun rb => by
+              change probeV4.pre [.int .w64 rb.x0] ⊢
+                (smallProbeReadEofSpec vecPtr oldPtr).pre rb ∗ initHeap 1 physAvail slotsAvail
+              dsimp only [probeV4, smallProbeReadEofSpec]
+              simp only [hempty, ↓reduceIte]
+              refine pure_sepConj_elim_left fun ⟨hargs, hv24⟩ => ?_
+              have hx0 : rb.x0 = vecPtr := by
+                have h := congrArg (fun l => l[0]?) hargs; simpa using h
+              refine Entails.trans ?_ (by sep_cancel :
+                (⌜rb.x0 = vecPtr ∧ vecPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+                  ptsToU64 vecPtr .full 0#64 ∗ ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+                  ptsToU64 (vecPtr + 16#64) .full 0#64 ∗ stdinStream [] ∗
+                  initHeap 1 physAvail slotsAvail) ⊢ _)
+              exact pure_sepConj_intro_left ⟨hx0, hv24⟩ Entails.rfl)
+            (fun rb rb' => by
+              change (smallProbeReadEofSpec vecPtr oldPtr).post rb rb' ∗
+                  initHeap 1 physAvail slotsAvail ⊢
+                probeV4.post [.int .w64 rb.x0] [.int .w64 rb'.x0, .int .w64 rb'.x1]
+              dsimp only [probeV4, smallProbeReadEofSpec]
+              simp only [hempty, ↓reduceIte]
+              refine Entails.trans (by sep_cancel : _ ⊢
+                ⌜rb'.x0 = 0#64 ∧ rb'.x1 = 0#64⌝ ∗
+                (ptsToU64 vecPtr .full 0#64 ∗ ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+                 ptsToU64 (vecPtr + 16#64) .full 0#64 ∗ stdinStream [] ∗
+                 initHeap 1 physAvail slotsAvail)) ?_
+              refine pure_sepConj_elim_left fun ⟨hr0, hr1⟩ => ?_
+              exact pure_sepConj_intro_left (by rw [hr0, hr1]) Entails.rfl)
+            hprobe_eof
+        · have hprobe_ne := small_probe_read_nonempty_step_atom_ok initHeap block vecPtr oldPtr
+            origStdin 1 physAvail slotsAvail allocStackNeed
+            hcode_probe hcode_res hcode_fg
+            hven_probe_read hven_probe_mc hven_probe_res hven_res_fg hven_fg_shim hven_fg_alloc
+            (hread origStdin) hmemcpy hshim halloc
+          refine fnSpecAt_of_abiCallOk_v4 (cc := cc1_2) (stackNeed := 256 + allocStackNeed)
+            (flavor := .sysv) rfl (Nat.le_refl _)
+            (fun rb => by
+              change probeV4.pre [.int .w64 rb.x0] ⊢
+                (smallProbeReadNonEmptyStepSpec initHeap block vecPtr oldPtr origStdin
+                  1 physAvail slotsAvail allocStackNeed).pre rb
+              dsimp only [probeV4, smallProbeReadNonEmptyStepSpec]
+              simp only [hempty, ↓reduceIte]
+              refine pure_sepConj_elim_left fun ⟨hargs, hv24, hp, hs⟩ => ?_
+              have hx0 : rb.x0 = vecPtr := by
+                have h := congrArg (fun l => l[0]?) hargs; simpa using h
+              exact pure_sepConj_intro_left ⟨hx0, hv24, hempty, hp, hs⟩ Entails.rfl)
+            (fun rb rb' => by
+              change (smallProbeReadNonEmptyStepSpec initHeap block vecPtr oldPtr origStdin
+                  1 physAvail slotsAvail allocStackNeed).post rb rb' ⊢
+                probeV4.post [.int .w64 rb.x0] [.int .w64 rb'.x0, .int .w64 rb'.x1]
+              dsimp only [probeV4, smallProbeReadNonEmptyStepSpec, phys1, slots1, cap0, chunk0]
+              simp only [hempty, ↓reduceIte]
+              refine sepExists_mono fun ptr0 => ?_
+              refine pure_sepConj_elim_left fun ⟨hr0, hr1, hne, hal, hva, h64⟩ => ?_
+              exact pure_sepConj_intro_left ⟨by rw [hr0, hr1], hne, hal, hva, h64⟩ Entails.rfl)
+            hprobe_ne
+      · cases h
+      · cases h)
+    (fun spec hcall => by
+      rcases hcall with ⟨h, _, _⟩ | ⟨_, _, rem', rfl⟩ | ⟨h, _, _⟩
+      · cases h
+      · refine ⟨rfl, fnSpecAt_of_abiCallOk_v4 (cc := cc3_1) (stackNeed := 32)
+          (flavor := .sysv) rfl (Nat.le_refl _)
+          (fun rb => by
+            change (readV4 rem').pre [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] ⊢
+              (muslStdinReadSpec rem').pre rb
+            dsimp only [readV4, muslStdinReadSpec]
+            refine pure_sepConj_elim_left fun ⟨hx0, hx2_pos, hx2_max⟩ => ?_
+            have hx2_lt : rb.x2 < syscallErrThreshold := by
+              have h := max_malloc_req_lt_err_pool hx2_max
+              simpa [BitVec.ofNat_toNat] using h
+            have hx2_ne0 : rb.x2 ≠ 0#64 := fun h => by
+              have h0 : rb.x2.toNat = 0 := by rw [h]; rfl
+              omega
+            exact pure_sepConj_intro_left
+              ⟨by rw [hx0]; rfl, hx2_lt, fun h => absurd h hx2_ne0⟩
+              Entails.rfl)
+          (fun rb rb' => by
+            change (muslStdinReadSpec rem').post rb rb' ⊢
+              (readV4 rem').post [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] [.int .w64 rb'.x0]
+            dsimp only [readV4, muslStdinReadSpec]
+            refine pure_sepConj_elim_left fun hr => ?_
+            exact pure_sepConj_intro_left (by rw [hr]) Entails.rfl)
+          (hread rem')⟩
+      · cases h)
+    (fun spec hcall => by
+      rcases hcall with ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, outPtr, ptr', bs', p', s', rfl⟩
+      · cases h
+      · cases h
+      · let fgAbi : AbiSpec := {
+          stackNeed := 48 + reallocStackNeed
+          pre := fun rb =>
+            let oldReq := rb.x5.toNat * rb.x1.toNat
+            let newReq := rb.x5.toNat * rb.x3.toNat
+            let align := rb.x4.toNat
+            ⌜rb.x0 = outPtr ∧ outPtr.toNat + 24 ≤ 2 ^ 64 ∧ rb.x1 ≠ 0#64 ∧ rb.x2 = ptr' ∧
+              ptr' ≠ 0#64 ∧ bs'.length ≤ oldReq ∧ oldReq ≤ newReq ∧ 1 ≤ newReq ∧
+              newReq ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧ align ≤ 16 ∧ align ≤ newReq ∧
+              Mallocng.Pure.reallocPhysCost newReq ≤ p' ∧
+              Mallocng.Pure.reallocSlotsCost newReq ≤ s'⌝ ∗
+            drOut24Slot outPtr ∗
+            ptsTo ptr' .full bs' ∗
+            ptsToUninit (ptr' + BitVec.ofNat 64 bs'.length) (oldReq - bs'.length) ∗
+            block ptr' oldReq ∗
+            initHeap 2 p' s'
+          post := (finishGrowReallocSpec (initHeap 2) block outPtr ptr' bs' p' s' reallocStackNeed).post
+        }
+        have hfg_raw := finish_grow_realloc_gen_atom_ok (initHeap 2) block outPtr ptr' bs' p' s'
+          reallocStackNeed hcode_fg hven_fg_realloc (fun oldReq => hrealloc ptr' bs' oldReq p' s')
+        have hfg_abi : AbiCallOk onExit (pl.atomAddr finishGrowAtom.id) ctx fgAbi := by
+          refine abiCallOk_bupd_pre_pool
+            (s1 := finishGrowReallocSpec (initHeap 2) block outPtr ptr' bs' p' s' reallocStackNeed)
+            (Nat.le_refl _)
+            (fun rb => by
+              dsimp only [fgAbi, finishGrowReallocSpec]
+              refine pure_sepConj_elim_left fun hpure => ?_
+              refine Entails.trans
+                (sepConj_mono_left _ (drOut24Slot_bupd_uninit outPtr)) ?_
+              refine Entails.trans (bupd_frame_r _ _) ?_
+              refine bupd_mono ?_
+              exact pure_sepConj_intro_left hpure Entails.rfl)
+            (fun _ _ => Entails.rfl)
+            hfg_raw
+        refine ⟨rfl, fnSpecAt_of_abiCallOk_v4 (cc := cc6_0) (stackNeed := 48 + reallocStackNeed)
+          (flavor := .sysv) rfl (Nat.le_refl _)
+          (fun rb => by
+            change (fgV4 outPtr ptr' bs' p' s').pre
+                [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2,
+                 .int .w64 rb.x3, .int .w64 rb.x4, .int .w64 rb.x5] ⊢
+              fgAbi.pre rb
+            exact Entails.rfl)
+          (fun rb rb' => by
+            change fgAbi.post rb rb' ⊢
+              (fgV4 outPtr ptr' bs' p' s').post
+                [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2,
+                 .int .w64 rb.x3, .int .w64 rb.x4, .int .w64 rb.x5] []
+            dsimp only [fgAbi, fgV4, finishGrowReallocSpec]
+            refine pure_sepConj_elim_left fun ⟨hne, hal, hva, h64⟩ => ?_
+            refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+            exact pure_sepConj_intro_left ⟨rfl, hne, hal, hva, h64⟩ Entails.rfl)
+          hfg_abi⟩)
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 3 2
+    pre := fun args => match args with
+      | [.int .w64 x0, .int .w64 x1, .int .w64 _] =>
+        ⌜x0 = vecPtr ∧ x1 = 0#64 ∧
+          vecPtr.toNat + 24 ≤ 2 ^ 64 ∧
+          origStdin.length ≤ Pure.MAX_STDIN_LEN ∧
+          (origStdin ≠ [] →
+            let n0 := (origStdin.take 32).length
+            let cap0 := Pure.rawVecGrowCap 0 n0
+            Mallocng.Pure.mallocPhysCost cap0 +
+              Pure.growLoopPhysNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + physSlack ≤ physAvail ∧
+            Mallocng.Pure.mallocSlotsCost cap0 +
+              Pure.growLoopSlotsNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + slotsSlack ≤ slotsAvail) ∧
+          (origStdin = [] → physSlack ≤ physAvail ∧ slotsSlack ≤ slotsAvail)⌝ ∗
+        ptsToU64 vecPtr .full 0#64 ∗
+        ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+        ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
+        stdinStream origStdin ∗
+        initHeap 1 physAvail slotsAvail
+      | _ => ⌜False⌝
+    post := fun _ rets =>
+      ∃ₛ finalCap : Nat, ∃ₛ finalPtr : BitVec 64, ∃ₛ physFinal : Nat, ∃ₛ slotsFinal : Nat,
+        ⌜rets = [.int .w64 0#64, .int .w64 (BitVec.ofNat 64 origStdin.length)] ∧
+          StdinPoolVecResultProps oldPtr finalPtr origStdin
+            physAvail slotsAvail physSlack slotsSlack finalCap physFinal slotsFinal⌝ ∗
+        ptsToU64 vecPtr .full (BitVec.ofNat 64 finalCap) ∗
+        ptsToU64 (vecPtr + 8#64) .full finalPtr ∗
+        ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
+        ptsTo finalPtr .full origStdin ∗
+        ptsToUninit (finalPtr + BitVec.ofNat 64 origStdin.length) (finalCap - origStdin.length) ∗
+        (if finalCap = 0 then emp else block finalPtr finalCap) ∗
+        stdinStream [] ∗
+        initHeap 2 physFinal slotsFinal
+  }
+  refine abiCallOk_of_abiLowerSoundTermNoTpidrWith_conseq
+    (v4Spec := v4Spec)
+    (show 144 + Nat.max (256 + allocStackNeed) (Nat.max 32 (48 + reallocStackNeed)) ≤
+        144 + defaultReadToEndStackRest allocStackNeed reallocStackNeed by
+      dsimp only [defaultReadToEndStackRest]
+      simp only [Nat.max_def]
+      split <;> split <;> omega)
+    (fun rb => by
+      change (defaultReadToEndPoolV4Spec initHeap block vecPtr oldPtr origStdin
+          physAvail slotsAvail physSlack slotsSlack allocStackNeed reallocStackNeed).pre rb ⊢
+        v4Spec.pre [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2]
+      exact Entails.rfl)
+    (fun rb rb' => by
+      change v4Spec.post [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2]
+          [.int .w64 rb'.x0, .int .w64 rb'.x1] ⊢
+        (defaultReadToEndPoolV4Spec initHeap block vecPtr oldPtr origStdin
+          physAvail slotsAvail physSlack slotsSlack allocStackNeed reallocStackNeed).post rb rb'
+      dsimp only [v4Spec, defaultReadToEndPoolV4Spec]
+      refine sepExists_mono fun fc => sepExists_mono fun fp =>
+        sepExists_mono fun pf => sepExists_mono fun sf => ?_
+      refine pure_sepConj_elim_left fun ⟨hrv, hprops⟩ => ?_
+      have hr0 : rb'.x0 = 0#64 := by have h := congrArg (fun l => l[0]?) hrv; simpa using h
+      have hr1 : rb'.x1 = BitVec.ofNat 64 origStdin.length := by
+        have h := congrArg (fun l => l[1]?) hrv; simpa using h
+      exact pure_sepConj_intro_left ⟨hr0, hr1, hprops⟩ Entails.rfl)
+    hLower
+    (fun args ab _ => by
+      change (v4Spec.pre args ∗ allocaRes stdinDefaultReadToEnd_l2.allocas ab) ⊢
+        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } stdinDefaultReadToEnd_l2 ab
+          (fun rets => |==> (allocaRes stdinDefaultReadToEnd_l2.allocas ab ∗ v4Spec.post args rets))
+          _ _ args
+      dsimp only [v4Spec]
+      split
+      · rename_i x0 x1 x2Val
+        have halloca : allocaRes stdinDefaultReadToEnd_l2.allocas ab =
+            (⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 48 ∗ emp) := rfl
+        rw [halloca]
+        refine Entails.trans (by sep_cancel :
+          ((⌜x0 = vecPtr ∧ x1 = 0#64 ∧ vecPtr.toNat + 24 ≤ 2 ^ 64 ∧
+              origStdin.length ≤ Pure.MAX_STDIN_LEN ∧
+              (origStdin ≠ [] →
+                let n0 := (origStdin.take 32).length
+                let cap0 := Pure.rawVecGrowCap 0 n0
+                Mallocng.Pure.mallocPhysCost cap0 +
+                  Pure.growLoopPhysNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + physSlack ≤ physAvail ∧
+                Mallocng.Pure.mallocSlotsCost cap0 +
+                  Pure.growLoopSlotsNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + slotsSlack ≤ slotsAvail) ∧
+              (origStdin = [] → physSlack ≤ physAvail ∧ slotsSlack ≤ slotsAvail)⌝ ∗
+            ptsToU64 vecPtr .full 0#64 ∗ ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+            ptsToU64 (vecPtr + 16#64) .full 0#64 ∗ stdinStream origStdin ∗
+            initHeap 1 physAvail slotsAvail) ∗
+           (⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 48 ∗ emp)) ⊢
+          ⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗
+          ⌜x0 = vecPtr ∧ x1 = 0#64 ∧ vecPtr.toNat + 24 ≤ 2 ^ 64 ∧
+            origStdin.length ≤ Pure.MAX_STDIN_LEN ∧
+            (origStdin ≠ [] →
+              let n0 := (origStdin.take 32).length
+              let cap0 := Pure.rawVecGrowCap 0 n0
+              Mallocng.Pure.mallocPhysCost cap0 +
+                Pure.growLoopPhysNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + physSlack ≤ physAvail ∧
+              Mallocng.Pure.mallocSlotsCost cap0 +
+                Pure.growLoopSlotsNeed Pure.STDIN_GROW_FUEL cap0 origStdin.length + slotsSlack ≤ slotsAvail) ∧
+            (origStdin = [] → physSlack ≤ physAvail ∧ slotsSlack ≤ slotsAvail)⌝ ∗
+          (ptsToUninit (ab 0) 48 ∗ ptsToU64 vecPtr .full 0#64 ∗
+           ptsToU64 (vecPtr + 8#64) .full oldPtr ∗ ptsToU64 (vecPtr + 16#64) .full 0#64 ∗
+           stdinStream origStdin ∗ initHeap 1 physAvail slotsAvail ∗ emp)) ?_
+        refine pure_sepConj_elim_left fun hab48 =>
+          pure_sepConj_elim_left fun ⟨hx0, hx1, hv24, horig_max, hbud_ne, hbud_nil⟩ => ?_
+        subst x0 x1
+        have hab24_24 : (ab 0 + 24#64).toNat + 24 ≤ 2 ^ 64 := by
+          have ha : (ab 0 + 24#64).toNat = (ab 0).toNat + 24 := by
+            rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt (by change (ab 0).toNat + 24 < 2 ^ 64; omega)
+          omega
+        refine stdinDefaultReadToEnd_wp envCtx { tlsBase := 0#64 } ab _
+          (initHeap 1) (initHeap 2) block vecPtr oldPtr x2Val origStdin
+          physAvail slotsAvail physSlack slotsSlack
+          probeV4 (fun rem' _ _ => readV4 rem') (fun ptr' bs' _ _ p' s' => fgV4 (ab 0 + 24#64) ptr' bs' p' s')
+          emp _ _
+          horig_max hbud_ne
+          (Or.inl ⟨rfl, rfl, rfl⟩)
+          (by
+            dsimp only [probeV4]
+            by_cases hempty : origStdin = []
+            · simp only [hempty, ↓reduceIte]
+              exact pure_sepConj_intro_left ⟨trivial, hv24⟩ Entails.rfl
+            · simp only [hempty, ↓reduceIte]
+              have ⟨hp, hs⟩ := hbud_ne hempty
+              dsimp only [cap0, chunk0] at hp hs ⊢
+              exact pure_sepConj_intro_left ⟨trivial, hv24, by omega, by omega⟩ Entails.rfl)
+          (fun hempty rv => by
+            dsimp only [probeV4]; simp only [hempty, ↓reduceIte]; exact Entails.rfl)
+          (fun hne rv => by
+            dsimp only [probeV4]; simp only [hne, ↓reduceIte]; exact Entails.rfl)
+          (fun rem' _ _ => Or.inr (Or.inl ⟨rfl, rfl, rem', rfl⟩))
+          (fun rem' buf' n' h1 hmax => by
+            have hlt64 : n' < 2 ^ 64 := by
+              have : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl; omega
+            have hto : (BitVec.ofNat 64 n').toNat = n' := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]
+            change (ptsToUninit buf' n' ∗ stdinStream rem') ⊢
+              ⌜(0#64 : BitVec 64) = 0#64 ∧ 1 ≤ (BitVec.ofNat 64 n').toNat ∧
+                (BitVec.ofNat 64 n').toNat ≤ Mallocng.Pure.MAX_MALLOC_REQ⌝ ∗
+              ptsToUninit buf' (BitVec.ofNat 64 n').toNat ∗ stdinStream rem'
+            rw [hto]
+            exact pure_sepConj_intro_left ⟨rfl, h1, hmax⟩ Entails.rfl)
+          (fun rem' buf' n' _ hmax rv => by
+            have hlt64 : n' < 2 ^ 64 := by
+              have : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl; omega
+            have hto : (BitVec.ofNat 64 n').toNat = n' := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]
+            change (let m := min (BitVec.ofNat 64 n').toNat MAX_RW_COUNT
+              let chunk := rem'.take m
+              ⌜rv = [.int .w64 (BitVec.ofNat 64 chunk.length)]⌝ ∗
+              ptsTo buf' .full chunk ∗
+              ptsToUninit (buf' + BitVec.ofNat 64 chunk.length) ((BitVec.ofNat 64 n').toNat - chunk.length) ∗
+              stdinStream (rem'.drop m)) ⊢ _
+            rw [hto]
+            exact Entails.rfl)
+          (fun ptr' bs' _ _ p' s' => Or.inr (Or.inr ⟨rfl, rfl, ab 0 + 24#64, ptr', bs', p', s', rfl⟩))
+          (fun ptr' bs' oldCap' p' s' h8 holdLe hbsLen hptrNe hp hs => by
+            let newCap := Pure.defaultReadGrowCap oldCap'
+            have hnewMax : newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ :=
+              Pure.defaultReadGrowCap_le_max_malloc_req holdLe horig_max
+            have hnewGt : oldCap' < newCap := Pure.defaultReadGrowCap_gt oldCap'
+            have hnewPos : 1 ≤ newCap := Pure.defaultReadGrowCap_pos oldCap'
+            have hmaxVal : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
+            have holdLt64 : oldCap' < 2 ^ 64 := by
+              have : Pure.MAX_STDIN_LEN = 10 * 2 ^ 30 := rfl; omega
+            have hnewLt64 : newCap < 2 ^ 64 := by omega
+            have htoOld : (BitVec.ofNat 64 oldCap').toNat = oldCap' := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt holdLt64]
+            have htoNew : (BitVec.ofNat 64 newCap).toNat = newCap := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnewLt64]
+            have holdNe0 : BitVec.ofNat 64 oldCap' ≠ 0#64 := fun h => by
+              have hv := congrArg BitVec.toNat h; rw [htoOld] at hv
+              change oldCap' = 0 at hv; omega
+            change (drOut24Slot (ab 0 + 24#64) ∗ ptsTo ptr' .full bs' ∗
+              block ptr' oldCap' ∗ initHeap 2 p' s') ⊢
+              (let oldReq := (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap').toNat
+               let newReq := (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 newCap).toNat
+               let align := (1#64 : BitVec 64).toNat
+               ⌜ab 0 + 24#64 = ab 0 + 24#64 ∧ (ab 0 + 24#64).toNat + 24 ≤ 2 ^ 64 ∧
+                 BitVec.ofNat 64 oldCap' ≠ 0#64 ∧ ptr' = ptr' ∧ ptr' ≠ 0#64 ∧
+                 bs'.length ≤ oldReq ∧ oldReq ≤ newReq ∧ 1 ≤ newReq ∧
+                 newReq ≤ Mallocng.Pure.MAX_MALLOC_REQ ∧ align ≤ 16 ∧ align ≤ newReq ∧
+                 Mallocng.Pure.reallocPhysCost newReq ≤ p' ∧
+                 Mallocng.Pure.reallocSlotsCost newReq ≤ s'⌝ ∗
+               drOut24Slot (ab 0 + 24#64) ∗
+               ptsTo ptr' .full bs' ∗
+               ptsToUninit (ptr' + BitVec.ofNat 64 bs'.length) (oldReq - bs'.length) ∗
+               block ptr' oldReq ∗
+               initHeap 2 p' s')
+            dsimp only
+            have h1Old : (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap').toNat = oldCap' := by
+              rw [htoOld]; change 1 * oldCap' = oldCap'; exact Nat.one_mul _
+            have h1New : (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 newCap).toNat = newCap := by
+              rw [htoNew]; change 1 * newCap = newCap; exact Nat.one_mul _
+            rw [h1Old, h1New, hbsLen, Nat.sub_self, ptsToUninit_zero]
+            refine pure_sepConj_intro_left
+              ⟨rfl, hab24_24, holdNe0, rfl, hptrNe, by omega, by omega, hnewPos, hnewMax,
+                by decide, by change 1 ≤ newCap; omega, hp, hs⟩ ?_
+            sep_cancel)
+          (fun ptr' bs' oldCap' p' s' h8 holdLe _ _ _ _ rv => by
+            let newCap := Pure.defaultReadGrowCap oldCap'
+            have hnewMax : newCap ≤ Mallocng.Pure.MAX_MALLOC_REQ :=
+              Pure.defaultReadGrowCap_le_max_malloc_req holdLe horig_max
+            have hmaxVal : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
+            have holdLt64 : oldCap' < 2 ^ 64 := by
+              have : Pure.MAX_STDIN_LEN = 10 * 2 ^ 30 := rfl; omega
+            have hnewLt64 : newCap < 2 ^ 64 := by omega
+            have htoOld : (BitVec.ofNat 64 oldCap').toNat = oldCap' := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt holdLt64]
+            have htoNew : (BitVec.ofNat 64 newCap).toNat = newCap := by
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnewLt64]
+            have h1Old : (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap').toNat = oldCap' := by
+              rw [htoOld]; change 1 * oldCap' = oldCap'; exact Nat.one_mul _
+            have h1New : (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 newCap).toNat = newCap := by
+              rw [htoNew]; change 1 * newCap = newCap; exact Nat.one_mul _
+            have ha32 : (ab 0 + 24#64) + 8#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
+            have ha40 : (ab 0 + 24#64) + 16#64 = ab 0 + 40#64 := by rw [BitVec.add_assoc]; rfl
+            change (let oldReq := (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 oldCap').toNat
+              let newReq := (1#64 : BitVec 64).toNat * (BitVec.ofNat 64 newCap).toNat
+              ∃ₛ newPtr : BitVec 64,
+                ⌜rv = [] ∧ newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
+                  newPtr.toNat + newReq ≤ USER_VA_LIMIT ∧ newPtr.toNat + newReq ≤ 2 ^ 64⌝ ∗
+                ptsToU64 (ab 0 + 24#64) .full 0#64 ∗
+                ptsToU64 ((ab 0 + 24#64) + 8#64) .full newPtr ∗
+                ptsToU64 ((ab 0 + 24#64) + 16#64) .full (BitVec.ofNat 64 newReq) ∗
+                ptsTo newPtr .full bs' ∗
+                ptsToUninit (newPtr + BitVec.ofNat 64 bs'.length) (newReq - bs'.length) ∗
+                block newPtr newReq ∗
+                initHeap 2
+                  (p' - Mallocng.Pure.reallocPhysCost newReq + Mallocng.Pure.freePhysRefund oldReq)
+                  (s' - Mallocng.Pure.reallocSlotsCost newReq)) ⊢ _
+            dsimp only
+            rw [h1Old, h1New, ha32, ha40]
+            exact Entails.rfl)
+          (fun hempty => by
+            subst hempty
+            have ⟨hpSlack, hsSlack⟩ := hbud_nil rfl
+            have hprops : StdinPoolVecResultProps oldPtr oldPtr [] physAvail slotsAvail
+                physSlack slotsSlack 0 physAvail slotsAvail :=
+              ⟨Nat.le_refl 0, Nat.zero_le _, Nat.le_of_lt oldPtr.isLt,
+                fun _ => ⟨rfl, rfl, rfl, rfl⟩,
+                fun hne => absurd rfl hne,
+                hpSlack, Nat.le_refl _, hsSlack, Nat.le_refl _⟩
+            refine Entails.trans ?_ (bupd_intro _)
+            have h12 := hmono12 physAvail slotsAvail
+            refine Entails.trans
+              (Entails.trans (by sep_cancel : _ ⊢
+                initHeap 1 physAvail slotsAvail ∗
+                (ptsToUninit (ab 0) 48 ∗ ptsToU64 vecPtr .full 0#64 ∗
+                 ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+                 ptsToU64 (vecPtr + 16#64) .full 0#64 ∗ stdinStream []))
+                (sepConj_mono_left _ h12)) ?_
+            refine Entails.trans (pure_sepConj_intro_left hab48 Entails.rfl) ?_
+            refine Entails.trans (by sep_cancel : _ ⊢
+              (⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 48 ∗ emp) ∗
+              (ptsToU64 vecPtr .full 0#64 ∗ ptsToU64 (vecPtr + 8#64) .full oldPtr ∗
+               ptsToU64 (vecPtr + 16#64) .full 0#64 ∗ stdinStream [] ∗
+               initHeap 2 physAvail slotsAvail)) ?_
+            refine sepConj_mono_right _ ?_
+            refine Entails.trans ?_ (sepExists4_intro_pool _ 0 oldPtr physAvail slotsAvail)
+            simp only [List.length_nil, Nat.sub_zero, ↓reduceIte, ptsTo_nil, ptsToUninit_zero,
+              emp_sepConj]
+            refine pure_sepConj_intro_left ⟨trivial, hprops⟩ ?_
+            sep_cancel)
+          (fun _ finalCap physFinal slotsFinal finalPtr hfc8 hfcMax horigLe hfpNe hfpAl hfpVa hfp64
+              hpSlack hsSlack hpLe hsLe => by
+            have hfcNe0 : finalCap ≠ 0 := by omega
+            have hprops : StdinPoolVecResultProps oldPtr finalPtr origStdin physAvail slotsAvail
+                physSlack slotsSlack finalCap physFinal slotsFinal :=
+              ⟨horigLe, hfcMax, hfp64,
+                fun h0 => absurd h0 hfcNe0,
+                fun _ => ⟨hfc8, hfpNe, hfpAl, hfpVa⟩,
+                hpSlack, hpLe, hsSlack, hsLe⟩
+            let restPost : SepProp :=
+              ptsToU64 vecPtr .full (BitVec.ofNat 64 finalCap) ∗
+              ptsToU64 (vecPtr + 8#64) .full finalPtr ∗
+              ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 origStdin.length) ∗
+              ptsTo finalPtr .full origStdin ∗
+              ptsToUninit (finalPtr + BitVec.ofNat 64 origStdin.length) (finalCap - origStdin.length) ∗
+              block finalPtr finalCap ∗
+              stdinStream [] ∗
+              initHeap 2 physFinal slotsFinal
+            refine Entails.trans (by dsimp only [restPost]; sep_cancel : _ ⊢
+              (ptsToU64 (ab 0) .full 0#64 ∗ ptsToU64 (ab 0 + 8#64) .full 0#64 ∗
+               ptsToU64 (ab 0 + 16#64) .full 0#64 ∗ drOut24Slot (ab 0 + 24#64)) ∗ restPost) ?_
+            refine Entails.trans (sepConj_mono_left restPost (bupd_reclaim_dr_scratch_slot (ab 0) 0#64)) ?_
+            refine Entails.trans (bupd_frame_r _ restPost) ?_
+            refine bupd_mono ?_
+            refine Entails.trans (pure_sepConj_intro_left hab48 Entails.rfl) ?_
+            refine Entails.trans (by sep_cancel : _ ⊢
+              (⌜(ab 0).toNat + 48 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 48 ∗ emp) ∗ restPost) ?_
+            refine sepConj_mono_right _ ?_
+            refine Entails.trans ?_ (sepExists4_intro_pool _ finalCap finalPtr physFinal slotsFinal)
+            simp only [hfcNe0, ↓reduceIte]
+            exact pure_sepConj_intro_left ⟨trivial, hprops⟩ Entails.rfl)
+      · exact pure_sepConj_elim_left False.elim)
 
 end VerifiedLibraries.RustStd
 

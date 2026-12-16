@@ -14,30 +14,9 @@ public import Computational.Proofs.ReductionDsl.OpQuery
 /-!
 # Additive cost bounds for the op-as-query lift
 
-Untrusted. `OpQuery.liftC_cost_le` bounds the lifted cost by `20×` the original. That is loose:
-the lift is cost-exact on every tabled-op-free expression, and a tabled op whose argument is
-tabled-op free costs only `+2` (`O.cost o` becomes the query cost `O.cost o`).
-
-This file proves the additive bounds
-
-* `liftE_cost_le_add : (liftE e).cost ≤ e.cost + 1 + ovE tbl e`
-* `liftC_cost_le_add : (liftC c).cost ≤ c.cost + ovC tbl c`
-* `liftRed_totalCost_le_add`, `liftRed2_totalCost_le_add`.
-
-`ovE`/`ovC` are the syntactic overheads. They are `0` on tabled-op-free parts and follow the
-`cost` recursion, so loop bodies are multiplied by the loop bound. They are small closed
-functions of the syntax, cheap to evaluate on a concrete reduction. Per non-free node the
-overhead is:
-* `postC + 4` for a tabled op (the `query; ret post` pair plus the post-op's own cost);
-* `+3` for an untabled op or unary node;
-* `+6` for a binary node;
-* `+3` for `ite`/`case`;
-* `+1` for `letE`;
-* `+9` for `tset`;
-* `K·(ov+1)+2` for `findB`/`anyB`/`mapB`;
-* `K·(ov+6)+9` for `foldrB`.
-At the `Comp` level, a non-free scrutinee or argument costs its `ovE + 3` (`+6` for `foldM`,
-`+14` and `K·20` for `consumeFirstM`).
+Untrusted. Proves additive overhead bounds `liftE_cost_le_add`, `liftC_cost_le_add`,
+`liftRed_totalCost_le_add`, and `liftRed2_totalCost_le_add` via `ovE`/`ovC` (`0` on tabled-op-free
+subterms).
 -/
 
 public section
@@ -59,12 +38,8 @@ variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleS
 
 theorem postC_get {tbl : OpQTbl O T'} {o : O.Op} (h : (tbl o).isSome = true) :
     postC tbl o = ((tbl o).get h).post.cost := by
-  revert h
-  simp only [postC]
-  generalize tbl o = x
-  cases x with
-  | none => intro h; cases h
-  | some io => intro _; rfl
+  revert h; simp only [postC]; generalize tbl o = x
+  cases x <;> [exact fun h => nomatch h; exact fun _ => rfl]
 
 /-- Syntactic overhead of `liftE` on an expression (`0` when tabled-op free). -/
 @[expose] def ovE (tbl : OpQTbl O T') : {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → ℕ
@@ -116,15 +91,11 @@ theorem postC_get {tbl : OpQTbl O T'} {o : O.Op} (h : (tbl o).isSome = true) :
     {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → ℕ
   | _, _, .ret e => ovE tbl e
   | _, _, .bind c k => ovC tbl c + ovC tbl k
-  | _, _, .ite b c d => ovG tbl b 3 + ovC tbl c + ovC tbl d
-  | _, _, .caseOpt e n s => ovG tbl e 3 + ovC tbl n + ovC tbl s
-  | _, _, .caseSum e l r => ovG tbl e 3 + ovC tbl l + ovC tbl r
-  | _, _, .sample _ e => ovG tbl e 3
-  | _, _, .query _ e => ovG tbl e 3
-  | _, _, .iter n e body => ovG tbl e 3 + n * ovC tbl body
-  | _, _, .findM K l p => ovG tbl l 3 + K * ovC tbl p
-  | _, _, .anyM K l p => ovG tbl l 3 + K * ovC tbl p
-  | _, _, .mapM K l f => ovG tbl l 3 + K * ovC tbl f
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
+    ovG tbl b 3 + ovC tbl c + ovC tbl d
+  | _, _, .sample _ e | _, _, .query _ e => ovG tbl e 3
+  | _, _, .iter K l p | _, _, .findM K l p | _, _, .anyM K l p | _, _, .mapM K l p =>
+    ovG tbl l 3 + K * ovC tbl p
   | _, _, .consumeFirstM K l p mk =>
     if qFree tbl l && qFree tbl mk then K * ovC tbl p
     else ovE tbl l + K * (ovE tbl mk + ovC tbl p + 20) + 14
@@ -143,122 +114,78 @@ theorem mul_le_add_of_le (K x y z : ℕ) (h : x ≤ y + z) : K * x ≤ K * y + K
 theorem liftE_cost_le_add {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
     (liftE I E tbl stbl e).cost ≤ e.cost + 1 + ovE tbl e := by
   induction e with
-  | op o a iha =>
+  | op o _ _ =>
     by_cases h : (tbl o).isSome = true
-    · have hpc := postC_get (tbl := tbl) h
+    · have := postC_get (tbl := tbl) h
       simp only [liftE, ovE, h, ↓reduceDIte, ↓reduceIte, Comp.cost, Expr.cost, withOpQ_qCost_inl]
-      erw [OpQ.postE_cost]
-      omega
+      erw [OpQ.postE_cost]; omega
     · simp only [liftE, guardQ, ovE, h, ↓reduceDIte, Bool.false_eq_true, ↓reduceIte]
       split_ifs <;> simp only [Comp.cost, Expr.cost] <;> omega
-  | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihl ihp =>
-    have hm := mul_le_add_of_le K _ _ _ (show (liftE I E tbl stbl p).cost + 1 ≤
-      (p.cost + 1) + (ovE tbl p + 1) by omega)
+  | findB K _ p _ _ | anyB K _ p _ _ | mapB K _ p _ _ =>
+    have := mul_le_add_of_le K ((liftE I E tbl stbl p).cost + 1) (p.cost + 1) (ovE tbl p + 1) (by omega)
     simp only [liftE, guardQ, ovE]
     split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost] at * <;> omega
-  | foldrB K l z f ihl ihz ihf =>
-    have hm := mul_le_add_of_le K _ _ _ (show (liftE I E tbl stbl f).cost + 1 ≤
-      (f.cost + 1) + (ovE tbl f + 1) by omega)
-    have h6 : K * (ovE tbl f + 6) = K * (ovE tbl f + 1) + 5 * K := by ring
+  | foldrB K _ _ f _ _ _ =>
+    have := mul_le_add_of_le K ((liftE I E tbl stbl f).cost + 1) (f.cost + 1) (ovE tbl f + 1) (by omega)
+    have : K * (ovE tbl f + 6) = K * (ovE tbl f + 1) + 5 * K := by ring
     simp only [liftE, guardQ, ovE]
     split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost, Comp.wk2] at * <;> omega
   | _ =>
-    simp only [liftE, guardQ, ovE]
-    try split_ifs
+    simp only [liftE, guardQ, ovE]; try split_ifs
     all_goals
       simp only [Comp.cost, Expr.cost, Comp.renameM_cost, Comp.wk1, Comp.wk2, bits, max_def,
         qFree] at *
-    all_goals
-      first
-      | omega
-      | contradiction
-      | (split_ifs at * <;> omega)
+    all_goals first | omega | contradiction | (split_ifs at * <;> omega)
 
 @[simp] theorem ovE_of_qFree {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t)
     (h : qFree tbl e = true) : ovE tbl e = 0 := by
   cases e <;> simp_all [ovE, qFree]
 
-
 /-- **Additive computation lift bound.** -/
 theorem liftC_cost_le_add {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     (liftC I E tbl stbl c).cost ≤ c.cost + ovC tbl c := by
+  have hE := fun {Γ' t'} (e : Expr O Γ' t') =>
+    liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) e
   induction c with
-  | ret e =>
-    have he := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) e
-    simp only [liftC, Comp.cost, ovC]
-    omega
-  | bind c k ihc ihk =>
-    simp only [liftC, Comp.cost, ovC]
-    omega
-  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
-    have hb := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) b
-    simp only [liftC, ovC, ovG]
+  | ret e => have := hE e; simp only [liftC, Comp.cost, ovC]; omega
+  | bind _ _ _ _ => simp only [liftC, Comp.cost, ovC]; omega
+  | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _ =>
+    have := hE b; simp only [liftC, ovC, ovG]
     split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost, Comp.wk1, max_def] <;>
       split_ifs <;> omega
   | sample s e =>
-    have he := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) e
-    simp only [liftC, ovC, ovG]
-    by_cases hs : (stbl s).isSome = true
-    · rw [dite_eq_left_of_eq_true (eq_true hs)]
-      by_cases hq : qFree tbl e = true
-      · simp only [hq, ↓reduceIte]
-        simp only [Comp.cost, withOpQ_qCost_inr_inl]
-        exact Nat.le_refl _
-      · simp only [hq, ↓reduceIte, Bool.false_eq_true]
-        simp only [Comp.cost, withOpQ_qCost_inr_inl, Expr.cost]
-        omega
-    · rw [dite_eq_right_of_eq_false (eq_false hs)]
-      by_cases hq : qFree tbl e = true
-      · simp only [hq, ↓reduceIte]
-        simp only [Comp.cost, withOpQ_sCost]
-        exact Nat.le_refl _
-      · simp only [hq, ↓reduceIte, Bool.false_eq_true]
-        simp only [Comp.cost, withOpQ_sCost, Expr.cost]
-        omega
-  | query g e =>
-    have he := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) e
-    simp only [liftC, ovC, ovG]
+    have := hE e; simp only [liftC, ovC, ovG]
+    split
+    · by_cases hq : qFree tbl e = true
+      · simp only [hq, ↓reduceIte, Comp.cost, withOpQ_qCost_inr_inl]; exact Nat.le_add_right _ _
+      · simp only [hq, ↓reduceIte, Bool.false_eq_true, Comp.cost, Expr.cost,
+          withOpQ_qCost_inr_inl]; omega
+    · by_cases hq : qFree tbl e = true
+      · simp only [hq, ↓reduceIte, Comp.cost, withOpQ_sCost]; exact Nat.le_add_right _ _
+      · simp only [hq, ↓reduceIte, Bool.false_eq_true, Comp.cost, Expr.cost, withOpQ_sCost]; omega
+  | query _ e =>
+    have := hE e; simp only [liftC, ovC, ovG]
     by_cases hq : qFree tbl e = true
-    · simp only [hq, ↓reduceIte]
-      simp only [Comp.cost, withOpQ_qCost_inr_inr]
-      exact Nat.le_refl _
-    · simp only [hq, ↓reduceIte, Bool.false_eq_true]
-      simp only [Comp.cost, withOpQ_qCost_inr_inr, Expr.cost]
+    · simp only [hq, ↓reduceIte, Comp.cost, withOpQ_qCost_inr_inr]; exact Nat.le_add_right _ _
+    · simp only [hq, ↓reduceIte, Bool.false_eq_true, Comp.cost, Expr.cost, withOpQ_qCost_inr_inr]
       omega
-  | iter n e body ihb =>
-    have he := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) e
-    have hm := mul_le_add_of_le n _ _ _ (show (liftC I E tbl stbl body).cost + 1 ≤
-      (body.cost + 1) + ovC tbl body by omega)
+  | iter K l p _ | findM K l p _ | anyM K l p _ | mapM K l p _ =>
+    have := hE l
+    have := mul_le_add_of_le K ((liftC I E tbl stbl p).cost + 1) (p.cost + 1) (ovC tbl p) (by omega)
     simp only [liftC, ovC, ovG]
     split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost] <;> omega
-  | findM K l p ihp | anyM K l p ihp | mapM K l p ihp =>
-    have hl := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) l
-    have hm := mul_le_add_of_le K _ _ _ (show (liftC I E tbl stbl p).cost + 1 ≤
-      (p.cost + 1) + ovC tbl p by omega)
-    simp only [liftC, ovC, ovG]
-    split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost] <;> omega
-  | consumeFirstM K l p mk ihp =>
-    have hl := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) l
-    have hmk := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) mk
-    have hm := mul_le_add_of_le K _ _ _ (show (liftC I E tbl stbl p).cost + mk.cost + 1 ≤
-      (p.cost + mk.cost + 1) + ovC tbl p by omega)
-    have hm2 : K * ((liftE I E tbl stbl mk).cost + 7) + K * ((liftC I E tbl stbl p).cost + 10) +
-        3 * K ≤ K * (p.cost + mk.cost + 1) + K * (ovE tbl mk + ovC tbl p + 20) := by
-      have := mul_le_add_of_le K ((liftE I E tbl stbl mk).cost + 7 +
-        ((liftC I E tbl stbl p).cost + 10) + 3) (p.cost + mk.cost + 1)
-        (ovE tbl mk + ovC tbl p + 20) (by omega)
-      have e1 : K * ((liftE I E tbl stbl mk).cost + 7 + ((liftC I E tbl stbl p).cost + 10) + 3) =
-          K * ((liftE I E tbl stbl mk).cost + 7) + K * ((liftC I E tbl stbl p).cost + 10) +
-            3 * K := by ring
-      omega
+  | consumeFirstM K l p mk _ =>
+    have := hE l; have := hE mk
+    have := mul_le_add_of_le K ((liftC I E tbl stbl p).cost + mk.cost + 1)
+      (p.cost + mk.cost + 1) (ovC tbl p) (by omega)
+    have := mul_le_add_of_le K ((liftE I E tbl stbl mk).cost + 7 +
+      ((liftC I E tbl stbl p).cost + 10) + 3) (p.cost + mk.cost + 1)
+      (ovE tbl mk + ovC tbl p + 20) (by omega)
     simp only [liftC, ovC]
-    split_ifs <;>
-      simp only [Comp.cost, Expr.cost, Comp.renameM_cost] <;> nlinarith
-  | foldM K l z f ihf =>
-    have hl := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) l
-    have hz := liftE_cost_le_add (I := I) (E := E) (tbl := tbl) (stbl := stbl) z
-    have hm := mul_le_add_of_le K _ _ _ (show (liftC I E tbl stbl f).cost + 1 ≤
-      (f.cost + 1) + ovC tbl f by omega)
+    split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost] <;> nlinarith
+  | foldM K l z f _ =>
+    have := hE l; have := hE z
+    have := mul_le_add_of_le K ((liftC I E tbl stbl f).cost + 1) (f.cost + 1) (ovC tbl f) (by omega)
     simp only [liftC, ovC]
     split_ifs <;> simp only [Comp.cost, Expr.cost, Comp.renameM_cost, Comp.wk1] <;> omega
 
@@ -270,24 +197,22 @@ variable {I : Iface S T} {E : TEmbed T T'} {tbl : OpQTbl O T'} {stbl : SampQTbl 
 variable {κ : Type} {G : OracleSpec κ} {C : GameCodec S G} {rIn aIn aOut out ch rIn2 : Ty S}
 
 theorem max_step_le_add (u a b c d : ℕ) (h : a ≤ b + d) :
-    max u (a + c) ≤ max u (b + c) + d := by
-  omega
+    max u (a + c) ≤ max u (b + c) + d := by omega
 
-/-- **Additive single-stage bound**: lifting adds `ovC` of `init` and `finish`, plus `q` times
-`ovC` of `handle`. -/
+/-- **Additive single-stage bound.** -/
 theorem liftRed_totalCost_le_add (R : CostedReduction O I G C rIn aIn aOut out) (q : ℕ) :
     (liftRed I E tbl stbl R).totalCost q ≤
       R.totalCost q + ovC tbl R.init + q * ovC tbl R.handle + ovC tbl R.finish := by
-  have hi := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.init
-  have hf := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.finish
-  have hm := mul_le_add_of_le q _ _ _ (max_step_le_add I.uCost _ _ C.codecCost _
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.init
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.finish
+  have := mul_le_add_of_le q _ _ _ (max_step_le_add I.uCost _ _ C.codecCost _
     (liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.handle))
-  simp only [CostedReduction.totalCost, liftRed_init, liftRed_handle, liftRed_finish,
-    withOpQ_uCost]
-  have key : ∀ a b c d e f h m m' : ℕ, b ≤ a + e → d ≤ c + f → q * m' ≤ q * m + q * h →
-      b + q * m' + d ≤ a + q * m + c + e + q * h + f := by
-    intros; omega
-  exact key _ _ _ _ _ _ _ _ _ hi hf hm
+  show (liftC I E tbl stbl R.init).cost +
+      q * max (withOpQ I E tbl stbl).uCost ((liftC I E tbl stbl R.handle).cost + C.codecCost) +
+      (liftC I E tbl stbl R.finish).cost ≤
+    (R.init.cost + q * max I.uCost (R.handle.cost + C.codecCost) + R.finish.cost) +
+      ovC tbl R.init + q * ovC tbl R.handle + ovC tbl R.finish
+  simp only [withOpQ_uCost]; omega
 
 /-- **Additive two-stage bound.** -/
 theorem liftRed2_totalCost_le_add (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out)
@@ -295,18 +220,17 @@ theorem liftRed2_totalCost_le_add (R : TwoStageCostedReduction O I G C rIn aIn a
     (liftRed2 I E tbl stbl R).totalCost q ≤
       R.totalCost q + ovC tbl R.init + q * (ovC tbl R.handlePre + ovC tbl R.handlePost) +
         (ovC tbl R.chDone + ovC tbl R.resume) + ovC tbl R.finish := by
-  have hi := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.init
-  have hf := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.finish
-  have hpre := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.handlePre
-  have hpost := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.handlePost
-  have hc := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.chDone
-  have hr := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.resume
-  have hm := mul_le_add_of_le q _ _ (ovC tbl R.handlePre + ovC tbl R.handlePost)
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.init
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.finish
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.handlePre
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.handlePost
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.chDone
+  have := liftC_cost_le_add (E := E) (tbl := tbl) (stbl := stbl) R.resume
+  have := mul_le_add_of_le q _ _ (ovC tbl R.handlePre + ovC tbl R.handlePost)
     (max_step_le_add I.uCost (max (liftC I E tbl stbl R.handlePre).cost
       (liftC I E tbl stbl R.handlePost).cost) (max R.handlePre.cost R.handlePost.cost)
       C.codecCost _ (by omega))
-  simp only [TwoStageCostedReduction.totalCost, withOpQ_uCost]
-  omega
+  simp only [TwoStageCostedReduction.totalCost, withOpQ_uCost]; omega
 
 end CostRed
 

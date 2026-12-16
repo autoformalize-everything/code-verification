@@ -9,16 +9,13 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SignalSession.Cli.Run.Proofs.PksmTryFrom.Model -- proof-setup: allow-public-import
+public import LibsignalBinary.Specifications.SignalSession.PksmParse
 import Symbolic.Proofs.Refinement.EncodeWithCovered
 public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
 
 /-!
-# Equivalence of `Pksm.pksmParse` and `parsePreKey`
-
-Proves that `decodePreKey` equals `(Pksm.decodeProto ·).map protoToPreKeyMsg` and characterizes
-the joint behavior of `Pksm.pksmParse` and `parsePreKey` on every byte list via
-`PreKeyFieldsAgree`.
+# Equivalence of `pksmParse` and `parsePreKey`
 -/
 
 public section
@@ -29,12 +26,13 @@ namespace Symbolic.Proofs.Refinement.Composed.Cli
 
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.LibsignalProtoCodec
-open CryptoVerification.SignalSession.Cli.RunProofs
-open DY.Libsignal.PQXDH.Refinement (PreKeyProto wirePrekeyTag)
+open CryptoVerification.SignalSession (
+  decodeProto decodeProtoLoop emptyProto kyberOk kyberPayloadOf mergeProtoField pksmParse
+)
+open LibsignalBinary.UntrustedSpecs.SignalSession (tryFrom_serialized)
+open DY.Libsignal.PQXDH.Refinement (PreKeyProto)
 open DY.Libsignal.Composed.Refinement
-  (PreKeyFields emptyPreKeyMsg mergePreKeyField decodePreKeyLoop decodePreKey
-   ecKeyParses parsePreKey parsePreKeyWire EligibleForSessionPromotion
-   bytesField u32Field msgField chainBytes recordBytes)
+  (PreKeyFields emptyPreKeyMsg mergePreKeyField decodePreKeyLoop decodePreKey ecKeyParses parsePreKey)
 
 /-! ## Protobuf decoder equivalence -/
 
@@ -50,70 +48,39 @@ open DY.Libsignal.Composed.Refinement
   message := m.message
 
 @[simp]
-theorem protoToPreKeyMsg_emptyProto :
-    protoToPreKeyMsg Pksm.emptyProto = emptyPreKeyMsg := rfl
+theorem protoToPreKeyMsg_emptyProto : protoToPreKeyMsg emptyProto = emptyPreKeyMsg := rfl
 
 theorem mergePreKeyField_protoToPreKeyMsg (m : ProtoPreKeySignalMessage)
     (tag : Nat) (wt : WireType) (bs : List (BitVec 8)) :
     mergePreKeyField (protoToPreKeyMsg m) tag wt bs =
-      (Pksm.mergeProtoField m tag wt bs).map (fun (m', r) => (protoToPreKeyMsg m', r)) := by
+      (mergeProtoField m tag wt bs).map (fun (m', r) => (protoToPreKeyMsg m', r)) := by
   rcases tag with _ | _ | _ | _ | _ | _ | _ | _ | _ | tag <;>
-    simp [mergePreKeyField, Pksm.mergeProtoField, Option.map_map, Function.comp_def,
-      protoToPreKeyMsg]
+    simp [mergePreKeyField, mergeProtoField, Option.map_map, Function.comp_def, protoToPreKeyMsg]
 
 theorem decodePreKeyLoop_protoToPreKeyMsg :
     ∀ (fuel : Nat) (m : ProtoPreKeySignalMessage) (bs : List (BitVec 8)),
       decodePreKeyLoop fuel (protoToPreKeyMsg m) bs =
-        (Pksm.decodeProtoLoop fuel m bs).map protoToPreKeyMsg
-  | _, _, [] => by simp [decodePreKeyLoop, Pksm.decodeProtoLoop]
-  | 0, _, _ :: _ => by simp [decodePreKeyLoop, Pksm.decodeProtoLoop]
+        (decodeProtoLoop fuel m bs).map protoToPreKeyMsg
+  | _, _, [] => by simp [decodePreKeyLoop, decodeProtoLoop]
+  | 0, _, _ :: _ => by simp [decodePreKeyLoop, decodeProtoLoop]
   | fuel + 1, m, b :: bs => by
-    simp only [decodePreKeyLoop, Pksm.decodeProtoLoop]
+    simp only [decodePreKeyLoop, decodeProtoLoop]
     cases decodeKey (b :: bs) with
     | none => rfl
     | some kr =>
       rcases kr with ⟨⟨tag, wt⟩, rest⟩
       simp only [mergePreKeyField_protoToPreKeyMsg]
-      cases Pksm.mergeProtoField m tag wt rest with
+      cases mergeProtoField m tag wt rest with
       | none => rfl
       | some mr =>
-        rcases mr with ⟨m', rest'⟩
-        simp only [Option.map_some]
+        rcases mr with ⟨m', rest'⟩; simp only [Option.map_some]
         exact decodePreKeyLoop_protoToPreKeyMsg fuel m' rest'
 
 theorem decodePreKey_eq_map_decodeProto (body : List (BitVec 8)) :
-    decodePreKey body = (Pksm.decodeProto body).map protoToPreKeyMsg := by
-  unfold decodePreKey Pksm.decodeProto
-  rw [← protoToPreKeyMsg_emptyProto]
-  exact decodePreKeyLoop_protoToPreKeyMsg body.length Pksm.emptyProto body
+    decodePreKey body = (decodeProto body).map protoToPreKeyMsg :=
+  decodePreKeyLoop_protoToPreKeyMsg body.length emptyProto body
 
 /-! ## Version, Kyber, and Curve25519 key helpers -/
-
-private theorem version_out_of_range_iff (ver : BitVec 8) :
-    (ver < preKyberVersion ∨ currentVersion < ver) ↔ (ver.toNat < 3 ∨ 4 < ver.toNat) := by
-  simp [preKyberVersion, currentVersion, BitVec.lt_def]
-
-private theorem kyberOk_eq_bool (ver : BitVec 8) (m : ProtoPreKeySignalMessage) :
-    Pksm.kyberOk ver m =
-      (((protoToPreKeyMsg m).kyberPreKeyId.isSome &&
-          (protoToPreKeyMsg m).kyberCiphertext.isSome) ||
-        ((protoToPreKeyMsg m).kyberPreKeyId.isNone &&
-          (protoToPreKeyMsg m).kyberCiphertext.isNone &&
-          decide (ver.toNat ≤ 3))) := by
-  have hle : decide (ver ≤ preKyberVersion) = decide (ver.toNat ≤ 3) := by
-    simp [preKyberVersion, BitVec.le_def]
-  simp [Pksm.kyberOk, protoToPreKeyMsg, hle]
-
-private theorem kyberPayloadOf_projections {ver : BitVec 8} {m : ProtoPreKeySignalMessage}
-    (hk : Pksm.kyberOk ver m = true) :
-    m.kyberPreKeyId = (Pksm.kyberPayloadOf m.kyberPreKeyId m.kyberCiphertext).map (·.preKeyId) ∧
-      m.kyberCiphertext =
-        (Pksm.kyberPayloadOf m.kyberPreKeyId m.kyberCiphertext).map (·.ciphertext) := by
-  rcases hkid : m.kyberPreKeyId with _ | kid <;> rcases hct : m.kyberCiphertext with _ | ct
-  · exact ⟨rfl, rfl⟩
-  · simp [Pksm.kyberOk, hkid, hct] at hk
-  · simp [Pksm.kyberOk, hkid, hct] at hk
-  · exact ⟨rfl, rfl⟩
 
 private theorem ecKeyParses_of_deserialize_ok {b : List (BitVec 8)} {k : PublicKey}
     (h : PublicKey.deserialize b = .ok k) :
@@ -121,17 +88,9 @@ private theorem ecKeyParses_of_deserialize_ok {b : List (BitVec 8)} {k : PublicK
   cases b with
   | nil => simp [PublicKey.deserialize] at h
   | cons t rest =>
-    dsimp only [PublicKey.deserialize] at h
-    by_cases ht : t = djbType
-    · subst ht
-      by_cases hl : 32 ≤ rest.length
-      · simp only [ne_eq, not_true_eq_false, ↓reduceIte, hl, ↓reduceDIte, Except.ok.injEq] at h
-        subst h
-        refine ⟨?_, rfl, rfl⟩
-        simp [ecKeyParses, djbType]
-        omega
-      · simp [hl] at h
-    · simp [ht] at h
+    dsimp only [PublicKey.deserialize] at h; split_ifs at h with ht hl
+    simp only [ne_eq, Decidable.not_not] at ht; subst ht; cases h
+    exact ⟨by simp [ecKeyParses, djbType]; omega, rfl, rfl⟩
 
 private theorem ecKeyParses_false_of_deserialize_err {b : List (BitVec 8)}
     {e : SignalProtocolError} (h : PublicKey.deserialize b = .error e) :
@@ -141,18 +100,14 @@ private theorem ecKeyParses_false_of_deserialize_err {b : List (BitVec 8)}
   | cons t rest =>
     unfold PublicKey.deserialize at h
     by_cases ht : t = djbType
-    · subst ht
-      by_cases hl : 32 ≤ rest.length
+    · subst ht; by_cases hl : 32 ≤ rest.length
       · simp [hl] at h
-      · simp [ecKeyParses, djbType]
-        omega
-    · have ht' : t ≠ 5#8 := ht
-      simp [ecKeyParses, ht']
+      · simp [ecKeyParses, djbType]; omega
+    · have ht' : t ≠ 5#8 := ht; simp [ecKeyParses, ht']
 
 /-! ## Joint parse equivalence -/
 
-/-- Fieldwise correspondence between `pm : PreKeySignalMessage` from `Pksm.pksmParse body`
-and `q : PreKeyFields` from `parsePreKey body`. -/
+/-- Fieldwise correspondence between `pm : PreKeySignalMessage` and `q : PreKeyFields`. -/
 structure PreKeyFieldsAgree (body : List (BitVec 8))
     (pm : PreKeySignalMessage) (q : PreKeyFields) : Prop where
   version_eq : q.version = pm.messageVersion.toNat
@@ -167,85 +122,51 @@ structure PreKeyFieldsAgree (body : List (BitVec 8))
   message_serialized_eq : pm.message.serialized = q.message
   serialized_eq : pm.serialized = body
 
-/-- Joint outcome characterization of `Pksm.pksmParse body` and `parsePreKey body` on every byte
-string `body`. -/
+/-- Joint outcome characterization of `pksmParse body` and `parsePreKey body`. -/
 theorem pksmParse_parsePreKey_cases (body : List (BitVec 8)) :
-    (Pksm.pksmParse body = none ∧ parsePreKey body = none) ∨
+    (pksmParse body = none ∧ parsePreKey body = none) ∨
       ∃ (pm : PreKeySignalMessage) (q : PreKeyFields),
-        Pksm.pksmParse body = some pm ∧
-          parsePreKey body = some q ∧
-          PreKeyFieldsAgree body pm q := by
+        pksmParse body = some pm ∧ parsePreKey body = some q ∧ PreKeyFieldsAgree body pm q := by
   cases body with
   | nil => exact Or.inl ⟨rfl, rfl⟩
   | cons vb rest =>
-    unfold Pksm.pksmParse parsePreKey
-    dsimp only
+    unfold pksmParse parsePreKey; dsimp only
+    have hv_iff : ((vb >>> 4) < preKyberVersion ∨ currentVersion < (vb >>> 4)) ↔
+        ((vb >>> 4).toNat < 3 ∨ 4 < (vb >>> 4).toNat) := by
+      simp [preKyberVersion, currentVersion, BitVec.lt_def]
     by_cases hver : (vb >>> 4) < preKyberVersion ∨ currentVersion < (vb >>> 4)
-    · have hver' : (vb >>> 4).toNat < 3 ∨ 4 < (vb >>> 4).toNat :=
-        (version_out_of_range_iff (vb >>> 4)).mp hver
-      exact Or.inl ⟨by simp only [hver, ↓reduceIte], by simp only [hver', ↓reduceIte]⟩
-    · have hver' : ¬ ((vb >>> 4).toNat < 3 ∨ 4 < (vb >>> 4).toNat) :=
-        fun h => hver ((version_out_of_range_iff (vb >>> 4)).mpr h)
-      simp only [hver, hver', ↓reduceIte, decodePreKey_eq_map_decodeProto]
-      cases hdec : Pksm.decodeProto rest with
-      | none => exact Or.inl ⟨rfl, rfl⟩
-      | some m =>
-        dsimp only [Option.map_some, protoToPreKeyMsg]
-        cases hbk : m.baseKey with
-        | none => exact Or.inl ⟨rfl, rfl⟩
-        | some bk =>
-          cases hik : m.identityKey with
-          | none => exact Or.inl ⟨rfl, rfl⟩
-          | some ik =>
-            cases hmsg : m.message with
-            | none => exact Or.inl ⟨rfl, rfl⟩
-            | some msg =>
-              cases hsid : m.signedPreKeyId with
-              | none => exact Or.inl ⟨rfl, rfl⟩
-              | some sid =>
-                dsimp only
-                have hkyb_eq := kyberOk_eq_bool (vb >>> 4) m
-                dsimp only [protoToPreKeyMsg] at hkyb_eq
-                cases hkyb : Pksm.kyberOk (vb >>> 4) m
-                · rw [hkyb] at hkyb_eq
-                  refine Or.inl ⟨by simp only [Bool.false_eq_true, ↓reduceIte], ?_⟩
-                  rw [← hkyb_eq]
-                  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-                · have hkyb' := hkyb_eq.symm.trans hkyb
-                  simp only [↓reduceIte, hkyb', Bool.true_and]
-                  cases hbk_d : PublicKey.deserialize bk with
-                  | error e =>
-                    have hec := ecKeyParses_false_of_deserialize_err hbk_d
-                    exact Or.inl ⟨rfl, by simp [hec]⟩
-                  | ok baseKey =>
-                    obtain ⟨hec_bk, hbk33, _⟩ := ecKeyParses_of_deserialize_ok hbk_d
-                    cases hik_d : PublicKey.deserialize ik with
-                    | error e =>
-                      have hec := ecKeyParses_false_of_deserialize_err hik_d
-                      exact Or.inl ⟨rfl, by simp [hec_bk, hec]⟩
-                    | ok idKey =>
-                      obtain ⟨hec_ik, _, hik33⟩ := ecKeyParses_of_deserialize_ok hik_d
-                      simp only [hec_bk, hec_ik, Bool.and_self, ↓reduceIte]
-                      cases htry : SignalMessage.tryFrom protoSignalCodec msg with
-                      | error e => exact Or.inl ⟨rfl, rfl⟩
-                      | ok inner =>
-                        obtain ⟨hkid_eq, hkct_eq⟩ := kyberPayloadOf_projections hkyb
-                        refine Or.inr ⟨_, _, rfl, rfl, ?_⟩
-                        exact
-                          { version_eq := rfl
-                            preKeyId_eq := rfl
-                            signedPreKeyId_eq := rfl
-                            kyberPreKeyId_eq := hkid_eq
-                            kyberCiphertext_eq := hkct_eq
-                            baseKey_take33_eq := hbk33
-                            identityKey_take33_eq := hik33
-                            inner_eq := rfl
-                            tryFrom_message_eq := htry
-                            message_serialized_eq := Pksm.tryFrom_serialized htry
-                            serialized_eq := rfl }
-
-section RecordAliceBaseKey
-
-end RecordAliceBaseKey
+    · exact Or.inl ⟨by simp only [hver, ↓reduceIte], by simp only [hv_iff.mp hver, ↓reduceIte]⟩
+    · simp only [hver, show ¬ ((vb >>> 4).toNat < 3 ∨ 4 < (vb >>> 4).toNat) from mt hv_iff.mpr hver,
+        ↓reduceIte, decodePreKey_eq_map_decodeProto]
+      rcases decodeProto rest with _ | m; · exact Or.inl ⟨rfl, rfl⟩
+      dsimp only [Option.map_some, protoToPreKeyMsg]
+      rcases m.baseKey with _ | bk; · exact Or.inl ⟨rfl, rfl⟩
+      rcases m.identityKey with _ | ik; · exact Or.inl ⟨rfl, rfl⟩
+      rcases m.message with _ | msg; · exact Or.inl ⟨rfl, rfl⟩
+      rcases m.signedPreKeyId with _ | sid; · exact Or.inl ⟨rfl, rfl⟩
+      dsimp only
+      have hkyb_eq : kyberOk (vb >>> 4) m =
+          ((m.kyberPreKeyId.isSome && m.kyberCiphertext.isSome) ||
+           (m.kyberPreKeyId.isNone && m.kyberCiphertext.isNone && decide ((vb >>> 4).toNat ≤ 3))) := by
+        simp [kyberOk, preKyberVersion, BitVec.le_def]
+      cases hkyb : kyberOk (vb >>> 4) m
+      · rw [hkyb] at hkyb_eq; rw [← hkyb_eq]
+        exact Or.inl ⟨by simp, by simp⟩
+      · simp only [↓reduceIte, hkyb_eq.symm.trans hkyb, Bool.true_and]
+        rcases hbk_d : PublicKey.deserialize bk with e | baseKey
+        · exact Or.inl ⟨rfl, by simp [ecKeyParses_false_of_deserialize_err hbk_d]⟩
+        · obtain ⟨hec_bk, hbk33, _⟩ := ecKeyParses_of_deserialize_ok hbk_d
+          rcases hik_d : PublicKey.deserialize ik with e | idKey
+          · exact Or.inl ⟨rfl, by simp [hec_bk, ecKeyParses_false_of_deserialize_err hik_d]⟩
+          · obtain ⟨hec_ik, _, hik33⟩ := ecKeyParses_of_deserialize_ok hik_d
+            simp only [hec_bk, hec_ik, Bool.and_self, ↓reduceIte]
+            rcases htry : SignalMessage.tryFrom protoSignalCodec msg with e | inner
+            · exact Or.inl ⟨rfl, rfl⟩
+            · have hkp : m.kyberPreKeyId = (kyberPayloadOf m.kyberPreKeyId m.kyberCiphertext).map (·.preKeyId) ∧
+                  m.kyberCiphertext = (kyberPayloadOf m.kyberPreKeyId m.kyberCiphertext).map (·.ciphertext) := by
+                rcases h1 : m.kyberPreKeyId with _ | _ <;> rcases h2 : m.kyberCiphertext with _ | _ <;>
+                  first | exact ⟨rfl, rfl⟩ | simp [kyberOk, h1, h2] at hkyb
+              exact Or.inr ⟨_, _, rfl, rfl,
+                ⟨rfl, rfl, rfl, hkp.1, hkp.2, hbk33, hik33, rfl, htry, tryFrom_serialized htry, rfl⟩⟩
 
 end Symbolic.Proofs.Refinement.Composed.Cli

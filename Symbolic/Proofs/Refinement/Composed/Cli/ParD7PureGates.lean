@@ -26,9 +26,7 @@ namespace DY.Libsignal.Composed.Refinement.Cli
 
 open DY.Libsignal (HwBytes)
 open CryptoVerification.E2E (PreKeyBundleFields djbKey)
-open CryptoVerification.SignalSession
-  (Inputs Outcome PublicBundle PqParty filesOf bundleDir pqInitInputs pqxdhExpectedOutcome pqInitModel PqxdhPartyInSpecDomain
-   publicBundleOf)
+open CryptoVerification.SignalSession (Outcome PublicBundle filesOf bundleDir publicBundleOf)
 
 private theorem extractLsb'_append_eq {W : Nat} (b : BitVec W) (s₂ s₁ n₂ n₁ : Nat)
     (h : s₂ = s₁ + n₁) : b.extractLsb' s₂ n₂ ++ b.extractLsb' s₁ n₁ = b.extractLsb' s₁ (n₂ + n₁) := by

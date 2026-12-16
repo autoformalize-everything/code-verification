@@ -1341,27 +1341,19 @@ private theorem gdhKindAcceptOpkSessLeg_pres (f : KeyIndKFuels)
         ((gdhKindAcceptOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))),
       GdhActiveBaseInv P r.2.1 := by
   intro r hr
-  have hr0 := mem_support_simulateQ _ _ hr
-  clear hr; revert r hr0
-  simp only [gdhKindAcceptOpkSessLeg, letV, bindV]
-  refine supp_let_eq _ _ _ fun stA hstA =>
-    supp_let_any _ _ _ fun fgSc =>
-    supp_let_eq _ _ _ fun st1 hst1 =>
-    supp_let_eq _ _ _ fun pa hpa =>
-    supp_let_any _ _ _ fun pa2 =>
-    supp_let_eq _ _ _ fun sm hsm =>
-    supp_let_eq _ _ _ fun bSt hbSt => ?_
-  simp only [smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hstA hst1 hpa hsm hbSt
-  subst hstA hst1 hpa hsm hbSt
-  intro r hr0
-  simp only [Comp.eval, liftGdhComp_eval, mem_support_bind_iff, support_pure,
-    Set.mem_singleton_iff, Expr.eval, v_eval_cons', v_zero_eval'] at hr0
-  obtain ⟨res, hres, rfl⟩ := hr0
-  exact ⟨hInv.1, hInv.2.1, hInv.2.2.1,
-    acceptOpkGdh2ShadowB_pres P S f _ _ _ _ _ _
-      (by simp [v_eval_cons', v_zero_eval'])
-      (by simpa [v_eval_cons', v_zero_eval'] using hInv.2.2.2)
-      res (liftGdhToSign_support_mem hres)⟩
+  have hr0 := mem_support_simulateQ (primElimL sigAndDdhSpec P)
+    ((gdhKindAcceptOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))
+    (by with_reducible exact hr)
+  simp only [gdhKindAcceptOpkSessLeg, letV, bindV, Comp.eval, pure_bind,
+    smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hr0
+  rw [liftGdhComp_eval, mem_support_bind_iff] at hr0
+  obtain ⟨res, hres, hr'⟩ := hr0
+  rw [support_pure, Set.mem_singleton_iff] at hr'
+  subst hr'
+  refine ⟨hInv.1, hInv.2.1, hInv.2.2.1, ?_⟩
+  with_reducible refine acceptOpkGdh2ShadowB_pres P S f _ _ _ _ _ _ ?_ ?_ res (liftGdhToSign_support_mem hres)
+  · simp [v_eval_cons', v_zero_eval']
+  · simpa [v_eval_cons', v_zero_eval'] using hInv.2.2.2
 
 private theorem gdhKindAcceptNoOpkSessLeg_pres (f : KeyIndKFuels)
     (st : gdh1KeyActiveStateTy.denote) (fg : fgSessCtrTy.denote) (x : accQTy.denote)
@@ -1370,26 +1362,19 @@ private theorem gdhKindAcceptNoOpkSessLeg_pres (f : KeyIndKFuels)
         ((gdhKindAcceptNoOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))),
       GdhActiveBaseInv P r.2.1 := by
   intro r hr
-  have hr0 := mem_support_simulateQ _ _ hr
-  clear hr; revert r hr0
-  simp only [gdhKindAcceptNoOpkSessLeg, letV, bindV]
-  refine supp_let_eq _ _ _ fun stA hstA =>
-    supp_let_any _ _ _ fun fgSc =>
-    supp_let_eq _ _ _ fun st1 hst1 =>
-    supp_let_eq _ _ _ fun pa hpa =>
-    supp_let_eq _ _ _ fun sm hsm =>
-    supp_let_eq _ _ _ fun bSt hbSt => ?_
-  simp only [smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hstA hst1 hpa hsm hbSt
-  subst hstA hst1 hpa hsm hbSt
-  intro r hr0
-  simp only [Comp.eval, liftGdhComp_eval, mem_support_bind_iff, support_pure,
-    Set.mem_singleton_iff, Expr.eval, v_eval_cons', v_zero_eval'] at hr0
-  obtain ⟨res, hres, rfl⟩ := hr0
-  exact ⟨hInv.1, hInv.2.1, hInv.2.2.1,
-    acceptNoOpkGdhShadowB_pres P S f _ _ _ _ _
-      (by simp [v_eval_cons', v_zero_eval'])
-      (by simpa [v_eval_cons', v_zero_eval'] using hInv.2.2.2)
-      res (liftGdhToSign_support_mem hres)⟩
+  have hr0 := mem_support_simulateQ (primElimL sigAndDdhSpec P)
+    ((gdhKindAcceptNoOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))
+    (by with_reducible exact hr)
+  simp only [gdhKindAcceptNoOpkSessLeg, letV, bindV, Comp.eval, pure_bind,
+    smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hr0
+  rw [liftGdhComp_eval, mem_support_bind_iff] at hr0
+  obtain ⟨res, hres, hr'⟩ := hr0
+  rw [support_pure, Set.mem_singleton_iff] at hr'
+  subst hr'
+  refine ⟨hInv.1, hInv.2.1, hInv.2.2.1, ?_⟩
+  with_reducible refine acceptNoOpkGdhShadowB_pres P S f _ _ _ _ _ ?_ ?_ res (liftGdhToSign_support_mem hres)
+  · simp [v_eval_cons', v_zero_eval']
+  · simpa [v_eval_cons', v_zero_eval'] using hInv.2.2.2
 
 theorem initiateArm_ref (hP : CryptoWellFormedPrimitivesδ P) (f : KeyIndKFuels) (N_s : ℕ)
     (hasOpk : Bool) :
@@ -1407,25 +1392,29 @@ theorem initiateArm_ref (hP : CryptoWellFormedPrimitivesδ P) (f : KeyIndKFuels)
 theorem acceptOpkArm_ref (f : KeyIndKFuels) (N_o : ℕ) :
     ArmRefG P S
       (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptOpkSessLeg S f))
-      (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptOpkSessLegH S f)) :=
-  sessArm_ref (Pt := accQTy) P S (accPayToNatE N_o S .v0)
+      (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptOpkSessLegH S f)) := by
+  refine sessArm_ref (Pt := accQTy) P S (accPayToNatE N_o S .v0)
     (gdhKindAcceptOpkSessLeg S f) (gdhKindAcceptOpkSessLegH S f)
-    (gdhKindAcceptOpkSessLeg_unsup S f) (gdhKindAcceptOpkSessLegH_unsup S f)
-    (fun st fg x _ => CoinDropRel.of_eq (gdhKindAcceptOpkSessLeg_ref P S f st fg x).symm)
-    (gdhKindAcceptOpkSessLeg_pres P S f)
+    (gdhKindAcceptOpkSessLeg_unsup S f) (gdhKindAcceptOpkSessLegH_unsup S f) ?_ ?_
     (fun _ _ _ => rfl)
+  · intro st fg x _
+    exact CoinDropRel.of_eq (by with_reducible exact (gdhKindAcceptOpkSessLeg_ref P S f st fg x).symm)
+  · intro st fg x hInv r hr
+    exact gdhKindAcceptOpkSessLeg_pres P S f st fg x hInv r (by with_reducible exact hr)
 
 theorem acceptNoOpkArm_ref (f : KeyIndKFuels) (N_o : ℕ) :
     ArmRefG P S
       (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptNoOpkSessLeg S f))
-      (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptNoOpkSessLegH S f)) :=
-  sessArm_ref (Pt := accQTy) P S (accPayToNatE N_o S .v0)
+      (liftSigDdhSessArm S (accPayToNatE N_o S .v0) (gdhKindAcceptNoOpkSessLegH S f)) := by
+  refine sessArm_ref (Pt := accQTy) P S (accPayToNatE N_o S .v0)
     (gdhKindAcceptNoOpkSessLeg S f) (gdhKindAcceptNoOpkSessLegH S f)
     (gdhKindAcceptNoOpkSessLeg_unsup S f)
-    (gdhKindAcceptNoOpkSessLegH_unsup S f)
-    (fun st fg x _ => CoinDropRel.of_eq (gdhKindAcceptNoOpkSessLeg_ref P S f st fg x).symm)
-    (gdhKindAcceptNoOpkSessLeg_pres P S f)
+    (gdhKindAcceptNoOpkSessLegH_unsup S f) ?_ ?_
     (fun _ _ _ => rfl)
+  · intro st fg x _
+    exact CoinDropRel.of_eq (by with_reducible exact (gdhKindAcceptNoOpkSessLeg_ref P S f st fg x).symm)
+  · intro st fg x hInv r hr
+    exact gdhKindAcceptNoOpkSessLeg_pres P S f st fg x hInv r (by with_reducible exact hr)
 
 theorem testArm_ref (K : ℕ) :
     ArmRefG P S

@@ -417,11 +417,20 @@ private theorem scalar_from_hash_from_98_ok {onExit : ProcessOutcome → Prop} {
   sym_block to 0xe0
   set blkFin := pref112 ++ sha512BitLen128BE (blockLen * 128 + pos)
   have hblkFin_len : blkFin.length = 128 := by simp [blkFin, hpref112]
+  have hpair32_tail :
+      leBytes128 (word128OfBytesLE (pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos)) 0) ++
+        leBytes128 (word128OfBytesLE (pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos)) 16) =
+      pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos) := by
+    have hl : (pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos)).length = 32 := by simp [hpref112]
+    have hd : ((pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos)).drop 16).length ≤ 16 := by simp [hl]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+        List.drop_zero, List.take_of_length_le hd, List.take_append_drop]
   rw [readSlice_pair32 64 (by simp [hpref112]), readSlice_pair32 0 (by simp [hpref112]),
-      readSlice_pair32 0 (by simp [hpref112]),
-      readSlice_pair32 32 (by simp [hpref112]), List.drop_zero,
-      List.take_of_length_le (by simp [hpref112] :
-        (pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos)).length ≤ 32)]
+      readSlice_pair32 32 (by simp [hpref112]),
+      AtomSep.Pure.readSlice_zero_exact (by simp [sha512BitLen128BE, toBEBytes_8_length] :
+        (sha512BitLen128BE (blockLen * 128 + pos)).length = 16),
+      hpair32_tail, List.drop_zero]
   refine reaches_eq_frame (merge_4x32 sp
     ((pref112.take 96).take 32) (((pref112.take 96).drop 32).take 32)
     (((pref112.take 96).drop 64).take 32) (pref112.drop 96 ++ sha512BitLen128BE (blockLen * 128 + pos))

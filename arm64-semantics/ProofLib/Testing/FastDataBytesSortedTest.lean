@@ -88,63 +88,79 @@ private def prependSliceEntry1TamperedLit (t : List (BitVec 8)) : List (BitVec 8
 private def prependAtomPair  (t : List (BitVec 8)) : List (BitVec 8) := prependAtomEntry0 (prependAtomEntry1 t)
 private def prependSlicePair (t : List (BitVec 8)) : List (BitVec 8) := prependSliceEntry0 (prependSliceEntry1 t)
 
-private def repeatPow2 {α : Type} (f : List α → List α) : Nat → List α → List α
-  | 0, t => f t
-  | k + 1, t => repeatPow2 f k (repeatPow2 f k t)
+private def prependAtomPairs2    (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPair (prependAtomPair t)
+private def prependAtomPairs4    (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs2 (prependAtomPairs2 t)
+private def prependAtomPairs8    (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs4 (prependAtomPairs4 t)
+private def prependAtomPairs16   (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs8 (prependAtomPairs8 t)
+private def prependAtomPairs32   (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs16 (prependAtomPairs16 t)
+private def prependAtomPairs64   (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs32 (prependAtomPairs32 t)
+private def prependAtomPairs128  (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs64 (prependAtomPairs64 t)
+private def prependAtomPairs256  (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs128 (prependAtomPairs128 t)
+private def prependAtomPairs512  (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs256 (prependAtomPairs256 t)
+private def prependAtomPairs1024 (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs512 (prependAtomPairs512 t)
+private def prependAtomPairs2048 (t : List (BitVec 8)) : List (BitVec 8) := prependAtomPairs1024 (prependAtomPairs1024 t)
 
-/-- `2,125` pairs = `4,250` entries (`68,000` bytes). `2125 = 2048 + 64 + 8 + 4 + 1`. -/
-private def build2125Pairs {α : Type} (f : List α → List α) (tail : List α) : List α :=
-  repeatPow2 f 11 (repeatPow2 f 6 (repeatPow2 f 3 (repeatPow2 f 2 (f tail))))
-
-/-- Syntactically distinct grouping (`1024 + 1024 + 64 + 8 + 4 + 1` pairs) so the kernel cannot
-    short-circuit via pointer equality. -/
-private def build2125PairsAlt {α : Type} (f : List α → List α) (tail : List α) : List α :=
-  repeatPow2 f 10 (repeatPow2 f 10 (repeatPow2 f 6 (repeatPow2 f 3 (repeatPow2 f 2 (f tail)))))
+private def prependSlicePairs2    (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePair (prependSlicePair t)
+private def prependSlicePairs4    (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs2 (prependSlicePairs2 t)
+private def prependSlicePairs8    (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs4 (prependSlicePairs4 t)
+private def prependSlicePairs16   (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs8 (prependSlicePairs8 t)
+private def prependSlicePairs32   (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs16 (prependSlicePairs16 t)
+private def prependSlicePairs64   (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs32 (prependSlicePairs32 t)
+private def prependSlicePairs128  (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs64 (prependSlicePairs64 t)
+private def prependSlicePairs256  (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs128 (prependSlicePairs128 t)
+private def prependSlicePairs512  (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs256 (prependSlicePairs256 t)
+private def prependSlicePairs1024 (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs512 (prependSlicePairs512 t)
+private def prependSlicePairs2048 (t : List (BitVec 8)) : List (BitVec 8) := prependSlicePairs1024 (prependSlicePairs1024 t)
 
 private def prependRelocPair (pairIdx : Nat) (tail : List RelocSite) : List RelocSite :=
   { offset := 32 * pairIdx,      kind := .abs64, target := .sym "alpha_str" false, addend := 0 } ::
   { offset := 32 * pairIdx + 16, kind := .abs64, target := .sym "alpha_str" false, addend := 24 } ::
   tail
 
-private def prependPow2Idx {α : Type} (f : Nat → List α → List α) : Nat → Nat → List α → List α
-  | 0, start, tail => f start tail
-  | k + 1, start, tail =>
-    prependPow2Idx f k start (prependPow2Idx f k (start + 2 ^ k) tail)
+private def prependRelocPairs2    (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPair s (prependRelocPair (s + 1) t)
+private def prependRelocPairs4    (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs2 s (prependRelocPairs2 (s + 2) t)
+private def prependRelocPairs8    (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs4 s (prependRelocPairs4 (s + 4) t)
+private def prependRelocPairs16   (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs8 s (prependRelocPairs8 (s + 8) t)
+private def prependRelocPairs32   (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs16 s (prependRelocPairs16 (s + 16) t)
+private def prependRelocPairs64   (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs32 s (prependRelocPairs32 (s + 32) t)
+private def prependRelocPairs128  (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs64 s (prependRelocPairs64 (s + 64) t)
+private def prependRelocPairs256  (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs128 s (prependRelocPairs128 (s + 128) t)
+private def prependRelocPairs512  (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs256 s (prependRelocPairs256 (s + 256) t)
+private def prependRelocPairs1024 (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs512 s (prependRelocPairs512 (s + 512) t)
+private def prependRelocPairs2048 (s : Nat) (t : List RelocSite) : List RelocSite := prependRelocPairs1024 s (prependRelocPairs1024 (s + 1024) t)
 
 private def build4250Relocs : List RelocSite :=
-  prependPow2Idx prependRelocPair 11 0
-    (prependPow2Idx prependRelocPair 6 2048
-      (prependPow2Idx prependRelocPair 3 2112
-        (prependPow2Idx prependRelocPair 2 2120
+  prependRelocPairs2048 0
+    (prependRelocPairs64 2048
+      (prependRelocPairs8 2112
+        (prependRelocPairs4 2120
           (prependRelocPair 2124 []))))
 
 private def bigRelocAtomId : AtomId := ⟨"big_reloc_table", 0⟩
 
+/-- `2,125` pairs = `4,250` entries (`68,000` bytes). `2125 = 2048 + 64 + 8 + 4 + 1`. -/
 private def bigRelocAtom : ObjDataAtom where
   id := bigRelocAtomId
   debugName := ".rodata.big_reloc_table"
   kind := .rodata
   align := 8
   size := 68000
-  bytes := build2125Pairs prependAtomPair []
+  bytes := prependAtomPairs2048 (prependAtomPairs64 (prependAtomPairs8 (prependAtomPairs4 (prependAtomPair []))))
   relocs := build4250Relocs
 
+/-- Syntactically distinct grouping (`1024 + 1024 + 64 + 8 + 4 + 1` pairs) so the kernel cannot
+    short-circuit via pointer equality. -/
 private def bigRelocSlice : List (BitVec 8) :=
-  build2125PairsAlt prependSlicePair []
+  prependSlicePairs1024 (prependSlicePairs1024 (prependSlicePairs64
+    (prependSlicePairs8 (prependSlicePairs4 (prependSlicePair [])))))
 
 private def bigRelocSliceTamperedReloc : List (BitVec 8) :=
-  repeatPow2 prependSlicePair 11
-    (repeatPow2 prependSlicePair 6
-      (repeatPow2 prependSlicePair 3
-        (repeatPow2 prependSlicePair 2
-          (prependSliceEntry0 (prependSliceEntry1TamperedReloc [])))))
+  prependSlicePairs2048 (prependSlicePairs64 (prependSlicePairs8 (prependSlicePairs4
+    (prependSliceEntry0 (prependSliceEntry1TamperedReloc [])))))
 
 private def bigRelocSliceTamperedLit : List (BitVec 8) :=
-  repeatPow2 prependSlicePair 11
-    (repeatPow2 prependSlicePair 6
-      (repeatPow2 prependSlicePair 3
-        (repeatPow2 prependSlicePair 2
-          (prependSliceEntry0 (prependSliceEntry1TamperedLit [])))))
+  prependSlicePairs2048 (prependSlicePairs64 (prependSlicePairs8 (prependSlicePairs4
+    (prependSliceEntry0 (prependSliceEntry1TamperedLit [])))))
 
 private def bigRelocPl : LinkPlacement where
   atomAddr id := if id == bigRelocAtomId then 0x402000#64 else 0#64
@@ -157,8 +173,14 @@ private def prepend16Lit (t : List (BitVec 8)) : List (BitVec 8) :=
     0x01#8 0x23#8 0x45#8 0x67#8 0x89#8 0xab#8 0xcd#8 0xef#8
     0x10#8 0x32#8 0x54#8 0x76#8 0x98#8 0xba#8 0xdc#8 0xfe#8 t
 
-private def prepend4096Lit (t : List (BitVec 8)) : List (BitVec 8) :=
-  repeatPow2 prepend16Lit 8 t
+private def prepend32Lit   (t : List (BitVec 8)) : List (BitVec 8) := prepend16Lit (prepend16Lit t)
+private def prepend64Lit   (t : List (BitVec 8)) : List (BitVec 8) := prepend32Lit (prepend32Lit t)
+private def prepend128Lit  (t : List (BitVec 8)) : List (BitVec 8) := prepend64Lit (prepend64Lit t)
+private def prepend256Lit  (t : List (BitVec 8)) : List (BitVec 8) := prepend128Lit (prepend128Lit t)
+private def prepend512Lit  (t : List (BitVec 8)) : List (BitVec 8) := prepend256Lit (prepend256Lit t)
+private def prepend1024Lit (t : List (BitVec 8)) : List (BitVec 8) := prepend512Lit (prepend512Lit t)
+private def prepend2048Lit (t : List (BitVec 8)) : List (BitVec 8) := prepend1024Lit (prepend1024Lit t)
+private def prepend4096Lit (t : List (BitVec 8)) : List (BitVec 8) := prepend2048Lit (prepend2048Lit t)
 
 private def mixedRelocAtomId : AtomId := ⟨"mixed_reloc_table", 0⟩
 
@@ -202,7 +224,6 @@ private def unsortedRelocSlice : List (BitVec 8) :=
 
 section
 set_option maxRecDepth 2000
-set_option maxHeartbeats 1000000
 
 /-- Positive stress regression test: a `68,000`-byte ROData atom with `4,250` strictly sorted
     `.abs64` relocations verifies via `fastCheckRODataAtomWithLoads_sound` at `maxRecDepth 2000`. -/

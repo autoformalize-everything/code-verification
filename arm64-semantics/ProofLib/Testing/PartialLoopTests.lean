@@ -12,7 +12,7 @@ module
 public import ProofLib
 
 /-!
-# Regression Tests for `Reaches.partial_loop_here` & `partialStop`
+# Regression Tests for `Reaches.partial_loop`, `Reaches.partial_loop_multi`, & `partialStop`
 
 Covers positive tests for:
 1. A non-deterministic `SYS_getrandom` rejection-sampling loop (`0x00..0x20`) proved via
@@ -20,9 +20,16 @@ Covers positive tests for:
    guaranteeing every terminating run produces a non-zero sampled byte).
 2. Sequential composition of two `SYS_getrandom` rejection-sampling loops (exercising the nested
    finite-horizon path when the continuation itself carries `stopAllowed (partialStop onExit)`).
-3. Compatibility of `partialStop onExit` with `Reaches.stop_diverge_loop_here` via
-   `partialStop_of_diverging` and with `stateBaseWorld_partial_adequacy` via
-   `partialStop_to_processPartialRunsTo`.
+3. True nested non-deterministic `SYS_getrandom` rejection-sampling loops via `Reaches.partial_loop`
+   (outer loop calling the inner `SYS_getrandom` rejection loop via `blr x20` inside `hMid`,
+   rejecting `0` in the inner loop and `1` in the outer loop without embedding `stopAllowed` in
+   `Inv` or `Mid`).
+4. Multi-midpoint partial loop via `Reaches.partial_loop_multi` (header branching to two distinct
+   midpoints `≠ pc_hdr`).
+5. Compatibility of `partialStop onExit` with `Reaches.stop_diverge_loop_here` via
+   `partialStop_of_diverging`, with `stateBaseWorld_partial_adequacy` via
+   `partialStop_to_processPartialRunsTo`, and with whole-binary `ElfPartialRunsTo` via
+   `elfPartialRunsTo_of_loadState_reaches_partialStop`.
 -/
 
 public section
@@ -64,10 +71,38 @@ open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
     ]
     relocs := [] }
 
-/-- One-shot `Reaches.partial_loop_here_partialStop` proof for a non-deterministic `SYS_getrandom`
-    rejection-sampling loop: every terminating run reaches `pc0 + 0x20` with a non-zero byte in
-    `[buf]` and `x9 = b.zeroExtend 64`. -/
-theorem test_getrandom_rejection_loop_partial
+/-- Outer non-deterministic rejection-sampling loop calling `widgetGetrandomRejectAtom` via
+    `blr x20` and retrying whenever the sampled non-zero byte equals `1#8`, exiting at `0x10`
+    only once `b ≠ 0#8 ∧ b ≠ 1#8`. -/
+@[expose] def widgetNestedGetrandomAtom : CodeAtom :=
+  { id := { unit := "widget_nested_getrandom.o", idx := 0 }
+    align := 4
+    bytes := wordsToBytes [
+      0xd63f0280#32, -- 0x00 (outer_hdr): blr  x20
+      0x7100053f#32, -- 0x04:             cmp  w9, #1
+      0x54000041#32, -- 0x08:             b.ne +8 (-> 0x10)
+      0x17fffffd#32, -- 0x0c (outer_mid): b    #-12 (-> 0x00)
+      0xd65f03c0#32  -- 0x10 (exit):      ret
+    ]
+    relocs := [] }
+
+/-- Multi-midpoint loop whose header branches to two distinct midpoints (`0x04` and `0x08`, both
+    `≠ 0x00`): `w9 = 0` spins via `0x04`, `w9 = 1` spins via `0x08..0x10`, and `w9 ∉ {0, 1}` exits
+    at `0x14`. -/
+@[expose] def widgetMultiMidpointAtom : CodeAtom :=
+  { id := { unit := "widget_multi_midpoint.o", idx := 0 }
+    align := 4
+    bytes := wordsToBytes [
+      0x35000049#32, -- 0x00 (hdr):  cbnz w9, +8 (-> 0x08)
+      0x17ffffff#32, -- 0x04 (mid1): b    #-4  (-> 0x00)
+      0x7100053f#32, -- 0x08 (mid2): cmp  w9, #1
+      0x54000041#32, -- 0x0c:        b.ne +8  (-> 0x14)
+      0x17fffffc#32, -- 0x10:        b    #-16 (-> 0x00)
+      0xd65f03c0#32  -- 0x14 (exit): ret
+    ]
+    relocs := [] }
+
+private theorem getrandom_rejection_loop_partial_aux
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (buf : BitVec 64) (rb0 : MachineRegs) (b0 : BitVec 8)
     (hx19 : rb0.x19 = buf) :
@@ -78,21 +113,23 @@ theorem test_getrandom_rejection_loop_partial
       (fun pc =>
         ⌜pc = pc0 + 0x20#64⌝ ∗
           ∃ₛ rb' : MachineRegs, ∃ₛ b : BitVec 8,
-            ⌜b ≠ 0#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64 ∧ rb'.x30 = rb0.x30⌝ ∗
+            ⌜b ≠ 0#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64 ∧
+              rb'.x20 = rb0.x20 ∧ rb'.x30 = rb0.x30⌝ ∗
             CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb' ∗ ptsTo buf .full [b]) := by
   intro pc0
   let Inv : SepProp :=
     ∃ₛ rb : MachineRegs, ∃ₛ b : BitVec 8,
-      ⌜rb.x19 = buf ∧ rb.x30 = rb0.x30⌝ ∗
+      ⌜rb.x19 = buf ∧ rb.x20 = rb0.x20 ∧ rb.x30 = rb0.x30⌝ ∗
       CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb ∗ ptsTo buf .full [b]
   let Mid : SepProp :=
     ∃ₛ rb : MachineRegs,
-      ⌜rb.x19 = buf ∧ rb.x30 = rb0.x30⌝ ∗
+      ⌜rb.x19 = buf ∧ rb.x20 = rb0.x20 ∧ rb.x30 = rb0.x30⌝ ∗
       CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb ∗ ptsTo buf .full [0#8]
   let post : BitVec 64 → SepProp := fun pc =>
     ⌜pc = pc0 + 0x20#64⌝ ∗
       ∃ₛ rb' : MachineRegs, ∃ₛ b : BitVec 8,
-        ⌜b ≠ 0#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64 ∧ rb'.x30 = rb0.x30⌝ ∗
+        ⌜b ≠ 0#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64 ∧
+          rb'.x20 = rb0.x20 ∧ rb'.x30 = rb0.x30⌝ ∗
         CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb' ∗ ptsTo buf .full [b]
   have hpre :
       (stopAllowed (partialStop onExit) ∗
@@ -101,7 +138,7 @@ theorem test_getrandom_rejection_loop_partial
     refine sepConj_mono Entails.rfl ?_
     refine Entails.trans ?_ (sepExists_intro _ rb0)
     refine Entails.trans ?_ (sepExists_intro _ b0)
-    exact pure_sepConj_intro_left ⟨hx19, rfl⟩ Entails.rfl
+    exact pure_sepConj_intro_left ⟨hx19, rfl, rfl⟩ Entails.rfl
   refine Reaches.mono_pre hpre ?_
   refine Reaches.partial_loop_here_partialStop
     (pc_hdr := pc0) (pc_mid := pc0 + 0x1c#64) (Inv := Inv) (Mid := Mid) (post := post) ?_ ?_ ?_
@@ -113,7 +150,7 @@ theorem test_getrandom_rejection_loop_partial
     dsimp only [Inv, Mid, post, pc0]
     refine Reaches.exists_left fun rb => ?_
     refine Reaches.exists_left fun b => ?_
-    refine Reaches.pure_left fun ⟨hrbx19, hrbx30⟩ => ?_
+    refine Reaches.pure_left fun ⟨hrbx19, hrbx20, hrbx30⟩ => ?_
     sym_steps 4
     have hword :
         CodeAtomLoaded widgetGetrandomRejectAtom pl ⊢
@@ -156,7 +193,7 @@ theorem test_getrandom_rejection_loop_partial
           { rb with x0 := 1#64, x1 := 1#64, x2 := 0#64, x8 := 278#64,
                     x9 := BitVec.zeroExtend 64 b' })
         refine Entails.trans ?_ (sepExists_intro _ b')
-        exact pure_sepConj_intro_left ⟨hb0, hrbx19, rfl, hrbx30⟩ (by sep_frame)
+        exact pure_sepConj_intro_left ⟨hb0, hrbx19, rfl, hrbx20, hrbx30⟩ (by sep_frame)
       · -- Fallthrough (`b' = 0#8`): retry via `pc0 + 0x1c` with `Mid`.
         have hb0 : b' = 0#8 := by
           have hze : BitVec.zeroExtend 64 b' = 0#64 := by simpa using hbr
@@ -169,12 +206,12 @@ theorem test_getrandom_rejection_loop_partial
         refine Entails.trans ?_ (sepExists_intro _
           { rb with x0 := 1#64, x1 := 1#64, x2 := 0#64, x8 := 278#64,
                     x9 := BitVec.zeroExtend 64 (0#8 : BitVec 8) })
-        exact pure_sepConj_intro_left ⟨hrbx19, hrbx30⟩ (by sep_frame)
+        exact pure_sepConj_intro_left ⟨hrbx19, hrbx20, hrbx30⟩ (by sep_frame)
     · simp at hbytes_len
   · -- Back-edge (`pc0 + 0x1c`) -> `pc0` with `Inv`.
     dsimp only [Inv, Mid, post, pc0]
     refine Reaches.exists_left fun rb => ?_
-    refine Reaches.pure_left fun ⟨hrbx19, hrbx30⟩ => ?_
+    refine Reaches.pure_left fun ⟨hrbx19, hrbx20, hrbx30⟩ => ?_
     sym_branch
     rw [BitVec.add_zero]
     apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
@@ -182,7 +219,32 @@ theorem test_getrandom_rejection_loop_partial
     refine pure_sepConj_intro_left rfl ?_
     refine Entails.trans ?_ (sepExists_intro _ rb)
     refine Entails.trans ?_ (sepExists_intro _ 0#8)
-    exact pure_sepConj_intro_left ⟨hrbx19, hrbx30⟩ (by sep_frame)
+    exact pure_sepConj_intro_left ⟨hrbx19, hrbx20, hrbx30⟩ (by sep_frame)
+
+/-- One-shot `Reaches.partial_loop_here_partialStop` proof for a non-deterministic `SYS_getrandom`
+    rejection-sampling loop: every terminating run reaches `pc0 + 0x20` with a non-zero byte in
+    `[buf]` and `x9 = b.zeroExtend 64`. -/
+theorem test_getrandom_rejection_loop_partial
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (buf : BitVec 64) (rb0 : MachineRegs) (b0 : BitVec 8)
+    (hx19 : rb0.x19 = buf) :
+    let pc0 := pl.atomAddr widgetGetrandomRejectAtom.id
+    Reaches onExit pc0
+      (stopAllowed (partialStop onExit) ∗
+        (CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb0 ∗ ptsTo buf .full [b0]))
+      (fun pc =>
+        ⌜pc = pc0 + 0x20#64⌝ ∗
+          ∃ₛ rb' : MachineRegs, ∃ₛ b : BitVec 8,
+            ⌜b ≠ 0#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64 ∧ rb'.x30 = rb0.x30⌝ ∗
+            CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb' ∗ ptsTo buf .full [b]) := by
+  refine Reaches.mono_post (fun pc => ?_)
+    (getrandom_rejection_loop_partial_aux onExit pl buf rb0 b0 hx19)
+  refine sepConj_mono Entails.rfl ?_
+  refine sepExists_elim fun rb' => sepExists_elim fun b => ?_
+  refine pure_sepConj_elim_left fun ⟨hb0, h19, h9, _, h30⟩ => ?_
+  refine Entails.trans ?_ (sepExists_intro _ rb')
+  refine Entails.trans ?_ (sepExists_intro _ b)
+  exact pure_sepConj_intro_left ⟨hb0, h19, h9, h30⟩ Entails.rfl
 
 /-- Sequential composition of two `SYS_getrandom` rejection-sampling loops (running the same
     rejection atom twice via `ret` back to `pc0`): verifies that the continuation of the first
@@ -290,9 +352,274 @@ theorem test_partialStop_adequacy_bridge
     (hpc : s0.pc = entryPc)
     (hva : UserVaMappedMem s0.mem)
     (hexec : (stateBaseWorld s0 ∗ stopAllowed (partialStop onExit)) ⊢ ExecAt onExit entryPc)
-    (hsig : SigStateInvState s0) :
+    (hsig : SigStateInvState s0)
+    (hstd : s0.fs.stdioClosed = 0#3 := by rfl)
+    (hfd1 : ∃ d : FdEntry, s0.fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      exact ⟨stdioOutFd, rfl, rfl, rfl⟩)
+    (hfd2 : ∃ d : FdEntry, s0.fs.fds 2#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true := by
+      exact ⟨stdioErrFd, rfl, rfl, rfl⟩) :
     ProcessPartialRunsTo Program.pureMem s0 onExit oom :=
   stateBaseWorld_partial_adequacy hrun hpc hva hexec
-    (fun _ _ h => partialStop_to_processPartialRunsTo h) hsig
+    (fun _ _ h => partialStop_to_processPartialRunsTo h) hsig hstd hfd1 hfd2
+
+/-- True nested non-deterministic `SYS_getrandom` rejection loops proved via `Reaches.partial_loop`:
+    the outer loop calls the inner rejection loop (`widgetGetrandomRejectAtom`) via `blr x20`
+    inside `hMid` without embedding `stopAllowed` in `Inv` or `Mid`, exiting only once a byte
+    `b ≠ 0#8 ∧ b ≠ 1#8` is sampled. -/
+theorem test_nested_getrandom_rejection_loops
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (buf : BitVec 64) (rb0 : MachineRegs) (b0 : BitVec 8)
+    (hx19 : rb0.x19 = buf)
+    (hx20 : rb0.x20 = pl.atomAddr widgetGetrandomRejectAtom.id) :
+    let pcOuter := pl.atomAddr widgetNestedGetrandomAtom.id
+    Reaches onExit pcOuter
+      (stopAllowed (partialStop onExit) ∗
+        (CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+          CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb0 ∗ ptsTo buf .full [b0]))
+      (fun pc =>
+        ⌜pc = pcOuter + 0x10#64⌝ ∗
+          ∃ₛ rb' : MachineRegs, ∃ₛ b : BitVec 8,
+            ⌜b ≠ 0#8 ∧ b ≠ 1#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64⌝ ∗
+            CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+            CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb' ∗ ptsTo buf .full [b]) := by
+  intro pcOuter
+  let pcInner := pl.atomAddr widgetGetrandomRejectAtom.id
+  let Inv : SepProp :=
+    ∃ₛ rb : MachineRegs, ∃ₛ b : BitVec 8,
+      ⌜rb.x19 = buf ∧ rb.x20 = pcInner⌝ ∗
+      CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+      CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb ∗ ptsTo buf .full [b]
+  let Mid : SepProp :=
+    ∃ₛ rb : MachineRegs, ∃ₛ b : BitVec 8,
+      ⌜rb.x19 = buf ∧ rb.x20 = pcInner⌝ ∗
+      CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+      CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb ∗ ptsTo buf .full [b]
+  let post : BitVec 64 → SepProp := fun pc =>
+    ⌜pc = pcOuter + 0x10#64⌝ ∗
+      ∃ₛ rb' : MachineRegs, ∃ₛ b : BitVec 8,
+        ⌜b ≠ 0#8 ∧ b ≠ 1#8 ∧ rb'.x19 = buf ∧ rb'.x9 = b.zeroExtend 64⌝ ∗
+        CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+        CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb' ∗ ptsTo buf .full [b]
+  have hpre :
+      (stopAllowed (partialStop onExit) ∗
+        (CodeAtomLoaded widgetNestedGetrandomAtom pl ∗
+          CodeAtomLoaded widgetGetrandomRejectAtom pl ∗ regsOwn rb0 ∗ ptsTo buf .full [b0])) ⊢
+      (stopAllowed (partialStop onExit) ∗ Inv) := by
+    refine sepConj_mono Entails.rfl ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb0)
+    refine Entails.trans ?_ (sepExists_intro _ b0)
+    exact pure_sepConj_intro_left ⟨hx19, hx20⟩ Entails.rfl
+  refine Reaches.mono_pre hpre ?_
+  refine Reaches.partial_loop
+    (pc_hdr := pcOuter) (pc_mid := pcOuter + 0x0c#64) (Inv := Inv) (Mid := Mid) (post := post)
+    ?_ ?_ ?_
+  · dsimp only [pcOuter]
+    intro hEq
+    have h0c : (0x0c#64 : BitVec 64) = 0#64 := by bv_omega
+    revert h0c; decide
+  · -- Outer header (`pcOuter`) -> call inner `SYS_getrandom` loop -> check `w9 ≠ 1`.
+    dsimp only [Inv, Mid, post, pcOuter, pcInner]
+    rw [sepExists_sepConj_right]
+    refine Reaches.exists_left fun rb => ?_
+    rw [sepExists_sepConj_right]
+    refine Reaches.exists_left fun b => ?_
+    rw [← sepConj_assoc, sepConj_comm (stopAllowed (partialStop onExit)) _, sepConj_assoc]
+    refine Reaches.pure_left fun ⟨hrbx19, hrbx20⟩ => ?_
+    -- `0x00: blr x20` jumps to `rb.x20 = pcInner` with `x30 := pcOuter + 0x04`.
+    sym_step
+    change Reaches onExit rb.x20 _ _
+    rw [hrbx20]
+    refine Reaches.bind (Reaches.mono_pre (by rw [hrbx20]; sep_frame)
+      (Reaches.frame (CodeAtomLoaded widgetNestedGetrandomAtom pl)
+        (getrandom_rejection_loop_partial_aux onExit pl buf
+          { rb with x30 := pl.atomAddr widgetNestedGetrandomAtom.id + 4#64 }
+          b hrbx19))) fun pc1 => ?_
+    rw [sepConj_assoc]
+    refine Reaches.pure_left fun hpc1 => ?_
+    subst hpc1
+    rw [sepExists_sepConj_left]
+    refine Reaches.exists_left fun rb1 => ?_
+    rw [sepExists_sepConj_left]
+    refine Reaches.exists_left fun b1 => ?_
+    rw [sepConj_assoc]
+    refine Reaches.pure_left fun ⟨hb1_nz, hrb1x19, hrb1x9, hrb1x20, hrb1x30⟩ => ?_
+    -- `0x20: ret` inside `widgetGetrandomRejectAtom` returns to `rb1.x30 = pcOuter + 0x04`.
+    dsimp only at hrb1x20 hrb1x30
+    sym_step
+    change Reaches onExit rb1.x30 _ _
+    rw [hrb1x30]
+    -- `0x04: cmp w9, #1`
+    sym_step
+    -- `0x08: b.ne +8 (-> 0x10)`
+    sym_branch
+    · -- Taken (`b1 ≠ 1#8`): exit outer loop with `b1 ≠ 0#8 ∧ b1 ≠ 1#8`.
+      have hb1_ne1 : b1 ≠ 1#8 := by
+        intro h1
+        subst h1
+        rw [hrb1x9] at hbr
+        revert hbr; decide
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_right _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      refine Entails.trans ?_ (sepExists_intro _
+        { rb1 with pstate := subPState (BitVec.truncate 32 rb1.x9) (BitVec.truncate 32 1#64) })
+      refine Entails.trans ?_ (sepExists_intro _ b1)
+      exact pure_sepConj_intro_left ⟨hb1_nz, hb1_ne1, hrb1x19, hrb1x9⟩ (by rw [hrb1x30]; sep_frame)
+    · -- Fallthrough (`b1 = 1#8`): retry outer loop via `pcOuter + 0x0c` (`Mid`).
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      refine Entails.trans ?_ (sepExists_intro _
+        { rb1 with pstate := subPState (BitVec.truncate 32 rb1.x9) (BitVec.truncate 32 1#64) })
+      refine Entails.trans ?_ (sepExists_intro _ b1)
+      exact pure_sepConj_intro_left ⟨hrb1x19, hrb1x20.trans hrbx20⟩ (by rw [hrb1x30]; sep_frame)
+  · -- Outer back-edge (`pcOuter + 0x0c`) -> `pcOuter` with `Inv`.
+    dsimp only [Inv, Mid, post, pcOuter, pcInner]
+    rw [sepExists_sepConj_right]
+    refine Reaches.exists_left fun rb => ?_
+    rw [sepExists_sepConj_right]
+    refine Reaches.exists_left fun b => ?_
+    rw [← sepConj_assoc, sepConj_comm (stopAllowed (partialStop onExit)) _, sepConj_assoc]
+    refine Reaches.pure_left fun ⟨hrbx19, hrbx20⟩ => ?_
+    sym_branch
+    rw [BitVec.add_zero]
+    apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+    refine Entails.trans ?_ (sepOr_intro_left _ _)
+    refine pure_sepConj_intro_left rfl ?_
+    refine Entails.trans ?_ (sepExists_intro _ rb)
+    refine Entails.trans ?_ (sepExists_intro _ b)
+    exact pure_sepConj_intro_left ⟨hrbx19, hrbx20⟩ (by sep_frame)
+
+/-- Multi-midpoint partial-correctness loop test via `Reaches.partial_loop_multi`: header `0x00`
+    branches to two distinct midpoints (`0x04` and `0x08`), both `≠ 0x00`. -/
+theorem test_multi_midpoint_partial_loop
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs) :
+    let pc0 := pl.atomAddr widgetMultiMidpointAtom.id
+    Reaches onExit pc0
+      (stopAllowed (partialStop onExit) ∗
+        (CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb0))
+      (fun pc =>
+        ⌜pc = pc0 + 0x14#64⌝ ∗
+          ∃ₛ rb' : MachineRegs,
+            ⌜BitVec.truncate 32 rb'.x9 ≠ 0#32 ∧ BitVec.truncate 32 rb'.x9 ≠ 1#32⌝ ∗
+            CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb') := by
+  intro pc0
+  let Inv : SepProp :=
+    ∃ₛ rb : MachineRegs, CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb
+  let Mid : BitVec 64 → SepProp := fun pc =>
+    (⌜pc = pc0 + 4#64⌝ ∗
+      ∃ₛ rb : MachineRegs, CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb) ∨ₛ
+    (⌜pc = pc0 + 8#64⌝ ∗
+      ∃ₛ rb : MachineRegs, ⌜BitVec.truncate 32 rb.x9 ≠ 0#32⌝ ∗
+        CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb)
+  let post : BitVec 64 → SepProp := fun pc =>
+    ⌜pc = pc0 + 0x14#64⌝ ∗
+      ∃ₛ rb' : MachineRegs,
+        ⌜BitVec.truncate 32 rb'.x9 ≠ 0#32 ∧ BitVec.truncate 32 rb'.x9 ≠ 1#32⌝ ∗
+        CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb'
+  have hpre :
+      (stopAllowed (partialStop onExit) ∗
+        (CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb0)) ⊢
+      (stopAllowed (partialStop onExit) ∗ Inv) := by
+    dsimp only [Inv]
+    exact sepConj_mono Entails.rfl
+      (sepExists_intro (fun rb => CodeAtomLoaded widgetMultiMidpointAtom pl ∗ regsOwn rb) rb0)
+  refine Reaches.mono_pre hpre ?_
+  refine Reaches.partial_loop_multi (pc_hdr := pc0) (Inv := Inv) (Mid := Mid) (post := post) ?_ ?_
+  · dsimp only [Inv, Mid, post, pc0]
+    rw [sepExists_sepConj_right]
+    refine Reaches.exists_left fun rb => ?_
+    sym_branch
+    · -- Taken (`w9 ≠ 0`): midpoint `pc0 + 8#64`.
+      have hne8 : pl.atomAddr widgetMultiMidpointAtom.id + 8#64 ≠
+          pl.atomAddr widgetMultiMidpointAtom.id := by
+        intro hEq
+        have h8 : (8#64 : BitVec 64) = 0#64 := by bv_omega
+        revert h8; decide
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left hne8 ?_
+      refine Entails.trans ?_ (sepOr_intro_right _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      refine Entails.trans ?_ (sepExists_intro _ rb)
+      exact pure_sepConj_intro_left (by simpa using hbr) (by sep_frame)
+    · -- Fallthrough (`w9 = 0`): midpoint `pc0 + 4#64`.
+      have hne4 : pl.atomAddr widgetMultiMidpointAtom.id + 4#64 ≠
+          pl.atomAddr widgetMultiMidpointAtom.id := by
+        intro hEq
+        have h4 : (4#64 : BitVec 64) = 0#64 := by bv_omega
+        revert h4; decide
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left hne4 ?_
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      refine Entails.trans ?_ (sepExists_intro _ rb)
+      sep_frame
+  · intro pc_mid _
+    dsimp only [Inv, Mid, post, pc0]
+    rw [sepConj_comm (stopAllowed (partialStop onExit)) _]
+    rw [sepOr_sepConj_left]
+    refine Reaches.or_left ?_ ?_
+    · -- Midpoint 1 (`pc0 + 4`): `b #-4 -> pc0`.
+      rw [sepConj_assoc]
+      refine Reaches.pure_left fun hpc => ?_
+      subst hpc
+      rw [sepExists_sepConj_left]
+      refine Reaches.exists_left fun rb => ?_
+      sym_branch
+      rw [BitVec.add_zero]
+      apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+      refine Entails.trans ?_ (sepOr_intro_left _ _)
+      refine pure_sepConj_intro_left rfl ?_
+      refine Entails.trans ?_ (sepExists_intro _ rb)
+      sep_frame
+    · -- Midpoint 2 (`pc0 + 8`): `cmp w9, #1; b.ne +8 -> exit; b #-16 -> pc0`.
+      rw [sepConj_assoc]
+      refine Reaches.pure_left fun hpc => ?_
+      subst hpc
+      rw [sepExists_sepConj_left]
+      refine Reaches.exists_left fun rb => ?_
+      rw [sepConj_assoc]
+      refine Reaches.pure_left fun hnz => ?_
+      sym_step
+      sym_branch
+      · -- Taken (`w9 ≠ 1`): exit at `pc0 + 0x14`.
+        have hne1 : BitVec.truncate 32 rb.x9 ≠ 1#32 := by
+          intro h1
+          rw [h1] at hbr
+          revert hbr; decide
+        apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+        refine Entails.trans ?_ (sepOr_intro_right _ _)
+        refine pure_sepConj_intro_left rfl ?_
+        refine Entails.trans ?_ (sepExists_intro _
+          { rb with pstate := subPState (BitVec.truncate 32 rb.x9) (BitVec.truncate 32 1#64) })
+        exact pure_sepConj_intro_left ⟨hnz, hne1⟩ (by sep_frame)
+      · -- Fallthrough (`w9 = 1`): `b #-16 -> pc0`.
+        sym_branch
+        rw [BitVec.add_zero]
+        apply Reaches.mono_pre _ (Reaches.refl_post _ _ _)
+        refine Entails.trans ?_ (sepOr_intro_left _ _)
+        refine pure_sepConj_intro_left rfl ?_
+        refine Entails.trans ?_ (sepExists_intro _
+          { rb with pstate := subPState (BitVec.truncate 32 rb.x9) (BitVec.truncate 32 1#64) })
+        sep_frame
+
+/-- End-to-end whole-binary `ElfPartialRunsTo` adequacy bridge via
+    `elfPartialRunsTo_of_loadState_reaches_partialStop`: discharges `ElfPartialRunsTo` directly
+    from a `Reaches ... (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs)))` proof
+    (such as one invoking nested `Reaches.partial_loop`). -/
+theorem test_partialStop_elfPartialRunsTo_bridge
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
+  AtomSep.Process.elfPartialRunsTo_of_loadState_reaches_partialStop hparse hbrk hvalid hrun
 
 end AtomSep.Testing.PartialLoop

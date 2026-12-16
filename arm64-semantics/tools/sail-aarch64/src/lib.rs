@@ -40,7 +40,9 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::{Mutex, MutexGuard};
 
-pub use isa_oracle::{Arm64Oracle, CpuState, FaultKind, Outcome, TestInput, NO_EXIT_PC};
+pub use isa_oracle::{
+    Arm64Oracle, CpuState, FaultKind, MemAccess, Outcome, StepEffectTrace, TestInput, NO_EXIT_PC,
+};
 
 static SAIL_LOCK: Mutex<()> = Mutex::new(());
 
@@ -76,6 +78,19 @@ unsafe extern "C" {
     fn sail_harness_set_fpcr(fpcr: u64);
     fn sail_harness_read_tpidr_el0() -> u64;
     fn sail_harness_set_tpidr_el0(tpidr: u64);
+    fn sail_harness_read_last_step_trace(
+        out_pc: *mut u64,
+        out_has_pc: *mut u8,
+        out_branch_taken: *mut u8,
+        out_mem_addrs: *mut u64,
+        out_mem_sizes: *mut u64,
+        out_mem_is_write: *mut u8,
+        max_mem: usize,
+        out_mem_len: *mut usize,
+        out_prefetches: *mut u64,
+        max_prefetches: usize,
+        out_prefetch_len: *mut usize,
+    ) -> i32;
 }
 
 /// Why a bounded execution run ([`Simulator::step_until`]) stopped.
@@ -295,6 +310,69 @@ impl Simulator {
         unsafe { sail_harness_set_tpidr_el0(tpidr_el0) }
     }
 
+    /// Read the per-step memory/branch/prefetch trace captured during the most recent executed
+    /// instruction in `zstep_model`.
+    pub fn read_last_step_trace(&self) -> Result<StepEffectTrace, String> {
+        const CAP: usize = 256;
+        let mut pc = 0u64;
+        let mut has_pc = 0u8;
+        let mut branch_taken = 0u8;
+        let mut mem_addrs = [0u64; CAP];
+        let mut mem_sizes = [0u64; CAP];
+        let mut mem_is_write = [0u8; CAP];
+        let mut mem_len = 0usize;
+        let mut prefetches = [0u64; CAP];
+        let mut pf_len = 0usize;
+        // SAFETY: `self._guard` holds exclusive access; all output buffers have length `CAP`.
+        let rc = unsafe {
+            sail_harness_read_last_step_trace(
+                &mut pc,
+                &mut has_pc,
+                &mut branch_taken,
+                mem_addrs.as_mut_ptr(),
+                mem_sizes.as_mut_ptr(),
+                mem_is_write.as_mut_ptr(),
+                CAP,
+                &mut mem_len,
+                prefetches.as_mut_ptr(),
+                CAP,
+                &mut pf_len,
+            )
+        };
+        if rc != 0 {
+            return Err("Sail step trace buffer overflowed (>256 events in one step)".to_string());
+        }
+        let mut mem_reads = Vec::new();
+        let mut mem_writes = Vec::new();
+        for i in 0..mem_len {
+            let access = MemAccess {
+                addr: mem_addrs[i],
+                bytes: mem_sizes[i],
+            };
+            if mem_is_write[i] != 0 {
+                mem_writes.push(access);
+            } else {
+                mem_reads.push(access);
+            }
+        }
+        Ok(StepEffectTrace {
+            pc,
+            has_pc: has_pc != 0,
+            branch_taken: if has_pc != 0 {
+                Some(branch_taken != 0)
+            } else {
+                None
+            },
+            mem_reads,
+            mem_writes,
+            prefetches: prefetches[..pf_len].to_vec(),
+            has_var_time: false,
+            div_ops: Vec::new(),
+            has_non_dit: false,
+            non_dit_vals: Vec::new(),
+        })
+    }
+
     /// Step a single instruction in the Sail Armv9.4-A model (`zstep_model`).
     pub fn step(&mut self) -> Result<(), SailError> {
         // Choose an `exit_pc` that cannot equal the current `PC` before stepping.
@@ -371,6 +449,88 @@ impl SailOracle {
     /// Mutably borrow the underlying [`Simulator`].
     pub fn simulator_mut(&mut self) -> &mut Simulator {
         &mut self.sim
+    }
+
+    /// Execute one instruction from the loaded state and return `(Outcome, Option<StepEffectTrace>)`.
+    pub fn step_traced(&mut self) -> (Outcome, Option<StepEffectTrace>) {
+        let out = self.step();
+        match out {
+            Outcome::Ok { .. } => match self.sim.read_last_step_trace() {
+                Ok(tr) => (out, Some(tr)),
+                Err(e) => (Outcome::OracleError(e), None),
+            },
+            other => (other, None),
+        }
+    }
+
+    /// Load `input` and execute up to `input.max_steps` instructions, capturing one
+    /// [`StepEffectTrace`] per executed instruction.
+    pub fn run_traced(&mut self, input: &TestInput) -> (Outcome, Vec<StepEffectTrace>) {
+        if let Err(err) = self.load(input) {
+            return (Outcome::OracleError(err), Vec::new());
+        }
+        if input.max_steps == 0 {
+            let state = self.sim.read_state();
+            if state.pc == input.exit_pc {
+                return (
+                    Outcome::Ok {
+                        state,
+                        mem: self.read_watched(),
+                        steps: 0,
+                    },
+                    Vec::new(),
+                );
+            }
+            return (Outcome::StepLimit { pc: state.pc }, Vec::new());
+        }
+        let mut traces = Vec::with_capacity(input.max_steps.min(16));
+        let mut total_steps = 0usize;
+        loop {
+            let cur_pc = self.sim.read_state().pc;
+            if cur_pc == input.exit_pc {
+                return (
+                    Outcome::Ok {
+                        state: self.sim.read_state(),
+                        mem: self.read_watched(),
+                        steps: total_steps,
+                    },
+                    traces,
+                );
+            }
+            if total_steps >= input.max_steps {
+                return (Outcome::StepLimit { pc: cur_pc }, traces);
+            }
+            let (out, tr) = self.step_traced();
+            match out {
+                Outcome::Ok { state, mem, .. } => {
+                    if let Some(t) = tr {
+                        traces.push(t);
+                    }
+                    total_steps += 1;
+                    if state.pc == input.exit_pc
+                        || (input.exit_pc == NO_EXIT_PC && total_steps >= input.max_steps)
+                    {
+                        return (
+                            Outcome::Ok {
+                                state,
+                                mem,
+                                steps: total_steps,
+                            },
+                            traces,
+                        );
+                    }
+                }
+                other => return (other, traces),
+            }
+        }
+    }
+
+    /// Execute a batch of [`TestInput`]s and return `(Outcome, Vec<StepEffectTrace>)` per input.
+    pub fn run_batch_traced(
+        &mut self,
+        inputs: &[TestInput],
+    ) -> Vec<(Outcome, Vec<StepEffectTrace>)> {
+        inputs.iter().map(|inp| self.run_traced(inp)).collect()
     }
 
     fn read_watched(&self) -> Vec<(u64, Vec<u8>)> {
@@ -674,5 +834,72 @@ mod tests {
                 steps: 1,
             }
         );
+    }
+
+    #[test]
+    fn test_sail_oracle_step_trace_mem_branch_and_prefetch() {
+        let mut oracle = SailOracle::new().expect("SailOracle::new succeeds");
+        let data_base: u64 = 0x0002_0000;
+
+        // 1. Store 8B, load 8B, DC ZVA 64B, PRFM PLDL1KEEP [x1]
+        let mut init = CpuState::new(CODE_BASE, STACK_BASE);
+        init.set_x(0, 0x1122_3344_5566_7788);
+        init.set_x(1, data_base + 0x45);
+        let input = TestInput {
+            state: init,
+            code: vec![(
+                CODE_BASE,
+                vec![
+                    0xf900_0020, // str x0, [x1]
+                    0xf940_0022, // ldr x2, [x1]
+                    0xd50b_7421, // dc zva, x1
+                    0xf980_0020, // prfm pldl1keep, [x1]
+                ],
+            )],
+            mem: Vec::new(),
+            mapped: vec![
+                CODE_BASE..(CODE_BASE + 0x1000),
+                data_base..(data_base + 0x1000),
+            ],
+            watch: Vec::new(),
+            exit_pc: CODE_BASE + 16,
+            max_steps: 8,
+        };
+        let (out, traces) = oracle.run_traced(&input);
+        assert!(matches!(out, Outcome::Ok { .. }), "expected Ok, got {out:?}");
+        assert_eq!(traces.len(), 4);
+        assert_eq!(traces[0].pc, CODE_BASE);
+        assert_eq!(
+            isa_oracle::mem_accesses_to_intervals(&traces[0].mem_writes),
+            vec![(data_base + 0x45, data_base + 0x45 + 7)]
+        );
+        assert!(traces[0].mem_reads.is_empty());
+        assert_eq!(traces[1].pc, CODE_BASE + 4);
+        assert_eq!(
+            isa_oracle::mem_accesses_to_intervals(&traces[1].mem_reads),
+            vec![(data_base + 0x45, data_base + 0x45 + 7)]
+        );
+        assert!(traces[1].mem_writes.is_empty());
+        assert_eq!(traces[2].pc, CODE_BASE + 8);
+        assert_eq!(
+            isa_oracle::mem_accesses_to_intervals(&traces[2].mem_writes),
+            vec![(data_base + 0x40, data_base + 0x7f)]
+        );
+        assert_eq!(traces[3].pc, CODE_BASE + 12);
+        assert_eq!(traces[3].prefetches, vec![data_base + 0x45]);
+
+        // 2. Conditional branch targeting pc + 4: z__BranchTaken flips between Z=1 and Z=0!
+        let beq_fallthrough: u32 = 0x5400_0020; // b.eq .+4
+        let mut init_taken = CpuState::new(CODE_BASE, STACK_BASE);
+        init_taken.nzcv = 0b0100; // Z=1
+        let (o1, t1) = oracle.run_traced(&TestInput::single_insn(init_taken, beq_fallthrough));
+        assert!(matches!(o1, Outcome::Ok { state, .. } if state.pc == CODE_BASE + 4));
+        assert_eq!(t1[0].branch_taken, Some(true));
+
+        let mut init_not_taken = CpuState::new(CODE_BASE, STACK_BASE);
+        init_not_taken.nzcv = 0b0000; // Z=0
+        let (o2, t2) = oracle.run_traced(&TestInput::single_insn(init_not_taken, beq_fallthrough));
+        assert!(matches!(o2, Outcome::Ok { state, .. } if state.pc == CODE_BASE + 4));
+        assert_eq!(t2[0].branch_taken, Some(false));
     }
 }

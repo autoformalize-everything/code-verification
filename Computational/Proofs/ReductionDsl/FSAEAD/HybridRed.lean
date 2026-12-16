@@ -10,19 +10,21 @@ limitations under the License.
 module
 
 import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedBase
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridRedZero
-import Computational.Proofs.ReductionDsl.Size
-import Computational.Proofs.ReductionDsl.Tables
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.FSAEAD.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRG.CostedTables -- proof-setup: allow-public-import
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers
+public import Computational.Proofs.CryptoGames.FSAEAD.HybridWithProofDefs
+public import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted -- proof-setup: allow-public-import
+public import Computational.Proofs.ReductionDsl.Soundness -- proof-setup: allow-public-import
+public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
+public import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out -- proof-setup: allow-public-import
 
 /-!
-# Soundness and bounds for the costed ACD19 Theorem 5 reductions
+# Soundness and query bounds for the costed ACD19 Theorem 5 reductions
 
-Re-exports the two-stage simulation soundness and query bounds for `prgRedZeroProg` and
-`multiRedProg`, and proves `OpsSizeHonest` and `SampSizeHonest` certificates.
+Evaluation soundness and OT-CCA query bounds for `prgRedZeroProg`, `multiRedProg`,
+`prgRedAuthProg`, and `multiRedAuthProg`.
 -/
 
 public section
@@ -32,76 +34,87 @@ set_option autoImplicit false
 namespace CryptoGames.FSAEAD.Thm5.Costed
 
 open ReductionDsl CryptoGames.FSAEAD.Costed CryptoGames.PRG.Costed CryptoGames.OTCCA.Costed
-open OracleComp OracleSpec
-
-variable {CK MK AD M C : Type}
-
-local notation "HSig" => fsSig CK MK AD Unit M C
-local notation "HT" => Ty HSig
-
-local notation "HSamp" =>
-  unifSamplers (S := HSig) fsStateSampleSort (fun _ => 1)
-
-local notation "hybOps" ae:arg G:arg kPRG:arg kAEAD:arg =>
-  Ops.sum
-    (prgOps (S := HSig) (Ty.prod Ty.nat (bt FSort.ss)) (Ty.prod (bt FSort.ss) (bt FSort.rs))
-      (fun pw => PRGScheme.gen (G (Prod.fst pw)) (Prod.snd pw)) kPRG)
-    (otccaOps (S := HSig) (bt FSort.rs) (Ty.prod Ty.nat (bt FSort.ad)) (bt FSort.ad)
-      (bt FSort.msg) (bt FSort.ct) ae kAEAD Ty.unit (fun _ => ()))
-
-local notation "prgRedZeroIface" ideal:arg kIdeal:arg =>
-  Iface.withSamp
-    (Iface.withSamp (prgIface HSig)
-      (idealSamplers (S := HSig) (Ty.prod Ty.nat (bt FSort.ad)) (bt FSort.ct) ideal kIdeal))
-    HSamp
-
-local notation "multiRedIface" ideal:arg kIdeal:arg =>
-  Iface.withSamp
-    (otccaIface (S := HSig) (Ty.prod Ty.nat (bt FSort.ad)) (bt FSort.msg) (bt FSort.ct)
-      ideal kIdeal)
-    HSamp
-
-local notation "recTy'" => recTy (CK := CK) (MK := MK) (AD := AD) (M := M) (C := C)
-local notation "kcTy'" => kcTy (CK := CK) (MK := MK) (AD := AD) (M := M) (C := C)
-local notation "slotTy'" => slotTy (CK := CK) (MK := MK) (AD := AD) (M := M) (C := C)
-local notation "hsTy'" => hsTy (CK := CK) (MK := MK) (AD := AD) (M := M) (C := C)
-local notation "stTy'" => stTy (CK := CK) (MK := MK) (AD := AD) (M := M) (C := C)
-
+open OracleComp OracleSpec CryptoVerification.LibsignalSession
+open Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out
+  (advBit cumulativeChainPrgReductionOut multiSlotOtccaReductionOut)
 
 section TopLevel
 
-variable [DecidableEq AD] [DecidableEq M] [DecidableEq C]
+variable {CK MK AD M C : Type} [DecidableEq AD] [DecidableEq M] [DecidableEq C]
   [SampleableType MK] [SampleableType CK]
   (ae : AEADScheme MK (ℕ × AD) M C) (G : ℕ → PRGScheme CK (CK × MK)) (kPRG kAEAD : ℕ)
   (ideal : ℕ × AD → ProbComp C) (kIdeal : ℕ)
 
+local notation "RSpec" => spec (RatchetSenderState CK) (RatchetReceiverState CK MK) AD M (ℕ × C)
+local notation "OTSpec" => AEADScheme.otccaSpec (ℕ × AD) M C
 
-omit [SampleableType MK] [SampleableType CK] in
-theorem hybOps_sizeHonest (hPRG : 1 ≤ kPRG) (hAEAD : 1 ≤ kAEAD) :
-    OpsSizeHonest (hybOps ae G kPRG kAEAD) :=
-  OpsSizeHonest.sum
-    (CryptoGames.prgOps_sizeHonest_pair (S := HSig) (.prod .nat (bt .ss)) .ss .rs
-      (fun pw => (G pw.1).gen pw.2) kPRG (fun _ => hPRG) (fun _ => hPRG))
-    (CryptoGames.otccaOps_sizeHonest (S := HSig) (bt .rs) (.prod .nat (bt .ad)) (bt .ad)
-      (bt .msg) (bt .ct) ae kAEAD .unit (fun _ => ())
-      (fun _ => hAEAD) (fun _ => hAEAD) (fun _ => trivial))
+theorem prgRedZeroProg_eval (q maxSkip j : ℕ)
+    (A : RatchetAdversary CK MK AD M C)
+    (hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) (mt : CK × MK) :
+    evalTwoStage1 (prgRedZeroProg ae G kPRG kAEAD ideal kIdeal q maxSkip j)
+        q false (fun _ => A) mt =
+      cumulativeChainPrgReduction ideal ae G maxSkip j A mt :=
+  prgRed_eval_gen ae G kPRG kAEAD ideal kIdeal q maxSkip j
+    (hybFinishC ae G kPRG kAEAD (isLookaheadHop j)) (hOut (isLookaheadHop j))
+    (fun b' s => hybFinishC_eval ae G kPRG kAEAD (isLookaheadHop j) b' () s) A hA mt
 
-omit [DecidableEq AD] [DecidableEq M] [DecidableEq C] in
-theorem prgRedZeroIface_sampSizeHonest (hIdeal : 1 ≤ kIdeal) :
-    SampSizeHonest (prgRedZeroIface ideal kIdeal).smp :=
-  SampSizeHonest.sum
-    (SampSizeHonest.sum SampSizeHonest.empty
-      (CryptoGames.idealSamplers_sizeHonest (S := HSig) (.prod .nat (bt .ad)) (bt .ct)
-        ideal kIdeal (fun _ _ _ => hIdeal)))
-    (SampSizeHonest.unifSamplers (S := HSig) fsStateSampleSort (fun _ => 1))
+theorem multiRedProg_eval (q maxSkip N : ℕ) (la : Bool)
+    (A : RatchetAdversary CK MK AD M C)
+    (hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) :
+    evalTwoStage1 (multiRedProg ae G kPRG kAEAD ideal kIdeal q maxSkip N la)
+        q false (fun _ => A) () =
+      multiSlotOtccaReduction ideal ae G maxSkip N la A :=
+  multiRed_eval_gen ae G kPRG kAEAD ideal kIdeal q maxSkip N la
+    (hybFinishC ae G kPRG kAEAD la) (hOut la)
+    (fun b' s => hybFinishC_eval ae G kPRG kAEAD la b' () s) A hA
 
-omit [DecidableEq AD] [DecidableEq M] [DecidableEq C] in
-theorem multiRedIface_sampSizeHonest (hIdeal : 1 ≤ kIdeal) :
-    SampSizeHonest (multiRedIface ideal kIdeal).smp :=
-  SampSizeHonest.sum
-    (CryptoGames.idealSamplers_sizeHonest (S := HSig) (.prod .nat (bt .ad)) (bt .ct)
-      ideal kIdeal (fun _ _ _ => hIdeal))
-    (SampSizeHonest.unifSamplers (S := HSig) fsStateSampleSort (fun _ => 1))
+theorem multiRedProg_queries (q maxSkip N : ℕ) (la : Bool)
+    (A : RatchetAdversary CK MK AD M C)
+    (_hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) :
+    (evalTwoStage1 (multiRedProg ae G kPRG kAEAD ideal kIdeal q maxSkip N la)
+      q false (fun _ => A) ()).IsQueryBoundP (isGameQuery (G := OTSpec)) q := by
+  simpa [evalTwoStage1] using isQueryBoundP_bind
+    (multiRedProg_eval1_queries ae G kPRG kAEAD ideal kIdeal q maxSkip N la A)
+    (fun pm _ => multiRedProg_eval2_queries ae G kPRG kAEAD ideal kIdeal q maxSkip N la pm.2)
+
+theorem prgRedAuthProg_eval (q maxSkip j : ℕ)
+    (A : RatchetAdversary CK MK AD M C)
+    (hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) (mt : CK × MK) :
+    evalTwoStage1 (prgRedAuthProg ae G kPRG kAEAD ideal kIdeal q maxSkip j)
+        q false (fun _ => A) mt =
+      cumulativeChainPrgReductionOut ideal ae G maxSkip j advBit A mt :=
+  prgRed_eval_gen ae G kPRG kAEAD ideal kIdeal q maxSkip j
+    (hybFinishAuthC ae G kPRG kAEAD) (fun z => advBit z.1 z.2.1) (fun _ _ => rfl) A hA mt
+
+theorem multiRedAuthProg_eval (q maxSkip N : ℕ) (la : Bool)
+    (A : RatchetAdversary CK MK AD M C)
+    (hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) :
+    evalTwoStage1 (multiRedAuthProg ae G kPRG kAEAD ideal kIdeal q maxSkip N la)
+        q false (fun _ => A) () =
+      multiSlotOtccaReductionOut ideal ae G maxSkip N la advBit A :=
+  multiRed_eval_gen ae G kPRG kAEAD ideal kIdeal q maxSkip N la
+    (hybFinishAuthC ae G kPRG kAEAD) (fun z => advBit z.1 z.2.1) (fun _ _ => rfl) A hA
+
+theorem multiRedAuthProg_queries (q maxSkip N : ℕ) (la : Bool)
+    (A : RatchetAdversary CK MK AD M C)
+    (_hA : A.IsQueryBoundP (isGameQuery (G := RSpec)) q) :
+    (evalTwoStage1 (multiRedAuthProg ae G kPRG kAEAD ideal kIdeal q maxSkip N la)
+      q false (fun _ => A) ()).IsQueryBoundP (isGameQuery (G := OTSpec)) q := by
+  let R := multiRedAuthProg ae G kPRG kAEAD ideal kIdeal q maxSkip N la
+  have h1 : (R.eval1 (fun _ => A) () q false).IsQueryBoundP (isGameQuery (G := OTSpec)) q :=
+    (R.eval1_queryBound (isGameQuery (G := OTSpec)) (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl)
+      (fun n => by simp [Iface.withSamp, otccaIface, isGameQuery]) (fun _ => A) () q false).mono (le_of_eq <| by
+      simp [R, multiRedAuthProg, hybHandlePreC, hybChDoneC, transmitBody, challengeBody,
+        corruptSenderBody, deliverBody, injectBody, receiveBody, genUpToC, genUpToBody,
+        genStepKcBody, encIdxBody, decIdxBody, prependNewSkippedBody, senderKeyBody, revealBody,
+        chainFromC, chainFromBody, otSpecialEncC, otSpecialDecC, callC, Comp.queries])
+  have h2 : ∀ m, (R.eval2 m () q false).IsQueryBoundP (isGameQuery (G := OTSpec)) 0 := fun m =>
+    (R.eval2_queryBound (isGameQuery (G := OTSpec)) (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl)
+      (fun n => by simp [Iface.withSamp, otccaIface, isGameQuery]) m () q false).mono (le_of_eq <| by
+      simp [R, multiRedAuthProg, hybResumeC, hybHandlePostC, hybFinishAuthC,
+        corruptReceiverResumeBody, corruptReceiverDBody, senderKeyBody, revealBody,
+        chainFromC, chainFromBody, callC, Comp.queries])
+  simpa [evalTwoStage1, R] using isQueryBoundP_bind h1 (fun pm _ => h2 pm.2)
 
 end TopLevel
 

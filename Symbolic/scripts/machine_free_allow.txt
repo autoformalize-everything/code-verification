@@ -8,80 +8,120 @@
 #   Symbolic.Specifications.Refinement.{Statement,CliSetup,RefinementPreservation} and
 #   Symbolic.Specifications.Security.AsmSecure
 # (`Refinement.ElfBinding` is ELF-level by design and is not claimed machine-free).
-# Every constant below is defined in `arm64-semantics` (denied `Arm64.*`) and was signed off one by
-# one, against its definition read at engine submodule 51b1159695cd70076b056e5ea01e5b6867fe85cc
-# (Linux/State.lean, Process/Types.lean, Process/Loader.lean, Pure/Align.lean, Pure/Bytes.lean).
+# Every constant below is defined in `arm64-semantics` (denied `Arm64.*` / `AsmCore.*`) and was signed off one by
+# one, against its definition read at engine submodule 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+# (AsmCore/{Linux/State,Process/Types,Process/Elf64,Pure/Align,Pure/Bytes}.lean; re-exported under `Arm64`).
 #
 # Walk the sign-off assumed: types and def/opaque/theorem values; inductive -> constructors and its
 # mutual block; constructor -> inductive; recursor -> rules and block; a raw `Expr.proj` counts as a
 # use of that projection; the `match_` / `proof_` / `below` auxiliaries of the four modules are
-# roots too; the walk descends into allowed constants, and the 54 below are closed under it.
+# roots too; the walk descends into allowed constants, and the 94 below are closed under it.
 #
 # Verdicts:
 #   [SIGN]  pure file-system / process-input data and functions.
 #   [INERT] only a default value that is built but never read (the default `init : ProcessInit` field
-#           of `ProcessInputs`, which holds the default auxv, stack, physMemAvail, and exclFails fields). This is
-#           enforced because no projection, `casesOn` or recursor of these types is on the list, so
-#           any read of them FAILs.
+#           of `ProcessInputs`, which holds the default auxv, stack, stackLayout, physMemAvail, rlimits,
+#           exclFails, and sveVl fields). This is enforced because no projection, `casesOn` or recursor
+#           of these types is on the list, so any read of them FAILs.
 # Never add: ProcessInputs.{argv,envp,execfn,init}, the reducible forwarders
-# ProcessInputs.{auxv,stackTop,stackSize,physMemAvail,exclFails} (= `i.init.<field>`), ProcessInputs.rec / casesOn,
-# any ProcessInit.* / AuxvConfig.* projection, recursor or casesOn (e.g.
-# ProcessInit.{auxv,stackTop,stackSize,physMemAvail,exclFails,rec,casesOn}); Arm64.State, its
-# projections and any other register, memory or CPU constant of ISA.State; ElfImage.loadState /
-# loadElf or any other ELF-loading constant of Process.Loader.
+# ProcessInputs.{auxv,stackTop,stackSize,physMemAvail,rlimits,exclFails,sveVl} (= `i.init.<field>`),
+# ProcessInputs.rec / casesOn, any ProcessInit.* / AuxvConfig.* / ResourceLimits.* / StackInfoLayout.* /
+# SveVl.* projection, recursor or casesOn (e.g. ProcessInit.{auxv,stackTop,stackSize,physMemAvail,
+# rlimits,exclFails,sveVl,rec,casesOn}); Arm64.State, its projections and any other register, memory or
+# CPU constant of ISA.State; ElfImage.loadState / loadElf or any other ELF-loading constant of Process.Loader.
 # Re-check every entry on each engine submodule bump.
 
-Arm64.FsEntry : [SIGN] inode payload (file bytes | dir); pure FS data
-Arm64.FsEntry.file : [SIGN] ctor of FsEntry
-Arm64.FsEntry.dir : [SIGN] ctor of FsEntry
-Arm64.FsEntry.rec : [SIGN] kernel recursor of FsEntry (fsView match)
-Arm64.FsEntry.casesOn : [SIGN] derived from FsEntry.rec
-Arm64.FsEntry.ctorIdx : [SIGN] derived ctor index (fsView.match_1)
-Arm64.FsPath : [SIGN] abbrev List String (canonical relative path)
-Arm64.FsPath.nonEmptyPrefixes : [SIGN] pure list prefixes; used by initFsState
-Arm64.FsPath.nonEmptyPrefixes._f : [SIGN] structural-recursion aux of nonEmptyPrefixes
-Arm64.FsPath.nonEmptyPrefixes.match_1 : [SIGN] match aux of nonEmptyPrefixes
-Arm64.normalizePath : [SIGN] pure: drop empty and "." segments of splitSlash
-Arm64.splitSlash : [SIGN] pure split on '/'
-Arm64.splitSlash.go : [SIGN] local recursive helper of splitSlash
-Arm64.splitSlash.go._f : [SIGN] structural-recursion aux of splitSlash.go
-Arm64.FsState : [SIGN] structure entries/stdin/fds; pure FS data
-Arm64.FsState.mk : [SIGN] ctor of FsState
-Arm64.FsState.entries : [SIGN] projection; read by getEntry, written by setEntry
-Arm64.FsState.stdin : [SIGN] projection; set by initFsState
-Arm64.FsState.fds : [SIGN] projection; written by setFd in initFsState (fsView never reads fds)
-Arm64.FsState.getEntry : [SIGN] pure lookup (CWD always dir)
-Arm64.FsState.setEntry : [SIGN] pure functional update of entries
-Arm64.FsState.files : [SIGN] lookup under normalizePath
-Arm64.FsState.setFile : [SIGN] setEntry under normalizePath
-Arm64.FsState.setFd : [SIGN] pure functional update of the fd table
-Arm64.FdEntry : [SIGN] fd-table record (path, accMode, append, cloexec, offset, kind)
-Arm64.FdEntry.mk : [SIGN] ctor; initFsState builds fds 0/1/2
-Arm64.FdKind : [SIGN] fd backend tag
-Arm64.FdKind.localFile : [SIGN] ctor of FdKind
-Arm64.FdKind.localDir : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
-Arm64.FdKind.stdio : [SIGN] ctor of FdKind (fds 0/1/2)
-Arm64.FdKind.custom : [SIGN] ctor of FdKind; carries a Nat tag only
-Arm64.FdAccessMode : [SIGN] open access mode
-Arm64.FdAccessMode.rdonly : [SIGN] ctor (fd 0)
-Arm64.FdAccessMode.wronly : [SIGN] ctor (fds 1/2)
-Arm64.FdAccessMode.rdwr : [SIGN] ctor (reached via the inductive's ctor list)
-Arm64.Process.ProcessInputs : [SIGN] input record; the statement fills only files (filesOf builds {files := files}); disclose that the type carries an unused `init : ProcessInit` field (auxv/stack/physMemAvail/exclFails defaults)
-Arm64.Process.ProcessInputs.mk : [SIGN] struct literal in filesOf; its type mentions ProcessInit, hence that entry (and, via ProcessInit.mk, AuxvConfig)
-Arm64.Process.ProcessInputs.files : [SIGN] projection read by initFsState
-Arm64.Process.ProcessInputs.dirs : [SIGN] projection read by initFsState
-Arm64.Process.ProcessInputs.stdin : [SIGN] projection read by initFsState
-Arm64.Process.bytesOfString : [SIGN] pure String->bytes (low 8 bits); from the default argv ["prog"] in the literal
-Arm64.Process.initFsState : [SIGN] pure fold building FsState from dirs/files/stdin + stdio fds 0/1/2; NOT ElfImage.loadState (unreached)
-Arm64.Process.initFsState.match_1 : [SIGN] match aux (pair destructuring)
-Arm64.Process.ProcessInit : [INERT] loader init record (auxv, stackTop, stackSize, physMemAvail, exclFails); only the type of the default `init` field of ProcessInputs
-Arm64.Process.ProcessInit.mk : [INERT] ctor of the default init value {} = mk {} defaultStackTop defaultStackSize (2 ^ 30) []; its type mentions AuxvConfig (physMemAvail : Nat and exclFails : List Bool add no Arm64 constant)
-Arm64.Process.AuxvConfig : [INERT] loader auxv config (hwcap, uid, AT_RANDOM bytes); only the type of a default field
-Arm64.Process.AuxvConfig.mk : [INERT] ctor of the default auxv value
-Arm64.Process.defaultStackTop : [INERT] stack-layout constant 0x0000_7fff_ffff_0000; default field, never read
-Arm64.Process.defaultStackSize : [INERT] 2048 * pageSize; default field, never read
-Arm64.Obj.pageSize : [INERT] 4096; reached only via defaultStackSize
-Arm64.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), Linux/State.lean:196-199 @engine 51b1159695cd70076b056e5ea01e5b6867fe85cc; reached via splitSlash.go._f
-Arm64.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, Linux/State.lean:187 @engine 51b1159695cd70076b056e5ea01e5b6867fe85cc; used by FilesVisible
-Arm64.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', Linux/State.lean:203-204 @engine 51b1159695cd70076b056e5ea01e5b6867fe85cc; used by FilesVisible
-Arm64.hasDotDot : [SIGN] pure (splitSlash path).contains "..", Linux/State.lean:207-208 @engine 51b1159695cd70076b056e5ea01e5b6867fe85cc; used by FilesVisible
+AsmCore.FsEntry : [SIGN] inode payload (file bytes | dir); pure FS data
+AsmCore.FsEntry.file : [SIGN] ctor of FsEntry
+AsmCore.FsEntry.dir : [SIGN] ctor of FsEntry
+AsmCore.FsEntry.rec : [SIGN] kernel recursor of FsEntry (fsView match)
+AsmCore.FsEntry.casesOn : [SIGN] derived from FsEntry.rec
+AsmCore.FsEntry.ctorIdx : [SIGN] derived ctor index (fsView.match_1)
+AsmCore.FsPath : [SIGN] abbrev List String (canonical relative path)
+AsmCore.FsPath.nonEmptyPrefixes : [SIGN] pure list prefixes; used by initFsState
+AsmCore.FsPath.nonEmptyPrefixes._f : [SIGN] structural-recursion aux of nonEmptyPrefixes
+AsmCore.FsPath.nonEmptyPrefixes.match_1 : [SIGN] match aux of nonEmptyPrefixes
+AsmCore.normalizePath : [SIGN] pure: drop empty and "." segments of splitSlash
+AsmCore.splitSlash : [SIGN] pure split on '/'
+AsmCore.splitSlash.go : [SIGN] local recursive helper of splitSlash
+AsmCore.splitSlash.go._f : [SIGN] structural-recursion aux of splitSlash.go
+AsmCore.StdioKind : [SIGN] pure standard-stream backend kind enum (pipe | tty | regFile), AsmCore/Linux/State.lean:261 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+AsmCore.StdioKind.pipe : [SIGN] ctor of StdioKind (default stdio kind in ProcessInputs/FsState)
+AsmCore.StdioKind.tty : [SIGN] ctor of StdioKind (reached via inductive's ctor list)
+AsmCore.StdioKind.regFile : [SIGN] ctor of StdioKind (reached via inductive's ctor list)
+AsmCore.TtyWinsize : [SIGN] pure terminal window geometry record (row/col/xpixel/ypixel), AsmCore/Linux/State.lean:269 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+AsmCore.TtyWinsize.mk : [SIGN] ctor of TtyWinsize (default 24x80 in ProcessInputs/FsState)
+AsmCore.defaultTermiosCc : [SIGN] pure 19-byte default Linux INIT_C_CC vector, AsmCore/Linux/State.lean:288 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+AsmCore.defaultTermiosCc._proof_1 : [SIGN] array-size proof term for defaultTermiosCc (#v[...] length = 19)
+AsmCore.TtyTermios : [SIGN] pure terminal termios settings record (iflag/oflag/cflag/lflag/line/cc), AsmCore/Linux/State.lean:297 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+AsmCore.TtyTermios.mk : [SIGN] ctor of TtyTermios (default tty_std_termios in ProcessInputs/FsState)
+AsmCore.FsState : [SIGN] structure entries/stdin/stdinQueue/stdinPos/stdinKind/stdoutKind/stderrKind/ttyWinsize/ttyTermios/stdinFlags/stdoutFlags/stderrFlags/stdioClosed/fds; pure FS data
+AsmCore.FsState.mk : [SIGN] ctor of FsState
+AsmCore.FsState.entries : [SIGN] projection; read by getEntry, written by setEntry
+AsmCore.FsState.stdin : [SIGN] projection; set by initFsState
+AsmCore.FsState.stdinQueue : [SIGN] projection; preserved by setEntry/setFd, set to [] by initFsState
+AsmCore.FsState.stdinPos : [SIGN] projection; preserved by setEntry/setFd, set to 0 by initFsState
+AsmCore.FsState.stdinKind : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stdoutKind : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stderrKind : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.ttyWinsize : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.ttyTermios : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stdinFlags : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stdoutFlags : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stderrFlags : [SIGN] projection; preserved by setEntry/setFd, set by initFsState
+AsmCore.FsState.stdioClosed : [SIGN] projection; preserved by setEntry/setFd, set to 0#3 by initFsState
+AsmCore.FsState.fds : [SIGN] projection; written by setFd in initFsState (fsView never reads fds)
+AsmCore.FsState.getEntry : [SIGN] pure lookup (CWD always dir)
+AsmCore.FsState.setEntry : [SIGN] pure functional update of entries
+AsmCore.FsState.files : [SIGN] lookup under normalizePath
+AsmCore.FsState.setFile : [SIGN] setEntry under normalizePath
+AsmCore.FsState.setFd : [SIGN] pure functional update of the fd table
+AsmCore.FdEntry : [SIGN] fd-table record (path, accMode, append, cloexec, offset, kind)
+AsmCore.FdEntry.mk : [SIGN] ctor; initFsState builds fds 0/1/2
+AsmCore.FdKind : [SIGN] fd backend tag
+AsmCore.FdKind.localFile : [SIGN] ctor of FdKind
+AsmCore.FdKind.localDir : [SIGN] ctor of FdKind (reached via the inductive's ctor list)
+AsmCore.FdKind.stdio : [SIGN] ctor of FdKind (fds 0/1/2)
+AsmCore.FdKind.custom : [SIGN] ctor of FdKind; carries a Nat tag only
+AsmCore.FdAccessMode : [SIGN] open access mode
+AsmCore.FdAccessMode.rdonly : [SIGN] ctor (fd 0)
+AsmCore.FdAccessMode.wronly : [SIGN] ctor (fds 1/2)
+AsmCore.FdAccessMode.rdwr : [SIGN] ctor (reached via the inductive's ctor list)
+AsmCore.Process.ProcessInputs : [SIGN] input record; the statement fills only files (filesOf builds {files := files}); disclose that the type carries an unused `init : ProcessInit` field (auxv/stack/physMemAvail/exclFails defaults)
+AsmCore.Process.ProcessInputs.mk : [SIGN] struct literal in filesOf; its type mentions ProcessInit, hence that entry (and, via ProcessInit.mk, AuxvConfig)
+AsmCore.Process.ProcessInputs.files : [SIGN] projection read by initFsState
+AsmCore.Process.ProcessInputs.dirs : [SIGN] projection read by initFsState
+AsmCore.Process.ProcessInputs.stdin : [SIGN] projection read by initFsState
+AsmCore.Process.ProcessInputs.stdinKind : [SIGN] projection read by initFsState (default .pipe)
+AsmCore.Process.ProcessInputs.stdoutKind : [SIGN] projection read by initFsState (default .pipe)
+AsmCore.Process.ProcessInputs.stderrKind : [SIGN] projection read by initFsState (default .pipe)
+AsmCore.Process.ProcessInputs.ttyWinsize : [SIGN] projection read by initFsState (default 24x80)
+AsmCore.Process.ProcessInputs.ttyTermios : [SIGN] projection read by initFsState (default tty_std_termios)
+AsmCore.Process.ProcessInputs.stdinFlags : [SIGN] projection read by initFsState (default none)
+AsmCore.Process.ProcessInputs.stdoutFlags : [SIGN] projection read by initFsState (default none)
+AsmCore.Process.ProcessInputs.stderrFlags : [SIGN] projection read by initFsState (default none)
+AsmCore.Process.bytesOfString : [SIGN] pure String->bytes (low 8 bits); from the default argv ["prog"] in the literal
+AsmCore.Process.initFsState : [SIGN] pure fold building FsState from dirs/files/stdin + stdio fds 0/1/2; NOT ElfImage.loadState (unreached)
+AsmCore.Process.initFsState.match_1 : [SIGN] match aux (pair destructuring)
+AsmCore.Process.ProcessInit : [INERT] loader init record (auxv, stackTop, stackSize, stackLayout, physMemAvail, rlimits, exclFails, sveVl); only the type of the default `init` field of ProcessInputs
+AsmCore.Process.ProcessInit.mk : [INERT] ctor of the default init value {} = mk {} defaultStackTop defaultStackSize (.linux 0) (2 ^ 30) {} [] .vl128; its type mentions AuxvConfig, StackInfoLayout, ResourceLimits, and SveVl
+AsmCore.Process.AuxvConfig : [INERT] loader auxv config (hwcap, uid, AT_RANDOM bytes); only the type of a default field
+AsmCore.Process.AuxvConfig.mk : [INERT] ctor of the default auxv value
+AsmCore.ResourceLimits : [INERT] Linux RLIMIT_AS/DATA/FSIZE config (AsmCore/Linux/State.lean:464 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f); only the type of default `init.rlimits`, never read
+AsmCore.ResourceLimits.mk : [INERT] ctor of default `init.rlimits := {}` (`none, none, none`), never read
+AsmCore.Process.StackInfoLayout : [INERT] execve stack info layout enum (AsmCore/Process/Types.lean:154 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f); only the type of default `init.stackLayout`, never read
+AsmCore.Process.StackInfoLayout.linux : [INERT] ctor of default `init.stackLayout := .linux 0`, never read
+AsmCore.Process.StackInfoLayout.qemu : [INERT] ctor of StackInfoLayout (reached via inductive's ctor list), never read
+AsmCore.Process.SveVl : [INERT] initial SVE vector length enum (AsmCore/Process/Types.lean:164 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f); only the type of default `init.sveVl`, never read
+AsmCore.Process.SveVl.vl128 : [INERT] ctor of default `init.sveVl := .vl128`, never read
+AsmCore.Process.SveVl.vl256 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
+AsmCore.Process.SveVl.vl512 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
+AsmCore.Process.SveVl.vl1024 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
+AsmCore.Process.SveVl.vl2048 : [INERT] ctor of SveVl (reached via inductive's ctor list), never read
+AsmCore.Process.defaultStackTop : [INERT] stack-layout constant 0x0000_7fff_ffff_0000; default field, never read
+AsmCore.Process.defaultStackSize : [INERT] 2048 * pageSize; default field, never read
+AsmCore.Obj.pageSize : [INERT] 4096; reached only via defaultStackSize
+AsmCore.splitSlash.go.match_1 : [SIGN] match aux of splitSlash.go ([] | '/' :: cs | c :: cs), AsmCore/Linux/State.lean:220-223 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f; reached via splitSlash.go._f
+AsmCore.MAX_LFS_FILESIZE : [SIGN] pure Nat bound 2 ^ 63 - 1, AsmCore/Linux/State.lean:211 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f; used by FilesVisible
+AsmCore.hasLeadingSlash : [SIGN] pure path.toList.head? == some '/', AsmCore/Linux/State.lean:227-228 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f; used by FilesVisible
+AsmCore.hasDotDot : [SIGN] pure (splitSlash path).contains "..", AsmCore/Linux/State.lean:231-232 @engine 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f; used by FilesVisible

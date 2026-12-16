@@ -32,6 +32,8 @@ import ProofLib.Core.World
 
 set_option autoImplicit false
 
+local stepindex Nat
+
 namespace AtomSep.Testing.OsPortable
 
 open Arm64 Arm64.Process AtomSep
@@ -40,7 +42,7 @@ open Arm64 Arm64.Process AtomSep
 
 example : MachineFrag = MachineFragFor LinuxUR := rfl
 
-example : (MachineFragFor.ofCpuOs {} (Iris.UCMRA.unit : LinuxUR) : MachineFrag) = {} := rfl
+example : (MachineFragFor.ofCpuOs {} (Iris.UORA.unit : LinuxUR) : MachineFrag) = {} := rfl
 
 example (a b : CpuFrag) : (a • b).regs = a.regs • b.regs := rfl
 

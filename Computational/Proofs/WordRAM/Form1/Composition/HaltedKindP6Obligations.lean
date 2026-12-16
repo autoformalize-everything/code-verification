@@ -9,18 +9,22 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit  -- proof-setup: allow-public-import (statements mention the residual's phase predicates)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst  -- proof-setup: allow-public-import (statements mention kindNatRC / kindInvN / kindReach / cInitK ...)
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds  -- proof-setup: allow-public-import (redsHalted)
 public import Computational.Proofs.E2E.Dsl.M4ReductionsIface  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind  -- proof-setup: allow-public-import (onlineClampedBudget)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base  -- proof-setup: allow-public-import (KindAnsSemH)
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem  -- proof-setup: allow-public-import (`RecvAnsWF`, `KindAnsSemSm` in exported statements)
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core  -- proof-setup: allow-public-import (KindAnsSemH)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit  -- proof-setup: allow-public-import (statements mention the residual's phase predicates)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst  -- proof-setup: allow-public-import (statements mention kindNatRC / kindInvN / kindReach / cInitK ...)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk  -- proof-setup: allow-public-import (`stepGenC` walk vocabulary in exported statements)
 
 /-!
-# #66 P6 Obligations (`HaltedKindP6Obligations`)
+# #66 P6 Obligations & Step Answer Parts (`HaltedKindP6Obligations`)
 
 Untrusted, proofs only. Named standalone `Prop`s for the `HaltedKindRedCodeResidualWide`
-conjuncts that `HaltedKindP6Close` takes as hypotheses, plus `KindP6Obligations`.
+conjuncts that `HaltedKindP6Close` takes as hypotheses, `KindP6Obligations`, and the
+`KindAnsSemSm` / `KindStepAnsReachSem` answer-side step-walk lemmas (consolidated from
+`HaltedKindStepAnsParts`).
 -/
 
 public section
@@ -36,8 +40,15 @@ open _root_.ReductionDsl (Env Ty atomicSig e2eKeyIndTargetIface keyIndRdec)
 open _root_.SignalPqxdh (KeyIndQuery QueryBudget Setup keyIndSpec)
 open CryptoVerification.E2E (bhQueryKind e2eTargetGameCodec)
 open CryptoVerification.E2E.Abstract (BhGA MPrimGA ModelPrimBundle mprimAnsBudget sessionIOBound)
-open CryptoVerification.E2E.RAM (BhG bhGame kindWire modelRAMTime modelRAMTimeByKind)
+open CryptoVerification.E2E.RAM (BhG ModelPrimArgs bhGame kindWire modelRAMTime modelRAMTimeByKind)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (haltedDrStepOps redsHalted)
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSim (haltedStepLocalSmGenC
+  haltedStepLocalSmGenC_cost haltedStepLocalSmGenC_eval haltedStepLocalSmGenC_queries
+  haltedStepLocalSmGenC_size haltedStepLocalSmCost haltedStepLocalSmCost_le haltedStepLocalSmSize
+  haltedStepLocalSmSize_le)
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch (atomicSmRT)
+open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (drvBitE finishStartSpkHaltedClampedE)
+open Computational.Proofs.E2E.Dsl.KindRedHaltedInst (HaltedLocalSmKindStepInst)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
 open Computational.Proofs.WordRAM.Compile.CompCompile (compLen)
 open Computational.Proofs.WordRAM.Compile.CompXBExact (exactX)
@@ -51,132 +62,123 @@ open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat
   RAMPhaseMPrimWordsAt bhAnsBudgetTight)
 open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (KindAnsSemSm KindReachSem
+  RecvAnsWF appLiftPrep_inl_ansSem kindReachShp)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF KSuppNF
+  KSuppNF.conseq)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core (KindAnsSemH fsCtx stCtx)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds (compCostAtL)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (KindStepRelCanon
   RAMPhaseMPrimCountAt mpArgsOfBundle)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat
   haltedPureKindRedSat)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst (cFinK cInitK cStepKK
+  kindF0 kindF1 kindNatRC wFinK wInitK wStepKK)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindFS kindInvN kindQTot
+  kindReach)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KindReach ghostSnapWFW_mono)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk (armCtx finRetE inlRetE
+  prepE stOps stepCtx stepOutT topE)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst (CompKindQueryCodecSpec
   TwoUncoveredInlineOps extraTblOfTwoOps)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface compKindSampCode hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compFullEMF)
 open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst (kindNatRC kindF0 kindF1
-  cInitK wInitK cFinK wFinK cStepKK wStepKK)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindQTot kindReach
-  kindInvN kindFS)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KindReach)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit (KindAnsSemSm
-  KindReachSem kindReachShp)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF KSuppNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base (KindAnsSemH fsCtx stCtx)
-open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (drvBitE finishStartSpkHaltedClampedE)
-open Computational.Proofs.E2E.Dsl.KindRedHaltedInst (HaltedLocalSmKindStepInst)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSim (haltedStepLocalSmGenC
-  haltedStepLocalSmGenC_cost haltedStepLocalSmGenC_eval haltedStepLocalSmGenC_queries
-  haltedStepLocalSmGenC_size haltedStepLocalSmCost haltedStepLocalSmCost_le haltedStepLocalSmSize
-  haltedStepLocalSmSize_le)
 
+section P6Defs
 variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
   (S : Setup) (ℓ : ℕ) (MP : ModelPrimBundle ℓ Pt) (qep w n : ℕ) (hWin : RAMWordWindow w)
   (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
   (twoOps : TwoUncoveredInlineOps ℓ Pt w)
   (qcs : CompKindQueryCodecSpec S ℓ (mpArgsOfBundle MP) w (hwPos hWin) (sessionIOBound ℓ qep n))
 
-/-- **H8a** (`phases_sim` init `DesSerOK` conjunct) at the P6 instance. -/
-@[expose] def KindInitDesSerOK : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let E := compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
-  let EC := concreteExtCodeC (compKindSampCode S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)) qcs.qc
-  let ws := kindWire S ℓ Pt
-  let rc := kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  DesSerOK J w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) rc.init
-    (compilePhase w E EC rc.init Rk.init) (compLen E EC Rk.init)
-    (35 * Rk.init.cost + rc.init.xMax) (RAMSnapshot.empty numRegs) (ws.cIn.encode ())
-    (.prod .unit Rk.σ) (.cons () .nil : Env [.unit]) id
-    (fun p q => ws.cAIn.decodeOut p.1 = q.1 ∧ InvN (kindQTot b qStart qs) p.2 q.2)
+set_option hygiene false in
+local notation "qDR0" => ∑ i ∈ Finset.range qStart, qs i
+set_option hygiene false in
+local notation "qInst0" => Finset.sup (Finset.range qStart) qs
+set_option hygiene false in
+local notation "nIO0" => sessionIOBound ℓ qep n
+set_option hygiene false in
+local notation "MPa0" => mpArgsOfBundle MP
+set_option hygiene false in
+local notation "qTot0" => kindQTot b qStart qs
+set_option hygiene false in
+local notation "J0" => compKindIface S ℓ Pt MPa0 w (hwPos hWin)
+set_option hygiene false in
+local notation "Rk0" => haltedPureKindRedSat S ℓ MPa0 qep w hWin b qStart qDR0 qInst0
+set_option hygiene false in
+local notation "E0" => compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
+set_option hygiene false in
+local notation "EC0" => concreteExtCodeC (compKindSampCode S ℓ Pt MPa0 w (hwPos hWin)) qcs.qc
+set_option hygiene false in
+local notation "rc0" => kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs
+set_option hygiene false in
+local notation "Inv0" => kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
+set_option hygiene false in
+local notation "Reach0" => kindReach S ℓ MP qep w n hWin b qStart qs
+set_option hygiene false in
+local notation "WChal0" => MPrimGA ℓ Pt + keyIndSpec S
+set_option hygiene false in
+local notation "ansChal0" => ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
+set_option hygiene false in
+local notation "Cd0" => e2eTargetGameCodecSat S ℓ Pt w
+set_option hygiene false in
+local notation "A170" => compKindAnsPred S ℓ Pt MPa0 w (hwPos hWin) (2 ^ 17)
 
-/-- **H8b** (`phases_sim` finish `DesSerOKG` conjunct) at the P6 instance. -/
-@[expose] def KindFinDesSerOKG : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let E := compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
-  let EC := concreteExtCodeC (compKindSampCode S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)) qcs.qc
+@[expose] def KindInitDesSerOK : Prop :=
   let ws := kindWire S ℓ Pt
-  let rc := kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  ∀ m snap s bOut, m ≤ kindQTot b qStart qs → InvN m snap s → Reach m s →
-    DesSerOKG J w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) qcs.A rc.fin
-      (compilePhase w E EC rc.fin Rk.finish) (compLen E EC Rk.finish)
-      (35 * Rk.finish.cost + rc.fin.xMax) snap (ws.cAOut.encode bOut) Rk.finish
+  DesSerOK J0 w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) (rc0).init
+    (compilePhase w E0 EC0 (rc0).init (Rk0).init) (compLen E0 EC0 (Rk0).init)
+    (35 * (Rk0).init.cost + (rc0).init.xMax) (RAMSnapshot.empty numRegs) (ws.cIn.encode ())
+    (.prod .unit (Rk0).σ) (.cons () .nil : Env [.unit]) id
+    (fun p q => ws.cAIn.decodeOut p.1 = q.1 ∧ Inv0 qTot0 p.2 q.2)
+
+@[expose] def KindFinDesSerOKG : Prop :=
+  let ws := kindWire S ℓ Pt
+  ∀ m snap s bOut, m ≤ qTot0 → Inv0 m snap s → Reach0 m s →
+    DesSerOKG J0 w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) qcs.A (rc0).fin
+      (compilePhase w E0 EC0 (rc0).fin (Rk0).finish) (compLen E0 EC0 (Rk0).finish)
+      (35 * (Rk0).finish.cost + (rc0).fin.xMax) snap (ws.cAOut.encode bOut) (Rk0).finish
       (.cons s (.cons bOut .nil)) id (fun p o => ws.cOut.decodeOut p.1 = o)
 
-/-- Common `phases_halt` context: the base transducer `R_base` at the P6 instance. -/
 @[expose] def kindRBase : OracleRAMTransducer :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let E := compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
-  let EC := concreteExtCodeC (compKindSampCode S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)) qcs.qc
-  withKindFuels (compileRedB 35 w E EC Rk (kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs))
+  withKindFuels (compileRedB 35 w E0 EC0 Rk0 rc0)
     [kindF0 S ℓ MP qep w n hWin b qStart qs, kindF1 ℓ qep n b]
 
-/-- `phases_halt` memory bound `S_R`. -/
 @[expose] def kindSR : ℕ :=
-  2 * (modelRAMTime S ℓ qep b qStart qs (sessionIOBound ℓ qep n) +
-    modelRAMTimeByKind S ℓ qep b qStart qs (sessionIOBound ℓ qep n)) + sessionIOBound ℓ qep n + 2
+  2 * (modelRAMTime S ℓ qep b qStart qs nIO0 + modelRAMTimeByKind S ℓ qep b qStart qs nIO0) +
+    nIO0 + 2
 
-/-- `phases_halt` query-buffer canonicity predicate. -/
 @[expose] def kindQBufOK : ℕ → List Bool → Prop := fun _ qbs =>
   match qbs with
   | false :: _ => True
   | _ => ∃ kq : KeyIndQuery S, qbs = true :: BitCodec.encode kq
 
-/-- **H9a** (`phases_halt` init conjunct) at the P6 instance. -/
 @[expose] def KindPhasesHaltInit : Prop :=
-  let W_chal := MPrimGA ℓ Pt + keyIndSpec S
-  let ansChal := ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
   let R_base := kindRBase S ℓ MP qep w n hWin b qStart qs twoOps qcs
   let S_R := kindSR S ℓ qep n b qStart qs
   let memOK : Finset ℕ → Prop := fun touched => ∀ a ∈ touched, a < S_R
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  let qTot := kindQTot b qStart qs
-  RAMPhaseHaltsStepAt W_chal w R_base.initP R_base.tInit R_base.tInit S_R ansChal memOK
-      (fun _ snap₀ => ∃ s₀, InvN qTot snap₀ s₀ ∧ Reach qTot s₀)
+  RAMPhaseHaltsStepAt WChal0 w R_base.initP R_base.tInit R_base.tInit S_R ansChal0 memOK
+      (fun _ snap₀ => ∃ s₀, Inv0 qTot0 snap₀ s₀ ∧ Reach0 qTot0 s₀)
       (RAMSnapshot.empty numRegs) (BitCodec.encode ()) ∧
-    RAMPhaseCanonQueriesWhere W_chal w (kindQBufOK S) R_base.initP R_base.tInit ansChal
+    RAMPhaseCanonQueriesWhere WChal0 w (kindQBufOK S) R_base.initP R_base.tInit ansChal0
       (RAMSnapshot.empty numRegs) (BitCodec.encode ()) ∧
-    RAMPhaseMPrimCountAt W_chal w R_base.initP R_base.tInit (cInitK S ℓ MP qep b qStart qs) ansChal
+    RAMPhaseMPrimCountAt WChal0 w R_base.initP R_base.tInit (cInitK S ℓ MP qep b qStart qs) ansChal0
       (RAMSnapshot.empty numRegs) (BitCodec.encode ()) ∧
-    RAMPhaseMPrimWordsAt W_chal w R_base.initP R_base.tInit (wInitK S ℓ MP qep b qStart qs) ansChal
+    RAMPhaseMPrimWordsAt WChal0 w R_base.initP R_base.tInit (wInitK S ℓ MP qep b qStart qs) ansChal0
       (RAMSnapshot.empty numRegs) (BitCodec.encode ())
 
-/-- **H9b** (`phases_halt` handle conjunct) at the P6 instance. -/
 @[expose] def KindPhasesHaltStep : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let W_chal := MPrimGA ℓ Pt + keyIndSpec S
-  let ansChal := ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
   let R_base := kindRBase S ℓ MP qep w n hWin b qStart qs twoOps qcs
   let S_R := kindSR S ℓ qep n b qStart qs
   let memOK : Finset ℕ → Prop := fun touched => ∀ a ∈ touched, a < S_R
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  let qTot := kindQTot b qStart qs
   ∀ m snap s (gq : (BhGA S ℓ).Domain),
-    m < qTot → InvN (m + 1) snap s → Reach (m + 1) s →
-    (BitCodec.encode gq).length ≤ nIO → memOK snap.touched →
+    m < qTot0 → Inv0 (m + 1) snap s → Reach0 (m + 1) s →
+    (BitCodec.encode gq).length ≤ nIO0 → memOK snap.touched →
     let tH := stepFuel w R_base.tStep R_base.tStepK (bhGame S ℓ) gq
     let ki := bhQueryKind gq
-    RAMPhaseHaltsStepAt W_chal w R_base.handleP tH tH S_R ansChal memOK
+    RAMPhaseHaltsStepAt WChal0 w R_base.handleP tH tH S_R ansChal0 memOK
       (fun outBits snap' =>
         outBits ≠ [] →
           (∃ ans : (BhGA S ℓ).Range gq,
@@ -184,271 +186,165 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt
               BitCodec.encode gq ++ outBits) ∧
           outBits.length ≤ bhAnsBudgetTight S ℓ gq ∧
           BhAnsWordWFSat w S ℓ gq ((bhGame S ℓ).decR gq outBits) ∧
-          ∃ s', InvN m snap' s' ∧ Reach m s')
+          ∃ s', Inv0 m snap' s' ∧ Reach0 m s')
       snap (BitCodec.encode gq) ∧
-    RAMPhaseCanonQueriesWhere W_chal w (kindQBufOK S) R_base.handleP tH ansChal
+    RAMPhaseCanonQueriesWhere WChal0 w (kindQBufOK S) R_base.handleP tH ansChal0
       snap (BitCodec.encode gq) ∧
-    RAMPhaseMPrimCountAt W_chal w R_base.handleP tH (cStepKK S ℓ MP qep b qStart qs ki) ansChal
+    RAMPhaseMPrimCountAt WChal0 w R_base.handleP tH (cStepKK S ℓ MP qep b qStart qs ki) ansChal0
       snap (BitCodec.encode gq) ∧
-    RAMPhaseMPrimWordsAt W_chal w R_base.handleP tH (wStepKK S ℓ MP qep n b qStart qs ki) ansChal
+    RAMPhaseMPrimWordsAt WChal0 w R_base.handleP tH (wStepKK S ℓ MP qep n b qStart qs ki) ansChal0
       snap (BitCodec.encode gq)
 
-/-- **H9c** (`phases_halt` finish conjunct) at the P6 instance. -/
 @[expose] def KindPhasesHaltFin : Prop :=
-  let W_chal := MPrimGA ℓ Pt + keyIndSpec S
-  let ansChal := ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
   let R_base := kindRBase S ℓ MP qep w n hWin b qStart qs twoOps qcs
   let S_R := kindSR S ℓ qep n b qStart qs
   let memOK : Finset ℕ → Prop := fun touched => ∀ a ∈ touched, a < S_R
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  let qTot := kindQTot b qStart qs
   ∀ m snap s (b_out : Bool),
-    m ≤ qTot → InvN m snap s → Reach m s → memOK snap.touched →
-    RAMPhaseHaltsStepAt W_chal w R_base.finishP R_base.tFin R_base.tFin S_R ansChal memOK
+    m ≤ qTot0 → Inv0 m snap s → Reach0 m s → memOK snap.touched →
+    RAMPhaseHaltsStepAt WChal0 w R_base.finishP R_base.tFin R_base.tFin S_R ansChal0 memOK
       (fun _ _ => True) snap (BitCodec.encode b_out) ∧
-    RAMPhaseCanonQueriesWhere W_chal w (kindQBufOK S) R_base.finishP R_base.tFin ansChal
+    RAMPhaseCanonQueriesWhere WChal0 w (kindQBufOK S) R_base.finishP R_base.tFin ansChal0
       snap (BitCodec.encode b_out) ∧
-    RAMPhaseMPrimCountAt W_chal w R_base.finishP R_base.tFin (cFinK S ℓ MP qep b qStart qs) ansChal
+    RAMPhaseMPrimCountAt WChal0 w R_base.finishP R_base.tFin (cFinK S ℓ MP qep b qStart qs) ansChal0
       snap (BitCodec.encode b_out) ∧
-    RAMPhaseMPrimWordsAt W_chal w R_base.finishP R_base.tFin (wFinK S ℓ MP qep b qStart qs) ansChal
+    RAMPhaseMPrimWordsAt WChal0 w R_base.finishP R_base.tFin (wFinK S ℓ MP qep b qStart qs) ansChal0
       snap (BitCodec.encode b_out)
 
-/-! ## Remaining `reach_ok` / `phases_sim` field obligations (H1, H2, H3/H4, H6/H7) -/
-
-/-- **H1** (`reach_ok` init conjunct) at the P6 instance. -/
 @[expose] def KindReachInitOK : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  ∀ v ∈ gsupp J qcs.A (wireEval Rk.init (.cons () .nil)),
-    kindReach S ℓ MP qep w n hWin b qStart qs (kindQTot b qStart qs) v.2
+  ∀ v ∈ gsupp J0 qcs.A (wireEval (Rk0).init (.cons () .nil)), Reach0 qTot0 v.2
 
-/-- **H2** (`reach_ok` handle conjunct) at the P6 instance. -/
 @[expose] def KindReachStepOK : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  ∀ m s, m < kindQTot b qStart qs → Reach (m + 1) s → ∀ t : (BhG S ℓ).Domain,
-    (BitCodec.encode t).length ≤ nIO →
-    ∀ v ∈ gsupp J qcs.A (wireEval Rk.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach m v.2
+  ∀ m s, m < qTot0 → Reach0 (m + 1) s → ∀ t : (BhG S ℓ).Domain, (BitCodec.encode t).length ≤ nIO0 →
+    ∀ v ∈ gsupp J0 qcs.A (wireEval (Rk0).handle (.cons s (.cons ((Cd0).qenc t) .nil))), Reach0 m v.2
 
-/-- Canonical handle-query predicate `Qh` (the `Cd.qenc` image of `nIO`-bounded queries). -/
 @[expose] def kindQh : ((e2eTargetGameCodec S ℓ Pt).Q).denote → Prop := fun q =>
-  ∃ t : (BhG S ℓ).Domain, (BitCodec.encode t).length ≤ sessionIOBound ℓ qep n ∧
-    (e2eTargetGameCodecSat S ℓ Pt w).qenc t = q
+  ∃ t : (BhG S ℓ).Domain, (BitCodec.encode t).length ≤ nIO0 ∧ (Cd0).qenc t = q
 
-/-- **H2-shp** (shape half of `reach_ok` handle): NF `kindReachShp` post on the source handle. -/
 @[expose] def KindReachStepShp : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
-  ∀ m, KSuppNF S ℓ MPa w (hwPos hWin) qcs.A
-    (fun ρ => m < qTot ∧ KindReach S ℓ nIO b qStart qTot (m + 1) (ρ.get .zero) ∧
+  ∀ m, KSuppNF S ℓ MPa0 w (hwPos hWin) qcs.A
+    (fun ρ => m < qTot0 ∧ KindReach S ℓ nIO0 b qStart qTot0 (m + 1) (ρ.get .zero) ∧
       kindQh S ℓ qep w n (ρ.get (.succ .zero)))
-    (redsHalted (Pt := Pt) S ℓ MPa.P MPa.sp.C MPa.sp.K qep MPa.sp.decT MPa.sp.encT
-      b qStart qDR qInst).kindRed.handle
-    (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
+    (redsHalted (Pt := Pt) S ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K qep (MPa0).sp.decT (MPa0).sp.encT
+      b qStart qDR0 qInst0).kindRed.handle
+    (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO0 (qTot0 - m)) y.2)
 
-/-- **H2-sem** (semantic half of `reach_ok` handle) on the source handle. -/
 @[expose] def KindReachStepSem : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
-  ∀ m, KSuppNF S ℓ MPa w (hwPos hWin) qcs.A
-    (fun ρ => m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get .zero) ∧
+  ∀ m, KSuppNF S ℓ MPa0 w (hwPos hWin) qcs.A
+    (fun ρ => m < qTot0 ∧ KindReachSem S ℓ b qStart qTot0 (m + 1) (ρ.get .zero) ∧
       kindQh S ℓ qep w n (ρ.get (.succ .zero)))
-    (redsHalted (Pt := Pt) S ℓ MPa.P MPa.sp.C MPa.sp.K qep MPa.sp.decT MPa.sp.encT
-      b qStart qDR qInst).kindRed.handle
-    (fun _ y => KindAnsSemH S ℓ qTot m y.1 ∧ KindReachSem S ℓ b qStart qTot m y.2)
+    (redsHalted (Pt := Pt) S ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K qep (MPa0).sp.decT (MPa0).sp.encT
+      b qStart qDR0 qInst0).kindRed.handle
+    (fun _ y => KindAnsSemH S ℓ qTot0 m y.1 ∧ KindReachSem S ℓ b qStart qTot0 m y.2)
 
-/-- **H4a** (`phases_sim` init `compFitsW` conjunct). -/
 @[expose] def KindFitsInit : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A Rk.init (.cons () .nil)
+  compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A (Rk0).init (.cons () .nil)
 
-/-- **H3** (`phases_sim` handle `compFitsW` conjunct). -/
 @[expose] def KindFitsStep : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO →
-    m < kindQTot b qStart qs → InvN (m + 1) snap s → Reach (m + 1) s →
-    compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A Rk.handle (.cons s (.cons (Cd.qenc t) .nil))
+  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO0 →
+    m < qTot0 → Inv0 (m + 1) snap s → Reach0 (m + 1) s →
+    compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A (Rk0).handle (.cons s (.cons ((Cd0).qenc t) .nil))
 
-/-- **H4b** (`phases_sim` finish `compFitsW` conjunct). -/
 @[expose] def KindFitsFin : Prop :=
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  ∀ m snap s bOut, m ≤ kindQTot b qStart qs → InvN m snap s → Reach m s →
-    compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A Rk.finish (.cons s (.cons bOut .nil))
+  ∀ m snap s bOut, m ≤ qTot0 → Inv0 m snap s → Reach0 m s →
+    compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A (Rk0).finish (.cons s (.cons bOut .nil))
 
-/-- **H7** (`phases_sim` handle fuel conjunct) at the P6 instance. -/
 @[expose] def KindStepFuel : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  let E := compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
-  let EC := concreteExtCodeC (compKindSampCode S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)) qcs.qc
-  let rc := kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  let XS := exactX qcs.A E EC Rk.handle
-  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO →
-    m < kindQTot b qStart qs → InvN (m + 1) snap s → Reach (m + 1) s →
-    rc.step.tPre + (35 * compCostAtL Rk.handle (.cons s (.cons (Cd.qenc t) .nil)) +
-        XS (.cons s (.cons (Cd.qenc t) .nil))) + rc.step.tSuf + 1 ≤
+  let XS := exactX qcs.A E0 EC0 (Rk0).handle
+  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO0 →
+    m < qTot0 → Inv0 (m + 1) snap s → Reach0 (m + 1) s →
+    (rc0).step.tPre + (35 * compCostAtL (Rk0).handle (.cons s (.cons ((Cd0).qenc t) .nil)) +
+        XS (.cons s (.cons ((Cd0).qenc t) .nil))) + (rc0).step.tSuf + 1 ≤
       kindFS S ℓ MP qep w n hWin b qStart qs twoOps qcs t
 
-/-- **H6** (`phases_sim` handle `DesSerOKG` conjunct) at the P6 instance. -/
 @[expose] def KindStepDesSerOKG : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let J := compKindIface S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)
-  let Rk := haltedPureKindRedSat S ℓ (mpArgsOfBundle MP) qep w hWin b qStart qDR qInst
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  let E := compFullEMF ℓ Pt w (extraTblOfTwoOps twoOps)
-  let EC := concreteExtCodeC (compKindSampCode S ℓ Pt (mpArgsOfBundle MP) w (hwPos hWin)) qcs.qc
   let ws := kindWire S ℓ Pt
-  let rc := kindNatRC S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let InvN := kindInvN S ℓ MP qep w n hWin b qStart qs twoOps qcs
-  let Reach := kindReach S ℓ MP qep w n hWin b qStart qs
-  let XS := exactX qcs.A E EC Rk.handle
-  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO →
-    m < kindQTot b qStart qs → InvN (m + 1) snap s → Reach (m + 1) s →
-    DesSerOKG J w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) qcs.A rc.step
-      (compilePhase w E EC rc.step Rk.handle) (compLen E EC Rk.handle)
-      (35 * compCostAtL Rk.handle (.cons s (.cons (Cd.qenc t) .nil)) +
-        XS (.cons s (.cons (Cd.qenc t) .nil)))
-      snap (ws.game.encQ t) Rk.handle (.cons s (.cons (Cd.qenc t) .nil)) id
-      (KindStepRelCanon S ℓ (mpArgsOfBundle MP) w (hwPos hWin) Rk t (InvN m))
+  let XS := exactX qcs.A E0 EC0 (Rk0).handle
+  ∀ m (t : (BhG S ℓ).Domain) snap s, (BitCodec.encode t).length ≤ nIO0 →
+    m < qTot0 → Inv0 (m + 1) snap s → Reach0 (m + 1) s →
+    DesSerOKG J0 w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) qcs.A (rc0).step
+      (compilePhase w E0 EC0 (rc0).step (Rk0).handle) (compLen E0 EC0 (Rk0).handle)
+      (35 * compCostAtL (Rk0).handle (.cons s (.cons ((Cd0).qenc t) .nil)) +
+        XS (.cons s (.cons ((Cd0).qenc t) .nil)))
+      snap (ws.game.encQ t) (Rk0).handle (.cons s (.cons ((Cd0).qenc t) .nil)) id
+      (KindStepRelCanon S ℓ MPa0 w (hwPos hWin) Rk0 t (Inv0 m))
 
-/-- The concrete `HaltedLocalSmKindStepInst` inlined in `redsHalted` (verbatim copy). -/
 @[expose] def p6SmStep :
-    HaltedLocalSmKindStepInst S ℓ Pt (mpArgsOfBundle MP).P (mpArgsOfBundle MP).sp.C
-      (mpArgsOfBundle MP).sp.K (mpArgsOfBundle MP).sp.decT (mpArgsOfBundle MP).sp.encT
+    HaltedLocalSmKindStepInst S ℓ Pt (MPa0).P (MPa0).sp.C (MPa0).sp.K (MPa0).sp.decT (MPa0).sp.encT
       (Computational.Proofs.E2E.Dsl.PrefixRedHaltedInst.KemBridgeTrackInvLocal
-        (mpArgsOfBundle MP).sp.C.F (mpArgsOfBundle MP).sp.K) :=
-  let MPa := mpArgsOfBundle MP
+        (MPa0).sp.C.F (MPa0).sp.K) :=
   { stepC := fun b qSt qI qep {_} σHE idxE sqE =>
-      haltedStepLocalSmGenC (haltedDrStepOps (Pt := Pt) ℓ MPa.P MPa.sp.C MPa.sp.K MPa.sp.decT
-        MPa.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
+      haltedStepLocalSmGenC (haltedDrStepOps (Pt := Pt) ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K (MPa0).sp.decT
+        (MPa0).sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
     stepCost := haltedStepLocalSmCost ℓ
     stepSize := haltedStepLocalSmSize
     stepC_cost := fun b qSt qI qep {_} σHE idxE sqE =>
-      haltedStepLocalSmGenC_cost (haltedDrStepOps (Pt := Pt) ℓ MPa.P MPa.sp.C MPa.sp.K MPa.sp.decT
-        MPa.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
+      haltedStepLocalSmGenC_cost (haltedDrStepOps (Pt := Pt) ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K (MPa0).sp.decT
+        (MPa0).sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
     stepC_size := fun b qSt qI qep {_} σHE idxE sqE =>
-      haltedStepLocalSmGenC_size (haltedDrStepOps (Pt := Pt) ℓ MPa.P MPa.sp.C MPa.sp.K MPa.sp.decT
-        MPa.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
+      haltedStepLocalSmGenC_size (haltedDrStepOps (Pt := Pt) ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K (MPa0).sp.decT
+        (MPa0).sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE
     stepC_queries := fun b qSt qI qep {_} σHE idxE sqE w =>
-      haltedStepLocalSmGenC_queries (haltedDrStepOps (Pt := Pt) ℓ MPa.P MPa.sp.C MPa.sp.K
-        MPa.sp.decT MPa.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE w
+      haltedStepLocalSmGenC_queries (haltedDrStepOps (Pt := Pt) ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K
+        (MPa0).sp.decT (MPa0).sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE w
     stepCost_bound := fun b qSt qI qep => haltedStepLocalSmCost_le ℓ b qSt qI qep
     stepSize_bound := fun b qSt qDR qI qep => haltedStepLocalSmSize_le S ℓ b qSt qDR qI qep
     stepC_eval := fun b qSt qI qep {_} hInstLen hMeta hCorr hRev hPrin hSess hEp
         hTrLen hTrInv {_} σHE idxE sqE ρ i sq hσH hidx hsq =>
-      haltedStepLocalSmGenC_eval (haltedDrStepOps (Pt := Pt) ℓ MPa.P MPa.sp.C MPa.sp.K
-        MPa.sp.decT MPa.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE ρ _ i sq
+      haltedStepLocalSmGenC_eval (haltedDrStepOps (Pt := Pt) ℓ (MPa0).P (MPa0).sp.C (MPa0).sp.K
+        (MPa0).sp.decT (MPa0).sp.encT) (e2eKeyIndTargetIface S ℓ Pt) rfl b qSt qI qep σHE idxE sqE ρ _ i sq
         hσH hidx hsq hInstLen hMeta hCorr hRev hPrin hSess hEp hTrLen
         (fun st hst =>
           ⟨(hTrInv st hst).1, (hTrInv st hst).2, (hTrInv st hst).3, (hTrInv st hst).4⟩) }
 
-/-- **H2-shp-fs**: `kindHandleShpNF`'s `hFinShp` at the P6 instance. -/
 @[expose] def KindFinShp : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
   ∀ m (Γ' : List (Ty (atomicSig ℓ Pt))),
-    KESuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
-      (Γ := fsCtx S ℓ Pt Γ')
-      (fun ρ => m < qTot ∧
-        KindReach S ℓ nIO b qStart qTot (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
+    KESuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := fsCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧
+        KindReach S ℓ nIO0 b qStart qTot0 (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
         (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤ 2 ^ 17 ∧
         (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
-      (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := MPa.P) (C := MPa.sp.C)
-        (K := MPa.sp.K) (decT := MPa.sp.decT) (encT := MPa.sp.encT) (onlineClampedBudget b) qStart
+      (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := (MPa0).P) (C := (MPa0).sp.C)
+        (K := (MPa0).sp.K) (decT := (MPa0).sp.decT) (encT := (MPa0).sp.encT) (onlineClampedBudget b) qStart
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
-      (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
+      (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO0 (qTot0 - m)) y.2)
 
-/-- **H2-shp-sm**: `kindHandleShpNF`'s `hStepShp` at the P6 instance. -/
 @[expose] def KindStepShp : Prop :=
-  let nIO := sessionIOBound ℓ qep n
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
   ∀ m (Γ' : List (Ty (atomicSig ℓ Pt))),
-    KSuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
-      (Γ := stCtx S ℓ Pt Γ')
-      (fun ρ => m < qTot ∧ KindReach S ℓ nIO b qStart qTot (m + 1) (ρ.get (.succ .zero)) ∧
+    KSuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := stCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧ KindReach S ℓ nIO0 b qStart qTot0 (m + 1) (ρ.get (.succ .zero)) ∧
         kindQh S ℓ qep w n (.inr (ρ.get .zero)))
-      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
-      (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
+      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst0 qep .v1 (.fst .v0) (.snd .v0))
+      (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO0 (qTot0 - m)) y.2)
 
-/-- **H2-sem-fs**: `kindHandleSemNF`'s `hFin` at the P6 instance. -/
 @[expose] def KindFinSem : Prop :=
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
   ∀ m, (onlineClampedBudget b).q_total ≤ min b.q_on b.q_total →
     ∀ Γ' : List (Ty (atomicSig ℓ Pt)),
-    KESuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
-      (Γ := fsCtx S ℓ Pt Γ')
-      (fun ρ => m < qTot ∧
-        KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
+    KESuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := fsCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧
+        KindReachSem S ℓ b qStart qTot0 (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
         (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤ 2 ^ 17 ∧
         (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
-      (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := MPa.P) (C := MPa.sp.C)
-        (K := MPa.sp.K) (decT := MPa.sp.decT) (encT := MPa.sp.encT) (onlineClampedBudget b) qStart
+      (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := (MPa0).P) (C := (MPa0).sp.C)
+        (K := (MPa0).sp.K) (decT := (MPa0).sp.decT) (encT := (MPa0).sp.encT) (onlineClampedBudget b) qStart
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
-      (fun _ y => KindReachSem S ℓ b qStart qTot m y.2)
+      (fun _ y => KindReachSem S ℓ b qStart qTot0 m y.2)
 
-/-- **H2-sem-sm**: `kindHandleSemNF`'s `hStep` at the P6 instance. -/
 @[expose] def KindStepSem : Prop :=
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
   ∀ m (Γ' : List (Ty (atomicSig ℓ Pt))),
-    KSuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
-      (Γ := stCtx S ℓ Pt Γ')
-      (fun ρ => m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ .zero)) ∧
+    KSuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := stCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧ KindReachSem S ℓ b qStart qTot0 (m + 1) (ρ.get (.succ .zero)) ∧
         kindQh S ℓ qep w n (.inr (ρ.get .zero)))
-      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
-      (fun _ y => KindReachSem S ℓ b qStart qTot m y.2)
+      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst0 qep .v1 (.fst .v0) (.snd .v0))
+      (fun _ y => KindReachSem S ℓ b qStart qTot0 m y.2)
 
-/-- **H2-sem-ans**: `kindHandleSemNF`'s `hStepAns` at the P6 instance. -/
 @[expose] def KindStepAnsSem : Prop :=
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := kindQTot b qStart qs
-  let MPa := mpArgsOfBundle MP
   ∀ m (Γ' : List (Ty (atomicSig ℓ Pt))),
-    KSuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
-      (Γ := stCtx S ℓ Pt Γ')
-      (fun ρ => m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ .zero)) ∧
+    KSuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := stCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧ KindReachSem S ℓ b qStart qTot0 (m + 1) (ρ.get (.succ .zero)) ∧
         kindQh S ℓ qep w n (.inr (ρ.get .zero)))
-      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
-      (fun _ y => KindAnsSemSm ℓ qTot m y.1)
+      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst0 qep .v1 (.fst .v0) (.snd .v0))
+      (fun _ y => KindAnsSemSm ℓ qTot0 m y.1)
 
-/-- **All open P6 obligations** at one instance. -/
 structure KindP6Obligations : Prop where
   fitsInit : KindFitsInit S ℓ MP qep w n hWin b qStart qs qcs
   fitsStep : KindFitsStep S ℓ MP qep w n hWin b qStart qs twoOps qcs
@@ -456,5 +352,65 @@ structure KindP6Obligations : Prop where
   stepFuel : KindStepFuel S ℓ MP qep w n hWin b qStart qs twoOps qcs
   initDS : KindInitDesSerOK S ℓ MP qep w n hWin b qStart qs twoOps qcs
   finDS : KindFinDesSerOKG S ℓ MP qep w n hWin b qStart qs twoOps qcs
+
+/-! ## Step Answer-Side Parts (consolidated from `HaltedKindStepAnsParts`) -/
+
+@[expose] def KindStepAnsReachSem : Prop :=
+  ∀ m (Γ' : List (Ty (atomicSig ℓ Pt))),
+    KSuppNF S ℓ MPa0 w (hwPos hWin) A170 (Γ := stCtx S ℓ Pt Γ')
+      (fun ρ => m < qTot0 ∧ KindReachSem S ℓ b qStart qTot0 (m + 1) (ρ.get (.succ .zero)) ∧
+        kindQh S ℓ qep w n (.inr (ρ.get .zero)))
+      ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst0 qep .v1 (.fst .v0) (.snd .v0))
+      (fun _ y => KindAnsSemSm ℓ qTot0 m y.1 ∧ KindReachSem S ℓ b qStart qTot0 m y.2)
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] in
+theorem p6SmStep_stepC_eq (bH : QueryBudget) (qSt qI qe : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
+    (σE idxE sqE) :
+    (p6SmStep S ℓ MP).stepC bH qSt qI qe (Γ := Γ) σE idxE sqE =
+      haltedStepLocalSmGenC (stOps ℓ (mpArgsOfBundle MP)) (e2eKeyIndTargetIface S ℓ Pt) rfl bH qSt
+        qI qe σE idxE sqE := rfl
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+theorem kindStepSem_of_ansReach (h : KindStepAnsReachSem S ℓ MP qep w n hWin b qStart qs) :
+    KindStepSem S ℓ MP qep w n hWin b qStart qs :=
+  fun m Γ' => (h m Γ').conseq (fun _ hp => hp) fun _ _ _ hy => hy.2
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
+theorem kindStepAnsSem_of_ansReach (h : KindStepAnsReachSem S ℓ MP qep w n hWin b qStart qs) :
+    KindStepAnsSem S ℓ MP qep w n hWin b qStart qs :=
+  fun m Γ' => (h m Γ').conseq (fun _ hp => hp) fun _ _ _ hy => hy.1
+end P6Defs
+
+section StepAnsHelpers
+variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt}
+
+theorem kindAnsSemSm_of_recvAnsWF {k qTot m : ℕ} (hk : k ≤ qTot - m)
+    {a : (atomicSmRT ℓ Pt).denote} (h : RecvAnsWF (ℓ := ℓ) (Pt := Pt) k a) :
+    KindAnsSemSm ℓ qTot m a := by
+  refine ⟨fun t i mm ht => ?_, fun g hg => ghostSnapWFW_mono hk (h.2 g hg)⟩
+  obtain ⟨h1, h2⟩ := h.1 t i mm ht
+  exact ⟨Nat.le_trans h1 (Nat.add_le_add_right (Nat.le_trans hk (Nat.sub_le _ _)) 1), h2⟩
+
+omit [BitCodec Pt] in
+theorem kindAnsSemSm_of_none {qTot m : ℕ} {a : (atomicSmRT ℓ Pt).denote}
+    (h : a.2 = (none, none)) : KindAnsSemSm ℓ qTot m a := by
+  obtain ⟨wi, r, g⟩ := a; cases h
+  exact ⟨fun _ _ _ ht => (by cases ht), fun _ hg => (by cases hg)⟩
+
+omit [BitCodec Pt] in
+theorem stepAns_inl {Γ' : List (Ty (atomicSig ℓ Pt))} (b : QueryBudget) (qSt qTot m : ℕ)
+    (P : Env (stepCtx S ℓ Pt Γ') → Prop) :
+    ∀ ans po top (ρ : Env (stepCtx S ℓ Pt Γ')), P ρ → top = (topE (MP := MP) Γ').eval ρ →
+      po = (prepE (MP := MP) Γ' b qSt).eval (.cons top ρ) → po = .inl ans →
+      KindAnsSemSm ℓ qTot m ((inlRetE (MP := MP) Γ').eval (.cons ans (.cons po (.cons top ρ)))).1 := by
+  intro ans po top ρ _ _ hpo hinl
+  rw [hinl] at hpo
+  exact appLiftPrep_inl_ansSem (stOps ℓ MP) _ _ _ _ _ ans hpo.symm qTot m
+
+omit [BitCodec Pt] in
+theorem finRetE_eval_fst {Γ' : List (Ty (atomicSig ℓ Pt))} (b : QueryBudget) (qSt : ℕ)
+    (y : (stepOutT ℓ Pt).denote) (ρ4 : Env (armCtx S ℓ Pt Γ')) :
+    ((finRetE (MP := MP) Γ' b qSt).eval (.cons y ρ4)).1 = y.1 := rfl
+end StepAnsHelpers
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations

@@ -277,7 +277,7 @@
           </div>
           <div class="proof-layer-card layer-binary">
             <div class="proof-layer-label"><span>Comp Lemma 4 (<code>CliSpecPqxdh</code>)</span><span class="tag tag-verified">Caught</span></div>
-            <p>Directly falsifies <code>CliSpecPqxdh</code> and <code>libsignal_cli_pq_secure_elf_binary</code> on Alice&rsquo;s persisted <code>pqr_state</code> (send #1) and wire output (send #2).</p>
+            <p>Directly falsifies <code>CliSpecPqxdh</code> and <code>libsignal_cli_pq_binary_correct</code> on Alice&rsquo;s persisted <code>pqr_state</code> (send #1) and wire output (send #2).</p>
           </div>
         </div>
 
@@ -285,7 +285,7 @@
           <summary>Lean Specification References (<code>spqr-send-state-uncommitted</code>)</summary>
           <div class="tech-details-body">
             <ul>
-              <li><strong>Concrete SPQR V1 state machine:</strong> <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code> and <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>.</li>
+              <li><strong>Concrete SPQR V1 state machine:</strong> <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code> and <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_standard_model</code> / <code>libsignal_cli_pq_secure_random_oracle_hkdf</code> in <code>Computational/Theorems/Main.lean</code>.</li>
               <li><strong>Symbolic SPQR carrier:</strong> <code>OpaqueSymbolSemantics</code> (<code>sendState</code>, <code>sendMsg</code>, <code>sendKey</code>) in <code>Symbolic/Specifications/Refinement/Concretization.lean</code>, closed via <code>realOpaqueSem</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
             </ul>
           </div>

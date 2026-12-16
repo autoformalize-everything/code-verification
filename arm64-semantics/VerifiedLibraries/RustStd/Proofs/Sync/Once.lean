@@ -14,6 +14,11 @@ public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.CcTable
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Sync.OnceV4
 
 /-!
 # `std::sys::sync::once::futex::Once::call` (`VerifiedLibraries.RustStd.Proofs.Sync.Once`)
@@ -33,7 +38,7 @@ for single-threaded callers (`OnceLock<Stdin>`, `OnceLock<Stdout>`, `rt::cleanup
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -41,7 +46,7 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Already-completed contract for `Once::call(oncePtr, ignore_poisoning, closurePtr, vtablePtr, panicLoc)`:
     when `[oncePtr] = ONCE_COMPLETE` (`0#32`), returns without invoking the closure or atomics. -/
-def onceCallCompleteSpec (oncePtr : BitVec 64) : AbiSpec where
+@[expose] def onceCallCompleteSpec (oncePtr : BitVec 64) : AbiSpec where
   stackNeed := 96
   pre := fun rb =>
     ⌜rb.x0 = oncePtr ∧ oncePtr.toNat % 4 = 0⌝ ∗
@@ -52,7 +57,7 @@ def onceCallCompleteSpec (oncePtr : BitVec 64) : AbiSpec where
 #derive_abi_frames onceCallCompleteSpec
 
 /-- Closure contract for `&mut dyn FnMut(&OnceState)` invoked by `Once::call` with `x0 = closurePtr`. -/
-def onceClosureSpec (closurePtr : BitVec 64) (closureStack : Nat)
+@[expose] def onceClosureSpec (closurePtr : BitVec 64) (closureStack : Nat)
     (closurePre closurePost : SepProp) : AbiSpec where
   stackNeed := closureStack
   pre := fun rb => ⌜rb.x0 = closurePtr⌝ ∗ closurePre
@@ -63,7 +68,7 @@ def onceClosureSpec (closurePtr : BitVec 64) (closureStack : Nat)
 /-- First-initialization contract for `Once::call`: transitions `[oncePtr]` from `ONCE_INCOMPLETE`
     (`3#32`) to `ONCE_COMPLETE` (`0#32`) while transforming `closurePre` into `closurePost` via
     the closure function pointer `fnPtr` at `[vtablePtr + 0x20]`, for any `ignore_poisoning` (`w1`). -/
-def onceCallIncompleteSpec (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
+@[expose] def onceCallIncompleteSpec (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
     (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
     (closurePre closurePost : SepProp) : AbiSpec where
   stackNeed := 96 + closureStack
@@ -84,103 +89,54 @@ def onceCallIncompleteSpec (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 
 
 #derive_abi_frames onceCallIncompleteSpec
 
-private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
-    (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ rest) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) post := by
-  have h : (A ∗ B ∗ C ∗ ⌜P⌝ ∗ rest) = (⌜P⌝ ∗ (A ∗ B ∗ C ∗ rest)) := by ac_rfl
-  rw [h]; exact Reaches.pure_left hk
+private theorem bv64_and3_eq_zero_of_mod4 {p : BitVec 64} (h : p.toNat % 4 = 0) :
+    (p &&& 3#64 == 0#64) = true := by
+  refine beq_iff_eq.mpr ?_
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
+  by_cases h0 : i = 0
+  · subst h0
+    have hp0 : p.getLsbD 0 = false := by
+      rw [BitVec.getLsbD_eq_getElem (by omega)]
+      simp [BitVec.getElem_eq_testBit_toNat, Nat.testBit]; omega
+    rw [hp0]; rfl
+  · by_cases h1 : i = 1
+    · subst h1
+      have hp1 : p.getLsbD 1 = false := by
+        rw [BitVec.getLsbD_eq_getElem (by omega)]
+        simp [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow]; omega
+      rw [hp1]; rfl
+    · have h3 : (3#64 : BitVec 64).getLsbD i = false := by
+        rw [BitVec.getLsbD_eq_getElem hi]
+        simp only [BitVec.getElem_eq_testBit_toNat, show (3#64 : BitVec 64).toNat = 3 from rfl,
+          Nat.testBit, Nat.shiftRight_eq_div_pow, bne_eq_false_iff_eq]
+        have h4 : 4 ≤ 2 ^ i := by
+          have : 2 ≤ i := by omega
+          calc 4 = 2 ^ 2 := by decide
+            _ ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) this
+        rw [Nat.div_eq_of_lt (by omega)]; rfl
+      rw [h3, Bool.and_false]
 
-private theorem sp_sub96_aligned {sp : BitVec 64}
-    (hsp : sp.toNat % 16 = 0) (hbound : 96 ≤ sp.toNat) : (sp - 96#64).toNat % 16 = 0 := by
-  have hle : (96#64 : BitVec 64) ≤ sp := BitVec.le_def.mpr hbound
-  rw [BitVec.toNat_sub_of_le hle]; change (sp.toNat - 96) % 16 = 0; omega
+private theorem ptsToUninit_split_24_4_1_19 (p : BitVec 64) :
+    ptsToUninit p 24 =
+      (ptsToUninit p 4 ∗ ptsToUninit (p + 4#64) 1 ∗ ptsToUninit (p + 5#64) 19) := by
+  have h1 := ptsToUninit_split p 4 20 (by decide)
+  have h2 := ptsToUninit_split (p + 4#64) 1 19 (by decide)
+  have h5 : (p + 4#64) + 1#64 = p + 5#64 := by rw [BitVec.add_assoc]; rfl
+  rw [h1, h2, h5]
 
-private theorem callee_saved_regs_eq {pre post : MachineRegs} (h : CalleeSavedPreserved pre post) :
-    post = { post with
-      x19 := pre.x19, x20 := pre.x20, x21 := pre.x21, x22 := pre.x22,
-      x23 := pre.x23, x24 := pre.x24, x25 := pre.x25, x26 := pre.x26,
-      x27 := pre.x27, x28 := pre.x28, x29 := pre.x29, sp := pre.sp } := by
-  cases post; cases h; subst_vars; rfl
-
-private theorem readSlice16_eq (a b : BitVec 64) :
-    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
-  List.take_of_length_le (by simp [leBytes64])
-
-private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [readSlice16_eq, word64OfBytesLE_append_leBytes64_zero]
-
-private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [readSlice16_eq, word64OfBytesLE_append_leBytes64_eight]
-  exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
-
-/-- Execute an `AbiCallOk` subroutine once `sym_steps` has already stepped `blr` to `pc = entry`
-    with `rb.x30` set to the return PC, framing `R` and normalizing callee-saved GPRs + `sp`. -/
-private theorem exec_abi_call_norm {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {ctx P_rest R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {spec : AbiSpec} {post : BitVec 64 → SepProp}
-    (cap : Nat) (hok : AbiCallOk onExit entry ctx spec)
-    (hsp : rb.sp.toNat % 16 = 0) (hcap : spec.stackNeed ≤ cap)
-    (hpre : P_rest ⊢ (StackBelow rb.sp cap ∗ spec.pre rb) ∗ R)
-    (hcont : ∀ rb' : MachineRegs,
-      CalleeSavedPreserved rb { rb' with
-        x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-        x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-        x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } →
-      Reaches onExit rb.x30
-        (ctx ∗
-          regsOwn { rb' with
-            x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-            x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-            x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } ∗
-          StackBelow rb.sp cap ∗
-          spec.post rb { rb' with
-            x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-            x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-            x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } ∗ R)
-        post) :
-    Reaches onExit entry (ctx ∗ regsOwn rb ∗ P_rest) post := by
-  have hmono :
-      (ctx ∗ regsOwn rb ∗ P_rest) ⊢
-      ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb) ∗ (ctx ∗ R)) := by
-    refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) ?_
-    conv => lhs; rw [pers_dup ctx]
-    exact Entails.of_eq (by ac_rfl)
-  refine Reaches.mono_pre hmono ?_
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (hok rb cap hsp hcap)) ?_
-  rw [sepExists_sepConj_left]
-  refine Reaches.exists_left fun rb' => ?_
-  have hpure_front :
-      ((⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb') ∗ (ctx ∗ R)) =
-        (⌜CalleeSavedPreserved rb rb'⌝ ∗
-          (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb' ∗ R)) := by ac_rfl
-  rw [hpure_front]
-  refine Reaches.pure_left fun hcs => ?_
-  have hnorm_eq : rb' = { rb' with
-      x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-      x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-      x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } :=
-    callee_saved_regs_eq hcs
-  have hcs_norm : CalleeSavedPreserved rb { rb' with
-      x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-      x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-      x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } := by
-    rw [← hnorm_eq]; exact hcs
-  have hgoal_eq :
-      (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb' ∗ R) =
-      (ctx ∗ regsOwn { rb' with
-        x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-        x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-        x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } ∗
-        StackBelow rb.sp cap ∗ spec.post rb { rb' with
-        x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-        x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-        x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } ∗ R) := by
-    rw [← hnorm_eq]
-  rw [hgoal_eq]
-  exact hcont rb' hcs_norm
+private theorem reclaim_once_state24 (p : BitVec 64) (v : BitVec 32) (sb : BitVec 8) :
+    (ptsTo p .full (leBytes32 v) ∗ ptsTo (p + 4#64) .full [sb] ∗ ptsToUninit (p + 5#64) 19) ⊢
+      |==> ptsToUninit p 24 := by
+  rw [ptsToUninit_split_24_4_1_19 p]
+  have h1 : ptsTo p .full (leBytes32 v) ⊢ |==> ptsToUninit p 4 := by
+    simpa [leBytes32] using ptsTo_uninit_of_full p (leBytes32 v)
+  have h2 : ptsTo (p + 4#64) .full [sb] ⊢ |==> ptsToUninit (p + 4#64) 1 := by
+    simpa using ptsTo_uninit_of_full (p + 4#64) [sb]
+  refine Entails.trans (sepConj_mono h1 (sepConj_mono_left _ h2)) ?_
+  refine Entails.trans (sepConj_mono_right _ (bupd_frame_r _ _)) ?_
+  exact bupd_sepConj _ _
 
 theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -193,22 +149,86 @@ theorem once_call_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
         rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom.id)
       ctx
       (onceCallCompleteSpec oncePtr) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [onceCallCompleteSpec, Pure.ONCE_COMPLETE]
-  refine reaches_pure_4th fun ⟨hx0, honce_align⟩ => ?_
-  subst hx0
-  sym_stack_alloc 96
-  sym_steps
-  sym_branch hbr_ign
-  · sym_steps
-    sym_stack_free
-    simp only [readSlice16_word0, readSlice16_word8]
-    sym_ret
-  · sym_steps
-    sym_stack_free
-    simp only [readSlice16_word0, readSlice16_word8]
-    sym_ret
+  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.SyncV4 in
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  have hLower := onceCallComplete_lower_l2 (onExit := onExit) (envCtx := envCtx) hcode
+  intro rb cap hsp hcap
+  let postV4 : List Val → SepProp := fun rets =>
+    match rets with
+    | [] => ptsToU32 oncePtr .full Pure.ONCE_COMPLETE
+    | _ => ⌜False⌝
+  obtain ⟨ab, hReach⟩ := hLower 0#64 rb cap postV4 postV4 hsp hcap
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hReach)
+  · refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    refine sepImp_intro ?_
+    dsimp only [onceCallCompleteSpec, allocaRes, allocaResAux, onceCallComplete_l2, wpFnTerm]
+    change ((⌜rb.x0 = oncePtr ∧ oncePtr.toNat % 4 = 0⌝ ∗
+        ptsToU32 oncePtr .full Pure.ONCE_COMPLETE) ∗
+      (⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp)) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } onceCallComplete_l2 ab
+        _ _ _ 0 [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3, .int .w64 rb.x4]
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜rb.x0 = oncePtr ∧ oncePtr.toNat % 4 = 0⌝ ∗
+      ⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗
+      ptsToU32 oncePtr .full Pure.ONCE_COMPLETE ∗ ptsToUninit (ab 0) 24) ?_
+    refine pure_sepConj_elim_left fun ⟨hx0, honce_al⟩ => ?_
+    refine pure_sepConj_elim_left fun hab0_bnd => ?_
+    -- Block 0: assert aligned, loadAtm 0#32, branch on (x1 &&& 1) != 0
+    wp_erased_enter
+    wp_erased_pure
+    refine wpOps_assert_erased (A := arm64V4Arch)
+      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool, hx0]
+          exact bv64_and3_eq_zero_of_mod4 honce_al) ?_
+    refine wpOps_loadAtm_ptsTo_erased (A := arm64V4Arch) (a := oncePtr) (dq := .full) (bs := leBytes32 0#32)
+      (by simp [envGet, hx0]) (by simp [leBytes32]) ?_
+    rw [val_decodeLE_w32]
+    wp_erased_pure
+    wp_erased_term
+    have hpt0 : ptsTo oncePtr .full (leBytes32 0#32) = ptsToU32 oncePtr .full Pure.ONCE_COMPLETE := rfl
+    rw [hpt0]
+    have hret6 : (ptsToU32 oncePtr .full Pure.ONCE_COMPLETE ∗ ptsToUninit (ab 0) 24) ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } onceCallComplete_l2 ab
+          (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
+          (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
+          (fun out _ => onExit out) 6 [] := by
+      wp_erased_enter
+      wp_erased_term
+      dsimp only [postV4]
+      refine Entails.trans ?_ (bupd_intro _)
+      refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0) 24 ∗ ptsToU32 oncePtr .full Pure.ONCE_COMPLETE) ?_
+      exact sepConj_mono_left _ (pure_sepConj_intro_left hab0_bnd (Entails.of_eq (sepConj_emp _).symm))
+    cases ((rb.x1 &&& 1#64) != 0#64)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      -- Block 1 → Block 7 → Block 8 → Block 6
+      wp_erased_enter
+      wp_erased_term
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      wp_erased_enter
+      wp_erased_term
+      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      exact hret6
+    · simp only [↓reduceIte]
+      -- Block 2 → Block 4 → Block 6
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_left_of_eq_true _ _ (by decide)]
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_left_of_eq_true _ _ (by decide)]
+      exact hret6
+  · intro pc'
+    dsimp only [onceCallCompleteSpec]
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
+      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    refine sepOr_elim ?_ ?_ <;> exact Entails.rfl
 
 @[fn_spec "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call"]
 theorem once_call_complete_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -227,188 +247,6 @@ theorem once_call_complete_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (onceCallCompleteSpec oncePtr) := by
   rw [hsym]
   exact once_call_complete_atom_ok oncePtr hcode
-
-private abbrev onceCallAtom :=
-  rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom
-
-private theorem once_call_incomplete_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (lseAddr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag stateByte : BitVec 8) (closureStack : Nat)
-    (closurePost : SepProp) (rb rb2 : MachineRegs)
-    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb.sp.toNat)
-    (hx0 : rb2.x0 = 1#64) (hsp2 : rb2.sp = rb.sp - 96#64)
-    (hcode : ctx ⊢ CodeAtomLoaded onceCallAtom pl)
-    (hcs2 :
-      CalleeSavedPreserved
-        { rb with
-            x19 := rb2.x19, x20 := rb2.x20, x21 := rb2.x21,
-            x22 := rb2.x22, x23 := rb2.x23, x24 := rb2.x24,
-            x29 := rb2.x29, sp := rb.sp - 96#64 }
-        rb2) :
-    Reaches onExit (pl.atomAddr onceCallAtom.id + BitVec.ofNat 64 296)
-      (ctx ∗ regsOwn rb2 ∗
-        StackBelow (rb.sp - 96#64) (96 + closureStack - 96) ∗
-        ptsToUninit (rb.sp - 96#64) 8 ∗
-        ptsTo (rb.sp - 96#64 + 8#64) .full (leBytes32 0#32) ∗
-        ptsTo (rb.sp - 96#64 + 12#64) .full [stateByte] ∗
-        ptsToUninit (rb.sp - 96#64 + 12#64 + 1#64) 19 ∗
-        ptsTo (rb.sp - 96#64 + 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-        ptsTo (rb.sp - 96#64 + 48#64) .full (leBytes64 rb.x24 ++ leBytes64 rb.x23) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64 + 16#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19) ∗
-        ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 0#32 ∗
-        ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePost)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗ sepExists fun rb' =>
-          ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp (96 + closureStack) ∗
-            ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 0#32 ∗
-            ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePost) := by
-  have hrb2 : rb2 = { rb2 with x0 := 1#64, sp := rb.sp - 96#64 } := by
-    cases rb2; dsimp at hx0 hsp2; subst hx0 hsp2; rfl
-  conv => arg 3; rw [hrb2]
-  sym_steps
-  sym_stack_free
-  simp only [readSlice16_word0, readSlice16_word8]
-  sym_ret
-
-private theorem once_call_incomplete_join {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (lseAddr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) (rb rb1 : MachineRegs)
-    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb.sp.toNat)
-    (honce_align : rb.x0.toNat % 4 = 0)
-    (hx19 : rb1.x19 = rb.x0) (hx20 : rb1.x20 = rb.x2)
-    (hx21 : rb1.x21 = rb.x3) (hsp1 : rb1.sp = rb.sp - 96#64)
-    (hcode : ctx ⊢ CodeAtomLoaded onceCallAtom pl)
-    (hven_swp : pl.veneerAt onceCallAtom.id 0x124 = none)
-    (hswp :
-      AbiCallOk onExit (pl.symAddr "__aarch64_swp4_rel") ctx
-        (aarch64Swp4RelSpec lseAddr dqLse lseFlag Pure.ONCE_RUNNING))
-    (hfn :
-      AbiCallOk onExit fnPtr ctx
-        (onceClosureSpec rb.x2 closureStack closurePre closurePost))
-    (hcs1 :
-      CalleeSavedPreserved
-        { rb with
-            x19 := rb.x0, x20 := rb.x2, x21 := rb.x3,
-            x22 := rb1.x22, x23 := rb1.x23, x24 := rb1.x24,
-            x29 := rb1.x29, sp := rb.sp - 96#64 }
-        rb1) :
-    Reaches onExit (pl.atomAddr onceCallAtom.id + BitVec.ofNat 64 260)
-      (ctx ∗ regsOwn rb1 ∗
-        StackBelow (rb.sp - 96#64) (96 + closureStack - 96) ∗
-        ptsToUninit (rb.sp - 96#64) 32 ∗
-        ptsTo (rb.sp - 96#64 + 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-        ptsTo (rb.sp - 96#64 + 48#64) .full (leBytes64 rb.x24 ++ leBytes64 rb.x23) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64 + 16#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19) ∗
-        ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 1#32 ∗
-        ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePre)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗ sepExists fun rb' =>
-          ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp (96 + closureStack) ∗
-            ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 0#32 ∗
-            ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePost) := by
-  have hrb1 : rb1 = { rb1 with x19 := rb.x0, x20 := rb.x2, x21 := rb.x3, sp := rb.sp - 96#64 } := by
-    cases rb1; dsimp at hx19 hx20 hx21 hsp1; subst hx19 hx20 hx21 hsp1; rfl
-  conv => arg 3; rw [hrb1]
-  have hsp96 : (rb.sp - 96#64).toNat % 16 = 0 := sp_sub96_aligned hsp hsp_bound
-  have hcap_fn : (onceClosureSpec rb.x2 closureStack closurePre closurePost).stackNeed ≤
-      (96 + closureStack) - 96 := by
-    change closureStack ≤ (96 + closureStack) - 96; omega
-  sym_steps
-  sym_step
-  apply exec_abi_call_norm (96 + closureStack - 96) hfn
-  · exact hsp96
-  · exact hcap_fn
-  · dsimp only [onceClosureSpec]; sep_cancel; exact Entails.rfl
-  · intro rb_blr hcs_blr
-    dsimp only [onceClosureSpec] at hcs_blr ⊢
-    sym_steps
-    sym_call hswp
-    refine reaches_pure_4th fun ⟨hx0_swp, _⟩ => ?_
-    dsimp only [Pure.ONCE_RUNNING] at hx0_swp
-    rw [hx0_swp]
-    have hcs_swp := ‹CalleeSavedPreserved _ _›
-    refine Reaches.mono_pre ?hpre (once_call_incomplete_epilogue lseAddr fnPtr dqLse dqVtab
-      lseFlag ?sb closureStack closurePost rb ?rb2 hsp hsp_bound ?hx0 ?hsp2 hcode ?hcs2)
-    case hpre => sep_cancel; exact sepConj_elim_right _ _
-    case hx0 => rfl
-    case hsp2 => rfl
-    case hcs2 =>
-      exact {
-        x25_eq := hcs1.x25_eq, x26_eq := hcs1.x26_eq
-        x27_eq := hcs1.x27_eq, x28_eq := hcs1.x28_eq
-        d8_eq := hcs_swp.d8_eq.trans (hcs_blr.d8_eq.trans hcs1.d8_eq)
-        d9_eq := hcs_swp.d9_eq.trans (hcs_blr.d9_eq.trans hcs1.d9_eq)
-        d10_eq := hcs_swp.d10_eq.trans (hcs_blr.d10_eq.trans hcs1.d10_eq)
-        d11_eq := hcs_swp.d11_eq.trans (hcs_blr.d11_eq.trans hcs1.d11_eq)
-        d12_eq := hcs_swp.d12_eq.trans (hcs_blr.d12_eq.trans hcs1.d12_eq)
-        d13_eq := hcs_swp.d13_eq.trans (hcs_blr.d13_eq.trans hcs1.d13_eq)
-        d14_eq := hcs_swp.d14_eq.trans (hcs_blr.d14_eq.trans hcs1.d14_eq)
-        d15_eq := hcs_swp.d15_eq.trans (hcs_blr.d15_eq.trans hcs1.d15_eq) }
-
-private theorem once_call_incomplete_arm2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (lseAddr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) (rb : MachineRegs)
-    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb.sp.toNat)
-    (honce_align : rb.x0.toNat % 4 = 0)
-    (hcode : ctx ⊢ CodeAtomLoaded onceCallAtom pl)
-    (hven_cas2 : pl.veneerAt onceCallAtom.id 0x1f4 = none)
-    (hven_swp : pl.veneerAt onceCallAtom.id 0x124 = none)
-    (hcas :
-      AbiCallOk onExit (pl.symAddr "__aarch64_cas4_acq") ctx
-        (aarch64Cas4AcqSpec lseAddr dqLse lseFlag Pure.ONCE_INCOMPLETE))
-    (hswp :
-      AbiCallOk onExit (pl.symAddr "__aarch64_swp4_rel") ctx
-        (aarch64Swp4RelSpec lseAddr dqLse lseFlag Pure.ONCE_RUNNING))
-    (hfn :
-      AbiCallOk onExit fnPtr ctx
-        (onceClosureSpec rb.x2 closureStack closurePre closurePost)) :
-    Reaches onExit (pl.atomAddr onceCallAtom.id + 52#64)
-      (ctx ∗
-        regsOwn { rb with
-          x8 := rb.sp - 96#64 + 8#64, x19 := rb.x0, x20 := rb.x2, x21 := rb.x3,
-          x22 := 3#64, x24 := rb.sp - 96#64 + 16#64, x29 := rb.sp - 96#64 + 32#64,
-          sp := rb.sp - 96#64 } ∗
-        StackBelow (rb.sp - 96#64) (96 + closureStack - 96) ∗
-        ptsToUninit (rb.sp - 96#64) 32 ∗
-        ptsTo (rb.sp - 96#64 + 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-        ptsTo (rb.sp - 96#64 + 48#64) .full (leBytes64 rb.x24 ++ leBytes64 rb.x23) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64) .full (leBytes64 rb.x22 ++ leBytes64 rb.x21) ∗
-        ptsTo (rb.sp - 96#64 + 48#64 + 16#64 + 16#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19) ∗
-        ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 3#32 ∗
-        ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePre)
-      (fun pc' =>
-        ⌜pc' = rb.x30⌝ ∗ sepExists fun rb' =>
-          ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp (96 + closureStack) ∗
-            ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 rb.x0 .full 0#32 ∗
-            ptsToU64 (rb.x3 + 32#64) dqVtab fnPtr ∗ closurePost) := by
-  sym_steps
-  sym_call hcas
-  refine reaches_pure_4th fun ⟨hx0_cas, _⟩ => ?_
-  dsimp only [Pure.ONCE_INCOMPLETE] at hx0_cas
-  rw [hx0_cas]
-  sym_steps 4
-  have hcs_cas := ‹CalleeSavedPreserved _ _›
-  refine Reaches.mono_pre ?hpre2 (once_call_incomplete_join lseAddr fnPtr dqLse dqVtab
-    lseFlag closureStack closurePre closurePost rb ?rb1b hsp hsp_bound honce_align
-    ?hx19b ?hx20b ?hx21b ?hsp1b hcode hven_swp hswp hfn ?hcs1b)
-  case hpre2 => sep_cancel; exact sepConj_elim_right _ _
-  case hx19b => rfl
-  case hx20b => rfl
-  case hx21b => rfl
-  case hsp1b => rfl
-  case hcs1b =>
-    exact {
-      d8_eq := hcs_cas.d8_eq, d9_eq := hcs_cas.d9_eq
-      d10_eq := hcs_cas.d10_eq, d11_eq := hcs_cas.d11_eq
-      d12_eq := hcs_cas.d12_eq, d13_eq := hcs_cas.d13_eq
-      d14_eq := hcs_cas.d14_eq, d15_eq := hcs_cas.d15_eq }
 
 theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -442,39 +280,332 @@ theorem once_call_incomplete_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       ctx
       (onceCallIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
         dqLse dqVtab lseFlag closureStack closurePre closurePost) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [onceCallIncompleteSpec, Pure.ONCE_INCOMPLETE, Pure.ONCE_COMPLETE]
-  refine reaches_pure_4th fun ⟨hx0, honce_align, hx2, hx3⟩ => ?_
-  subst hx0 hx2 hx3
-  sym_stack_alloc 96
-  sym_steps
-  sym_branch hbr_ign
-  · sym_steps
-    sym_call hcas
-    refine reaches_pure_4th fun ⟨hx0_cas, _⟩ => ?_
-    dsimp only [Pure.ONCE_INCOMPLETE] at hx0_cas
-    rw [hx0_cas]
-    sym_steps 4
-    have hcs_cas := ‹CalleeSavedPreserved _ _›
-    refine Reaches.mono_pre ?hpre1 (once_call_incomplete_join lseAddr fnPtr dqLse dqVtab
-      lseFlag closureStack closurePre closurePost rb ?rb1a hsp hsp_bound honce_align
-      ?hx19a ?hx20a ?hx21a ?hsp1a hcode hven_swp hswp hfn ?hcs1a)
-    case hpre1 => sep_cancel; exact sepConj_elim_right _ _
-    case hx19a => rfl
-    case hx20a => rfl
-    case hx21a => rfl
-    case hsp1a => rfl
-    case hcs1a =>
-      exact {
-        d8_eq := hcs_cas.d8_eq, d9_eq := hcs_cas.d9_eq
-        d10_eq := hcs_cas.d10_eq, d11_eq := hcs_cas.d11_eq
-        d12_eq := hcs_cas.d12_eq, d13_eq := hcs_cas.d13_eq
-        d14_eq := hcs_cas.d14_eq, d15_eq := hcs_cas.d15_eq }
-  · refine Reaches.mono_pre ?hpre2 (once_call_incomplete_arm2 lseAddr fnPtr dqLse dqVtab
-      lseFlag closureStack closurePre closurePost rb hsp hsp_bound honce_align
-      hcode hven_cas2 hven_swp hcas hswp hfn)
-    sep_cancel
+  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.SyncV4 in
+  let casV4 : V4CallSpec SepProp :=
+    { cc := ccId_gpr 3 1
+      pre := fun args =>
+        match args with
+        | [v0, v1, v2] =>
+          match v0, v1, v2 with
+          | .int .w64 _, .int .w64 _, .int .w64 x2 =>
+            ⌜x2.toNat % 4 = 0⌝ ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+            ptsToU32 x2 .full Pure.ONCE_INCOMPLETE
+          | _, _, _ => ⌜False⌝
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match rets with
+        | [r0] =>
+          match args, r0 with
+          | [.int .w64 x0, .int .w64 x1, .int .w64 x2], .int .w64 ret0 =>
+            ⌜ret0 = Pure.ONCE_INCOMPLETE.zeroExtend 64⌝ ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+            ptsToU32 x2 .full
+              (if Pure.ONCE_INCOMPLETE == x0.truncate 32 then x1.truncate 32 else Pure.ONCE_INCOMPLETE)
+          | _, _ => ⌜False⌝
+        | _ => ⌜False⌝ }
+  let swpV4 : V4CallSpec SepProp :=
+    { cc := ccId_gpr 2 1
+      pre := fun args =>
+        match args with
+        | [v0, v1] =>
+          match v0, v1 with
+          | .int .w64 _, .int .w64 x1 =>
+            ⌜x1.toNat % 4 = 0⌝ ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+            ptsToU32 x1 .full Pure.ONCE_RUNNING
+          | _, _ => ⌜False⌝
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match rets with
+        | [r0] =>
+          match args, r0 with
+          | [.int .w64 x0, .int .w64 x1], .int .w64 ret0 =>
+            ⌜ret0 = Pure.ONCE_RUNNING.zeroExtend 64⌝ ∗ ptsToU8 lseAddr dqLse lseFlag ∗
+            ptsToU32 x1 .full (x0.truncate 32)
+          | _, _ => ⌜False⌝
+        | _ => ⌜False⌝ }
+  let fnV4 : V4CallSpec SepProp :=
+    { cc := ccId_gpr 2 0
+      pre := fun args =>
+        match args with
+        | [v0, v1] =>
+          match v0, v1 with
+          | .int .w64 x0, .int .w64 _ => ⌜x0 = closurePtr⌝ ∗ closurePre
+          | _, _ => ⌜False⌝
+        | _ => ⌜False⌝
+      post := fun _ rets =>
+        match rets with
+        | [] => closurePost
+        | _ => ⌜False⌝ }
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun sym ccId spec =>
+        (sym = 0 ∧ ccId = ccId_gpr 3 1 ∧ spec = casV4) ∨
+        (sym = 1 ∧ ccId = ccId_gpr 2 1 ∧ spec = swpV4)
+      callsInd := fun ptr ccId spec => ptr = fnPtr ∧ ccId = ccId_gpr 2 0 ∧ spec = fnV4 }
+  have hCasFn : ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "__aarch64_cas4_acq")
+      (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 3 1 0 .sysv) casV4) := by
+    refine fnSpecAt_of_abiCallOk_v4 (cc := cc3_1) (stackNeed := 0)
+      (callConvToCallSig?_cc3_1 0 .sysv) (Nat.le_refl _) (fun _ => Entails.rfl) (fun rb rb' => ?_) hcas
+    dsimp only [aarch64Cas4AcqSpec, casV4, readCallConvArgs, readCallConvRets, cc3_1, List.map]
+    refine pure_sepConj_elim_left fun ⟨hret, _⟩ => ?_
+    exact pure_sepConj_intro_left hret Entails.rfl
+  have hSwpFn : ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "__aarch64_swp4_rel")
+      (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 1 0 .sysv) swpV4) := by
+    refine fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := 0)
+      (callConvToCallSig?_cc2_1 0 .sysv) (Nat.le_refl _) (fun _ => Entails.rfl) (fun rb rb' => ?_) hswp
+    dsimp only [aarch64Swp4RelSpec, swpV4, readCallConvArgs, readCallConvRets, cc2_1, List.map]
+    refine pure_sepConj_elim_left fun ⟨hret, _⟩ => ?_
+    exact pure_sepConj_intro_left hret Entails.rfl
+  have hFnFn : ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit fnPtr
+      (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 0 closureStack .sysv) fnV4) :=
+    fnSpecAt_of_abiCallOk_v4 (cc := cc2_0) (stackNeed := closureStack)
+      (callConvToCallSig?_cc2_0 closureStack .sysv) (Nat.le_refl _)
+      (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hfn
+  have hLower := onceCall_lower_incomplete_l2 (envCtx := envCtx) closureStack
+    hcode hven_cas1 hven_cas2 hven_swp
+    (fun spec h => by rcases h with ⟨_, _, rfl⟩ | ⟨h2, _⟩; exact hCasFn; contradiction)
+    (fun spec h => by rcases h with ⟨h1, _⟩ | ⟨_, _, rfl⟩; contradiction; exact hSwpFn)
+    (fun ptr spec ⟨hptr, _, hspec⟩ => hptr ▸ hspec ▸ hFnFn)
+  intro rb cap hsp hcap
+  let postV4 : List Val → SepProp := fun rets =>
+    match rets with
+    | [] =>
+      ptsToU8 lseAddr dqLse lseFlag ∗
+      ptsToU32 oncePtr .full Pure.ONCE_COMPLETE ∗
+      ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+      closurePost
+    | _ => ⌜False⌝
+  obtain ⟨ab, hReach⟩ := hLower 0#64 rb cap postV4 postV4 hsp hcap
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hReach)
+  · refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+    refine sepImp_intro ?_
+    dsimp only [onceCallIncompleteSpec, allocaRes, allocaResAux, onceCall_l2, wpFnTerm]
+    change ((⌜rb.x0 = oncePtr ∧ oncePtr.toNat % 4 = 0 ∧ rb.x2 = closurePtr ∧ rb.x3 = vtablePtr⌝ ∗
+        ptsToU8 lseAddr dqLse lseFlag ∗
+        ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE ∗
+        ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre) ∗
+      (⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp)) ⊢
+      wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } onceCall_l2 ab
+        _ _ _ 0 [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3, .int .w64 rb.x4]
+    refine Entails.trans (by sep_perm : _ ⊢
+      ⌜rb.x0 = oncePtr ∧ oncePtr.toNat % 4 = 0 ∧ rb.x2 = closurePtr ∧ rb.x3 = vtablePtr⌝ ∗
+      ⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗
+      ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE ∗
+      ptsToU8 lseAddr dqLse lseFlag ∗
+      ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+      closurePre ∗ ptsToUninit (ab 0) 24) ?_
+    refine pure_sepConj_elim_left fun ⟨hx0, honce_al, hx2, hx3⟩ => ?_
+    refine pure_sepConj_elim_left fun hab0_bnd => ?_
+    -- Common join point: Block 8 -> Block 10 -> ret []
+    have hBlock8 : ∀ (sb : BitVec 64),
+        (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING ∗
+          ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24) ⊢
+        wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } onceCall_l2 ab
+          (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
+          (fun rets => |==> ((⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) ∗ postV4 rets))
+          (fun out _ => onExit out) 8
+          [.int .w64 sb, .int .w64 oncePtr, .int .w64 closurePtr, .int .w64 vtablePtr] := by
+      intro sb
+      rw [ptsToUninit_split_24_4_1_19 (ab 0)]
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_load
+      wp_erased_pure
+      wp_erased_store
+      wp_erased_pure
+      wp_erased_store
+      wp_erased_pure
+      refine wpOps_callInd_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+        (spec := fnV4)
+        (F := ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
+          ptsToUninit (ab 0 + 5#64) 19 ∗ ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+          ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING)
+        (by exact ⟨rfl, rfl, rfl⟩) ?_ ?_
+      · simp only [fnV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          arm64V4Arch_logic_sepConj]
+        change _ ⊢ _
+        refine Entails.trans (by sep_perm : _ ⊢ closurePre ∗
+          (ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
+            ptsToUninit (ab 0 + 5#64) 19 ∗ ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+            ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING)) ?_
+        exact sepConj_mono_left _ (pure_sepConj_intro_left trivial Entails.rfl)
+      · intro fnRets
+        rw [arm64V4Arch_logic_sepConj]
+        rcases fnRets with _ | _
+        · dsimp only [fnV4]
+          wp_erased_pure
+          wp_erased_load
+          wp_erased_pure
+          refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+            (spec := swpV4)
+            (F := ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
+              ptsToUninit (ab 0 + 5#64) 19 ∗ ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+              closurePost)
+            (Or.inr ⟨rfl, rfl, rfl⟩) ?_ ?_
+          · simp only [swpV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+              List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+              arm64V4Arch_logic_sepConj]
+            change _ ⊢ _
+            refine Entails.trans (by sep_perm : _ ⊢
+              (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING) ∗
+              (ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
+                ptsToUninit (ab 0 + 5#64) 19 ∗ ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
+                closurePost)) ?_
+            exact sepConj_mono_left _ (pure_sepConj_intro_left honce_al Entails.rfl)
+          · intro swpRets
+            rw [arm64V4Arch_logic_sepConj]
+            rcases swpRets with _ | ⟨sr0, _ | _⟩
+            · dsimp only [swpV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+            · cases sr0 with
+              | int srw swpVal => cases srw with
+                | w64 =>
+                  simp only [swpV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+                    List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+                  refine Entails.trans (by sep_perm : _ ⊢
+                    ⌜swpVal = Pure.ONCE_RUNNING.zeroExtend 64⌝ ∗
+                    (ptsTo (ab 0) .full (leBytes32 0#32) ∗ ptsTo (ab 0 + 4#64) .full [sb.truncate 8] ∗
+                      ptsToUninit (ab 0 + 5#64) 19) ∗
+                    (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_COMPLETE ∗
+                      ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePost)) ?_
+                  refine pure_sepConj_elim_left fun hswpEq => ?_
+                  have hswp1 : swpVal = 1#64 := hswpEq
+                  subst hswp1
+                  wp_erased_pure
+                  wp_erased_term
+                  rw [ite_eq_left_of_eq_true _ _ (by decide)]
+                  -- Block 10: ret []
+                  wp_erased_enter
+                  wp_erased_term
+                  refine Entails.trans (sepConj_mono_left _ (reclaim_once_state24 (ab 0) 0#32 (sb.truncate 8))) ?_
+                  refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+                  dsimp only [postV4]
+                  rw [← ptsToUninit_split_24_4_1_19 (ab 0)]
+                  exact sepConj_mono_left _
+                    (pure_sepConj_intro_left hab0_bnd (Entails.of_eq (sepConj_emp _).symm))
+                | _ => dsimp only [swpV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+              | _ => dsimp only [swpV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+            · dsimp only [swpV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+        · dsimp only [fnV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+    -- Block 0: assert aligned, loadAtm 3#32, branch on (x1 &&& 1) != 0
+    wp_erased_enter
+    wp_erased_pure
+    refine wpOps_assert_erased (A := arm64V4Arch)
+      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool, hx0]
+          exact bv64_and3_eq_zero_of_mod4 honce_al) ?_
+    refine wpOps_loadAtm_ptsTo_erased (A := arm64V4Arch) (a := oncePtr) (dq := .full) (bs := leBytes32 3#32)
+      (by simp [envGet, hx0]) (by simp [leBytes32]) ?_
+    rw [val_decodeLE_w32]
+    wp_erased_pure
+    wp_erased_term
+    have hpt3 : ptsTo oncePtr .full (leBytes32 3#32) = ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE := rfl
+    rw [hpt3]
+    simp only [BitVec.zero_or, hx0, hx2, hx3]
+    cases ((rb.x1 &&& 1#64) != 0#64)
+    · -- Arm 2: ignore_poisoning = false -> Block 1 -> 11 -> 14 -> 15 (CAS) -> 17 -> 8
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      wp_erased_enter
+      wp_erased_term
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_left_of_eq_true _ _ (by decide)]
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      -- Block 15: call CAS(3, 1, oncePtr) -> 17 -> 8
+      wp_erased_enter
+      wp_erased_pure
+      refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+        (spec := casV4)
+        (F := ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)
+        (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
+      · simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          arm64V4Arch_logic_sepConj]
+        change _ ⊢ _
+        refine Entails.trans (by sep_perm : _ ⊢
+          (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE) ∗ _) ?_
+        exact sepConj_mono_left _ (pure_sepConj_intro_left honce_al Entails.rfl)
+      · intro casRets
+        rw [arm64V4Arch_logic_sepConj]
+        rcases casRets with _ | ⟨cr0, _ | _⟩
+        · dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+        · cases cr0 with
+          | int crw casVal => cases crw with
+            | w64 =>
+              simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+                List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+              refine Entails.trans (by sep_perm : _ ⊢
+                ⌜casVal = Pure.ONCE_INCOMPLETE.zeroExtend 64⌝ ∗
+                (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING ∗
+                  ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)) ?_
+              refine pure_sepConj_elim_left fun hcasEq => ?_
+              have hcas3 : casVal = 3#64 := hcasEq
+              subst hcas3
+              wp_erased_pure
+              wp_erased_term
+              rw [ite_eq_left_of_eq_true _ _ (by decide)]
+              -- Block 17 -> Block 8
+              wp_erased_enter
+              wp_erased_pure
+              wp_erased_term
+              exact hBlock8 0#64
+            | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+          | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+        · dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+    · -- Arm 1: ignore_poisoning = true -> Block 2 -> 3 (CAS) -> 7 -> 8
+      simp only [↓reduceIte]
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [ite_eq_right_of_eq_false _ _ (by decide)]
+      -- Block 3: call CAS(3, 1, oncePtr) -> 7 -> 8
+      wp_erased_enter
+      wp_erased_pure
+      refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+        (spec := casV4)
+        (F := ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)
+        (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
+      · simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          arm64V4Arch_logic_sepConj]
+        change _ ⊢ _
+        refine Entails.trans (by sep_perm : _ ⊢
+          (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_INCOMPLETE) ∗ _) ?_
+        exact sepConj_mono_left _ (pure_sepConj_intro_left honce_al Entails.rfl)
+      · intro casRets
+        rw [arm64V4Arch_logic_sepConj]
+        rcases casRets with _ | ⟨cr0, _ | _⟩
+        · dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+        · cases cr0 with
+          | int crw casVal => cases crw with
+            | w64 =>
+              simp only [casV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+                List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or]
+              refine Entails.trans (by sep_perm : _ ⊢
+                ⌜casVal = Pure.ONCE_INCOMPLETE.zeroExtend 64⌝ ∗
+                (ptsToU8 lseAddr dqLse lseFlag ∗ ptsToU32 oncePtr .full Pure.ONCE_RUNNING ∗
+                  ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗ closurePre ∗ ptsToUninit (ab 0) 24)) ?_
+              refine pure_sepConj_elim_left fun hcasEq => ?_
+              have hcas3 : casVal = 3#64 := hcasEq
+              subst hcas3
+              wp_erased_pure
+              wp_erased_term
+              rw [ite_eq_left_of_eq_true _ _ (by decide)]
+              -- Block 7 -> Block 8
+              wp_erased_enter
+              wp_erased_pure
+              wp_erased_term
+              exact hBlock8 _
+            | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+          | _ => dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+        · dsimp only [casV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
+  · intro pc'
+    dsimp only [onceCallIncompleteSpec]
+    refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
+      (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    refine sepOr_elim ?_ ?_ <;> exact Entails.rfl
 
 @[fn_spec "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call"]
 theorem once_call_incomplete_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

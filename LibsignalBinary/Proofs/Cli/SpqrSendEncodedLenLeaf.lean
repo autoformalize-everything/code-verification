@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenBridge -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.ParseProstVarint1
 import LibsignalBinary.Proofs.Spqr.Defs
 import LibsignalBinary.Proofs.Spqr.Varint
@@ -24,9 +24,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoEncodedLen
 # SPQR `prost::Message::encoded_len` Clone Transfers (`Cli.SpqrSendEncodedLenLeaf`)
 
 Transfers `0-sorry` `AbiCallOk` contracts (`prostEncodedLenSpec`) for all 16 SPQR
-`Message::encoded_len` atoms in `GeneratedLean.CliAtoms` from the byte- and reloc-shape-identical
-atoms proved in `LibsignalBinary.Proofs.Spqr.ProtoEncodedLen*` via a single `rebindPlAtoms`
-placement bijection (`LibsignalBinary`).
+`Message::encoded_len` atoms in `GeneratedLean.CliAtoms` from `LibsignalBinary.Proofs.Spqr.ProtoEncodedLen*`
+via a single `rebindPlAtoms` placement bijection (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -36,7 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenLeaf
 
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails sepExists_mono
+open AtomSep (AbiCallOk AbiSpec SepProp SepPersistent Dfrac Entails sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup)
 open AtomSep.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded
   maskDeadSyms noDeadSymRelocs codeAtomLoaded_maskDeadSyms dataAtomRealizesSlice
@@ -102,9 +101,9 @@ private def encLenAtomPairs : List (CodeAtom × CodeAtom) := [
 ]
 
 private def encLenPairs : List (AtomId × AtomId) :=
-  (encLenAtomPairs.map fun (p : CodeAtom × CodeAtom) => (p.2.id, p.1.id)) ++
+  (encLenAtomPairs.map fun p => (p.2.id, p.1.id)) ++
   [(LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.id, encLenV1StateJtAtom.id)] ++
-  (encLenAtomPairs.flatMap fun (p : CodeAtom × CodeAtom) => collectRelocPairs p.1 p.2)
+  (encLenAtomPairs.flatMap fun p => collectRelocPairs p.1 p.2)
 
 private def encLenPl (pl : LinkPlacement) : LinkPlacement :=
   rebindPlAtoms
@@ -133,38 +132,31 @@ private theorem dataAtomRealizesBytes_noReloc (a1 a2 : ObjDataAtom) (pl1 pl2 : L
     ∀ (n off : Nat) (r s : List (BitVec 8)),
       dataAtomRealizesBytes a1 pl1 base n off r s = dataAtomRealizesBytes a2 pl2 base n off r s := by
   intro n; induction n with
-  | zero => intro off r s; simp only [dataAtomRealizesBytes, hsz]
-  | succ m ih =>
-    intro off r s
+  | zero => intro _ _ _; simp only [dataAtomRealizesBytes, hsz]
+  | succ _ ih =>
+    intro _ r s
     simp only [dataAtomRealizesBytes, hsz, hr1, hr2, AtomSep.ObjLink.relocSiteAt, List.find?_nil]
-    split
-    · rfl
+    split; · rfl
     · cases r <;> cases s <;> simp [ih]
 
 private theorem roDataAtomLoaded_jt_encLen (pl : LinkPlacement) :
     RODataAtomLoaded encLenV1StateJtAtom pl ⊢
       RODataAtomLoaded LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom (encLenPl pl) := by
-  have hself : remapAtomId encLenPairs
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.id = encLenV1StateJtAtom.id := by
-    decide
-  have haddr : (encLenPl pl).atomAddr
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.id =
+  have haddr : (encLenPl pl).atomAddr LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.id =
       pl.atomAddr encLenV1StateJtAtom.id := by
-    rw [encLenPl_atomAddr, hself]
-  have hsz : encLenV1StateJtAtom.size =
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.size := rfl
-  have hal : encLenV1StateJtAtom.align =
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.align := rfl
-  have hby : encLenV1StateJtAtom.bytes =
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom.bytes := rfl
+    rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenV1StateJtAtom.id by decide]
   unfold RODataAtomLoaded
   refine sepExists_mono fun slice => ?_
   rw [haddr]
   refine pure_sepConj_elim_left fun h => pure_sepConj_intro_left ?_ Entails.rfl
-  simp only [dataAtomRealizesSlice, haddr, ← hsz, ← hal, ← hby] at h ⊢
+  simp only [dataAtomRealizesSlice, haddr] at h ⊢
   rw [← dataAtomRealizesBytes_noReloc encLenV1StateJtAtom
-    LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom pl (encLenPl pl) _ hsz rfl rfl]
+    LibsignalBinary.Proofs.Spqr.ProtoVarintBase.encLenV1StateJtAtom pl (encLenPl pl) _ rfl rfl rfl]
   exact h
+
+set_option hygiene false in
+local macro "proj_enc" a:ident : tactic =>
+  `(tactic| refine hsplit (hproj $a _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_)
 
 private theorem cliCtx_to_spqrEncLenCtx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
@@ -181,61 +173,35 @@ private theorem cliCtx_to_spqrEncLenCtx {pl : LinkPlacement} {ctx : SepProp} [Se
       ctx ⊢ CodeAtomLoaded a2 (encLenPl pl) := fun a1 a2 hp hno hself hbytes hrel halign hinj =>
     Entails.trans hctx (Entails.trans hp (codeAtomLoaded_encLen a1 a2 pl hno hself hbytes hrel halign hinj))
   unfold LibsignalBinary.Proofs.Spqr.ProtoVarintBase.ProtoEncodedLenCodeCtx
-  refine hsplit (hproj encLenChainAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenChainEpochAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenPolyEncoderAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenPolyDecoderAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenKeysUnsampledAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenHeaderSentAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenEkSentAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenEkSentCt1ReceivedAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenNoHeaderReceivedAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenHeaderReceivedAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenCt1SentAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenCt1SentEkReceivedAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenCt2SentAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenChunkedHeaderSentAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenChunkedCt1SampledAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
-  refine hsplit (hproj encLenV1StateAtom _ (by unfold CliSpqrSendLoadedCtx; sep_cancel)) ?_
+  proj_enc encLenChainAtom; proj_enc encLenChainEpochAtom
+  proj_enc encLenPolyEncoderAtom; proj_enc encLenPolyDecoderAtom
+  proj_enc encLenKeysUnsampledAtom; proj_enc encLenHeaderSentAtom
+  proj_enc encLenEkSentAtom; proj_enc encLenEkSentCt1ReceivedAtom
+  proj_enc encLenNoHeaderReceivedAtom; proj_enc encLenHeaderReceivedAtom
+  proj_enc encLenCt1SentAtom; proj_enc encLenCt1SentEkReceivedAtom
+  proj_enc encLenCt2SentAtom; proj_enc encLenChunkedHeaderSentAtom
+  proj_enc encLenChunkedCt1SampledAtom; proj_enc encLenV1StateAtom
   exact Entails.trans hctx (Entails.trans (by unfold CliSpqrSendLoadedCtx; sep_cancel) (roDataAtomLoaded_jt_encLen pl))
 
 private theorem cliPl_to_spqrEncLenPl {pl : LinkPlacement} (hpl : CliSpqrSendPlacement pl) :
     LibsignalBinary.Proofs.Spqr.ProtoVarintBase.ProtoEncodePlacement (encLenPl pl) := by
   have hven : ∀ id off, (encLenPl pl).veneerAt id off = none := fun id off =>
     hpl.no_veneers (remapAtomId encLenPairs id) off
-  have hvn : ∀ id offs,
-      LibsignalBinary.Proofs.Spqr.ProtoVarintBase.veneersNone (encLenPl pl) id offs = true := by
-    intro id offs
-    unfold LibsignalBinary.Proofs.Spqr.ProtoVarintBase.veneersNone
+  have hvn : ∀ id offs, LibsignalBinary.Proofs.Spqr.ProtoVarintBase.veneersNone (encLenPl pl) id offs = true := by
+    intro id offs; unfold LibsignalBinary.Proofs.Spqr.ProtoVarintBase.veneersNone
     rw [List.all_eq_true]; intro off _; simp [hven]
-  have hdec : remapAtomId encLenPairs
-      LibsignalBinary.Proofs.Spqr.Varint.decodeVarintSlowAtom.id =
+  have hdec : remapAtomId encLenPairs LibsignalBinary.Proofs.Spqr.Varint.decodeVarintSlowAtom.id =
       LibsignalBinary.Proofs.Spqr.Varint.decodeVarintSlowAtom.id := by decide
-  exact
-    { sym_decode_varint_slow := by
-        simp only [encLenPl, rebindPlAtoms, setSymPl, beq_self_eq_true, ↓reduceIte, hdec]
-      ven_varint_slow := hven _ _
-      ven_do_reserve_fg := hven _ _
-      ven_fg_realloc := hven _ _
-      ven_fg_shim := hven _ _
-      ven_fg_alloc := hven _ _
-      ven_decode_varint := hvn _ _
-      ven_encode_varint := hvn _ _
-      ven_skip_field := hvn _ _
-      ven_bytes_enc_rep := hvn _ _
-      ven_bytes_merge := hvn _ _
-      ven_enc_len_chain := hven _ _
-      ven_enc_len_ch_hdr := hvn _ _
-      ven_enc_len_ch_ct1 := hvn _ _
-      ven_enc_len_v1 := hvn _ _
-      ven_msg_enc_cp := hvn _ _
-      ven_msg_enc_auth := hvn _ _
-      ven_msg_enc_dec := hvn _ _
-      ven_msg_enc_enc := hvn _ _
-      ven_msg_enc_dir := hvn _ _
-      ven_msg_enc_uc_ekct1 := hvn _ _
-      ven_msg_enc_uc_ct1 := hvn _ _
-      ven_encode_to_vec := hvn _ _ }
+  exact {
+    sym_decode_varint_slow := by simp only [encLenPl, rebindPlAtoms, setSymPl, beq_self_eq_true, ↓reduceIte, hdec]
+    ven_varint_slow := hven _ _, ven_do_reserve_fg := hven _ _, ven_fg_realloc := hven _ _,
+    ven_fg_shim := hven _ _, ven_fg_alloc := hven _ _, ven_decode_varint := hvn _ _,
+    ven_encode_varint := hvn _ _, ven_skip_field := hvn _ _, ven_bytes_enc_rep := hvn _ _,
+    ven_bytes_merge := hvn _ _, ven_enc_len_chain := hven _ _, ven_enc_len_ch_hdr := hvn _ _,
+    ven_enc_len_ch_ct1 := hvn _ _, ven_enc_len_v1 := hvn _ _, ven_msg_enc_cp := hvn _ _,
+    ven_msg_enc_auth := hvn _ _, ven_msg_enc_dec := hvn _ _, ven_msg_enc_enc := hvn _ _,
+    ven_msg_enc_dir := hvn _ _, ven_msg_enc_uc_ekct1 := hvn _ _, ven_msg_enc_uc_ct1 := hvn _ _,
+    ven_encode_to_vec := hvn _ _ }
 
 private theorem spqrByteVecSliceOwn_eq :
     LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrByteVecSliceOwn =
@@ -245,9 +211,7 @@ private theorem spqrByteVecSliceOwn_eq :
   | nil => rfl
   | cons v rest ih =>
     change (LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrByteVecOwn block ptr dq v ∗
-        LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrByteVecSliceOwn block (ptr + 24#64) dq rest) =
-      (LibsignalBinary.Proofs.Spqr.Defs.SpqrByteVecOwn block ptr dq v ∗
-        LibsignalBinary.Proofs.Spqr.Defs.SpqrByteVecSliceOwn block (ptr + 24#64) dq rest)
+        LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrByteVecSliceOwn block (ptr + 24#64) dq rest) = _
     rw [ih]; rfl
 
 private theorem chainEpochPBSliceOwn_eq :
@@ -256,14 +220,14 @@ private theorem chainEpochPBSliceOwn_eq :
   funext block ptr dq es
   induction es generalizing ptr with
   | nil => rfl
-  | cons e rest ih =>
+  | cons _ _ ih =>
     dsimp only [LibsignalBinary.Proofs.Cli.SpqrSendDefs.ChainEpochPBSliceOwn,
       LibsignalBinary.Proofs.Spqr.Defs.ChainEpochPBSliceOwn]
     rw [ih]; rfl
 
 private theorem polyEncoderPBOwn_eq :
     PolynomialEncoderPBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.PolynomialEncoderPBOwn := by
-  funext block ptr dq pb
+  funext _ _ _ _
   simp only [PolynomialEncoderPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.PolynomialEncoderPBOwn,
     ProtoPolyEncoderOwn, LibsignalBinary.Proofs.Spqr.Defs.ProtoPolyEncoderOwn,
     LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrNestedByteVecOwn,
@@ -271,7 +235,7 @@ private theorem polyEncoderPBOwn_eq :
 
 private theorem polyDecoderPBOwn_eq :
     PolynomialDecoderPBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.PolynomialDecoderPBOwn := by
-  funext block ptr dq pb
+  funext _ _ _ _
   simp only [PolynomialDecoderPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.PolynomialDecoderPBOwn,
     ProtoPolyDecoderOwn, LibsignalBinary.Proofs.Spqr.Defs.ProtoPolyDecoderOwn,
     LibsignalBinary.Proofs.Cli.SpqrSendDefs.SpqrNestedByteVecOwn,
@@ -280,41 +244,30 @@ private theorem polyDecoderPBOwn_eq :
 private theorem optPolyEncoderPBOwn_eq :
     LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyEncoderPBOwn =
       LibsignalBinary.Proofs.Spqr.ProtoPBDefs.OptPolyEncoderPBOwn := by
-  funext block ptr dq opt
-  cases opt <;> simp only [LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyEncoderPBOwn,
+  funext _ _ _ opt; cases opt <;> simp only [LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyEncoderPBOwn,
     LibsignalBinary.Proofs.Spqr.ProtoPBDefs.OptPolyEncoderPBOwn, polyEncoderPBOwn_eq]; rfl
 
 private theorem optPolyDecoderPBOwn_eq :
     LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyDecoderPBOwn =
       LibsignalBinary.Proofs.Spqr.ProtoPBDefs.OptPolyDecoderPBOwn := by
-  funext block ptr dq opt
-  cases opt <;> simp only [LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyDecoderPBOwn,
+  funext _ _ _ opt; cases opt <;> simp only [LibsignalBinary.Proofs.Cli.SpqrSendOwn.OptPolyDecoderPBOwn,
     LibsignalBinary.Proofs.Spqr.ProtoPBDefs.OptPolyDecoderPBOwn, polyDecoderPBOwn_eq]; rfl
 
-private theorem chainPBOwn_eq :
-    ChainPBOwn = LibsignalBinary.Proofs.Spqr.Defs.ChainPBOwn := by
-  funext block ptr dq ch
-  simp only [ChainPBOwn, LibsignalBinary.Proofs.Spqr.Defs.ChainPBOwn, chainEpochPBSliceOwn_eq]
-  rfl
+private theorem chainPBOwn_eq : ChainPBOwn = LibsignalBinary.Proofs.Spqr.Defs.ChainPBOwn := by
+  funext _ _ _ _; simp only [ChainPBOwn, LibsignalBinary.Proofs.Spqr.Defs.ChainPBOwn, chainEpochPBSliceOwn_eq]; rfl
 
 private theorem chunkedHeaderSentPBOwn_eq :
     ChunkedHeaderSentPBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedHeaderSentPBOwn := by
-  funext block ptr dq v
-  simp only [ChunkedHeaderSentPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedHeaderSentPBOwn,
-    optPolyEncoderPBOwn_eq, optPolyDecoderPBOwn_eq]
-  rfl
+  funext _ _ _ _; simp only [ChunkedHeaderSentPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedHeaderSentPBOwn,
+    optPolyEncoderPBOwn_eq, optPolyDecoderPBOwn_eq]; rfl
 
 private theorem chunkedCt1SampledPBOwn_eq :
     ChunkedCt1SampledPBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedCt1SampledPBOwn := by
-  funext block ptr dq v
-  simp only [ChunkedCt1SampledPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedCt1SampledPBOwn,
-    optPolyEncoderPBOwn_eq, optPolyDecoderPBOwn_eq]
-  rfl
+  funext _ _ _ _; simp only [ChunkedCt1SampledPBOwn, LibsignalBinary.Proofs.Spqr.ProtoPBDefs.ChunkedCt1SampledPBOwn,
+    optPolyEncoderPBOwn_eq, optPolyDecoderPBOwn_eq]; rfl
 
-private theorem v1StatePBOwn_eq :
-    V1StatePBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.V1StatePBOwn := by
-  funext block ptr dq pb
-  rcases pb with ⟨inner⟩
+private theorem v1StatePBOwn_eq : V1StatePBOwn = LibsignalBinary.Proofs.Spqr.ProtoPBDefs.V1StatePBOwn := by
+  funext _ _ _ ⟨inner⟩
   cases inner with
   | none => rfl
   | some is =>
@@ -340,17 +293,48 @@ private theorem v1StatePBOwn_eq :
       chunkedHeaderSentPBOwn_eq, chunkedCt1SampledPBOwn_eq,
       optPolyEncoderPBOwn_eq, optPolyDecoderPBOwn_eq] <;> rfl
 
-/-! ## 2. Leaf `PolynomialEncoder`, `PolynomialDecoder`, & 9 `v1_state::unchunked` Contracts -/
+/-! ## 2. Transferred Leaf & Composite `encoded_len` Contracts -/
 
-theorem enc_len_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
-    [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (m : PolynomialEncoder) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenPolyEncoderAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (PolynomialEncoderPBOwn block selfPtr dq m) (PolynomialEncoder.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_poly_encoder_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenPolyEncoderAtom.id by decide] at h
-  rw [polyEncoderPBOwn_eq]; exact h
+private theorem encLen_rebind {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {idS idC : AtomId} {spec : AbiSpec}
+    (h : AbiCallOk onExit ((encLenPl pl).atomAddr idS) ctx spec)
+    (hmap : remapAtomId encLenPairs idS = idC := by decide) :
+    AbiCallOk onExit (pl.atomAddr idC) ctx spec := by
+  rwa [encLenPl_atomAddr, hmap] at h
+
+local macro "def_enc_len_leaf" nm:ident "," ty:term "," atom:ident "," own:ident ","
+    encLen:term "," srcThm:ident : command =>
+  `(theorem $nm {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+      [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
+      (m : $ty) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+      AbiCallOk onExit (pl.atomAddr ($atom).id) ctx
+        (prostEncodedLenSpec selfPtr ($own block selfPtr dq m) ($encLen m) 16) :=
+    encLen_rebind ($srcThm (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)))
+
+local macro "def_enc_len_rw" nm:ident "," ty:term "," atom:ident "," own:ident ","
+    encLen:term "," rwLem:term "," srcThm:ident : command =>
+  `(theorem $nm {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+      [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
+      (m : $ty) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+      AbiCallOk onExit (pl.atomAddr ($atom).id) ctx
+        (prostEncodedLenSpec selfPtr ($own block selfPtr dq m) ($encLen m) 16) := by
+    rw [$rwLem:term]
+    exact encLen_rebind ($srcThm (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)))
+
+local macro "def_enc_len_pl" nm:ident "," ty:term "," atom:ident "," own:ident ","
+    encLen:term "," stk:term "," rwLem:term "," srcThm:ident : command =>
+  `(theorem $nm {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+      [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
+      (v : $ty) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
+      AbiCallOk onExit (pl.atomAddr ($atom).id) ctx
+        (prostEncodedLenSpec selfPtr ($own block selfPtr dq v) ($encLen v) $stk) := by
+    rw [$rwLem:term]
+    exact encLen_rebind ($srcThm (pl := encLenPl pl) block selfPtr dq v
+      (cliPl_to_spqrEncLenPl hpl) (cliCtx_to_spqrEncLenCtx hctx)))
+
+def_enc_len_rw enc_len_poly_encoder_ok, PolynomialEncoder, encLenPolyEncoderAtom,
+  PolynomialEncoderPBOwn, PolynomialEncoder.encodedLen, polyEncoderPBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_poly_encoder_ok
 
 theorem enc_len_proto_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64)
@@ -358,23 +342,13 @@ theorem enc_len_proto_poly_encoder_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit (pl.atomAddr encLenPolyEncoderAtom.id) ctx
       (prostEncodedLenSpec selfPtr (ProtoPolyEncoderOwn block selfPtr dq pb)
         (protoPolyEncoderEncodedLen pb) 16) := by
-  let m : PolynomialEncoder := { idx := pb.idx, pts := pb.pts, polys := pb.polys }
-  have hown : PolynomialEncoderPBOwn block selfPtr dq m = ProtoPolyEncoderOwn block selfPtr dq pb := by
-    cases pb; rfl
-  have hlen : PolynomialEncoder.encodedLen m = protoPolyEncoderEncodedLen pb :=
-    polyEncoder_encodedLen_eq m
-  rw [← hown, ← hlen]
-  exact enc_len_poly_encoder_ok block selfPtr dq m hctx
+  cases pb with | mk idx pts polys =>
+    unfold protoPolyEncoderEncodedLen; rw [← polyEncoder_encodedLen_eq ⟨idx, pts, polys⟩]
+    exact enc_len_poly_encoder_ok block selfPtr dq ⟨idx, pts, polys⟩ hctx
 
-theorem enc_len_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
-    [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (m : PolynomialDecoder) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenPolyDecoderAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (PolynomialDecoderPBOwn block selfPtr dq m) (PolynomialDecoder.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_poly_decoder_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenPolyDecoderAtom.id by decide] at h
-  rw [polyDecoderPBOwn_eq]; exact h
+def_enc_len_rw enc_len_poly_decoder_ok, PolynomialDecoder, encLenPolyDecoderAtom,
+  PolynomialDecoderPBOwn, PolynomialDecoder.encodedLen, polyDecoderPBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_poly_decoder_ok
 
 theorem enc_len_proto_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64)
@@ -382,147 +356,52 @@ theorem enc_len_proto_poly_decoder_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit (pl.atomAddr encLenPolyDecoderAtom.id) ctx
       (prostEncodedLenSpec selfPtr (ProtoPolyDecoderOwn block selfPtr dq pb)
         (protoPolyDecoderEncodedLen pb) 16) := by
-  let m : PolynomialDecoder :=
-    { ptsNeeded := pb.ptsNeeded, polys := pb.polys, pts := pb.pts, isComplete := pb.isComplete }
-  have hown : PolynomialDecoderPBOwn block selfPtr dq m = ProtoPolyDecoderOwn block selfPtr dq pb := by
-    cases pb; rfl
-  have hlen : PolynomialDecoder.encodedLen m = protoPolyDecoderEncodedLen pb :=
-    polyDecoder_encodedLen_eq m
-  rw [← hown, ← hlen]
-  exact enc_len_poly_decoder_ok block selfPtr dq m hctx
+  cases pb with | mk ptsNeeded polys pts isComplete =>
+    unfold protoPolyDecoderEncodedLen; rw [← polyDecoder_encodedLen_eq ⟨ptsNeeded, polys, pts, isComplete⟩]
+    exact enc_len_poly_decoder_ok block selfPtr dq ⟨ptsNeeded, polys, pts, isComplete⟩ hctx
 
-theorem enc_len_uc_keys_unsampled_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.KeysUnsampled) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenKeysUnsampledAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedKeysUnsampledPBOwn block selfPtr dq m) (V1State.Unchunked.KeysUnsampled.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_keys_unsampled_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenKeysUnsampledAtom.id by decide] at h; exact h
+def_enc_len_leaf enc_len_uc_keys_unsampled_ok, V1State.Unchunked.KeysUnsampled,
+  encLenKeysUnsampledAtom, UnchunkedKeysUnsampledPBOwn, V1State.Unchunked.KeysUnsampled.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_keys_unsampled_ok
+def_enc_len_leaf enc_len_uc_no_header_recv_ok, V1State.Unchunked.NoHeaderReceived,
+  encLenNoHeaderReceivedAtom, UnchunkedNoHeaderReceivedPBOwn, V1State.Unchunked.NoHeaderReceived.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_no_header_recv_ok
+def_enc_len_leaf enc_len_uc_ct2_sent_ok, V1State.Unchunked.Ct2Sent,
+  encLenCt2SentAtom, UnchunkedCt2SentPBOwn, V1State.Unchunked.Ct2Sent.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct2_sent_ok
+def_enc_len_leaf enc_len_uc_ek_sent_ok, V1State.Unchunked.EkSent,
+  encLenEkSentAtom, UnchunkedEkSentPBOwn, V1State.Unchunked.EkSent.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ek_sent_ok
+def_enc_len_leaf enc_len_uc_header_recv_ok, V1State.Unchunked.HeaderReceived,
+  encLenHeaderReceivedAtom, UnchunkedHeaderReceivedPBOwn, V1State.Unchunked.HeaderReceived.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_header_recv_ok
+def_enc_len_leaf enc_len_uc_header_sent_ok, V1State.Unchunked.HeaderSent,
+  encLenHeaderSentAtom, UnchunkedHeaderSentPBOwn, V1State.Unchunked.HeaderSent.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_header_sent_ok
+def_enc_len_leaf enc_len_uc_ek_sent_ct1_recv_ok, V1State.Unchunked.EkSentCt1Received,
+  encLenEkSentCt1ReceivedAtom, UnchunkedEkSentCt1ReceivedPBOwn, V1State.Unchunked.EkSentCt1Received.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ek_sent_ct1_recv_ok
+def_enc_len_leaf enc_len_uc_ct1_sent_ok, V1State.Unchunked.Ct1Sent,
+  encLenCt1SentAtom, UnchunkedCt1SentPBOwn, V1State.Unchunked.Ct1Sent.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct1_sent_ok
+def_enc_len_leaf enc_len_uc_ct1_sent_ek_recv_ok, V1State.Unchunked.Ct1SentEkReceived,
+  encLenCt1SentEkReceivedAtom, UnchunkedCt1SentEkReceivedPBOwn, V1State.Unchunked.Ct1SentEkReceived.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct1_sent_ek_recv_ok
+def_enc_len_leaf enc_len_epoch_ok, ChainEpochPB,
+  encLenChainEpochAtom, ChainEpochPBOwn, ChainEpochPB.encodedLen,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenTop.enc_len_epoch_ok
 
-theorem enc_len_uc_no_header_recv_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.NoHeaderReceived) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenNoHeaderReceivedAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedNoHeaderReceivedPBOwn block selfPtr dq m) (V1State.Unchunked.NoHeaderReceived.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_no_header_recv_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenNoHeaderReceivedAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_ct2_sent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.Ct2Sent) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenCt2SentAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedCt2SentPBOwn block selfPtr dq m) (V1State.Unchunked.Ct2Sent.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct2_sent_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenCt2SentAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_ek_sent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.EkSent) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenEkSentAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedEkSentPBOwn block selfPtr dq m) (V1State.Unchunked.EkSent.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ek_sent_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenEkSentAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_header_recv_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.HeaderReceived) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenHeaderReceivedAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedHeaderReceivedPBOwn block selfPtr dq m) (V1State.Unchunked.HeaderReceived.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_header_recv_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenHeaderReceivedAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_header_sent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.HeaderSent) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenHeaderSentAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedHeaderSentPBOwn block selfPtr dq m) (V1State.Unchunked.HeaderSent.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_header_sent_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenHeaderSentAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_ek_sent_ct1_recv_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.EkSentCt1Received) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenEkSentCt1ReceivedAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedEkSentCt1ReceivedPBOwn block selfPtr dq m) (V1State.Unchunked.EkSentCt1Received.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ek_sent_ct1_recv_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenEkSentCt1ReceivedAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_ct1_sent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.Ct1Sent) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenCt1SentAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedCt1SentPBOwn block selfPtr dq m) (V1State.Unchunked.Ct1Sent.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct1_sent_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenCt1SentAtom.id by decide] at h; exact h
-
-theorem enc_len_uc_ct1_sent_ek_recv_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac) (m : V1State.Unchunked.Ct1SentEkReceived) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenCt1SentEkReceivedAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (UnchunkedCt1SentEkReceivedPBOwn block selfPtr dq m) (V1State.Unchunked.Ct1SentEkReceived.encodedLen m) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf.enc_len_uc_ct1_sent_ek_recv_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq m (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenCt1SentEkReceivedAtom.id by decide] at h; exact h
-
-/-! ## 3. Composite `Epoch`, `Chain`, `Chunked`, & `V1State` Contracts -/
-
-theorem enc_len_epoch_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
-    [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (ep : ChainEpochPB) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenChainEpochAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (ChainEpochPBOwn block selfPtr dq ep)
-        (ChainEpochPB.encodedLen ep) 16) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenTop.enc_len_epoch_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq ep (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenChainEpochAtom.id by decide] at h; exact h
-
-theorem enc_len_chain_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
-    [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (ch : ChainPB) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenChainAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (ChainPBOwn block selfPtr dq ch)
-        (ChainPB.encodedLen ch) 96) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenTop.enc_len_chain_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq ch
-    (cliPl_to_spqrEncLenPl hpl) (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenChainAtom.id by decide] at h
-  rw [chainPBOwn_eq]; exact h
-
-theorem enc_len_ch_header_sent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
-    (selfPtr : BitVec 64) (dq : Dfrac) (v : V1State.Chunked.HeaderSent)
-    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenChunkedHeaderSentAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (ChunkedHeaderSentPBOwn block selfPtr dq v)
-        (V1State.Chunked.HeaderSent.encodedLen v) 48) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base.enc_len_ch_header_sent_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq v
-    (cliPl_to_spqrEncLenPl hpl) (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenChunkedHeaderSentAtom.id by decide] at h
-  rw [chunkedHeaderSentPBOwn_eq]; exact h
-
-theorem enc_len_ch_ct1_sampled_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
-    (selfPtr : BitVec 64) (dq : Dfrac) (v : V1State.Chunked.Ct1Sampled)
-    (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenChunkedCt1SampledAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (ChunkedCt1SampledPBOwn block selfPtr dq v)
-        (V1State.Chunked.Ct1Sampled.encodedLen v) 48) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base.enc_len_ch_ct1_sampled_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq v
-    (cliPl_to_spqrEncLenPl hpl) (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenChunkedCt1SampledAtom.id by decide] at h
-  rw [chunkedCt1SampledPBOwn_eq]; exact h
-
-theorem enc_len_v1_state_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
-    [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (dq : Dfrac)
-    (pb : V1State) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr encLenV1StateAtom.id) ctx
-      (prostEncodedLenSpec selfPtr (V1StatePBOwn block selfPtr dq pb)
-        (V1State.encodedLen pb) 80) := by
-  have h := LibsignalBinary.Proofs.Spqr.ProtoEncodedLen.enc_len_v1_state_ok
-    (onExit := onExit) (pl := encLenPl pl) block selfPtr dq pb
-    (cliPl_to_spqrEncLenPl hpl) (cliCtx_to_spqrEncLenCtx hctx)
-  rw [encLenPl_atomAddr, show remapAtomId encLenPairs _ = encLenV1StateAtom.id by decide] at h
-  rw [v1StatePBOwn_eq]; exact h
+def_enc_len_pl enc_len_chain_ok, ChainPB, encLenChainAtom, ChainPBOwn,
+  ChainPB.encodedLen, 96, chainPBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenTop.enc_len_chain_ok
+def_enc_len_pl enc_len_ch_header_sent_ok, V1State.Chunked.HeaderSent, encLenChunkedHeaderSentAtom,
+  ChunkedHeaderSentPBOwn, V1State.Chunked.HeaderSent.encodedLen, 48, chunkedHeaderSentPBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base.enc_len_ch_header_sent_ok
+def_enc_len_pl enc_len_ch_ct1_sampled_ok, V1State.Chunked.Ct1Sampled, encLenChunkedCt1SampledAtom,
+  ChunkedCt1SampledPBOwn, V1State.Chunked.Ct1Sampled.encodedLen, 48, chunkedCt1SampledPBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLenV1Base.enc_len_ch_ct1_sampled_ok
+def_enc_len_pl enc_len_v1_state_ok, V1State, encLenV1StateAtom, V1StatePBOwn,
+  V1State.encodedLen, 80, v1StatePBOwn_eq,
+  LibsignalBinary.Proofs.Spqr.ProtoEncodedLen.enc_len_v1_state_ok
 
 end LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenLeaf

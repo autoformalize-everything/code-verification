@@ -14,24 +14,9 @@ public import Computational.Proofs.WordRAM.Session.WireBijIso  -- proof-setup: a
 /-!
 # Wire isomorphisms from wire surjections (SC2)
 
-Untrusted, proofs only. A `WireBij W J` asks the query renaming `toQ` of `J`'s compile wire onto
-`W` to be a bijection. Some trusted base interfaces encode lossily: e.g.
-`wireOtccaTargetIface` sends the associated data `ad : B 66` (denoting an unbounded `Bytes`) to
-`fitBytesN 66 ad`, so `toQ` is surjective (with section `ad ↦ ad.toList`) and injective on
-66-byte associated data, but **not** globally injective, and no `WireBij` exists.
-
-The wire transport (`WireIso`) only needs a **section** of `toQ` (every trusted query has a
-canonical compile-wire preimage) and the answer round trip `ansFwd ∘ ansBack = id`; it never
-uses `ofQ ∘ toQ = id` globally (only on queries actually issued at compile-time `.query` nodes).
-This file records that weaker data:
-
-* `WireSurj W J`: `WireBij` without global `ofQ_toQ`; `WireBij.toSurj` forgets it.
-* `WireSurj.lift`: a primitive bijection and a `W`-surjection of `I` give a
-  `(P + W)`-surjection of `liftIface P I tbl stbl Rt`, preserving per-query retracts
-  (`sLiftOfQ_toQ_ptag`, `sLiftOfQ_toQ_inr`).
-* `WireSurj.domCodec`, `WireSurj.pairCodec`, `WireIso.ofSurj`, `WireIso.ofSurj_bridge`: the
-  pull-back codecs, wire isomorphism and bridge compatibility, exactly as for `WireBij`
-  (`WireBijIso`).
+Untrusted, proofs only. `WireSurj W J` relaxes `WireBij W J` by dropping global `ofQ_toQ`
+while keeping the section `toQ_ofQ` and answer round-trip needed for `WireIso.ofSurj` and
+`WireSurj.lift`.
 -/
 
 public section
@@ -39,10 +24,10 @@ public section
 set_option autoImplicit false
 
 open _root_.MainSecurity (BitCodec TargetWireBridge)
-open _root_.ReductionDsl (Sig Ty Iface)
-open Computational.Proofs.ReductionDsl.OpQuery (WireBij PrimBij PrimTag liftIface ptag TEmbed
-  OpQTbl SampQTbl RestQ map_liftM_query_heq)
-open Computational.Proofs.WordRAM.Compile.Interface (wireSpec wireBridge)
+open _root_.ReductionDsl (Iface Sig Ty)
+open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl PrimBij PrimTag RestQ SampQTbl TEmbed
+  WireBij liftIface map_liftM_query_heq ptag)
+open Computational.Proofs.WordRAM.Compile.Interface (wireBridge wireSpec)
 open Computational.Proofs.WordRAM.Session.WireTransport (WireIso)
 
 namespace Computational.Proofs.WordRAM.Session.WireSurjIso
@@ -51,7 +36,7 @@ open OracleComp OracleSpec
 
 variable {S : Sig}
 
-/-- The compile wire of `J` surjects onto `W` (with a chosen section `ofQ`), compatibly with
+/-- The compile wire of `J` surjects onto `W` (with section `ofQ`), compatibly with
 `J.enc`/`J.dec`; answers are in bijection. -/
 structure WireSurj {ιW : Type} (W : OracleSpec ιW) (J : Iface S (unifSpec + W)) where
   toQ : (g : J.Tag) → (J.dom g).denote → ιW
@@ -69,15 +54,9 @@ variable {ιW : Type} {W : OracleSpec ιW}
 /-- A wire bijection is a wire surjection. -/
 @[expose] def _root_.Computational.Proofs.ReductionDsl.OpQuery.WireBij.toSurj
     {J : Iface S (unifSpec + W)} (B : WireBij W J) : WireSurj W J where
-  toQ := B.toQ
-  enc_eq := B.enc_eq
-  ofQ := B.ofQ
-  toQ_ofQ := B.toQ_ofQ
-  ansBack := B.ansBack
-  dec_heq := B.dec_heq
-  ansFwd := B.ansFwd
-  back_fwd := B.back_fwd
-  fwd_back := B.fwd_back
+  toQ := B.toQ; enc_eq := B.enc_eq; ofQ := B.ofQ; toQ_ofQ := B.toQ_ofQ
+  ansBack := B.ansBack; dec_heq := B.dec_heq; ansFwd := B.ansFwd
+  back_fwd := B.back_fwd; fwd_back := B.fwd_back
 
 /-- `J.dec` through the trusted query is `ansBack` through the renamed query. -/
 theorem WireSurj.bridge {J : Iface S (unifSpec + W)} (B : WireSurj W J) (g : J.Tag)
@@ -97,7 +76,6 @@ variable {ιP : Type} {P : OracleSpec ιP} {O : _root_.ReductionDsl.Ops S}
   {Rt : RestQ S (unifSpec + (P + W))}
   (hP : PrimBij P I tbl stbl Rt) (hI : WireSurj W I)
 
-/-- Query renaming of the lifted interface. -/
 @[expose] def sLiftToQ : (g : (liftIface P I tbl stbl Rt).Tag) →
     ((liftIface P I tbl stbl Rt).dom g).denote → ιP ⊕ ιW
   | .inl (.inl o), x => .inl (hP.toP (.inl o) x)
@@ -105,12 +83,10 @@ variable {ιP : Type} {P : OracleSpec ιP} {O : _root_.ReductionDsl.Ops S}
   | .inl (.inr (.inr g)), x => .inr (hI.toQ g x)
   | .inr r, x => .inl (hP.toP (.inr (.inr r)) x)
 
-theorem sLiftToQ_ptag (g : PrimTag I tbl stbl Rt)
+private theorem sLiftToQ_ptag (g : PrimTag I tbl stbl Rt)
     (x : ((liftIface P I tbl stbl Rt).dom (ptag g)).denote) :
-    sLiftToQ hP hI (ptag g) x = .inl (hP.toP g x) := by
-  rcases g with o | s | r <;> rfl
+    sLiftToQ hP hI (ptag g) x = .inl (hP.toP g x) := by rcases g with _ | _ | _ <;> rfl
 
-/-- Section of the lifted renaming. -/
 @[expose] def sLiftOfQ : ιP ⊕ ιW → Σ g : (liftIface P I tbl stbl Rt).Tag,
     ((liftIface P I tbl stbl Rt).dom g).denote
   | .inl p => ⟨ptag (hP.ofP p).1, (hP.ofP p).2⟩
@@ -122,19 +98,17 @@ theorem sLiftOfQ_toQ_ptag (g : PrimTag I tbl stbl Rt)
     sLiftOfQ hP hI (sLiftToQ hP hI (ptag g) x) = ⟨ptag g, x⟩ := by
   rw [sLiftToQ_ptag]
   change (⟨ptag (hP.ofP (hP.toP g x)).1, (hP.ofP (hP.toP g x)).2⟩ :
-    Σ g' : (liftIface P I tbl stbl Rt).Tag, ((liftIface P I tbl stbl Rt).dom g').denote) = _
+    Σ g', ((liftIface P I tbl stbl Rt).dom g').denote) = _
   rw [hP.ofP_toP g x]
 
-/-- Any per-query retract `hI.ofQ (hI.toQ g x) = ⟨g, x⟩` lifts to the `.inl (.inr (.inr g))` tag. -/
+/-- Any per-query retract `hI.ofQ (hI.toQ g x) = ⟨g, x⟩` lifts to `.inl (.inr (.inr g))`. -/
 theorem sLiftOfQ_toQ_inr (g : I.Tag) (x : (I.dom g).denote)
     (hx : hI.ofQ (hI.toQ g x) = ⟨g, x⟩) :
-    sLiftOfQ hP hI (sLiftToQ hP hI (.inl (.inr (.inr g))) x) =
-      ⟨.inl (.inr (.inr g)), x⟩ := by
+    sLiftOfQ hP hI (sLiftToQ hP hI (.inl (.inr (.inr g))) x) = ⟨.inl (.inr (.inr g)), x⟩ := by
   change (⟨.inl (.inr (.inr (hI.ofQ (hI.toQ g x)).1)), (hI.ofQ (hI.toQ g x)).2⟩ :
-    Σ g' : (liftIface P I tbl stbl Rt).Tag, ((liftIface P I tbl stbl Rt).dom g').denote) = _
+    Σ g', ((liftIface P I tbl stbl Rt).dom g').denote) = _
   rw [hx]
 
-/-- Answer decoding of the lifted interface. -/
 @[expose] def sLiftAnsBack : (g : (liftIface P I tbl stbl Rt).Tag) →
     (x : ((liftIface P I tbl stbl Rt).dom g).denote) → (P + W) (sLiftToQ hP hI g x) →
     ((liftIface P I tbl stbl Rt).cod g).denote
@@ -143,7 +117,6 @@ theorem sLiftOfQ_toQ_inr (g : I.Tag) (x : (I.dom g).denote)
   | .inl (.inr (.inr g)), x => hI.ansBack g x
   | .inr r, x => hP.ansBack (.inr (.inr r)) x
 
-/-- Answer encoding of the lifted interface. -/
 @[expose] def sLiftAnsFwd : (g : (liftIface P I tbl stbl Rt).Tag) →
     (x : ((liftIface P I tbl stbl Rt).dom g).denote) →
     ((liftIface P I tbl stbl Rt).cod g).denote → (P + W) (sLiftToQ hP hI g x)
@@ -159,38 +132,31 @@ theorem sLiftOfQ_toQ_inr (g : I.Tag) (x : (I.dom g).denote)
     rintro ((o | s | g) | r) x
     · exact hP.enc_eq (.inl o) x
     · exact hP.enc_eq (.inr (.inl s)) x
-    · change (TEmbed.mid P W).emb (I.enc g x) = _
-      rw [hI.enc_eq g x]
-      rfl
+    · change (TEmbed.mid P W).emb (I.enc g x) = _; rw [hI.enc_eq g x]; rfl
     · exact hP.enc_eq (.inr (.inr r)) x
   ofQ := sLiftOfQ hP hI
   toQ_ofQ := by
     rintro (p | w)
-    · change sLiftToQ hP hI (ptag (hP.ofP p).1) (hP.ofP p).2 = _
-      rw [sLiftToQ_ptag, hP.toP_ofP]
-    · change Sum.inr (hI.toQ (hI.ofQ w).1 (hI.ofQ w).2) = _
-      rw [hI.toQ_ofQ]
+    · change sLiftToQ hP hI (ptag (hP.ofP p).1) (hP.ofP p).2 = _; rw [sLiftToQ_ptag, hP.toP_ofP]
+    · change Sum.inr (hI.toQ (hI.ofQ w).1 (hI.ofQ w).2) = _; rw [hI.toQ_ofQ]
   ansBack := sLiftAnsBack hP hI
   dec_heq := by
     rintro ((o | s | g) | r) x
     · exact hP.dec_heq (.inl o) x
     · exact hP.dec_heq (.inr (.inl s)) x
-    · exact TEmbed.mid_heq (I.enc g x) (hI.toQ g x) (hI.enc_eq g x) (I.dec g x) (hI.ansBack g x)
-        (hI.dec_heq g x)
+    · exact TEmbed.mid_heq _ _ (hI.enc_eq g x) _ _ (hI.dec_heq g x)
     · exact hP.dec_heq (.inr (.inr r)) x
   ansFwd := sLiftAnsFwd hP hI
-  back_fwd := by
-    rintro ((o | s | g) | r) x b
-    · exact hP.back_fwd (.inl o) x b
-    · exact hP.back_fwd (.inr (.inl s)) x b
-    · exact hI.back_fwd g x b
-    · exact hP.back_fwd (.inr (.inr r)) x b
-  fwd_back := by
-    rintro ((o | s | g) | r) x a
-    · exact hP.fwd_back (.inl o) x a
-    · exact hP.fwd_back (.inr (.inl s)) x a
-    · exact hI.fwd_back g x a
-    · exact hP.fwd_back (.inr (.inr r)) x a
+  back_fwd
+    | .inl (.inl o), x => hP.back_fwd (.inl o) x
+    | .inl (.inr (.inl s)), x => hP.back_fwd (.inr (.inl s)) x
+    | .inl (.inr (.inr g)), x => hI.back_fwd g x
+    | .inr r, x => hP.back_fwd (.inr (.inr r)) x
+  fwd_back
+    | .inl (.inl o), x => hP.fwd_back (.inl o) x
+    | .inl (.inr (.inl s)), x => hP.fwd_back (.inr (.inl s)) x
+    | .inl (.inr (.inr g)), x => hI.fwd_back g x
+    | .inr r, x => hP.fwd_back (.inr (.inr r)) x
 
 end Lift
 
@@ -223,11 +189,9 @@ variable [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {J : Iface 
 @[expose] def WireIso.ofSurj (B : WireSurj W J) :
     @WireIso _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ :=
   @WireIso.mk _ _ (wireSpec J) W B.domCodec B.pairCodec _ _
-    (fun q => B.toQ q.1 q.2)
-    (fun q a => B.ansBack q.1 q.2 a)
+    (fun q => B.toQ q.1 q.2) (fun q a => B.ansBack q.1 q.2 a)
     (fun bs => by
-      show _ = Option.map _ (Option.map _ _)
-      rw [Option.map_map]
+      show _ = Option.map _ (Option.map _ _); rw [Option.map_map]
       rcases BitCodec.decode (α := W.Domain) bs with _ | ⟨q, rest⟩
       · rfl
       · simp [B.toQ_ofQ])
@@ -236,15 +200,6 @@ variable [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {J : Iface 
       show _ = BitCodec.encode (⟨B.toQ q.1 q.2, B.ansFwd q.1 q.2 (B.ansBack q.1 q.2 a)⟩ :
         Σ q : W.Domain, W.Range q)
       rw [B.fwd_back])
-
-@[simp] theorem WireIso.ofSurj_toQ (B : WireSurj W J) (q : Σ g : J.Tag, (J.dom g).denote) :
-    @WireIso.toQ _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ (WireIso.ofSurj B) q =
-      B.toQ q.1 q.2 := rfl
-
-@[simp] theorem WireIso.ofSurj_ansBack (B : WireSurj W J) (q : Σ g : J.Tag, (J.dom g).denote)
-    (a : W.Range (B.toQ q.1 q.2)) :
-    @WireIso.ansBack _ _ (wireSpec J) W B.domCodec B.pairCodec _ _ (WireIso.ofSurj B) q a =
-      B.ansBack q.1 q.2 a := rfl
 
 /-- **Bridge compatibility of a wire surjection** (as `WireIso.ofBij_bridge`). -/
 theorem WireIso.ofSurj_bridge (B : WireSurj W J) (b' : TargetWireBridge W (unifSpec + W))
@@ -257,9 +212,7 @@ theorem WireIso.ofSurj_bridge (B : WireSurj W J) (b' : TargetWireBridge W (unifS
   rcases q with u | ⟨g, x⟩
   · simp [WireIso.impl, TargetWireBridge.toQueryImpl, wireBridge, hU]
   · simp only [WireIso.impl, simulateQ_map, wireBridge]
-    refine Eq.trans ?_ (B.bridge g x).symm
-    simp [TargetWireBridge.toQueryImpl, hW]
-    rfl
+    exact Eq.trans (by simp [TargetWireBridge.toQueryImpl, hW]; rfl) (B.bridge g x).symm
 
 end Iso
 

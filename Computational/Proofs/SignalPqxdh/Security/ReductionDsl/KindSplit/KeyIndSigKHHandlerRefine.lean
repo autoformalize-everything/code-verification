@@ -607,6 +607,16 @@ theorem roArm_ref (f : KeyIndKFuels) :
     simp only [support_pure, Set.mem_singleton_iff, Expr.eval, Env.get, Expr.v1] at hp0
     exact hp0 ▸ hInv
   | none =>
+    have hGetFg : (Expr.pair (sigGetFgAtomicE (.fst .v1)) (.snd .v1)).eval
+        (.cons a (.cons ((tp?, (smA, (ord, (pk, (bud, none))))), shA) (.cons q .nil))) =
+        (smA, shA) := by
+      dsimp [sigGetFgAtomicE, saInner, s1Fg, mapExpr, exprRename,
+        Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1,
+        Computational.Proofs.SignalPqxdh.AtomicLift.liftRen, embedVar, Expr.eval, Expr.v1, Env.get]
+      rfl
+    have hV0 : (Expr.v0 : Expr pqAtomicOps [PB 192, sig1KeyActiveKindStTy, (pqKeyIndCodec S).Q]
+        (PB 192)).eval
+        (.cons a (.cons ((tp?, (smA, (ord, (pk, (bud, none))))), shA) (.cons q .nil))) = a := rfl
     simp only [sigKindRoArm, Comp.eval, hHasFg, Option.isSome_none, Bool.false_eq_true,
       ↓reduceIte, runAt2_eval]
     refine ⟨?_, ?_⟩
@@ -619,12 +629,14 @@ theorem roArm_ref (f : KeyIndKFuels) :
       simp only [simulateQ_pure, map_pure]
       rfl
     · intro p hp0
+      rw [hGetFg, hV0] at hp0
       have hp1 := mem_support_simulateQ _ _ hp0
       rw [mem_support_bind_iff] at hp1
       obtain ⟨out, hout, hp2⟩ := hp1
       simp only [support_pure, Set.mem_singleton_iff, Expr.eval] at hp2
       subst hp2
-      exact ⟨hInv.1, roParsedShadowAtomicC_pres P gdhLift1Key f smA shA a hInv.2 out hout⟩
+      exact ⟨hInv.1, roParsedShadowAtomicC_pres P gdhLift1Key f smA shA a hInv.2 out
+        (by with_reducible exact hout)⟩
 
 theorem noneArm_ref :
     ArmRefS P S (A := .unit) (.ret (.pair atomicRNoneE .v1))
@@ -773,6 +785,18 @@ private theorem sigKindInitiateSessLeg_pres (f : KeyIndKFuels) (hasOpk : Bool)
   exact ⟨hInv.1, initiateGdh2ShadowB_pres P S f _ _ _ _ hasOpk _ _ (by simp [v_eval_cons', v_zero_eval'])
       (by simpa [v_eval_cons', v_zero_eval'] using hInv.2) res (embedGdhSigDdh_support_mem hres)⟩
 
+private theorem supp_bind_liftGdh_ret {Δ : List PT}
+    (c : Comp pqxdhOps pqGapDhIface Δ (.prod keyIndRespTy (.prod simTy fgSessCtrTy)))
+    (e : Expr pqxdhOps (.prod keyIndRespTy (.prod simTy fgSessCtrTy) :: Δ) sigSessOutTy)
+    (env : Env Δ) (Q : sigSessOutTy.denote → Prop)
+    (h : ∀ res ∈ support (c.eval env), Q (e.eval (.cons res env))) :
+    ∀ r ∈ support ((Comp.bind (liftGdhToSigDdh c) (.ret e)).eval env), Q r := by
+  intro r hr
+  simp only [Comp.eval, liftGdhToSigDdh_eval, mem_support_bind_iff, support_pure,
+    Set.mem_singleton_iff] at hr
+  obtain ⟨res, hres, rfl⟩ := hr
+  exact h res (embedGdhSigDdh_support_mem hres)
+
 private theorem sigKindAcceptOpkSessLeg_pres (f : KeyIndKFuels)
     (st : sig1KeyActiveStTy.denote) (fg : fgSessCtrTy.denote) (x : accQTy.denote)
     (hInv : SigActiveBaseInv P st) :
@@ -780,17 +804,17 @@ private theorem sigKindAcceptOpkSessLeg_pres (f : KeyIndKFuels)
         ((sigKindAcceptOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))),
       SigActiveBaseInv P r.2.1 := by
   intro r hr; have hr0 := mem_support_simulateQ _ _ hr; clear hr; revert r hr0
-  simp only [sigKindAcceptOpkSessLeg, letV, bindV]
+  unfold sigKindAcceptOpkSessLeg; dsimp only [letV, bindV]
   refine supp_let_eq _ _ _ fun stA hstA => supp_let_any _ _ _ fun fgSc =>
     supp_ite _ _ _ _ (by simp only [Expr.eval, v_zero_eval'] at hstA; subst hstA; exact supp_ret _ _ (by simpa [Expr.eval, v_eval_cons', v_zero_eval'] using hInv))
       (supp_let_eq _ _ _ fun s hs => supp_let_any _ _ _ fun pa => supp_let_eq _ _ _ fun sm hsm => supp_let_eq _ _ _ fun bSt hbSt => ?_)
   simp only [smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hstA hs hsm hbSt; subst hstA hs hsm hbSt
-  intro r hr1
-  simp only [Comp.eval, liftGdhToSigDdh_eval, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Expr.eval,
-      v_eval_cons', v_zero_eval'] at hr1
-  obtain ⟨res, hres, rfl⟩ := hr1
-  exact ⟨hInv.1, acceptOpkGdh2ShadowB_pres P S f _ _ _ _ _ _ (by simp [v_eval_cons', v_zero_eval'])
-      (by simpa [v_eval_cons', v_zero_eval'] using hInv.2) res (embedGdhSigDdh_support_mem hres)⟩
+  refine supp_bind_liftGdh_ret _ _ _ _ fun res hres => ?_
+  simp only [Expr.eval, v_eval_cons', v_zero_eval']
+  refine ⟨hInv.1, ?_⟩
+  with_reducible refine acceptOpkGdh2ShadowB_pres P S f _ _ _ _ _ _ ?_ ?_ res hres
+  · simp [v_eval_cons', v_zero_eval']
+  · simpa [v_eval_cons', v_zero_eval'] using hInv.2
 
 private theorem sigKindAcceptNoOpkSessLeg_pres (f : KeyIndKFuels)
     (st : sig1KeyActiveStTy.denote) (fg : fgSessCtrTy.denote) (x : accQTy.denote)
@@ -799,17 +823,17 @@ private theorem sigKindAcceptNoOpkSessLeg_pres (f : KeyIndKFuels)
         ((sigKindAcceptNoOpkSessLeg S f).eval (.cons (st, fg) (.cons x .nil)))),
       SigActiveBaseInv P r.2.1 := by
   intro r hr; have hr0 := mem_support_simulateQ _ _ hr; clear hr; revert r hr0
-  simp only [sigKindAcceptNoOpkSessLeg, letV, bindV]
+  unfold sigKindAcceptNoOpkSessLeg; dsimp only [letV, bindV]
   refine supp_let_eq _ _ _ fun stA hstA => supp_let_any _ _ _ fun fgSc =>
     supp_ite _ _ _ _ (by simp only [Expr.eval, v_zero_eval'] at hstA; subst hstA; exact supp_ret _ _ (by simpa [Expr.eval, v_eval_cons', v_zero_eval'] using hInv))
       (supp_let_eq _ _ _ fun s hs => supp_let_eq _ _ _ fun sm hsm => supp_let_eq _ _ _ fun bSt hbSt => ?_)
   simp only [smBase, Expr.eval, v_eval_cons', v_zero_eval'] at hstA hs hsm hbSt; subst hstA hs hsm hbSt
-  intro r hr1
-  simp only [Comp.eval, liftGdhToSigDdh_eval, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Expr.eval,
-      v_eval_cons', v_zero_eval'] at hr1
-  obtain ⟨res, hres, rfl⟩ := hr1
-  exact ⟨hInv.1, acceptNoOpkGdhShadowB_pres P S f _ _ _ _ _ (by simp [v_eval_cons', v_zero_eval'])
-      (by simpa [v_eval_cons', v_zero_eval'] using hInv.2) res (embedGdhSigDdh_support_mem hres)⟩
+  refine supp_bind_liftGdh_ret _ _ _ _ fun res hres => ?_
+  simp only [Expr.eval, v_eval_cons', v_zero_eval']
+  refine ⟨hInv.1, ?_⟩
+  with_reducible refine acceptNoOpkGdhShadowB_pres P S f _ _ _ _ _ ?_ ?_ res hres
+  · simp [v_eval_cons', v_zero_eval']
+  · simpa [v_eval_cons', v_zero_eval'] using hInv.2
 
 theorem initiateArm_ref (hP : CryptoWellFormedPrimitivesδ P) (f : KeyIndKFuels) (N_s : ℕ)
     (hasOpk : Bool) :

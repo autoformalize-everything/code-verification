@@ -231,11 +231,16 @@ fn run_cli_keep_coins(party_dir: &Path, args: &[&str], stdin_bytes: &[u8]) -> Cl
     }
 }
 
+fn keygen_coins_len(n_opk: u32) -> usize {
+    // Identity (32) + reg_id (4) + spk + sig (32 + 64) + lr_kyber + sig (256 + 64) = 452,
+    // plus per one-time pair: opk (32) + ot_kyber + sig (256 + 64) = 352
+    // (each 64-byte Kyber-1024 seed draws 256 B via rand 0.9.5 stride-4 `next_u32()`).
+    452 + (n_opk as usize) * 352
+}
+
 fn cli_keygen(party_dir: &Path, addr: &str, n_opk: u32, coins: &CoinStream) {
     let n_str = n_opk.to_string();
-    // Each keygen draws coins for identity, reg_id, spk + sig, lr_kyber + sig, and `n_opk` pairs
-    // (`452 + 352 * n_opk` bytes due to rand 0.9.5 stride-4 `next_u32()` in Kyber keygen).
-    let tape = coins.bytes(452 + (n_opk as usize) * 352);
+    let tape = coins.bytes(keygen_coins_len(n_opk));
     let r = run_cli(party_dir, &tape, &["keygen", addr, &n_str], &[]);
     assert_eq!(r.code, 0, "keygen {addr} n={n_opk} failed with exit {}", r.code);
     assert!(r.stdout.is_empty());
@@ -697,7 +702,59 @@ fn coin_draw_bounds_and_zero_padding() {
         "Alice's recv of Bob's reply performs a DH ratchet step and must draw >= 32 coin bytes, got {alice_dh_recv_used}"
     );
 
-    // 5. Empty `coins` file zero-pads deterministically without error (`cli/src/coins.rs`).
+    // 5. `keygen` exact coin consumption: `452 + 352 * n` bytes (matching `keygenTapeLen` in Lean).
+    let keygen_base = f.ws.party_dir("keygen-base");
+    for n in [0u32, 1, 2] {
+        let expected = keygen_coins_len(n);
+        let kg_tape = f.coins.nonzero_bytes(expected + 64);
+        let n_str = n.to_string();
+        let used = exact_coins_consumed(
+            &keygen_base,
+            &f.ws.root,
+            &format!("keygen-{n}"),
+            &kg_tape,
+            |dir, c| {
+                let r = run_cli(dir, c, &["keygen", ALICE_ADDR, &n_str], &[]);
+                assert_eq!(r.code, 0, "keygen n={n} failed with exit {}", r.code);
+                r.stdout
+            },
+        );
+        assert_eq!(
+            used, expected,
+            "keygen n={n} should consume exactly {expected} coin bytes, got {used}"
+        );
+    }
+    // Check the max supported count (`n = 100`, `35,652` B) at the exact boundary:
+    // `expected` matches `expected + 64`, while `expected - 1` changes output.
+    {
+        let n = 100u32;
+        let expected = keygen_coins_len(n);
+        assert_eq!(expected, 35_652);
+        let kg_tape = f.coins.nonzero_bytes(expected + 64);
+        let run_kg100 = |label: &str, c: &[u8]| {
+            let dir = f.ws.root.join(label);
+            clone_dir_recursive(&keygen_base, &dir);
+            let r = run_cli(&dir, c, &["keygen", ALICE_ADDR, "100"], &[]);
+            assert_eq!(r.code, 0, "keygen n=100 ({label}) failed with exit {}", r.code);
+            let snap = snapshot_store_files(&dir);
+            let _ = fs::remove_dir_all(&dir);
+            snap
+        };
+        let snap_exact = run_kg100("keygen-100-exact", &kg_tape[..expected]);
+        let snap_ext = run_kg100("keygen-100-ext", &kg_tape);
+        let snap_short = run_kg100("keygen-100-short", &kg_tape[..expected - 1]);
+        assert_eq!(
+            snap_exact, snap_ext,
+            "keygen n=100: trailing coin bytes beyond {expected} must not affect output"
+        );
+        assert_ne!(
+            snap_short, snap_exact,
+            "keygen n=100: truncating coin byte {} must change output",
+            expected - 1
+        );
+    }
+
+    // 6. Empty `coins` file zero-pads deterministically without error (`cli/src/coins.rs`).
     let zero_dir = f.ws.root.join("alice-zero-coins");
     clone_dir_recursive(&f.alice_pre_init, &zero_dir);
     let r_zero = cli_init(&zero_dir, BOB_ADDR, &f.bundle, &[]);

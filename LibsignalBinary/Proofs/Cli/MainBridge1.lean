@@ -138,15 +138,15 @@ theorem cStringOfBytes_static :
 @[expose] def ValidComp (s : String) : Prop := s ≠ "" ∧ s ≠ "." ∧ s ≠ ".." ∧ '/' ∉ s.toList ∧ s.length ≤ NAME_MAX
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur rest : List Char) (hc : c ≠ '/') :
-    splitSlash.go cur (c :: rest) = splitSlash.go (c :: cur) rest := by
-  conv_lhs => unfold splitSlash.go
+    AsmCore.splitSlash.go cur (c :: rest) = AsmCore.splitSlash.go (c :: cur) rest := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   split
   · contradiction
   · rename_i cs' heq; injection heq with hc' _; exact absurd hc' hc
   · rename_i c' cs' _ heq; injection heq with h1 h2; subst h1 h2; rfl
 
 private theorem splitSlash_go_no_slash_end :
-    ∀ (cs cur : List Char), '/' ∉ cs → splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)]
+    ∀ (cs cur : List Char), '/' ∉ cs → AsmCore.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)]
   | [], cur, _ => by rw [List.append_nil]; rfl
   | c :: cs, cur, hcs => by
     rw [splitSlash_go_cons_ne cur cs (fun h => hcs (h ▸ List.mem_cons_self ..)),
@@ -191,9 +191,11 @@ private theorem validRelFilePath_of_parts {p hd last : String} {cs : List String
     | nil => rfl
     | cons c cs => simp only [List.head?_cons, beq_eq_false_iff_ne, ne_eq, Option.some.injEq]; exact fun hc => hhd.2.2.2.1 (hl ▸ hc ▸ List.mem_cons_self ..)
   · unfold hasDotDot; rw [hsplit]; simp; exact fun h => hnd2 ".." h rfl
-  · unfold trailingDir hasTrailingSlash endsWithSlashDot; simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+  · unfold trailingDir hasTrailingSlash endsWithSlashDot AsmCore.endsWithSlashDotDot
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
     have hlt_ne : last.toList.reverse ≠ [] := fun h => hlast.1 (String.ext (List.reverse_eq_nil_iff.mp h))
-    refine ⟨⟨hdot, ?_⟩, ?_⟩
+    have hdd : p ≠ ".." := fun h => hnd2 ".." (by rw [← hsplit, h]; decide) rfl
+    refine ⟨⟨⟨⟨hdot, hdd⟩, ?_⟩, ?_⟩, ?_⟩
     · rcases hlr : last.toList.reverse with _ | ⟨c, cs⟩
       · exact absurd hlr hlt_ne
       · have hc : c ≠ '/' := fun h => hlast.2.2.2.1 (List.mem_reverse.mp (hlr ▸ h ▸ List.mem_cons_self ..))
@@ -204,6 +206,17 @@ private theorem validRelFilePath_of_parts {p hd last : String} {cs : List String
         rcases hrev with hr | ⟨r, hr⟩ <;> simp [hr, hlr, hc1]
       · have hc2 : c2 ≠ '/' := fun h => hlast.2.2.2.1 (List.mem_reverse.mp (hlr ▸ h ▸ List.mem_cons_of_mem c1 (List.mem_cons_self ..)))
         rcases hrev with hr | ⟨r, hr⟩ <;> (rw [hr, hlr]; by_cases hc1 : c1 = '.' <;> simp [hc1, hc2])
+    · rcases hlr : last.toList.reverse with _ | ⟨c1, _ | ⟨c2, _ | ⟨c3, rest⟩⟩⟩
+      · exact absurd hlr hlt_ne
+      · rcases hrev with hr | ⟨r, hr⟩ <;> simp [hr, hlr]
+      · have hne_dd : ¬ (c1 = '.' ∧ c2 = '.') := fun ⟨h1, h2⟩ =>
+          hlast.2.2.1 (String.ext (by simpa [h1, h2] using congrArg List.reverse hlr))
+        rcases hrev with hr | ⟨r, hr⟩
+        · simp [hr, hlr]
+        · rw [hr, hlr]; by_cases hc1 : c1 = '.' <;> by_cases hc2 : c2 = '.' <;> simp [hc1, hc2]
+          exact hne_dd ⟨hc1, hc2⟩
+      · have hc3 : c3 ≠ '/' := fun h => hlast.2.2.2.1 (List.mem_reverse.mp (hlr ▸ h ▸ List.mem_cons_of_mem c1 (List.mem_cons_of_mem c2 (List.mem_cons_self ..))))
+        rcases hrev with hr | ⟨r, hr⟩ <;> (rw [hr, hlr]; by_cases hc1 : c1 = '.' <;> by_cases hc2 : c2 = '.' <;> simp [hc1, hc2, hc3])
 
 theorem validRelFilePath_single {s : String} (h : ValidComp s) : ValidRelFilePath s :=
   validRelFilePath_of_parts h.1 h.2.1 (splitSlash_single h.2.2.2.1) (normalizePath_single h) (by simp)
@@ -232,25 +245,25 @@ theorem validRelFilePath_triple {d1 d2 nm : String} (h1 : ValidComp d1) (h2 : Va
 
 theorem ancestorWalkErrno_single (fs : FsState) {s : String} (h : ValidComp s) : ancestorWalkErrno? fs s = none := by
   rcases h with ⟨hne, _, _, hns, hlen⟩; unfold ancestorWalkErrno?; rw [splitSlash_single hns]
-  simp only [List.filter, isEmpty_false_of_ne hne, Bool.not_false, List.dropLast_singleton, ancestorWalkErrno?.walk, List.getLast?_singleton, Option.any_some, decide_eq_true_eq]
+  simp only [List.filter, isEmpty_false_of_ne hne, Bool.not_false, List.dropLast_singleton, AsmCore.ancestorWalkErrno?.walk, List.getLast?_singleton, Option.any_some, decide_eq_true_eq]
   split_ifs <;> [omega; rfl]
 
 theorem ancestorWalkErrno_pair (fs : FsState) {d nm : String} (hd : ValidComp d) (hnm : ValidComp nm) (hdir : fs.entries [d] = some .dir) :
     ancestorWalkErrno? fs (d ++ "/" ++ nm) = none := by
-  rcases hd with ⟨hd_ne, hd_dot, _, hd_ns, hd_len⟩; rcases hnm with ⟨hn_ne, _, _, hn_ns, hn_len⟩
+  rcases hd with ⟨hd_ne, hd_dot, hd_dd, hd_ns, hd_len⟩; rcases hnm with ⟨hn_ne, _, _, hn_ns, hn_len⟩
   unfold ancestorWalkErrno?; rw [splitSlash_pair hd_ns hn_ns]; simp only [List.filter, isEmpty_false_of_ne hd_ne, isEmpty_false_of_ne hn_ne, Bool.not_false]
-  change (match ancestorWalkErrno?.walk fs [] [d] with | some err => some err | none => if (some nm).any (·.length > NAME_MAX) then some ENAMETOOLONG else none) = none
-  unfold ancestorWalkErrno?.walk; have hget : fs.getEntry [d] = some .dir := by simp [FsState.getEntry, hdir]
-  simp [show ¬ d.length > NAME_MAX by omega, hd_dot, hget, ancestorWalkErrno?.walk, show ¬ nm.length > NAME_MAX by omega]
+  change (match AsmCore.ancestorWalkErrno?.walk fs [] [d] with | some err => some err | none => if (some nm).any (·.length > NAME_MAX) then some ENAMETOOLONG else none) = none
+  unfold AsmCore.ancestorWalkErrno?.walk; have hget : fs.getEntry [d] = some .dir := by simp [FsState.getEntry, hdir]
+  simp [show ¬ d.length > NAME_MAX by omega, hd_dot, hd_dd, hget, AsmCore.ancestorWalkErrno?.walk, show ¬ nm.length > NAME_MAX by omega]
 
 theorem ancestorWalkErrno_triple (fs : FsState) {d1 d2 nm : String} (h1 : ValidComp d1) (h2 : ValidComp d2) (hnm : ValidComp nm)
     (hdir1 : fs.entries [d1] = some .dir) (hdir2 : fs.entries [d1, d2] = some .dir) : ancestorWalkErrno? fs (d1 ++ "/" ++ d2 ++ "/" ++ nm) = none := by
-  rcases h1 with ⟨h1_ne, h1_dot, _, h1_ns, h1_len⟩; rcases h2 with ⟨h2_ne, h2_dot, _, h2_ns, h2_len⟩; rcases hnm with ⟨hn_ne, _, _, hn_ns, hn_len⟩
+  rcases h1 with ⟨h1_ne, h1_dot, h1_dd, h1_ns, h1_len⟩; rcases h2 with ⟨h2_ne, h2_dot, h2_dd, h2_ns, h2_len⟩; rcases hnm with ⟨hn_ne, _, _, hn_ns, hn_len⟩
   unfold ancestorWalkErrno?; rw [splitSlash_triple h1_ns h2_ns hn_ns]; simp only [List.filter, isEmpty_false_of_ne h1_ne, isEmpty_false_of_ne h2_ne, isEmpty_false_of_ne hn_ne, Bool.not_false]
-  change (match ancestorWalkErrno?.walk fs [] [d1, d2] with | some err => some err | none => if (some nm).any (·.length > NAME_MAX) then some ENAMETOOLONG else none) = none
-  unfold ancestorWalkErrno?.walk; have hget1 : fs.getEntry [d1] = some .dir := by simp [FsState.getEntry, hdir1]
+  change (match AsmCore.ancestorWalkErrno?.walk fs [] [d1, d2] with | some err => some err | none => if (some nm).any (·.length > NAME_MAX) then some ENAMETOOLONG else none) = none
+  unfold AsmCore.ancestorWalkErrno?.walk; have hget1 : fs.getEntry [d1] = some .dir := by simp [FsState.getEntry, hdir1]
   have hget2 : fs.getEntry [d1, d2] = some .dir := by simp [FsState.getEntry, hdir2]
-  simp [show ¬ d1.length > NAME_MAX by omega, h1_dot, hget1, ancestorWalkErrno?.walk, show ¬ d2.length > NAME_MAX by omega, h2_dot, hget2, show ¬ nm.length > NAME_MAX by omega]
+  simp [show ¬ d1.length > NAME_MAX by omega, h1_dot, h1_dd, hget1, AsmCore.ancestorWalkErrno?.walk, show ¬ d2.length > NAME_MAX by omega, h2_dot, h2_dd, hget2, show ¬ nm.length > NAME_MAX by omega]
 
 theorem validComp_toString_u32 (id : BitVec 32) : ValidComp (toString id.toNat) := by
   have hl : (toString id.toNat).toList = Nat.toDigits 10 id.toNat := by rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]

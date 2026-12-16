@@ -788,7 +788,9 @@ private theorem wp_pd_pts_arm (rest0 : List (BitVec 8)) (len : BitVec 64)
             · dsimp only [pbToProtoPolyDecoder]; iFrame))
           dsimp only [R1]; iFrame
         · have hcap_eq := nestedVec_eq_of_not_ne hcap63 hlen_cap (by simpa using hne_cap); subst hcap_eq
-          iDestruct (nestedVecBody_eq_ent block bufPtr curM.pts) with [hbody] as hbody
+          have hbody_ent := nestedVecBody_eq_ent block bufPtr curM.pts
+          simp only [↓reduceIte] at hbody_ent ⊢
+          iDestruct (hbody_ent) with [hbody] as hbody
           have hcan_grow : mode = .canon → curM.pts.length = 0 ∨ curM.pts.length = 4 ∨ curM.pts.length = 8 := by
             intro hm; obtain ⟨hce, _⟩ := hex_cap (by simp [hm]); exact (polyCapAt_eq_self_iff (hlen16_can hm)).mp hce
           iDestruct (raw_to_ptsToU64 msgPtr (BitVec.ofNat 64 curM.pts.length)) with [hcap_r] as hcap

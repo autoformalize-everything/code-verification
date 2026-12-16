@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Linux.State
+public import AsmCore.Linux.State
 
 /-!
 # Ground Partial-Heap Definitions (`ProofLib.Core.GroundDefs`)
@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace AtomSep
 
-open Arm64
+open AsmCore
 
 /-- Ground physical cell mirroring the 4 non-fractional data-memory states of `DataCellUR`. -/
 inductive GroundCell where

@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Natural Bug-Injection Mutants (46) | crypto-verification libsignal Evaluation</title>
-  <meta name="description" content="Complete catalog and triage of 46 spec-blind natural safe-Rust security mutants for libsignal evaluated against Symbolic (SignalSessionSecure) and Computational (libsignal_cli_pq_secure_elf_binary) specifications at v0.105.4.">
+  <meta name="description" content="Complete catalog and triage of 46 spec-blind natural safe-Rust security mutants for libsignal evaluated against Symbolic (SignalSessionSecure) and Computational (libsignal_cli_pq_binary_correct / libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf) specifications at v0.105.4.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -38,7 +38,7 @@
       <p class="report-kicker">Signal Protocol Formal Verification &middot; Spec-Blind Natural Mutant Evaluation</p>
       <h1 class="report-title" style="font-variant-numeric:tabular-nums;">Natural Bug-Injection Mutants for <code>libsignal</code> (<code>BugInjection/Mutants/Natural/</code>)</h1>
       <p class="report-subtitle">
-        Complete evaluation and scope accounting of <strong>46 standalone, zero-warning safe-Rust security mutants</strong>&mdash;authored spec-blind from 15 real 2024&ndash;2026 <code>signalapp/libsignal</code> vulnerabilities&mdash;against our ARM64 binary security theorems <code>SignalSessionSecure</code> (<code>Symbolic/</code>) and <code>libsignal_cli_pq_secure_elf_binary</code> (<code>Computational/</code>) on <code>libsignal v0.105.4</code> (<code>cliElfBytes</code>).
+        Complete evaluation and scope accounting of <strong>46 standalone, zero-warning safe-Rust security mutants</strong>&mdash;authored spec-blind from 15 real 2024&ndash;2026 <code>signalapp/libsignal</code> vulnerabilities&mdash;against our ARM64 binary security theorems <code>SignalSessionSecure</code> (<code>Symbolic/</code>) and <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_standard_model</code> / <code>libsignal_cli_pq_secure_random_oracle_hkdf</code> (<code>Computational/</code>) on <code>libsignal v0.105.4</code> (<code>cliElfBytes</code>).
       </p>
       <div class="metrics-strip" aria-label="Natural mutant evaluation headline metrics">
         <div class="metric-item">
@@ -225,12 +225,12 @@
             Across the remaining <strong>25 mutants that produce observable behavioral or timing effects in <code>libsignal-cli</code></strong>, <strong>12 (<code>26.1%</code> of all 46; <code>48.0%</code> of the 25 CLI-reachable mutants)</strong> violate our unmodified <code>Symbolic</code> theorem (all 12 kernel-proved with <code>0 sorry</code> against <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/Mutants/Natural/Bug&lt;dd&gt;/DisproofSymbolic.lean</code>). Because <code>KdfExtract</code> (HMAC/HKDF-SHA256), <code>DiffieHellman</code> (X25519), <code>SymEnc</code> (AES-256-CBC), and <code>PQKem</code> (Kyber-1024) are transparent and pinned in <code>Concretization.lean</code>, symmetric key-schedule and handshake bugs (<a href="#syn-02">#02</a>, <a href="#syn-18">#18</a>, <a href="#syn-19">#19</a>, <a href="#syn-25">#25</a>, <a href="#syn-31">#31</a>) already fail <code>Explains</code> on Alice&rsquo;s very first <code>send</code>, while Curve25519 canonicality (<a href="#syn-03">#03</a>), outer PreKey framing (<a href="#syn-05">#05</a>, <a href="#syn-08">#08</a>), post-decrypt key retention on disk via <code>KeyInRecord</code> (<a href="#syn-20">#20</a>, <a href="#syn-22">#22</a>, <a href="#syn-33">#33</a>), and low-nibble version masking (<a href="#syn-39">#39</a>) are refuted across handshake, ratchet, and compromise traces.
           </p>
           <p>
-            Crucially, <strong>1 mutant (<code>2.2%</code> of all 46; <code>4.0%</code> of CLI-reachable: <a href="#syn-26">#26</a>, <code>serialize-addresses-duplicate-sender-device-id</code>)</strong> exposed a genuine specification weakness shared by <em>both</em> <code>Symbolic</code> and <code>Computational</code> during initial triage: <code>SignalMessage::serialize_addresses</code> pushes <code>sender.device_id()</code> twice instead of <code>recipient.device_id()</code>, which breaks multi-device address binding in <code>libsignal-cli</code> whenever Alice and Bob use distinct device IDs (e.g., <code>.1</code> vs. <code>.2</code>), yet escaped both theorems because legacy <code>CliSetup.lean</code> and <code>SmDir.lean:52</code> hardcoded <code>device = 1</code> for both parties. <code>Symbolic</code> subsequently closed its side by parameterizing <code>KeygenSetup</code> / <code>ValidAddressPair</code> (<code>CliAddresses.lean</code>, <code>Statement.lean</code>) over arbitrary valid <code>DeviceId &isin; 1..=127</code>, while <code>Computational</code> still hardcodes <code>device = 1</code> in <code>SmDir.lean:52</code> and <code>StatementPqKeygen.lean:86</code>. Meanwhile, <strong>9 of the 33 out-of-<code>Symbolic</code>-scope mutants (<code>19.6%</code> of all 46)</strong> are caught directly by <code>Computational</code>&rsquo;s Lemma 4 (<code>CliPqxdhElfCorrect</code> inside <code>libsignal_cli_pq_secure_elf_binary</code>), which pins concrete SPQR V1 byte-for-byte (<a href="#syn-01">#01</a>, <a href="#syn-16">#16</a>, <a href="#syn-17">#17</a>, <a href="#syn-38">#38</a>), proves non-abort totality against <code>SIGABRT</code> panics (<a href="#syn-21">#21</a>, <a href="#syn-37">#37</a>), and quantifies universally over malformed bundle signatures and arbitrary <code>PqParty</code> states (<a href="#syn-06">#06</a>, <a href="#syn-34">#34</a>, <a href="#syn-35">#35</a>).
+            Crucially, <strong>1 mutant (<code>2.2%</code> of all 46; <code>4.0%</code> of CLI-reachable: <a href="#syn-26">#26</a>, <code>serialize-addresses-duplicate-sender-device-id</code>)</strong> exposed a genuine specification weakness shared by <em>both</em> <code>Symbolic</code> and <code>Computational</code> during initial triage: <code>SignalMessage::serialize_addresses</code> pushes <code>sender.device_id()</code> twice instead of <code>recipient.device_id()</code>, which breaks multi-device address binding in <code>libsignal-cli</code> whenever Alice and Bob use distinct device IDs (e.g., <code>.1</code> vs. <code>.2</code>), yet escaped both theorems because legacy <code>CliSetup.lean</code> and <code>SmDir.lean:52</code> hardcoded <code>device = 1</code> for both parties. <code>Symbolic</code> subsequently closed its side by parameterizing <code>KeygenSetup</code> / <code>ValidAddressPair</code> (<code>CliAddresses.lean</code>, <code>Statement.lean</code>) over arbitrary valid <code>DeviceId &isin; 1..=127</code>, while <code>Computational</code> still hardcodes <code>device = 1</code> in <code>SmDir.lean:52</code> and <code>StatementPqKeygen.lean:86</code>. Meanwhile, <strong>9 of the 33 out-of-<code>Symbolic</code>-scope mutants (<code>19.6%</code> of all 46)</strong> are caught and kernel-proved directly by <code>Computational</code>&rsquo;s Lemma 4 (<code>CliPqxdhElfCorrect</code> inside <code>libsignal_cli_pq_binary_correct</code>, Tier 1a <code>DisproofComputational.lean</code>), which pins concrete SPQR V1 byte-for-byte (<a href="#syn-01">#01</a>, <a href="#syn-16">#16</a>, <a href="#syn-17">#17</a>, <a href="#syn-38">#38</a>), proves non-abort totality against <code>SIGABRT</code> panics (<a href="#syn-21">#21</a>, <a href="#syn-37">#37</a>), and quantifies universally over malformed bundle signatures and arbitrary <code>PqParty</code> states (<a href="#syn-06">#06</a>, <a href="#syn-34">#34</a>, <a href="#syn-35">#35</a>); after tightening <code>DEV-CLI3</code> with Clause 6 (<code>PksmRejectedAt</code>), <code>Computational</code> also catches and proves <a href="#syn-05">#05</a> and <a href="#syn-08">#08</a>, giving <strong>21 kernel-proved <code>Computational</code> Natural disproofs</strong> (12 both + 9 <code>Computational</code>-only).
           </p>
         </div>
 
         <div class="diagram-card">
-  <svg viewBox="0 0 960 308" role="img" aria-label="Funnel and Venn breakdown of all 46 Stage-2 natural mutants ported to libsignal v0.105.4 and evaluated against Symbolic SignalSessionSecure and Computational libsignal_cli_pq_secure_elf_binary">
+  <svg viewBox="0 0 960 308" role="img" aria-label="Funnel and Venn breakdown of all 46 Stage-2 natural mutants ported to libsignal v0.105.4 and evaluated against Symbolic SignalSessionSecure and Computational libsignal_cli_pq_binary_correct / libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf">
     <title>46 Natural Mutants: Portability, libsignal-cli Reachability, and Symbolic union Computational Coverage</title>
     <rect x="4" y="4" width="952" height="300" rx="8" fill="#f6f5f0" stroke="#cfcfd6" stroke-width="1"/>
 
@@ -283,18 +283,18 @@
     <text x="739" y="65" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#14532d" font-weight="600">21 / 23 (91.3%) non-timing caught by Symbolic ∪ Computational</text>
 
     <!-- 3-part union bar -->
-    <rect x="554" y="79" width="108" height="94" rx="5" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4"/>
-    <text x="608" y="99" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.8" font-weight="700" fill="#14532d">Symbolic Only</text>
-    <text x="608" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#14532d">2</text>
-    <text x="608" y="136" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#134e2a">#05, #08</text>
-    <text x="608" y="153" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" fill="#333338">Outer PreKey parse</text>
-    <text x="608" y="165" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.7" fill="#63636e">(DEV-CLI3 in Comp)</text>
+    <rect x="554" y="79" width="108" height="94" rx="5" fill="#f3f2ed" stroke="#cfcfd6" stroke-width="1.4"/>
+    <text x="608" y="99" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.8" font-weight="700" fill="#333338">Symbolic Only</text>
+    <text x="608" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#333338">0</text>
+    <text x="608" y="136" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.1" fill="#63636e">#05, #08 closed</text>
+    <text x="608" y="152" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.9" fill="#333338">by DEV-CLI3 Cl. 6</text>
+    <text x="608" y="165" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.7" fill="#63636e">(PksmRejectedAt)</text>
 
     <rect x="670" y="79" width="132" height="94" rx="5" fill="#ecfdf3" stroke="#14532d" stroke-width="1.5"/>
     <text x="736" y="99" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.8" font-weight="700" fill="#14532d">Caught by Both</text>
-    <text x="736" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#14532d">10</text>
-    <text x="736" y="136" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.1" fill="#134e2a">#02,03,18,19,20</text>
-    <text x="736" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.1" fill="#134e2a">#22,25,31,33,39</text>
+    <text x="736" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#14532d">12</text>
+    <text x="736" y="136" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" fill="#134e2a">#02,03,05,08,18,19</text>
+    <text x="736" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" fill="#134e2a">#20,22,25,31,33,39</text>
     <text x="736" y="165" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" fill="#14532d" font-weight="600">12 Symbolic total</text>
 
     <rect x="810" y="79" width="114" height="94" rx="5" fill="#ebf1f7" stroke="#1e3a5f" stroke-width="1.4"/>
@@ -302,7 +302,7 @@
     <text x="867" y="119" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#1e3a5f">9</text>
     <text x="867" y="136" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.1" fill="#1e3a5f">4 SPQR · 2 panic</text>
     <text x="867" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.1" fill="#1e3a5f">3 preconditions</text>
-    <text x="867" y="165" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" fill="#1e3a5f" font-weight="600">19 Comp total</text>
+    <text x="867" y="165" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" fill="#1e3a5f" font-weight="600">21 Comp total</text>
 
     <!-- Bottom row: 4 escaping both -->
     <rect x="554" y="186" width="180" height="82" rx="5" fill="#fdf5ec" stroke="#b45309" stroke-width="1.4"/>
@@ -318,7 +318,7 @@
     <text x="834" y="256" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.9" fill="#63636e">DEV-C-PREV · DEV-SM18</text>
   </svg>
   <div class="diagram-caption">
-    <strong>Figure 1:</strong> Complete accounting of all 46 spec-blind natural mutants from <code>libsignal-protocol</code> <code>v0.108.2</code> onto <code>crypto-verification</code>&rsquo;s <code>v0.105.4</code> <code>cliElfBytes</code> binary. Across the 23 non-side-channel bugs reachable through <code>libsignal-cli</code>, <code>Symbolic</code> (<code>12</code>) and <code>Computational</code> (<code>19</code>) catch <strong><code>21 / 23</code> (<code>91.3%</code>)</strong> in their union, while <code>#26</code> exposes a concrete multi-device specification strengthening target (<code>device = 1</code>).
+    <strong>Figure 1:</strong> Complete accounting of all 46 spec-blind natural mutants from <code>libsignal-protocol</code> <code>v0.108.2</code> onto <code>crypto-verification</code>&rsquo;s <code>v0.105.4</code> <code>cliElfBytes</code> binary. Across the 23 non-side-channel bugs reachable through <code>libsignal-cli</code>, <code>Symbolic</code> (<code>12</code>) and <code>Computational</code> (<code>21</code>, including <code>#05</code> and <code>#08</code> under tightened <code>DEV-CLI3</code> Clause 6 <code>PksmRejectedAt</code>) catch <strong><code>21 / 23</code> (<code>91.3%</code>)</strong> in their union, while <code>#26</code> exposes a concrete multi-device specification strengthening target (<code>device = 1</code>).
   </div>
 </div>
 
@@ -337,7 +337,7 @@
               <tr>
                 <td>
                   <strong>1. In-Scope <code>Symbolic</code> Disproofs (<code>&not; SignalSessionSecure</code>)</strong>
-                  <span class="subcat-note">All 12/12 kernel-proved (<code>0 sorry</code>) against unmodified <code>SignalSessionSecure</code> in <code>BugInjection/Mutants/Natural/Bug&lt;dd&gt;/DisproofSymbolic.lean</code> (10 also caught by <code>Computational</code>; <code>#05, #08</code> caught uniquely by <code>Symbolic</code>).</span>
+                  <span class="subcat-note">All 12/12 kernel-proved (<code>0 sorry</code>) against unmodified <code>SignalSessionSecure</code> in <code>BugInjection/Mutants/Natural/Bug&lt;dd&gt;/DisproofSymbolic.lean</code>, and all 12/12 also kernel-proved in <code>Computational</code> Tier 1a (<code>DisproofComputational.lean</code>, including <code>#05, #08</code> under tightened <code>DEV-CLI3</code> Clause 6 <code>PksmRejectedAt</code>).</span>
                 </td>
                 <td class="num"><strong>12</strong></td>
                 <td class="num"><strong>26.1%</strong></td>
@@ -442,12 +442,12 @@
 
       <section id="complementarity" class="report-section">
         <div class="section-header">
-          <h2 class="section-title">Bidirectional Complementarity on the 25 <code>libsignal-cli</code>-Reachable Mutants</h2>
-          <p class="section-subtitle">How <code>SignalSessionSecure</code> (<code>Symbolic</code>) and <code>libsignal_cli_pq_secure_elf_binary</code> (<code>Computational</code>) reinforce one another on the exact same <code>cliElfBytes</code> binary</p>
+          <h2 class="section-title">Coverage Matrix on the 25 <code>libsignal-cli</code>-Reachable Mutants</h2>
+          <p class="section-subtitle">How <code>SignalSessionSecure</code> (<code>Symbolic</code>) and <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_standard_model</code> / <code>libsignal_cli_pq_secure_random_oracle_hkdf</code> (<code>Computational</code>) reinforce one another on the exact same <code>cliElfBytes</code> binary</p>
         </div>
         <div class="prose" style="margin-bottom:1.25rem;">
           <p>
-            Restricting attention to the <strong>25 natural mutants whose code paths execute with observable functional or timing impact inside <code>libsignal-cli</code></strong> reveals genuine bidirectional complementarity rather than a strict hierarchy. <code>Computational</code> catches 9 live bugs triaged outside the 12-mutant <code>Symbolic</code> campaign because Lemma 4 (<code>CliPqxdhElfCorrect</code>) enforces byte-exact SPQR V1 functional refinement and non-abort totality across all well-formed session and bundle states (4 SPQR V1 byte-transition bugs assigned to <code>computational_only_spqr</code> prior to <code>realOpaqueSem</code> closing all 11 fields of <code>OpaqueSymbolSemantics</code>—including all seven SPQR V1 operations—in <code>SignalSessionSecure</code>, 2 <code>SIGABRT</code> panics treated as trace-safe zero-step rejections, and 3 <code>ValidCall</code>/<code>KeygenBoot</code> precondition bugs). Conversely, <code>Symbolic</code> catches 2 live bugs (<a href="#syn-05">#05</a> trailing KEM ciphertext bytes and <a href="#syn-08">#08</a> downgraded <code>0x33</code> v3 outer <code>PreKeySignalMessage</code>s) that escape <code>Computational</code> because <code>DEV-CLI3</code> and <code>DEV-C18</code> pre-filter incoming tag-3 frames to canonical v4 1,569-byte KEM envelopes before calling <code>cliRunElf</code>, whereas <code>Symbolic</code>&rsquo;s <code>ValidCall</code> + <code>parsePreKeyWire</code> exposes the binary&rsquo;s full outer-envelope parser to untrusted wire bytes. Together, the two theorems catch <strong>21 of 25 reachable bugs (<code>84.0%</code>) and 21 of 23 non-side-channel reachable bugs (<code>91.3%</code>)</strong>.
+            Restricting attention to the <strong>25 natural mutants whose code paths execute with observable functional or timing impact inside <code>libsignal-cli</code></strong> shows how the two suites cover complementary surfaces. <code>Computational</code> catches and kernel-proves 9 live bugs triaged outside the 12-mutant <code>Symbolic</code> campaign because Lemma 4 (<code>CliPqxdhElfCorrect</code>) enforces byte-exact SPQR V1 functional refinement and non-abort totality across all well-formed session and bundle states (4 SPQR V1 byte-transition bugs assigned to <code>computational_only_spqr</code> prior to <code>realOpaqueSem</code> closing all 11 fields of <code>OpaqueSymbolSemantics</code>—including all seven SPQR V1 operations—in <code>SignalSessionSecure</code>, 2 <code>SIGABRT</code> panics treated as trace-safe zero-step rejections, and 3 <code>ValidCall</code>/<code>KeygenBoot</code> precondition bugs). In addition, while <a href="#syn-05">#05</a> (trailing KEM ciphertext bytes) and <a href="#syn-08">#08</a> (downgraded <code>0x33</code> v3 outer <code>PreKeySignalMessage</code>s) were initially caught uniquely by <code>Symbolic</code> under canonical-only <code>DEV-CLI3</code> / <code>DEV-C18</code>, tightening <code>DEV-CLI3</code> with Clause 6 (<code>PksmRejectedAt</code>, <code>PksmParse.lean</code>) brought both into <code>CliPqxdhElfCorrect</code> with kernel-proved <code>DisproofComputational.lean</code> files—so <code>Computational</code> now catches and proves all <strong>21 of 25 reachable bugs (<code>84.0%</code>) and 21 of 23 non-side-channel reachable bugs (<code>91.3%</code>)</strong> (12 both, 0 <code>Symbolic</code>-only, 9 <code>Computational</code>-only), while <code>Symbolic</code> also closed <a href="#syn-26">#26</a>&rsquo;s <code>device = 1</code> restriction in <code>KeygenSetup</code> / <code>ValidAddressPair</code>. All 21 checked-in natural <code>DisproofComputational.lean</code> files formalize Tier 1a <code>BinaryRefinementRefuted</code> (<code>&not; CliPqxdhBinaryCorrect</code>).
           </p>
         </div>
         <div class="table-wrap">
@@ -455,7 +455,7 @@
             <thead>
               <tr>
                 <th scope="col"><code>Symbolic</code> &#92; <code>Computational</code></th>
-                <th scope="col">Caught by <code>Computational</code> (<code>CliPqxdhElfCorrect &plusmn; CliPqxdhElfSecureAbstract</code>)</th>
+                <th scope="col">Caught by <code>Computational</code> (<code>CliPqxdhElfCorrect</code>; analytical game break noted where applicable)</th>
                 <th scope="col">Escapes <code>Computational</code></th>
                 <th scope="col" class="num">Row Total</th>
               </tr>
@@ -464,12 +464,12 @@
               <tr>
                 <td><strong>Caught by <code>Symbolic</code><br>(<code>&not; SignalSessionSecure</code>)</strong></td>
                 <td>
-                  <strong>10 mutants:</strong> <a class="id-chip" href="#syn-02">#02</a>, <a class="id-chip" href="#syn-03">#03</a>, <a class="id-chip" href="#syn-18">#18</a>, <a class="id-chip" href="#syn-19">#19</a>, <a class="id-chip" href="#syn-20">#20</a>, <a class="id-chip" href="#syn-22">#22</a>, <a class="id-chip" href="#syn-25">#25</a>, <a class="id-chip" href="#syn-31">#31</a>, <a class="id-chip" href="#syn-33">#33</a>, <a class="id-chip" href="#syn-39">#39</a>
-                  <span class="subcat-note">7 break both <code>Correct</code> &amp; <code>Secure</code> (<code>#02, #18, #19, #20, #22, #25, #31</code>); 3 caught via <code>Correct</code> (<code>#03, #33, #39</code>).</span>
+                  <strong>12 mutants:</strong> <a class="id-chip" href="#syn-02">#02</a>, <a class="id-chip" href="#syn-03">#03</a>, <a class="id-chip" href="#syn-05">#05</a>, <a class="id-chip" href="#syn-08">#08</a>, <a class="id-chip" href="#syn-18">#18</a>, <a class="id-chip" href="#syn-19">#19</a>, <a class="id-chip" href="#syn-20">#20</a>, <a class="id-chip" href="#syn-22">#22</a>, <a class="id-chip" href="#syn-25">#25</a>, <a class="id-chip" href="#syn-31">#31</a>, <a class="id-chip" href="#syn-33">#33</a>, <a class="id-chip" href="#syn-39">#39</a>
+                  <span class="subcat-note">All 12 proved in <code>DisproofComputational.lean</code> as Tier 1a <code>BinaryRefinementRefuted</code> (including <code>#05, #08</code> under tightened <code>DEV-CLI3</code> Clause 6 <code>PksmRejectedAt</code>); 4 analytically break both <code>Correct</code> &amp; game security (<code>#19, #20, #22, #25</code>).</span>
                 </td>
                 <td>
-                  <strong>2 mutants:</strong> <a class="id-chip" href="#syn-05">#05</a>, <a class="id-chip" href="#syn-08">#08</a>
-                  <span class="subcat-note">Non-canonical outer <code>PreKeySignalMessage</code> frames excluded from <code>Computational</code> by <code>DEV-CLI3</code> / <code>DEV-C18</code>.</span>
+                  <strong>0 mutants</strong>
+                  <span class="subcat-note"><code>#05</code> and <code>#08</code> initially escaped canonical-only <code>DEV-CLI3</code> / <code>DEV-C18</code> and are now caught by <code>DEV-CLI3</code> Clause 6 (<code>PksmRejectedAt</code>).</span>
                 </td>
                 <td class="num"><strong>12</strong></td>
               </tr>
@@ -477,7 +477,7 @@
                 <td><strong>Escapes <code>Symbolic</code><br>(<code>SignalSessionSecure</code> holds)</strong></td>
                 <td>
                   <strong>9 mutants:</strong> <a class="id-chip" href="#syn-01">#01</a>, <a class="id-chip" href="#syn-06">#06</a>, <a class="id-chip" href="#syn-16">#16</a>, <a class="id-chip" href="#syn-17">#17</a>, <a class="id-chip" href="#syn-21">#21</a>, <a class="id-chip" href="#syn-34">#34</a>, <a class="id-chip" href="#syn-35">#35</a>, <a class="id-chip" href="#syn-37">#37</a>, <a class="id-chip" href="#syn-38">#38</a>
-                  <span class="subcat-note">4 SPQR (<code>#01, #16, #17, #38</code>); 2 <code>SIGABRT</code> panics (<code>#21, #37</code>); 3 preconditions (<code>#06, #34, #35</code>).</span>
+                  <span class="subcat-note">4 SPQR (<code>#01, #16, #17, #38</code>); 2 <code>SIGABRT</code> panics (<code>#21, #37</code>); 3 preconditions (<code>#06, #34, #35</code>). All 9 proved as Tier 1a <code>BinaryRefinementRefuted</code>.</span>
                 </td>
                 <td>
                   <strong>4 mutants:</strong> <a class="id-chip" href="#syn-26">#26</a> <em>(Spec Revision: <code>device = 1</code>)</em>; <a class="id-chip" href="#syn-30">#30</a> <em>(<code>DEV-C-PREV</code>)</em>; <a class="id-chip" href="#syn-23">#23</a>, <a class="id-chip" href="#syn-24">#24</a> <em>(timing)</em>.
@@ -486,8 +486,8 @@
               </tr>
               <tr class="row-total">
                 <td>Column Total</td>
-                <td><strong>19 Caught by <code>Computational</code></strong> (<code>76.0%</code> of 25 live)</td>
-                <td><strong>6 Escaping <code>Computational</code></strong></td>
+                <td><strong>21 Caught by <code>Computational</code></strong> (<code>84.0%</code> of 25 live)</td>
+                <td><strong>4 Escaping <code>Computational</code></strong></td>
                 <td class="num">25</td>
               </tr>
             </tbody>
@@ -608,8 +608,8 @@
   <td><a class="index-bug-link" href="#syn-05">KEM Ciphertext Deserialization Accepts Trailing Bytes Beyond Fixed Ciphertext Length</a></td>
   <td><code>kem.rs</code></td>
   <td><span class="port-pill port-exact">Exact</span></td>
-  <td><span class="verdict-pill verdict-caught">Caught Uniquely (¬ SignalSessionSecure)</span></td>
-  <td><span class="verdict-pill verdict-escapes">Escapes (DEV-CLI3 / DEV-C18)</span></td>
+  <td><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></td>
+  <td><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect, DEV-CLI3 Cl. 6)</span></td>
   <td><span class="tag-pattern">In-Scope Symbolic Disproof</span></td>
 </tr>
 <tr data-summary-bug="06">
@@ -635,8 +635,8 @@
   <td><a class="index-bug-link" href="#syn-08">Off-by-One Pre-Kyber Version Check Accepts Version-3 PreKeySignalMessage Envelopes</a></td>
   <td><code>session.rs</code></td>
   <td><span class="port-pill port-port_1to1">1-to-1</span></td>
-  <td><span class="verdict-pill verdict-caught">Caught Uniquely (¬ SignalSessionSecure)</span></td>
-  <td><span class="verdict-pill verdict-escapes">Escapes (DEV-CLI3 / DEV-C18)</span></td>
+  <td><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></td>
+  <td><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect, DEV-CLI3 Cl. 6)</span></td>
   <td><span class="tag-pattern">In-Scope Symbolic Disproof</span></td>
 </tr>
 <tr data-summary-bug="09">
@@ -1018,7 +1018,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Triaged to Comp (SPQR V1; pre-realOpaqueSem)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1104,7 +1104,7 @@
 </div>
   </details>
 </article>
-<article id="syn-02" class="bug-article" data-bug-num="02" data-slug="nsb-syn-02" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#02 syn-02 nsb-syn-02 02-pqxdh-missing-discontinuity-prefix.patch omitted 0xff domain-separation prefix in pqxdh secret concatenation handshake &amp; kem key agreement missing cryptographic domain separation rust/protocol/src/pqxdh.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-pqxdh-kem-ss-omitted (#10) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational on a minimal two-call cli trace ([alice init, alice send]). unlike spqr, kdfextract (hkdf-sha256) and diffiehellman (x25519) are transparent in symbolic/specifications/refinement/concretization.lean and pinned to sha-256 by hooksmatchplaced / realprimsmatch. omitting the 32-byte 0xff discontinuity prefix in pqxdh_initiate changes the hkdf input buffer, so alice&#x27;s call 1 prekeysignalmessage carries a ciphertext body and 8-byte mac tag that no symbolic alicestart step can explain (¬ explains, via the same refutation structure proved for synthetic-pqxdh-kem-ss-omitted). computational&#x27;s libsignal_cli_pq_secure_elf_binary also refutes this mutant twice: clipqxdhelfcorrect rejects the divergent session and wire bytes on init/send, and dropping the 0xff domain separator breaks cross-protocol xeddsa/hkdf separation in keyind. kernel-proved (0 sorry) in buginjection/mutants/natural/bug02/disproof.lean (witness buginjection/mutants/natural/bug02/witness.lean, non-vacuity buginjection/mutants/natural/bug02/nonvacuity.lean, spec half buginjection/proofs/spec/natural02pqxdhmissingdiscontinuityprefix/top.lean, binary half buginjection/proofs/binary/n02pqxdhmissingdiscontinuityprefixcli.lean). the x3dh and pqxdh specifications prepend 32 `0xff` discontinuity bytes before concatenating curve25519 diffie-hellman outputs so hkdf inputs can never collide with `0xfe`-prefixed xeddsa signature transcripts computed under the same `identitykey`. omitting this 32-byte prefix symmetrically in `pqxdh_initiate` and `pqxdh_accept` preserves full handshake interoperability across peers while removing cross-protocol domain separation between identity signatures and handshake key derivation. implementing pqxdh from high-level `dh1 || dh2 || dh3 || dh4 || kem` notation omits the xeddsa discontinuity prefix on the `vec&lt;u8&gt;` buffer. because `secrets` is an untyped byte vector shared by initiator and responder helpers, compilation and round-trip handshakes succeed silently. authentication &amp; confidentiality: breaks cross-protocol domain separation between curve25519 handshake kdf inputs and xeddsa `identitykey` signatures. diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs index 3d9b99d29..01bfe6884 100644 --- a/rust/protocol/src/pqxdh.rs +++ b/rust/protocol/src/pqxdh.rs @@ -195,9 +195,7 @@ pub(crate) fn pqxdh_initiate&lt;r: rng + cryptorng&gt;( parameters: &amp;initiatorparameters, mut csprng: &amp;mut r, ) -&gt; result&lt;initiatoragreement&gt; { - let mut secrets = vec::with_capacity(32 * 6); - - secrets.extend_from_slice(&amp;[0xffu8; 32]); // discontinuity bytes + let mut secrets = vec::with_capacity(32 * 5); secrets.extend_from_slice( &amp;parameters @@ -332,9 +330,7 @@ pub(crate) fn pqxdh_accept(parameters: &amp;recipientparameters) -&gt; result&lt;handshake )); } - let mut secrets = vec::with_capacity(32 * 6); - - secrets.extend_from_slice(&amp;[0xffu8; 32]); // discontinuity bytes + let mut secrets = vec::with_capacity(32 * 5); secrets.extend_from_slice( &amp;parameters ">
+<article id="syn-02" class="bug-article" data-bug-num="02" data-slug="nsb-syn-02" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#02 syn-02 nsb-syn-02 02-pqxdh-missing-discontinuity-prefix.patch omitted 0xff domain-separation prefix in pqxdh secret concatenation handshake &amp; kem key agreement missing cryptographic domain separation rust/protocol/src/pqxdh.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (clipqxdhelfcorrect) cousin of synthetic-pqxdh-kem-ss-omitted (#10) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational on a minimal two-call cli trace ([alice init, alice send]). unlike spqr, kdfextract (hkdf-sha256) and diffiehellman (x25519) are transparent in symbolic/specifications/refinement/concretization.lean and pinned to sha-256 by hooksmatchplaced / realprimsmatch. omitting the 32-byte 0xff discontinuity prefix in pqxdh_initiate changes the hkdf input buffer, so alice&#x27;s call 1 prekeysignalmessage carries a ciphertext body and 8-byte mac tag that no symbolic alicestart step can explain (¬ explains, via the same refutation structure proved for synthetic-pqxdh-kem-ss-omitted). computational&#x27;s libsignal_cli_pq_binary_correct (clipqxdhelfcorrect) rejects the divergent session and wire bytes on init/send; in the l4-decoupled clipqexpwithkeygen security game, however, the mutant remains secure because xeddsa uses sha-512 while pqxdh uses hkdf-sha256, keyind exposes no chosen-message xeddsa signing oracle, and the byte-31 msbs are disjoint at 160 bytes. kernel-proved (0 sorry) in buginjection/mutants/natural/bug02/disproofsymbolic.lean and buginjection/mutants/natural/bug02/disproofcomputational.lean (tier 1a binaryrefinementrefuted; witness buginjection/mutants/natural/bug02/witness.lean, non-vacuity buginjection/mutants/natural/bug02/nonvacuity.lean, spec half buginjection/proofs/spec/natural02pqxdhmissingdiscontinuityprefix/top.lean, binary half buginjection/proofs/binary/n02pqxdhmissingdiscontinuityprefixcli.lean). the x3dh and pqxdh specifications prepend 32 `0xff` discontinuity bytes before concatenating curve25519 diffie-hellman outputs so hkdf inputs can never collide with `0xfe`-prefixed xeddsa signature transcripts computed under the same `identitykey`. omitting this 32-byte prefix symmetrically in `pqxdh_initiate` and `pqxdh_accept` preserves full handshake interoperability across peers while removing cross-protocol domain separation between identity signatures and handshake key derivation. implementing pqxdh from high-level `dh1 || dh2 || dh3 || dh4 || kem` notation omits the xeddsa discontinuity prefix on the `vec&lt;u8&gt;` buffer. because `secrets` is an untyped byte vector shared by initiator and responder helpers, compilation and round-trip handshakes succeed silently. authentication &amp; confidentiality: breaks cross-protocol domain separation between curve25519 handshake kdf inputs and xeddsa `identitykey` signatures. diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs index 3d9b99d29..01bfe6884 100644 --- a/rust/protocol/src/pqxdh.rs +++ b/rust/protocol/src/pqxdh.rs @@ -195,9 +195,7 @@ pub(crate) fn pqxdh_initiate&lt;r: rng + cryptorng&gt;( parameters: &amp;initiatorparameters, mut csprng: &amp;mut r, ) -&gt; result&lt;initiatoragreement&gt; { - let mut secrets = vec::with_capacity(32 * 6); - - secrets.extend_from_slice(&amp;[0xffu8; 32]); // discontinuity bytes + let mut secrets = vec::with_capacity(32 * 5); secrets.extend_from_slice( &amp;parameters @@ -332,9 +330,7 @@ pub(crate) fn pqxdh_accept(parameters: &amp;recipientparameters) -&gt; result&lt;handshake )); } - let mut secrets = vec::with_capacity(32 * 6); - - secrets.extend_from_slice(&amp;[0xffu8; 32]); // discontinuity bytes + let mut secrets = vec::with_capacity(32 * 5); secrets.extend_from_slice( &amp;parameters ">
   <span id="nsb-syn-02" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -1130,7 +1130,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1246,7 +1246,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1323,7 +1323,7 @@
 </div>
   </details>
 </article>
-<article id="syn-04" class="bug-article" data-bug-num="04" data-slug="nsb-syn-04" data-paper-status="out_of_scope" data-bucket="oos_cli_neutralized" data-portability="exact" data-search="#04 syn-04 nsb-syn-04 04-kem-decapsulate-ciphertext-keytype-dispatch.patch kem secretkey decapsulation dispatches on ciphertext keytype without matching keytype handshake &amp; kem key agreement missing algorithm-type binding check rust/protocol/src/kem.rs out_of_scope oos_cli_neutralized neutralized by cli wrapper exact hunk on v0.105.4 compiled no-op (1-variant keytype) no-op in clielfbytes no-op in clielfbytes none why not disproved in symbolic — scope justification (neutralized by libsignal-cli cargo features) although key&lt;secret&gt;::decapsulate is compiled into clielfbytes, third_party/libsignal/libsignal-session/cargo.toml enables neither the optional kyber768 feature nor mlkem1024. consequently, kem::keytype is compiled as a single-variant enum {kyber1024}: ciphertext::deserialize(ct_bytes)? already rejects every leading byte except 0x08 (keytype::kyber1024), making ct.key_type != self.key_type tautologically false on all reachable executions. because the patched function is observationally identical to unmodified v0.105.4 across every possible cli input and file state, both signalsessionsecure and libsignal_cli_pq_secure_elf_binary hold on the mutant binary without vacuity. serialized kem keys and ciphertexts carry a leading `keytype` identifier byte, and `key&lt;secret&gt;::decapsulate` must verify that the incoming ciphertext&#x27;s `keytype` matches the secret key&#x27;s own `keytype` before invoking lattice decapsulation. dispatching via `ct.key_type.parameters().decapsulate(&amp;self.key_data, ct.data)` without checking equality allows an untrusted ciphertext header sharing identical key and ciphertext byte lengths (such as `mlkem1024` vs `kyber1024`) to process secret key material under the wrong fujisaki-okamoto transform. because `ciphertext::deserialize` already validates `ct.key_type` and checks `ct.data` length against `ct.key_type.parameters()`, a developer may assume length checks inside `parameters::decapsulate` prevent algorithm mismatches and dispatch directly on `ct.key_type`. confidentiality: enables cross-algorithm kem secret-key misuse across equal-sized parameter sets instead of failing closed with `wrongkemkeytype`. diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs index 19d192dbd..ba199ae31 100644 --- a/rust/protocol/src/kem.rs +++ b/rust/protocol/src/kem.rs @@ -372,13 +372,7 @@ impl key&lt;secret&gt; { pub fn decapsulate(&amp;self, ct_bytes: &amp;serializedciphertext) -&gt; result&lt;box&lt;[u8]&gt;&gt; { // deserialization checks that the length is correct for the keytype let ct = ciphertext::deserialize(ct_bytes)?; - if ct.key_type != self.key_type { - return err(signalprotocolerror::wrongkemkeytype( - ct.key_type.value(), - self.key_type.value(), - )); - } - self.key_type + ct.key_type .parameters() .decapsulate(&amp;self.key_data, ct.data) } ">
+<article id="syn-04" class="bug-article" data-bug-num="04" data-slug="nsb-syn-04" data-paper-status="out_of_scope" data-bucket="oos_cli_neutralized" data-portability="exact" data-search="#04 syn-04 nsb-syn-04 04-kem-decapsulate-ciphertext-keytype-dispatch.patch kem secretkey decapsulation dispatches on ciphertext keytype without matching keytype handshake &amp; kem key agreement missing algorithm-type binding check rust/protocol/src/kem.rs out_of_scope oos_cli_neutralized neutralized by cli wrapper exact hunk on v0.105.4 compiled no-op (1-variant keytype) no-op in clielfbytes no-op in clielfbytes none why not disproved in symbolic — scope justification (neutralized by libsignal-cli cargo features) although key&lt;secret&gt;::decapsulate is compiled into clielfbytes, third_party/libsignal/libsignal-session/cargo.toml enables neither the optional kyber768 feature nor mlkem1024. consequently, kem::keytype is compiled as a single-variant enum {kyber1024}: ciphertext::deserialize(ct_bytes)? already rejects every leading byte except 0x08 (keytype::kyber1024), making ct.key_type != self.key_type tautologically false on all reachable executions. because the patched function is observationally identical to unmodified v0.105.4 across every possible cli input and file state, both signalsessionsecure and libsignal_cli_pq_binary_correct libsignal_cli_pq_secure_standard_model libsignal_cli_pq_secure_random_oracle_hkdf hold on the mutant binary without vacuity. serialized kem keys and ciphertexts carry a leading `keytype` identifier byte, and `key&lt;secret&gt;::decapsulate` must verify that the incoming ciphertext&#x27;s `keytype` matches the secret key&#x27;s own `keytype` before invoking lattice decapsulation. dispatching via `ct.key_type.parameters().decapsulate(&amp;self.key_data, ct.data)` without checking equality allows an untrusted ciphertext header sharing identical key and ciphertext byte lengths (such as `mlkem1024` vs `kyber1024`) to process secret key material under the wrong fujisaki-okamoto transform. because `ciphertext::deserialize` already validates `ct.key_type` and checks `ct.data` length against `ct.key_type.parameters()`, a developer may assume length checks inside `parameters::decapsulate` prevent algorithm mismatches and dispatch directly on `ct.key_type`. confidentiality: enables cross-algorithm kem secret-key misuse across equal-sized parameter sets instead of failing closed with `wrongkemkeytype`. diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs index 19d192dbd..ba199ae31 100644 --- a/rust/protocol/src/kem.rs +++ b/rust/protocol/src/kem.rs @@ -372,13 +372,7 @@ impl key&lt;secret&gt; { pub fn decapsulate(&amp;self, ct_bytes: &amp;serializedciphertext) -&gt; result&lt;box&lt;[u8]&gt;&gt; { // deserialization checks that the length is correct for the keytype let ct = ciphertext::deserialize(ct_bytes)?; - if ct.key_type != self.key_type { - return err(signalprotocolerror::wrongkemkeytype( - ct.key_type.value(), - self.key_type.value(), - )); - } - self.key_type + ct.key_type .parameters() .decapsulate(&amp;self.key_data, ct.data) } ">
   <span id="nsb-syn-04" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -1349,7 +1349,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1377,7 +1377,7 @@
     </div>
     <div class="cv-triage-body">
       <p>Although Key&lt;Secret&gt;::decapsulate is compiled into cliElfBytes, third_party/libsignal/libsignal-session/Cargo.toml enables neither the optional kyber768 feature nor mlkem1024. Consequently, kem::KeyType is compiled as a single-variant enum {Kyber1024}: Ciphertext::deserialize(ct_bytes)? already rejects every leading byte except 0x08 (KeyType::Kyber1024), making ct.key_type != self.key_type tautologically false on all reachable executions.</p>
-      <p>Because the patched function is observationally identical to unmodified v0.105.4 across every possible CLI input and file state, both SignalSessionSecure and libsignal_cli_pq_secure_elf_binary hold on the mutant binary without vacuity.</p>
+      <p>Because the patched function is observationally identical to unmodified v0.105.4 across every possible CLI input and file state, both SignalSessionSecure and libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf hold on the mutant binary without vacuity.</p>
     </div>
   </div>
 
@@ -1432,7 +1432,7 @@
 </div>
   </details>
 </article>
-<article id="syn-05" class="bug-article" data-bug-num="05" data-slug="nsb-syn-05" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#05 syn-05 nsb-syn-05 05-kem-ciphertext-prefix-slice.patch kem ciphertext deserialization accepts trailing bytes beyond fixed ciphertext length handshake &amp; kem key agreement relaxed inequality bound (`&lt;` instead of `!=`) with prefix slicing rust/protocol/src/kem.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (caught uniquely by symbolic) caught uniquely (¬ signalsessionsecure) escapes (dev-cli3 / dev-c18) none (new symbolic-only canary) symbolic disproof mechanism &amp; bidirectional complementarity (caught uniquely by symbolic — proved, 0 sorry) caught uniquely by symbolic while escaping computational—showcasing the reverse direction of our two-theorem complementarity. symbolic&#x27;s validcall and parseprekeywire (wireformat.lean:284–309) admit arbitrary prost-decoded prekeysignalmessage envelopes, including a 1,570-byte kyber_ciphertext formed by appending a trailing byte (0x08 || ct_1568 || 0x42) onto alice&#x27;s honest handshake packet. mutant bob slices &amp;value[1..=ct_len], decapsulates ct_1568 to the real shared secret, verifies the inner mac, and exits 0; in symbolic, hooksmatchinterpretation pins kyberdecapssymbol only on canonical 1,568-byte ciphertexts, so bobstart rejects and signalsessionsecure fails. in computational, by contrast, dev-cli3 and bhdecodeprekeymsge (dev-c18) restrict incoming tag-3 frames to canonical v4 prekeymessagefields with kyber_ciphertext.len = 1569 before invoking clirunelf, placing non-canonical outer kem slices outside computational&#x27;s input domain. kernel-proved (0 sorry) in buginjection/mutants/natural/bug05/disproof.lean (witness buginjection/mutants/natural/bug05/witness.lean, non-vacuity buginjection/mutants/natural/bug05/nonvacuity.lean, spec half buginjection/proofs/spec/natural05kemciphertextprefixslice/top.lean, binary half buginjection/proofs/binary/n05kemciphertextprefixslicecli.lean). in `prekeysignalmessage`, the outer `kyber_ciphertext` field is not directly covered by the inner `signalmessage` mac; instead, kem implicit rejection binds the exact fixed-length ciphertext bytes to the derived handshake secret. checking only `value.len() &lt; ct_len + 1` and slicing `&amp;value[1..=ct_len]` ignores arbitrary trailing bytes appended to `kyber_ciphertext`, permitting wire-level envelope malleation that still decapsulates to the identical shared secret and passes inner mac verification. defensive binary parsers commonly guard minimum buffer length with `&lt;` before slicing the expected fixed-size payload `&amp;value[1..=ct_len]`. the slice has the exact `&amp;[u8]` length expected by `libcrux_ml_kem`, so compilation and all valid-length kem tests pass. authentication / envelope non-malleability: permits unauthenticated trailing-byte malleation on `prekeysignalmessage` kem ciphertexts. diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs index 19d192dbd..dcab0bdbf 100644 --- a/rust/protocol/src/kem.rs +++ b/rust/protocol/src/kem.rs @@ -491,7 +491,8 @@ impl&lt;&#x27;a&gt; ciphertext&lt;&#x27;a&gt; { return err(signalprotocolerror::nokeytypeidentifier); } let key_type = keytype::try_from(value[0])?; - if value.len() != key_type.parameters().ciphertext_length() + 1 { + let ct_len = key_type.parameters().ciphertext_length(); + if value.len() &lt; ct_len + 1 { return err(signalprotocolerror::badkemciphertextlength( key_type, value.len(), @@ -499,7 +500,7 @@ impl&lt;&#x27;a&gt; ciphertext&lt;&#x27;a&gt; { } ok(ciphertext { key_type, - data: &amp;value[1..], + data: &amp;value[1..=ct_len], }) } ">
+<article id="syn-05" class="bug-article" data-bug-num="05" data-slug="nsb-syn-05" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#05 syn-05 nsb-syn-05 05-kem-ciphertext-prefix-slice.patch kem ciphertext deserialization accepts trailing bytes beyond fixed ciphertext length handshake &amp; kem key agreement relaxed inequality bound (`&lt;` instead of `!=`) with prefix slicing rust/protocol/src/kem.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (caught by symbolic &amp; computational) caught (¬ signalsessionsecure) caught (clipqxdhelfcorrect, dev-cli3 cl. 6) none (originally symbolic-only; closed in computational by dev-cli3 clause 6) symbolic &amp; computational disproof mechanisms (proved, 0 sorry) caught by both symbolic and computational. symbolic&#x27;s validcall and parseprekeywire (wireformat.lean:284–309) admit arbitrary prost-decoded prekeysignalmessage envelopes, including a 1,570-byte kyber_ciphertext formed by appending a trailing byte (0x08 || ct_1568 || 0x42) onto alice&#x27;s honest handshake packet. mutant bob slices &amp;value[1..=ct_len], decapsulates ct_1568 to the real shared secret, verifies the inner mac, and exits 0; in symbolic, hooksmatchinterpretation pins kyberdecapssymbol only on canonical 1,568-byte ciphertexts, so bobstart rejects and signalsessionsecure fails. in computational, #05 initially escaped canonical-only dev-cli3 / dev-c18 (kyber_ciphertext.len = 1569), after which dev-cli3 was tightened with clause 6 (pksmrejectedat, pksmparse.lean) requiring exit 1 on bad-length kyber_ciphertext frames with trailing bytes. kernel-proved (0 sorry) in buginjection/mutants/natural/bug05/disproofsymbolic.lean (symbolic; witness buginjection/mutants/natural/bug05/witness.lean, non-vacuity buginjection/mutants/natural/bug05/nonvacuity.lean, spec half buginjection/proofs/spec/natural05kemciphertextprefixslice/top.lean, binary half buginjection/proofs/binary/n05kemciphertextprefixslicecli.lean) and buginjection/mutants/natural/bug05/disproofcomputational.lean (computational tier 1a binaryrefinementrefuted). in `prekeysignalmessage`, the outer `kyber_ciphertext` field is not directly covered by the inner `signalmessage` mac; instead, kem implicit rejection binds the exact fixed-length ciphertext bytes to the derived handshake secret. checking only `value.len() &lt; ct_len + 1` and slicing `&amp;value[1..=ct_len]` ignores arbitrary trailing bytes appended to `kyber_ciphertext`, permitting wire-level envelope malleation that still decapsulates to the identical shared secret and passes inner mac verification. defensive binary parsers commonly guard minimum buffer length with `&lt;` before slicing the expected fixed-size payload `&amp;value[1..=ct_len]`. the slice has the exact `&amp;[u8]` length expected by `libcrux_ml_kem`, so compilation and all valid-length kem tests pass. authentication / envelope non-malleability: permits unauthenticated trailing-byte malleation on `prekeysignalmessage` kem ciphertexts. diff --git a/rust/protocol/src/kem.rs b/rust/protocol/src/kem.rs index 19d192dbd..dcab0bdbf 100644 --- a/rust/protocol/src/kem.rs +++ b/rust/protocol/src/kem.rs @@ -491,7 +491,8 @@ impl&lt;&#x27;a&gt; ciphertext&lt;&#x27;a&gt; { return err(signalprotocolerror::nokeytypeidentifier); } let key_type = keytype::try_from(value[0])?; - if value.len() != key_type.parameters().ciphertext_length() + 1 { + let ct_len = key_type.parameters().ciphertext_length(); + if value.len() &lt; ct_len + 1 { return err(signalprotocolerror::badkemciphertextlength( key_type, value.len(), @@ -499,7 +500,7 @@ impl&lt;&#x27;a&gt; ciphertext&lt;&#x27;a&gt; { } ok(ciphertext { key_type, - data: &amp;value[1..], + data: &amp;value[1..=ct_len], }) } ">
   <span id="nsb-syn-05" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -1441,7 +1441,7 @@
       <span class="port-pill port-exact">Exact Hunk on v0.105.4</span>
       <span class="tag-family">Handshake &amp; KEM Key Agreement</span>
     </div>
-    <span class="tag-source">Live in libsignal-cli (Caught uniquely by Symbolic)</span>
+    <span class="tag-source">Live in libsignal-cli (Caught by Symbolic &amp; Computational)</span>
   </div>
   <h3 class="bug-title"><a class="bug-title-anchor" href="#syn-05">KEM Ciphertext Deserialization Accepts Trailing Bytes Beyond Fixed Ciphertext Length<span class="bug-anchor-hash" aria-hidden="true">#</span></a></h3>
   <dl class="bug-meta-grid">
@@ -1455,15 +1455,15 @@
     </div>
     <div class="bug-meta-item">
       <dt class="bug-meta-label">Symbolic (<code>SignalSessionSecure</code>)</dt>
-      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught Uniquely (¬ SignalSessionSecure)</span></dd>
+      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
-      <dd class="bug-meta-value"><span class="verdict-pill verdict-escapes">Escapes (DEV-CLI3 / DEV-C18)</span></dd>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
+      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect, DEV-CLI3 Cl. 6)</span></dd>
     </div>
     <div class="bug-meta-item">
       <dt class="bug-meta-label">Existing Mutant Overlap</dt>
-      <dd class="bug-meta-value">None (New Symbolic-only canary)</dd>
+      <dd class="bug-meta-value">None (Originally Symbolic-only; closed in Computational by DEV-CLI3 Clause 6)</dd>
     </div>
     <div class="bug-meta-item">
       <dt class="bug-meta-label">Safe-Rust Error Pattern</dt>
@@ -1481,12 +1481,12 @@
 
   <div class="cv-triage-box box-in-scope">
     <div class="cv-triage-header">
-      <span>Symbolic Disproof Mechanism &amp; Bidirectional Complementarity (Caught Uniquely by Symbolic &mdash; Proved, 0 sorry)</span>
+      <span>Symbolic &amp; Computational Disproof Mechanisms (Proved, 0 sorry)</span>
       <span><code>BugInjection/Mutants/Natural/bugs.toml</code> &middot; <code>in_scope</code></span>
     </div>
     <div class="cv-triage-body">
-      <p>Caught uniquely by Symbolic while escaping Computational—showcasing the reverse direction of our two-theorem complementarity. Symbolic&#x27;s ValidCall and parsePreKeyWire (WireFormat.lean:284–309) admit arbitrary prost-decoded PreKeySignalMessage envelopes, including a 1,570-byte kyber_ciphertext formed by appending a trailing byte (0x08 || ct_1568 || 0x42) onto Alice&#x27;s honest handshake packet. Mutant Bob slices &amp;value[1..=ct_len], decapsulates ct_1568 to the real shared secret, verifies the inner MAC, and exits 0; in Symbolic, HooksMatchInterpretation pins kyberDecapsSymbol only on canonical 1,568-byte ciphertexts, so bobStart rejects and SignalSessionSecure fails.</p>
-      <p>In Computational, by contrast, DEV-CLI3 and bhDecodePreKeyMsgE (DEV-C18) restrict incoming tag-3 frames to canonical v4 PreKeyMessageFields with kyber_ciphertext.len = 1569 before invoking cliRunElf, placing non-canonical outer KEM slices outside Computational&#x27;s input domain. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug05/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug05/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug05/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural05KemCiphertextPrefixSlice/Top.lean, binary half BugInjection/Proofs/Binary/N05KemCiphertextPrefixSliceCli.lean).</p>
+      <p>Caught by both Symbolic and Computational. Symbolic&#x27;s ValidCall and parsePreKeyWire (WireFormat.lean:284–309) admit arbitrary prost-decoded PreKeySignalMessage envelopes, including a 1,570-byte kyber_ciphertext formed by appending a trailing byte (0x08 || ct_1568 || 0x42) onto Alice&#x27;s honest handshake packet. Mutant Bob slices &amp;value[1..=ct_len], decapsulates ct_1568 to the real shared secret, verifies the inner MAC, and exits 0; in Symbolic, HooksMatchInterpretation pins kyberDecapsSymbol only on canonical 1,568-byte ciphertexts, so bobStart rejects and SignalSessionSecure fails.</p>
+      <p>In Computational, #05 initially escaped canonical-only DEV-CLI3 / DEV-C18, after which DEV-CLI3 was tightened with Clause 6 (PksmRejectedAt, PksmParse.lean) requiring exit 1 on bad-length kyber_ciphertext frames with trailing bytes. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug05/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug05/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -1571,7 +1571,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Escapes Symbolic (DEV-PQS-BUNDLE)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1679,7 +1679,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -1756,7 +1756,7 @@
 </div>
   </details>
 </article>
-<article id="syn-08" class="bug-article" data-bug-num="08" data-slug="nsb-syn-08" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="port_1to1" data-search="#08 syn-08 nsb-syn-08 08-prekey-version-lt-bound.patch off-by-one pre-kyber version check accepts version-3 prekeysignalmessage envelopes session &amp; prekey state management off-by-one boundary comparison (`&lt;` instead of `==`) rust/protocol/src/session.rs in_scope in_scope_symbolic in-scope symbolic disproof 1-to-1 backport to v0.105.4 live in libsignal-cli (caught uniquely by symbolic) caught uniquely (¬ signalsessionsecure) escapes (dev-cli3 / dev-c18) semantic duplicate of synthetic-prekey-start-v3-accept (#14) symbolic disproof mechanism &amp; bidirectional complementarity (caught uniquely by symbolic — proved, 0 sorry) ports 1-to-1 to process_prekey_impl in v0.105.4 (rust/protocol/src/session.rs:124). because prekeysignalmessage::try_from already rejects message_version() &lt; 3 at wire-parse time, replacing message.message_version() == ciphertext_message_pre_kyber_version with &lt; is semantically identical to deleting the v3 rejection gate altogether (synthetic-prekey-start-v3-accept). when an active attacker downgrades the outer version byte of alice&#x27;s prekeysignalmessage from 0x44 to 0x33, mutant bob accepts and exits 0, violating symbolic&#x27;s p.version = 4 requirement in bytesmatchentry and nexteventcollides (already kernel-proved for synthetic-prekey-start-v3-accept). like #05, this bug escapes computational because dev-cli3 / dev-c18 filter out non-0x44 outer prekeysignalmessage frames prior to binary execution. kernel-proved (0 sorry) in buginjection/mutants/natural/bug08/disproof.lean (witness buginjection/mutants/natural/bug08/witness.lean, non-vacuity buginjection/mutants/natural/bug08/nonvacuity.lean, spec half buginjection/proofs/spec/natural08prekeyversionltbound/top.lean, binary half buginjection/proofs/binary/n08prekeyversionltboundcli.lean). `prekeysignalmessage::try_from` still parses version-3 (`ciphertext_message_pre_kyber_version`) wire envelopes for structural error classification, relying on `build_prekey_session_inner` to reject `message_version() == ciphertext_message_pre_kyber_version` before session setup. using `&lt;` instead of `==` duplicates the lower-bound check already performed in `prekeysignalmessage::try_from` and leaves version-3 outer `prekeysignalmessage` headers accepted whenever kyber fields are present, enabling unauthenticated outer version-byte malleation. in `protocol.rs`, `ciphertext_message_pre_kyber_version` is checked with `&lt; ciphertext_message_pre_kyber_version` to reject legacy v2 ciphertexts. reusing `&lt;` in `build_prekey_session_inner` compiles cleanly on `u8` versions while failing to reject version 3 itself. authentication / downgrade surface: accepts version-3 outer `prekeysignalmessage` envelopes past the pqxdh mandatory-version gate. diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs index 70306d397..97356a57e 100644 --- a/rust/protocol/src/session.rs +++ b/rust/protocol/src/session.rs @@ -133,7 +133,7 @@ async fn build_prekey_session_inner( // the incoming prekey message&#x27;s base (ephemeral) key serves as the session id. let incoming_session_id = message.base_key().serialize(); - if message.message_version() == ciphertext_message_pre_kyber_version { + if message.message_version() &lt; ciphertext_message_pre_kyber_version { // specifically return invalidmessage here rather than legacyciphertextversion; the signal // android app treats legacyciphertextversion as a structural issue rather than a retryable // one, and won&#x27;t cause the sender and receiver to move over to a pqxdh session. ">
+<article id="syn-08" class="bug-article" data-bug-num="08" data-slug="nsb-syn-08" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="port_1to1" data-search="#08 syn-08 nsb-syn-08 08-prekey-version-lt-bound.patch off-by-one pre-kyber version check accepts version-3 prekeysignalmessage envelopes session &amp; prekey state management off-by-one boundary comparison (`&lt;` instead of `==`) rust/protocol/src/session.rs in_scope in_scope_symbolic in-scope symbolic disproof 1-to-1 backport to v0.105.4 live in libsignal-cli (caught by symbolic &amp; computational) caught (¬ signalsessionsecure) caught (clipqxdhelfcorrect, dev-cli3 cl. 6) semantic duplicate of synthetic-prekey-start-v3-accept (#14) symbolic &amp; computational disproof mechanisms (proved, 0 sorry) ports 1-to-1 to process_prekey_impl in v0.105.4 (rust/protocol/src/session.rs:124). because prekeysignalmessage::try_from already rejects message_version() &lt; 3 at wire-parse time, replacing message.message_version() == ciphertext_message_pre_kyber_version with &lt; is semantically identical to deleting the v3 rejection gate altogether (synthetic-prekey-start-v3-accept). when an active attacker downgrades the outer version byte of alice&#x27;s prekeysignalmessage from 0x44 to 0x33, mutant bob accepts and exits 0, violating symbolic&#x27;s p.version = 4 requirement in bytesmatchentry and nexteventcollides (already kernel-proved for synthetic-prekey-start-v3-accept). in computational, like #05, #08 initially escaped canonical-only dev-cli3 / dev-c18, and is now caught under tightened dev-cli3 clause 6 (pksmrejectedat, pksmparse.lean), which requires exit 1 on downgraded version &lt; 4 outer prekeysignalmessage frames such as 0x33. kernel-proved (0 sorry) in buginjection/mutants/natural/bug08/disproofsymbolic.lean (symbolic; witness buginjection/mutants/natural/bug08/witness.lean, non-vacuity buginjection/mutants/natural/bug08/nonvacuity.lean, spec half buginjection/proofs/spec/natural08prekeyversionltbound/top.lean, binary half buginjection/proofs/binary/n08prekeyversionltboundcli.lean) and buginjection/mutants/natural/bug08/disproofcomputational.lean (computational tier 1a binaryrefinementrefuted). `prekeysignalmessage::try_from` still parses version-3 (`ciphertext_message_pre_kyber_version`) wire envelopes for structural error classification, relying on `build_prekey_session_inner` to reject `message_version() == ciphertext_message_pre_kyber_version` before session setup. using `&lt;` instead of `==` duplicates the lower-bound check already performed in `prekeysignalmessage::try_from` and leaves version-3 outer `prekeysignalmessage` headers accepted whenever kyber fields are present, enabling unauthenticated outer version-byte malleation. in `protocol.rs`, `ciphertext_message_pre_kyber_version` is checked with `&lt; ciphertext_message_pre_kyber_version` to reject legacy v2 ciphertexts. reusing `&lt;` in `build_prekey_session_inner` compiles cleanly on `u8` versions while failing to reject version 3 itself. authentication / downgrade surface: accepts version-3 outer `prekeysignalmessage` envelopes past the pqxdh mandatory-version gate. diff --git a/rust/protocol/src/session.rs b/rust/protocol/src/session.rs index 70306d397..97356a57e 100644 --- a/rust/protocol/src/session.rs +++ b/rust/protocol/src/session.rs @@ -133,7 +133,7 @@ async fn build_prekey_session_inner( // the incoming prekey message&#x27;s base (ephemeral) key serves as the session id. let incoming_session_id = message.base_key().serialize(); - if message.message_version() == ciphertext_message_pre_kyber_version { + if message.message_version() &lt; ciphertext_message_pre_kyber_version { // specifically return invalidmessage here rather than legacyciphertextversion; the signal // android app treats legacyciphertextversion as a structural issue rather than a retryable // one, and won&#x27;t cause the sender and receiver to move over to a pqxdh session. ">
   <span id="nsb-syn-08" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -1765,7 +1765,7 @@
       <span class="port-pill port-port_1to1">1-to-1 Backport to v0.105.4</span>
       <span class="tag-family">Session &amp; PreKey State Management</span>
     </div>
-    <span class="tag-source">Live in libsignal-cli (Caught uniquely by Symbolic)</span>
+    <span class="tag-source">Live in libsignal-cli (Caught by Symbolic &amp; Computational)</span>
   </div>
   <h3 class="bug-title"><a class="bug-title-anchor" href="#syn-08">Off-by-One Pre-Kyber Version Check Accepts Version-3 PreKeySignalMessage Envelopes<span class="bug-anchor-hash" aria-hidden="true">#</span></a></h3>
   <dl class="bug-meta-grid">
@@ -1779,11 +1779,11 @@
     </div>
     <div class="bug-meta-item">
       <dt class="bug-meta-label">Symbolic (<code>SignalSessionSecure</code>)</dt>
-      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught Uniquely (¬ SignalSessionSecure)</span></dd>
+      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
-      <dd class="bug-meta-value"><span class="verdict-pill verdict-escapes">Escapes (DEV-CLI3 / DEV-C18)</span></dd>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
+      <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect, DEV-CLI3 Cl. 6)</span></dd>
     </div>
     <div class="bug-meta-item">
       <dt class="bug-meta-label">Existing Mutant Overlap</dt>
@@ -1805,12 +1805,12 @@
 
   <div class="cv-triage-box box-in-scope">
     <div class="cv-triage-header">
-      <span>Symbolic Disproof Mechanism &amp; Bidirectional Complementarity (Caught Uniquely by Symbolic &mdash; Proved, 0 sorry)</span>
+      <span>Symbolic &amp; Computational Disproof Mechanisms (Proved, 0 sorry)</span>
       <span><code>BugInjection/Mutants/Natural/bugs.toml</code> &middot; <code>in_scope</code></span>
     </div>
     <div class="cv-triage-body">
       <p>Ports 1-to-1 to process_prekey_impl in v0.105.4 (rust/protocol/src/session.rs:124). Because PreKeySignalMessage::try_from already rejects message_version() &lt; 3 at wire-parse time, replacing message.message_version() == CIPHERTEXT_MESSAGE_PRE_KYBER_VERSION with &lt; is semantically identical to deleting the v3 rejection gate altogether (synthetic-prekey-start-v3-accept). When an active attacker downgrades the outer version byte of Alice&#x27;s PreKeySignalMessage from 0x44 to 0x33, mutant Bob accepts and exits 0, violating Symbolic&#x27;s p.version = 4 requirement in BytesMatchEntry and NextEventCollides (already kernel-proved for synthetic-prekey-start-v3-accept).</p>
-      <p>Like #05, this bug escapes Computational because DEV-CLI3 / DEV-C18 filter out non-0x44 outer PreKeySignalMessage frames prior to binary execution. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug08/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug08/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug08/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural08PrekeyVersionLtBound/Top.lean, binary half BugInjection/Proofs/Binary/N08PrekeyVersionLtBoundCli.lean).</p>
+      <p>In Computational, like #05, #08 initially escaped canonical-only DEV-CLI3 / DEV-C18, and is now caught under tightened DEV-CLI3 Clause 6 (PksmRejectedAt, PksmParse.lean), which requires exit 1 on downgraded version &lt; 4 outer PreKeySignalMessage frames such as 0x33. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug08/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug08/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -1885,7 +1885,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2009,7 +2009,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2147,7 +2147,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2266,7 +2266,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2381,7 +2381,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2488,7 +2488,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2606,7 +2606,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2682,7 +2682,7 @@
 </div>
   </details>
 </article>
-<article id="syn-16" class="bug-article" data-bug-num="16" data-slug="nsb-syn-16" data-paper-status="out_of_scope" data-bucket="oos_computational" data-portability="exact" data-search="#16 syn-16 nsb-syn-16 16-spqr-message-key-salt-omitted.patch messagekeygenerator drops spqr post-quantum key salt during hkdf message key derivation symmetric key schedule &amp; pq mixing dropped optional cryptographic salt parameter (`none` instead of `pqr_key.as_deref()`) rust/protocol/src/ratchet/keys.rs out_of_scope oos_computational caught by computational (spqr) exact hunk on v0.105.4 live in libsignal-cli triaged to comp (spqr v1; pre-realopaquesem) caught (clipqxdhelfcorrect) exact match to computational mutant c01 (spqr-key-drop) why not disproved in symbolic — scope justification (exact match to c01 spqr-key-drop; caught by computational) mutant #16 independently rediscovers spqr-key-drop (documented in buginjection/mutants/synthetic/readme.md): messagekeygenerator::generate_keys passes none instead of pqr_key.as_deref() to messagekeys::derive_keys. triaged to computational (computational_only_spqr, as existential opaquesymbolsemantics permitted s.sendkey := [] and s.recvkey := [] prior to realopaquesem closing all 11 fields of opaquesymbolsemantics—including s.sendkey := realspqrsendkeykg and s.recvkey := realspqrrecvkeykg—in signalsessionsecure). computational&#x27;s clipqxdhelfcorrect (libsignal_cli_pq_secure_elf_binary in computational/theorems/main.lean) pins concrete libsignalspqrv1, which emits a non-empty 32-byte ml-kem-768 pqr_key on alice&#x27;s first send and immediately refutes the mutant&#x27;s call 1 ciphertext and mac. in the triple ratchet, `chainkey::message_keys()` defers final key expansion as a `messagekeygenerator::seed` so each incoming or outgoing message can mix the sparse post-quantum ratchet (`spqr`) output `pqr_key` into `messagekeys::derive_keys` as the hkdf-sha256 salt. passing `none` instead of `pqr_key.as_deref()` in the `self::seed` branch causes both endpoints to derive identical `cipher_key`, `mac_key`, and `iv` material solely from the classical double ratchet seed. non-empty spqr payloads still travel on the wire and update serialized spqr state, yet post-quantum break-in recovery is completely bypassed. `messagekeys::derive_keys` accepts `optional_salt: option&lt;&amp;[u8]&gt;`, and `pqr_key` is still referenced in the adjacent `self::keys` arm via `assert!(pqr_key.is_none())`. leaving `none` as the salt argument in `self::seed` triggers zero unused-variable warnings and preserves symmetric interoperability across all tests. confidentiality &amp; post-compromise security: completely bypasses spqr post-quantum ratchet key mixing in all 1:1 message encryption and authentication keys. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..33a70d99a 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -32,7 +32,7 @@ impl messagekeygenerator { pub(crate) fn generate_keys(self, pqr_key: spqr::messagekey) -&gt; messagekeys { match self { self::seed((seed, counter)) =&gt; { - messagekeys::derive_keys(&amp;seed, pqr_key.as_deref(), counter) + messagekeys::derive_keys(&amp;seed, none, counter) } self::keys(k) =&gt; { // pqr keys should only be set for newer sessions, and in ">
+<article id="syn-16" class="bug-article" data-bug-num="16" data-slug="nsb-syn-16" data-paper-status="out_of_scope" data-bucket="oos_computational" data-portability="exact" data-search="#16 syn-16 nsb-syn-16 16-spqr-message-key-salt-omitted.patch messagekeygenerator drops spqr post-quantum key salt during hkdf message key derivation symmetric key schedule &amp; pq mixing dropped optional cryptographic salt parameter (`none` instead of `pqr_key.as_deref()`) rust/protocol/src/ratchet/keys.rs out_of_scope oos_computational caught by computational (spqr) exact hunk on v0.105.4 live in libsignal-cli triaged to comp (spqr v1; pre-realopaquesem) caught (clipqxdhelfcorrect) exact match to computational mutant c01 (spqr-key-drop) why not disproved in symbolic — scope justification (exact match to c01 spqr-key-drop; caught by computational) mutant #16 independently rediscovers spqr-key-drop (documented in buginjection/mutants/synthetic/readme.md): messagekeygenerator::generate_keys passes none instead of pqr_key.as_deref() to messagekeys::derive_keys. triaged to computational (computational_only_spqr, as existential opaquesymbolsemantics permitted s.sendkey := [] and s.recvkey := [] prior to realopaquesem closing all 11 fields of opaquesymbolsemantics—including s.sendkey := realspqrsendkeykg and s.recvkey := realspqrrecvkeykg—in signalsessionsecure). computational&#x27;s clipqxdhelfcorrect (libsignal_cli_pq_binary_correct in computational/theorems/main.lean) pins concrete libsignalspqrv1, which emits a non-empty 32-byte ml-kem-768 pqr_key on alice&#x27;s first send and immediately refutes the mutant&#x27;s call 1 ciphertext and mac (kernel-proved tier 1a in buginjection/mutants/natural/bug16/disproofcomputational.lean). in the triple ratchet, `chainkey::message_keys()` defers final key expansion as a `messagekeygenerator::seed` so each incoming or outgoing message can mix the sparse post-quantum ratchet (`spqr`) output `pqr_key` into `messagekeys::derive_keys` as the hkdf-sha256 salt. passing `none` instead of `pqr_key.as_deref()` in the `self::seed` branch causes both endpoints to derive identical `cipher_key`, `mac_key`, and `iv` material solely from the classical double ratchet seed. non-empty spqr payloads still travel on the wire and update serialized spqr state, yet post-quantum break-in recovery is completely bypassed. `messagekeys::derive_keys` accepts `optional_salt: option&lt;&amp;[u8]&gt;`, and `pqr_key` is still referenced in the adjacent `self::keys` arm via `assert!(pqr_key.is_none())`. leaving `none` as the salt argument in `self::seed` triggers zero unused-variable warnings and preserves symmetric interoperability across all tests. confidentiality &amp; post-compromise security: completely bypasses spqr post-quantum ratchet key mixing in all 1:1 message encryption and authentication keys. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..33a70d99a 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -32,7 +32,7 @@ impl messagekeygenerator { pub(crate) fn generate_keys(self, pqr_key: spqr::messagekey) -&gt; messagekeys { match self { self::seed((seed, counter)) =&gt; { - messagekeys::derive_keys(&amp;seed, pqr_key.as_deref(), counter) + messagekeys::derive_keys(&amp;seed, none, counter) } self::keys(k) =&gt; { // pqr keys should only be set for newer sessions, and in ">
   <span id="nsb-syn-16" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -2708,7 +2708,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Triaged to Comp (SPQR V1; pre-realOpaqueSem)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2736,7 +2736,7 @@
     </div>
     <div class="cv-triage-body">
       <p>Mutant #16 independently rediscovers spqr-key-drop (documented in BugInjection/Mutants/Synthetic/README.md): MessageKeyGenerator::generate_keys passes None instead of pqr_key.as_deref() to MessageKeys::derive_keys. Triaged to Computational (<code>computational_only_spqr</code>, as existential <code>OpaqueSymbolSemantics</code> permitted <code>S.sendKey := []</code> and <code>S.recvKey := []</code> prior to closed <code>realOpaqueSem</code> fixing <code>S.sendKey := realSpqrSendKeyKg</code> and <code>S.recvKey := realSpqrRecvKeyKg</code> in <code>SignalSessionSecure</code>).</p>
-      <p>Computational&#x27;s CliPqxdhElfCorrect (libsignal_cli_pq_secure_elf_binary in Computational/Theorems/Main.lean) pins concrete LibsignalSpqrV1, which emits a non-empty 32-byte ML-KEM-768 pqr_key on Alice&#x27;s first send and immediately refutes the mutant&#x27;s Call 1 ciphertext and MAC.</p>
+      <p>Computational&#x27;s CliPqxdhElfCorrect (libsignal_cli_pq_binary_correct in Computational/Theorems/Main.lean) pins concrete LibsignalSpqrV1, which emits a non-empty 32-byte ML-KEM-768 pqr_key on Alice&#x27;s first send and immediately refutes the mutant&#x27;s Call 1 ciphertext and MAC (kernel-proved Tier 1a in BugInjection/Mutants/Natural/Bug16/DisproofComputational.lean).</p>
     </div>
   </div>
 
@@ -2811,7 +2811,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Triaged to Comp (SPQR V1; pre-realOpaqueSem)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -2897,7 +2897,7 @@
 </div>
   </details>
 </article>
-<article id="syn-18" class="bug-article" data-bug-num="18" data-slug="nsb-syn-18" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#18 syn-18 nsb-syn-18 18-chain-key-hmac-swapped-key-and-seed.patch swapped hmac-sha256 key and seed slices in chainkey symmetric ratchet derivation symmetric key schedule &amp; pq mixing wrong argument order of identical types (`&amp;[u8]` key vs `&amp;[u8]` input) rust/protocol/src/ratchet/keys.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) none (new symmetric-ratchet kdf mutant) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught immediately on call 1 ([alice init, alice send]) by both symbolic and computational. because chainkey::calculate_base_material swaps the hmac-sha256 key and message arguments—keying hmac with the public 1-byte constant [0x01] or [0x02] over self.key—alice&#x27;s first send derives hmac([0x01], ck_0) instead of hmac(ck_0, [0x01]). transparent kdfextract in symbolic (concretization.lean) pins hmac-sha256 byte-for-byte via hooksmatchplaced, so no symbolic alicestart step explains alice&#x27;s call 1 ciphertext or mac. in computational, the mutant violates both clipqxdhelfcorrect on call 1 and clipqxdhelfsecureabstract (since hmac keyed with a public constant [0x01] is completely invertible/predictable from ck rather than a prf). kernel-proved (0 sorry) in buginjection/mutants/natural/bug18/disproof.lean (witness buginjection/mutants/natural/bug18/witness.lean, non-vacuity buginjection/mutants/natural/bug18/nonvacuity.lean, spec half buginjection/proofs/spec/natural18chainkeyhmacswappedkeyandseed/top.lean, binary half buginjection/proofs/binary/n18chainkeyhmacswappedkeyandseedcli.lean). each symmetric double ratchet step derives message seeds and next chain keys via `chainkey::calculate_base_material`, which must evaluate `hmac-sha256(key = chain_key, input = [0x01])` and `hmac-sha256(key = chain_key, input = [0x02])` so the secret 256-bit chain key keys the pseudorandom function. calling `crypto::hmac_sha256(&amp;seed, &amp;self.key)` swaps the two slices, keying hmac-sha256 with a known 1-byte constant (`0x01` or `0x02`) and hashing the secret chain key as the message input instead of evaluating a secret-keyed prf. elsewhere in `ratchet/keys.rs`, `hkdf::&lt;sha256&gt;::new(salt, ikm)` places the domain salt first and the secret input key material second. reversing `(&amp;self.key, &amp;seed)` in `crypto::hmac_sha256(key: &amp;[u8], input: &amp;[u8])` coerces both fixed-size byte arrays to `&amp;[u8]` with zero compiler warnings. forward secrecy &amp; key schedule soundness: replaces the secret-keyed symmetric ratchet prf with a public constant-keyed hash evaluation. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..c3d8271be 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -178,7 +178,7 @@ impl chainkey { fn calculate_base_material(&amp;self, seed: [u8; 1]) -&gt; [u8; 32] { let _trace = libsignal_debug::trace_block!(&quot;keys::calculate_base_material&quot;); - crypto::hmac_sha256(&amp;self.key, &amp;seed) + crypto::hmac_sha256(&amp;seed, &amp;self.key) } } ">
+<article id="syn-18" class="bug-article" data-bug-num="18" data-slug="nsb-syn-18" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#18 syn-18 nsb-syn-18 18-chain-key-hmac-swapped-key-and-seed.patch swapped hmac-sha256 key and seed slices in chainkey symmetric ratchet derivation symmetric key schedule &amp; pq mixing wrong argument order of identical types (`&amp;[u8]` key vs `&amp;[u8]` input) rust/protocol/src/ratchet/keys.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (clipqxdhelfcorrect) none (new symmetric-ratchet kdf mutant) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught immediately on call 1 ([alice init, alice send]) by both symbolic and computational. because chainkey::calculate_base_material swaps the hmac-sha256 key and message arguments—keying hmac with the public 1-byte constant [0x01] or [0x02] over self.key—alice&#x27;s first send derives hmac([0x01], ck_0) instead of hmac(ck_0, [0x01]). transparent kdfextract in symbolic (concretization.lean) pins hmac-sha256 byte-for-byte via hooksmatchplaced, so no symbolic alicestart step explains alice&#x27;s call 1 ciphertext or mac. in computational, the mutant violates clipqxdhelfcorrect (libsignal_cli_pq_binary_correct) on call 1, while remaining secure in the l4-decoupled clipqexpwithkeygen game: because chainkey only ever evaluates the fixed 1-byte constants [0x01] and [0x02], the swapped hmac remains a 256→512-bit prg under signal&#x27;s hmac-sha256 dual-prf assumption (already assumed for lsaltprf32). kernel-proved (0 sorry) in buginjection/mutants/natural/bug18/disproofsymbolic.lean and buginjection/mutants/natural/bug18/disproofcomputational.lean (tier 1a binaryrefinementrefuted; witness buginjection/mutants/natural/bug18/witness.lean, non-vacuity buginjection/mutants/natural/bug18/nonvacuity.lean, spec half buginjection/proofs/spec/natural18chainkeyhmacswappedkeyandseed/top.lean, binary half buginjection/proofs/binary/n18chainkeyhmacswappedkeyandseedcli.lean). each symmetric double ratchet step derives message seeds and next chain keys via `chainkey::calculate_base_material`, which must evaluate `hmac-sha256(key = chain_key, input = [0x01])` and `hmac-sha256(key = chain_key, input = [0x02])` so the secret 256-bit chain key keys the pseudorandom function. calling `crypto::hmac_sha256(&amp;seed, &amp;self.key)` swaps the two slices, keying hmac-sha256 with a known 1-byte constant (`0x01` or `0x02`) and hashing the secret chain key as the message input instead of evaluating a secret-keyed prf. elsewhere in `ratchet/keys.rs`, `hkdf::&lt;sha256&gt;::new(salt, ikm)` places the domain salt first and the secret input key material second. reversing `(&amp;self.key, &amp;seed)` in `crypto::hmac_sha256(key: &amp;[u8], input: &amp;[u8])` coerces both fixed-size byte arrays to `&amp;[u8]` with zero compiler warnings. forward secrecy &amp; key schedule soundness: replaces the secret-keyed symmetric ratchet prf with a public constant-keyed hash evaluation. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..c3d8271be 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -178,7 +178,7 @@ impl chainkey { fn calculate_base_material(&amp;self, seed: [u8; 1]) -&gt; [u8; 32] { let _trace = libsignal_debug::trace_block!(&quot;keys::calculate_base_material&quot;); - crypto::hmac_sha256(&amp;self.key, &amp;seed) + crypto::hmac_sha256(&amp;seed, &amp;self.key) } } ">
   <span id="nsb-syn-18" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -2923,7 +2923,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3000,7 +3000,7 @@
 </div>
   </details>
 </article>
-<article id="syn-19" class="bug-article" data-bug-num="19" data-slug="nsb-syn-19" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#19 syn-19 nsb-syn-19 19-root-key-create-chain-omits-prior-root-salt.patch rootkey::create_chain omits current rootkey salt from hkdf ratchet step symmetric key schedule &amp; pq mixing missing chaining state in kdf extraction (`none` instead of `some(&amp;self.key)`) rust/protocol/src/ratchet/keys.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-dh-ratchet-no-send-step (#11) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught immediately on call 1 ([alice init, alice send]) by both symbolic and computational. already during session initialization, initialize_initiator_session calls root_key.create_chain(...) to derive alice&#x27;s initial sending root and chain keys from her ephemeral ratchet dh agreement. passing none instead of some(&amp;self.key) as the hkdf-sha256 salt discards the pqxdh handshake root key, causing alice&#x27;s call 1 prekeysignalmessage to encrypt and mac under keys derived from an all-zero hkdf salt—refuted by symbolic&#x27;s transparent hkdf pinning (¬ explains). computational likewise refutes both clipqxdhelfcorrect (wrong session state on init and wrong wire bytes on send) and clipqxdhelfsecureabstract (destroying historical root-key accumulation across dh ratchets). kernel-proved (0 sorry) in buginjection/mutants/natural/bug19/disproof.lean (witness buginjection/mutants/natural/bug19/witness.lean, non-vacuity buginjection/mutants/natural/bug19/nonvacuity.lean, spec half buginjection/proofs/spec/natural19rootkeycreatechainomitspriorrootsalt/top.lean, binary half buginjection/proofs/binary/n19rootkeycreatechainomitspriorrootsaltcli.lean). `rootkey::create_chain` implements the double ratchet `kdf_rk` step by passing `some(&amp;self.key)` as the hkdf-sha256 salt over each new x25519 shared secret, cryptographically chaining the pqxdh handshake root key and every prior diffie-hellman epoch into all subsequent chains. passing `none` as the hkdf salt derives each new `rootkey` and `chainkey` exclusively from the single latest ephemeral x25519 agreement. on alice&#x27;s initial sending chain, this discards the entire pqxdh root key—including identity-key dh agreements, one-time pre-key dh, and the kyber1024 kem secret—while breaking cross-epoch key chaining throughout the session. `handshakekeys::derive` in `pqxdh.rs` invokes `hkdf::&lt;sha256&gt;::new(none, secret_input)` with `none` salt, making it easy to copy that call pattern into `rootkey::create_chain`. because `rootkey.key` is still read by `rootkey::key(&amp;self)`, `rustc` emits no unused-field or unused-variable warnings. confidentiality, authentication &amp; forward secrecy: severs double ratchet chains from the pqxdh handshake root secret and all prior dh ratchet epochs. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..40f789ff3 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -203,7 +203,7 @@ impl rootkey { ) -&gt; result&lt;(rootkey, chainkey)&gt; { let shared_secret = our_ratchet_key.calculate_agreement(their_ratchet_key)?; let (root_key, chain_key, []) = derive_arrays(|bytes| { - hkdf::hkdf::&lt;sha2::sha256&gt;::new(some(&amp;self.key), &amp;shared_secret) + hkdf::hkdf::&lt;sha2::sha256&gt;::new(none, &amp;shared_secret) .expand(b&quot;whisperratchet&quot;, bytes) .expect(&quot;valid output length&quot;) }); ">
+<article id="syn-19" class="bug-article" data-bug-num="19" data-slug="nsb-syn-19" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#19 syn-19 nsb-syn-19 19-root-key-create-chain-omits-prior-root-salt.patch rootkey::create_chain omits current rootkey salt from hkdf ratchet step symmetric key schedule &amp; pq mixing missing chaining state in kdf extraction (`none` instead of `some(&amp;self.key)`) rust/protocol/src/ratchet/keys.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-dh-ratchet-no-send-step (#11) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught immediately on call 1 ([alice init, alice send]) by both symbolic and computational. already during session initialization, initialize_initiator_session calls root_key.create_chain(...) to derive alice&#x27;s initial sending root and chain keys from her ephemeral ratchet dh agreement. passing none instead of some(&amp;self.key) as the hkdf-sha256 salt discards the pqxdh handshake root key, causing alice&#x27;s call 1 prekeysignalmessage to encrypt and mac under keys derived from an all-zero hkdf salt—refuted by symbolic&#x27;s transparent hkdf pinning (¬ explains). computational likewise refutes both clipqxdhelfcorrect (wrong session state on init and wrong wire bytes on send) and libsignal_cli_pq_secure_standard_model libsignal_cli_pq_secure_random_oracle_hkdf (destroying historical root-key accumulation across dh ratchets). kernel-proved (0 sorry) in buginjection/mutants/natural/bug19/disproof.lean (witness buginjection/mutants/natural/bug19/witness.lean, non-vacuity buginjection/mutants/natural/bug19/nonvacuity.lean, spec half buginjection/proofs/spec/natural19rootkeycreatechainomitspriorrootsalt/top.lean, binary half buginjection/proofs/binary/n19rootkeycreatechainomitspriorrootsaltcli.lean). `rootkey::create_chain` implements the double ratchet `kdf_rk` step by passing `some(&amp;self.key)` as the hkdf-sha256 salt over each new x25519 shared secret, cryptographically chaining the pqxdh handshake root key and every prior diffie-hellman epoch into all subsequent chains. passing `none` as the hkdf salt derives each new `rootkey` and `chainkey` exclusively from the single latest ephemeral x25519 agreement. on alice&#x27;s initial sending chain, this discards the entire pqxdh root key—including identity-key dh agreements, one-time pre-key dh, and the kyber1024 kem secret—while breaking cross-epoch key chaining throughout the session. `handshakekeys::derive` in `pqxdh.rs` invokes `hkdf::&lt;sha256&gt;::new(none, secret_input)` with `none` salt, making it easy to copy that call pattern into `rootkey::create_chain`. because `rootkey.key` is still read by `rootkey::key(&amp;self)`, `rustc` emits no unused-field or unused-variable warnings. confidentiality, authentication &amp; forward secrecy: severs double ratchet chains from the pqxdh handshake root secret and all prior dh ratchet epochs. diff --git a/rust/protocol/src/ratchet/keys.rs b/rust/protocol/src/ratchet/keys.rs index 495071500..40f789ff3 100644 --- a/rust/protocol/src/ratchet/keys.rs +++ b/rust/protocol/src/ratchet/keys.rs @@ -203,7 +203,7 @@ impl rootkey { ) -&gt; result&lt;(rootkey, chainkey)&gt; { let shared_secret = our_ratchet_key.calculate_agreement(their_ratchet_key)?; let (root_key, chain_key, []) = derive_arrays(|bytes| { - hkdf::hkdf::&lt;sha2::sha256&gt;::new(some(&amp;self.key), &amp;shared_secret) + hkdf::hkdf::&lt;sha2::sha256&gt;::new(none, &amp;shared_secret) .expand(b&quot;whisperratchet&quot;, bytes) .expect(&quot;valid output length&quot;) }); ">
   <span id="nsb-syn-19" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -3026,7 +3026,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (Correct ∧ Secure)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3054,7 +3054,7 @@
     </div>
     <div class="cv-triage-body">
       <p>Caught immediately on Call 1 ([alice init, alice send]) by both Symbolic and Computational. Already during session initialization, initialize_initiator_session calls root_key.create_chain(...) to derive Alice&#x27;s initial sending root and chain keys from her ephemeral ratchet DH agreement. Passing None instead of Some(&amp;self.key) as the HKDF-SHA256 salt discards the PQXDH handshake root key, causing Alice&#x27;s Call 1 PreKeySignalMessage to encrypt and MAC under keys derived from an all-zero HKDF salt—refuted by Symbolic&#x27;s transparent HKDF pinning (¬ Explains).</p>
-      <p>Computational likewise refutes both CliPqxdhElfCorrect (wrong session state on init and wrong wire bytes on send) and CliPqxdhElfSecureAbstract (destroying historical root-key accumulation across DH ratchets). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug19/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug19/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug19/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural19RootKeyCreateChainOmitsPriorRootSalt/Top.lean, binary half BugInjection/Proofs/Binary/N19RootKeyCreateChainOmitsPriorRootSaltCli.lean).</p>
+      <p>Analytically, Computational refutes both CliPqxdhElfCorrect (wrong session state on init and wrong wire bytes on send) and game security (libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf, destroying historical root-key accumulation across DH ratchets). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug19/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug19/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -3103,7 +3103,7 @@
 </div>
   </details>
 </article>
-<article id="syn-20" class="bug-article" data-bug-num="20" data-slug="nsb-syn-20" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#20 syn-20 nsb-syn-20 20-skipped-message-key-find-without-remove.patch out-of-order skipped message key lookup clones key entry without removing it triple &amp; double ratchet lookup without removal (replay) rust/protocol/src/double_ratchet.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (keyinrecord message_keys leak) caught (¬ signalsessionsecure) caught (correct ∧ secure) double-ratchet half of synthetic-skipped-key-replay (#15) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) a particularly instructive natural mutant: unlike synthetic-skipped-key-replay (which had to patch both double_ratchet.rs and triple_ratchet.rs to replay a wire ciphertext), #20 mutates only ratchetstate::take_skipped_key to clone key_pb without removing it. even though spqr v1 still consumes its own per-message key in pqr_state and blocks naive wire replay of m0, the consumed double ratchet seed (0, seed_0) remains persisted in receiver_chains[0].message_keys inside bob/sessions/&lt;alice&gt;! symbolic&#x27;s keyinrecord (sessionrecord.lean:93–100) already exposes stored messagekeys upon disk leak, and exposeskipped requires !receiverkeyusedb—refuting signalsessionsecure once the untrusted harness records a message_keys leak. computational refutes both clipqxdhelfcorrect (persisted session protobuf retains the consumed message_keys entry) and clipqxdhelfsecureabstract (post-decrypt corr-b state compromise recovers seed_0, breaking forward secrecy). kernel-proved (0 sorry) in buginjection/mutants/natural/bug20/disproof.lean (witness buginjection/mutants/natural/bug20/witness.lean, non-vacuity buginjection/mutants/natural/bug20/nonvacuity.lean, spec half buginjection/proofs/spec/natural20skippedmessagekeyfindwithoutremove/top.lean, binary half buginjection/proofs/binary/n20skippedmessagekeyfindwithoutremovecli.lean). when an incoming `signalmessage` arrives ahead of `chain_key.index()`, `ratchetstate` caches intermediate `messagekey` seeds in `receiver_chains[i].message_keys`, and `take_skipped_key` must atomically remove the matching entry once the delayed message arrives. looking up the protobuf entry with `.iter().find(...).cloned()` instead of `vec::remove` leaves the skipped message key seed stored in `sessionstructure` on disk. any out-of-order `signalmessage` can then be replayed indefinitely without triggering `duplicatedmessage`, and its decryption seed remains recoverable upon later device compromise. a developer refactoring `position` plus `remove` into an iterator lookup naturally writes `keys.iter().find(|mk| mk.index == counter).cloned()` so deserialization runs without mutating the vector on error. changing `&amp;mut` to `&amp;` on `keys` satisfies borrow checking with zero warnings. replay &amp; forward secrecy: permits unlimited replay of out-of-order messages and retains consumed message-key seeds in persistent session state. diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs index aa49bfe10..24f2e24b8 100644 --- a/rust/protocol/src/double_ratchet.rs +++ b/rust/protocol/src/double_ratchet.rs @@ -327,17 +327,13 @@ impl ratchetstate { let some(chain_idx) = self.find_receiver_chain_index(their_ephemeral) else { return ok(none); }; - let keys = &amp;mut self.receiver_chains[chain_idx].message_keys; + let keys = &amp;self.receiver_chains[chain_idx].message_keys; // scan by protobuf index field — no deserialization needed for non-matches. - let some(pos) = keys.iter().position(|mk| mk.index == counter) else { + let some(key_pb) = keys.iter().find(|mk| mk.index == counter).cloned() else { return ok(none); }; - // remove before deserializing. if from_pb fails the key was corrupt - // and unrecoverable — slightly different from main which preserves it, - // but the outcome (error) is the same. - let key_pb = keys.remove(pos); messagekeygenerator::from_pb(key_pb) .map(some) .map_err(invalidsessionerror) ">
+<article id="syn-20" class="bug-article" data-bug-num="20" data-slug="nsb-syn-20" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#20 syn-20 nsb-syn-20 20-skipped-message-key-find-without-remove.patch out-of-order skipped message key lookup clones key entry without removing it triple &amp; double ratchet lookup without removal (replay) rust/protocol/src/double_ratchet.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (keyinrecord message_keys leak) caught (¬ signalsessionsecure) caught (correct ∧ secure) double-ratchet half of synthetic-skipped-key-replay (#15) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) a particularly instructive natural mutant: unlike synthetic-skipped-key-replay (which had to patch both double_ratchet.rs and triple_ratchet.rs to replay a wire ciphertext), #20 mutates only ratchetstate::take_skipped_key to clone key_pb without removing it. even though spqr v1 still consumes its own per-message key in pqr_state and blocks naive wire replay of m0, the consumed double ratchet seed (0, seed_0) remains persisted in receiver_chains[0].message_keys inside bob/sessions/&lt;alice&gt;! symbolic&#x27;s keyinrecord (sessionrecord.lean:93–100) already exposes stored messagekeys upon disk leak, and exposeskipped requires !receiverkeyusedb—refuting signalsessionsecure once the untrusted harness records a message_keys leak. computational refutes both clipqxdhelfcorrect (persisted session protobuf retains the consumed message_keys entry) and libsignal_cli_pq_secure_standard_model libsignal_cli_pq_secure_random_oracle_hkdf (post-decrypt corr-b state compromise recovers seed_0, breaking forward secrecy). kernel-proved (0 sorry) in buginjection/mutants/natural/bug20/disproof.lean (witness buginjection/mutants/natural/bug20/witness.lean, non-vacuity buginjection/mutants/natural/bug20/nonvacuity.lean, spec half buginjection/proofs/spec/natural20skippedmessagekeyfindwithoutremove/top.lean, binary half buginjection/proofs/binary/n20skippedmessagekeyfindwithoutremovecli.lean). when an incoming `signalmessage` arrives ahead of `chain_key.index()`, `ratchetstate` caches intermediate `messagekey` seeds in `receiver_chains[i].message_keys`, and `take_skipped_key` must atomically remove the matching entry once the delayed message arrives. looking up the protobuf entry with `.iter().find(...).cloned()` instead of `vec::remove` leaves the skipped message key seed stored in `sessionstructure` on disk. any out-of-order `signalmessage` can then be replayed indefinitely without triggering `duplicatedmessage`, and its decryption seed remains recoverable upon later device compromise. a developer refactoring `position` plus `remove` into an iterator lookup naturally writes `keys.iter().find(|mk| mk.index == counter).cloned()` so deserialization runs without mutating the vector on error. changing `&amp;mut` to `&amp;` on `keys` satisfies borrow checking with zero warnings. replay &amp; forward secrecy: permits unlimited replay of out-of-order messages and retains consumed message-key seeds in persistent session state. diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs index aa49bfe10..24f2e24b8 100644 --- a/rust/protocol/src/double_ratchet.rs +++ b/rust/protocol/src/double_ratchet.rs @@ -327,17 +327,13 @@ impl ratchetstate { let some(chain_idx) = self.find_receiver_chain_index(their_ephemeral) else { return ok(none); }; - let keys = &amp;mut self.receiver_chains[chain_idx].message_keys; + let keys = &amp;self.receiver_chains[chain_idx].message_keys; // scan by protobuf index field — no deserialization needed for non-matches. - let some(pos) = keys.iter().position(|mk| mk.index == counter) else { + let some(key_pb) = keys.iter().find(|mk| mk.index == counter).cloned() else { return ok(none); }; - // remove before deserializing. if from_pb fails the key was corrupt - // and unrecoverable — slightly different from main which preserves it, - // but the outcome (error) is the same. - let key_pb = keys.remove(pos); messagekeygenerator::from_pb(key_pb) .map(some) .map_err(invalidsessionerror) ">
   <span id="nsb-syn-20" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -3129,7 +3129,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (Correct ∧ Secure)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3157,7 +3157,7 @@
     </div>
     <div class="cv-triage-body">
       <p>A particularly instructive natural mutant: unlike synthetic-skipped-key-replay (which had to patch both double_ratchet.rs and triple_ratchet.rs to replay a wire ciphertext), #20 mutates only RatchetState::take_skipped_key to clone key_pb without removing it. Even though SPQR V1 still consumes its own per-message key in pqr_state and blocks naive wire replay of m0, the consumed Double Ratchet seed (0, seed_0) remains persisted in receiver_chains[0].message_keys inside bob/sessions/&lt;alice&gt;! Symbolic&#x27;s KeyInRecord (SessionRecord.lean:93–100) already exposes stored messageKeys upon disk leak, and exposeSkipped requires !receiverKeyUsedB—refuting SignalSessionSecure once the untrusted harness records a message_keys leak.</p>
-      <p>Computational refutes both CliPqxdhElfCorrect (persisted session protobuf retains the consumed message_keys entry) and CliPqxdhElfSecureAbstract (post-decrypt corr-B state compromise recovers seed_0, breaking forward secrecy). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug20/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug20/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug20/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural20SkippedMessageKeyFindWithoutRemove/Top.lean, binary half BugInjection/Proofs/Binary/N20SkippedMessageKeyFindWithoutRemoveCli.lean).</p>
+      <p>Analytically, Computational refutes both CliPqxdhElfCorrect (persisted session protobuf retains the consumed message_keys entry) and game security (libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf: post-decrypt corr-B state compromise recovers seed_0, breaking forward secrecy). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug20/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug20/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -3243,7 +3243,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Escapes Symbolic (SIGABRT = No-Op)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3320,7 +3320,7 @@
 </div>
   </details>
 </article>
-<article id="syn-22" class="bug-article" data-bug-num="22" data-slug="nsb-syn-22" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#22 syn-22 nsb-syn-22 22-consume-message-key-off-by-one-chain-update.patch off-by-one receiver chain update persists consumed chainkey without stepping past current counter triple &amp; double ratchet off-by-one cursor advance (`chain_key.clone()` instead of `chain_key.next_chain_key()`) rust/protocol/src/double_ratchet.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (keyinrecord chain_key leak) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-decrypt-clone-not-persisted (#12) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational. saving chain_key.clone() instead of chain_key.next_chain_key() at the end of ratchetstate::consume_message_key leaves the already-consumed symmetric chain key ck_0 (at index 0) persisted in receiver_chains[0].chain_key inside bob/sessions/&lt;alice&gt; after bob decrypts alice&#x27;s first message (and caches the already-used seed_0 into message_keys when message 1 arrives). in symbolic, leaking bob&#x27;s session file via keyinrecord exposes ck_0, which derives the already-decrypted message 0 key whereas symbolic bobstart already ratcheted stored receiver chain state to ck_1—violating signalsessionsecure. computational likewise refutes both clipqxdhelfcorrect (persisted chain_key index and bytes disagree with pqrecvprekeymodel after call 2) and clipqxdhelfsecureabstract (corr-b forward-secrecy violation). kernel-proved (0 sorry) in buginjection/mutants/natural/bug22/disproof.lean (witness buginjection/mutants/natural/bug22/witness.lean, non-vacuity buginjection/mutants/natural/bug22/nonvacuity.lean, spec half buginjection/proofs/spec/natural22consumemessagekeyoffbyonechainupdate/top.lean, binary half buginjection/proofs/binary/n22consumemessagekeyoffbyonechainupdatecli.lean). in `ratchetstate::consume_message_key`, after advancing `chain_key` up to `counter` and caching any skipped keys, the stored receiver chain must be updated to `chain_key.next_chain_key()` (`counter + 1`) so the key used for `counter` can never be re-derived. persisting `chain_key.clone()` at index `counter` keeps normal in-order and out-of-order conversations working seamlessly: when message `n + 1` later arrives, the `while chain_key.index() &lt; counter` catch-up loop treats already-delivered message `n` as skipped and writes its key seed into `message_keys` on disk, destroying within-chain forward secrecy and allowing message replay. because the preceding `while` loop already mutates `chain_key = chain_key.next_chain_key()` until `chain_key.index() == counter`, a developer saving `chain_key` back via `set_receiver_chain_key(their_ephemeral, chain_key.clone())` easily overlooks the final post-consumption step, and `chainkey: clone` compiles silently. forward secrecy &amp; replay: retroactively caches decryption seeds for up to 2,000 already-decrypted messages on disk and permits replay of delivered ciphertexts. diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs index aa49bfe10..78035b9b0 100644 --- a/rust/protocol/src/double_ratchet.rs +++ b/rust/protocol/src/double_ratchet.rs @@ -246,8 +246,7 @@ impl ratchetstate { chain_key = chain_key.next_chain_key(); } - // update the receiver chain to the next key past the one we&#x27;re returning. - self.set_receiver_chain_key(their_ephemeral, chain_key.next_chain_key()); + self.set_receiver_chain_key(their_ephemeral, chain_key.clone()); ok(chain_key.message_keys()) } ">
+<article id="syn-22" class="bug-article" data-bug-num="22" data-slug="nsb-syn-22" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#22 syn-22 nsb-syn-22 22-consume-message-key-off-by-one-chain-update.patch off-by-one receiver chain update persists consumed chainkey without stepping past current counter triple &amp; double ratchet off-by-one cursor advance (`chain_key.clone()` instead of `chain_key.next_chain_key()`) rust/protocol/src/double_ratchet.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (keyinrecord chain_key leak) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-decrypt-clone-not-persisted (#12) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational. saving chain_key.clone() instead of chain_key.next_chain_key() at the end of ratchetstate::consume_message_key leaves the already-consumed symmetric chain key ck_0 (at index 0) persisted in receiver_chains[0].chain_key inside bob/sessions/&lt;alice&gt; after bob decrypts alice&#x27;s first message (and caches the already-used seed_0 into message_keys when message 1 arrives). in symbolic, leaking bob&#x27;s session file via keyinrecord exposes ck_0, which derives the already-decrypted message 0 key whereas symbolic bobstart already ratcheted stored receiver chain state to ck_1—violating signalsessionsecure. computational likewise refutes both clipqxdhelfcorrect (persisted chain_key index and bytes disagree with pqrecvprekeymodel after call 2) and libsignal_cli_pq_secure_standard_model libsignal_cli_pq_secure_random_oracle_hkdf (corr-b forward-secrecy violation). kernel-proved (0 sorry) in buginjection/mutants/natural/bug22/disproof.lean (witness buginjection/mutants/natural/bug22/witness.lean, non-vacuity buginjection/mutants/natural/bug22/nonvacuity.lean, spec half buginjection/proofs/spec/natural22consumemessagekeyoffbyonechainupdate/top.lean, binary half buginjection/proofs/binary/n22consumemessagekeyoffbyonechainupdatecli.lean). in `ratchetstate::consume_message_key`, after advancing `chain_key` up to `counter` and caching any skipped keys, the stored receiver chain must be updated to `chain_key.next_chain_key()` (`counter + 1`) so the key used for `counter` can never be re-derived. persisting `chain_key.clone()` at index `counter` keeps normal in-order and out-of-order conversations working seamlessly: when message `n + 1` later arrives, the `while chain_key.index() &lt; counter` catch-up loop treats already-delivered message `n` as skipped and writes its key seed into `message_keys` on disk, destroying within-chain forward secrecy and allowing message replay. because the preceding `while` loop already mutates `chain_key = chain_key.next_chain_key()` until `chain_key.index() == counter`, a developer saving `chain_key` back via `set_receiver_chain_key(their_ephemeral, chain_key.clone())` easily overlooks the final post-consumption step, and `chainkey: clone` compiles silently. forward secrecy &amp; replay: retroactively caches decryption seeds for up to 2,000 already-decrypted messages on disk and permits replay of delivered ciphertexts. diff --git a/rust/protocol/src/double_ratchet.rs b/rust/protocol/src/double_ratchet.rs index aa49bfe10..78035b9b0 100644 --- a/rust/protocol/src/double_ratchet.rs +++ b/rust/protocol/src/double_ratchet.rs @@ -246,8 +246,7 @@ impl ratchetstate { chain_key = chain_key.next_chain_key(); } - // update the receiver chain to the next key past the one we&#x27;re returning. - self.set_receiver_chain_key(their_ephemeral, chain_key.next_chain_key()); + self.set_receiver_chain_key(their_ephemeral, chain_key.clone()); ok(chain_key.message_keys()) } ">
   <span id="nsb-syn-22" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -3346,7 +3346,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (Correct ∧ Secure)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3374,7 +3374,7 @@
     </div>
     <div class="cv-triage-body">
       <p>Caught by both Symbolic and Computational. Saving chain_key.clone() instead of chain_key.next_chain_key() at the end of RatchetState::consume_message_key leaves the already-consumed symmetric chain key ck_0 (at index 0) persisted in receiver_chains[0].chain_key inside bob/sessions/&lt;alice&gt; after Bob decrypts Alice&#x27;s first message (and caches the already-used seed_0 into message_keys when message 1 arrives). In Symbolic, leaking Bob&#x27;s session file via KeyInRecord exposes ck_0, which derives the already-decrypted message 0 key whereas symbolic bobStart already ratcheted stored receiver chain state to ck_1—violating SignalSessionSecure.</p>
-      <p>Computational likewise refutes both CliPqxdhElfCorrect (persisted chain_key index and bytes disagree with pqRecvPrekeyModel after Call 2) and CliPqxdhElfSecureAbstract (corr-B forward-secrecy violation). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug22/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug22/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug22/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural22ConsumeMessageKeyOffByOneChainUpdate/Top.lean, binary half BugInjection/Proofs/Binary/N22ConsumeMessageKeyOffByOneChainUpdateCli.lean).</p>
+      <p>Analytically, Computational refutes both CliPqxdhElfCorrect (persisted chain_key index and bytes disagree with pqRecvPrekeyModel after Call 2) and game security (libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf: corr-B forward-secrecy violation). Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug22/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug22/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -3450,7 +3450,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-timing">Escapes (DEV-SM18 Timing)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-timing">Escapes (DEV-SM18 Timing)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3588,7 +3588,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-timing">Escapes (DEV-SM18 Timing)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-timing">Escapes (DEV-SM18 Timing)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3664,7 +3664,7 @@
 </div>
   </details>
 </article>
-<article id="syn-25" class="bug-article" data-bug-num="25" data-slug="nsb-syn-25" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#25 syn-25 nsb-syn-25 25-signal-message-mac-omits-version-byte.patch signalmessage::compute_mac slices past leading wire version byte leaving header unauthenticated wire framing &amp; mac authentication incomplete transcript/header mac coverage (`&amp;message[1..]`) rust/protocol/src/protocol.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-signal-msg-canonical-mac (#13) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational—both on call 1 send and via active wire malleation on recv. slicing &amp;message[1..] inside signalmessage::compute_mac omits the leading version byte (0x44) from the hmac-sha256 transcript: first, alice&#x27;s call 1 send emits an 8-byte mac computed without byte 0, which disagrees with symbolic&#x27;s pinned transparent computemac over full wire bytes (¬ explains at call 1); second, an active network attacker can flip the low nibble of byte 0 (0x44 -&gt; 0x4f) on a valid ciphertext and have mutant bob accept the modified packet without possessing mac_key. computational refutes both clipqxdhelfcorrect (divergent mac tag on send and unauthenticated 0x4f acceptance on recv) and strong ciphertext integrity (int-ctxt) in clipqxdhelfsecureabstract. kernel-proved (0 sorry) in buginjection/mutants/natural/bug25/disproof.lean (witness buginjection/mutants/natural/bug25/witness.lean, non-vacuity buginjection/mutants/natural/bug25/nonvacuity.lean, spec half buginjection/proofs/spec/natural25signalmessagemacomitsversionbyte/top.lean, binary half buginjection/proofs/binary/n25signalmessagemacomitsversionbytecli.lean). serialized `signalmessage` frames begin with a 1-byte version header `((message_version &amp; 0xf) &lt;&lt; 4) | current_version` followed by the encoded protobuf body, and `signalmessage::compute_mac` must authenticate the entire pre-mac slice including byte `0`. updating the hmac with `&amp;message[1..]` authenticates only the protobuf payload while symmetrically omitting byte `0` on both `signalmessage::new` and `signalmessage::verify_mac`, allowing an on-path attacker to mutate the wire version nibbles of any valid ciphertext without invalidating its mac. in `signalmessage::try_from`, protobuf decoding slices `&amp;value[1..value.len() - signalmessage::mac_length]` to skip the version prefix. applying that same `&amp;message[1..]` offset in `compute_mac` assuming the mac covers the encoded `proto::wire::signalmessage` compiles cleanly and passes all round-trip tests. authentication &amp; downgrade protection: leaves the `signalmessage` wire version byte unauthenticated and malleable in transit. diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs index 28c7ac074..acfd66528 100644 --- a/rust/protocol/src/protocol.rs +++ b/rust/protocol/src/protocol.rs @@ -225,7 +225,7 @@ impl signalmessage { mac.update(sender_identity_key.public_key().serialize().as_ref()); mac.update(receiver_identity_key.public_key().serialize().as_ref()); - mac.update(message); + mac.update(&amp;message[1..]); let result = *mac .finalize() .into_bytes() ">
+<article id="syn-25" class="bug-article" data-bug-num="25" data-slug="nsb-syn-25" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#25 syn-25 nsb-syn-25 25-signal-message-mac-omits-version-byte.patch signalmessage::compute_mac slices past leading wire version byte leaving header unauthenticated wire framing &amp; mac authentication incomplete transcript/header mac coverage (`&amp;message[1..]`) rust/protocol/src/protocol.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness: init, send) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-signal-msg-canonical-mac (#13) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught by both symbolic and computational—both on call 1 send and via active wire malleation on recv. slicing &amp;message[1..] inside signalmessage::compute_mac omits the leading version byte (0x44) from the hmac-sha256 transcript: first, alice&#x27;s call 1 send emits an 8-byte mac computed without byte 0, which disagrees with symbolic&#x27;s pinned transparent computemac over full wire bytes (¬ explains at call 1); second, an active network attacker can flip the low nibble of byte 0 (0x44 -&gt; 0x4f) on a valid ciphertext and have mutant bob accept the modified packet without possessing mac_key. computational refutes both clipqxdhelfcorrect (divergent mac tag on send and unauthenticated 0x4f acceptance on recv) and strong ciphertext integrity (int-ctxt) in libsignal_cli_pq_secure_standard_model libsignal_cli_pq_secure_random_oracle_hkdf. kernel-proved (0 sorry) in buginjection/mutants/natural/bug25/disproof.lean (witness buginjection/mutants/natural/bug25/witness.lean, non-vacuity buginjection/mutants/natural/bug25/nonvacuity.lean, spec half buginjection/proofs/spec/natural25signalmessagemacomitsversionbyte/top.lean, binary half buginjection/proofs/binary/n25signalmessagemacomitsversionbytecli.lean). serialized `signalmessage` frames begin with a 1-byte version header `((message_version &amp; 0xf) &lt;&lt; 4) | current_version` followed by the encoded protobuf body, and `signalmessage::compute_mac` must authenticate the entire pre-mac slice including byte `0`. updating the hmac with `&amp;message[1..]` authenticates only the protobuf payload while symmetrically omitting byte `0` on both `signalmessage::new` and `signalmessage::verify_mac`, allowing an on-path attacker to mutate the wire version nibbles of any valid ciphertext without invalidating its mac. in `signalmessage::try_from`, protobuf decoding slices `&amp;value[1..value.len() - signalmessage::mac_length]` to skip the version prefix. applying that same `&amp;message[1..]` offset in `compute_mac` assuming the mac covers the encoded `proto::wire::signalmessage` compiles cleanly and passes all round-trip tests. authentication &amp; downgrade protection: leaves the `signalmessage` wire version byte unauthenticated and malleable in transit. diff --git a/rust/protocol/src/protocol.rs b/rust/protocol/src/protocol.rs index 28c7ac074..acfd66528 100644 --- a/rust/protocol/src/protocol.rs +++ b/rust/protocol/src/protocol.rs @@ -225,7 +225,7 @@ impl signalmessage { mac.update(sender_identity_key.public_key().serialize().as_ref()); mac.update(receiver_identity_key.public_key().serialize().as_ref()); - mac.update(message); + mac.update(&amp;message[1..]); let result = *mac .finalize() .into_bytes() ">
   <span id="nsb-syn-25" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -3690,7 +3690,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (Correct ∧ Secure)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3718,7 +3718,7 @@
     </div>
     <div class="cv-triage-body">
       <p>Caught by both Symbolic and Computational—both on Call 1 send and via active wire malleation on recv. Slicing &amp;message[1..] inside SignalMessage::compute_mac omits the leading version byte (0x44) from the HMAC-SHA256 transcript: first, Alice&#x27;s Call 1 send emits an 8-byte MAC computed without byte 0, which disagrees with Symbolic&#x27;s pinned transparent computeMac over full wire bytes (¬ Explains at Call 1); second, an active network attacker can flip the low nibble of byte 0 (0x44 -&gt; 0x4f) on a valid ciphertext and have mutant Bob accept the modified packet without possessing mac_key.</p>
-      <p>Computational refutes both CliPqxdhElfCorrect (divergent MAC tag on send and unauthenticated 0x4f acceptance on recv) and strong ciphertext integrity (INT-CTXT) in CliPqxdhElfSecureAbstract. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug25/DisproofSymbolic.lean (witness BugInjection/Mutants/Natural/Bug25/Witness.lean, non-vacuity BugInjection/Mutants/Natural/Bug25/NonVacuity.lean, spec half BugInjection/Proofs/Spec/Natural25SignalMessageMacOmitsVersionByte/Top.lean, binary half BugInjection/Proofs/Binary/N25SignalMessageMacOmitsVersionByteCli.lean).</p>
+      <p>Analytically, Computational refutes both CliPqxdhElfCorrect (divergent MAC tag on send and unauthenticated 0x4f acceptance on recv) and strong ciphertext integrity (INT-CTXT) in libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf. Kernel-proved (0 sorry) in BugInjection/Mutants/Natural/Bug25/DisproofSymbolic.lean (Symbolic) and BugInjection/Mutants/Natural/Bug25/DisproofComputational.lean (Computational Tier 1a BinaryRefinementRefuted).</p>
     </div>
   </div>
 
@@ -3793,7 +3793,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-spec-rev">Spec Revision Exposed (#26)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-spec-rev">Spec Revision Exposed (#26)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -3896,7 +3896,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4000,7 +4000,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4118,7 +4118,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (Rolled Back)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4244,7 +4244,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-scope">Out of Scope (BobCallAllowed / bobOff)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-scope">Out of Scope (DEV-C-PREV / DEV-CLI11)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4372,7 +4372,7 @@
 </div>
   </details>
 </article>
-<article id="syn-31" class="bug-article" data-bug-num="31" data-slug="nsb-syn-31" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#31 syn-31 nsb-syn-31 31-pqxdh-otpk-identity-key-dh.patch pqxdh optional one-time prekey agreement uses long-term identity key instead of ephemeral base key handshake &amp; kem key agreement static vs ephemeral key role substitution in symmetric dh agreement (`dh(ik_a, otpk_b)` vs `dh(ek_a, otpk_b)`) rust/protocol/src/pqxdh.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness w/ with_opk: true) caught (¬ signalsessionsecure) caught (correct ∧ secure) cousin of synthetic-pqxdh-kem-ss-omitted (#10) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught on call 1 ([alice init (with_opk=true), alice send]) by both symbolic and computational. when bob&#x27;s bundle includes a one-time ec pre-key (with_opk: true), pqxdh computes a fourth diffie–hellman agreement dh4 = dh(ek_a, otpk_b). computing dh(ik_a, otpk_b) instead substitutes alice&#x27;s static identity scalar for her ephemeral base scalar; because diffiehellman and kdfextract are transparent and pinned in symbolic, alice&#x27;s call 1 ciphertext and mac diverge from symbolic aliceagreement (¬ explains). computational refutes both clipqxdhelfcorrect (divergent handshake derivation whenever b.prekeypublic.issome) and keyind handshake security (degrading forward secrecy if ik_a is later compromised). kernel-proved (0 sorry) in buginjection/mutants/natural/bug31/disproof.lean (witness buginjection/mutants/natural/bug31/witness.lean, non-vacuity buginjection/mutants/natural/bug31/nonvacuity.lean, spec half buginjection/proofs/spec/natural31pqxdhotpkidentitykeydh/top.lean, binary half buginjection/proofs/binary/n31pqxdhotpkidentitykeydhcli.lean). when a recipient&#x27;s `prekeybundle` includes a one-time ec pre-key (`otpk_b`), pqxdh computes its fourth diffie-hellman secret between the initiator&#x27;s ephemeral `base_key` (`ek_a`) and `otpk_b` so both private scalars are deleted immediately after session setup. computing that fourth agreement with the initiator&#x27;s long-term `identitykey` (`dh(ik_a, otpk_b)`) on both sides preserves full handshake interoperability, but because `otpk_b`&#x27;s public key travels in cleartext in the bundle, later compromise of `ik_a` alongside the recipient&#x27;s surviving pre-keys recovers the fourth dh term despite ephemeral key deletion and weakens offline deniability. `dh1` already pairs `our_identity_key_pair` with `their_signed_pre_key`, so pairing `our_identity_key_pair` (and `their_identity_key` on the responder) with the one-time pre-key looks like a symmetric 2x2 pairing across identity/ephemeral and signed/one-time keys, and compiles with zero warnings. forward secrecy &amp; deniability: replaces ephemeral-ephemeral `dh(ek_a, otpk_b)` with `dh(ik_a, otpk_b)`, allowing post-facto `ik_a` compromise to recompute the one-time pre-key dh contribution from public bundle data. diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs index 3d9b99d29..e640d7eac 100644 --- a/rust/protocol/src/pqxdh.rs +++ b/rust/protocol/src/pqxdh.rs @@ -219,7 +219,10 @@ pub(crate) fn pqxdh_initiate&lt;r: rng + cryptorng&gt;( if let some(their_one_time_prekey) = &amp;parameters.their_one_time_pre_key { secrets.extend_from_slice( - &amp;our_ephemeral_private_key.calculate_agreement(their_one_time_prekey)?, + &amp;parameters + .our_identity_key_pair + .private_key() + .calculate_agreement(their_one_time_prekey)?, ); } @@ -361,7 +364,7 @@ pub(crate) fn pqxdh_accept(parameters: &amp;recipientparameters) -&gt; result&lt;handshake secrets.extend_from_slice( &amp;our_one_time_pre_key_pair .private_key - .calculate_agreement(&amp;parameters.their_ephemeral_key)?, + .calculate_agreement(parameters.their_identity_key.public_key())?, ); } ">
+<article id="syn-31" class="bug-article" data-bug-num="31" data-slug="nsb-syn-31" data-paper-status="in_scope" data-bucket="in_scope_symbolic" data-portability="exact" data-search="#31 syn-31 nsb-syn-31 31-pqxdh-otpk-identity-key-dh.patch pqxdh optional one-time prekey agreement uses long-term identity key instead of ephemeral base key handshake &amp; kem key agreement static vs ephemeral key role substitution in symmetric dh agreement (`dh(ik_a, otpk_b)` vs `dh(ek_a, otpk_b)`) rust/protocol/src/pqxdh.rs in_scope in_scope_symbolic in-scope symbolic disproof exact hunk on v0.105.4 live in libsignal-cli (2-call witness w/ with_opk: true) caught (¬ signalsessionsecure) caught (clipqxdhelfcorrect) cousin of synthetic-pqxdh-kem-ss-omitted (#10) symbolic disproof mechanism &amp; crypto-verification verdict (proved — 0 sorry) caught on call 1 ([alice init (with_opk=true), alice send]) by both symbolic and computational. when bob&#x27;s bundle includes a one-time ec pre-key (with_opk: true), pqxdh computes a fourth diffie–hellman agreement dh4 = dh(ek_a, otpk_b). computing dh(ik_a, otpk_b) instead substitutes alice&#x27;s static identity scalar for her ephemeral base scalar; because diffiehellman and kdfextract are transparent and pinned in symbolic, alice&#x27;s call 1 ciphertext and mac diverge from symbolic aliceagreement (¬ explains). computational refutes clipqxdhelfcorrect (libsignal_cli_pq_binary_correct) whenever b.prekeypublic.issome; in the l4-decoupled clipqexpwithkeygen game, however, real kyber-1024 kem_ss remains mixed into hkdf and keyindquery exposes no revealpqspksk oracle, so handshake key indistinguishability still holds. kernel-proved (0 sorry) in buginjection/mutants/natural/bug31/disproofsymbolic.lean and buginjection/mutants/natural/bug31/disproofcomputational.lean (tier 1a binaryrefinementrefuted; witness buginjection/mutants/natural/bug31/witness.lean, non-vacuity buginjection/mutants/natural/bug31/nonvacuity.lean, spec half buginjection/proofs/spec/natural31pqxdhotpkidentitykeydh/top.lean, binary half buginjection/proofs/binary/n31pqxdhotpkidentitykeydhcli.lean). when a recipient&#x27;s `prekeybundle` includes a one-time ec pre-key (`otpk_b`), pqxdh computes its fourth diffie-hellman secret between the initiator&#x27;s ephemeral `base_key` (`ek_a`) and `otpk_b` so both private scalars are deleted immediately after session setup. computing that fourth agreement with the initiator&#x27;s long-term `identitykey` (`dh(ik_a, otpk_b)`) on both sides preserves full handshake interoperability, but because `otpk_b`&#x27;s public key travels in cleartext in the bundle, later compromise of `ik_a` alongside the recipient&#x27;s surviving pre-keys recovers the fourth dh term despite ephemeral key deletion and weakens offline deniability. `dh1` already pairs `our_identity_key_pair` with `their_signed_pre_key`, so pairing `our_identity_key_pair` (and `their_identity_key` on the responder) with the one-time pre-key looks like a symmetric 2x2 pairing across identity/ephemeral and signed/one-time keys, and compiles with zero warnings. forward secrecy &amp; deniability: replaces ephemeral-ephemeral `dh(ek_a, otpk_b)` with `dh(ik_a, otpk_b)`, allowing post-facto `ik_a` compromise to recompute the one-time pre-key dh contribution from public bundle data. diff --git a/rust/protocol/src/pqxdh.rs b/rust/protocol/src/pqxdh.rs index 3d9b99d29..e640d7eac 100644 --- a/rust/protocol/src/pqxdh.rs +++ b/rust/protocol/src/pqxdh.rs @@ -219,7 +219,10 @@ pub(crate) fn pqxdh_initiate&lt;r: rng + cryptorng&gt;( if let some(their_one_time_prekey) = &amp;parameters.their_one_time_pre_key { secrets.extend_from_slice( - &amp;our_ephemeral_private_key.calculate_agreement(their_one_time_prekey)?, + &amp;parameters + .our_identity_key_pair + .private_key() + .calculate_agreement(their_one_time_prekey)?, ); } @@ -361,7 +364,7 @@ pub(crate) fn pqxdh_accept(parameters: &amp;recipientparameters) -&gt; result&lt;handshake secrets.extend_from_slice( &amp;our_one_time_pre_key_pair .private_key - .calculate_agreement(&amp;parameters.their_ephemeral_key)?, + .calculate_agreement(parameters.their_identity_key.public_key())?, ); } ">
   <span id="nsb-syn-31" class="slug-anchor" aria-hidden="true"></span>
   <div class="bug-top-bar">
     <div class="bug-tags-left">
@@ -4398,7 +4398,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4513,7 +4513,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4626,7 +4626,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4768,7 +4768,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Escapes Symbolic (DEV-CLI13)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4871,7 +4871,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Escapes Symbolic (Monotonic TOFU initDirs)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -4985,7 +4985,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-dead">Dead Code in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5121,7 +5121,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Escapes Symbolic (SIGABRT = No-Op)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5254,7 +5254,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-comp">Triaged to Comp (SPQR V1; pre-realOpaqueSem)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5390,7 +5390,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (¬ SignalSessionSecure)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-caught">Caught (CliPqxdhElfCorrect)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5493,7 +5493,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5596,7 +5596,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5709,7 +5709,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5813,7 +5813,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -5934,7 +5934,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (DEV-PQ9)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes (DEV-PQ9)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -6041,7 +6041,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-post">N/A (Post-v0.105.4)</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -6145,7 +6145,7 @@
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
-      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_secure_elf_binary</code>)</dt>
+      <dt class="bug-meta-label">Computational (<code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_{standard_model,random_oracle_hkdf}</code>)</dt>
       <dd class="bug-meta-value"><span class="verdict-pill verdict-oos-neutral">No-Op in cliElfBytes</span></dd>
     </div>
     <div class="bug-meta-item">
@@ -6266,7 +6266,7 @@
   <td><strong>SPQR Post-Quantum Ratchet Bypass via Dropped `(epoch=0, index=0)` Empty Key and Downward Version Negotiation</strong><br><code>commit-8be00c28-spqr-epoch0-empty-key-and-downgrade</code></td>
   <td><code>v0.108.0 (spqr v1.7.0)</code></td>
   <td><span class="verdict-pill verdict-spec-rev">Unpatched in v0.105.4 (spqr v1.6.0)</span></td>
-  <td>v0.105.4 ships spqr v1.6.0; Symbolic (Spqr.lean:194) and Computational (LibsignalSpqrV1) faithfully model spqr v1.6.0, and DEV-PQ19 makes no post-quantum security claim in CliPqxdhElfSecureAbstract.</td>
+  <td>v0.105.4 ships spqr v1.6.0; Symbolic (Spqr.lean:194) and Computational (LibsignalSpqrV1) faithfully model spqr v1.6.0, and DEV-PQ19 makes no post-quantum security claim in libsignal_cli_pq_secure_standard_model / libsignal_cli_pq_secure_random_oracle_hkdf (separate post-quantum HNDL proofs live in Computational/Proofs/Hndl/).</td>
   <td><a class="id-chip" href="#syn-01">#01</a>, <a class="id-chip" href="#syn-16">#16</a>, <a class="id-chip" href="#syn-17">#17</a>, <a class="id-chip" href="#syn-19">#19</a>, <a class="id-chip" href="#syn-28">#28</a>, <a class="id-chip" href="#syn-38">#38</a></td>
 </tr>
 <tr id="stage1-03">

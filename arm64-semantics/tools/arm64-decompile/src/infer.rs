@@ -19,7 +19,6 @@
 //! - `--indirect-sig` (`blr` / tail `br`) from CLI overrides → caller-site dataflow.
 
 use crate::atoms::{ParsedCodeAtom, RelocKind, RodataStore, TargetRef};
-use crate::cfg;
 use crate::decode::{
     AddrMode, BitfieldOp, Instr, LogicalOp, MemWidth, MoveWideOp, Reg, RegWidth, ShiftType,
 };
@@ -57,7 +56,7 @@ impl fmt::Display for InferSource {
     }
 }
 
-/// Complete resolved ABI & provenance for `--mode fn` (or `--mode leaf`).
+/// Complete resolved ABI & provenance for `--mode fn`.
 #[derive(Debug, Clone)]
 pub struct ResolvedAbi {
     pub entry_args: Vec<u8>,
@@ -194,7 +193,7 @@ fn well_known_rust_alloc_sig(sym: &str) -> Option<(usize, usize)> {
         return Some(sig);
     }
     if sym.starts_with("_R") || sym.starts_with("_ZN") {
-        let demangled = rust_obj2lean::trusted_extractor::demangle_rust_symbol(sym);
+        let demangled = elf2lean::trusted_extractor::demangle_rust_symbol(sym);
         if let Some(tail) = demangled.rsplit("::").next() {
             if let Some(sig) = match_tail(tail) {
                 return Some(sig);
@@ -3065,6 +3064,7 @@ fn resolve_target_atom_with_off<'a>(
     target: &TargetRef,
     all_atoms: &'a [ParsedCodeAtom],
     export_map: &BTreeMap<String, String>,
+    export_offsets: &BTreeMap<String, (String, u64)>,
 ) -> Option<(&'a ParsedCodeAtom, usize)> {
     match target {
         TargetRef::Atom { id_expr, sec_off } => {
@@ -3076,7 +3076,16 @@ fn resolve_target_atom_with_off<'a>(
                 .find(|a| a.ident == ident)
                 .map(|a| (a, off))
         }
-        TargetRef::Sym { .. } => resolve_target_atom(target, all_atoms, export_map).map(|a| (a, 0)),
+        TargetRef::Sym { name, .. } => {
+            if let Some((ident, off)) = export_offsets.get(name) {
+                if let Some(a) = all_atoms.iter().find(|a| a.ident == *ident) {
+                    if let Ok(off_usize) = usize::try_from(*off) {
+                        return Some((a, off_usize));
+                    }
+                }
+            }
+            resolve_target_atom(target, all_atoms, export_map).map(|a| (a, 0))
+        }
     }
 }
 
@@ -3411,6 +3420,7 @@ fn infer_sibling_atom_sig(
     entry_off: usize,
     all_atoms: &[ParsedCodeAtom],
     export_map: &BTreeMap<String, String>,
+    export_offsets: &BTreeMap<String, (String, u64)>,
     rodata: &RodataStore,
     lean_dir: &Path,
     dwarf: &DwarfIndex,
@@ -3459,6 +3469,7 @@ fn infer_sibling_atom_sig(
         &bytes,
         all_atoms,
         export_map,
+        export_offsets,
         rodata,
         lean_dir,
         dwarf,
@@ -3693,6 +3704,54 @@ pub fn infer_fn_abi_with_vregs(
     entry_off: usize,
     unreachable_blocks: &BTreeSet<usize>,
 ) -> Result<ResolvedAbi> {
+    let empty_offsets = BTreeMap::new();
+    infer_fn_abi_with_vregs_and_offsets(
+        atom,
+        bytes,
+        all_atoms,
+        export_map,
+        &empty_offsets,
+        rodata,
+        lean_dir,
+        dwarf,
+        oracle,
+        explicit_args,
+        explicit_vargs,
+        explicit_ret,
+        explicit_ret_vregs,
+        explicit_call_sigs,
+        explicit_indirect_sigs,
+        max_block_insns,
+        user_noreturn_syms,
+        entry_off,
+        unreachable_blocks,
+    )
+}
+
+/// Resolve all ABI parameters for `--mode fn`, preserving non-zero `ExportDef.offset` entries
+/// (e.g. `+4` behind KCFI pre-function hashes) when inferring sibling callee signatures.
+#[allow(clippy::too_many_arguments)]
+pub fn infer_fn_abi_with_vregs_and_offsets(
+    atom: &ParsedCodeAtom,
+    bytes: &[u8],
+    all_atoms: &[ParsedCodeAtom],
+    export_map: &BTreeMap<String, String>,
+    export_offsets: &BTreeMap<String, (String, u64)>,
+    rodata: &RodataStore,
+    lean_dir: &Path,
+    dwarf: &DwarfIndex,
+    oracle: &OracleIndex,
+    explicit_args: Option<Vec<u8>>,
+    explicit_vargs: Option<Vec<u8>>,
+    explicit_ret: Option<Vec<u8>>,
+    explicit_ret_vregs: Option<Vec<u8>>,
+    explicit_call_sigs: &[CallSig],
+    explicit_indirect_sigs: &IndirectSigs,
+    max_block_insns: usize,
+    user_noreturn_syms: &[String],
+    entry_off: usize,
+    unreachable_blocks: &BTreeSet<usize>,
+) -> Result<ResolvedAbi> {
     let mut visiting = BTreeSet::from([(atom.ident.clone(), entry_off)]);
     let mut memo = BTreeMap::new();
     infer_fn_abi_inner(
@@ -3700,6 +3759,7 @@ pub fn infer_fn_abi_with_vregs(
         bytes,
         all_atoms,
         export_map,
+        export_offsets,
         rodata,
         lean_dir,
         dwarf,
@@ -3725,6 +3785,7 @@ fn infer_fn_abi_inner(
     bytes: &[u8],
     all_atoms: &[ParsedCodeAtom],
     export_map: &BTreeMap<String, String>,
+    export_offsets: &BTreeMap<String, (String, u64)>,
     rodata: &RodataStore,
     lean_dir: &Path,
     dwarf: &DwarfIndex,
@@ -3964,7 +4025,7 @@ fn infer_fn_abi_inner(
                     {
                         false
                     } else if let Some((sibling, sib_off)) =
-                        resolve_target_atom_with_off(&cs.target, all_atoms, export_map)
+                        resolve_target_atom_with_off(&cs.target, all_atoms, export_map, export_offsets)
                     {
                         let fallback_sret = site.uses_sret
                             && atom_reads_x8_upward_exposed(sibling, sib_off, rodata, lean_dir)
@@ -3975,6 +4036,7 @@ fn infer_fn_abi_inner(
                                 sib_off,
                                 all_atoms,
                                 export_map,
+                                export_offsets,
                                 rodata,
                                 lean_dir,
                                 dwarf,
@@ -4022,13 +4084,14 @@ fn infer_fn_abi_inner(
         let (arg_count, ret_count, varg_count, vret_count, uses_sret, src) =
             if let Some(ll) = oracle_lookup_target(target, all_atoms, export_map, oracle) {
                 let sib_simd = if ll.may_use_simd_args() || ll.may_use_simd_ret() {
-                    resolve_target_atom_with_off(target, all_atoms, export_map).and_then(
+                    resolve_target_atom_with_off(target, all_atoms, export_map, export_offsets).and_then(
                         |(sibling, sib_off)| {
                             infer_sibling_atom_sig(
                                 sibling,
                                 sib_off,
                                 all_atoms,
                                 export_map,
+                                export_offsets,
                                 rodata,
                                 lean_dir,
                                 dwarf,
@@ -4068,13 +4131,14 @@ fn infer_fn_abi_inner(
                     InferSource::LlvmOracle,
                 )
             } else if let Some(dw) = dwarf_lookup_target(target, all_atoms, export_map, dwarf) {
-                let sib_simd = resolve_target_atom_with_off(target, all_atoms, export_map)
+                let sib_simd = resolve_target_atom_with_off(target, all_atoms, export_map, export_offsets)
                     .and_then(|(sibling, sib_off)| {
                         infer_sibling_atom_sig(
                             sibling,
                             sib_off,
                             all_atoms,
                             export_map,
+                            export_offsets,
                             rodata,
                             lean_dir,
                             dwarf,
@@ -4111,7 +4175,7 @@ fn infer_fn_abi_inner(
             {
                 (ba, br, 0, 0, false, InferSource::Builtin)
             } else if let Some((sibling, sib_off)) =
-                resolve_target_atom_with_off(target, all_atoms, export_map)
+                resolve_target_atom_with_off(target, all_atoms, export_map, export_offsets)
             {
                 if sib_off == 0
                     && is_single_insn_tail_jump_shim(sibling, lean_dir)
@@ -4123,6 +4187,7 @@ fn infer_fn_abi_inner(
                     sib_off,
                     all_atoms,
                     export_map,
+                    export_offsets,
                     rodata,
                     lean_dir,
                     dwarf,
@@ -4678,50 +4743,6 @@ fn infer_fn_abi_inner(
         matched_oracle,
         varargs_fixed_args,
     })
-}
-
-/// Infer entry args and return registers for `--mode leaf`, consulting `oracle` before DWARF.
-pub fn infer_leaf_abi_with_oracle(
-    atom: &ParsedCodeAtom,
-    bytes: &[u8],
-    export_map: &BTreeMap<String, String>,
-    dwarf: &DwarfIndex,
-    oracle: &OracleIndex,
-    explicit_args: Option<Vec<u8>>,
-    explicit_ret: Option<Vec<u8>>,
-) -> Result<(
-    Vec<u8>,
-    InferSource,
-    Vec<u8>,
-    InferSource,
-    Option<DwarfFnSig>,
-    Option<LlFunction>,
-)> {
-    let abi = infer_fn_abi_with_oracle(
-        atom,
-        bytes,
-        &[],
-        export_map,
-        &RodataStore::default(),
-        Path::new("."),
-        dwarf,
-        oracle,
-        explicit_args,
-        explicit_ret,
-        &[],
-        &IndirectSigs::default(),
-        0,
-    )?;
-    // Verify the leaf CFG builds cleanly before returning.
-    let _ = cfg::build_mach_cfg(bytes)?;
-    Ok((
-        abi.entry_args,
-        abi.args_source,
-        abi.ret_regs,
-        abi.ret_source,
-        abi.matched_dwarf,
-        abi.matched_oracle,
-    ))
 }
 
 /// Format a register slice (`[0, 1]`) as `x0, x1` or `(void)` / `(none)`.
@@ -6629,6 +6650,7 @@ slow_blr:
             &caller,
             &bytes,
             std::slice::from_ref(&caller),
+            &BTreeMap::new(),
             &BTreeMap::new(),
             &RodataStore::default(),
             Path::new("."),

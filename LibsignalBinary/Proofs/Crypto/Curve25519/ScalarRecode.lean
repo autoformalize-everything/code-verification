@@ -40,10 +40,15 @@ open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt abiCallOk_of_fnSpecAt_conseq)
 open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (ptsTo_split_prefix c2_readArgs)
 open VerifiedLibraries.Common (leBytesToNat)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (leBytesToNat_cons leBytesToNat_nil)
+open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec (leBytesToNat_cons)
 open LibsignalBinary.Generated.Crypto (
   rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom
   rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom
+)
+open GeneratedLean.VDec.ScalarAsRadix16Decomp (
+  scalarAsRadix16MachCFG scalarAsRadix16Hints scalarAsRadix16IR scalarAsRadix16_decompiled
+  scalarAsRadix16_ir_0 scalarAsRadix16_ir_1 scalarAsRadix16_ir_2 scalarAsRadix16_ir_3
+  scalarAsRadix16_ir_4 scalarAsRadix16_ir_5 scalarAsRadix16_ir_6
 )
 
 /-! ## 1. Pure Signed Radix-16 Recoding (`scalarAsRadix16` & `radix16Eval`) -/
@@ -100,16 +105,8 @@ private theorem bv8_cases_le16 (P : BitVec 8 → Prop) [DecidablePred P]
   have heq : BitVec.ofNat 8 cur.toNat = cur := by simp
   rw [← heq]; exact h ⟨cur.toNat, by omega⟩
 
-private theorem bv8_cases_le16_lt16 (P : BitVec 8 → BitVec 8 → Prop) [∀ a b, Decidable (P a b)]
-    (h : ∀ (k : Fin 17) (j : Fin 16), P (BitVec.ofNat 8 k.val) (BitVec.ofNat 8 j.val))
-    {cur nxt : BitVec 8} (hcur : cur.toNat ≤ 16) (hnxt : nxt.toNat < 16) : P cur nxt := by
-  have hc : BitVec.ofNat 8 cur.toNat = cur := by simp
-  have hn : BitVec.ofNat 8 nxt.toNat = nxt := by simp
-  rw [← hc, ← hn]; exact h ⟨cur.toNat, by omega⟩ ⟨nxt.toNat, hnxt⟩
-
 private theorem toInt_eq_toNat_of_lt128 (x : BitVec 8) (h : x.toNat < 128) : x.toInt = (x.toNat : Int) := by
-  rw [BitVec.toInt_eq_toNat_cond]; have h2 : 2 * x.toNat < 256 := by omega
-  simp [h2]
+  rw [BitVec.toInt_eq_toNat_cond]; simp [show 2 * x.toNat < 256 by omega]
 
 private theorem nibble_lo_toNat (b : BitVec 8) : (b &&& 0x0f#8).toNat = b.toNat % 16 :=
   bv8_forall_256 (fun b => (b &&& 0x0f#8).toNat = b.toNat % 16) (by decide) b
@@ -191,14 +188,33 @@ private theorem recenterLoop_bounds {cur : BitVec 8} {init : List (BitVec 8)} {l
     · exact ⟨hlo, by omega⟩
     · exact ih hnext_le hrs d hmem
 
+private theorem getElem_leBytesToNat_eq (bs : List (BitVec 8)) (i : Nat) (hi : i < bs.length) :
+    (bs[i]'hi).toNat = (leBytesToNat bs / 256 ^ i) % 256 := by
+  induction bs generalizing i with
+  | nil => contradiction
+  | cons b bs ih =>
+    cases i with
+    | zero =>
+      have hb : b.toNat < 256 := b.isLt
+      simp only [List.getElem_cons_zero, Nat.pow_zero, Nat.div_one, leBytesToNat_cons]; omega
+    | succ j =>
+      have hj : j < bs.length := Nat.lt_of_succ_lt_succ hi
+      have hb : b.toNat < 256 := b.isLt
+      simp only [List.getElem_cons_succ, ih j hj, leBytesToNat_cons, Nat.pow_succ']
+      rw [← Nat.div_div_eq_div_mul, show (leBytesToNat bs * 256 + b.toNat) / 256 = leBytesToNat bs by omega]
+
 /-- When `bs.length = 32` and `leBytesToNat bs < 2 ^ 255`, the top byte is `< 128`. -/
 theorem byte31_lt_128_of_leBytesToNat_lt_two_pow_255 {bs : List (BitVec 8)}
     (hlen : bs.length = 32) (hlt : leBytesToNat bs < 2 ^ 255) :
     (bs.getD 31 0#8).toNat < 128 := by
-  rcases list_len32_expand hlen with
-    ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
-     b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, rfl⟩
-  change b31.toNat < 128; simp only [leBytesToNat_cons, leBytesToNat_nil] at hlt; omega
+  have hget : bs.getD 31 0#8 = bs[31]'(by omega) := by
+    simp [List.getD, List.getElem?_eq_getElem (by omega : 31 < bs.length)]
+  rw [hget, getElem_leBytesToNat_eq bs 31 (by omega)]
+  have h256 : (256 ^ 31 : Nat) = 2 ^ 248 := by rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul]
+  have hdiv : leBytesToNat bs / 2 ^ 248 < 128 := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos 248)]
+    simpa [show (128 : Nat) = 2 ^ 7 from rfl, ← Nat.pow_add] using hlt
+  rw [h256, Nat.mod_eq_of_lt (by omega)]; exact hdiv
 
 /-- Main correctness theorem for `scalarAsRadix16`: produces 64 signed digits in `[-8, 8]`
     whose base-16 evaluation equals `leBytesToNat bs`. -/
@@ -222,7 +238,8 @@ theorem scalarAsRadix16_props {bs : List (BitVec 8)}
        b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30] ++ [b31 &&& 0x0f#8]
   let last : BitVec 8 := b31 >>> 4
   have hsr : scalarAsRadix16 bsFull = recenterLoop d0 (init ++ [last]) := rfl
-  have hd0_le : d0.toNat ≤ 16 := by change (b0 &&& 0x0f#8).toNat ≤ 16; rw [nibble_lo_toNat]; have := b0.isLt; omega
+  have hd0_le : d0.toNat ≤ 16 := by
+    change (b0 &&& 0x0f#8).toNat ≤ 16; rw [nibble_lo_toNat]; have := b0.isLt; omega
   have hrest_lt : ∀ x ∈ init ++ [last], x.toNat < 16 := by
     have hnib : d0 :: (init ++ [last]) = bytesToNibbles bsFull := rfl
     exact fun x hx => bytesToNibbles_lt16 x (by rw [← hnib]; exact List.mem_cons_of_mem _ hx)
@@ -253,21 +270,18 @@ theorem scalarAsRadix16_props {bs : List (BitVec 8)}
     ptsToUninit outPtr 64 ∗ ptsTo inPtr dqIn bs
   post := fun _ _ => ptsTo outPtr .full (scalarAsRadix16 bs) ∗ ptsTo inPtr dqIn bs
 
-private theorem vdecNibLo (b : BitVec 8) : (b.zeroExtend 32 &&& 15#32).truncate 8 = b &&& 0x0f#8 :=
-  bv8_forall_256 (fun x => (x.zeroExtend 32 &&& 15#32).truncate 8 = x &&& 0x0f#8) (by decide) b
-private theorem vdecNibHi (b : BitVec 8) : (b.zeroExtend 32 >>> 4).truncate 8 = b >>> 4 :=
-  bv8_forall_256 (fun x => (x.zeroExtend 32 >>> 4).truncate 8 = x >>> 4) (by decide) b
-private theorem trunc8_zext32 (b : BitVec 8) : (b.zeroExtend 32).truncate 8 = b :=
-  bv8_forall_256 (fun x => (x.zeroExtend 32).truncate 8 = x) (by decide) b
-private theorem trunc32_zext64_8 (b : BitVec 8) : (b.zeroExtend 64).truncate 32 = b.zeroExtend 32 :=
-  bv8_forall_256 (fun x => (x.zeroExtend 64).truncate 32 = x.zeroExtend 32) (by decide) b
-private theorem zext64_zext32 (b : BitVec 8) : (b.zeroExtend 32).zeroExtend 64 = b.zeroExtend 64 :=
-  bv8_forall_256 (fun x => (x.zeroExtend 32).zeroExtend 64 = x.zeroExtend 64) (by decide) b
-private theorem trunc32_zext64_32 (x : BitVec 32) : (x.zeroExtend 64).truncate 32 = x := by
-  rw [BitVec.truncate_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
-      BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_eq]
+private theorem vdecNibLo (b : BitVec 8) : (b.zeroExtend 32 &&& 15#32).truncate 8 = b &&& 0x0f#8 := by bv_bits
+private theorem vdecNibHi (b : BitVec 8) : (b.zeroExtend 32 >>> 4).truncate 8 = b >>> 4 := by bv_bits
+private theorem vdecNibHi64 (b : BitVec 8) :
+    BitVec.truncate 8 (BitVec.zeroExtend 64 (b.zeroExtend 32 >>> 4)) = b >>> 4 := by bv_bits
+private theorem trunc8_zext32 (b : BitVec 8) : (b.zeroExtend 32).truncate 8 = b := by bv_bits
+private theorem trunc32_zext64_8 (b : BitVec 8) : (b.zeroExtend 64).truncate 32 = b.zeroExtend 32 := by bv_bits
+private theorem zext64_zext32 (b : BitVec 8) : (b.zeroExtend 32).zeroExtend 64 = b.zeroExtend 64 := by bv_bits
+private theorem trunc32_zext64_32 (x : BitVec 32) : (x.zeroExtend 64).truncate 32 = x := by bv_bits
+
 private theorem bv64_add_1 (p : BitVec 64) (n : Nat) :
     (p + BitVec.ofNat 64 n) + 1#64 = p + BitVec.ofNat 64 (n + 1) := by rw [BitVec.add_assoc, BitVec.ofNat_add]
+
 private theorem bv64_add_m1 (p : BitVec 64) (n : Nat) :
     (p + BitVec.ofNat 64 (n + 1)) + 18446744073709551615#64 = p + BitVec.ofNat 64 n := by
   rw [BitVec.add_assoc, BitVec.ofNat_add, BitVec.add_assoc,
@@ -320,10 +334,8 @@ private theorem ptsTo_in32_chunks (p : BitVec 64) (dq : Dfrac)
      ptsTo (p + 20#64) dq [b20, b21, b22, b23, b24, b25] ∗
      ptsTo (p + 26#64) dq [b26, b27, b28, b29, b30, b31]) := by
   change ptsTo p dq
-      ([b0, b1, b2, b3, b4, b5, b6, b7] ++
-       ([b8, b9, b10, b11, b12, b13] ++
-        ([b14, b15, b16, b17, b18, b19] ++
-         ([b20, b21, b22, b23, b24, b25] ++
+      ([b0, b1, b2, b3, b4, b5, b6, b7] ++ ([b8, b9, b10, b11, b12, b13] ++
+        ([b14, b15, b16, b17, b18, b19] ++ ([b20, b21, b22, b23, b24, b25] ++
           [b26, b27, b28, b29, b30, b31])))) = _
   iterate 4 (rw [AtomSep.ptsTo_append (by simp)])
   simp only [List.length_cons, List.length_nil, Nat.zero_add, BitVec.add_assoc]; rfl
@@ -386,51 +398,6 @@ private theorem ptsToUninit_split3 (p : BitVec 64) :
   iterate 2 (rw [AtomSep.ptsToUninit_add (by decide)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-private theorem ptsToUninit_split11_2 (p : BitVec 64) :
-    ptsToUninit (p + 2#64) 11 ⊢
-      ptsToUninit (p + 2#64) 1 ∗ ptsToUninit (p + 3#64) 1 ∗ ptsToUninit (p + 4#64) 1 ∗
-      ptsToUninit (p + 5#64) 1 ∗ ptsToUninit (p + 6#64) 1 ∗ ptsToUninit (p + 7#64) 1 ∗
-      ptsToUninit (p + 8#64) 1 ∗ ptsToUninit (p + 9#64) 1 ∗ ptsToUninit (p + 10#64) 1 ∗
-      ptsToUninit (p + 11#64) 1 ∗ ptsToUninit (p + 12#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split11 (p + 2#64)
-
-private theorem ptsToUninit_split12_13 (p : BitVec 64) :
-    ptsToUninit (p + 13#64) 12 ⊢
-      ptsToUninit (p + 13#64) 1 ∗ ptsToUninit (p + 14#64) 1 ∗ ptsToUninit (p + 15#64) 1 ∗
-      ptsToUninit (p + 16#64) 1 ∗ ptsToUninit (p + 17#64) 1 ∗ ptsToUninit (p + 18#64) 1 ∗
-      ptsToUninit (p + 19#64) 1 ∗ ptsToUninit (p + 20#64) 1 ∗ ptsToUninit (p + 21#64) 1 ∗
-      ptsToUninit (p + 22#64) 1 ∗ ptsToUninit (p + 23#64) 1 ∗ ptsToUninit (p + 24#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split12 (p + 13#64)
-
-private theorem ptsToUninit_split12_25 (p : BitVec 64) :
-    ptsToUninit (p + 25#64) 12 ⊢
-      ptsToUninit (p + 25#64) 1 ∗ ptsToUninit (p + 26#64) 1 ∗ ptsToUninit (p + 27#64) 1 ∗
-      ptsToUninit (p + 28#64) 1 ∗ ptsToUninit (p + 29#64) 1 ∗ ptsToUninit (p + 30#64) 1 ∗
-      ptsToUninit (p + 31#64) 1 ∗ ptsToUninit (p + 32#64) 1 ∗ ptsToUninit (p + 33#64) 1 ∗
-      ptsToUninit (p + 34#64) 1 ∗ ptsToUninit (p + 35#64) 1 ∗ ptsToUninit (p + 36#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split12 (p + 25#64)
-
-private theorem ptsToUninit_split12_37 (p : BitVec 64) :
-    ptsToUninit (p + 37#64) 12 ⊢
-      ptsToUninit (p + 37#64) 1 ∗ ptsToUninit (p + 38#64) 1 ∗ ptsToUninit (p + 39#64) 1 ∗
-      ptsToUninit (p + 40#64) 1 ∗ ptsToUninit (p + 41#64) 1 ∗ ptsToUninit (p + 42#64) 1 ∗
-      ptsToUninit (p + 43#64) 1 ∗ ptsToUninit (p + 44#64) 1 ∗ ptsToUninit (p + 45#64) 1 ∗
-      ptsToUninit (p + 46#64) 1 ∗ ptsToUninit (p + 47#64) 1 ∗ ptsToUninit (p + 48#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split12 (p + 37#64)
-
-private theorem ptsToUninit_split12_49 (p : BitVec 64) :
-    ptsToUninit (p + 49#64) 12 ⊢
-      ptsToUninit (p + 49#64) 1 ∗ ptsToUninit (p + 50#64) 1 ∗ ptsToUninit (p + 51#64) 1 ∗
-      ptsToUninit (p + 52#64) 1 ∗ ptsToUninit (p + 53#64) 1 ∗ ptsToUninit (p + 54#64) 1 ∗
-      ptsToUninit (p + 55#64) 1 ∗ ptsToUninit (p + 56#64) 1 ∗ ptsToUninit (p + 57#64) 1 ∗
-      ptsToUninit (p + 58#64) 1 ∗ ptsToUninit (p + 59#64) 1 ∗ ptsToUninit (p + 60#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split12 (p + 49#64)
-
-private theorem ptsToUninit_split3_61 (p : BitVec 64) :
-    ptsToUninit (p + 61#64) 3 ⊢
-      ptsToUninit (p + 61#64) 1 ∗ ptsToUninit (p + 62#64) 1 ∗ ptsToUninit (p + 63#64) 1 := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split3 (p + 61#64)
-
 private theorem ptsTo_join11 (p : BitVec 64)
     (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 : BitVec 8) :
     ptsTo p .full [b0] ∗ ptsTo (p + 1#64) .full [b1] ∗ ptsTo (p + 2#64) .full [b2] ∗
@@ -463,86 +430,6 @@ private theorem ptsTo_join3 (p : BitVec 64) (b0 b1 b2 : BitVec 8) :
   iterate 2 (rw [AtomSep.ptsTo_append (by simp)])
   simp only [List.length_singleton, BitVec.add_assoc, BitVec.reduceAdd]
 
-private theorem ptsTo_split6_8 (p : BitVec 64) (dq : Dfrac) (b0 b1 b2 b3 b4 b5 : BitVec 8) :
-    ptsTo (p + 8#64) dq [b0, b1, b2, b3, b4, b5] =
-      (ptsTo (p + 8#64) dq [b0] ∗ ptsTo (p + 9#64) dq [b1] ∗ ptsTo (p + 10#64) dq [b2] ∗
-       ptsTo (p + 11#64) dq [b3] ∗ ptsTo (p + 12#64) dq [b4] ∗ ptsTo (p + 13#64) dq [b5]) := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_split6 (p + 8#64) dq b0 b1 b2 b3 b4 b5
-
-private theorem ptsTo_split6_14 (p : BitVec 64) (dq : Dfrac) (b0 b1 b2 b3 b4 b5 : BitVec 8) :
-    ptsTo (p + 14#64) dq [b0, b1, b2, b3, b4, b5] =
-      (ptsTo (p + 14#64) dq [b0] ∗ ptsTo (p + 15#64) dq [b1] ∗ ptsTo (p + 16#64) dq [b2] ∗
-       ptsTo (p + 17#64) dq [b3] ∗ ptsTo (p + 18#64) dq [b4] ∗ ptsTo (p + 19#64) dq [b5]) := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_split6 (p + 14#64) dq b0 b1 b2 b3 b4 b5
-
-private theorem ptsTo_split6_20 (p : BitVec 64) (dq : Dfrac) (b0 b1 b2 b3 b4 b5 : BitVec 8) :
-    ptsTo (p + 20#64) dq [b0, b1, b2, b3, b4, b5] =
-      (ptsTo (p + 20#64) dq [b0] ∗ ptsTo (p + 21#64) dq [b1] ∗ ptsTo (p + 22#64) dq [b2] ∗
-       ptsTo (p + 23#64) dq [b3] ∗ ptsTo (p + 24#64) dq [b4] ∗ ptsTo (p + 25#64) dq [b5]) := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_split6 (p + 20#64) dq b0 b1 b2 b3 b4 b5
-
-private theorem ptsTo_split6_26 (p : BitVec 64) (dq : Dfrac) (b0 b1 b2 b3 b4 b5 : BitVec 8) :
-    ptsTo (p + 26#64) dq [b0, b1, b2, b3, b4, b5] =
-      (ptsTo (p + 26#64) dq [b0] ∗ ptsTo (p + 27#64) dq [b1] ∗ ptsTo (p + 28#64) dq [b2] ∗
-       ptsTo (p + 29#64) dq [b3] ∗ ptsTo (p + 30#64) dq [b4] ∗ ptsTo (p + 31#64) dq [b5]) := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_split6 (p + 26#64) dq b0 b1 b2 b3 b4 b5
-
-private theorem ptsTo_join11_2 (p : BitVec 64)
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 : BitVec 8) :
-    ptsTo (p + 2#64) .full [b0] ∗ ptsTo (p + 3#64) .full [b1] ∗ ptsTo (p + 4#64) .full [b2] ∗
-    ptsTo (p + 5#64) .full [b3] ∗ ptsTo (p + 6#64) .full [b4] ∗ ptsTo (p + 7#64) .full [b5] ∗
-    ptsTo (p + 8#64) .full [b6] ∗ ptsTo (p + 9#64) .full [b7] ∗ ptsTo (p + 10#64) .full [b8] ∗
-    ptsTo (p + 11#64) .full [b9] ∗ ptsTo (p + 12#64) .full [b10] ⊢
-      ptsTo (p + 2#64) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join11 (p + 2#64) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10
-
-private theorem ptsTo_join12_13 (p : BitVec 64)
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 : BitVec 8) :
-    ptsTo (p + 13#64) .full [b0] ∗ ptsTo (p + 14#64) .full [b1] ∗ ptsTo (p + 15#64) .full [b2] ∗
-    ptsTo (p + 16#64) .full [b3] ∗ ptsTo (p + 17#64) .full [b4] ∗ ptsTo (p + 18#64) .full [b5] ∗
-    ptsTo (p + 19#64) .full [b6] ∗ ptsTo (p + 20#64) .full [b7] ∗ ptsTo (p + 21#64) .full [b8] ∗
-    ptsTo (p + 22#64) .full [b9] ∗ ptsTo (p + 23#64) .full [b10] ∗ ptsTo (p + 24#64) .full [b11] ⊢
-      ptsTo (p + 13#64) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join12 (p + 13#64) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11
-
-private theorem ptsTo_join12_25 (p : BitVec 64)
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 : BitVec 8) :
-    ptsTo (p + 25#64) .full [b0] ∗ ptsTo (p + 26#64) .full [b1] ∗ ptsTo (p + 27#64) .full [b2] ∗
-    ptsTo (p + 28#64) .full [b3] ∗ ptsTo (p + 29#64) .full [b4] ∗ ptsTo (p + 30#64) .full [b5] ∗
-    ptsTo (p + 31#64) .full [b6] ∗ ptsTo (p + 32#64) .full [b7] ∗ ptsTo (p + 33#64) .full [b8] ∗
-    ptsTo (p + 34#64) .full [b9] ∗ ptsTo (p + 35#64) .full [b10] ∗ ptsTo (p + 36#64) .full [b11] ⊢
-      ptsTo (p + 25#64) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join12 (p + 25#64) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11
-
-private theorem ptsTo_join12_37 (p : BitVec 64)
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 : BitVec 8) :
-    ptsTo (p + 37#64) .full [b0] ∗ ptsTo (p + 38#64) .full [b1] ∗ ptsTo (p + 39#64) .full [b2] ∗
-    ptsTo (p + 40#64) .full [b3] ∗ ptsTo (p + 41#64) .full [b4] ∗ ptsTo (p + 42#64) .full [b5] ∗
-    ptsTo (p + 43#64) .full [b6] ∗ ptsTo (p + 44#64) .full [b7] ∗ ptsTo (p + 45#64) .full [b8] ∗
-    ptsTo (p + 46#64) .full [b9] ∗ ptsTo (p + 47#64) .full [b10] ∗ ptsTo (p + 48#64) .full [b11] ⊢
-      ptsTo (p + 37#64) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join12 (p + 37#64) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11
-
-private theorem ptsTo_join12_49 (p : BitVec 64)
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 : BitVec 8) :
-    ptsTo (p + 49#64) .full [b0] ∗ ptsTo (p + 50#64) .full [b1] ∗ ptsTo (p + 51#64) .full [b2] ∗
-    ptsTo (p + 52#64) .full [b3] ∗ ptsTo (p + 53#64) .full [b4] ∗ ptsTo (p + 54#64) .full [b5] ∗
-    ptsTo (p + 55#64) .full [b6] ∗ ptsTo (p + 56#64) .full [b7] ∗ ptsTo (p + 57#64) .full [b8] ∗
-    ptsTo (p + 58#64) .full [b9] ∗ ptsTo (p + 59#64) .full [b10] ∗ ptsTo (p + 60#64) .full [b11] ⊢
-      ptsTo (p + 49#64) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join12 (p + 49#64) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11
-
-private theorem ptsTo_join3_61 (p : BitVec 64) (b0 b1 b2 : BitVec 8) :
-    ptsTo (p + 61#64) .full [b0] ∗ ptsTo (p + 62#64) .full [b1] ∗ ptsTo (p + 63#64) .full [b2] ⊢
-      ptsTo (p + 61#64) .full [b0, b1, b2] := by
-  simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
-    ptsTo_join3 (p + 61#64) b0 b1 b2
-
 private theorem ptsTo_out64_join (p : BitVec 64) (c0 c1 : BitVec 8)
     (c2 c3 c4 c5 c6 c7 : List (BitVec 8))
     (h2 : c2.length = 11) (h3 : c3.length = 12) (h4 : c4.length = 12)
@@ -558,6 +445,24 @@ private theorem ptsTo_out64_join (p : BitVec 64) (c0 c1 : BitVec 8)
   iterate 7 (rw [AtomSep.ptsTo_append (by simp [h2, h3, h4, h5, h6, h7])])
   simp only [List.length_singleton, h2, h3, h4, h5, h6, BitVec.add_assoc]; rfl
 
+private theorem ptsTo_split_pair (a0 : BitVec 64) (pref : List (BitVec 8)) (x y : BitVec 8)
+    (hlen : pref.length + 2 = 64) :
+    ptsTo a0 .full (pref ++ [x, y]) =
+      (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [x] ∗
+       ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [y]) := by
+  rw [ptsTo_split_prefix a0 .full pref [x, y] (by simp; omega),
+      CurveV2Defs.ptsTo_cons_byte _ .full x [y] (by simp), bv64_add_1]
+
+private theorem ptsTo_split_triple (a0 : BitVec 64) (pref rest : List (BitVec 8)) (x y : BitVec 8)
+    (hlen : pref.length + rest.length + 2 = 64) :
+    ptsTo a0 .full (pref ++ x :: y :: rest) =
+      (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [x] ∗
+       ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [y] ∗
+       ptsTo (a0 + BitVec.ofNat 64 (pref.length + 2)) .full rest) := by
+  rw [ptsTo_split_prefix a0 .full pref (x :: y :: rest) (by simp; omega),
+      CurveV2Defs.ptsTo_cons_byte _ .full x (y :: rest) (by simp; omega), bv64_add_1,
+      CurveV2Defs.ptsTo_cons_byte _ .full y rest (by simp; omega), bv64_add_1]
+
 private def scalarAsRadix16CallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
     (bs : List (BitVec 8)) : CallSpec :=
   CallSpec.fn2_void (stackNeed := 0)
@@ -566,34 +471,20 @@ private def scalarAsRadix16CallSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
       ptsToUninit outPtr 64 ∗ ptsTo inPtr dqIn bs)
     (post := fun _ _ => ptsTo outPtr .full (scalarAsRadix16 bs) ∗ ptsTo inPtr dqIn bs)
 
-private theorem scalarAsRadix16_chkSpec :
-    VDec.V2.checkFnCallSpec
-      GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16MachCFG
-      GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16Hints
-      GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16IR
-      (CallSig.c 2 0 0 .sysv) = true := by
-  decide
+private abbrev radix16Cfg (pl : LinkPlacement) :=
+  VDec.V2.CallCfg.ofFn pl scalarAsRadix16MachCFG scalarAsRadix16Hints 0 .sysv
 
-private theorem vdecNibHi64 (b : BitVec 8) :
-    BitVec.truncate 8 (BitVec.zeroExtend 64 (b.zeroExtend 32 >>> 4)) = b >>> 4 := by
-  have h : BitVec.truncate 8 (BitVec.zeroExtend 64 (b.zeroExtend 32 >>> 4)) =
-      BitVec.truncate 8 (b.zeroExtend 32 >>> 4) := by
-    apply BitVec.eq_of_toNat_eq
-    have hb := b.isLt
-    simp [Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64)]
-  rw [h, vdecNibHi]
+private theorem scalarAsRadix16_chkSpec :
+    VDec.V2.checkFnCallSpec scalarAsRadix16MachCFG scalarAsRadix16Hints
+      scalarAsRadix16IR (CallSig.c 2 0 0 .sysv) = true := by
+  decide
 
 private theorem scalarAsRadix16_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (allocaBase : VDec.IR.AllocaId → BitVec 64) (a0 : BitVec 64) (R : SepProp) :
     ∀ (tail pref : List (BitVec 8)) (prev cur nxt : BitVec 8),
       pref.length + tail.length + 2 = 64 → cur.toNat ≤ 16 → nxt.toNat < 16 → (∀ d ∈ tail, d.toNat < 16) →
       (ptsTo a0 .full (pref ++ prev :: nxt :: tail) ∗ R) ⊢
-        VDec.V2.wpBlock onExit
-          (VDec.V2.CallCfg.ofFn pl
-            GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16MachCFG
-            GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16Hints 0 .sysv)
-          GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16IR allocaBase
+        VDec.V2.wpBlock onExit (radix16Cfg pl) scalarAsRadix16IR allocaBase
           (fun _ => (ptsTo a0 .full (pref ++ recenterLoop cur (nxt :: tail)) ∗ R) ∗ AtomSep.emp)
           6 [.i64 (cur.zeroExtend 64), .i64 (a0 + BitVec.ofNat 64 (pref.length + 1)),
              .i64 (BitVec.ofNat 64 (tail.length + 1))]
@@ -602,68 +493,27 @@ private theorem scalarAsRadix16_loop (onExit : ProcessOutcome → Prop) (pl : Li
   | nil =>
     intro pref prev cur nxt hlen' hcur hnxt _
     iStart as [hOut hR]
-    have hsp : ptsTo a0 .full (pref ++ [prev, nxt]) =
-        (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [prev] ∗
-         ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [nxt]) := by
-      have h1 := ptsTo_split_prefix a0 .full pref [prev, nxt] (by simp at hlen' ⊢; omega)
-      have h2 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 pref.length) .full prev [nxt] (by simp)
-      rw [h1, h2, bv64_add_1]
-    iDestruct (AtomSep.Entails.of_eq hsp) with [hOut] as [hPref [hPrev hNxt]]
-    wp_steps_dag
-    rw [bv64_add_m1 a0 pref.length]
-    wp_steps_dag
-    dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_6]
-    wp_branch hne
+    iDestruct (AtomSep.Entails.of_eq (ptsTo_split_pair a0 pref prev nxt (by simp at hlen' ⊢; omega)))
+      with [hOut] as [hPref [hPrev hNxt]]
+    wp_steps_dag; rw [bv64_add_m1 a0 pref.length]; wp_steps_dag
+    dsimp only [scalarAsRadix16_ir_6]; wp_branch hne
     · rw [AtomSep.conditionHolds_NE_subPState] at hne; simp at hne
-    · wp_steps_dag
-      wp_ret
-      have hsp' : ptsTo a0 .full (pref ++ [recenterStepOut cur, nxt + recenterStepCarry cur]) =
-          (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [recenterStepOut cur] ∗
-           ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [nxt + recenterStepCarry cur]) := by
-        have h1 := ptsTo_split_prefix a0 .full pref [recenterStepOut cur, nxt + recenterStepCarry cur]
-          (by simp at hlen' ⊢; omega)
-        have h2 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 pref.length) .full
-          (recenterStepOut cur) [nxt + recenterStepCarry cur] (by simp)
-        rw [h1, h2, bv64_add_1]
-      dsimp only [recenterLoop]
-      subst d0 d1 d2
-      rw [hsp', show (4 % 32 : Nat) = 4 from rfl, vdecLoopOut_eq hcur, vdecLoopNext_eq hcur hnxt, trunc8_zext32]
+    · wp_steps_dag; wp_ret; dsimp only [recenterLoop]; subst d0 d1 d2
+      rw [ptsTo_split_pair a0 pref _ _ (by simp at hlen' ⊢; omega),
+          show (4 % 32 : Nat) = 4 from rfl, vdecLoopOut_eq hcur, vdecLoopNext_eq hcur hnxt, trunc8_zext32]
       iFrame
   | cons nxt2 rest ih =>
     intro pref prev cur nxt hlen' hcur hnxt htail
     iStart as [hOut hR]
-    have hsp : ptsTo a0 .full (pref ++ prev :: nxt :: nxt2 :: rest) =
-        (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [prev] ∗
-         ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [nxt] ∗
-         ptsTo (a0 + BitVec.ofNat 64 (pref.length + 2)) .full (nxt2 :: rest)) := by
-      have h1 := ptsTo_split_prefix a0 .full pref (prev :: nxt :: nxt2 :: rest) (by simp at hlen' ⊢; omega)
-      have h2 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 pref.length) .full prev (nxt :: nxt2 :: rest) (by simp at hlen' ⊢; omega)
-      have h3 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 (pref.length + 1)) .full nxt (nxt2 :: rest) (by simp at hlen' ⊢; omega)
-      rw [h1, h2, bv64_add_1, h3, bv64_add_1]
-    iDestruct (AtomSep.Entails.of_eq hsp) with [hOut] as [hPref [hPrev [hNxt hRest]]]
-    wp_steps_dag
-    rw [bv64_add_m1 a0 pref.length]
-    wp_steps_dag
-    dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_6]
-    wp_branch hne
+    iDestruct (AtomSep.Entails.of_eq
+      (ptsTo_split_triple a0 pref (nxt2 :: rest) prev nxt (by simp at hlen' ⊢; omega)))
+      with [hOut] as [hPref [hPrev [hNxt hRest]]]
+    wp_steps_dag; rw [bv64_add_m1 a0 pref.length]; wp_steps_dag
+    dsimp only [scalarAsRadix16_ir_6]; wp_branch hne
     · have hsub : BitVec.ofNat 64 ((nxt2 :: rest).length + 1) - 1#64 = BitVec.ofNat 64 (rest.length + 1) := by
         rw [show (nxt2 :: rest).length + 1 = (rest.length + 1) + 1 from rfl, BitVec.ofNat_add, BitVec.add_sub_cancel]
       have hcur' : (nxt + recenterStepCarry cur).toNat ≤ 16 := by
         have := (recenterStep_props hcur).1; rw [BitVec.toNat_add]; omega
-      have hsp' : ptsTo a0 .full ((pref ++ [recenterStepOut cur]) ++ (nxt + recenterStepCarry cur) :: nxt2 :: rest) =
-          (ptsTo a0 .full pref ∗ ptsTo (a0 + BitVec.ofNat 64 pref.length) .full [recenterStepOut cur] ∗
-           ptsTo (a0 + BitVec.ofNat 64 (pref.length + 1)) .full [nxt + recenterStepCarry cur] ∗
-           ptsTo (a0 + BitVec.ofNat 64 (pref.length + 2)) .full (nxt2 :: rest)) := by
-        have h0 : (pref ++ [recenterStepOut cur]) ++ (nxt + recenterStepCarry cur) :: nxt2 :: rest =
-            pref ++ recenterStepOut cur :: (nxt + recenterStepCarry cur) :: nxt2 :: rest := by simp [List.append_assoc]
-        rw [h0]
-        have h1 := ptsTo_split_prefix a0 .full pref (recenterStepOut cur :: (nxt + recenterStepCarry cur) :: nxt2 :: rest)
-          (by simp at hlen' ⊢; omega)
-        have h2 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 pref.length) .full
-          (recenterStepOut cur) ((nxt + recenterStepCarry cur) :: nxt2 :: rest) (by simp at hlen' ⊢; omega)
-        have h3 := CurveV2Defs.ptsTo_cons_byte (a0 + BitVec.ofNat 64 (pref.length + 1)) .full
-          (nxt + recenterStepCarry cur) (nxt2 :: rest) (by simp at hlen' ⊢; omega)
-        rw [h1, h2, bv64_add_1, h3, bv64_add_1]
       have hstep := ih (pref ++ [recenterStepOut cur]) (nxt + recenterStepCarry cur)
         (nxt + recenterStepCarry cur) nxt2 (by simp at hlen' ⊢; omega) hcur'
         (htail nxt2 (List.mem_cons_self ..)) (fun d hd => htail d (List.mem_cons_of_mem _ hd))
@@ -672,18 +522,67 @@ private theorem scalarAsRadix16_loop (onExit : ProcessOutcome → Prop) (pl : Li
         simp [List.append_assoc]
       simp only [List.length_append, List.length_singleton] at hstep
       rw [hlist] at hstep
-      rw [recenterLoop.eq_2]
-      subst d0 d1 d2
+      rw [recenterLoop.eq_2]; subst d0 d1 d2
       rw [show (4 % 32 : Nat) = 4 from rfl, vdecLoopOut_eq hcur, vdecLoopNext_eq hcur hnxt,
           trunc8_zext32, zext64_zext32, hsub]
       iApply (hstep)
-      rw [hsp']; iFrame
-    · exfalso
-      rw [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hne
+      rw [List.append_assoc, List.singleton_append,
+        ptsTo_split_triple a0 pref (nxt2 :: rest) _ _ (by simp at hlen' ⊢; omega)]
+      iFrame
+    · exfalso; rw [AtomSep.conditionHolds_NE_subPState, bne_eq_false_iff_eq] at hne
       have ht := congrArg BitVec.toNat hne
       rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by simp at hlen' ⊢; omega), Nat.mod_eq_of_lt (by decide)] at ht
       simp at ht
+
+private theorem ptsTo_split6_off (p : BitVec 64) (off : Nat) (dq : Dfrac)
+    (b0 b1 b2 b3 b4 b5 : BitVec 8) :
+    ptsTo (p + BitVec.ofNat 64 off) dq [b0, b1, b2, b3, b4, b5] =
+      (ptsTo (p + BitVec.ofNat 64 off) dq [b0] ∗ ptsTo (p + BitVec.ofNat 64 (off + 1)) dq [b1] ∗
+       ptsTo (p + BitVec.ofNat 64 (off + 2)) dq [b2] ∗ ptsTo (p + BitVec.ofNat 64 (off + 3)) dq [b3] ∗
+       ptsTo (p + BitVec.ofNat 64 (off + 4)) dq [b4] ∗ ptsTo (p + BitVec.ofNat 64 (off + 5)) dq [b5]) := by
+  simpa only [BitVec.add_assoc, ← BitVec.ofNat_add] using
+    ptsTo_split6 (p + BitVec.ofNat 64 off) dq b0 b1 b2 b3 b4 b5
+
+private theorem ptsToUninit_split12_off (p : BitVec 64) (off : Nat) :
+    ptsToUninit (p + BitVec.ofNat 64 off) 12 ⊢
+      ptsToUninit (p + BitVec.ofNat 64 off) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 1)) 1 ∗
+      ptsToUninit (p + BitVec.ofNat 64 (off + 2)) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 3)) 1 ∗
+      ptsToUninit (p + BitVec.ofNat 64 (off + 4)) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 5)) 1 ∗
+      ptsToUninit (p + BitVec.ofNat 64 (off + 6)) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 7)) 1 ∗
+      ptsToUninit (p + BitVec.ofNat 64 (off + 8)) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 9)) 1 ∗
+      ptsToUninit (p + BitVec.ofNat 64 (off + 10)) 1 ∗ ptsToUninit (p + BitVec.ofNat 64 (off + 11)) 1 := by
+  simpa only [BitVec.add_assoc, ← BitVec.ofNat_add] using ptsToUninit_split12 (p + BitVec.ofNat 64 off)
+
+private theorem ptsTo_join12_off (p : BitVec 64) (off : Nat)
+    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 : BitVec 8) :
+    ptsTo (p + BitVec.ofNat 64 off) .full [b0] ∗ ptsTo (p + BitVec.ofNat 64 (off + 1)) .full [b1] ∗
+    ptsTo (p + BitVec.ofNat 64 (off + 2)) .full [b2] ∗ ptsTo (p + BitVec.ofNat 64 (off + 3)) .full [b3] ∗
+    ptsTo (p + BitVec.ofNat 64 (off + 4)) .full [b4] ∗ ptsTo (p + BitVec.ofNat 64 (off + 5)) .full [b5] ∗
+    ptsTo (p + BitVec.ofNat 64 (off + 6)) .full [b6] ∗ ptsTo (p + BitVec.ofNat 64 (off + 7)) .full [b7] ∗
+    ptsTo (p + BitVec.ofNat 64 (off + 8)) .full [b8] ∗ ptsTo (p + BitVec.ofNat 64 (off + 9)) .full [b9] ∗
+    ptsTo (p + BitVec.ofNat 64 (off + 10)) .full [b10] ∗ ptsTo (p + BitVec.ofNat 64 (off + 11)) .full [b11] ⊢
+      ptsTo (p + BitVec.ofNat 64 off) .full [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11] := by
+  simpa only [BitVec.add_assoc, ← BitVec.ofNat_add] using
+    ptsTo_join12 (p + BitVec.ofNat 64 off) b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11
+
+local macro "radix16_blk6 " a0:ident a1:ident dqIn:ident inOff:num outOff:num
+    hiC:ipmWithHyp hu:ipmWithHyp hiCOut:ipat hc:ipat
+    irBlk:Lean.Parser.Tactic.simpLemma : tactic =>
+  `(tactic| (
+    iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_off $a1 $inOff $dqIn _ _ _ _ _ _))
+      with [$hiC] as [hi0 [hi1 [hi2 [hi3 [hi4 hi5]]]]]
+    iDestruct (ptsToUninit_split12_off $a0 $outOff)
+      with [$hu] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 [hw10 hw11]]]]]]]]]]]
+    simp only [Nat.reduceAdd]
+    wp_steps_dag
+    dsimp only [$irBlk]
+    wp_jump
+    iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_off $a1 $inOff $dqIn _ _ _ _ _ _).symm)
+      with [hi0 hi1 hi2 hi3 hi4 hi5] as $hiCOut
+    iDestruct (ptsTo_join12_off $a0 $outOff _ _ _ _ _ _ _ _ _ _ _ _)
+      with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10 hw11] as $hc
+  ))
 
 private theorem scalarAsRadix16_from3 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (allocaBase : VDec.IR.AllocaId → BitVec 64)
@@ -701,50 +600,27 @@ private theorem scalarAsRadix16_from3 (onExit : ProcessOutcome → Prop) (pl : L
        ptsTo (a0 + 61#64) .full [b30 >>> 4, b31 &&& 0x0f#8, b31 >>> 4] ∗
        ptsTo (a1 + 20#64) dqIn [b20, b21, b22, b23, b24, b25] ∗
        ptsTo (a1 + 26#64) dqIn [b26, b27, b28, b29, b30, b31] ∗ R) ⊢
-      VDec.V2.wpBlock onExit
-        (VDec.V2.CallCfg.ofFn pl
-          GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16MachCFG
-          GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16Hints 0 .sysv)
-        GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16IR allocaBase post
+      VDec.V2.wpBlock onExit (radix16Cfg pl) scalarAsRadix16IR allocaBase post
         6 [.i64 ((b0 &&& 0x0f#8).zeroExtend 64), .i64 (a0 + 1#64), .i64 63#64] tailPost) :
     (ptsTo a0 .full [b0 &&& 0x0f#8] ∗ ptsToUninit (a0 + 1#64) 1 ∗
      ptsToUninit (a0 + 37#64) 12 ∗ ptsToUninit (a0 + 49#64) 12 ∗ ptsToUninit (a0 + 61#64) 3 ∗
      ptsTo (a1 + 20#64) dqIn [b20, b21, b22, b23, b24, b25] ∗
      ptsTo (a1 + 26#64) dqIn [b26, b27, b28, b29, b30, b31] ∗ R) ⊢
-      VDec.V2.wpBlock onExit
-        (VDec.V2.CallCfg.ofFn pl
-          GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16MachCFG
-          GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16Hints 0 .sysv)
-        GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16IR allocaBase post
+      VDec.V2.wpBlock onExit (radix16Cfg pl) scalarAsRadix16IR allocaBase post
         3 [.i64 (b19.zeroExtend 64), .i64 a0,
            .i64 ((b18.zeroExtend 32 >>> 4).zeroExtend 64), .i64 a1,
            .i64 (b0.zeroExtend 64), .i64 63#64] tailPost := by
   iStart as [ho0 [ho1 [hu3 [hu4 [hu5 [hiC3 [hiC4 hR]]]]]]]
-  -- Block 3: input 20..25, output 37..48
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_20 a1 dqIn ..)) with [hiC3] as [hi0 [hi1 [hi2 [hi3 [hi4 hi5]]]]]
-  iDestruct (ptsToUninit_split12_37 a0) with [hu3] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 [hw10 hw11]]]]]]]]]]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_3]
-  wp_jump
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_20 a1 dqIn ..).symm) with [hi0 hi1 hi2 hi3 hi4 hi5] as hiC3
-  iDestruct (ptsTo_join12_37 a0 ..) with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10 hw11] as hc3
-  -- Block 4: input 26..31, output 49..60
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_26 a1 dqIn ..)) with [hiC4] as [hi0 [hi1 [hi2 [hi3 [hi4 hi5]]]]]
-  iDestruct (ptsToUninit_split12_49 a0) with [hu4] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 [hw10 hw11]]]]]]]]]]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_4]
-  wp_jump
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_26 a1 dqIn ..).symm) with [hi0 hi1 hi2 hi3 hi4 hi5] as hiC4
-  iDestruct (ptsTo_join12_49 a0 ..) with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10 hw11] as hc4
-  -- Block 5: reads out[0], writes out[61..63] + out[1]
-  iDestruct (ptsToUninit_split3_61 a0) with [hu5] as [hw0 [hw1 hw2]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_5]
-  wp_jump
-  iDestruct (ptsTo_join3_61 a0 ..) with [hw0 hw1 hw2] as hc5
+  radix16_blk6 a0 a1 dqIn 20 37 hiC3 hu3 hiC3 hc3 scalarAsRadix16_ir_3
+  radix16_blk6 a0 a1 dqIn 26 49 hiC4 hu4 hiC4 hc4 scalarAsRadix16_ir_4
+  iDestruct (by simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split3 (a0 + 61#64))
+    with [hu5] as [hw0 [hw1 hw2]]
+  wp_steps_dag; dsimp only [scalarAsRadix16_ir_5]; wp_jump
+  iDestruct (by simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_join3 (a0 + 61#64) ..)
+    with [hw0 hw1 hw2] as hc5
   set_option linter.unusedSimpArgs false in
-  simp only [trunc32_zext64_8, trunc32_zext64_32, vdecNibLo, vdecNibHi, vdecNibHi64, trunc8_zext32, zext64_zext32,
-    show (4 % 32 : Nat) = 4 from rfl,
+  simp only [trunc32_zext64_8, trunc32_zext64_32, vdecNibLo, vdecNibHi, vdecNibHi64, trunc8_zext32,
+    zext64_zext32, show (4 % 32 : Nat) = 4 from rfl,
     show (63#32 : BitVec 32).zeroExtend 64 = 63#64 from rfl]
   iApply (hcont); iFrame
 
@@ -756,14 +632,9 @@ private theorem scalar_as_radix_16_v2_ok (onExit : ProcessOutcome → Prop) (pl 
         (scalarAsRadix16CallSpec outPtr inPtr dqIn bs) := by
   refine VDec.V2.liftFn_sound_decompiled_noRelocs
     rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom
-    GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16MachCFG
-    GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16Hints
-    GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16IR
-    (scalarAsRadix16CallSpec outPtr inPtr dqIn bs)
-    AtomSep.Entails.rfl
-    GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_decompiled
-    ?_
-    (hchkSpec := scalarAsRadix16_chkSpec)
+    scalarAsRadix16MachCFG scalarAsRadix16Hints scalarAsRadix16IR
+    (scalarAsRadix16CallSpec outPtr inPtr dqIn bs) AtomSep.Entails.rfl
+    scalarAsRadix16_decompiled ?_ (hchkSpec := scalarAsRadix16_chkSpec)
   dsimp only [scalarAsRadix16CallSpec]
   v2_start as [#hctx [%hp [hout hin]]]
   rcases hp with ⟨rfl, rfl, hlen⟩
@@ -772,33 +643,18 @@ private theorem scalar_as_radix_16_v2_ok (onExit : ProcessOutcome → Prop) (pl 
      b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, rfl⟩
   iDestruct (AtomSep.Entails.of_eq (ptsTo_in32_chunks a1 dqIn ..)) with [hin] as [hiC0 [hiC1 [hiC2 [hiC3 hiC4]]]]
   iDestruct (ptsToUninit64_chunks a0) with [hout] as [ho0 [ho1 [hu0 [hu1 [hu2 [hu3 [hu4 hu5]]]]]]]
-  -- Block 0: input 0..7, output 0 + 2..12
   iDestruct (AtomSep.Entails.of_eq (ptsTo_split8 a1 dqIn ..)) with [hiC0] as [hi0 [hi1 [hi2 [hi3 [hi4 [hi5 [hi6 hi7]]]]]]]
-  iDestruct (ptsToUninit_split11_2 a0) with [hu0] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 hw10]]]]]]]]]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_0]
-  wp_jump
+  iDestruct (by simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsToUninit_split11 (a0 + 2#64))
+    with [hu0] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 hw10]]]]]]]]]]
+  wp_steps_dag; dsimp only [scalarAsRadix16_ir_0]; wp_jump
   iDestruct (AtomSep.Entails.of_eq (ptsTo_split8 a1 dqIn ..).symm) with [hi0 hi1 hi2 hi3 hi4 hi5 hi6 hi7] as hiC0
-  iDestruct (ptsTo_join11_2 a0 ..) with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10] as hc0
-  -- Block 1: input 8..13, output 13..24
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_8 a1 dqIn ..)) with [hiC1] as [hi0 [hi1 [hi2 [hi3 [hi4 hi5]]]]]
-  iDestruct (ptsToUninit_split12_13 a0) with [hu1] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 [hw10 hw11]]]]]]]]]]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_1]
-  wp_jump
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_8 a1 dqIn ..).symm) with [hi0 hi1 hi2 hi3 hi4 hi5] as hiC1
-  iDestruct (ptsTo_join12_13 a0 ..) with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10 hw11] as hc1
-  -- Block 2: input 14..19, output 25..36
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_14 a1 dqIn ..)) with [hiC2] as [hi0 [hi1 [hi2 [hi3 [hi4 hi5]]]]]
-  iDestruct (ptsToUninit_split12_25 a0) with [hu2] as [hw0 [hw1 [hw2 [hw3 [hw4 [hw5 [hw6 [hw7 [hw8 [hw9 [hw10 hw11]]]]]]]]]]]
-  wp_steps_dag
-  dsimp only [GeneratedLean.VDec.ScalarAsRadix16Decomp.scalarAsRadix16_ir_2]
-  wp_jump
-  iDestruct (AtomSep.Entails.of_eq (ptsTo_split6_14 a1 dqIn ..).symm) with [hi0 hi1 hi2 hi3 hi4 hi5] as hiC2
-  iDestruct (ptsTo_join12_25 a0 ..) with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10 hw11] as hc2
+  iDestruct (by simpa only [BitVec.add_assoc, BitVec.reduceAdd] using ptsTo_join11 (a0 + 2#64) ..)
+    with [hw0 hw1 hw2 hw3 hw4 hw5 hw6 hw7 hw8 hw9 hw10] as hc0
+  radix16_blk6 a0 a1 dqIn 8 13 hiC1 hu1 hiC1 hc1 scalarAsRadix16_ir_1
+  radix16_blk6 a0 a1 dqIn 14 25 hiC2 hu2 hiC2 hc2 scalarAsRadix16_ir_2
   set_option linter.unusedSimpArgs false in
-  simp only [trunc32_zext64_8, trunc32_zext64_32, vdecNibLo, vdecNibHi, vdecNibHi64, trunc8_zext32, zext64_zext32,
-    show (4 % 32 : Nat) = 4 from rfl,
+  simp only [trunc32_zext64_8, trunc32_zext64_32, vdecNibLo, vdecNibHi, vdecNibHi64, trunc8_zext32,
+    zext64_zext32, show (4 % 32 : Nat) = 4 from rfl,
     show (63#32 : BitVec 32).zeroExtend 64 = 63#64 from rfl]
   iApply (scalarAsRadix16_from3 onExit pl allocaBase a0 a1 dqIn
     (ptsTo a1 dqIn [b0, b1, b2, b3, b4, b5, b6, b7] ∗
@@ -847,15 +703,13 @@ theorem scalar_as_radix_16_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
   iSplitL []; · iPureIntro; exact ⟨hx0, hx1, hlen⟩
   iFrame
 
-private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B : SepProp} {rb1 : MachineRegs} {post : BitVec 64 → SepProp}
-    (h : ∀ rbMid : MachineRegs, rbMid = rb1 → Reaches onExit pc (A ∗ regsOwn rbMid ∗ B) post) :
-    Reaches onExit pc (A ∗ regsOwn rb1 ∗ B) post := h rb1 rfl
-
 #derive_fn_specs sym "_RNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16"
   from scalar_as_radix_16_atom_ok as scalar_as_radix_16_sym_ok
 
 /-! ## 3. `Rev<Map<Range<usize>, Scalar::bits_le>>::nth` Machine Contract -/
+
+private abbrev revNthAtom :=
+  rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom
 
 /-- AAPCS64 contract for `<Rev<Map<Range<usize>, Scalar::bits_le>> as Iterator>::nth(iter_x0, n_x1)`
     when `1 ≤ n ∧ startIdx + n < endIdx ∧ endIdx ≤ 256`. -/
@@ -874,6 +728,11 @@ private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVe
 
 #derive_abi_frames scalarBitsLeRevNthSpec
 
+private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B : SepProp} {rb1 : MachineRegs} {post : BitVec 64 → SepProp}
+    (h : ∀ rbMid : MachineRegs, rbMid = rb1 → Reaches onExit pc (A ∗ regsOwn rbMid ∗ B) post) :
+    Reaches onExit pc (A ∗ regsOwn rb1 ∗ B) post := h rb1 rfl
+
 private theorem ptsTo_split_at_idx (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (i : Nat) (hi : i < bs.length) (hbnd : bs.length ≤ 64) :
     ptsTo p dq bs =
@@ -885,25 +744,7 @@ private theorem ptsTo_split_at_idx (p : BitVec 64) (dq : Dfrac) (bs : List (BitV
   conv => lhs; rw [hbs]
   rw [AtomSep.ptsTo_append (by simp; omega), AtomSep.ptsTo_append (by simp; omega)]
   have hlen_take : (bs.take i).length = i := by simp [Nat.le_of_lt hi]
-  have hadd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-    apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-    change (i % 2 ^ 64 + 1) % 2 ^ 64 = (i + 1) % 2 ^ 64; omega
-  simp only [hlen_take, List.length_singleton, BitVec.add_assoc, hadd, ← AtomSep.sepConj_assoc]
-
-private theorem getElem_leBytesToNat_eq (bs : List (BitVec 8)) (i : Nat) (hi : i < bs.length) :
-    (bs[i]'hi).toNat = (leBytesToNat bs / 256 ^ i) % 256 := by
-  induction bs generalizing i with
-  | nil => contradiction
-  | cons b bs ih =>
-    cases i with
-    | zero =>
-      have hb : b.toNat < 256 := b.isLt
-      simp only [List.getElem_cons_zero, Nat.pow_zero, Nat.div_one, leBytesToNat_cons]; omega
-    | succ j =>
-      have hj : j < bs.length := Nat.lt_of_succ_lt_succ hi
-      have hb : b.toNat < 256 := b.isLt
-      simp only [List.getElem_cons_succ, ih j hj, leBytesToNat_cons, Nat.pow_succ']
-      rw [← Nat.div_div_eq_div_mul, show (leBytesToNat bs * 256 + b.toNat) / 256 = leBytesToNat bs by omega]
+  simp only [hlen_take, List.length_singleton, bv64_add_1, ← AtomSep.sepConj_assoc]
 
 private theorem bit_of_byte_eq_leBytesToNat {bs : List (BitVec 8)} {k : Nat}
     (hlen : bs.length = 32) (hk : k < 256) :
@@ -913,8 +754,8 @@ private theorem bit_of_byte_eq_leBytesToNat {bs : List (BitVec 8)} {k : Nat}
     rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul]
   have hmod_div : ∀ (m r : Nat), r < 8 → ((m % 256) / 2 ^ r) % 2 = (m / 2 ^ r) % 2 := by
     intro m r hr
-    have hr8 : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 := by omega
-    rcases hr8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
+    rcases (by omega : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7) with
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
   rw [hp8, hmod_div _ (k % 8) (by omega), Nat.div_div_eq_div_mul, ← Nat.pow_add, Nat.div_add_mod k 8]
 
 private theorem hwBitExtract_eq (b : BitVec 8) {r : Nat} (hr : r < 8) :
@@ -940,13 +781,8 @@ private theorem rev_nth_from_14_reaches {onExit : ProcessOutcome → Prop} {pl :
       rbMid.x22 = rbOrig.x22 ∧ rbMid.x23 = rbOrig.x23 ∧ rbMid.x24 = rbOrig.x24 ∧
       rbMid.x25 = rbOrig.x25 ∧ rbMid.x26 = rbOrig.x26 ∧ rbMid.x27 = rbOrig.x27 ∧
       rbMid.x28 = rbOrig.x28 ∧ rbMid.simd = rbOrig.simd) :
-    Reaches onExit
-      (pl.atomAddr
-        rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom.id +
-        20#64)
-      (CodeAtomLoaded
-          rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom pl ∗
-        regsOwn rbMid ∗ ptsToU64 iterPtr dq0 scalarPtr ∗
+    Reaches onExit (pl.atomAddr revNthAtom.id + 20#64)
+      (CodeAtomLoaded revNthAtom pl ∗ regsOwn rbMid ∗ ptsToU64 iterPtr dq0 scalarPtr ∗
         ptsToU64 (iterPtr + 8#64) .full (BitVec.ofNat 64 startIdx) ∗
         ptsToU64 (iterPtr + 16#64) .full (BitVec.ofNat 64 curEnd) ∗ ptsTo scalarPtr dqBs bs ∗
         ptsTo (rbOrig.sp - 16#64) .full (Arm64.leBytes64 rbOrig.x29 ++ Arm64.leBytes64 rbOrig.x30) ∗
@@ -960,9 +796,13 @@ private theorem rev_nth_from_14_reaches {onExit : ProcessOutcome → Prop} {pl :
   | zero =>
     rw [Nat.zero_add]
     rcases hcsp with ⟨hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hsimd⟩
-    have hmid : rbMid = { rbMid with x0 := iterPtr, x1 := 1#64, x8 := BitVec.ofNat 64 startIdx, x9 := BitVec.ofNat 64 startIdx, x11 := BitVec.ofNat 64 curEnd, x19 := rbOrig.x19, x20 := rbOrig.x20, x21 := rbOrig.x21, x22 := rbOrig.x22, x23 := rbOrig.x23, x24 := rbOrig.x24, x25 := rbOrig.x25, x26 := rbOrig.x26, x27 := rbOrig.x27, x28 := rbOrig.x28, sp := rbOrig.sp - 16#64, simd := rbOrig.simd } := by
-      cases rbMid
-      dsimp only at hx0 hx1 hx8 hx9 hx11 hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hsp hsimd
+    have hmid : rbMid = { rbMid with
+        x0 := iterPtr, x1 := 1#64, x8 := BitVec.ofNat 64 startIdx, x9 := BitVec.ofNat 64 startIdx,
+        x11 := BitVec.ofNat 64 curEnd, x19 := rbOrig.x19, x20 := rbOrig.x20, x21 := rbOrig.x21,
+        x22 := rbOrig.x22, x23 := rbOrig.x23, x24 := rbOrig.x24, x25 := rbOrig.x25,
+        x26 := rbOrig.x26, x27 := rbOrig.x27, x28 := rbOrig.x28,
+        sp := rbOrig.sp - 16#64, simd := rbOrig.simd } := by
+      cases rbMid; dsimp only at *
       subst hx0 hx1 hx8 hx9 hx11 hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hsp hsimd; rfl
     rw [hmid]; sym_block; sym_branch h18
     · exfalso; have ht := congrArg BitVec.toNat (beq_iff_eq.mp h18); simp only [BitVec.toNat_ofNat] at ht; omega
@@ -979,15 +819,16 @@ private theorem rev_nth_from_14_reaches {onExit : ProcessOutcome → Prop} {pl :
               rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
               change ((curEnd - 2) % 2 ^ 64) / 8 = ((curEnd - 2) / 8) % 2 ^ 64; omega
             rw [hlsr8, ptsTo_split_at_idx scalarPtr dqBs bs ((curEnd - 2) / 8) (by omega) (by omega)]
-            sym_block
-            sym_stack_free
+            sym_block; sym_stack_free
             have hshift : (((curEnd - 2) % 4294967296 &&& 7) % 32) = (curEnd - 2) % 8 := by
               rw [Nat.mod_eq_of_lt (by omega : curEnd - 2 < 4294967296),
                   show (7 : Nat) = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; omega
             sym_ret
             rw [hshift, hwBitExtract_eq _ (by omega), bit_of_byte_eq_leBytesToNat hlen hk_lt]
   | succ m' ih =>
-    have hmid : rbMid = { rbMid with x0 := iterPtr, x1 := BitVec.ofNat 64 (m' + 2), x8 := BitVec.ofNat 64 startIdx, x9 := BitVec.ofNat 64 startIdx, x11 := BitVec.ofNat 64 curEnd, sp := rbOrig.sp - 16#64 } := by
+    have hmid : rbMid = { rbMid with
+        x0 := iterPtr, x1 := BitVec.ofNat 64 (m' + 2), x8 := BitVec.ofNat 64 startIdx,
+        x9 := BitVec.ofNat 64 startIdx, x11 := BitVec.ofNat 64 curEnd, sp := rbOrig.sp - 16#64 } := by
       cases rbMid; dsimp only at hx0 hx1 hx8 hx9 hx11 hsp; subst hx0 hx1 hx8 hx9 hx11 hsp; rfl
     rw [hmid]; sym_block; sym_branch h18
     · exfalso; have ht := congrArg BitVec.toNat (beq_iff_eq.mp h18); simp only [BitVec.toNat_ofNat] at ht; omega

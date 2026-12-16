@@ -1,0 +1,316 @@
+# Lake package for AArch64-specific verification infrastructure (`ProofLib/Arm64/`).
+# Depends on `arm64` (`Arm64/`) and ISA-agnostic `prooflib-core` (`ProofLib/Core/`).
+# Module paths are resolved from the repository root (`srcDir = "../.."`).
+name = "prooflib-arm64"
+version = "0.1.0"
+srcDir = "../.."
+packagesDir = "../../.lake/packages"
+defaultTargets = ["ProofLibSolvers", "ProofLibBV", "ProofLib"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+weak.linter.unreachableTactic = false
+weak.linter.unnecessarySeqFocus = false
+
+[[require]]
+name = "arm64"
+path = "../../Arm64"
+
+[[require]]
+name = "prooflib-core"
+path = "../Core"
+
+[[lean_lib]]
+name = "ProofLibSolvers"
+roots = ["ProofLib.Arm64.SolversPkg"]
+globs = [
+  "ProofLib.Solvers.EncCursorLemmas",
+  "ProofLib.Solvers.EncCursor",
+  "ProofLib.Solvers.BitSchemaLemmas",
+  "ProofLib.Solvers.BitSchema",
+  "ProofLib.Solvers.SupportSolveLemmas",
+  "ProofLib.Solvers.SupportSolve",
+  "ProofLib.Solvers",
+  "ProofLib.Arm64.SolversPkg",
+]
+libName = "prooflib_x2darm64_ProofLib_Arm64_SolversPkg"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibBV"
+roots = ["ProofLib.BVCore"]
+globs = [
+  "ProofLib.BV.Flags",
+  "ProofLib.BV.Regs",
+  "ProofLib.BV.EvalPureFp",
+  "ProofLib.BV.EvalPureSimdExt",
+  "ProofLib.BV.EvalPure",
+  "ProofLib.BV.SimdEval",
+  "ProofLib.BVCore",
+]
+libName = "prooflib_x2darm64_ProofLib_BVCore"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLib"
+roots = ["ProofLib.Arm64.Pkg"]
+globs = [
+  "ProofLib.Core.MachineSemantics",
+  "ProofLib.Core.SyscallDefs",
+  "ProofLib.Core.SyscallFsDefs",
+  "ProofLib.Effects.Theory",
+  "ProofLib.Object.Reloc",
+  "ProofLib.Core.World",
+  "ProofLib.Object.Types",
+  "ProofLib.Core.GroundBridge",
+  "ProofLib.Core.VaSlots",
+  "ProofLib.BV.Decode",
+  "ProofLib.Object.ElfSlice",
+  "ProofLib.Object.StaticTypes",
+  "ProofLib.SymExec.FnRegistry",
+  "ProofLib.Core.Model",
+  "ProofLib.Core.ModelProg",
+  "ProofLib.BV.RelocWords",
+  "ProofLib.Core.GenericModel",
+  "ProofLib.Core.ModelEffects",
+  "ProofLib.Core.ModelSyscalls",
+  "ProofLib.Core.ModelSyscallsPpoll",
+  "ProofLib.Core.ModelVmSyscalls",
+  "ProofLib.Core.ModelAtomics",
+  "ProofLib.Core.ModelFsHelpers",
+  "ProofLib.Core.ModelVmProtect",
+  "ProofLib.Core.ModelFileSyscalls",
+  "ProofLib.Core.ModelDirOpenSyscalls",
+  "ProofLib.Core.ModelInteractiveSyscalls",
+  "ProofLib.Core.ModelInteractiveDiverge",
+  "ProofLib.Core.ModelOracleSyscalls",
+  "ProofLib.Core.ModelVmRemap",
+  "ProofLib.Core.ModelVmBrkMadvise",
+  "ProofLib.Logic.Core",
+  "ProofLib.Logic.Generic",
+  "ProofLib.Logic.SepProp",
+  "ProofLib.Logic.World",
+  "ProofLib.Logic.Hoare",
+  "ProofLib.Sep.Arm64",
+  "ProofLib.BV.MemEval",
+  "ProofLib.Logic.ABI",
+  "ProofLib.IPM.Arm64",
+  "ProofLib.Logic.Syscalls",
+  "ProofLib.Sep.Tactics",
+  "ProofLib.Effects.Hoare",
+  "ProofLib.ABI.Sret",
+  "ProofLib.ABI.V2.Contract",
+  "ProofLib.BV.Atomics",
+  "ProofLib.Logic.SyscallsFs",
+  "ProofLib.Logic.SyscallArchInst",
+  "ProofLib.IPM",
+  "ProofLib.Sep.Array",
+  "ProofLib.Sep.Focus",
+  "ProofLib.Sep.StackFrame",
+  "ProofLib.Effects.Process",
+  "ProofLib.Effects.ReactiveServer",
+  "ProofLib.Logic",
+  "ProofLib.Core.ObjUnit",
+  "ProofLib.Object.Kcfi",
+  "ProofLib.Core.Lo12Reloc",
+  "ProofLib.Process.ElfInit",
+  "ProofLib.Process.MmapFixed",
+  "ProofLib.Specs.Allocator",
+  "ProofLib.ABI.RodataReloc",
+  "ProofLib.ABI.V2.FnSpecAt",
+  "ProofLib.Effects.ABI",
+  "ProofLib.Object.PlacementTransport",
+  "ProofLib.Logic.DslBridge",
+  "ProofLib.Process.FastElf",
+  "ProofLib.Process.FastPlacement",
+  "ProofLib.SymExec.Stepper",
+  "ProofLib.ABI.V2",
+  "ProofLib.Effects.Tactics",
+  "ProofLib.Logic.DslSymbolLookup",
+  "ProofLib.Process.StaticCarve",
+  "ProofLib.ABI.DeriveFnSpecs",
+  "ProofLib.ABI.FrameAuto",
+  "ProofLib.ABI.RustRepr",
+  "ProofLib.Codec.Prost",
+  "ProofLib.SymExec.InvFrame",
+  "ProofLib.Effects",
+  "ProofLib.Process.Brk",
+  "ProofLib.Codec",
+  "ProofLib.SymExec.BlockChunk",
+  "ProofLib.Process",
+  "ProofLib",
+  "ProofLib.Arm64.Pkg",
+]
+libName = "prooflib_x2darm64_ProofLib_Arm64_Pkg"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibArm64V4"
+roots = ["ProofLib.Arm64.V4Pkg"]
+globs = [
+  "ProofLib.Arm64.V4.Arm64Loc",
+  "ProofLib.Arm64.V4.Arm64RawSimd",
+  "ProofLib.Arm64.V4.Arm64Raw",
+  "ProofLib.Arm64.V4.Arm64CallConv",
+  "ProofLib.Arm64.V4.Arm64Syscall",
+  "ProofLib.Arm64.V4.Arm64V4Arch",
+  "ProofLib.Arm64.V4.Arm64L0Machine",
+  "ProofLib.Arm64.V4.Arm64RulesAlu",
+  "ProofLib.Arm64.V4.Arm64RulesFlags",
+  "ProofLib.Arm64.V4.Arm64RulesMem",
+  "ProofLib.Arm64.V4.Arm64RulesMemExt",
+  "ProofLib.Arm64.V4.Arm64RulesCtrl",
+  "ProofLib.Arm64.V4.Arm64RulesSimdStruct",
+  "ProofLib.Arm64.V4.Arm64RulesSimdMem",
+  "ProofLib.Arm64.V4.Arm64Rules",
+  "ProofLib.Arm64.V4.Arm64Cert1",
+  "ProofLib.Arm64.V4",
+  "ProofLib.Arm64.V4.Arm64Abi",
+  "ProofLib.Arm64.V4.Arm64AtomBridge",
+  "ProofLib.Arm64.V4.Arm64ErasedBridges",
+  "ProofLib.Arm64.V4.Arm64ShallowBridges",
+  "ProofLib.Arm64.V4.Arm64AtomSynth",
+  "ProofLib.Arm64.V4.Arm64AtomCps",
+  "ProofLib.Arm64.V4.Arm64AtomCpsSynth",
+  "ProofLib.Arm64.V4.Arm64WpSteps",
+  "ProofLib.Arm64.V4.Arm64CtBridge",
+  "ProofLib.Arm64.V4.Arm64AllocBridge",
+  "ProofLib.Arm64.V4.Arm64ErasedSteps",
+  "ProofLib.Arm64.V4.Upper",
+  "ProofLib.Arm64.V4Pkg",
+]
+libName = "prooflib_x2darm64_ProofLib_Arm64_V4Pkg"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibArm64V5"
+roots = ["ProofLib.Arm64.V5"]
+globs = [
+  "ProofLib.Arm64.V5.Arm64Bridge",
+  "ProofLib.Arm64.V5.Arm64RawStep",
+  "ProofLib.Arm64.V5",
+]
+libName = "prooflib_x2darm64_ProofLib_Arm64_V5"
+precompileModules = true
+
+[[lean_lib]]
+name = "VDec"
+roots = ["ProofLib.Arm64.VDecPkg"]
+globs = [
+  "ProofLib.VDec.High.Fuse",
+  "ProofLib.VDec.IR.SimdLib",
+  "ProofLib.VDec.IR.WP",
+  "ProofLib.VDec.Lift.FnCFG",
+  "ProofLib.VDec.High.Norm",
+  "ProofLib.VDec.Extract.Sound",
+  "ProofLib.VDec.IR.Focus",
+  "ProofLib.VDec.IR.Loop",
+  "ProofLib.VDec.V2.WP",
+  "ProofLib.VDec.Extract.StateSound",
+  "ProofLib.VDec.IR.Tactics",
+  "ProofLib.VDec.V2.Tactics",
+  "ProofLib.VDec.Lift.FnLiftState",
+  "ProofLib.VDec.Extract.MonadicSound",
+  "ProofLib.VDec.High.Lens",
+  "ProofLib.VDec.IR.Ergonomics",
+  "ProofLib.VDec.Lift.FnLift",
+  "ProofLib.VDec.Extract.MProgTheory",
+  "ProofLib.VDec.Extract.RWArray",
+  "ProofLib.VDec.High.StoreCoalesce",
+  "ProofLib.VDec.Transfer.Imperative",
+  "ProofLib.VDec.Lift.FnCert",
+  "ProofLib.VDec.Lift.FnCore",
+  "ProofLib.VDec.Extract.MonadicRefines",
+  "ProofLib.VDec.Lift.FnRun",
+  "ProofLib.VDec.Transfer.CallLoop",
+  "ProofLib.VDec.Lift.FnAluArithSound",
+  "ProofLib.VDec.Lift.FnAluBitSound",
+  "ProofLib.VDec.Lift.FnBlockInitSound",
+  "ProofLib.VDec.Lift.FnSimdMemSound",
+  "ProofLib.VDec.Lift.FnAluSound",
+  "ProofLib.VDec.Lift.FnEdgeSound",
+  "ProofLib.VDec.Lift.FnAtomicSound",
+  "ProofLib.VDec.Lift.FnSimdSound",
+  "ProofLib.VDec.Lift.FnInstDelta",
+  "ProofLib.VDec.Lift.FnTermSound",
+  "ProofLib.VDec.Lift.FnGenMemSound",
+  "ProofLib.VDec.Lift.FnFrameMemSound",
+  "ProofLib.VDec.Lift.FnStackProbeSound",
+  "ProofLib.VDec.Lift.FnInstSound",
+  "ProofLib.VDec.Lift.FnSound",
+  "ProofLib.VDec.Lift.AbiBridge",
+  "ProofLib.VDec.V2.Sound",
+  "ProofLib.VDec.Extract.Bridge",
+  "ProofLib.VDec.Transfer.MemIntrinsics",
+  "ProofLib.VDec.V2",
+  "ProofLib.VDec.Extract.StateBridge",
+  "ProofLib.VDec.Extract.MonadicBridge",
+  "ProofLib.VDec.High.Functional",
+  "ProofLib.VDec.Extract.GotBridge",
+  "ProofLib.VDec.Extract.LiftMacro",
+  "ProofLib.VDec.Extract.MProgAuto",
+  "ProofLib.VDec.Transfer.Sim",
+  "ProofLib.VDec.Transfer.AutoEquiv",
+  "ProofLib.VDec.Transfer.Functionalize",
+  "ProofLib.VDec.Transfer.CrossOpt",
+  "ProofLib.VDec",
+  "ProofLib.Arm64.VDecPkg",
+]
+libName = "prooflib_x2darm64_ProofLib_Arm64_VDecPkg"
+precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibFastExecArm64"
+roots = ["ProofLib.Arm64.FastExec"]
+globs = [
+  "ProofLib.Arm64.FastExec.DecCache",
+  "ProofLib.Arm64.FastExec.HoareHookBridge",
+  "ProofLib.Arm64.FastExec.State",
+  "ProofLib.Arm64.FastExec.EvalHotAlu",
+  "ProofLib.Arm64.FastExec.EvalHotMem",
+  "ProofLib.Arm64.FastExec.FastSimdPure",
+  "ProofLib.Arm64.FastExec.EvalFallback",
+  "ProofLib.Arm64.FastExec.FastSyscallsSignal",
+  "ProofLib.Arm64.FastExec.FastSyscalls",
+  "ProofLib.Arm64.FastExec.ReconvergentDiamond",
+  "ProofLib.Arm64.FastExec.Runner",
+  "ProofLib.Arm64.FastExec.Chunked",
+  "ProofLib.Arm64.FastExec",
+]
+
+[[lean_lib]]
+name = "Testing"
+roots = [
+  "ProofLib.Testing",
+  "ProofLib.Arm64.Testing.V4.LiftabilityTests",
+  "ProofLib.Arm64.Testing.V4.Arm64V4ArchTests",
+  "ProofLib.Arm64.Testing.V4.Arm64L1Tests",
+  "ProofLib.Arm64.Testing.V4.EmitterAlignmentTests",
+  "ProofLib.Arm64.Testing.V4.Arm64CtUpperProofTests",
+  "ProofLib.Arm64.Testing.V4.Arm64AllocBridgeTests",
+  "ProofLib.Arm64.Testing.V4.RealAtomV4Tests",
+  "ProofLib.Arm64.Testing.V4.Pilots.MicroPilot",
+  "ProofLib.Arm64.Testing.V4.Pilots.SmallPilot",
+  "ProofLib.Arm64.Testing.V4.Pilots.CtPilot",
+  "ProofLib.Arm64.Testing.V4.Arm64PrologueAtomicTests",
+  "ProofLib.Arm64.Testing.V4.Arm64AtomBridgeTests",
+  "ProofLib.Arm64.Testing.V4.Arm64AtomBridgeExtTests",
+  "ProofLib.Arm64.Testing.V4.Arm64AtomBridgePartialLoopTests",
+  "ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests",
+  "ProofLib.Arm64.Testing.V4.AtomBridgeDirectEmitTests",
+  "ProofLib.Arm64.Testing.V4.KcfiPrototypeTests",
+  "ProofLib.Arm64.Testing.V4.Arm64ErasedBridgesTests",
+  "ProofLib.Arm64.Testing.V4.ShallowCookbookTests",
+  "ProofLib.Arm64.Testing.V4.ErasedStepAllocaArm64Tests",
+  "ProofLib.Arm64.Testing.V4.Arm64RawFp64Tests",
+  "ProofLib.Arm64.Testing.V5.UnitTests",
+  "ProofLib.Arm64.Testing.V5.VevalIter1Tests",
+  "ProofLib.Arm64.Testing.V5.VevalIter2Tests",
+  "ProofLib.Arm64.Testing.V5.VevalIter3Tests",
+  "ProofLib.Arm64.Testing.FastExec.UnitTests",
+]
+globs = ["ProofLib.Testing", "ProofLib.Testing.+", "ProofLib.Arm64.Testing.+"]

@@ -39,13 +39,6 @@ public import Symbolic.Proofs.Swarm.CREF.TR.PureSessionBounds
 public import Symbolic.Proofs.Swarm.SharedHelpers
 public import Symbolic.Proofs.Swarm.SharedLowHelpers
 public import Symbolic.Proofs.Swarm.SharedTactics
-public import Symbolic.Proofs.Swarm.UA.BI.G.RecvStep
-public import Symbolic.Proofs.Swarm.UA.BI.G.SendTransfer
-public import Symbolic.Proofs.Swarm.UA.BI.G.SendW
-public import Symbolic.Proofs.Swarm.UA.BI.G.SlotInitTransfer
-public import Symbolic.Proofs.Swarm.UA.BI.G.SlotRpkNOHelpers
-public import Symbolic.Proofs.Swarm.UA.BI.G.SlotRpkPromAux
-public import Symbolic.Proofs.Swarm.UA.BI.G.StepsStateFaithful
 public import Symbolic.Proofs.Swarm.WIT.RealX25519Laws
 public import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.MlKemExternWitness
 public import Symbolic.Proofs.SpecLemmas.MathSpec.CryptoPrimitives

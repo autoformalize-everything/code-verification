@@ -18,7 +18,6 @@ Computable IEEE-754 floating-point primitives used by AdvSIMD scalar and indexed
 instructions under default `FPCR = 0` (`RNE`, `FZ = 0`, `DN = 0`, `AH = 0`, untrapped `FPSR`
 accumulation):
 
-- `fpFormat16`: IEEE-754 `binary16` half-precision format (`5` exponent bits, `10` fraction bits).
 - `fpCompareEQ`, `fpCompareGE`, `fpCompareGT`: ASL `FPCompareEQ`/`GE`/`GT` predicates with flags.
 - `fpProcessNaN`: ASL `FPProcessNaN` (`DN = 0`).
 - `fpMulX`: ASL `FPMulX` (`±Inf × ±0 = ±2.0`).
@@ -31,9 +30,6 @@ accumulation):
 @[expose] public section
 
 namespace Arm64
-
-/-- IEEE-754 half precision (`binary16`: 5 exponent bits, 10 fraction bits). -/
-def fpFormat16 : FpFormat := { expBits := 5, fracBits := 10 }
 
 /-- Positive normal FP constant from `(biasedExp, frac)`. -/
 def fpConst (fmt : FpFormat) (biasedExp frac : Nat) : BitVec fmt.width :=
@@ -148,7 +144,7 @@ def fpRSqrtEstimate (fmt : FpFormat) (x : BitVec fmt.width) : BitVec fmt.width �
   | .nan _ => fpProcessNaN fmt x
   | .zero _ => (BitVec.ofNat fmt.width (fmt.packInf sign), fpsrDZC)
   | _ =>
-    if sign then (BitVec.ofNat fmt.width fmt.defaultNaN, fpsrIOC)
+    if sign then (BitVec.ofNat fmt.width (defaultNaN fmt), fpsrIOC)
     else if exp == fmt.maxExp then (BitVec.ofNat fmt.width (fmt.packZero false), 0#32)
     else
       let fraction : Nat := frac <<< (52 - fmt.fracBits)

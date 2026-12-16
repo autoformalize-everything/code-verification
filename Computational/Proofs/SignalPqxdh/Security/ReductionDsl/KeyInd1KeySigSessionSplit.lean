@@ -28,7 +28,10 @@ public section
 set_option autoImplicit false
 
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.FgGapDh
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh.LegacyCosted
 open OracleSpec OracleComp
 
@@ -97,55 +100,42 @@ open SignalPqxdh.Security.ReductionDsl.KeyIndGapDh
 theorem gdhHandleNS_primUB16 (S : Setup) (K : Nat) :
     (KeyInd1KeyGapDh.gdhHandleNS S K).queriesUB wPrimGdh KeyIndGapDh.wsZero ≤ 16 := by
   simp only [KeyInd1KeyGapDh.gdhHandleNS, initPrinGdhB, corruptB, genSpkGdhB, genOpkGdhB,
-    testB, roParsedC, roRawFallbackC, revealB, registerGdhB, revealSpkB,
-    wrapBase_primUB, wrapSim_primUB,
-    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB,
-    gPrim_queriesUB_wPrimGdh, mkSecretPosC_primUB, fgPatchC_primUB,
-    sBytes32_queriesUB, sRandom64_queriesUB, sDrKey96_queriesUB,
-    qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB, qSigSign_queriesUB,
-    qKemKeyGen_queriesUB, Comp.queriesUB]
+    testB, roParsedC, roRawFallbackC, revealB, registerGdhB, revealSpkB, wrapBase_primUB, wrapSim_primUB,
+    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB, gPrim_queriesUB_wPrimGdh,
+    mkSecretPosC_primUB, fgPatchC_primUB, sBytes32_queriesUB, sRandom64_queriesUB, sDrKey96_queriesUB,
+    qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB, qSigSign_queriesUB, qKemKeyGen_queriesUB,
+      Comp.queriesUB]
   omega
 
 private theorem gdhHandle2NS_primUB16 (S : Setup) (K : Nat) :
     (gdhHandle2NS S K).queriesUB wPrimGdh KeyIndGapDh.wsZero ≤ 16 := by
-  have hwBase : ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-      (pa : Var Γ₁ params2Ty) (sm : Var Γ₂ simTy)
+  have hwBase : ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (pa : Var Γ₁ params2Ty) (sm : Var Γ₂ simTy)
       (c : Comp pqxdhOps pqPrimIface Δ (.prod keyIndRespTy keyIndStateTy)),
-      (wrapBase2 pa sm c).queriesUB wPrimGdh KeyIndGapDh.wsZero =
-        c.queriesUB wPrimBase KeyIndGapDh.wsZeroBase := by
-    intro _ _ _ _ _ pa sm c
-    simp [wrapBase2, bindV_queriesUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
-  have hwSim : ∀ {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
-      (pa : Var Γ₁ params2Ty) (c : Comp pqxdhOps pqGapDhIface Δ (.prod keyIndRespTy simTy)),
-      (wrapSim2 pa c).queriesUB wPrimGdh KeyIndGapDh.wsZero =
-        c.queriesUB wPrimGdh KeyIndGapDh.wsZero := by
-    intro _ _ _ pa c
-    simp [wrapSim2, bindV_queriesUB, Comp.queriesUB]
-  simp only [gdhHandle2NS, initPrinGdh2B, corruptB, genSpkGdh2B, genOpkGdh2B,
-    testB, roParsedC, roRawFallbackC, revealB, registerGdhB, revealSpkB,
-    hwBase, hwSim,
-    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB,
-    gPrim_queriesUB_wPrimGdh, mkSecretPosC_primUB, fgPatchC_primUB,
-    sBytes32_queriesUB, sRandom64_queriesUB, sDrKey96_queriesUB,
-    qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB, qSigSign_queriesUB,
-    qKemKeyGen_queriesUB, Comp.queriesUB]
+      (wrapBase2 pa sm c).queriesUB wPrimGdh KeyIndGapDh.wsZero = c.queriesUB wPrimBase KeyIndGapDh.wsZeroBase :=
+    fun _ _ _ => by simp [wrapBase2, bindV_queriesUB, gPrim_queriesUB_wPrimGdh, Comp.queriesUB]
+  have hwSim : ∀ {Γ₁ Δ : List PT} [Ext Γ₁ Δ] (pa : Var Γ₁ params2Ty)
+      (c : Comp pqxdhOps pqGapDhIface Δ (.prod keyIndRespTy simTy)),
+      (wrapSim2 pa c).queriesUB wPrimGdh KeyIndGapDh.wsZero = c.queriesUB wPrimGdh KeyIndGapDh.wsZero :=
+    fun _ _ => by simp [wrapSim2, bindV_queriesUB, Comp.queriesUB]
+  simp only [gdhHandle2NS, initPrinGdh2B, corruptB, genSpkGdh2B, genOpkGdh2B, testB, roParsedC, roRawFallbackC,
+    revealB, registerGdhB, revealSpkB, hwBase, hwSim, letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB,
+    caseSumV_queriesUB, gPrim_queriesUB_wPrimGdh, mkSecretPosC_primUB, fgPatchC_primUB, sBytes32_queriesUB,
+    sRandom64_queriesUB, sDrKey96_queriesUB, qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB,
+    qSigSign_queriesUB, qKemKeyGen_queriesUB, Comp.queriesUB]
   omega
 
 section
 set_option allowUnsafeReducibility true
-attribute [local implicit_reducible] pqChalIface pqPrimIface gapDhDdhOracle sigAndDdhOracle
-  pqSamplers
+attribute [local implicit_reducible] pqChalIface pqPrimIface gapDhDdhOracle sigAndDdhOracle pqSamplers
 
 theorem sig1KeyHandleNSC_primUB (S : Setup) (K : Nat) :
     (sig1KeyHandleNSC S K).queriesUB SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
       SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ≤ 32 := by
   have h16 := gdhHandle2NS_primUB16 S K
-  simp only [sig1KeyHandleNSC, sig1KeyPreDispatchNSC, delegateFgNSC, sig1KeyInitPrinB,
-    sig1KeyTargetGenSpkB,
-    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB,
-    s1Prim_primUB, qSigDdhSign_primUB, liftGdhToSigDdh_primUB, Comp.rename_queriesUB,
-    sBytes32_queriesUB, sRandom64_queriesUB, qX25519Base_queriesUB, qKemKeyGen_queriesUB,
-    Comp.queriesUB]
+  simp only [sig1KeyHandleNSC, sig1KeyPreDispatchNSC, delegateFgNSC, sig1KeyInitPrinB, sig1KeyTargetGenSpkB,
+    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB, s1Prim_primUB, qSigDdhSign_primUB,
+    liftGdhToSigDdh_primUB, Comp.rename_queriesUB, sBytes32_queriesUB, sRandom64_queriesUB,
+    qX25519Base_queriesUB, qKemKeyGen_queriesUB, Comp.queriesUB]
   omega
 
 theorem sig1KeyHandleNSC_primQueries_le (S : Setup) (K : Nat) :
@@ -179,8 +169,7 @@ set_option allowUnsafeReducibility true in
 attribute [local semireducible] Env.get Ext.wk
 end
 
-theorem sig1KeyHandleC_primBound_heavy (S : Setup) (K : Nat) (s : sig1KeyStTy.denote)
-    (t : KeyIndQuery S) :
+theorem sig1KeyHandleC_primBound_heavy (S : Setup) (K : Nat) (s : sig1KeyStTy.denote) (t : KeyIndQuery S) :
     ((sig1KeyHandleC S K).eval (.cons s (.cons (keyIndQenc t) .nil))).IsQueryBoundP
       (fun q => isPrimQuery q = true) (16 * (5 * S.N_dh + S.N_sess_tot + 12)) :=
   KeyInd1KeyGapDh.comp_primBound _ _ ((sig1KeyHandleC_primQueries_le S K).trans (by omega))
@@ -196,10 +185,8 @@ private theorem split_arith_sig (q k X : ℕ) (hk : k ≤ q) (hX : 2 ≤ X) :
     0 + (q * 32 + k * (16 * X - 32)) + 0 ≤ 32 * (q - k) + 16 * (k + 1) * X := by
   obtain ⟨r, rfl⟩ : ∃ r, q = k + r := ⟨q - k, by omega⟩
   obtain ⟨d, hd⟩ : ∃ d, 16 * X = 32 + d := ⟨16 * X - 32, by omega⟩
-  have h1 : 16 * X - 32 = d := by omega
-  have h2 : k + r - k = r := by omega
-  have h3 : 16 * (k + 1) * X = (k + 1) * (32 + d) := by rw [← hd]; ring
-  rw [h1, h2, h3]
+  rw [show 16 * X - 32 = d by omega, show k + r - k = r by omega,
+    show 16 * (k + 1) * X = (k + 1) * (32 + d) by rw [← hd]; ring]
   nlinarith
 
 /-- Two-class primitive-query bound for `sigKeyInd1KeyProg` given `q` total game queries and
@@ -214,24 +201,17 @@ theorem sigKeyInd1KeyProg_primBounded_split (S : Setup) (K q m : Nat)
     ((sigKeyInd1KeyProg S K).eval A pk).IsQueryBoundP
       (fun q => isPrimQuery q = true)
       (32 * (q - min q m) + 16 * (min q m + 1) * (5 * S.N_dh + S.N_sess_tot + 12)) := by
-  refine (CostedReduction.queryBound_eval₂ (sigKeyInd1KeyProg S K)
-    (fun q => isPrimQuery q = true)
-    SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
-    SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ?_ ?_
-    (fun t => KeyInd1KeyGapDh.isSessionQ t = true) (kL := 32)
-    (kH := 16 * (5 * S.N_dh + S.N_sess_tot + 12))
+  refine (CostedReduction.queryBound_eval₂ (sigKeyInd1KeyProg S K) (fun q => isPrimQuery q = true)
+    SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ?_ ?_
+    (fun t => KeyInd1KeyGapDh.isSessionQ t = true) (kL := 32) (kH := 16 * (5 * S.N_dh + S.N_sess_tot + 12))
     (by omega) (fun t s _ => sig1KeyHandleC_primBound_heavy S K s t)
-    (fun t s ht => sig1KeyHandleC_primBound_light S K s t (by simpa using ht))
-    A q m hA hAH pk).mono ?_
-  · intro g x hx
-    rcases g with t | c
+    (fun t s ht => sig1KeyHandleC_primBound_light S K s t (by simpa using ht)) A q m hA hAH pk).mono ?_
+  · rintro (_ | _) _ hx
     · simp [SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
     · simp [pqSigAndDdhIface, pqChalIface, isPrimQuery] at hx
   · intro n
-    change IsQueryBoundP
-      (liftM (OracleSpec.query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inl n))) :
-        OracleComp (PrimBaseSpec + sigAndDdhSpec) _)
-      (fun q => isPrimQuery q = true) 0
+    change IsQueryBoundP (liftM (OracleSpec.query (spec := PrimBaseSpec + sigAndDdhSpec) (.inl (.inl n))) :
+      OracleComp (PrimBaseSpec + sigAndDdhSpec) _) (fun q => isPrimQuery q = true) 0
     rw [isQueryBoundP_query_iff]
     simp [isPrimQuery]
   · rw [sigKeyInd1KeyProg_init_queries_prim, sigKeyInd1KeyProg_finish_queries_prim]

@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 AtomSep VDec.IR
+open AsmCore AtomSep VDec.IR
 
 /-! ## Disjoint Read-Write Regions & Byte-Option Slices -/
 
@@ -687,20 +687,20 @@ theorem readStateMem32_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
   | .loadPair64 addrIdx :: rest, env, rw => do
       let bs ← readStateMem16 ro rw (envGet env addrIdx).as64
       evalStateOps symAddr ro rest
-        (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-         .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env) rw
+        (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+         .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env) rw
   | .loadD addrIdx :: rest, env, rw => do
       let bs ← readStateMem ro rw (envGet env addrIdx).as64 .X64
       evalStateOps symAddr ro rest
-        (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw
+        (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw
   | .store w addrIdx valIdx :: rest, env, rw => do
       let rw' ← writeRWRegions rw (envGet env addrIdx).as64
         (encodeStoreVal w (envGet env valIdx))
       evalStateOps symAddr ro rest env rw'
   | .storePair64 addrIdx val1Idx val2Idx :: rest, env, rw => do
       let rw' ← writeRWRegions rw (envGet env addrIdx).as64
-        (Arm64.leBytes64 (envGet env val1Idx).as64 ++
-         Arm64.leBytes64 (envGet env val2Idx).as64)
+        (AsmCore.leBytes64 (envGet env val1Idx).as64 ++
+         AsmCore.leBytes64 (envGet env val2Idx).as64)
       evalStateOps symAddr ro rest env rw'
   | _, _, _ => none
 
@@ -926,8 +926,8 @@ theorem evalStateOps_loadPair64_step {symAddr : SymId → BitVec 64} {ro : List 
     evalStateOps symAddr ro (.loadPair64 addrIdx :: rest) env rw =
       (readStateMem16 ro rw (envGet env addrIdx).as64).bind fun bs =>
         evalStateOps symAddr ro rest
-          (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-           .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env) rw := rfl
+          (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+           .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env) rw := rfl
 
 /-- One-step 64-bit SIMD-load (`LDR D`) equation for `evalStateOps` (`O(1)` in the kernel). -/
 theorem evalStateOps_loadD_step {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
@@ -935,15 +935,15 @@ theorem evalStateOps_loadD_step {symAddr : SymId → BitVec 64} {ro : List ReadR
     evalStateOps symAddr ro (.loadD addrIdx :: rest) env rw =
       (readStateMem ro rw (envGet env addrIdx).as64 .X64).bind fun bs =>
         evalStateOps symAddr ro rest
-          (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw := rfl
+          (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw := rfl
 
 /-- One-step pair-store equation for `evalStateOps` (`O(1)` in the kernel). -/
 theorem evalStateOps_storePair64_step {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
     {addrIdx val1Idx val2Idx : Nat} {rest : List Op} {env : List Val} {rw : List RWRegion} :
     evalStateOps symAddr ro (.storePair64 addrIdx val1Idx val2Idx :: rest) env rw =
       (writeRWRegions rw (envGet env addrIdx).as64
-        (Arm64.leBytes64 (envGet env val1Idx).as64 ++
-         Arm64.leBytes64 (envGet env val2Idx).as64)).bind
+        (AsmCore.leBytes64 (envGet env val1Idx).as64 ++
+         AsmCore.leBytes64 (envGet env val2Idx).as64)).bind
         fun rw' => evalStateOps symAddr ro rest env rw' := rfl
 
 /-- Base equation for `evalStateOps` on an empty operation list. -/
@@ -1095,8 +1095,8 @@ theorem evalStateOps_loadPair64_congr_map {α : Type} {f : α → List Val × Li
     (haddr : (envGet env addrIdx).as64 = rhsAddr)
     (hrest : ∀ bs : List (BitVec 8),
       (evalStateOps symAddr ro rest
-        (.i64 (Arm64.word64OfBytesLE (bs.drop 8) 0) ::
-         .i64 (Arm64.word64OfBytesLE (bs.take 8) 0) :: env) rw).bind cont =
+        (.i64 (AsmCore.word64OfBytesLE (bs.drop 8) 0) ::
+         .i64 (AsmCore.word64OfBytesLE (bs.take 8) 0) :: env) rw).bind cont =
         (rhsK bs).map f) :
     (evalStateOps symAddr ro (.loadPair64 addrIdx :: rest) env rw).bind cont =
       ((readStateMem16 ro rw rhsAddr).bind rhsK).map f := by
@@ -1112,7 +1112,7 @@ theorem evalStateOps_loadD_congr_map {α : Type} {f : α → List Val × List RW
     (haddr : (envGet env addrIdx).as64 = rhsAddr)
     (hrest : ∀ bs : List (BitVec 8),
       (evalStateOps symAddr ro rest
-        (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw).bind cont =
+        (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) rw).bind cont =
         (rhsK bs).map f) :
     (evalStateOps symAddr ro (.loadD addrIdx :: rest) env rw).bind cont =
       ((readStateMem ro rw rhsAddr .X64).bind rhsK).map f := by
@@ -1143,8 +1143,8 @@ theorem evalStateOps_storePair64_congr_map {α : Type} {f : α → List Val × L
     {cont : List Val × List RWRegion → Option (List Val × List RWRegion)}
     {rhsAddr : BitVec 64} {rhsBytes : List (BitVec 8)} {rhsK : List RWRegion → Option α}
     (haddr : (envGet env addrIdx).as64 = rhsAddr)
-    (hbytes : Arm64.leBytes64 (envGet env val1Idx).as64 ++
-              Arm64.leBytes64 (envGet env val2Idx).as64 = rhsBytes)
+    (hbytes : AsmCore.leBytes64 (envGet env val1Idx).as64 ++
+              AsmCore.leBytes64 (envGet env val2Idx).as64 = rhsBytes)
     (hrest : ∀ rw' : List RWRegion,
       (evalStateOps symAddr ro rest env rw').bind cont = (rhsK rw').map f) :
     (evalStateOps symAddr ro (.storePair64 addrIdx val1Idx val2Idx :: rest) env rw).bind cont =
@@ -1426,9 +1426,9 @@ meta def stepStateLoadPair64Fast (g : MVarId) : MetaM (Option MVarId) :=
     let bsTy := mkApp (mkConst ``List [0]) bv8Ty
     let rflAddr := mkApp2 (mkConst ``Eq.refl [1]) (mkApp (mkConst ``BitVec) (mkNatLit 64)) rhsAddr
     let vHi := mkApp (mkConst ``VDec.IR.Val.i64)
-      (mkApp2 (mkConst ``Arm64.word64OfBytesLE) (mkApp3 (mkConst ``List.drop [0]) bv8Ty (mkNatLit 8) (.bvar 0)) (mkNatLit 0))
+      (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) (mkApp3 (mkConst ``List.drop [0]) bv8Ty (mkNatLit 8) (.bvar 0)) (mkNatLit 0))
     let vLo := mkApp (mkConst ``VDec.IR.Val.i64)
-      (mkApp2 (mkConst ``Arm64.word64OfBytesLE) (mkApp3 (mkConst ``List.take [0]) bv8Ty (mkNatLit 8) (.bvar 0)) (mkNatLit 0))
+      (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) (mkApp3 (mkConst ``List.take [0]) bv8Ty (mkNatLit 8) (.bvar 0)) (mkNatLit 0))
     let newEnv := mkValCons vHi (mkValCons vLo env)
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
       (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
@@ -1475,7 +1475,7 @@ meta def stepStateLoadDFast (g : MVarId) : MetaM (Option MVarId) :=
     let rflAddr := mkApp2 (mkConst ``Eq.refl [1]) (mkApp (mkConst ``BitVec) (mkNatLit 64)) rhsAddr
     let v128 := mkApp (mkConst ``VDec.IR.Val.v128)
       (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 64) (mkNatLit 128)
-        (mkApp2 (mkConst ``Arm64.word64OfBytesLE) (.bvar 0) (mkNatLit 0)))
+        (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) (.bvar 0) (mkNatLit 0)))
     let newEnv := mkValCons v128 env
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
       (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
@@ -1576,7 +1576,7 @@ meta def stepStateStorePair64Fast (g : MVarId) : MetaM (Option MVarId) :=
     let lhsV2 ← valAs64Expr v2
     let bsTy := mkApp (mkConst ``List [0]) (mkApp (mkConst ``BitVec) (mkNatLit 8))
     let lhsBytes ← mkAppM ``HAppend.hAppend
-      #[mkApp (mkConst ``Arm64.leBytes64) lhsV1, mkApp (mkConst ``Arm64.leBytes64) lhsV2]
+      #[mkApp (mkConst ``AsmCore.leBytes64) lhsV1, mkApp (mkConst ``AsmCore.leBytes64) lhsV2]
     let bytesOk ← withTransparency .reducible (isDefEq lhsBytes rhsBytes)
     if !bytesOk then return none
     let rwTy := mkApp (mkConst ``List [0]) (mkConst ``VDec.Extract.RWRegion)

@@ -35,7 +35,7 @@ import Computational.Proofs.ReductionDsl.MacroLift
 import Computational.Proofs.ReductionDsl.PureAuxMacroLift
 import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 import Mathlib.Data.FinEnum
 import Mathlib.Data.Fintype.BigOperators
 import ToMathlib.Control.StateT

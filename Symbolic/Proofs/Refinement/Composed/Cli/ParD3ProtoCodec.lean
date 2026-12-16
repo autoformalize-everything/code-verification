@@ -11,7 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 
 /-!
 # Pre-Key Wire Protobuf Round-Trip Lemmas
@@ -30,11 +30,14 @@ namespace DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.PQXDH.Refinement (PreKeyProto wirePrekeyTag)
 open DY.Libsignal.Composed.Refinement
-  (PreKeyFields ecKeyParses parsePreKey parsePreKeyWire decodePreKey decodePreKeyLoop
-   mergePreKeyField emptyPreKeyMsg preKeyWire ecKey)
+  (ecKeyParses parsePreKey parsePreKeyWire decodePreKey decodePreKeyLoop mergePreKeyField emptyPreKeyMsg
+   preKeyWire ecKey)
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E (PreKeyMessageFields wirePrekey djbKey)
 open CryptoVerification.LibsignalProtoCodec
+open LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec (
+  decodeKey_encodeKey encodeVarint_ne_nil mergeBytes_encode mergeUint32_encode
+)
 
 /-! ## Field encoder equivalences -/
 

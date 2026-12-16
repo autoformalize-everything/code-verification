@@ -13,18 +13,15 @@ public import Computational.Proofs.SessionCostedFig8.Bundles  -- proof-setup: al
 public import Computational.Proofs.WordRAM.Session.AutoSessFig8FsDynSessOK  -- proof-setup: allow-public-import exprHasNoOps, fits_small_of_hw64, and zero-cost liftReE helpers appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift  -- proof-setup: allow-public-import SessOK, aeadDecExpr/fsRecvExpr, eqE/eqM asym, optPtBitsLe appear in exported signatures
 public import Computational.Proofs.ReductionDsl.SM.Engine  -- proof-setup: allow-public-import SM/Engine defs appear in exported signatures
-import Computational.Proofs.ReductionDsl.CostAlg.Work
 import Computational.Proofs.WordRAM.Session.OuterDFEnginePureSOK
 
 /-!
 # Shared Parametric `SessOK` Lifting for `SM/Engine` (`Fig8CkaEngineSOK`)
 
-**Not trusted.** Provides the shared `PureAuxBundle` / `compilePureAuxExpr` / `compilePureAuxComp`
-`SessOK` certificate suite for **`CryptoGames.SM.Engine`** parameterized over arbitrary target
-interface `I`, answer predicate `A`, dynamic site cost map `Wd : SiteD`, and `HooksC` `SessOK`
-hypotheses (no opaque assumption structures!).
+**Not trusted.** Shared `PureAuxBundle` / `compilePureAuxExpr` / `compilePureAuxComp` `SessOK`
+certificates for `CryptoGames.SM.Engine`, delegating pure sugar/engine `exprFitsW` and `hdrCtEqE`
+proofs to `OuterDFEnginePureSOK`.
 
-Drives **all 7** remaining Figure 8 reductions simultaneously (CKA, PRNG, FS-AEAD).
 LEAVES: none (no `sorry`, no axioms beyond the standard three).
 -/
 
@@ -35,43 +32,36 @@ set_option autoImplicit false
 open OracleComp OracleSpec
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (CKAOp DHFun ckaSig)
-open CryptoGames.FSAEAD (RatchetSenderState RatchetReceiverState)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open CryptoGames.CKA (DHFun ckaSig)
+open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
-open CryptoGames.SM (posTy orE boolEq leN maxN minN isSomeE otherE sendsInE senderOfE pGet pSet
-  maxAccGet maxAccSet posSender posEpoch posIdx posEq healedByE maxOptE receiverOfE ltOptE
-  validGuessE optNatEqE)
-open CryptoGames.SM.Engine (cRecTy cRecPos cRecMsg cRecCt cGsTy cGsSt cGsB cGsWin cGsEpoch cGsIdx
-  cGsTL cGsTrans cGsChall cGsComp cGsMaxAcc cGsLeaks cGsCorrs cGsMk cGsSetWin cGsSetStP cGsInitE
-  esTy esG esAbort optNatLit optTEqE hdrCtEqE
-  cSafeChE cSafeInjE cLeakE cEpMgmtE cCompSetE cCompInsertE cCompDeleteE cCompContainsE
-  cRecordE cInTransitE cDeleteE cAcceptE cChallContainsE cMustBeCorrectE cTrivialE cCorrAllowedE
-  cAfterCorrE cCanonE cAuthOKE leakDoomE corrDoomE authOutE privValidE privOutC)
-open CryptoGames.SM.Engine (Policy)
+open CryptoGames.SM (posTy orE boolEq leN maxN minN otherE sendsInE pGet pSet maxAccGet maxAccSet
+  posSender posEpoch posIdx posEq healedByE maxOptE receiverOfE ltOptE validGuessE optNatEqE)
+open CryptoGames.SM.Engine (Policy cRecTy cRecPos cRecCt cGsTy cGsSt cGsB cGsWin cGsEpoch cGsIdx
+  cGsTL cGsTrans cGsChall cGsComp cGsMaxAcc cGsLeaks cGsCorrs cGsMk cGsSetWin cGsSetStP esTy
+  optNatLit cSafeChE cSafeInjE cLeakE cEpMgmtE cCompInsertE cCompDeleteE cRecordE cInTransitE
+  cDeleteE cAcceptE cChallContainsE cMustBeCorrectE cTrivialE cCorrAllowedE cAfterCorrE cAuthOKE
+  leakDoomE corrDoomE privValidE privOutC)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec Fits)
-open ReductionDsl (Comp Env Expr Iface Ops Sig Ty Var atomicFig8Ops atomicSessionOps atomicSig
-  IdKey PlainT PtT fig8HdrT fsRecvStT fsSendStT lctT lpubT)
+open ReductionDsl (Comp Env Expr Iface Ops Sig Ty atomicFig8Ops atomicSessionOps atomicSig IdKey
+  PlainT PtT fig8HdrT lctT lpubT)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK
 
-open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork foldrX loopX)
 open Computational.Proofs.ReductionDsl.MacroLift (mapCtx mapTy mapVarAux)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compilePureAuxComp
   compilePureAuxExpr)
 open Computational.Proofs.SessionCostedFig8.Bundles (ckaOpMacro fSortCKA fig8CkaOpsShallow)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW opFitsK)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW exprFitsW opFitsK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.Fig8CkaLiftE (liftReC_caseOpt liftReC_caseSum
-  liftReC_ite liftReE_add liftReE_and liftReE_anyB liftReE_bool liftReE_caseOpt liftReE_caseSum
-  liftReE_compilePureAuxExpr_op liftReE_cons liftReE_eqN liftReE_findB liftReE_foldrB liftReE_fst
-  liftReE_inl liftReE_inr liftReE_ite liftReE_ite_u liftReE_letE liftReE_lt liftReE_modK
-  liftReE_nat liftReE_nil liftReE_none liftReE_not liftReE_of_qFree liftReE_pair liftReE_snd
-  liftReE_some liftReE_sub liftReE_tconst liftReE_tget liftReE_tset liftReE_unit liftReE_var)
+open Computational.Proofs.WordRAM.Session.Fig8CkaLiftE (liftReC_ite liftReE_and liftReE_bool
+  liftReE_findB liftReE_fst liftReE_ite liftReE_ite_u liftReE_letE liftReE_not liftReE_pair
+  liftReE_snd liftReE_var)
 open Computational.Proofs.WordRAM.Session.Fig8CkaOpLift (grpTag optPtBitsLe pureOpSite)
 open Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift (eqEExpr_sessOK_asym)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn withAtomicSmp)
@@ -79,28 +69,17 @@ open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LiftQFree)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8ProtoLen (optBytesLen)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReE)
+open Computational.Proofs.WordRAM.Session.OuterDFEnginePureSOK (
+  exprFitsW_boolEq exprFitsW_cCanonE exprFitsW_healedByE exprFitsW_leN exprFitsW_ltOptE
+  exprFitsW_maxN exprFitsW_maxOptE exprFitsW_minN exprFitsW_optNatEqE exprFitsW_pGet exprFitsW_pSet
+  exprFitsW_posEq exprFitsW_receiverOfE foldr_filter_length_le foldr_filter_mem
+)
 
-/-! ## §0. Structural `exprHasNoOps` (`LiftQFree = true` & `exprWork = 0`) -/
+/-! ## §0. Re-exports & `cpaE` / `cpaC` Combinators -/
 
-/-- Decidable predicate: `e` contains **no** `.op` nodes. -/
+/-- Decidable predicate: `e` contains no `.op` nodes. -/
 abbrev exprHasNoOps := @AutoSessFig8FsDynSessOK.exprHasNoOps
 
-theorem loopX_zero {α : Type} (K : ℕ) (xs : List α) {f : α → ℕ}
-    (hf : ∀ x ∈ xs.take K, f x = 0) : loopX K xs f = 0 :=
-  AutoSessFig8FsDynSessOK.loopX_zero K xs hf
-
-theorem foldrX_zero {α β : Type} (f : α → β → β) (g : α → β → ℕ)
-    (hg : ∀ x acc, g x acc = 0) : ∀ (xs : List α) (z : β), foldrX f g xs z = 0 :=
-  AutoSessFig8FsDynSessOK.foldrX_zero f g hg
-
-/-- Every op-free expression has **zero** dynamic operator work under any weight table `opX`. -/
-theorem exprWork_zero_of_hasNoOps {S : Sig} {O : Ops S}
-    (opX : (o : O.Op) → (O.dom o).denote → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) (ρ : Env Γ),
-      exprHasNoOps e = true → exprWork opX e ρ = 0 :=
-  AutoSessFig8FsDynSessOK.exprWork_zero_of_hasNoOps opX
-
-/-- `compilePureAuxExpr M` preserves `exprHasNoOps`. -/
 theorem compilePureAuxExpr_hasNoOps {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {W : OracleSpec ι} {I₁ : Iface S₁ W} {I₂ : Iface S₂ W} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) :
@@ -108,7 +87,6 @@ theorem compilePureAuxExpr_hasNoOps {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : 
       exprHasNoOps e = true → exprHasNoOps (compilePureAuxExpr M e) = true :=
   AutoSessFig8FsDynSessOK.compilePureAuxExpr_hasNoOps M
 
-/-- Every op-free expression is automatically `LiftQFree`. -/
 theorem liftQFree_of_hasNoOps {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ιW : Type} {W : OracleSpec ιW}
     (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -117,55 +95,6 @@ theorem liftQFree_of_hasNoOps {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
       (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t),
       exprHasNoOps e = true → LiftQFree (W := W) C K Dh encPt encT decT lam e :=
   AutoSessFig8FsDynSessOK.liftQFree_of_hasNoOps C K Dh encPt encT decT lam
-
-/-- Direct zero-cost `SessOK` wrapper for any op-free `Expr` under `liftReE`. -/
-theorem liftReE_of_hasNoOps
-    {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop}
-    (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t)
-    (hno : exprHasNoOps e = true)
-    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) e ρ)
-    (hpost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
-    SessOK w (aEnc ℓ Pt) A Wd P (liftReE C K Dh encPt encT decT lam I hw0 e) Q 0 :=
-  AutoSessFig8FsDynSessOK.liftReE_of_hasNoOps e hno hfits hpost
-
-/-- Shorthand: `compilePureAuxExpr M e` for any op-free `e : Expr O₁ Γ t` compiles with **zero**
-dynamic operator work (`B = 0`). -/
-theorem liftReE_cpa_noOp
-    {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {A : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
-      (withAtomicSmp I) auxT)
-    {Γ : List (Ty S₁)} {t : Ty S₁}
-    {P : Env (mapCtx M.fSort auxT Γ) → Prop}
-    {Q : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort t).denote → Prop}
-    (e : Expr O₁ Γ t) (hno : exprHasNoOps e = true)
-    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M e) ρ)
-    (hpost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ ((compilePureAuxExpr M e).eval ρ)) :
-    SessOK w (aEnc ℓ Pt) A Wd P
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M e)) Q 0 :=
-  AutoSessFig8FsDynSessOK.liftReE_cpa_noOp M e hno hfits hpost
-
-/-! ## §1. Core `SM.CostedTables` `SessOK` combinators (arbitrary `PureAuxBundle`) -/
 
 section Helpers
 
@@ -179,51 +108,78 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
     (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-  {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
-  {M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
-    (withAtomicSmp I) auxT}
 
 local notation "SOK" => SessOK w (aEnc ℓ Pt) A Wd
 
-/-- `cpa` shorthand: compiles `Expr O₁ Γ t` to `liftReE` `Comp`. -/
-abbrev cpaE (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
-    (withAtomicSmp I) auxT) {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :=
+theorem liftReE_of_hasNoOps
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop}
+    (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) (hno : exprHasNoOps e = true)
+    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) e ρ)
+    (hpost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
+    SOK P (liftReE C K Dh encPt encT decT lam I hw0 e) Q 0 :=
+  AutoSessFig8FsDynSessOK.liftReE_of_hasNoOps e hno hfits hpost
+
+section BundleHelpers
+
+variable {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
+  {M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
+    (withAtomicSmp I) auxT}
+
+theorem liftReE_cpa_noOp
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
+      (withAtomicSmp I) auxT)
+    {Γ : List (Ty S₁)} {t : Ty S₁}
+    {P : Env (mapCtx M.fSort auxT Γ) → Prop}
+    {Q : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort t).denote → Prop}
+    (e : Expr O₁ Γ t) (hno : exprHasNoOps e = true)
+    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+      exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M e) ρ)
+    (hpost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ ((compilePureAuxExpr M e).eval ρ)) :
+    SOK P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M e)) Q 0 :=
+  AutoSessFig8FsDynSessOK.liftReE_cpa_noOp M e hno hfits hpost
+
+/-- `cpa` shorthand compiling `Expr O₁ Γ t` to `liftReE` `Comp`. -/
+abbrev cpaE
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
+      (withAtomicSmp I) auxT)
+    {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :=
   liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M e)
 
 /-- `cpa` `Comp` shorthand. -/
-abbrev cpaC (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
-    (withAtomicSmp I) auxT) {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :=
+abbrev cpaC
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁
+      (withAtomicSmp I) auxT)
+    {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :=
   liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M c)
 
-theorem cpaE_boolEq {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
+private theorem cpaE_boolEq {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     {Qa Qb : Env (mapCtx M.fSort auxT Γ) → Bool → Prop} {Ba Bb : ℕ}
     {a b : Expr O₁ Γ .bool}
     (ha : SOK P (cpaE M a) Qa Ba) (hb : SOK P (cpaE M b) Qb Bb) :
-    SOK P (cpaE M (boolEq a b)) (fun _ _ => True) (Ba + Bb) := by
-  dsimp only [cpaE, boolEq, compilePureAuxExpr]
-  exact liftReE_ite_u
-    (ha.conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+    SOK P (cpaE M (boolEq a b)) (fun _ _ => True) (Ba + Bb) :=
+  liftReE_ite_u (ha.conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
     (hb.conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
     ((liftReE_not hb).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
 
 theorem cpaE_orE {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     {Ba Bb : ℕ} {a b : Expr O₁ Γ .bool}
     (ha : SOK P (cpaE M a) (fun _ _ => True) Ba) (hb : SOK P (cpaE M b) (fun _ _ => True) Bb) :
-    SOK P (cpaE M (orE a b)) (fun _ _ => True) (Ba + Bb) := by
-  dsimp only [cpaE, orE, compilePureAuxExpr]
-  exact liftReE_ite_u ha ((liftReE_bool P true).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le Bb)) hb
+    SOK P (cpaE M (orE a b)) (fun _ _ => True) (Ba + Bb) :=
+  liftReE_ite_u ha
+    ((liftReE_bool P true).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le Bb)) hb
 
 theorem cpaE_orE_eq {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     {a b : Expr O₁ Γ .bool} {fa fb : Env (mapCtx M.fSort auxT Γ) → Bool} {Ba Bb : ℕ}
     (ha : SOK P (cpaE M a) (fun ρ x => x = fa ρ) Ba)
     (hb : SOK P (cpaE M b) (fun ρ y => y = fb ρ) Bb) :
-    SOK P (cpaE M (orE a b)) (fun ρ r => (r = true ↔ fa ρ = true ∨ fb ρ = true)) (Ba + Bb) := by
-  dsimp only [cpaE, orE, compilePureAuxExpr]
-  refine liftReE_ite ha
+    SOK P (cpaE M (orE a b)) (fun ρ r => (r = true ↔ fa ρ = true ∨ fb ρ = true)) (Ba + Bb) :=
+  liftReE_ite ha
     ((liftReE_bool _ true).conseq (fun _ h => h)
       (fun ρ r h hr => by simp [hr, h.2.symm]) (Nat.zero_le Bb))
     (hb.conseq (fun _ h => h.1) (fun ρ r h hr => by
-      have h1 : fa ρ = false := by cases hfa : fa ρ <;> [rfl; exact absurd (hfa.symm.trans h.2.symm) (by decide)]
+      have h1 : fa ρ = false := by
+        cases hfa : fa ρ <;> [rfl; exact absurd (hfa.symm.trans h.2.symm) (by decide)]
       simp [hr, h1]) le_rfl)
     (fun _ _ _ _ => Nat.zero_le _)
     (fun hq ρ hp hρ => by
@@ -233,21 +189,8 @@ theorem cpaE_orE_eq {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT Γ) → 
       exact (Computational.Proofs.WordRAM.Session.Fig8CkaLiftE.expr_of_liftReE_qFree
         (compilePureAuxExpr M b) hq.2 hb hp hρ).2.2)
 
-/-- For any op-free filter fold `(xs.foldr (fun x acc => if p x then x :: acc else acc) [])`,
-the output length is `≤ xs.length` and every element belongs to `xs`. -/
-theorem foldr_filter_len_mem {α : Type} (p : α → Bool) :
-    ∀ xs : List α,
-      (xs.foldr (fun x acc => if p x then x :: acc else acc) []).length ≤ xs.length ∧
-        ∀ y ∈ xs.foldr (fun x acc => if p x then x :: acc else acc) [], y ∈ xs
-  | [] => ⟨le_rfl, fun _ h => nomatch h⟩
-  | x :: xs => by
-      have ih := foldr_filter_len_mem p xs
-      dsimp only [List.foldr_cons]; cases p x with
-      | false => exact ⟨le_trans ih.1 (Nat.le_succ _), fun y hy => List.mem_cons_of_mem x (ih.2 y hy)⟩
-      | true => exact ⟨Nat.add_le_add_right ih.1 1, fun y hy =>
-          (List.mem_cons.mp hy).elim (· ▸ List.mem_cons_self) (fun h => List.mem_cons_of_mem x (ih.2 y h))⟩
+end BundleHelpers
 
-/-- Exact `Fits w 2` helper from `64 ≤ w`. -/
 theorem fits_small_of_hw64 {k : ℕ} (hw : 64 ≤ w) (hk : k < 2 ^ 64) : Fits w k :=
   AutoSessFig8FsDynSessOK.fits_small_of_hw64 hw hk
 
@@ -264,95 +207,23 @@ local notation "EF" => exprFitsW w (aEnc ℓ Pt)
 
 theorem exprFitsW_pGet_eval {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (m : AEx Γ (.prod t t)) (p : AEx Γ .bool) (ρ : Env Γ) (hm : EF m ρ) (hp : EF p ρ) :
-    EF (pGet m p) ρ := by
-  dsimp only [pGet, exprFitsW, Expr.eval, Expr.v0, Env.get]; refine ⟨⟨hm, hp⟩, trivial, ?_⟩; cases p.eval ρ <;> exact trivial
-
-theorem exprFitsW_pSet {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (m : AEx Γ (.prod t t)) (p : AEx Γ .bool) (v : AEx Γ t) (ρ : Env Γ) (hm : EF m ρ) (hp : EF p ρ) (hv : EF v ρ) :
-    EF (pSet m p v) ρ := by
-  dsimp only [pSet, exprFitsW, Expr.eval, Expr.v0, Env.get]; refine ⟨⟨hm, hp, hv⟩, trivial, ?_⟩; cases p.eval ρ <;> exact ⟨trivial, trivial⟩
-
-theorem exprFitsW_leN {Γ : List (Ty (atomicSig ℓ Pt))} (a b : AEx Γ .nat) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (leN a b) ρ := ⟨hb, ha⟩
-
-theorem exprFitsW_maxN {Γ : List (Ty (atomicSig ℓ Pt))} (a b : AEx Γ .nat) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (maxN a b) ρ := by
-  dsimp only [maxN, exprFitsW]; refine ⟨⟨ha, hb⟩, ⟨trivial, trivial⟩, ?_⟩; split_ifs <;> exact trivial
-
-theorem exprFitsW_minN {Γ : List (Ty (atomicSig ℓ Pt))} (a b : AEx Γ .nat) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (minN a b) ρ := by
-  dsimp only [minN, exprFitsW]; refine ⟨⟨ha, hb⟩, ⟨trivial, trivial⟩, ?_⟩; split_ifs <;> exact trivial
-
-theorem exprFitsW_boolEq {Γ : List (Ty (atomicSig ℓ Pt))} (a b : AEx Γ .bool) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (boolEq a b) ρ := by
-  dsimp only [boolEq, exprFitsW]; refine ⟨ha, ?_⟩; split_ifs <;> exact hb
-
-theorem exprFitsW_posEq {Γ : List (Ty (atomicSig ℓ Pt))} (a b : AEx Γ posTy) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (posEq a b) ρ :=
-  ⟨⟨ha, hb⟩, exprFitsW_boolEq _ _ _ trivial trivial, ⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩
+    EF (pGet m p) ρ :=
+  exprFitsW_pGet hm hp
 
 theorem exprFitsW_sendsInE (hw : 64 ≤ w) {Γ : List (Ty (atomicSig ℓ Pt))}
     (p : AEx Γ .bool) (t : AEx Γ .nat) (ρ : Env Γ) (hp : EF p ρ) (ht : EF t ρ) :
-    EF (sendsInE p t) ρ := by
-  dsimp only [sendsInE, exprFitsW, Expr.eval, Expr.v0, Env.get]
-  refine ⟨⟨hp, ht⟩, trivial, ?_⟩
-  cases p.eval ρ <;> exact ⟨⟨fits_small_of_hw64 hw (by norm_num), trivial⟩, fits_small_of_hw64 hw (by norm_num)⟩
-
-theorem exprFitsW_receiverOfE (hw : 64 ≤ w) {Γ : List (Ty (atomicSig ℓ Pt))} (t : AEx Γ .nat) (ρ : Env Γ) (ht : EF t ρ) :
-    EF (receiverOfE t) ρ :=
-  ⟨⟨fits_small_of_hw64 hw (by norm_num), ht⟩, fits_small_of_hw64 hw (by norm_num)⟩
-
-theorem exprFitsW_healedByE {Γ : List (Ty (atomicSig ℓ Pt))}
-    (tL : AEx Γ (.opt .nat)) (Δ : ℕ) (t : AEx Γ .nat) (ρ : Env Γ) (htL : EF tL ρ) (ht : EF t ρ)
-    (hΔ : Fits w Δ) (hAdd : ∀ l, tL.eval ρ = some l → Fits w (l + Δ)) :
-    EF (healedByE tL Δ t) ρ := by
-  dsimp only [healedByE, exprFitsW, Expr.eval, Expr.v0, Env.get]
-  refine ⟨⟨htL, ht⟩, trivial, ?_⟩
-  cases h : tL.eval ρ with | none => exact trivial | some l => exact ⟨trivial, trivial, hΔ, hAdd l h⟩
-
-theorem exprFitsW_maxOptE {Γ : List (Ty (atomicSig ℓ Pt))}
-    (tL : AEx Γ (.opt .nat)) (t : AEx Γ .nat) (ρ : Env Γ) (htL : EF tL ρ) (ht : EF t ρ) :
-    EF (maxOptE tL t) ρ := by
-  dsimp only [maxOptE, exprFitsW, Expr.eval, Expr.v0, Env.get]
-  refine ⟨⟨htL, ht⟩, trivial, ?_⟩
-  cases tL.eval ρ with | none => exact trivial | some _ => exact exprFitsW_maxN _ _ _ trivial trivial
-
-theorem exprFitsW_ltOptE {Γ : List (Ty (atomicSig ℓ Pt))}
-    (tL : AEx Γ (.opt .nat)) (t : AEx Γ .nat) (ρ : Env Γ) (htL : EF tL ρ) (ht : EF t ρ) :
-    EF (ltOptE tL t) ρ := by
-  dsimp only [ltOptE, exprFitsW, Expr.eval, Expr.v0, Env.get]
-  refine ⟨⟨htL, ht⟩, trivial, ?_⟩
-  cases tL.eval ρ with | none => exact trivial | some _ => exact ⟨trivial, trivial⟩
-
-theorem exprFitsW_optNatEqE {Γ : List (Ty (atomicSig ℓ Pt))}
-    (a b : AEx Γ (.opt .nat)) (ρ : Env Γ) (ha : EF a ρ) (hb : EF b ρ) :
-    EF (optNatEqE a b) ρ := by
-  dsimp only [optNatEqE, exprFitsW, Expr.eval, Expr.v0, Expr.v1, Env.get]
-  refine ⟨⟨ha, hb⟩, trivial, ?_⟩
-  cases a.eval ρ with
-  | none => refine ⟨trivial, ?_⟩; cases b.eval ρ <;> exact trivial
-  | some _ => refine ⟨trivial, ?_⟩; cases b.eval ρ with | none => exact trivial | some _ => exact ⟨trivial, trivial⟩
-
-theorem exprFitsW_maxAccSet {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ma : AEx Γ (.prod (.tbl .nat) (.tbl .nat))) (p : AEx Γ .bool) (ep val : AEx Γ .nat) (ρ : Env Γ)
-    (hma : EF ma ρ) (hp : EF p ρ) (hep : EF ep ρ) (hval : EF val ρ) :
-    EF (maxAccSet ma p ep val) ρ :=
-  ⟨⟨hma, hp, hep, hval⟩, exprFitsW_pSet _ _ _ _ trivial trivial ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial, trivial⟩⟩
-
-theorem exprFitsW_optNatLit {Γ : List (Ty (atomicSig ℓ Pt))}
-    (o : Option ℕ) (ρ : Env Γ) (ho : ∀ l, o = some l → Fits w l) :
-    EF (optNatLit (O' := atomicFig8Ops ℓ Pt C Dh encPt encT lam) o) ρ := by
-  cases o with | none => exact trivial | some l => exact ho l rfl
+    EF (sendsInE p t) ρ :=
+  OuterDFEnginePureSOK.exprFitsW_sendsInE (fits_small_of_hw64 hw (by norm_num)) hp ht
 
 theorem exprFitsW_validGuessE {Γ : List (Ty (atomicSig ℓ Pt))} (Δ : ℕ)
     (tL : AEx Γ (.opt .nat)) (t : AEx Γ .nat) (ρ : Env Γ) (htL : EF tL ρ) (ht : EF t ρ)
     (hΔ : Fits w Δ) (hAdd : ∀ l, tL.eval ρ = some l → Fits w (l + Δ)) :
     EF (validGuessE Δ tL t) ρ :=
-  exprFitsW_healedByE tL Δ t ρ htL ht hΔ hAdd
+  OuterDFEnginePureSOK.exprFitsW_validGuessE htL ht fun l hl => ⟨hΔ, hAdd l hl⟩
 
 end ExprFitsHelpers
 
-/-! ## §2. Record & `cGsTy` State Invariants (`RecInv`, `CgsInv`) and `Engine` Bookkeeping Certs -/
+/-! ## §1. Record & `cGsTy` State Invariants (`RecInv`, `CgsInv`) and `Engine` Bookkeeping Certs -/
 
 section CkaEngine
 
@@ -384,7 +255,7 @@ abbrev CHdrCt (ℓ : ℕ) (Pt : Type) := (Ty.prod (fig8HdrT (ℓ := ℓ) (Pt := 
 /-- Compiled record type `mapTy (fSortCKA ℓ Pt) cRecTy` = `(Bool × ℕ × ℕ) × (CM × CHdrCt)`. -/
 abbrev CRec (ℓ : ℕ) (Pt : Type) := (Bool × ℕ × ℕ) × (CM ℓ Pt × CHdrCt ℓ Pt)
 
-/-- Per-record invariant stored in `cGsTrans` (every record produced by `transmit` / `chall`). -/
+/-- Per-record invariant stored in `cGsTrans`. -/
 @[expose] def RecInv (qep k rawCap mCap ptCap : ℕ) (r : CRec ℓ Pt) : Prop :=
   r.1.2.1 ≤ qep + 1 ∧ r.1.2.2 ≤ k ∧ r.2.1.1.2.1.length ≤ mCap ∧
   optBytesLen r.2.1.1.2.2.2 ≤ mCap ∧ optPtBitsLe ptCap r.2.2.1.2 ∧
@@ -406,19 +277,15 @@ abbrev CGs (ℓ : ℕ) (Pt : Type) (vpT' : Type) :=
 @[expose] def CgsInv {vpT' : Type} (vpOK : vpT' → Prop)
     (qep k rawCap mCap ptCap Bmax : ℕ) (s : CGs ℓ Pt vpT') : Prop :=
   let (st, (_, (_, (ep, (idx, (tL, (trList, (chall, (_, (maxAcc, (leaks, corrs))))))))))) := s
-  vpOK st.1 ∧ vpOK st.2 ∧
-  ep.1 ≤ qep + 1 ∧ ep.2 ≤ qep + 1 ∧
-  idx.1 ≤ k ∧ idx.2 ≤ k ∧
+  vpOK st.1 ∧ vpOK st.2 ∧ ep.1 ≤ qep + 1 ∧ ep.2 ≤ qep + 1 ∧ idx.1 ≤ k ∧ idx.2 ≤ k ∧
   (∀ l, tL = some l → l ≤ qep + 1) ∧
   trList.length ≤ k ∧ (∀ r ∈ trList, RecInv qep k rawCap mCap ptCap r) ∧
-  chall.length ≤ k ∧
-  (∀ e, maxAcc.1 e ≤ Bmax ∧ maxAcc.2 e ≤ Bmax) ∧
+  chall.length ≤ k ∧ (∀ e, maxAcc.1 e ≤ Bmax ∧ maxAcc.2 e ≤ Bmax) ∧
   leaks.length ≤ k ∧ (∀ l ∈ leaks, l ≤ qep + 1) ∧
   corrs.length ≤ k ∧ (∀ c ∈ corrs, c.2 ≤ qep + 1)
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-theorem CgsInv.mono_vp {vpT' : Type} {vpOK vpOK' : vpT' → Prop}
-    (hvp : ∀ v, vpOK v → vpOK' v)
+theorem CgsInv.mono_vp {vpT' : Type} {vpOK vpOK' : vpT' → Prop} (hvp : ∀ v, vpOK v → vpOK' v)
     {qep k k' rawCap mCap ptCap Bmax : ℕ} (hk : k ≤ k') {s : CGs ℓ Pt vpT'}
     (h : CgsInv vpOK qep k rawCap mCap ptCap Bmax s) :
     CgsInv vpOK' qep k' rawCap mCap ptCap Bmax s := by
@@ -447,8 +314,7 @@ theorem CgsInv.init {vpT' : Type} {vpOK : vpT' → Prop} {vA vB : vpT'} (b : Boo
     le_rfl, (fun _ h => nomatch h), le_rfl, (fun _ h => nomatch h)⟩
 
 /-- Concrete `PureAuxBundle` for any `ckaSig` reduction (`fSort = fSortCKA`, `opMacro = ckaOpMacro`). -/
-@[expose, reducible] def mkCkaBundle
-    {I₁ : Iface (Fig8CkaSig ℓ Pt) (unifSpec + W)}
+@[expose, reducible] def mkCkaBundle {I₁ : Iface (Fig8CkaSig ℓ Pt) (unifSpec + W)}
     (sMac : (s : I₁.smp.Samp) →
       Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
         [mapTy (fSortCKA ℓ Pt) (I₁.smp.sDom s), .prod IdKey IdKey]
@@ -466,7 +332,7 @@ theorem CgsInv.init {vpT' : Type} {vpOK : vpT' → Prop} {vA vB : vpT'} (b : Boo
   sampMacro := sMac
   queryMacro := qMac
 
-/-- Pure word-size arithmetic hypotheses for `SM/Engine` bookkeeping at `(w, L, Δ, qep, maxSkip, Bmax)`. -/
+/-- Pure word-size arithmetic hypotheses for `SM/Engine` bookkeeping. -/
 structure EngineFits (w L Δ qep k maxSkip Bmax : ℕ) (π : Policy) : Prop where
   hw64 : 64 ≤ w
   hL : Fits w (L + 1)
@@ -517,8 +383,7 @@ local notation "EF" => exprFitsW w (aEnc ℓ Pt)
 local notation "CKAHdrCt" => CryptoGames.CKA.ckaHdrCtTy _ _ _ _ _ _ _ _ _ _ _ _
 
 /-- Shorthand for `letE arg body` where `body` is op-free (`exprHasNoOps body = true`). -/
-theorem cpaE_let_noOp
-    {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a b : Ty (Fig8CkaSig ℓ Pt)}
+theorem cpaE_let_noOp {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a b : Ty (Fig8CkaSig ℓ Pt)}
     {P : Env (CTX Γ) → Prop} {Qa : Env (CTX Γ) → (MTy a).denote → Prop}
     {Q : Env (CTX Γ) → (MTy b).denote → Prop}
     {Ba : ℕ} {arg : Expr OO Γ a} {body : Expr OO (a :: Γ) b}
@@ -541,36 +406,6 @@ private theorem sok_triv {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig 
     (h : SOK P c Q B) (hB : B ≤ B') : SOK P c (fun _ _ => True) B' :=
   h.conseq (fun _ h => h) (fun _ _ _ _ => trivial) hB
 
-private theorem exprFitsW_cCompSet_cpa {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
-    {comp : Expr OO Γ (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
-    {pos : Expr OO Γ posTy} {v : Expr OO Γ .bool} {ρ : Env (CTX Γ)}
-    (hc : EF (compilePureAuxExpr MB comp) ρ) (hp : EF (compilePureAuxExpr MB pos) ρ)
-    (hv : EF (compilePureAuxExpr MB v) ρ) :
-    EF (compilePureAuxExpr MB (cCompSetE comp pos v)) ρ :=
-  ⟨⟨hc, hp, hv⟩, exprFitsW_pSet _ _ _ _ trivial trivial
-    ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial,
-      ⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩, trivial, trivial⟩⟩⟩
-
-private theorem exprFitsW_cCanonE_cpa {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
-    {L : ℕ} (hL : Fits w L) {t : Expr OO Γ .nat} {s : Expr OO Γ (cGsTy vpT)} {ρ : Env (CTX Γ)}
-    (ht : EF (compilePureAuxExpr MB t) ρ) (hs : EF (compilePureAuxExpr MB s) ρ) :
-    EF (compilePureAuxExpr MB (cCanonE L t s)) ρ := by
-  dsimp only [cCanonE, compilePureAuxExpr, exprFitsW]
-  refine ⟨⟨ht, hs⟩, hL, trivial, trivial, fun _ _ _ => ⟨⟨trivial, trivial⟩, ?_⟩⟩
-  split_ifs
-  · refine ⟨trivial, ?_⟩; split <;> [exact trivial; exact exprFitsW_maxN _ _ _ trivial trivial]
-  · exact trivial
-
-omit [BitCodec Pt] in
-theorem optNatLit_compile_eval {I₁ : Iface (Fig8CkaSig ℓ Pt) (unifSpec + W)}
-    {sMac qMac} {Γ : List (Ty (Fig8CkaSig ℓ Pt))} (o : Option ℕ)
-    (ρ : Env (CTX Γ)) :
-    (compilePureAuxExpr
-      (mkCkaBundle (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (idOf := idOf) (lam := lam) (B0 := B0) (I := I) (I₁ := I₁) sMac qMac)
-      (optNatLit (Γ' := Γ) o)).eval ρ = o := by
-  cases o <;> rfl
-
 theorem exprFitsW_optNatLit_cpa {I₁ : Iface (Fig8CkaSig ℓ Pt) (unifSpec + W)}
     {sMac qMac} {Γ : List (Ty (Fig8CkaSig ℓ Pt))} (o : Option ℕ)
     (ρ : Env (CTX Γ)) (ho : ∀ l, o = some l → Fits w l) :
@@ -580,32 +415,6 @@ theorem exprFitsW_optNatLit_cpa {I₁ : Iface (Fig8CkaSig ℓ Pt) (unifSpec + W)
       (optNatLit (Γ' := Γ) o)) ρ := by
   cases o with | none => exact trivial | some l => exact ho l rfl
 
-theorem optNatLit_hasNoOps {S : Sig} {O : Ops S} {Γ : List (Ty S)} (o : Option ℕ) :
-    exprHasNoOps (optNatLit (O' := O) (Γ' := Γ) o) = true := by
-  cases o <;> rfl
-
-/-- Pure `cGsInitE`: builds an initial `cGsTy` value satisfying `CgsInv` at `k = 0` (`B = BvA + BvB + Bb`). -/
-theorem cGsInitE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
-    {vpOK : (MTy vpT).denote → Prop} {qep rawCap mCap ptCap Bmax : ℕ}
-    {P : Env (CTX Γ) → Prop} {vA vB : Expr OO Γ vpT} {b : Expr OO Γ .bool} {BA BB Bb : ℕ}
-    (hw64 : 64 ≤ w)
-    (hA : SOK P (cpaE MB vA) (fun _ v => vpOK v) BA)
-    (hB : SOK P (cpaE MB vB) (fun _ v => vpOK v) BB)
-    (hb : SOK P (cpaE MB b) (fun _ _ => True) Bb) :
-    SOK P (cpaE MB (cGsInitE vA vB b))
-      (fun _ g => CgsInv vpOK qep 0 rawCap mCap ptCap Bmax g) (BA + BB + Bb) := by
-  have h0 : Fits w 0 := fits_small_of_hw64 hw64 (by norm_num)
-  dsimp only [cpaE, cGsInitE, cGsMk, compilePureAuxExpr]
-  refine (liftReE_pair (liftReE_pair hA hB) (liftReE_pair
-    (Qb := fun _ y => y = (false, (0, 0), (0, 0), none, [], [], ((fun _ _ => false), (fun _ _ => false)),
-      ((fun _ => 0), (fun _ => 0)), [], [])) (Bb := 0) hb ?_)).conseq (fun _ h => h) ?_ (by omega)
-  · refine liftReE_of_hasNoOps _ rfl ?_ ?_
-    · exact fun _ _ _ => ⟨trivial, ⟨h0, h0⟩, ⟨h0, h0⟩, trivial, trivial, trivial,
-        ⟨trivial, trivial⟩, ⟨h0, h0⟩, trivial, trivial⟩
-    · exact fun _ _ _ => rfl
-  · rintro ρ ⟨⟨a, b'⟩, bit, _⟩ _ ⟨⟨ha, hb'⟩, _, rfl⟩
-    exact CgsInv.init bit ha hb' qep rawCap mCap ptCap Bmax
-
 /-- `cGsSetWin` (`B = Bs + Bw`, preserves `CgsInv`). -/
 theorem cGsSetWin_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {qep k rawCap mCap ptCap Bmax : ℕ}
@@ -613,12 +422,11 @@ theorem cGsSetWin_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
     (hs : SOK P (cpaE MB s) (fun _ g => CgsInv vpOK qep k rawCap mCap ptCap Bmax g) Bs)
     (hwb : SOK P (cpaE MB wb) (fun _ _ => True) Bw) :
     SOK P (cpaE MB (cGsSetWin s wb))
-      (fun _ g' => CgsInv vpOK qep k rawCap mCap ptCap Bmax g') (Bs + Bw) := by
-  dsimp only [cGsSetWin]
-  exact cpaE_let_noOp (liftReE_pair hs hwb) rfl
+      (fun _ g' => CgsInv vpOK qep k rawCap mCap ptCap Bmax g') (Bs + Bw) :=
+  cpaE_let_noOp (liftReE_pair hs hwb) rfl
     (fun _ _ _ => ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
       trivial, trivial, trivial, trivial⟩)
-    (fun ρ hp _ => by rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, tr, ch, co, ma, lk, cr⟩, nw⟩, _⟩; exact hp.2.1)
+    (fun ρ hp _ => by rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, _⟩, _⟩; exact hp.2.1)
 
 /-- `cGsSetStP` (`B = Bs + Bp + Bst`, preserves `CgsInv`). -/
 theorem cGsSetStP_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -629,15 +437,15 @@ theorem cGsSetStP_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
     (hp : SOK P (cpaE MB p) (fun _ _ => True) Bp)
     (hst : SOK P (cpaE MB st') (fun _ v => vpOK v) Bst) :
     SOK P (cpaE MB (cGsSetStP s p st'))
-      (fun _ g' => CgsInv vpOK qep k rawCap mCap ptCap Bmax g') (Bs + Bp + Bst) := by
-  dsimp only [cGsSetStP]
-  refine sok_b (cpaE_let_noOp (liftReE_pair hs (liftReE_pair hp hst)) rfl
-    (fun ρ _ _ => ⟨exprFitsW_pSet _ _ _ ρ trivial trivial trivial, trivial, trivial,
+      (fun _ g' => CgsInv vpOK qep k rawCap mCap ptCap Bmax g') (Bs + Bp + Bst) :=
+  sok_b (cpaE_let_noOp (liftReE_pair hs (liftReE_pair hp hst)) rfl
+    (fun _ _ _ => ⟨exprFitsW_pSet trivial trivial trivial, trivial, trivial,
       trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
     (fun ρ hP _ => by
-      rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, b, win, ep, idx, tL, tr, ch, co, ma, lk, cr⟩, pb, nv⟩, _⟩
+      rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, _, _, _, _, _, _, _, _, _, _, _⟩, pb, nv⟩, _⟩
       obtain ⟨hA, hB, hr⟩ := hP.2.1
-      cases pb <;> exact ⟨by first | exact hP.2.2.2 | exact hA, by first | exact hP.2.2.2 | exact hB, hr⟩)) (by omega)
+      cases pb <;> exact ⟨by first | exact hP.2.2.2 | exact hA,
+        by first | exact hP.2.2.2 | exact hB, hr⟩)) (by omega)
 
 /-- `cSafeChE` (`B = Bs + Bp`). -/
 theorem cSafeChE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -647,13 +455,11 @@ theorem cSafeChE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
     (hs : SOK P (cpaE MB s) (fun _ g => CgsInv vpOK qep k rawCap mCap ptCap Bmax g) Bs)
     (hp : SOK P (cpaE MB p) (fun _ _ => True) Bp) :
     SOK P (cpaE MB (cSafeChE Δ s p)) (fun _ _ => True) (Bs + Bp) := by
-  dsimp only [cSafeChE]
   refine cpaE_let_noOp (liftReE_pair hs hp) rfl (fun ρ hP _ => ?_) (fun _ _ _ => trivial)
-  refine exprFitsW_healedByE _ Δ _ ρ trivial (exprFitsW_pGet_eval _ _ ρ trivial trivial)
-    (lt_of_le_of_lt (by omega) hEpΔ) fun l hl => ?_
-  rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, tr, ch, co, ma, lk, cr⟩, pb⟩, _⟩
+  refine exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial) fun l hl => ?_
+  rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, _⟩, _⟩
   have htl := hP.2.1.2.2.2.2.2.2.1 l hl
-  exact lt_of_le_of_lt (by omega) hEpΔ
+  exact ⟨lt_of_le_of_lt (by omega) hEpΔ, lt_of_le_of_lt (by omega) hEpΔ⟩
 
 /-- `cSafeInjE` (`B = Bs`). -/
 theorem cSafeInjE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -662,16 +468,13 @@ theorem cSafeInjE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
     {s : Expr OO Γ (cGsTy vpT)} {Bs : ℕ}
     (hs : SOK P (cpaE MB s) (fun _ g => CgsInv vpOK qep k rawCap mCap ptCap Bmax g) Bs) :
     SOK P (cpaE MB (cSafeInjE Δ s)) (fun _ _ => True) Bs := by
-  dsimp only [cSafeInjE]
   refine cpaE_let_noOp hs rfl (fun ρ hP _ => ?_) (fun _ _ _ => trivial)
-  refine exprFitsW_healedByE _ Δ _ ρ trivial (exprFitsW_minN _ _ ρ trivial trivial)
-    (lt_of_le_of_lt (by omega) hEpΔ) fun l hl => ?_
-  rcases ρ with _ | ⟨⟨st, b, win, ep, idx, tL, tr, ch, co, ma, lk, cr⟩, _⟩
+  refine exprFitsW_healedByE trivial (exprFitsW_minN trivial trivial) fun l hl => ?_
+  rcases ρ with _ | ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, _⟩
   have htl := hP.2.2.2.2.2.2.2.1 l hl
-  exact lt_of_le_of_lt (by omega) hEpΔ
+  exact ⟨lt_of_le_of_lt (by omega) hEpΔ, lt_of_le_of_lt (by omega) hEpΔ⟩
 
-/-- `cEpMgmtE`: preserves `trList.length ≤ k`, `chall.length ≤ k`, `corrs.length ≤ k`, `idx ≤ k`,
-`epoch ≤ qep + 1`, and bumps `leaks.length ≤ k + 1` (`B = Bs + Bp + Bbad`). -/
+/-- `cEpMgmtE`: bumps `leaks.length ≤ k + 1` while keeping `idx`, `trList`, `chall`, `corrs ≤ k`. -/
 theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {Δ qep k rawCap mCap ptCap Bmax : ℕ}
     (hw64 : 64 ≤ w) (hk1 : Fits w (k + 1)) (hEpΔ : Fits w (qep + Δ + 2))
@@ -691,50 +494,62 @@ theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
   dsimp only [cEpMgmtE]
   refine sok_b (cpaE_let_noOp (liftReE_pair hs (liftReE_pair hp hbad)) rfl ?_ ?_) (by omega)
   · intro ρ hP _
+    have h2 : Fits w 2 := fits_small_of_hw64 hw64 (by norm_num)
     have h0 : Fits w 0 := fits_small_of_hw64 hw64 (by norm_num)
     have h1 : Fits w 1 := fits_small_of_hw64 hw64 (by norm_num)
     have hqep : Fits w qep := lt_of_le_of_lt (by omega) hEpΔ
     have hΔ : Fits w Δ := lt_of_le_of_lt (by omega) hEpΔ
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb, badv⟩, ρ_rest⟩
+    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩,
+      pb, badv⟩, ρ_rest⟩
     obtain ⟨_, _, hepA, hepB, _, _, htL, _, _, _, _, hlen, _⟩ := hP.2.1
     have hEpFit : Fits w ((if pb = true then epB else epA) + 1) := by
       cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> exact lt_of_le_of_lt (by omega) hEpΔ
-    have hEpAdd : EF (compilePureAuxExpr MB (.add (pGet (cGsEpoch (Γ' := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))
-        (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb, badv)) ρ_rest) :=
-      ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, h1, by cases pb <;> exact hEpFit⟩
-    refine ⟨exprFitsW_sendsInE hw64 _ _ _ trivial hEpAdd, ?_⟩
+    have hEpAdd : EF (compilePureAuxExpr MB (.add (pGet
+          (cGsEpoch (Γ' := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) (.fst .v0))
+          (.fst (.snd .v0))) (.nat 1)))
+        (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
+          pb, badv)) ρ_rest) :=
+      ⟨exprFitsW_pGet trivial trivial, h1, by cases pb <;> exact hEpFit⟩
+    refine ⟨OuterDFEnginePureSOK.exprFitsW_sendsInE h2 trivial hEpAdd, ?_⟩
     split_ifs
     · refine ⟨⟨hqep, hEpAdd⟩, ?_⟩
       split_ifs
       · exact trivial
       · refine ⟨⟨⟨trivial, ⟨⟨trivial, trivial⟩,
-            exprFitsW_healedByE _ Δ _ _ trivial (exprFitsW_pGet_eval _ _ _ trivial trivial) hΔ
-              (fun l hl => lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ)⟩⟩, ?_⟩, ?_⟩
+            exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
+              (fun l hl => ⟨hΔ, lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ⟩)⟩⟩, ?_⟩, ?_⟩
         · split_ifs
           · exact ⟨⟨trivial, hEpAdd⟩, trivial, trivial, trivial, trivial, trivial,
-              exprFitsW_maxOptE _ _ _ trivial trivial, trivial, trivial, trivial, trivial,
-              ⟨exprFitsW_maxOptE _ _ _ trivial trivial, trivial, lt_of_le_of_lt (Nat.add_le_add_right hlen 1) hk1⟩, trivial⟩
+              exprFitsW_maxOptE trivial trivial, trivial, trivial, trivial, trivial,
+              ⟨exprFitsW_maxOptE trivial trivial, trivial,
+                lt_of_le_of_lt (Nat.add_le_add_right hlen 1) hk1⟩, trivial⟩
           · exact trivial
         · have hEp1 : ∀ (g1 : CGs ℓ Pt (MTy vpT).denote), g1.2.2.2.1 = (epA, epB) →
-              EF (compilePureAuxExpr MB (.some (cGsMk (cGsSt (Γ' := cGsTy vpT :: .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) .v0)
+              EF (compilePureAuxExpr MB (.some (cGsMk
+                (cGsSt (Γ' := cGsTy vpT :: .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) .v0)
                 (cGsB .v0) (cGsWin .v0)
-                (pSet (cGsEpoch .v0) (.fst (.snd .v1)) (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
+                (pSet (cGsEpoch .v0) (.fst (.snd .v1))
+                  (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
                 (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0))
                 (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0) (cGsComp .v0)
                 (cGsMaxAcc .v0) (cGsLeaks .v0) (cGsCorrs .v0))))
-                (.cons g1 (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb, badv)) ρ_rest)) := by
+                (.cons g1 (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc,
+                  leaks, corrs), pb, badv)) ρ_rest)) := by
             rintro ⟨_, _, _, ⟨eA', eB'⟩, _⟩ heq; injection heq with hA' hB'; subst eA' eB'
             exact ⟨trivial, trivial, trivial,
-              exprFitsW_pSet _ _ _ _ trivial trivial ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, h1, by cases pb <;> exact hEpFit⟩,
-              exprFitsW_pSet _ _ _ _ trivial trivial h0,
+              exprFitsW_pSet trivial trivial
+                ⟨exprFitsW_pGet trivial trivial, h1, by cases pb <;> exact hEpFit⟩,
+              exprFitsW_pSet trivial trivial h0,
               trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
           have hite : ∀ (c : Bool) (x y : CGs ℓ Pt (MTy vpT).denote),
-              x.2.2.2.1 = (epA, epB) → y.2.2.2.1 = (epA, epB) → (if c = true then x else y).2.2.2.1 = (epA, epB) := by
-            intro c x y hx hy; cases c <;> assumption
+              x.2.2.2.1 = (epA, epB) → y.2.2.2.1 = (epA, epB) →
+              (if c = true then x else y).2.2.2.1 = (epA, epB) :=
+            fun c x y hx hy => by cases c <;> assumption
           exact hEp1 _ (hite _ _ _ rfl rfl)
-    · refine ⟨⟨hqep, exprFitsW_pGet_eval _ _ _ trivial trivial⟩, ?_⟩; split_ifs <;> exact trivial
+    · refine ⟨⟨hqep, exprFitsW_pGet trivial trivial⟩, ?_⟩; split_ifs <;> exact trivial
   · intro ρ hP _ g' hg'
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, ⟨idxA, idxB⟩, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb, badv⟩, ρ_rest⟩
+    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, ⟨idxA, idxB⟩, tL, trList, chall, comp, maxAcc,
+      leaks, corrs⟩, pb, badv⟩, _⟩
     change ℕ at epA epB idxA idxB; change Option ℕ at tL; change Bool at pb badv
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := hP.2.1
     have hpack : ∀ {ep' idx' : ℕ × ℕ} {tL' : Option ℕ} {lks' : List ℕ},
@@ -749,38 +564,53 @@ theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
           le_trans h8 (Nat.le_succ k), fun r hr => (h9 r hr).mono (Nat.le_succ k),
           le_trans h10 (Nat.le_succ k), h11, hl1, hl2, le_trans h14 (Nat.le_succ k), h15⟩,
           hi1, hi2, h8, h9, h10, h14⟩
-    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch,
-      cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, cLeakE, cSafeChE, healedByE,
-      pGet, pSet, maxOptE, maxN, leN, sendsInE, Expr.v0, Expr.v1, Bool.false_eq_true, ite_true, ite_false] at hg' <;>
+    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsMk, cGsSt, cGsB,
+      cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
+      cLeakE, cSafeChE, healedByE, pGet, pSet, maxOptE, maxN, leN, sendsInE, Expr.v0, Expr.v1,
+      Bool.false_eq_true, ite_true, ite_false] at hg' <;>
       split_ifs at hg' with hsnd hlt hlk <;> cases hg'
     · have hq : epA + 1 ≤ qep := by have : ¬(qep < epA + 1) := (by simpa using hlt); omega
-      cases tL with
-      | none =>
-        exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6
-          (fun z hz => by injection hz with hz; subst hz; dsimp only; omega) (Nat.add_le_add_right h12 1)
-          (fun x hx => (List.mem_cons.mp hx).elim (by intro h; subst h; dsimp only; omega) (h13 x))
-      | some t0 =>
-        have ht0 := h7 t0 rfl
-        exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6
-          (fun z hz => by injection hz with hz; subst hz; dsimp only; split_ifs <;> omega) (Nat.add_le_add_right h12 1)
-          (fun x hx => (List.mem_cons.mp hx).elim (by intro h; subst h; dsimp only; split_ifs <;> omega) (h13 x))
+      exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6
+        (fun z hz => by
+          injection hz with hz; subst hz
+          cases tL with
+          | none => dsimp only; omega
+          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
+        (Nat.add_le_add_right h12 1)
+        (fun x hx => (List.mem_cons.mp hx).elim (fun h => by
+          subst h; cases tL with
+          | none => dsimp only; omega
+          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
+          (h13 x))
     · have hq : epA + 1 ≤ qep := by have : ¬(qep < epA + 1) := (by simpa using hlt); omega
       exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6 h7 (le_trans h12 (Nat.le_succ k)) h13
     · exact hpack h3 h4 h5 h6 h7 (le_trans h12 (Nat.le_succ k)) h13
     · have hq : epB + 1 ≤ qep := by have : ¬(qep < epB + 1) := (by simpa using hlt); omega
-      cases tL with
-      | none =>
-        exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k)
-          (fun z hz => by injection hz with hz; subst hz; dsimp only; omega) (Nat.add_le_add_right h12 1)
-          (fun x hx => (List.mem_cons.mp hx).elim (by intro h; subst h; dsimp only; omega) (h13 x))
-      | some t0 =>
-        have ht0 := h7 t0 rfl
-        exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k)
-          (fun z hz => by injection hz with hz; subst hz; dsimp only; split_ifs <;> omega) (Nat.add_le_add_right h12 1)
-          (fun x hx => (List.mem_cons.mp hx).elim (by intro h; subst h; dsimp only; split_ifs <;> omega) (h13 x))
+      exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k)
+        (fun z hz => by
+          injection hz with hz; subst hz
+          cases tL with
+          | none => dsimp only; omega
+          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
+        (Nat.add_le_add_right h12 1)
+        (fun x hx => (List.mem_cons.mp hx).elim (fun h => by
+          subst h; cases tL with
+          | none => dsimp only; omega
+          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
+          (h13 x))
     · have hq : epB + 1 ≤ qep := by have : ¬(qep < epB + 1) := (by simpa using hlt); omega
       exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k) h7 (le_trans h12 (Nat.le_succ k)) h13
     · exact hpack h3 h4 h5 h6 h7 (le_trans h12 (Nat.le_succ k)) h13
+
+private theorem efCompSet {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    {comp : Expr OO Γ (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
+    {pos : Expr OO Γ posTy} {v : Expr OO Γ .bool} {ρ : Env (CTX Γ)}
+    (hc : EF (compilePureAuxExpr MB comp) ρ) (hp : EF (compilePureAuxExpr MB pos) ρ)
+    (hv : EF (compilePureAuxExpr MB v) ρ) :
+    EF (compilePureAuxExpr MB (CryptoGames.SM.Engine.cCompSetE comp pos v)) ρ :=
+  ⟨⟨hc, hp, hv⟩, exprFitsW_pSet trivial trivial
+    ⟨exprFitsW_pGet trivial trivial, trivial,
+      ⟨⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial, trivial⟩⟩⟩
 
 /-- `cRecordE` (`B = Bs + Bp + Bst + Br + Bch`). Prepends 1 record (`trList.length ≤ k → k + 1`). -/
 theorem cRecordE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -802,34 +632,35 @@ theorem cRecordE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
       (Bs + Bp + Bst + Br + Bch) := by
   have hΔ : Fits w Δ := lt_of_le_of_lt (by omega) hEpΔ
   dsimp only [cRecordE]
-  refine sok_b (cpaE_let_noOp (liftReE_pair hs (liftReE_pair hp (liftReE_pair hst (liftReE_pair hr hch)))) rfl ?_ ?_) (by omega)
+  refine sok_b (cpaE_let_noOp
+    (liftReE_pair hs (liftReE_pair hp (liftReE_pair hst (liftReE_pair hr hch)))) rfl ?_ ?_) (by omega)
   · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb, nv, rv, chv⟩, _⟩
+    rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, chv⟩, _⟩
     obtain ⟨⟨_, _, _, _, _, _, htL, _⟩, htr, _, hchL⟩ := hP.2.1
-    refine ⟨exprFitsW_pSet _ _ _ _ trivial trivial trivial, trivial, trivial, trivial,
-      exprFitsW_pSet _ _ _ _ trivial trivial trivial, trivial,
+    refine ⟨exprFitsW_pSet trivial trivial trivial, trivial, trivial, trivial,
+      exprFitsW_pSet trivial trivial trivial, trivial,
       ⟨trivial, trivial, lt_of_le_of_lt (Nat.add_le_add_right htr 1) hk1⟩,
-      ⟨trivial, by cases chv <;> [exact trivial; exact ⟨trivial, trivial, lt_of_le_of_lt (Nat.add_le_add_right hchL 1) hk1⟩]⟩,
-      ⟨⟨⟨trivial, trivial⟩, exprFitsW_healedByE _ Δ _ _ trivial (exprFitsW_pGet_eval _ _ _ trivial trivial) hΔ
-          (fun l hl => lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ)⟩,
-        by split_ifs <;> [exact trivial; exact exprFitsW_cCompSet_cpa trivial trivial trivial]⟩,
+      ⟨trivial, by cases chv <;>
+        [exact trivial; exact ⟨trivial, trivial, lt_of_le_of_lt (Nat.add_le_add_right hchL 1) hk1⟩]⟩,
+      ⟨⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
+          (fun l hl => ⟨hΔ, lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ⟩)⟩,
+        by split_ifs <;> [exact trivial; exact efCompSet trivial trivial trivial]⟩,
       trivial, trivial, trivial⟩
   · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb, nv, rv, chv⟩, _⟩
+    rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, _, _, _, _, _, trList, chall, _, _, _, _⟩, pb, nv, rv, chv⟩, _⟩
     obtain ⟨⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, _, _, _, hmax, hlkLen, hlkMem, hcrLen, hcrMem⟩,
       htrLen, htrMem, hchLen⟩ := hP.2.1
-    have hnv : vpOK nv := hP.2.2.2.1
-    have hrv : RecInv qep (k + 1) rawCap mCap ptCap rv := hP.2.2.2.2.1
     have hmem : ∀ x ∈ rv :: trList, RecInv qep (k + 1) rawCap mCap ptCap x := fun x hx =>
-      (List.mem_cons.mp hx).elim (· ▸ hrv) (fun hx' => (htrMem x hx').mono (Nat.le_succ k))
+      (List.mem_cons.mp hx).elim (· ▸ hP.2.2.2.2.1) (fun hx' => (htrMem x hx').mono (Nat.le_succ k))
     have hch' : (if chv = true then rv.1 :: chall else chall).length ≤ k + 1 := by
       cases chv <;> [exact le_trans hchLen (Nat.le_succ k); exact Nat.add_le_add_right hchLen 1]
-    cases pb <;> exact ⟨by first | exact hnv | exact hA, by first | exact hnv | exact hB, hepA, hepB,
-      by first | exact hrv.2.1 | exact hidxA, by first | exact hrv.2.1 | exact hidxB, htL,
+    cases pb <;> exact ⟨by first | exact hP.2.2.2.1 | exact hA,
+      by first | exact hP.2.2.2.1 | exact hB, hepA, hepB,
+      by first | exact hP.2.2.2.2.1.2.1 | exact hidxA,
+      by first | exact hP.2.2.2.2.1.2.1 | exact hidxB, htL,
       Nat.add_le_add_right htrLen 1, hmem, hch', hmax, hlkLen, hlkMem, hcrLen, hcrMem⟩
 
-/-- `cDeleteE` (`B = Bs + Bpos`, filters `trList` & `chall`, preserving `length ≤ k` and `RecInv`). -/
-theorem cDeleteE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+private theorem cDeleteE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {L qep k rawCap mCap ptCap Bmax : ℕ}
     (hL : Fits w (L + 1)) {P : Env (CTX Γ) → Prop}
     {s : Expr OO Γ (cGsTy vpT)} {pos : Expr OO Γ posTy} {Bs Bpos : ℕ}
@@ -841,82 +672,47 @@ theorem cDeleteE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
   dsimp only [cDeleteE]
   refine cpaE_let_noOp (liftReE_pair hs hpos) rfl ?_ ?_
   · intro ρ _ _
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, posv⟩, _⟩
+    rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, trList, chall, _, _, _, _⟩, posv⟩, _⟩
     dsimp only [compilePureAuxExpr, exprFitsW, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx,
       cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, cCompDeleteE]
-    have hfitFilter : ∀ {α : Type} (p : α → Bool) (xs : List α) (j : ℕ),
+    let pPos (x : Bool × ℕ × ℕ) : Bool :=
+      !((if x.1 = true then posv.1 else !posv.1) &&
+        (decide (x.2.1 = posv.2.1) && decide (x.2.2 = posv.2.2)))
+    have hfitF : ∀ {α : Type} (p : α → Bool) (xs : List α) (j : ℕ),
         Fits w ((List.foldr (fun x acc => if p x = true then x :: acc else acc) []
           ((xs.take L).drop (j + 1))).length + 1) := fun p xs j => by
-      have h1 := (foldr_filter_len_mem p ((xs.take L).drop (j + 1))).1
+      have h1 := foldr_filter_length_le (fun x _ => p x) ((xs.take L).drop (j + 1))
       have h2 := List.length_drop (l := xs.take L) (i := j + 1)
       have h3 := List.length_take_le L xs
       exact lt_of_le_of_lt (by omega) hL
     refine ⟨trivial, trivial, trivial, trivial, trivial, trivial,
-      ⟨hLF, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq _ _ _ trivial trivial,
-        by split_ifs <;> [exact ⟨trivial, trivial, hfitFilter (fun (r0 : CRec ℓ Pt) => !((if r0.1.1 = true then posv.1 else !posv.1) && (decide (r0.1.2.1 = posv.2.1) && decide (r0.1.2.2 = posv.2.2)))) trList j⟩; exact trivial]⟩⟩,
-      ⟨hLF, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq _ _ _ trivial trivial,
-        by split_ifs <;> [exact ⟨trivial, trivial, hfitFilter (fun (x0 : Bool × ℕ × ℕ) => !((if x0.1 = true then posv.1 else !posv.1) && (decide (x0.2.1 = posv.2.1) && decide (x0.2.2 = posv.2.2)))) chall j⟩; exact trivial]⟩⟩,
-      exprFitsW_cCompSet_cpa trivial trivial trivial, trivial, trivial, trivial⟩
+      ⟨hLF, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq trivial trivial,
+        by split_ifs <;> [exact ⟨trivial, trivial, hfitF (fun r0 : CRec ℓ Pt => pPos r0.1) trList j⟩;
+          exact trivial]⟩⟩,
+      ⟨hLF, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq trivial trivial,
+        by split_ifs <;> [exact ⟨trivial, trivial, hfitF pPos chall j⟩; exact trivial]⟩⟩,
+      efCompSet trivial trivial trivial, trivial, trivial, trivial⟩
   · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, posv⟩, _⟩
-    obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, htrLen, htrMem, hchLen, hmax, hlkLen, hlkMem, hcrLen, hcrMem⟩ := hP.2.1
-    have htr := foldr_filter_len_mem (fun (r0 : CRec ℓ Pt) =>
-      !((if r0.1.1 then posv.1 else !posv.1) && (decide (r0.1.2.1 = posv.2.1) && decide (r0.1.2.2 = posv.2.2)))) (trList.take L)
-    have hch := foldr_filter_len_mem (fun (x0 : Bool × ℕ × ℕ) =>
-      !((if x0.1 then posv.1 else !posv.1) && (decide (x0.2.1 = posv.2.1) && decide (x0.2.2 = posv.2.2)))) (chall.take L)
-    exact ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL,
-      le_trans htr.1 (le_trans (List.length_take_le' L trList) htrLen),
-      fun r hr => htrMem r (List.mem_of_mem_take (htr.2 r hr)),
-      le_trans hch.1 (le_trans (List.length_take_le' L chall) hchLen),
-      hmax, hlkLen, hlkMem, hcrLen, hcrMem⟩
+    rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, trList, chall, _, _, _, _⟩, posv⟩, _⟩
+    obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, htrLen, htrMem, hchLen, hmax, hlkLen,
+      hlkMem, hcrLen, hcrMem⟩ := hP.2.1
+    let pTr : CRec ℓ Pt → List (CRec ℓ Pt) → Bool := fun r0 _ =>
+      !((if r0.1.1 = true then posv.1 else !posv.1) &&
+        (decide (r0.1.2.1 = posv.2.1) && decide (r0.1.2.2 = posv.2.2)))
+    let pCh : Bool × ℕ × ℕ → List (Bool × ℕ × ℕ) → Bool := fun x _ =>
+      !((if x.1 = true then posv.1 else !posv.1) &&
+        (decide (x.2.1 = posv.2.1) && decide (x.2.2 = posv.2.2)))
+    have htr1 := (foldr_filter_length_le pTr (trList.take L)).trans
+      (le_trans (List.length_take_le' L trList) htrLen)
+    have htr2 : ∀ r ∈ List.foldr (fun x acc => if pTr x acc = true then x :: acc else acc) []
+        (trList.take L), RecInv qep k rawCap mCap ptCap r :=
+      fun r hr => htrMem r (List.mem_of_mem_take (foldr_filter_mem pTr (trList.take L) hr))
+    have hch1 := (foldr_filter_length_le pCh (chall.take L)).trans
+      (le_trans (List.length_take_le' L chall) hchLen)
+    exact ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, htr1, htr2, hch1, hmax, hlkLen, hlkMem,
+      hcrLen, hcrMem⟩
 
-omit [BitCodec Pt] in
-private theorem cpa_pGet_eval {t : Ty (Fig8CkaSig ℓ Pt)} {Γ} (m : Expr OO Γ (.prod t t)) (p : Expr OO Γ .bool) (ρ) :
-    (compilePureAuxExpr MB (pGet m p)).eval ρ =
-      if (compilePureAuxExpr MB p).eval ρ then ((compilePureAuxExpr MB m).eval ρ).2 else ((compilePureAuxExpr MB m).eval ρ).1 :=
-  OuterDFEnginePureSOK.eval_pGet _ _ ρ
-
-omit [BitCodec Pt] in
-private theorem cpa_pSet_eval {t : Ty (Fig8CkaSig ℓ Pt)} {Γ} (m : Expr OO Γ (.prod t t)) (p : Expr OO Γ .bool) (v : Expr OO Γ t) (ρ) :
-    (compilePureAuxExpr MB (pSet m p v)).eval ρ =
-      if (compilePureAuxExpr MB p).eval ρ then (((compilePureAuxExpr MB m).eval ρ).1, (compilePureAuxExpr MB v).eval ρ)
-      else ((compilePureAuxExpr MB v).eval ρ, ((compilePureAuxExpr MB m).eval ρ).2) :=
-  OuterDFEnginePureSOK.eval_pSet _ _ _ ρ
-
-omit [BitCodec Pt] in
-private theorem cpa_maxN_eval {Γ} (a b : Expr OO Γ .nat) (ρ) :
-    (compilePureAuxExpr MB (maxN a b)).eval ρ = max ((compilePureAuxExpr MB a).eval ρ) ((compilePureAuxExpr MB b).eval ρ) :=
-  OuterDFEnginePureSOK.eval_maxN _ _ ρ
-
-omit [BitCodec Pt] in
-private theorem cpa_maxOptE_eval {Γ} (tL : Expr OO Γ (.opt .nat)) (t : Expr OO Γ .nat) (ρ) :
-    (compilePureAuxExpr MB (maxOptE tL t)).eval ρ =
-      match (compilePureAuxExpr MB tL).eval ρ with
-      | none => (compilePureAuxExpr MB t).eval ρ
-      | some x => max x ((compilePureAuxExpr MB t).eval ρ) := by
-  dsimp only [maxOptE, compilePureAuxExpr, Expr.eval, Expr.v0, mapVarAux, Env.get_cons_zero]
-  cases (compilePureAuxExpr MB tL).eval ρ with
-  | none => rfl | some x => exact OuterDFEnginePureSOK.eval_maxN .v0 (.snd .v1) _
-
-omit [BitCodec Pt] in
-private theorem cpa_maxAccGet_eval {Γ} (ma : Expr OO Γ (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ .bool) (ep : Expr OO Γ .nat) (ρ) :
-    (compilePureAuxExpr MB (maxAccGet ma p ep)).eval ρ =
-      (if (compilePureAuxExpr MB p).eval ρ then ((compilePureAuxExpr MB ma).eval ρ).2 else ((compilePureAuxExpr MB ma).eval ρ).1) ((compilePureAuxExpr MB ep).eval ρ) :=
-  OuterDFEnginePureSOK.eval_maxAccGet _ _ _ ρ
-
-omit [BitCodec Pt] in
-private theorem cpa_maxAccSet_fst {Γ} (ma : Expr OO Γ (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ .bool) (ep val : Expr OO Γ .nat) (ρ) (t : ℕ) :
-    ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ).1 t =
-      if !(compilePureAuxExpr MB p).eval ρ ∧ t = (compilePureAuxExpr MB ep).eval ρ then (compilePureAuxExpr MB val).eval ρ else ((compilePureAuxExpr MB ma).eval ρ).1 t :=
-  OuterDFEnginePureSOK.eval_maxAccSet_fst _ _ _ _ ρ t
-
-omit [BitCodec Pt] in
-private theorem cpa_maxAccSet_snd {Γ} (ma : Expr OO Γ (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ .bool) (ep val : Expr OO Γ .nat) (ρ) (t : ℕ) :
-    ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ).2 t =
-      if (compilePureAuxExpr MB p).eval ρ ∧ t = (compilePureAuxExpr MB ep).eval ρ then (compilePureAuxExpr MB val).eval ρ else ((compilePureAuxExpr MB ma).eval ρ).2 t :=
-  OuterDFEnginePureSOK.eval_maxAccSet_snd _ _ _ _ ρ t
-
-/-- `cAcceptE` (`B = Bs + Bp + Bst + Bpos`, updates `st`, `epoch`, `maxAcc`, deletes `pos`). -/
+/-- `cAcceptE` (`B = Bs + Bpos + (Bp + Bst + Bpos)`, updates `st`, `epoch`, `maxAcc`, deletes `pos`). -/
 theorem cAcceptE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {L qep k rawCap mCap ptCap Bmax : ℕ}
     (hL : Fits w (L + 1)) {P : Env (CTX Γ) → Prop}
@@ -925,51 +721,73 @@ theorem cAcceptE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
     (hs : SOK P (cpaE MB s) (fun _ g => CgsInv vpOK qep k rawCap mCap ptCap Bmax g) Bs)
     (hp : SOK P (cpaE MB p) (fun _ _ => True) Bp)
     (hst : SOK P (cpaE MB st') (fun _ v => vpOK v) Bst)
-    (hpos : SOK P (cpaE MB pos) (fun _ (ps : Bool × ℕ × ℕ) => ps.2.1 ≤ qep + 1 ∧ ps.2.2 ≤ Bmax) Bpos) :
+    (hpos : SOK P (cpaE MB pos)
+      (fun _ (ps : Bool × ℕ × ℕ) => ps.2.1 ≤ qep + 1 ∧ ps.2.2 ≤ Bmax) Bpos) :
     SOK P (cpaE MB (cAcceptE L s p st' pos))
       (fun _ g' => CgsInv vpOK qep k rawCap mCap ptCap Bmax g')
       (Bs + Bpos + (Bp + Bst + Bpos)) := by
   have hdel := cDeleteE_sessOK (vpOK := vpOK) (qep := qep) (k := k) (rawCap := rawCap)
     (mCap := mCap) (ptCap := ptCap) (Bmax := Bmax) hL hs (sok_triv hpos le_rfl)
   dsimp only [cAcceptE]
-  refine sok_b (cpaE_let_noOp (liftReE_pair hdel (liftReE_pair hp (liftReE_pair hst hpos))) rfl ?_ ?_) (by omega)
-  · intro ρ _ _
-    dsimp only [compilePureAuxExpr, exprFitsW, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx,
-      cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs]
-    exact ⟨exprFitsW_pSet _ _ _ _ trivial trivial trivial, trivial, trivial,
-      exprFitsW_pSet _ _ _ _ trivial trivial (exprFitsW_maxN _ _ _ (exprFitsW_pGet_eval _ _ _ trivial trivial) trivial),
+  refine sok_b (cpaE_let_noOp (liftReE_pair hdel (liftReE_pair hp (liftReE_pair hst hpos))) rfl
+    (fun _ _ _ => ⟨exprFitsW_pSet trivial trivial trivial, trivial, trivial,
+      exprFitsW_pSet trivial trivial (exprFitsW_maxN (exprFitsW_pGet trivial trivial) trivial),
       trivial, trivial, trivial, trivial, trivial,
-      exprFitsW_maxAccSet _ _ _ _ _ trivial trivial trivial
-        (exprFitsW_maxN _ _ _ ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩ trivial),
-      trivial, trivial⟩
-  · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, ⟨maA, maB⟩, leaks, corrs⟩, pb, nv, ps⟩, _⟩
-    obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, htrLen, htrMem, hchLen, hmax, hlkLen, hlkMem, hcrLen, hcrMem⟩ := hP.2.1
-    have hnv : vpOK nv := hP.2.2.2.1
-    have hpEp : ps.2.1 ≤ qep + 1 := hP.2.2.2.2.1
-    have hpIdx : ps.2.2 ≤ Bmax := hP.2.2.2.2.2
-    refine ⟨?_, ?_, ?_, ?_, hidxA, hidxB, htL, htrLen, htrMem, hchLen, fun e' => ⟨?_, ?_⟩,
-      hlkLen, hlkMem, hcrLen, hcrMem⟩
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsSt]; rw [cpa_pSet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsSt]; rw [cpa_pSet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsEpoch]; rw [cpa_pSet_eval, cpa_maxN_eval, cpa_pGet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false]
-      · exact max_le hepA hpEp
-      · exact hepA
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsEpoch]; rw [cpa_pSet_eval, cpa_maxN_eval, cpa_pGet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false]
-      · exact hepB
-      · exact max_le hepB hpEp
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [cpa_maxAccSet_fst, cpa_maxN_eval, cpa_maxAccGet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx, Expr.v0, Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_true, ite_false, true_and, false_and]
-      · split_ifs <;> [exact max_le (hmax ps.2.1).1 hpIdx; exact (hmax e').1]
-      · exact (hmax e').1
-    · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [cpa_maxAccSet_snd, cpa_maxN_eval, cpa_maxAccGet_eval]
-      cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx, Expr.v0, Bool.false_eq_true, ite_true, ite_false, true_and, false_and]
-      · exact (hmax e').2
-      · split_ifs <;> [exact max_le (hmax ps.2.1).2 hpIdx; exact (hmax e').2]
+      OuterDFEnginePureSOK.exprFitsW_maxAccSet trivial trivial trivial
+        (exprFitsW_maxN ⟨exprFitsW_pGet trivial trivial, trivial⟩ trivial),
+      trivial, trivial⟩) ?_) (by omega)
+  intro ρ hP _
+  rcases ρ with _ | ⟨⟨⟨⟨vA, vB⟩, _, _, ⟨epA, epB⟩, _, _, _, _, _, ⟨maA, maB⟩, _, _⟩, pb, nv, ps⟩, _⟩
+  obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htL, htrLen, htrMem, hchLen, hmax, hlkLen,
+    hlkMem, hcrLen, hcrMem⟩ := hP.2.1
+  have hnv : vpOK nv := hP.2.2.2.1
+  have hpEp : ps.2.1 ≤ qep + 1 := hP.2.2.2.2.1
+  have hpIdx : ps.2.2 ≤ Bmax := hP.2.2.2.2.2
+  have h2 : ∀ {Γ'} (a b : Expr OO Γ' .nat) (ρ'),
+      (compilePureAuxExpr MB (maxN a b)).eval ρ' =
+        max ((compilePureAuxExpr MB a).eval ρ') ((compilePureAuxExpr MB b).eval ρ') :=
+    fun _ _ ρ' => OuterDFEnginePureSOK.eval_maxN _ _ ρ'
+  have h3 : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
+      (ep : Expr OO Γ' .nat) (ρ'),
+      (compilePureAuxExpr MB (maxAccGet ma p ep)).eval ρ' =
+        (if (compilePureAuxExpr MB p).eval ρ' then ((compilePureAuxExpr MB ma).eval ρ').2
+         else ((compilePureAuxExpr MB ma).eval ρ').1) ((compilePureAuxExpr MB ep).eval ρ') :=
+    fun _ _ _ ρ' => OuterDFEnginePureSOK.eval_maxAccGet _ _ _ ρ'
+  refine ⟨?_, ?_, ?_, ?_, hidxA, hidxB, htL, htrLen, htrMem, hchLen, fun e' => ⟨?_, ?_⟩,
+    hlkLen, hlkMem, hcrLen, hcrMem⟩
+  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsSt, pSet,
+      Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
+  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsSt, pSet,
+      Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
+  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, pSet, pGet,
+      maxN, leN, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;>
+      (try split_ifs) <;> omega
+  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, pSet, pGet,
+      maxN, leN, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;>
+      (try split_ifs) <;> omega
+  · have h1 : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
+        (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
+        ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').1 t =
+          if !(compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
+          then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').1 t :=
+      fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_fst _ _ _ _ ρ' t
+    dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1, h2, h3]
+    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx,
+      Expr.v0, Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_true, ite_false, true_and,
+      false_and]
+    · split_ifs <;> [exact max_le (hmax ps.2.1).1 hpIdx; exact (hmax e').1]
+    · exact (hmax e').1
+  · have h1 : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
+        (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
+        ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').2 t =
+          if (compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
+          then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').2 t :=
+      fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_snd _ _ _ _ ρ' t
+    dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1, h2, h3]
+    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx,
+      Expr.v0, Bool.false_eq_true, ite_true, ite_false, true_and, false_and]
+    · exact (hmax e').2
+    · split_ifs <;> [exact max_le (hmax ps.2.1).2 hpIdx; exact (hmax e').2]
 
 /-- `cChallContainsE` (`B = Bs + Bpos`). -/
 theorem cChallContainsE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -977,11 +795,9 @@ theorem cChallContainsE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fi
     {s : Expr OO Γ (cGsTy vpT)} {pos : Expr OO Γ posTy} {Bs Bpos : ℕ}
     (hs : SOK P (cpaE MB s) (fun _ _ => True) Bs)
     (hpos : SOK P (cpaE MB pos) (fun _ _ => True) Bpos) :
-    SOK P (cpaE MB (cChallContainsE L s pos)) (fun _ _ => True) (Bs + Bpos) := by
-  dsimp only [cChallContainsE]
-  exact cpaE_let_noOp (liftReE_pair hs hpos) rfl
-    (fun _ _ _ => ⟨hL, trivial, fun _ _ => exprFitsW_posEq _ _ _ trivial trivial⟩)
-    (fun _ _ _ => trivial)
+    SOK P (cpaE MB (cChallContainsE L s pos)) (fun _ _ => True) (Bs + Bpos) :=
+  cpaE_let_noOp (liftReE_pair hs hpos) rfl
+    (fun _ _ _ => ⟨hL, trivial, fun _ _ => exprFitsW_posEq trivial trivial⟩) (fun _ _ _ => trivial)
 
 /-- `cMustBeCorrectE` (`B = Bs + Bp + Br`). -/
 theorem cMustBeCorrectE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -995,14 +811,16 @@ theorem cMustBeCorrectE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fi
   have h1 : Fits w 1 := fits_small_of_hw64 hw64 (by norm_num)
   have hms : Fits w maxSkip := lt_of_le_of_lt (by omega) hMax
   dsimp only [cMustBeCorrectE]
-  refine sok_triv (cpaE_let_noOp (Q := fun _ _ => True) (liftReE_pair hs (liftReE_pair hp hr)) rfl
-    (fun ρ hP _ => ?_) (fun _ _ _ => trivial)) (by omega)
-  rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, ⟨maA, maB⟩, leaks, corrs⟩, pb, rv⟩, _⟩
+  refine sok_triv (cpaE_let_noOp (Q := fun _ _ => True)
+    (liftReE_pair hs (liftReE_pair hp hr)) rfl (fun ρ hP _ => ?_) (fun _ _ _ => trivial)) (by omega)
+  rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, pb, rv⟩, _⟩
   have hma := hP.2.1.2.2.2.2.2.2.2.2.2.2.1 rv.1.2.1
-  cases pb <;> exact ⟨⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩, trivial⟩⟩,
-    exprFitsW_leN _ _ _ trivial ⟨⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩, hms,
-      lt_of_le_of_lt (Nat.le_succ_of_le (Nat.add_le_add_right (by first | exact hma.1 | exact hma.2) maxSkip)) hMax⟩,
-      h1, lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right (by first | exact hma.1 | exact hma.2) maxSkip) 1) hMax⟩⟩
+  cases pb <;> exact ⟨⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial⟩⟩,
+    exprFitsW_leN trivial ⟨⟨⟨exprFitsW_pGet trivial trivial, trivial⟩, hms,
+      lt_of_le_of_lt (Nat.le_succ_of_le (Nat.add_le_add_right
+        (by first | exact hma.1 | exact hma.2) maxSkip)) hMax⟩,
+      h1, lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right
+        (by first | exact hma.1 | exact hma.2) maxSkip) 1) hMax⟩⟩
 
 /-- `cTrivialE` (`B = Bs + Bpos`). -/
 theorem cTrivialE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -1015,13 +833,14 @@ theorem cTrivialE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
   have hΔ : Fits w Δ := lt_of_le_of_lt (by omega) hEpΔ
   dsimp only [cTrivialE]
   refine cpaE_let_noOp (liftReE_pair hs hpos) rfl (fun ρ hP _ => ?_) (fun _ _ _ => trivial)
-  rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, posv⟩, _⟩
+  rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, _, _, _, _, _, _⟩, _⟩, _⟩
   have htL := hP.2.1.2.2.2.2.2.2.1
-  refine ⟨⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩, trivial⟩⟩, ?_⟩
+  refine ⟨⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial⟩⟩, ?_⟩
   split_ifs
   · exact trivial
-  · exact ⟨⟨hL, trivial, fun _ _ => exprFitsW_posEq _ _ _ trivial trivial⟩,
-      exprFitsW_healedByE _ Δ _ _ trivial trivial hΔ (fun l hl => lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ)⟩
+  · exact ⟨⟨hL, trivial, fun _ _ => exprFitsW_posEq trivial trivial⟩,
+      exprFitsW_healedByE trivial trivial
+        (fun l hl => ⟨hΔ, lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ⟩)⟩
 
 /-- `cCorrAllowedE` (`B = Bs + Bp`). -/
 theorem cCorrAllowedE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -1029,15 +848,14 @@ theorem cCorrAllowedE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8
     {s : Expr OO Γ (cGsTy vpT)} {p : Expr OO Γ .bool} {Bs Bp : ℕ}
     (hs : SOK P (cpaE MB s) (fun _ _ => True) Bs)
     (hp : SOK P (cpaE MB p) (fun _ _ => True) Bp) :
-    SOK P (cpaE MB (cCorrAllowedE L s p)) (fun _ _ => True) (Bs + Bp) := by
-  dsimp only [cCorrAllowedE]
-  exact cpaE_let_noOp (liftReE_pair hs hp) rfl
-    (fun _ _ _ => ⟨⟨hL, trivial, fun _ _ => exprFitsW_boolEq _ _ _ trivial trivial⟩,
-      ⟨hL, trivial, fun _ _ => ⟨exprFitsW_boolEq _ _ _ trivial trivial,
-        ⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, trivial⟩, trivial⟩⟩⟩⟩⟩)
+    SOK P (cpaE MB (cCorrAllowedE L s p)) (fun _ _ => True) (Bs + Bp) :=
+  cpaE_let_noOp (liftReE_pair hs hp) rfl
+    (fun _ _ _ => ⟨⟨hL, trivial, fun _ _ => exprFitsW_boolEq trivial trivial⟩,
+      ⟨hL, trivial, fun _ _ => ⟨exprFitsW_boolEq trivial trivial,
+        ⟨⟨trivial, trivial⟩, ⟨⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial⟩⟩⟩⟩⟩)
     (fun _ _ _ => trivial)
 
-/-- `cAfterCorrE` (`B = Bs + Bp`, bumps `leaks.length` and `corrs.length` from `≤ k` to `≤ k + 1`). -/
+/-- `cAfterCorrE` (`B = Bs + Bp`, bumps `leaks.length` and `corrs.length` to `≤ k + 1`). -/
 theorem cAfterCorrE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {L qep k rawCap mCap ptCap Bmax : ℕ}
     (hL : Fits w L) (hk1 : Fits w (k + 1)) {P : Env (CTX Γ) → Prop}
@@ -1049,45 +867,64 @@ theorem cAfterCorrE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8Ck
   dsimp only [cAfterCorrE]
   refine cpaE_let_noOp (liftReE_pair hs hp) rfl ?_ ?_
   · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb⟩, ρ_rest⟩
+    rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩,
+      pb⟩, ρ_rest⟩
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hlkLen, _, hcrLen, _⟩ := hP.2.1
     let eComp : Expr OO (.prod (cGsTy vpT) .bool :: Γ) _ :=
       .foldrB L (cGsTrans (.fst .v0)) (cGsComp (.fst .v0))
-        (.ite (boolEq (posSender (cRecPos .v0)) (otherE (.snd .v2))) (cCompInsertE .v1 (cRecPos .v0)) .v1)
+        (.ite (boolEq (posSender (cRecPos .v0)) (otherE (.snd .v2)))
+          (cCompInsertE .v1 (cRecPos .v0)) .v1)
     let es1 : Expr OO (.prod (cGsTy vpT) .bool :: Γ) (cGsTy vpT) :=
       cGsMk (cGsSt (.fst .v0)) (cGsB (.fst .v0)) (cGsWin (.fst .v0))
         (cGsEpoch (.fst .v0)) (cGsIdx (.fst .v0)) (cGsTL (.fst .v0))
         (cGsTrans (.fst .v0)) (cGsChall (.fst .v0)) eComp
         (cGsMaxAcc (.fst .v0)) (cGsLeaks (.fst .v0)) (cGsCorrs (.fst .v0))
-    have hcompF : EF (compilePureAuxExpr MB eComp) (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
-      ⟨hL, trivial, trivial, fun _ _ _ => ⟨exprFitsW_boolEq _ _ _ trivial trivial,
-        by split_ifs <;> [exact exprFitsW_cCompSet_cpa trivial trivial trivial; exact trivial]⟩⟩
-    have hs1F : EF (compilePureAuxExpr MB es1) (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, hcompF, trivial, trivial, trivial⟩
-    have hs2F : EF (compilePureAuxExpr MB (cLeakE es1 (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))))
+    have hcompF : EF (compilePureAuxExpr MB eComp)
         (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
-      ⟨⟨hs1F, exprFitsW_maxN _ _ _ trivial trivial⟩, trivial, trivial, trivial, trivial, trivial,
-        exprFitsW_maxOptE _ _ _ trivial trivial, trivial, trivial, trivial, trivial,
-        ⟨exprFitsW_maxOptE _ _ _ trivial trivial, trivial, lt_of_le_of_lt (Nat.add_le_add_right hlkLen 1) hk1⟩, trivial⟩
+      ⟨hL, trivial, trivial, fun _ _ _ => ⟨exprFitsW_boolEq trivial trivial,
+        by split_ifs <;> [exact efCompSet trivial trivial trivial; exact trivial]⟩⟩
+    have hs1F : EF (compilePureAuxExpr MB es1)
+        (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
+      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, hcompF, trivial,
+        trivial, trivial⟩
+    have hs2F : EF (compilePureAuxExpr MB
+          (cLeakE es1 (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))))
+        (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
+      ⟨⟨hs1F, exprFitsW_maxN trivial trivial⟩, trivial, trivial, trivial, trivial, trivial,
+        exprFitsW_maxOptE trivial trivial, trivial, trivial, trivial, trivial,
+        ⟨exprFitsW_maxOptE trivial trivial, trivial,
+          lt_of_le_of_lt (Nat.add_le_add_right hlkLen 1) hk1⟩, trivial⟩
     exact ⟨hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F,
-      ⟨⟨trivial, exprFitsW_pGet_eval _ _ _ trivial trivial⟩, hs2F, lt_of_le_of_lt (Nat.add_le_add_right hcrLen 1) hk1⟩⟩
+      ⟨⟨trivial, exprFitsW_pGet trivial trivial⟩, hs2F,
+        lt_of_le_of_lt (Nat.add_le_add_right hcrLen 1) hk1⟩⟩
   · intro ρ hP _
-    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, pb⟩, ρ_rest⟩
-    obtain ⟨hA, hB, hepA, hepB, hi1, hi2, htL, htrL, htrM, hchL, hma, hlkL, hlkM, hcrL, hcrM⟩ := hP.2.1
-    have hmx : (compilePureAuxExpr MB (maxN (.fst (cGsEpoch (Γ' := .prod (cGsTy vpT) .bool :: Γ) (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))).eval
-        (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) ≤ qep + 1 := by
-      rw [cpa_maxN_eval]; exact max_le hepA hepB
+    rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, maxAcc, leaks,
+      corrs⟩, pb⟩, ρ_rest⟩
+    obtain ⟨hA, hB, hepA, hepB, hi1, hi2, htL, htrL, htrM, hchL, hma, hlkL, hlkM, hcrL, hcrM⟩ :=
+      hP.2.1
+    have hmx : (compilePureAuxExpr MB (maxN (.fst (cGsEpoch
+          (Γ' := .prod (cGsTy vpT) .bool :: Γ) (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))).eval
+        (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
+          pb) ρ_rest) ≤ qep + 1 := by
+      simp only [maxN, leN, compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, Expr.v0]
+      split_ifs <;> omega
     have hmv : ∀ (comp' : (ℕ → ℕ → Bool) × (ℕ → ℕ → Bool)) (m1 : ℕ), m1 ≤ qep + 1 →
         (compilePureAuxExpr MB (maxOptE (Γ := .prod (cGsTy vpT) .nat :: .prod (cGsTy vpT) .bool :: Γ)
           (cGsTL (.fst .v0)) (.snd .v0))).eval
           (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp', maxAcc, leaks, corrs), m1)
-            (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest)) ≤ qep + 1 := by
-      intro comp' m1 hm1; rw [cpa_maxOptE_eval]
-      simp only [compilePureAuxExpr, Expr.eval, mapVarAux, cGsTL, Expr.v0, Env.get_cons_zero]
-      cases tL with | none => exact hm1 | some x => exact max_le (htL x rfl) hm1
+            (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
+              pb) ρ_rest)) ≤ qep + 1 := by
+      intro comp' m1 hm1
+      cases tL with
+      | none => exact hm1
+      | some x =>
+          have := htL x rfl
+          simp only [maxOptE, maxN, leN, compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsTL,
+            Expr.v0, Expr.v1]
+          split_ifs <;> omega
     dsimp only [CgsInv, compilePureAuxExpr, Expr.eval, mapVarAux, cGsMk, cGsSt, cGsB, cGsWin,
       cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
-      cLeakE, Expr.v0, Env.get_cons_zero]
+      cLeakE, pGet, Expr.v0, Env.get_cons_zero]
     exact ⟨hA, hB, hepA, hepB, le_trans hi1 (Nat.le_succ k), le_trans hi2 (Nat.le_succ k),
       (fun l hl => by injection hl with hl; subst hl; exact hmv _ _ hmx),
       le_trans htrL (Nat.le_succ k), fun r hr => (htrM r hr).mono (Nat.le_succ k),
@@ -1095,9 +932,9 @@ theorem cAfterCorrE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8Ck
       (fun l hl => (List.mem_cons.mp hl).elim (· ▸ hmv _ _ hmx) (hlkM l)),
       Nat.add_le_add_right hcrL 1,
       fun c hc => (List.mem_cons.mp hc).elim (fun h => by
-        subst h; rw [cpa_pGet_eval]
-        cases pb <;> simpa [compilePureAuxExpr, Expr.eval, mapVarAux, cGsEpoch, Expr.v0, Env.get_cons_zero]
-          using (by first | exact hepB | exact hepA)) (hcrM c)⟩
+        subst h
+        cases pb <;> simp only [eq_self, Bool.false_eq_true, ite_true, ite_false] <;>
+          assumption) (hcrM c)⟩
 
 /-- `cAuthOKE` (`B = BtL + Bt + Bs`). -/
 theorem cAuthOKE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -1109,15 +946,15 @@ theorem cAuthOKE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
     (hs : SOK P (cpaE MB s) (fun _ _ => True) Bs) :
     SOK P (cpaE MB (cAuthOKE L Δ tLStar tStar s)) (fun _ _ => True) (BtL + Bt + Bs) := by
   dsimp only [cAuthOKE]
-  refine sok_triv (cpaE_let_noOp (Q := fun _ _ => True) (liftReE_pair htL (liftReE_pair ht hs)) rfl
-    (fun ρ hP _ => ?_) (fun _ _ _ => trivial)) (by omega)
-  rcases ρ with _ | ⟨⟨tLo, tv, sv⟩, _⟩
-  refine ⟨⟨⟨exprFitsW_validGuessE Δ _ _ _ trivial trivial hΔ (fun l hl => hP.2.1 l hl),
-       exprFitsW_optNatEqE _ _ _ ?_ trivial⟩,
-      ⟨hL, trivial, fun _ _ => ⟨exprFitsW_ltOptE _ _ _ trivial trivial, ⟨trivial, trivial⟩⟩⟩⟩,
-    ⟨hL, trivial, fun _ _ => ⟨exprFitsW_boolEq _ _ _ trivial (exprFitsW_receiverOfE hw64 _ _ trivial),
-      exprFitsW_ltOptE _ _ _ trivial trivial⟩⟩⟩
-  exact exprFitsW_cCanonE_cpa hL trivial trivial
+  refine sok_triv (cpaE_let_noOp (Q := fun _ _ => True)
+    (liftReE_pair htL (liftReE_pair ht hs)) rfl (fun ρ hP _ => ?_) (fun _ _ _ => trivial)) (by omega)
+  rcases ρ with _ | ⟨⟨_, _, _⟩, _⟩
+  exact ⟨⟨⟨OuterDFEnginePureSOK.exprFitsW_validGuessE trivial trivial (fun l hl => ⟨hΔ, hP.2.1 l hl⟩),
+      exprFitsW_optNatEqE (exprFitsW_cCanonE MB L hL _ _ _ trivial trivial) trivial⟩,
+    ⟨hL, trivial, fun _ _ => ⟨exprFitsW_ltOptE trivial trivial, ⟨trivial, trivial⟩⟩⟩⟩,
+    ⟨hL, trivial, fun _ _ => ⟨exprFitsW_boolEq trivial
+      (exprFitsW_receiverOfE (fits_small_of_hw64 hw64 (by norm_num)) trivial),
+      exprFitsW_ltOptE trivial trivial⟩⟩⟩
 
 /-- `leakDoomE` (`B = Bg + Bg'`). -/
 theorem leakDoomE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -1127,11 +964,14 @@ theorem leakDoomE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
     (hg : SOK P (cpaE MB g) (fun _ _ => True) Bg) (hg' : SOK P (cpaE MB g') (fun _ _ => True) Bg') :
     SOK P (cpaE MB (leakDoomE L π g g')) (fun _ _ => True) (Bg + Bg') := by
   dsimp only [leakDoomE]
-  refine cpaE_let_noOp (liftReE_pair hg hg') (by rcases π.tL with _ | l <;> rfl) (fun _ _ _ => ?_) (fun _ _ _ => trivial)
-  refine ⟨⟨hL, trivial, fun _ _ => ⟨exprFitsW_ltOptE _ _ _ (exprFitsW_optNatLit_cpa π.tL _ htL) trivial, ⟨trivial, htStar⟩⟩⟩, ?_⟩
+  refine cpaE_let_noOp (liftReE_pair hg hg') (by rcases π.tL with _ | l <;> rfl) (fun _ _ _ => ?_)
+    (fun _ _ _ => trivial)
+  refine ⟨⟨hL, trivial, fun _ _ =>
+    ⟨exprFitsW_ltOptE (exprFitsW_optNatLit_cpa π.tL _ htL) trivial, ⟨trivial, htStar⟩⟩⟩, ?_⟩
   split_ifs
   · exact trivial
-  · exact ⟨⟨hL, trivial, fun _ _ => exprFitsW_leN _ _ _ htStar trivial⟩, ⟨exprFitsW_pGet_eval _ _ _ trivial trivial, htStar⟩⟩
+  · exact ⟨⟨hL, trivial, fun _ _ => exprFitsW_leN htStar trivial⟩,
+      ⟨exprFitsW_pGet trivial trivial, htStar⟩⟩
 
 /-- `corrDoomE` (`B = Bg + Bp`). -/
 theorem corrDoomE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -1143,45 +983,10 @@ theorem corrDoomE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
   refine cpaE_let_noOp (liftReE_pair hg hp) (by cases π.auth <;> rcases π.tL with _ | l <;> rfl)
     (fun _ _ _ => ?_) (fun _ _ _ => trivial)
   cases π.auth
-  · exact ⟨exprFitsW_boolEq _ _ _ trivial trivial,
-      ⟨⟨exprFitsW_pGet_eval _ _ _ trivial trivial, htStar⟩, exprFitsW_leN _ _ _ htStar (exprFitsW_maxN _ _ _ trivial trivial)⟩⟩
-  · exact ⟨exprFitsW_boolEq _ _ _ trivial trivial,
-      exprFitsW_ltOptE _ _ _ (exprFitsW_optNatLit_cpa π.tL _ htL) (exprFitsW_pGet_eval _ _ _ trivial trivial)⟩
-
-/-- `authOutE` (`B = Bes`). -/
-theorem authOutE_sessOK {vpT hsT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
-    (L Δ : ℕ) (π : Policy) (hw64 : 64 ≤ w) (hL : Fits w L) (hΔ : Fits w Δ)
-    (htStar : Fits w π.tStar) (htLΔ : ∀ l, π.tL = some l → Fits w (l + Δ))
-    {P : Env (CTX Γ) → Prop} {es : Expr OO Γ (esTy vpT hsT)} {Bes : ℕ}
-    (hes : SOK P (cpaE MB es) (fun _ _ => True) Bes) :
-    SOK P (cpaE MB (authOutE L Δ π es)) (fun _ _ => True) Bes := by
-  have htL : ∀ l, π.tL = some l → Fits w l := fun l hl => lt_of_le_of_lt (Nat.le_add_right l Δ) (htLΔ l hl)
-  dsimp only [authOutE]
-  refine cpaE_let_noOp hes (by cases π.tL <;> rfl) (fun _ _ _ => ?_) (fun _ _ _ => trivial)
-  refine ⟨⟨trivial, trivial⟩, ⟨exprFitsW_optNatLit_cpa π.tL _ htL, htStar, trivial⟩,
-    ⟨⟨exprFitsW_validGuessE Δ _ _ _ trivial trivial hΔ (fun l hl => htLΔ l (by
-        dsimp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, Expr.v0] at hl
-        rwa [optNatLit_compile_eval] at hl)),
-      exprFitsW_optNatEqE _ _ _ ?_ trivial⟩,
-      ⟨hL, trivial, fun _ _ => ⟨exprFitsW_ltOptE _ _ _ trivial trivial, ⟨trivial, trivial⟩⟩⟩⟩,
-    ⟨hL, trivial, fun _ _ => ⟨exprFitsW_boolEq _ _ _ trivial (exprFitsW_receiverOfE hw64 _ _ trivial),
-      exprFitsW_ltOptE _ _ _ trivial trivial⟩⟩⟩
-  exact exprFitsW_cCanonE_cpa hL trivial trivial
-
-/-- `privValidE` (`B = Bes`). -/
-theorem privValidE_sessOK {vpT hsT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
-    (L Δ : ℕ) (π : Policy) (hL : Fits w L) (hΔ : Fits w Δ)
-    (htStar : Fits w π.tStar) (htLΔ : ∀ l, π.tL = some l → Fits w (l + Δ))
-    {P : Env (CTX Γ) → Prop} {es : Expr OO Γ (esTy vpT hsT)} {Bes : ℕ}
-    (hes : SOK P (cpaE MB es) (fun _ _ => True) Bes) :
-    SOK P (cpaE MB (privValidE L Δ π es)) (fun _ _ => True) Bes := by
-  have htL : ∀ l, π.tL = some l → Fits w l := fun l hl => lt_of_le_of_lt (Nat.le_add_right l Δ) (htLΔ l hl)
-  dsimp only [privValidE]
-  refine cpaE_let_noOp hes (by rcases π.tL with _ | l <;> rfl) (fun _ _ _ => ?_) (fun _ _ _ => trivial)
-  refine ⟨⟨trivial, exprFitsW_validGuessE Δ _ _ _ (exprFitsW_optNatLit_cpa π.tL _ htL) htStar hΔ
-      (fun l hl => htLΔ l (by rwa [optNatLit_compile_eval] at hl))⟩,
-    exprFitsW_optNatEqE _ _ _ ?_ (exprFitsW_optNatLit_cpa π.tL _ htL)⟩
-  exact exprFitsW_cCanonE_cpa hL htStar trivial
+  · exact ⟨exprFitsW_boolEq trivial trivial,
+      ⟨⟨exprFitsW_pGet trivial trivial, htStar⟩, exprFitsW_leN htStar (exprFitsW_maxN trivial trivial)⟩⟩
+  · exact ⟨exprFitsW_boolEq trivial trivial,
+      exprFitsW_ltOptE (exprFitsW_optNatLit_cpa π.tL _ htL) (exprFitsW_pGet trivial trivial)⟩
 
 /-- `privOutC` (`B = Bes + max (Bb + Bb') Bdraw`). -/
 theorem privOutC_sessOK {vpT hsT : Ty (Fig8CkaSig ℓ Pt)}
@@ -1195,90 +1000,27 @@ theorem privOutC_sessOK {vpT hsT : Ty (Fig8CkaSig ℓ Pt)}
     (hdraw : SOK P (cpaC MB (drawBit (Γ'' := Γ))) (fun _ _ => True) Bdraw) :
     SOK P (cpaC MB (privOutC L Δ π drawBit b b' es))
       (fun _ _ => True) (Bes + max (Bb + Bb') Bdraw) := by
+  have htL : ∀ l, π.tL = some l → Fits w l :=
+    fun l hl => lt_of_le_of_lt (Nat.le_add_right l Δ) (htLΔ l hl)
+  have hpv : SOK P (cpaE MB (privValidE L Δ π es)) (fun _ _ => True) Bes := by
+    dsimp only [privValidE]
+    refine cpaE_let_noOp hes (by rcases π.tL with _ | l <;> rfl) (fun _ _ _ => ?_)
+      (fun _ _ _ => trivial)
+    refine ⟨⟨trivial, OuterDFEnginePureSOK.exprFitsW_validGuessE (exprFitsW_optNatLit_cpa π.tL _ htL)
+        htStar fun l hl => ⟨hΔ, htLΔ l (by
+          cases h : π.tL with
+          | none => simp [optNatLit, compilePureAuxExpr, Expr.eval, h] at hl
+          | some v =>
+              rw [h] at hl; simp [optNatLit, compilePureAuxExpr, Expr.eval] at hl
+              exact congrArg some hl)⟩⟩,
+      exprFitsW_optNatEqE (exprFitsW_cCanonE MB L hL (.nat π.tStar) (.fst .v0) _ htStar trivial)
+        (exprFitsW_optNatLit_cpa π.tL _ htL)⟩
   dsimp only [cpaC, privOutC, compilePureAuxComp]
-  exact liftReC_ite (privValidE_sessOK L Δ π hL hΔ htStar htLΔ hes)
+  exact liftReC_ite hpv
     ((cpaE_boolEq (M := MB) hb hb').conseq (fun _ h => h.1) (fun _ _ _ _ => trivial) (le_max_left _ _))
     (hdraw.conseq (fun _ h => h.1) (fun _ _ _ _ => trivial) (le_max_right _ _))
 
-/-! ## §3. Table-Backed `optTEqE`, `hdrCtEqE`, & `cInTransitE` (`n`-independent `min`-length!) -/
-
-/-- `optTEqE` (`B = Ba + Bb + bPtEq`): asymmetric `ptCap₁` (honest) vs `ptCap₂` (query). -/
-theorem optTEqE_sessOK {ptCap₁ ptCap₂ bPtEq : ℕ}
-    (hPtEq : ∀ p q : Pt, (BitCodec.encode p).length ≤ ptCap₁ → (BitCodec.encode q).length ≤ ptCap₂ →
-      Wd.q (grpTag C K Dh encPt encT decT lam I .ptEq) (p, q) ≤ bPtEq)
-    {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {P : Env (CTX Γ) → Prop}
-    {a b : Expr OO Γ (.opt (.base .t))} {Ba Bb : ℕ}
-    (ha : SOK P (cpaE MB a) (fun _ x => optPtBitsLe ptCap₁ x) Ba)
-    (hb : SOK P (cpaE MB b) (fun _ y => optPtBitsLe ptCap₂ y) Bb) :
-    SOK P (cpaE MB (optTEqE a b)) (fun _ _ => True) (Ba + Bb + bPtEq) := by
-  have heqPt : SOK (fun ρ : Env [.prod PtT PtT, .prod IdKey IdKey] =>
-        (BitCodec.encode (envHd ρ).1).length ≤ ptCap₁ ∧ (BitCodec.encode (envHd ρ).2).length ≤ ptCap₂)
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (Computational.Proofs.ReductionDsl.Fig8Atomic.eqPtExpr ℓ Pt C Dh encPt encT lam))
-      (fun _ _ => True) bPtEq := by
-    dsimp only [Computational.Proofs.ReductionDsl.Fig8Atomic.eqPtExpr,
-      Computational.Proofs.ReductionDsl.Fig8Atomic.opGrp]
-    exact sok_triv (Fig8CkaLiftE.liftReE_op_grp .ptEq (liftReE_var _ .zero) (Bq := bPtEq)
-      (fun ρ x hP hx _ => by rcases ρ with _ | ⟨⟨p, q⟩, _⟩; subst hx; exact hPtEq p q hP.1 hP.2)
-      (fun _ _ _ _ _ _ _ => ⟨trivial, trivial⟩)) (by omega)
-  dsimp only [cpaE, optTEqE, compilePureAuxExpr]
-  refine sok_triv (liftReE_letE (Qb := fun _ _ => True) (Bb := bPtEq) (liftReE_pair ha hb) ?_) (by omega)
-  refine sok_triv (liftReE_caseOpt (Bbody := bPtEq) (liftReE_fst (liftReE_var _ .zero))
-    (Qa := fun _ x => (BitCodec.encode x).length ≤ ptCap₁)
-    (fun ρ x hP ⟨_, hy', hfx⟩ => by
-      rcases ρ with _ | ⟨⟨x0, y0⟩, _⟩
-      have hx0 : x0 = some x := (congrArg Prod.fst hy').symm.trans hfx.symm
-      rw [hx0] at hP; exact hP.2.1)
-    (sok_triv (liftReE_caseOpt (Bbody := 0) (liftReE_snd (liftReE_var _ .zero)) (Qa := fun _ _ => True)
-      (fun _ _ _ _ => trivial) (sok_triv (liftReE_bool _ true) le_rfl) (sok_triv (liftReE_bool _ false) le_rfl)) (Nat.zero_le _))
-    (sok_triv (liftReE_caseOpt (Bbody := bPtEq) (liftReE_snd (liftReE_var _ (.succ .zero)))
-      (Qa := fun _ y => (BitCodec.encode y).length ≤ ptCap₂)
-      (fun ρ y hP ⟨_, hx', hsy⟩ => by
-        rcases ρ with _ | ⟨xv, _ | ⟨⟨x0, y0⟩, _⟩⟩
-        have hy0 : y0 = some y := (congrArg Prod.snd hx').symm.trans hsy.symm
-        rw [hy0] at hP; exact hP.1.2.2)
-      (sok_triv (liftReE_bool _ false) (Nat.zero_le _))
-      (sok_triv (liftReE_compilePureAuxExpr_op MB
-          (Γ := (.base .t) :: (.base .t) :: .prod (.opt (.base .t)) (.opt (.base .t)) :: Γ)
-          (OpPre := fun p _ => (BitCodec.encode p.1).length ≤ ptCap₁ ∧ (BitCodec.encode p.2).length ≤ ptCap₂)
-          (OpPost := fun _ _ _ => True) .eqT (.pair (.var (.succ .zero)) (.var .zero))
-        (liftReE_pair (liftReE_var _ (.succ .zero)) (liftReE_var _ .zero)) heqPt
-        (fun ρ x hP ⟨hx1, hx2⟩ => by rcases ρ with _ | ⟨yv, _ | ⟨xv, _⟩⟩; exact ⟨hx1 ▸ hP.1.2, hx2 ▸ hP.2⟩)
-        (fun _ _ _ _ _ _ => trivial)) (by omega))) (by omega))) (by omega)
-
-/-- `hdrCtEqE` (`B = Ba + Bb + (bPtEq + bSer + bU64 + bBv)`): asymmetric `(rawCap, wLen)` length bounds. -/
-theorem hdrCtEqE_sessOK (hw64 : 64 ≤ w)
-    {ptCap₁ ptCap₂ rawCap wLen bPtEq bSer bU64 bBv : ℕ}
-    (hs : Fits w (opFitsK * w * (1 + ((rawCap + 31) / 32 + 1) + ((wLen + 31) / 32 + 1) + 2)))
-    (hPtEq : ∀ p q : Pt, (BitCodec.encode p).length ≤ ptCap₁ → (BitCodec.encode q).length ≤ ptCap₂ →
-      Wd.q (grpTag C K Dh encPt encT decT lam I .ptEq) (p, q) ≤ bPtEq)
-    (hSer : ∀ (x y : List (BitVec 8)), x.length ≤ rawCap → y.length ≤ wLen →
-      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (x, y) ≤ bSer)
-    (hU64 : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u64Eq) p ≤ bU64)
-    (hBv : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .bv256Eq) p ≤ bBv)
-    {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {P : Env (CTX Γ) → Prop}
-    {c₁ c₂ : Expr OO Γ CKAHdrCt} {B₁ B₂ : ℕ}
-    (h₁ : SOK P (cpaE MB c₁) (fun _ (c : CHdrCt ℓ Pt) => optPtBitsLe ptCap₁ c.1.2 ∧ c.2.2.1.1.length ≤ rawCap) B₁)
-    (h₂ : SOK P (cpaE MB c₂) (fun _ (c : CHdrCt ℓ Pt) => optPtBitsLe ptCap₂ c.1.2 ∧ c.2.2.1.1.length ≤ wLen) B₂) :
-    SOK P (cpaE MB (hdrCtEqE c₁ c₂)) (fun _ _ => True) (B₁ + B₂ + (bPtEq + bSer + bU64 + bBv)) := by
-  dsimp only [cpaE, hdrCtEqE, compilePureAuxExpr]
-  refine sok_triv (liftReE_letE (Qb := fun _ _ => True) (Bb := bPtEq + bSer + bU64 + bBv) (liftReE_pair h₁ h₂) ?_) (by omega)
-  exact sok_triv (liftReE_and
-    (liftReE_and
-      (liftReE_eqN (liftReE_fst (liftReE_fst (liftReE_fst (liftReE_var _ .zero))))
-        (liftReE_fst (liftReE_fst (liftReE_snd (liftReE_var _ .zero)))))
-      (optTEqE_sessOK (ptCap₁ := ptCap₁) (ptCap₂ := ptCap₂) hPtEq
-        (Γ := .prod CKAHdrCt CKAHdrCt :: Γ) (a := .snd (.fst (.fst (.var .zero)))) (b := .snd (.fst (.snd (.var .zero))))
-        (liftReE_cpa_noOp MB (.snd (.fst (.fst (.var .zero)))) rfl (fun _ _ _ => trivial) (fun ρ hP _ => by rcases ρ with _ | ⟨⟨a, b⟩, _⟩; exact hP.2.1.1))
-        (liftReE_cpa_noOp MB (.snd (.fst (.snd (.var .zero)))) rfl (fun _ _ _ => trivial) (fun ρ hP _ => by rcases ρ with _ | ⟨⟨a, b⟩, _⟩; exact hP.2.2.1))))
-    (liftReE_compilePureAuxExpr_op MB (Γ := .prod CKAHdrCt CKAHdrCt :: Γ)
-      (OpPre := fun (p : lctT.denote × lctT.denote) _ => p.1.2.1.1.length ≤ rawCap ∧ p.2.2.1.1.length ≤ wLen)
-      (OpPost := fun _ _ _ => True) .eqE (.pair (.snd (.fst (.var .zero))) (.snd (.snd (.var .zero))))
-      (liftReE_cpa_noOp MB (.pair (.snd (.fst (.var .zero))) (.snd (.snd (.var .zero))))
-        (Q := fun _ (z : lctT.denote × lctT.denote) => z.1.2.1.1.length ≤ rawCap ∧ z.2.2.1.1.length ≤ wLen)
-        rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun ρ hP _ => by rcases ρ with _ | ⟨⟨a, b⟩, _⟩; exact ⟨hP.2.1.2, hP.2.2.2⟩))
-      (eqEExpr_sessOK_asym hw64 (sLen₁ := rawCap) (sLen₂ := wLen) hs hSer hU64 hBv)
-      (fun _ _ _ h => h) (fun _ _ _ _ _ _ => trivial))) (by simp [Nat.add_assoc])
+/-! ## §2. Table-Backed `cInTransitE` (via `OuterDFEnginePureSOK.hdrCtEqE_sessOK`) -/
 
 /-- **`cInTransitE`** (`B = Bs + Bq + Bc + k * (bPtEq + bSer + bU64 + bBv)`). -/
 theorem cInTransitE_sessOK (hw64 : 64 ≤ w)
@@ -1296,28 +1038,52 @@ theorem cInTransitE_sessOK (hw64 : 64 ≤ w)
     {s : Expr OO Γ (cGsTy vpT)} {qParty : Expr OO Γ .bool} {c : Expr OO Γ CKAHdrCt} {Bs Bq Bc : ℕ}
     (hs : SOK P (cpaE MB s) (fun _ g => CgsInv vpOK qep k rawCap mCap ptCap₁ Bmax g) Bs)
     (hq : SOK P (cpaE MB qParty) (fun _ _ => True) Bq)
-    (hc : SOK P (cpaE MB c) (fun _ (cv : CHdrCt ℓ Pt) => optPtBitsLe ptCap₂ cv.1.2 ∧ cv.2.2.1.1.length ≤ wLen) Bc) :
+    (hc : SOK P (cpaE MB c)
+      (fun _ (cv : CHdrCt ℓ Pt) => optPtBitsLe ptCap₂ cv.1.2 ∧ cv.2.2.1.1.length ≤ wLen) Bc) :
     SOK P (cpaE MB (cInTransitE L s qParty c))
       (fun _ (y : Option (CRec ℓ Pt)) => ∀ r1, y = some r1 → RecInv qep k rawCap mCap ptCap₁ r1)
       (Bs + Bq + Bc + k * (bPtEq + bSer + bU64 + bBv)) := by
+  have heqPt : SOK (fun ρ : Env [.prod PtT PtT, .prod IdKey IdKey] =>
+        (BitCodec.encode (envHd ρ).1).length ≤ ptCap₁ ∧
+        (BitCodec.encode (envHd ρ).2).length ≤ ptCap₂)
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (Computational.Proofs.ReductionDsl.Fig8Atomic.eqPtExpr ℓ Pt C Dh encPt encT lam))
+      (fun _ _ => True) bPtEq :=
+    sok_triv (Fig8CkaLiftE.liftReE_op_grp .ptEq (liftReE_var _ .zero) (Bq := bPtEq)
+      (fun ρ x hP hx _ => by rcases ρ with _ | ⟨⟨p, q⟩, _⟩; subst hx; exact hPtEq p q hP.1 hP.2)
+      (fun _ _ _ _ _ _ _ => ⟨trivial, trivial⟩)) (by omega)
   dsimp only [cpaE, cInTransitE, compilePureAuxExpr]
-  refine sok_b (liftReE_letE (Bb := k * (bPtEq + bSer + bU64 + bBv)) (liftReE_pair hs (liftReE_pair hq hc)) ?_) (by omega)
+  refine sok_b (liftReE_letE (Bb := k * (bPtEq + bSer + bU64 + bBv))
+    (liftReE_pair hs (liftReE_pair hq hc)) ?_) (by omega)
   refine (liftReE_findB L k hL (Bl := 0) (Bp := bPtEq + bSer + bU64 + bBv)
     (ElemOK := fun _ (r : CRec ℓ Pt) => RecInv qep k rawCap mCap ptCap₁ r) ?_ ?_).conseq
     (fun _ h => h) (fun _ _ _ h => h) (by simp)
-  · exact liftReE_cpa_noOp MB (cGsTrans (Γ' := .prod (cGsTy vpT) (.prod .bool CKAHdrCt) :: Γ) (.fst .v0))
+  · exact liftReE_cpa_noOp MB
+      (cGsTrans (Γ' := .prod (cGsTy vpT) (.prod .bool CKAHdrCt) :: Γ) (.fst .v0))
       rfl (fun _ _ _ => trivial) (fun ρ hP _ => by
-        rcases ρ with _ | ⟨⟨⟨st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs⟩, qb, cv⟩, _⟩
+        rcases ρ with _ | ⟨⟨⟨_, _, _, _, _, _, trList, _, _, _, _, _⟩, _, _⟩, _⟩
         exact ⟨le_trans (List.length_take_le' L trList) hP.2.1.2.2.2.2.2.2.2.1,
           fun r hr => hP.2.1.2.2.2.2.2.2.2.2.1 r (List.mem_of_mem_take hr)⟩)
-  · exact (liftReE_and
+  · refine (liftReE_and
       (cpaE_boolEq (M := MB) (liftReE_fst (liftReE_fst (liftReE_var _ .zero)))
         (liftReE_fst (liftReE_snd (liftReE_var _ (.succ .zero)))))
-      (hdrCtEqE_sessOK hw64 hsFit hPtEq hSer hU64 hBv (c₁ := cRecCt (.var .zero)) (c₂ := .snd (.snd (.var (.succ .zero))))
+      (OuterDFEnginePureSOK.hdrCtEqE_sessOK MB
+        (Γ := cRecTy :: .prod (cGsTy vpT) (.prod .bool CKAHdrCt) :: Γ)
+        (c₁ := cRecCt (.var .zero)) (c₂ := .snd (.snd (.var (.succ .zero))))
+        (Q₁ := fun _ (c : CHdrCt ℓ Pt) => optPtBitsLe ptCap₁ c.1.2 ∧ c.2.2.1.1.length ≤ rawCap)
+        (Q₂ := fun _ (c : CHdrCt ℓ Pt) => optPtBitsLe ptCap₂ c.1.2 ∧ c.2.2.1.1.length ≤ wLen)
+        (EqTPre := fun p q _ =>
+          (BitCodec.encode p).length ≤ ptCap₁ ∧ (BitCodec.encode q).length ≤ ptCap₂)
+        (EqEPre := fun a b _ => a.2.1.1.length ≤ rawCap ∧ b.2.1.1.length ≤ wLen)
         (liftReE_of_hasNoOps _ rfl (fun _ _ _ => by dsimp only [cRecCt, compilePureAuxExpr]; exact trivial)
           (fun ρ hP _ => by rcases ρ with _ | ⟨r0, _⟩; exact ⟨hP.2.2.2.2.2.1, hP.2.2.2.2.2.2⟩))
         (liftReE_of_hasNoOps _ rfl (fun _ _ _ => by dsimp only [compilePureAuxExpr]; exact trivial)
-          (fun ρ hP _ => by rcases ρ with _ | ⟨r0, _ | ⟨⟨_, _, c0⟩, _⟩⟩; exact hP.1.2.2.2)))).conseq
+          (fun ρ hP _ => by rcases ρ with _ | ⟨_, _ | ⟨⟨_, _, _⟩, _⟩⟩; exact hP.1.2.2.2))
+        (fun _ _ _ _ _ _ ha hb hax hby =>
+          ⟨by rw [hax] at ha; exact ha.1, by rw [hby] at hb; exact hb.1⟩)
+        (fun _ _ _ _ ha hb => ⟨ha.2, hb.2⟩)
+        heqPt
+        (eqEExpr_sessOK_asym hw64 (sLen₁ := rawCap) (sLen₂ := wLen) hsFit hSer hU64 hBv))).conseq
       (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
 end OpFreeBookkeeping

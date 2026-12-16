@@ -813,65 +813,77 @@ private abbrev HmHandleGoal (S : Setup) (b : QueryBudget) (P : Primitives)
         (.cons (sR, shv) (.cons ((authCodec S).qenc t) .nil)))),
     HmElimInv P p.2
 
-set_option linter.constructorNameAsVariable false in
-private theorem prfHmHandle_sendOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (u i bu m0 m1) (hInv : HmElimInv P (sR, shv)) :
-    HmHandleGoal S b P sR shv (.sendOPK u i bu m0 m1) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [HmHandleGoal, AuthCoreKArmsH.prfHmacKindHandleC, AuthCoreKArms.prfHmacKindHandleC]
-  refine forgetSim_dispatchAuthQ (φHm P) (HmElimInv P) sR shv (.sendOPK u i bu m0 m1)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
-  rw [hD, hD]
-  exact shadowBindC_sync_sendQ S (φHm P) P
-    (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
-    _ _ _ xv sR shv _ (hmSendOnline_pre_elim S F P true xv sR shv _ hInv)
+private theorem prfHmHandle_roQuery_idealS (S : Setup) (F : AuthKindFuels)
+    (xv : (_root_.ReductionDsl.PB 192).denote)
+    (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (qv : ((authCodec S).Q).denote)
+    (p : ((authCodec S).R.prod ((embedTy hmStTy).prod roBothAvlTy)).denote)
+    (hp : p ∈ support (((AuthCoreK.roFixedShadowArmC aiPrfHmac F.K_cap
+        (.pair (.fst (.snd (.fst .v1))) (.snd .v1)) .v0).bind
+      (Comp.ret (.pair (.fst .v0) (AuthCoreKArms.hmRebuildE (.fst .v2) (.snd .v0))))).eval
+        (.cons xv (.cons sR (.cons qv .nil))))) :
+    hmIdealS p.2 = hmIdealS sR := by
+  obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+  exact roFixedShadowArmC_idealS aiPrfHmac F.K_cap _ _ _ roOut hro
+
+private theorem prfHmHandle_roRootQuery_idealS (S : Setup) (F : AuthKindFuels)
+    (xv : ((_root_.ReductionDsl.PB 32).prod (_root_.ReductionDsl.PB 32)).denote)
+    (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (qv : ((authCodec S).Q).denote)
+    (p : ((authCodec S).R.prod ((embedTy hmStTy).prod roBothAvlTy)).denote)
+    (hp : p ∈ support (((AuthCoreK.roRootFixedShadowArmC aiPrfHmac F.K_cap
+        (.pair (.fst (.snd (.fst .v1))) (.snd .v1)) .v0).bind
+      (Comp.ret (.pair (.fst .v0) (AuthCoreKArms.hmRebuildE (.fst .v2) (.snd .v0))))).eval
+        (.cons xv (.cons sR (.cons qv .nil))))) :
+    hmIdealS p.2 = hmIdealS sR := by
+  obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
+  exact roRootFixedShadowArmC_idealS aiPrfHmac F.K_cap _ _ _ roOut hro
 
 set_option linter.constructorNameAsVariable false in
-private theorem prfHmHandle_sendNoOPK (S : Setup) (b : QueryBudget) (P : Primitives)
+private theorem prfHmHandle_sess (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (u i bu m0 m1) (hInv : HmElimInv P (sR, shv)) :
-    HmHandleGoal S b P sR shv (.sendNoOPK u i bu m0 m1) := by
+    (t : AuthQuery S)
+    (hSess : match t with
+      | .sendOPK .. | .sendNoOPK .. | .recvOPK .. | .recvNoOPK .. => True
+      | _ => False)
+    (hInv : HmElimInv P (sR, shv)) :
+    HmHandleGoal S b P sR shv t := by
   let F := AuthKindFuels.ofBudget S b
   dsimp only [HmHandleGoal, AuthCoreKArmsH.prfHmacKindHandleC, AuthCoreKArms.prfHmacKindHandleC]
-  refine forgetSim_dispatchAuthQ (φHm P) (HmElimInv P) sR shv (.sendNoOPK u i bu m0 m1)
+  refine forgetSim_dispatchAuthQ (φHm P) (HmElimInv P) sR shv t
     _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
-  rw [hD, hD]
-  exact shadowBindC_sync_sendQ S (φHm P) P
-    (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
-    _ _ _ xv sR shv _ (hmSendOnline_pre_elim S F P false xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
-private theorem prfHmHandle_recvOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (k j o msg) (hInv : HmElimInv P (sR, shv)) :
-    HmHandleGoal S b P sR shv (.recvOPK k j o msg) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [HmHandleGoal, AuthCoreKArmsH.prfHmacKindHandleC, AuthCoreKArms.prfHmacKindHandleC]
-  refine forgetSim_dispatchAuthQ (φHm P) (HmElimInv P) sR shv (.recvOPK k j o msg)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
-  rw [hD, hD]
-  exact shadowBindC_sync_recvQ S (φHm P) P
-    (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
-    _ _ _ xv sR shv _ (hmRecvOnline_pre_elim S F P true xv sR shv _ hInv)
-
-set_option linter.constructorNameAsVariable false in
-private theorem prfHmHandle_recvNoOPK (S : Setup) (b : QueryBudget) (P : Primitives)
-    (sR : (Ty.prod (embedTy hmStTy) roBothAvlTy).denote) (shv : shA.denote)
-    (k j l msg) (hInv : HmElimInv P (sR, shv)) :
-    HmHandleGoal S b P sR shv (.recvNoOPK k j l msg) := by
-  let F := AuthKindFuels.ofBudget S b
-  dsimp only [HmHandleGoal, AuthCoreKArmsH.prfHmacKindHandleC, AuthCoreKArms.prfHmacKindHandleC]
-  refine forgetSim_dispatchAuthQ (φHm P) (HmElimInv P) sR shv (.recvNoOPK k j l msg)
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_
-  obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
-  rw [hD, hD]
-  exact shadowBindC_sync_recvQ S (φHm P) P
-    (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
-    _ _ _ xv sR shv _ (hmRecvOnline_pre_elim S F P false xv sR shv _ hInv)
+  cases t with
+  | sendOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendOPK (S := S) u i bu m0 m1
+    rw [hD, hD]
+    dsimp only [HmElimInv, hmIdealS]
+    with_reducible
+      exact shadowBindC_sync_sendQ S (φHm P) P
+        (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
+        _ _ _ xv sR shv _ (hmSendOnline_pre_elim S F P true xv sR shv _ hInv)
+  | sendNoOPK u i bu m0 m1 =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_sendNoOPK (S := S) u i bu m0 m1
+    rw [hD, hD]
+    dsimp only [HmElimInv, hmIdealS]
+    with_reducible
+      exact shadowBindC_sync_sendQ S (φHm P) P
+        (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
+        _ _ _ xv sR shv _ (hmSendOnline_pre_elim S F P false xv sR shv _ hInv)
+  | recvOPK k j o msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvOPK (S := S) k j o msg
+    rw [hD, hD]
+    dsimp only [HmElimInv, hmIdealS]
+    with_reducible
+      exact shadowBindC_sync_recvQ S (φHm P) P
+        (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
+        _ _ _ xv sR shv _ (hmRecvOnline_pre_elim S F P true xv sR shv _ hInv)
+  | recvNoOPK k j l msg =>
+    obtain ⟨xv, hD⟩ := dispatchAuthQEval_recvNoOPK (S := S) k j l msg
+    rw [hD, hD]
+    dsimp only [HmElimInv, hmIdealS]
+    with_reducible
+      exact shadowBindC_sync_recvQ S (φHm P) P
+        (fun s : (embedTy hmStTy).denote => (projVal authHybridStateFixedTy s.2.1).1.2.2.2)
+        _ _ _ xv sR shv _ (hmRecvOnline_pre_elim S F P false xv sR shv _ hInv)
+  | _ => exact False.elim hSess
 
 set_option linter.constructorNameAsVariable false in
 private theorem prfHmHandle_other (S : Setup) (b : QueryBudget) (P : Primitives)
@@ -894,45 +906,59 @@ private theorem prfHmHandle_other (S : Setup) (b : QueryBudget) (P : Primitives)
   | initPrin u =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_initPrin (S := S) u
     rw [hD, hD, hmBaseArmC_H_eq]
-    exact shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv
-      (hmBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u)
-        (fun _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h) xv sR _)
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    with_reducible
+      refine hmBaseArmC_idealS S (fun fhst u => initPrin1KeyFixedKB F fhst u) ?_ xv sR _
+    exact fun _ _ _ h => initPrin1KeyFixedKB_idealS F _ _ _ _ h
   | corruptIK u =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_corruptIK (S := S) u
     rw [hD, hD, hmBaseArmC_H_eq]
-    exact shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv
-      (hmBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u)
-        (fun _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h) xv sR _)
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    with_reducible
+      refine hmBaseArmC_idealS S (fun fhst u => corruptFixedKB F fhst u) ?_ xv sR _
+    exact fun _ _ _ h => corruptFixedKB_idealS F _ _ _ _ h
   | genSPK u j =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_genSPK (S := S) u j
     rw [hD, hD, hmBaseArmC_H_eq]
-    exact shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv
-      (hmBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x)
-        (fun _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    with_reducible
+      refine hmBaseArmC_idealS S (fun fhst x => genSpkFixedKB F fhst x) ?_ xv sR _
+    exact fun _ _ _ h => genSpkFixedKB_idealS F _ _ _ _ h
   | genOPK k j o =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_genOPK (S := S) k j o
     rw [hD, hD, hmBaseArmC_H_eq]
-    exact shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv
-      (hmBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x)
-        (fun _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h) xv sR _)
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    with_reducible
+      refine hmBaseArmC_idealS S (fun fhst x => genOpkFixedKB F fhst x) ?_ xv sR _
+    exact fun _ _ _ h => genOpkFixedKB_idealS F _ _ _ _ h
   | roQuery sec =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_roQuery (S := S) sec
     rw [hD, hD, hmRebuildE_H_eq]
-    refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roFixedShadowArmC_idealS aiPrfHmac F.K_cap _ _ _ roOut hro
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    exact prfHmHandle_roQuery_idealS S F xv sR _
   | roRootQuery rk dh =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_roRootQuery (S := S) rk dh
     rw [hD, hD, hmRebuildE_H_eq]
-    refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
-    intro p hp
-    obtain ⟨roOut, hro, rfl⟩ := mem_support_bind_ret _ _ _ p hp
-    exact roRootFixedShadowArmC_idealS aiPrfHmac F.K_cap _ _ _ roOut hro
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    exact prfHmHandle_roRootQuery_idealS S F xv sR _
   | revealDhSecrets =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_revealDhSecrets (S := S)
     rw [hD, hD]
-    refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
     intro p hp
     change p ∈ support (pure _) at hp
     rw [mem_support_pure_iff] at hp
@@ -940,9 +966,12 @@ private theorem prfHmHandle_other (S : Setup) (b : QueryBudget) (P : Primitives)
   | registerKey sk =>
     obtain ⟨xv, hD⟩ := dispatchAuthQEval_registerKey (S := S) sk
     rw [hD, hD, hmBaseArmC_H_eq]
-    exact shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv
-      (hmBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk)
-        (fun _ _ _ h => registerFixedKB_idealS _ _ _ _ h) xv sR _)
+    dsimp only [HmElimInv] at hInv ⊢
+    with_reducible
+      refine shadowArmC_sim (φHm P) P hmIdealS _ xv sR shv _ hInv ?_
+    with_reducible
+      refine hmBaseArmC_idealS S (fun fhst sk => registerFixedKB fhst sk) ?_ xv sR _
+    exact fun _ _ _ h => registerFixedKB_idealS _ _ _ _ h
 
 private theorem prfHmac1KeyKindProgH_forgetSim_aux (S : Setup) (b : QueryBudget) (P : Primitives)
     (x : Unit) :
@@ -961,10 +990,10 @@ private theorem prfHmac1KeyKindProgH_forgetSim_aux (S : Setup) (b : QueryBudget)
     rcases s' with ⟨sR, shv⟩
     dsimp only [AuthCoreKArmsH.prfHmac1KeyKindProgH, AuthCoreKArms.prfHmac1KeyKindProg]
     cases t with
-    | sendOPK u i bu m0 m1 => exact prfHmHandle_sendOPK S b P sR shv u i bu m0 m1 hInv
-    | sendNoOPK u i bu m0 m1 => exact prfHmHandle_sendNoOPK S b P sR shv u i bu m0 m1 hInv
-    | recvOPK k j o msg => exact prfHmHandle_recvOPK S b P sR shv k j o msg hInv
-    | recvNoOPK k j l msg => exact prfHmHandle_recvNoOPK S b P sR shv k j l msg hInv
+    | sendOPK u i bu m0 m1 => exact prfHmHandle_sess S b P sR shv (.sendOPK u i bu m0 m1) trivial hInv
+    | sendNoOPK u i bu m0 m1 => exact prfHmHandle_sess S b P sR shv (.sendNoOPK u i bu m0 m1) trivial hInv
+    | recvOPK k j o msg => exact prfHmHandle_sess S b P sR shv (.recvOPK k j o msg) trivial hInv
+    | recvNoOPK k j l msg => exact prfHmHandle_sess S b P sR shv (.recvNoOPK k j l msg) trivial hInv
     | initPrin u => exact prfHmHandle_other S b P sR shv (.initPrin u) trivial hInv
     | corruptIK u => exact prfHmHandle_other S b P sR shv (.corruptIK u) trivial hInv
     | genSPK u j => exact prfHmHandle_other S b P sR shv (.genSPK u j) trivial hInv

@@ -284,13 +284,13 @@ impl RodataStore {
 
 static CODE_HDR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*(?:AtomSep\.ObjLink\.)?CodeAtom\s*:=",
+        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*(?:(?:AtomSep|Carbon)\.ObjLink\.)?CodeAtom\s*:=",
     )
     .unwrap()
 });
 static DATA_HDR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*AtomSep\.ObjLink\.ObjDataAtom\s*:=",
+        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*(?:(?:AtomSep|Carbon)\.ObjLink\.)?ObjDataAtom\s*:=",
     )
     .unwrap()
 });
@@ -556,12 +556,44 @@ pub fn parse_export_offsets(src: &str) -> BTreeMap<String, (String, u64)> {
     map
 }
 
-/// Parse `ExportDef` entries (`{ name := "...", atom := fooAtomId, offset := 0, ... }`) from an
+/// Resolve the entry byte offset for `atom_ident` (queried as `query`) from parsed `ExportDef`
+/// entries when `--entry-offset` was not overridden. Prefers an exact symbol match on `query`,
+/// then falls back to the unique `ExportDef` targeting `atom_ident` (e.g. `+4` behind a KCFI
+/// prefix word); returns `0` if none matches.
+pub fn resolve_export_entry_offset(
+    export_offsets: &BTreeMap<String, (String, u64)>,
+    atom_ident: &str,
+    query: &str,
+) -> usize {
+    if let Some((ident, off)) = export_offsets.get(query) {
+        if ident == atom_ident {
+            return usize::try_from(*off).unwrap_or(0);
+        }
+    }
+    let stripped = query.strip_suffix("Atom").unwrap_or(query);
+    if let Some((ident, off)) = export_offsets.get(stripped) {
+        if ident == atom_ident {
+            return usize::try_from(*off).unwrap_or(0);
+        }
+    }
+    let mut matched: Option<u64> = None;
+    for (ident, off) in export_offsets.values() {
+        if ident == atom_ident {
+            match matched {
+                None => matched = Some(*off),
+                Some(prev) if prev == *off => {}
+                Some(_) => return 0,
+            }
+        }
+    }
+    matched.and_then(|o| usize::try_from(o).ok()).unwrap_or(0)
+}
+
+/// Parse `ExportDef` entries (`{ name := "...", atom := fooAtomId, offset := ..., ... }`) from an
 /// `*Atoms.lean` source string, mapping exported symbol names to atom identifiers (without `AtomId`).
 pub fn parse_export_sym_map(src: &str) -> BTreeMap<String, String> {
     parse_export_offsets(src)
         .into_iter()
-        .filter(|(_, (_, off))| *off == 0)
         .map(|(sym, (ident, _))| (sym, ident))
         .collect()
 }
@@ -680,5 +712,36 @@ mod tests {
         let data = parse_data_atoms_str(src).unwrap();
         let data_names: Vec<&str> = data.iter().map(|a| a.ident.as_str()).collect();
         assert_eq!(data_names, vec!["new_ro"]);
+    }
+
+    #[test]
+    fn resolves_nonzero_export_entry_offset() {
+        let src = r#"
+@[expose] def alphaAtom : AtomSep.ObjLink.CodeAtom := {
+  id := { unit := "u", idx := 1 }
+  debugName := ".text.alpha"
+  align := 4
+  bytes := [0xec#8, 0x61#8, 0xb0#8, 0x82#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8]
+  relocs := []
+}
+@[expose] def uExports : List ExportDef := [
+  { name := "alpha", atom := alphaAtomId, offset := 4, weak := false }
+]
+"#;
+        let atoms = parse_atoms_str(src).unwrap();
+        let sym_map = parse_export_sym_map(src);
+        assert_eq!(sym_map.get("alpha").map(String::as_str), Some("alpha"));
+        let off_map = parse_export_offsets(src);
+        assert_eq!(off_map.get("alpha"), Some(&("alpha".to_string(), 4u64)));
+        assert_eq!(
+            resolve_export_entry_offset(&off_map, &atoms[0].ident, "alpha"),
+            4
+        );
+        assert_eq!(
+            resolve_export_entry_offset(&off_map, &atoms[0].ident, "alphaAtom"),
+            4
+        );
+        let found = find_atom_with_exports(&atoms, &sym_map, "alpha").unwrap();
+        assert_eq!(found.ident, "alpha");
     }
 }

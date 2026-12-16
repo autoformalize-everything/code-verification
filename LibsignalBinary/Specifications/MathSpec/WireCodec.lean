@@ -15,7 +15,7 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire
 /-!
 # Sealed Combinator Wire Codecs (`MathSpec.WireCodec`)
 
-**Checked by Lean.** Opt-in `formal-rfcs#780`-style sealed wire codec combinator specification
+**Checked by Lean.** Opt-in sealed bidirectional wire codec combinator specification
 (`Enc β α`) and concrete protobuf / SPQR wire codec instances; not imported by promoted headlines.
 
 Provides:
@@ -46,8 +46,7 @@ open CryptoVerification.LibsignalSpqrV1 (
   encode_varint decodeVarintLoop
 )
 
-/-- Sealed bidirectional streaming codec pairing a total encoder with a prefix-consuming decoder
-(`formal-rfcs` PR `#780` style). -/
+/-- Sealed bidirectional streaming codec pairing a total encoder with a prefix-consuming decoder. -/
 structure Enc (β α : Type) where
   encode : α → List β
   decode : List β → Option (α × List β)

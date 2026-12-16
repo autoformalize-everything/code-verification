@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import ProofLib.VDec.Extract.MProgTheoryCore
 public import ProofLib.VDec.Extract.MonadicSound
 public import ProofLib.Pure.Bytes
 import ProofLib.Sep.Focus
@@ -53,13 +54,6 @@ public section
 namespace VDec.Extract
 
 open Arm64 AtomSep VDec.IR
-
-/-! ## 0. Missing `MProg` Bind `@[simp]` Law -/
-
-/-- `MProg.loadN` binds directly into `MProg.readMemN`. -/
-@[simp] theorem MProg.bind_loadN {β : Type} (addr : BitVec 64) (len : Nat)
-    (f : List (BitVec 8) → MProg β) :
-    (MProg.loadN addr len >>= f) = .readMemN addr len f := rfl
 
 /-! ## 1. Sub-resource Consequence, Pure/Existential/Disjunction Elimination -/
 

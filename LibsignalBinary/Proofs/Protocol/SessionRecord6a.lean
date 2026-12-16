@@ -27,14 +27,14 @@ import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.SessionMerge3b
 
 /-!
-# `SessionRecord::deserialize` Spec, Generalized Cost Interface, & Return Epilogue (`P055`, `Protocol.SessionRecord6a`)
+# `SessionRecord::deserialize` Spec & Generalized Cost Interface (`P055`, `Protocol.SessionRecord6a`)
 
 Defines `sessionRecordDeserializeSpec` (`100%` `rfl`-identical to
 `Cli.StoresSpecs.sessionRecordDeserializeSpec`), the cost-model-parameterized
 `RecordDeserCodecs` bundle (specializing by `rfl` to `ProtocolSessionRecordCodecs`
 while letting `PoolAlloc` plug in pooled `merge_field` / `bytes::merge` / `grow_one`
-budgets with zero proof duplication), `.rodata` extraction lemmas, and the `+0x4d0`
-return epilogue for [LibsignalBinary](../../../README.md).
+budgets with zero proof duplication), and `.rodata` extraction helpers
+for [LibsignalBinary](../../../README.md).
 -/
 
 set_option autoImplicit false
@@ -46,14 +46,10 @@ namespace LibsignalBinary.Proofs.Protocol.SessionRecord6a
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow
-  SepProp SepPersistent Entails Reaches
-  regsOwn emp ptsTo ptsToU64 ptsToUninit
-  CodeAtomLoaded RODataAtomLoaded
-  ptsTo_append ptsToUninit_add
+  AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails
+  ptsTo ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_mono
-  pure_sepConj_intro_left pure_sepConj_elim_left
-  sepConj_assoc emp_sepConj
+  pure_sepConj_intro_left pure_sepConj_elim_left emp_sepConj
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -81,9 +77,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (
   prostBytesMergeVecAtom ProstBufCursorOwn ProstDecodeErr0Own prostBytesMergeSubStack
 )
-open LibsignalBinary.Proofs.Protocol.SessionClone0 (
-  SimdCsEq simdCsEq_upd simdCsEq_step pure_eq_emp
-)
+open LibsignalBinary.Proofs.Protocol.SessionClone0 (pure_eq_emp)
 open LibsignalBinary.Proofs.Protocol.SessionMerge1a (
   PROTO_LEN_CAP emptySessionData mergeSessionStructureField
   varintErrPhys varintErrSlots bytesFieldPhys bytesFieldSlots
@@ -93,7 +87,6 @@ open LibsignalBinary.Proofs.Protocol.SessionMerge1a (
 open LibsignalBinary.Proofs.Protocol.SessionMerge1 (ProstDecodeErrLeOwn ssMaxVecLen)
 open LibsignalBinary.Proofs.Protocol.SessionMerge2a (
   ProtocolMergeExtDeps mergeAllocStack chainMergeSubStack chainMergeSubStack_bounds
-  reaches_forget_any uninit_split
 )
 open LibsignalBinary.Proofs.Protocol.SessionMerge3b (sub_bytes_merge_vec_ok)
 open LibsignalBinary.Proofs.Protocol.SessionRecord1 (
@@ -389,24 +382,17 @@ theorem RecordDeserCodecs.ofStateless {onExit : ProcessOutcome → Prop} {pl : L
       (Nat.le_refl _) (fun _ => ?_) (fun _ _ => ?_)
       (grow_one_vec_u8_fresh_in_runtime_ctx m selfPtr oldPtr pa sa hrp hrt hm)
     · dsimp only [growVec24FreshGenSpec, rawVecGrowOne24FreshSpec, grow24Phys, grow24Slots]
-      refine pure_sepConj_elim_left fun ⟨h0, hnz, hal, h16, hp, hs⟩ => ?_
-      have hp96 : mallocPhysCost 96 ≤ pa :=
-        Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_add_right _ _) hp)
-      have hs96 : mallocSlotsCost 96 ≤ sa :=
-        Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_add_right _ _) hs)
-      exact pure_sepConj_intro_left ⟨h0, hnz, hal, h16, hp96, hs96⟩ Entails.rfl
+      refine pure_sepConj_elim_left fun ⟨h0, hnz, hal, h16, hp, hs⟩ =>
+        pure_sepConj_intro_left ⟨h0, hnz, hal, h16,
+          Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_add_right _ _) hp),
+          Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_add_right _ _) hs)⟩ Entails.rfl
     · dsimp only [growVec24FreshGenSpec, rawVecGrowOne24FreshSpec, grow24Phys, grow24Slots]
-      refine sepExists_mono fun newPtr => ?_
-      refine pure_sepConj_elim_left fun ⟨hnz, hal, hva, hbnd⟩ => ?_
+      refine sepExists_mono fun newPtr => pure_sepConj_elim_left fun ⟨hnz, hal, hva, hbnd⟩ => ?_
       refine Entails.trans ?_ (sepExists_intro (fun p => ∃ₛ s, _) (pa - mallocPhysCost 96))
       refine Entails.trans ?_ (sepExists_intro _ (sa - mallocSlotsCost 96))
-      have hp' : pa - (Nat.max (mallocPhysCost 96) (reallocPhysCost (24 * rawVecGrowOne24Cap 0)) + varintErrPhys) ≤
-          pa - mallocPhysCost 96 :=
-        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_add_right _ _)) pa
-      have hs' : sa - (Nat.max (mallocSlotsCost 96) (reallocSlotsCost (24 * rawVecGrowOne24Cap 0)) + varintErrSlots) ≤
-          sa - mallocSlotsCost 96 :=
-        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_add_right _ _)) sa
-      exact pure_sepConj_intro_left ⟨hnz, hal, hva, hbnd, hp', hs'⟩ Entails.rfl
+      exact pure_sepConj_intro_left ⟨hnz, hal, hva, hbnd,
+        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_add_right _ _)) pa,
+        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_add_right _ _)) sa⟩ Entails.rfl
   · intro selfPtr oldPtr oldCap bs pa sa
     refine AbiCallOk.conseq
       (spec := rawVecGrowOne24ReallocSpec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa
@@ -414,26 +400,19 @@ theorem RecordDeserCodecs.ofStateless {onExit : ProcessOutcome → Prop} {pl : L
       (Nat.le_refl _) (fun _ => ?_) (fun _ _ => ?_)
       (grow_one_vec_u8_realloc_in_runtime_ctx m selfPtr oldPtr oldCap bs pa sa hrp hrt hm)
     · dsimp only [growVec24ReallocGenSpec, rawVecGrowOne24ReallocSpec, grow24Phys, grow24Slots]
-      refine pure_sepConj_elim_left fun ⟨h0, hnz, hal, h16, hpos, honz, hlen, hmax, hp, hs⟩ => ?_
-      have hpr : reallocPhysCost (24 * rawVecGrowOne24Cap oldCap) ≤ pa :=
-        Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hp)
-      have hsr : reallocSlotsCost (24 * rawVecGrowOne24Cap oldCap) ≤ sa :=
-        Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hs)
-      exact pure_sepConj_intro_left ⟨h0, hnz, hal, h16, hpos, honz, hlen, hmax, hpr, hsr⟩ Entails.rfl
+      refine pure_sepConj_elim_left fun ⟨h0, hnz, hal, h16, hpos, honz, hlen, hmax, hp, hs⟩ =>
+        pure_sepConj_intro_left ⟨h0, hnz, hal, h16, hpos, honz, hlen, hmax,
+          Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hp),
+          Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hs)⟩ Entails.rfl
     · dsimp only [growVec24ReallocGenSpec, rawVecGrowOne24ReallocSpec, grow24Phys, grow24Slots]
-      refine sepExists_mono fun newPtr => ?_
-      refine pure_sepConj_elim_left fun ⟨hnz, hal, hva, hbnd⟩ => ?_
-      let paOut := pa - reallocPhysCost (24 * rawVecGrowOne24Cap oldCap) + freePhysRefund (24 * oldCap)
-      let saOut := sa - reallocSlotsCost (24 * rawVecGrowOne24Cap oldCap)
-      refine Entails.trans ?_ (sepExists_intro (fun p => ∃ₛ s, _) paOut)
-      refine Entails.trans ?_ (sepExists_intro _ saOut)
-      have hp' : pa - (Nat.max (mallocPhysCost 96) (reallocPhysCost (24 * rawVecGrowOne24Cap oldCap)) + varintErrPhys) ≤ paOut :=
-        Nat.le_trans
-          (Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_add_right _ _)) pa)
-          (Nat.le_add_right _ _)
-      have hs' : sa - (Nat.max (mallocSlotsCost 96) (reallocSlotsCost (24 * rawVecGrowOne24Cap oldCap)) + varintErrSlots) ≤ saOut :=
-        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_add_right _ _)) sa
-      exact pure_sepConj_intro_left ⟨hnz, hal, hva, hbnd, hp', hs'⟩ Entails.rfl
+      refine sepExists_mono fun newPtr => pure_sepConj_elim_left fun ⟨hnz, hal, hva, hbnd⟩ => ?_
+      refine Entails.trans ?_ (sepExists_intro (fun p => ∃ₛ s, _)
+        (pa - reallocPhysCost (24 * rawVecGrowOne24Cap oldCap) + freePhysRefund (24 * oldCap)))
+      refine Entails.trans ?_ (sepExists_intro _ (sa - reallocSlotsCost (24 * rawVecGrowOne24Cap oldCap)))
+      exact pure_sepConj_intro_left ⟨hnz, hal, hva, hbnd,
+        Nat.le_trans (Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_add_right _ _)) pa)
+          (Nat.le_add_right _ _),
+        Nat.sub_le_sub_left (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_add_right _ _)) sa⟩ Entails.rfl
 
 /-! ## 3. `.rodata` Constants (`cst16_off250`, `cst16_off260`) & `Err` Result Packing -/
 
@@ -511,128 +490,5 @@ theorem pack_deser_err_result (block : BitVec 64 → Nat → SepProp)
   dsimp only [SessionRecordDeserResultOwn]
   refine Entails.trans ?_ (sepExists_intro _ tail312)
   rw [pure_eq_emp ⟨hsret368, ht312⟩, emp_sepConj]; sep_frame
-
-/-! ## 4. `P055` Frame Invariants & `+0x4d0` Epilogue -/
-
-@[expose] def P055SavedRegs (rb0 r : MachineRegs) : Prop :=
-  r.sp = rb0.sp - 1904#64 ∧ r.x29 = (rb0.sp - 1904#64) + 1808#64 ∧
-  r.x19 = rb0.x8 ∧ SimdCsEq rb0 r
-
-theorem p055SavedRegs_upd (r' : MachineRegs) {rb0 r : MachineRegs}
-    (hs : P055SavedRegs rb0 r)
-    (hsp : r'.sp = rb0.sp - 1904#64 := by rfl)
-    (hx29 : r'.x29 = (rb0.sp - 1904#64) + 1808#64 := by rfl)
-    (hx19 : r'.x19 = r.x19 := by rfl)
-    (hsimd : r.simd = r'.simd := by rfl) :
-    P055SavedRegs rb0 r' :=
-  ⟨hsp, hx29, hx19.trans hs.2.2.1, simdCsEq_upd hs.2.2.2 hsimd⟩
-
-theorem p055SavedRegs_call {rb0 r r' rRet : MachineRegs}
-    (hs : P055SavedRegs rb0 r) (hcs : CalleeSavedPreserved r' rRet)
-    (hsp : r'.sp = rb0.sp - 1904#64 := by rfl)
-    (hx29 : r'.x29 = (rb0.sp - 1904#64) + 1808#64 := by rfl)
-    (hx19 : r'.x19 = rb0.x8 := by rfl)
-    (hsim_in : r.simd = r'.simd := by rfl) :
-    P055SavedRegs rb0 { rRet with
-      x19 := r'.x19, x20 := r'.x20, x21 := r'.x21, x22 := r'.x22,
-      x23 := r'.x23, x24 := r'.x24, x25 := r'.x25, x26 := r'.x26,
-      x27 := r'.x27, x28 := r'.x28, x29 := r'.x29, sp := r'.sp } :=
-  ⟨hsp, hx29, hx19, simdCsEq_upd (simdCsEq_step hs.2.2.2 hcs hsim_in) rfl⟩
-
-@[expose] def P055SavedArea (rb0 : MachineRegs) (subStack : Nat) : SepProp :=
-  StackBelow (rb0.sp - 1904#64) subStack ∗
-  ptsTo ((rb0.sp - 1904#64) + 1808#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo ((rb0.sp - 1904#64) + 1824#64) .full (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) ∗
-  ptsTo ((rb0.sp - 1904#64) + 1840#64) .full (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) ∗
-  ptsTo ((rb0.sp - 1904#64) + 1856#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo ((rb0.sp - 1904#64) + 1872#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo ((rb0.sp - 1904#64) + 1888#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-@[expose] def P055Post {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (rb0 : MachineRegs)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (optRes : Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (physOut slotsOut : Nat) : BitVec 64 → SepProp := fun pc' =>
-  ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb' : MachineRegs,
-    ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-    regsOwn rb' ∗ StackBelow rb0.sp (sessDeserStackNeed m) ∗
-    (∃ₛ pa sa : Nat,
-      ⌜physOut ≤ pa ∧ slotsOut ≤ sa⌝ ∗
-      SessionRecordDeserResultOwn m.Block sretPtr optRes ∗
-      ptsTo slicePtr dqSlice bs ∗
-      m.Heap pa sa)
-
-theorem p055_sp_facts {rb0 : MachineRegs} {subStack : Nat}
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp1904 : 1904 + subStack ≤ rb0.sp.toNat) :
-    (rb0.sp - 1904#64).toNat % 16 = 0 ∧ (rb0.sp - 1904#64).toNat + 1904 ≤ 2 ^ 64 := by
-  have hle : 1904#64 ≤ rb0.sp := by rw [BitVec.le_def]; change 1904 ≤ rb0.sp.toNat; omega
-  have hsub := BitVec.toNat_sub_of_le hle
-  have hlt := rb0.sp.isLt
-  change (rb0.sp - 1904#64).toNat = rb0.sp.toNat - 1904 at hsub
-  exact ⟨by omega, by omega⟩
-
-/-- Forgets `[sp0 + 0 .. +16)` (`16` B) and `[sp0 + 1776 .. +1784)` (`8` B) and merges all
-stack regions into `ptsToUninit sp0 1808`. -/
-theorem forget_p055_frame {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P F : SepProp} (sp0 : BitVec 64) (q0Bs : List (BitVec 8)) (w1776 : BitVec 64)
-    {post : BitVec 64 → SepProp}
-    (_hf1904 : sp0.toNat + 1904 ≤ 2 ^ 64) (hq0 : q0Bs.length = 16)
-    (hex : P ⊢ ptsTo sp0 .full q0Bs ∗
-      ptsToUninit (sp0 + 16#64) 1008 ∗
-      ptsToUninit (sp0 + 1024#64) 16 ∗
-      ptsToUninit (sp0 + 1040#64) 368 ∗
-      ptsToUninit (sp0 + 1408#64) 368 ∗
-      ptsToU64 (sp0 + 1776#64) .full w1776 ∗
-      ptsToUninit (sp0 + 1784#64) 24 ∗ F)
-    (hk : Reaches onExit pc (ptsToUninit sp0 1808 ∗ F) post) :
-    Reaches onExit pc P post := by
-  refine Reaches.mono_pre hex ?_
-  refine reaches_forget_any sp0 q0Bs 16 hq0 (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_any (sp0 + 1776#64) (leBytes64 w1776) 8 (by simp [leBytes64])
-    (by (try dsimp [ptsToU64]); sep_frame; exact Entails.rfl) ?_
-  have hu1808 : (ptsToUninit sp0 16 ∗ ptsToUninit (sp0 + 16#64) 1008 ∗
-      ptsToUninit (sp0 + 1024#64) 16 ∗ ptsToUninit (sp0 + 1040#64) 368 ∗
-      ptsToUninit (sp0 + 1408#64) 368 ∗ ptsToUninit (sp0 + 1776#64) 8 ∗
-      ptsToUninit (sp0 + 1784#64) 24) = ptsToUninit sp0 1808 := by
-    symm
-    rw [ptsToUninit_add (addr := sp0) (m := 16) (n := 1792) (by omega),
-        uninit_split sp0 16 1008 1808 (by decide) (by omega),
-        uninit_split sp0 1024 16 1808 (by decide) (by omega),
-        uninit_split sp0 1040 368 1808 (by decide) (by omega),
-        uninit_split sp0 1408 368 1808 (by decide) (by omega),
-        uninit_split sp0 1776 8 1808 (by decide) (by omega)]
-  exact Reaches.mono_pre (by sep_rw [Entails.of_eq hu1808]; sep_frame) hk
-
-set_option maxHeartbeats 400000 in
-/-- Shared `+0x4d0..+0x4ec` epilogue: restores `sp`, `x19..x30`, frees `1904`-byte frame, and returns. -/
-theorem p055_epilogue_at_4d0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {r : MachineRegs}
-    (m : MallocngIface onExit pl) (rb0 : MachineRegs)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (optRes : Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (paCur saCur physOut slotsOut : Nat)
-    (hsp0 : rb0.sp.toNat % 16 = 0)
-    (hsp_sn : sessDeserStackNeed m ≤ rb0.sp.toNat)
-    (hpa_out : physOut ≤ paCur) (hsa_out : slotsOut ≤ saCur)
-    (hcode : ctx ⊢ CodeAtomLoaded sessionRecordDeserializeAtom pl)
-    (hs : P055SavedRegs rb0 r) :
-    Reaches onExit (pl.atomAddr sessionRecordDeserializeAtom.id + 0x4d0#64)
-      (ctx ∗ regsOwn r ∗ P055SavedArea rb0 (sessDeserSubStack m) ∗
-        ptsToUninit (rb0.sp - 1904#64) 1808 ∗
-        SessionRecordDeserResultOwn m.Block sretPtr optRes ∗
-        ptsTo slicePtr dqSlice bs ∗
-        m.Heap paCur saCur)
-      (P055Post m rb0 sretPtr slicePtr dqSlice bs optRes physOut slotsOut) := by
-  have h1904_eq := (sessDeserSubStack_bounds m).1
-  obtain ⟨_hsp_al, _hf1904⟩ := p055_sp_facts (subStack := sessDeserSubStack m) hsp0 (by omega)
-  rcases hs with ⟨hsp_r, _, _, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
-  have hr_eq : r = { r with sp := rb0.sp - 1904#64 } := by
-    cases r; dsimp only at hsp_r; subst hsp_r; rfl
-  rw [hr_eq]; dsimp only [P055SavedArea]
-  sym_steps to 0x4ec
-  rw [show sessDeserSubStack m = sessDeserStackNeed m - 1904 by omega]
-  unfold P055Post
-  sym_stack_free; sym_ret
-  sym_pack_post [paCur, saCur]
 
 end LibsignalBinary.Proofs.Protocol.SessionRecord6a

@@ -8,7 +8,7 @@
 //! Untrusted DWARF and `*Index.json` metadata loader for `arm64-decompile`.
 //!
 //! Reads `.debug_info` / `.debug_loc*` from ELF executables (`.elf`), relocatable objects (`.o`),
-//! static archives (`.a`), or `rust-obj2lean` `*Index.json` sidecar files to auto-infer AAPCS64
+//! static archives (`.a`), or `elf2lean` `*Index.json` sidecar files to auto-infer AAPCS64
 //! entry arguments (`--args`), return registers (`--ret`), callee signatures (`--call-sig`),
 //! `noreturn` functions, and stack-local buffer sizes (`--allocas`).
 //!
@@ -145,7 +145,7 @@ impl DwarfIndex {
     }
 
     /// Load DWARF metadata from an ELF executable, relocatable `.o`, static archive `.a`,
-    /// or `rust-obj2lean` `*Index.json` file.
+    /// or `elf2lean` `*Index.json` file.
     pub fn load_path(path: &Path) -> Result<Self> {
         let label = path.display().to_string();
         if is_json_path(path) {
@@ -390,7 +390,7 @@ pub fn discover_dwarf_sources(atoms_path: &Path) -> Vec<PathBuf> {
 }
 
 // ============================================================================
-// `*Index.json` sidecar parser (matches `tools/rust-obj2lean/src/untrusted_index`)
+// `*Index.json` sidecar parser (matches `tools/elf2lean/src/untrusted_index`)
 // ============================================================================
 
 #[derive(Deserialize)]

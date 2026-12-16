@@ -9,26 +9,24 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SpqrV1.MlKemCorrectFacts
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Init
 public import Computational.Proofs.SpqrV1Sync.TopLog
 import all Init.Data.String.Defs
 import all Init.Data.Repr
-public import LibsignalBinary.Proofs.SignalSession.PqStep
-public import LibsignalBinary.Proofs.SpecLemmas.FsFold
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
+public import LibsignalBinary.UntrustedSpecs.SignalSession.FsFold
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import Computational.Proofs.LibsignalCli.CliCapsCompleteness
 import Computational.Proofs.LibsignalCli.PqFirstMessageSpqr
 import Computational.Proofs.LibsignalCli.PqSteadyRefine
 import Computational.Proofs.SignalWireRoundTrip
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4SymbolicBridge
-import LibsignalBinary.Proofs.SignalSession.PqClosure
-import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
-import LibsignalBinary.Proofs.SpqrV1Sync.Erasure.DecoderCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.Erasure.EncoderCodec
-import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
+import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize
 
 /-!
 # End-to-End Non-Vacuity of `CliSpecPqxdh`
@@ -120,12 +118,12 @@ private theorem nv_rawPolyEnc_le {msg : Bytes} {enc : PolyEncoder}
       ((CryptoVerification.SpqrV1Sync.Erasure.msgPoints msg).map
         (fun pt => pt.value.flatMap (fun g => u16ToBeBytes g.value)))
       (fun b => b.length + 22) 2422 ?_
-    · rw [List.length_map, CryptoVerification.SpqrV1Sync.Erasure.EncoderCodec.msgPoints_length] at h1
+    · rw [List.length_map, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.msgPoints_length] at h1
       omega
     · intro b hb
       rcases List.mem_map.1 hb with ⟨pt, hpt, rfl⟩
       rcases List.mem_map.1 hpt with ⟨j, -, rfl⟩
-      rw [CryptoVerification.SpqrV1Sync.Erasure.EncoderCodec.flatMap_u16ToBeBytes_length,
+      rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.flatMap_u16ToBeBytes_length,
         List.length_map, List.length_range]
       have := nv_needed_le hlen j; omega
   · simp only at hpolys; subst hpolys
@@ -138,7 +136,7 @@ private theorem nv_rawPolyEnc_le {msg : Bytes} {enc : PolyEncoder}
       rcases List.getElem_of_mem hp with ⟨j, hj, rfl⟩
       have hcj := (hcoeff j hj).1
       dsimp only [Poly.serialize]
-      have hser := CryptoVerification.SpqrV1Sync.Erasure.EncoderCodec.flatMap_u16ToBeBytes_length
+      have hser := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.flatMap_u16ToBeBytes_length
         polys[j].coefficients
       have := nv_needed_le hlen j; omega
 
@@ -169,7 +167,7 @@ private theorem nv_rawPolyDec_le {msg : Bytes} {S : Finset Nat} {dec : PolyDecod
     rcases List.mem_map.1 hb with ⟨s, hs, rfl⟩
     rcases List.getElem_of_mem hs with ⟨j, hj, rfl⟩
     have := nv_sortedSetPt_length_le dec.pts[j] (hdec.sorted j hj)
-    have := CryptoVerification.SpqrV1Sync.Erasure.DecoderCodec.length_flatMap_serialize dec.pts[j].vec
+    have := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec.length_flatMap_serialize dec.pts[j].vec
     omega
 
 private theorem nv_esOf_length_le (K : MlKem) (s : Seed) (r : EncRand) :
@@ -182,7 +180,7 @@ private theorem nv_c2Msg_length_le (F : ShaCompress) (K : MlKem) (e : Epoch)
   have hct2 : (ct2Of K s r).length ≤ 128 := by
     unfold ct2Of
     cases h : encaps2 K (ekOf K s) (esOf K s r) with
-    | ok ct2 => exact le_of_eq (encaps2_ok_length h)
+    | ok ct2 => exact le_of_eq (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.encaps2_ok_length h)
     | error _ => simp
   simp only [c2Msg, List.length_append, Authenticator.length_macCtUnchecked]; omega
 
@@ -198,17 +196,17 @@ private theorem nv_xShape_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : A
       CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
       CryptoVerification.SpqrV1.Top.StateSize.rawChKeysUnsampled,
       CryptoVerification.SpqrV1.Top.StateSize.rawUcKeysUnsampled,
-      CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth]; decide
+      LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth]; decide
   | some s =>
     obtain ⟨enc, henc, rfl⟩ := hx
-    have := nv_rawPolyEnc_le henc (by rw [hdrMsg_length]; decide)
+    have := nv_rawPolyEnc_le henc (by rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.hdrMsg_length]; decide)
     simp only [States.into_pb, Chunked.SendEk.KeysSampled.into_pb,
       Unchunked.SendEk.HeaderSent.into_pb, rawV1State,
       CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
       CryptoVerification.SpqrV1.Top.StateSize.rawChKeysSampled,
       CryptoVerification.SpqrV1.Top.StateSize.rawUcHeaderSent,
-      CryptoVerification.SpqrV1.Top.StateSize.optRaw_some,
-      hauth, Codec.ekOf_length, Codec.dkOf_length]; omega
+      LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some,
+      hauth, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ekOf_length, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.dkOf_length]; omega
 
 private theorem nv_yShape_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Authenticator)
     (hauth : CryptoVerification.SpqrV1.Top.StateSize.rawAuth ((spqrAuthApi F).into_pb auth) = 64)
@@ -217,13 +215,13 @@ private theorem nv_yShape_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : A
   cases seed? with
   | none =>
     subst hy
-    have := nv_rawPolyDec_le (Codec.freshDec_decInv 96 (by decide))
+    have := nv_rawPolyDec_le (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.freshDec_decInv 96 (by decide))
     simp only [States.into_pb, Chunked.SendCt.NoHeaderReceived.into_pb,
       Unchunked.SendCt.NoHeaderReceived.into_pb, rawV1State,
       CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
       CryptoVerification.SpqrV1.Top.StateSize.rawChNoHeaderReceived,
       CryptoVerification.SpqrV1.Top.StateSize.rawUcNoHeaderReceived,
-      CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth]; omega
+      LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth]; omega
   | some s =>
     rcases hy with ⟨S, dec, hdec, -, rfl⟩ | rfl
     · have := nv_rawPolyDec_le hdec
@@ -232,14 +230,14 @@ private theorem nv_yShape_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : A
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChNoHeaderReceived,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcNoHeaderReceived,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth]; omega
-    · have := nv_rawPolyDec_le (Codec.freshDec_decInv 1152 (by decide))
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth]; omega
+    · have := nv_rawPolyDec_le (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.freshDec_decInv 1152 (by decide))
       simp only [States.into_pb, Chunked.SendCt.HeaderReceived.into_pb,
         Unchunked.SendCt.HeaderReceived.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChHeaderReceived,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcHeaderReceived,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth, Codec.hdrOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.hdrOf_length]; omega
 
 private theorem nv_xShapeE_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : Authenticator)
     (c : Coins)
@@ -253,30 +251,30 @@ private theorem nv_xShapeE_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : 
     rcases hx with hx | ⟨enc, S, dec, henc, hdec, -, rfl⟩ | ⟨enc, henc, rfl⟩ |
       ⟨S, dec, hdec, -, rfl⟩ | hx
     · exact nv_xShape_le F K e auth hauth (some s) x hx
-    · have := nv_rawPolyEnc_le henc (by rw [Codec.ekOf_length])
+    · have := nv_rawPolyEnc_le henc (by rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ekOf_length])
       have := nv_rawPolyDec_le hdec
       simp only [States.into_pb, Chunked.SendEk.HeaderSent.into_pb,
         Unchunked.SendEk.EkSent.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChHeaderSent,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcEkSent,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth, Codec.dkOf_length]; omega
-    · have := nv_rawPolyEnc_le henc (by rw [Codec.ekOf_length])
-      have := ct1Of_length_le K s r
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.dkOf_length]; omega
+    · have := nv_rawPolyEnc_le henc (by rw [LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ekOf_length])
+      have := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ct1Of_length_le K s r
       simp only [States.into_pb, Chunked.SendEk.Ct1Received.into_pb,
         Unchunked.SendEk.EkSentCt1Received.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChCt1Received,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcEkSentCt1Received,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth, Codec.dkOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.dkOf_length]; omega
     · have := nv_rawPolyDec_le hdec
-      have := ct1Of_length_le K s r
+      have := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ct1Of_length_le K s r
       simp only [States.into_pb, Chunked.SendEk.EkSentCt1Received.into_pb,
         Unchunked.SendEk.EkSentCt1Received.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChEkSentCt1Received,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcEkSentCt1Received,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth, Codec.dkOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.dkOf_length]; omega
     · exact nv_yShape_le F K (e + 1#64) (authNext F K e auth s r)
         (nv_rawAuth_authNext F K e auth s r) none x hx
 
@@ -290,7 +288,7 @@ private theorem nv_yShapeE_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : 
   | seed s => exact nv_yShape_le F K e auth hauth (some s) y hy
   | both s r =>
     have hauth' := nv_rawAuth_authNext F K e auth s r
-    have hct1Le := ct1Of_length_le K s r
+    have hct1Le := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ct1Of_length_le K s r
     have hesLe := nv_esOf_length_le K s r
     rcases hy with ⟨enc, S, dec, henc, hdec, -, rfl⟩ | ⟨enc, henc, rfl⟩ |
       ⟨S, dec, hdec, -, rfl⟩ | ⟨enc, henc, rfl⟩
@@ -301,21 +299,21 @@ private theorem nv_yShapeE_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : 
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChCt1Sampled,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcCt1Sent,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth', Codec.hdrOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth', LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.hdrOf_length]; omega
     · have := nv_rawPolyEnc_le henc (by omega)
       simp only [States.into_pb, Chunked.SendCt.EkReceivedCt1Sampled.into_pb,
         Unchunked.SendCt.Ct1SentEkReceived.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChEkReceivedCt1Sampled,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcCt1SentEkReceived,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth', Codec.ekOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth', LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.ekOf_length]; omega
     · have := nv_rawPolyDec_le hdec
       simp only [States.into_pb, Chunked.SendCt.Ct1Acknowledged.into_pb,
         Unchunked.SendCt.Ct1Sent.into_pb, rawV1State,
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChCt1Acknowledged,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcCt1Sent,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth', Codec.hdrOf_length]; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth', LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.hdrOf_length]; omega
     · have := nv_c2Msg_length_le F K e auth s r
       have := nv_rawPolyEnc_le henc (by omega)
       simp only [States.into_pb, Chunked.SendCt.Ct2Sampled.into_pb,
@@ -323,18 +321,18 @@ private theorem nv_yShapeE_le (F : ShaCompress) (K : MlKem) (e : Epoch) (auth : 
         CryptoVerification.SpqrV1.Top.StateSize.rawInnerState,
         CryptoVerification.SpqrV1.Top.StateSize.rawChCt2Sampled,
         CryptoVerification.SpqrV1.Top.StateSize.rawUcCt2Sent,
-        CryptoVerification.SpqrV1.Top.StateSize.optRaw_some, hauth']; omega
+        LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some, hauth']; omega
 
 private theorem runT_rawV1State_le_5M (F : ShaCompress) (K : MlKem) (authKey : Bytes) {e : Epoch}
     {auth : Authenticator} {c : Coins} {stA stB : St F} {toA toB : List Msg}
     (hr : RunT F K authKey e auth c stA stB toA toB) :
     rawV1State stA.into_pb ≤ 5000000 ∧ rawV1State stB.into_pb ≤ 5000000 := by
   have hauth := nv_runT_rawAuth F K authKey hr
-  have hsync := runT_inSync F K authKey hr
+  have hsync := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.runT_inSync F K authKey hr
   rcases hs : ekSide e with _ | _
-  · have he := (inSync_of_a hs).1 hsync
+  · have he := (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.inSync_of_a hs).1 hsync
     exact ⟨nv_xShapeE_le F K e auth c hauth stA he.hx, nv_yShapeE_le F K e auth c hauth stB he.hy⟩
-  · have he := (inSync_of_b hs).1 hsync
+  · have he := (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.inSync_of_b hs).1 hsync
     exact ⟨nv_yShapeE_le F K e auth c hauth stA he.hy, nv_xShapeE_le F K e auth c hauth stB he.hx⟩
 
 theorem topInv_state_bounds (F : ShaCompress) (K : MlKem) (k : BitVec 256)
@@ -346,7 +344,7 @@ theorem topInv_state_bounds (F : ShaCompress) (K : MlKem) (k : BitVec 256)
   obtain ⟨sE, hpt, hla⟩ := h.hparty P
   refine ⟨partyTop_ne_nil hpt, ?_⟩
   obtain ⟨vn?, ch?, chE, hw⟩ := hpt
-  have htop := topBytes_length_le F K (g.st P) vn? ch?
+  have htop := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.topBytes_length_le F K (g.st P) vn? ch?
   rw [← hw.hbytes] at htop
   have hauth : (CryptoVerification.SpqrV1Sync.TopLog.authOf k).length = 32 := by
     simp [CryptoVerification.SpqrV1Sync.TopLog.authOf, CryptoGames.HMAC.keyToBytes32]
@@ -357,7 +355,7 @@ theorem topInv_state_bounds (F : ShaCompress) (K : MlKem) (k : BitVec 256)
   have he_pos := CryptoVerification.SpqrV1Sync.TopLog.runT_epoch_pos h.hrun
   have hcur_both := CryptoVerification.SpqrV1Sync.TopLog.inSync_chainCur F K g.e g.auth g.c
     (g.st .A) (g.st .B) (g.toP .A) (g.toP .B)
-    (runT_inSync F K (CryptoVerification.SpqrV1Sync.TopLog.authOf k) h.hrun) he_pos
+    (LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.runT_inSync F K (CryptoVerification.SpqrV1Sync.TopLog.authOf k) h.hrun) he_pos
   have hep_le := h.epoch_le
   have hcur : chainCur (g.st P) ≤ 3 := by
     cases P with
@@ -397,10 +395,10 @@ theorem topInv_state_bounds (F : ShaCompress) (K : MlKem) (k : BitVec 256)
     rw [Finset.sum_const, Finset.card_range, smul_eq_mul] at h1; omega
   have hch : optRaw rawChain (ch?.map Chain.intoPb) ≤ 1376 := by
     rcases hw.hch with rfl | ⟨rfl, -, -⟩
-    · have hc := chainOk_rawChain_le F (CryptoVerification.SpqrV1Sync.TopLog.authOf k)
+    · have hc := LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.chainOk_rawChain_le F (CryptoVerification.SpqrV1Sync.TopLog.authOf k)
         (CryptoVerification.SpqrV1Sync.TopLog.partyDir P) g.secret (g.sendCtr P) (g.recvSet P)
         chE hw.hok hw.hsendPrev
-      simp only [Option.map_some, CryptoVerification.SpqrV1.Top.StateSize.optRaw_some]
+      simp only [Option.map_some, LibsignalBinary.UntrustedSpecs.SpqrV1.StateSize.optRaw_some]
       rw [hw.hcur] at hc; omega
     · exact Nat.zero_le _
   have hraw := runT_rawV1State_le_5M F K (CryptoVerification.SpqrV1Sync.TopLog.authOf k) h.hrun
@@ -489,7 +487,7 @@ private theorem spqrTwoMsg_roundtrip_of_honestFail (F : ShaCompress) (K : MlKem)
   obtain ⟨bA, hbA⟩ := nv_init_a_ok F pqr0
   obtain ⟨bB, hbB⟩ := nv_init_b_ok F pqr0
   have hkem : ∀ g P r, CryptoVerification.SpqrV1Sync.TopLog.KemGood F K g P r :=
-    fun _ _ _ _ s r' _ _ => kemOk_of_honestFail K s r' (hhonest s r')
+    fun _ _ _ _ s r' _ _ => LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain.kemOk_of_honestFail K s r' (hhonest s r')
   obtain ⟨s0, hs0_def⟩ : ∃ s0 : CryptoGames.LibsignalSM.Corr.SpqrGameState Bytes,
       ⟨fun P => (spqrV1SessionUniformCoins F K).withLog.init (CryptoGames.LibsignalSM.Corr.spqrDir P) pqr0,
         [], false⟩ = s0 := ⟨_, rfl⟩
@@ -667,7 +665,7 @@ theorem spqrTwoMsg_roundtrip (F : ShaCompress) (pqr0 : BitVec 256) :
       stB2 ≠ [] ∧ stB2.length < 2 ^ 28 ∧
       stA2 ≠ [] ∧ stA2.length < 2 ^ 28 ∧
       pqMsg1.length ≤ 64 ∧ pqMsg2.length ≤ 64 :=
-  spqrTwoMsg_roundtrip_of_honestFail F MlKem.ideal MlKem.ideal_honestFail pqr0
+  spqrTwoMsg_roundtrip_of_honestFail F MlKem.ideal LibsignalBinary.UntrustedSpecs.SpqrV1.Init.MlKem.ideal_honestFail pqr0
 
 /-- Existential form of `spqrTwoMsg_roundtrip` with opaque initial states `stA0` and `stB0` so
 callers do not unfold `spqrV1Init`. -/
@@ -702,6 +700,8 @@ namespace CryptoVerification.LibsignalCli.PqNonVacuity
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E CryptoVerification.SignalSession
 open CryptoVerification.LibsignalProtoCodec
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (modelPrims_sha512_eq_ref modelPrims_sigVerify_eq_ref)
+open LibsignalBinary.UntrustedSpecs.SignalSession (initFsState_entries wfPq_step)
 
 def K0 : LibsignalSpqrV1.MlKem := LibsignalSpqrV1.MlKem.ideal
 
@@ -829,17 +829,10 @@ open VerifiedLibraries.Common (
   p25519 edOrderL fpInv recoverXEven leBytesToNat
   EdPoint edZero edBasepoint edOnCurve edAdd edNeg edSub edSmul encodeEd
 )
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs (decodeU255 montToEdwards)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge (
-  montLiftEd signalMontLiftEd_eq montLiftEd_some_onCurve
-  isCanonicalRef_blockLevelPrims_eq xeddsaVerifyRef_blockLevelPrims_eq
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4SymbolicBridge (
-  ekAPubNat signalMontLiftEd_u9_torsionFree signalMontLiftEd_ekAPub_torsionFree
-)
-open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
-  edOnCurve_edZero edOnCurve_edBasepoint edAdd_edZero edNeg_edZero edSmul_eq_edNatSmul
-)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (decodeU255 montToEdwards)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montLiftEd signalMontLiftEd_eq montLiftEd_some_onCurve isCanonicalRef_blockLevelPrims_eq xeddsaVerifyRef_blockLevelPrims_eq)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (ekAPubNat signalMontLiftEd_u9_torsionFree signalMontLiftEd_ekAPub_torsionFree)
+open LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (edOnCurve_edZero edOnCurve_edBasepoint edAdd_edZero edNeg_edZero edSmul_eq_edNatSmul)
 
 attribute [local irreducible] fpInv recoverXEven montLiftEd montToEdwards edSmul
 
@@ -911,7 +904,7 @@ private theorem w0_block_montToEd_zero (pk : List UInt8) :
     (blockLevelPrims X0 W0).montToEd pk 0 = montLiftEd (u8Vec 32 pk) 0#8 := by
   change SignalPqxdh.montLiftEd (u8Vec 32 pk).toList (0 : UInt8).toBitVec = _
   rw [show (0 : UInt8).toBitVec = 0#8 from rfl,
-    LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge.signalMontLiftEd_eq]
+    LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.signalMontLiftEd_eq]
 
 private theorem w0_isCanonicalRef_of_some (B : SignalPqxdh.Primitives) (pk : List UInt8) (P : EdPoint)
     (hg : (pk.length == 32 && ((pk.getD 31 0 &&& 0x80) == 0) && SignalPqxdh.scalarIsInRange pk) = true)

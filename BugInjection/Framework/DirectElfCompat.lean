@@ -15,8 +15,8 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 /-!
 # Direct-ELF Compatibility Shims for `Symbolic.BugInjection`
 
-**Checked by Lean.** Bug-injection compatibility wrappers outside every promoted headline's trusted
-base. Provides `CliElfAddrs`, `resolveCliElfAddrs`, `cliProgElf`, `CliRunsToElf`, `cliRunElf`,
+Bug-injection compatibility wrappers outside every promoted headline's trusted base. Provides
+`CliElfAddrs`, `resolveCliElfAddrs`, `cliProgElf`, `CliRunsToElf`, `cliRunElf`,
 `MlKemSampleNttStuckAtElf`, and `CliReachesSampleNttStuckElf` inside
 `CryptoVerification.SignalSession` so `Symbolic.BugInjection` direct-ELF disproofs bridge cleanly
 to the `Program.pureMem` binary statements `CliRunsTo`, `cliRun`, and `CliReachesSampleNttStuck`.

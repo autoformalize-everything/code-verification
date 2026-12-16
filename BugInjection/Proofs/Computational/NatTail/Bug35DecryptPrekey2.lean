@@ -57,6 +57,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug35DecryptPrekey2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128
@@ -719,14 +720,14 @@ private theorem b35_entry_load_to_05b8 {onExit : ProcessOutcome → Prop} {pl : 
           ptsToUninit (spF + 0xd0#64) 0xbb0 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗
           CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
           DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Keep) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Keep) post) :
     Reaches onExit (pl.atomAddr bug35MdpClosureAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (rem + 3312) ∗ ptsToUninit a.pollSretPtr 48 ∗
         MdpArgsBlock pl a.futPtr a ∗ ptsToUninit (a.futPtr + 0x70#64) 0x250 ∗
         ptsToU8 (a.futPtr + 0x2c0#64) .full 0#8 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 0x4cf ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep) post := by
   apply Reaches.assert_pure (φ := 3312 ≤ rb0.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
   intro hf_le
   set spF := rb0.sp - 0xcf0#64
@@ -930,7 +931,7 @@ private theorem b35_entry_load_to_05b8 {onExit : ProcessOutcome → Prop} {pl : 
           ptsToUninit (a.futPtr + 0x2d8#64) 0x4b8 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗
           CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
           DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+          openatCap ∗ fsEntries dqFs entries ∗ Keep)
         m a hpl hctx hrt_ctx hm hs ha hsp0 hf_le (by omega) hwHead hbs360
         rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdL2)
         fun rS w1 tail352 htl352 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hsimdS => ?_)
@@ -1933,7 +1934,7 @@ theorem b35_stageA_entry_to_08a0 {onExit : ProcessOutcome → Prop} {pl : LinkPl
         (B35StageBPre m a rb0 rOut rem pa1 sa1 dqCt pm innerAddrs sd ctx
           (CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
             DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-            fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)) post) :
+            openatCap ∗ fsEntries dqFs entries ∗ Keep)) post) :
     Reaches onExit (pl.atomAddr bug35MdpClosureAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (rem + 3312) ∗ ptsToUninit a.pollSretPtr 48 ∗
         MdpArgsBlock pl a.futPtr a ∗ ptsToUninit (a.futPtr + 0x70#64) 0x250 ∗
@@ -1941,7 +1942,7 @@ theorem b35_stageA_entry_to_08a0 {onExit : ProcessOutcome → Prop} {pl : LinkPl
         PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0 ∗ Keep) post := by
   refine Reaches.mono_pre (by sep_perm)
     (b35_entry_load_to_05b8 (rem := rem) (pa0 := pa0) (sa0 := sa0)
       (dqR := dqR) (dqSess := dqSess) (dqFs := dqFs)
@@ -1956,7 +1957,7 @@ theorem b35_stageA_entry_to_08a0 {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (wHead := wHead) (w1 := w1) (tail352 := tail352)
       (Frame := CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 dqSess chSess ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ Keep)
+        openatCap ∗ fsEntries dqFs entries ∗ Keep)
       m a hpl hctx hrt_ctx hm hp ha hsp0 hf_le (by omega) (by omega) (by omega) htl352
       hpm_bnd hpm hrem_ne hrem_dec hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hsimdS
       fun paP saP rB hpaP hsaP hb1 hb2 hb3 hb4 hb5 hsimdB => ?_)

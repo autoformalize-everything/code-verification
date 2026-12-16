@@ -50,7 +50,7 @@ open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
-open LibsignalBinary.Proofs.Runtime.Defs (bcmpSpec_frameX16 bcmpSpec_frameX30)
+open LibsignalBinary.Proofs.Runtime.Defs (bcmpSpec_frameX16 bcmpSpec_frameX30 openatCap)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word speTagBaseWord isSpeStringTag PublicKeyAt SignalProtocolErrorValOwn SignalProtocolErrorAnyOwn ResultNeg2AnyErrOwn RustVecU8Own ProtoSessionData)
 open LibsignalBinary.Proofs.Cli.IoDefs (FILE_CAP IO_STEP_PHYS IO_STEP_SLOTS)
 open LibsignalBinary.Proofs.Cli.ParseDefs (decimalBytes decimalBytes_length_pos)
@@ -106,7 +106,7 @@ attribute [local simp] bcmpSpec_frameX16 bcmpSpec_frameX30 decimalSpec_frameX16 
     DirOwn m.Block selfPtr pathPtr0 dirBytes0.length .full ch0 ∗
     DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length .full ch1 ∗
     ptsTo pathPtr0 dqPath0 dirBytes0 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗ PublicKeyAt baseKeyPtr dqBk baseKey ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let grow0 := 48 * rawVecGrowOneCap ch0.length; let grow1 := 48 * rawVecGrowOneCap ch1.length
     let putPhys := Nat.max (mallocPhysCost 192) (Nat.max (reallocPhysCost grow0) (reallocPhysCost grow1))
@@ -116,7 +116,7 @@ attribute [local simp] bcmpSpec_frameX16 bcmpSpec_frameX30 decimalSpec_frameX16 
     DirOwn m.Block selfPtr pathPtr0 dirBytes0.length .full ch0' ∗
     DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length .full ch1' ∗
     ptsTo pathPtr0 dqPath0 dirBytes0 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗ PublicKeyAt baseKeyPtr dqBk baseKey ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (MARK_KYBER_AUX_PHYS + putPhys)) (slotsAvail - (MARK_KYBER_AUX_SLOTS + putSlots))
 
 #derive_abi_frames markKyberPreKeyUsedPollSpec
@@ -403,7 +403,7 @@ theorem reaches_mark_028_to_058 {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsToU64 pinBoxPtr .full selfPtr ∗ ptsToU32 (pinBoxPtr + 16#64) .full id ∗ ptsToU32 (pinBoxPtr + 20#64) .full signedId ∗
         ptsToUninit (spF + 64#64) 48 ∗ ptsToUninit (spF + 112#64) 24 ∗
         DirOwn m.Block selfPtr pathPtr0 dirBytes0.length .full ch0 ∗ ptsTo pathPtr0 dqPath0 dirBytes0 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa0 sa0)
       (∃ₛ r : MachineRegs, ∃ₛ capD : Nat, ∃ₛ bufD : BitVec 64,
         ⌜(r.x19 = pinBoxPtr ∧ r.x20 = sretPtr ∧ r.x23 = BitVec.zeroExtend 64 id ∧ r.x24 = bufD ∧
           r.x26 = selfPtr ∧ r.x28 = BitVec.zeroExtend 64 signedId ∧ r.x29 = spF + 144#64 ∧ r.sp = spF) ∧
@@ -415,7 +415,7 @@ theorem reaches_mark_028_to_058 {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsToU64 (spF + 128#64) .full (BitVec.ofNat 64 nm.length) ∗
         ptsTo bufD .full nm ∗ ptsToUninit (bufD + BitVec.ofNat 64 nm.length) (capD - nm.length) ∗ m.Block bufD capD ∗
         DirOwn m.Block selfPtr pathPtr0 dirBytes0.length .full ch0 ∗ ptsTo pathPtr0 dqPath0 dirBytes0 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap (pa0 - DECIMAL_PHYS - DIR_GET_PHYS) (sa0 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap (pa0 - DECIMAL_PHYS - DIR_GET_PHYS) (sa0 - DECIMAL_SLOTS - DIR_GET_SLOTS)) := by
   have hcode : ctx ⊢ CodeAtomLoaded markKyberPreKeyUsedPollAtom pl :=
     hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart3; sep_cancel)
   have hv40 := hpl.no_veneers markKyberPreKeyUsedPollAtom.id 0x40; have hv54 := hpl.no_veneers markKyberPreKeyUsedPollAtom.id 0x54

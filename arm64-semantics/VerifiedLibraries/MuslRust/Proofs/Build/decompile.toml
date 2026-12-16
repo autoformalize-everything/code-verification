@@ -1,0 +1,819 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`, `With`) decompilation
+# configuration for `VerifiedLibraries/MuslRust`.
+
+base_dir = "../.."
+atoms = "Generated/MuslRustAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_l2 = true
+v4_emit_with = true
+v4_cc_table = "muslCcTable"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 0, lean_expr = "cc0_0" },
+  { id = 1, gpr_args = 0, gpr_rets = 1, lean_expr = "cc0_1" },
+  { id = 2, gpr_args = 1, gpr_rets = 0, lean_expr = "cc1_0" },
+  { id = 3, gpr_args = 1, gpr_rets = 1, lean_expr = "cc1_1" },
+  { id = 4, gpr_args = 2, gpr_rets = 0, lean_expr = "cc2_0" },
+  { id = 5, gpr_args = 2, gpr_rets = 1, lean_expr = "cc2_1" },
+  { id = 6, gpr_args = 3, gpr_rets = 0, lean_expr = "cc3_0" },
+  { id = 7, gpr_args = 3, gpr_rets = 1, lean_expr = "cc3_1" },
+  { id = 8, gpr_args = 4, gpr_rets = 0, lean_expr = "cc4_0" },
+  { id = 9, gpr_args = 4, gpr_rets = 1, lean_expr = "cc4_1" },
+  { id = 10, gpr_args = 5, gpr_rets = 1, lean_expr = "cc5_1" },
+  { id = 11, gpr_args = 6, gpr_rets = 1, lean_expr = "cc6_1" },
+  { id = 12, gpr_args = 7, gpr_rets = 1, lean_expr = "cc7_1" },
+]
+
+[[fn]]
+atom = "memcpy"
+fn_name = "memcpy"
+out = "MemcpyDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+
+[[fn]]
+atom = "memmove"
+fn_name = "memmove"
+out = "MemmoveDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["memcpy:3:1"]
+
+[[fn]]
+atom = "strlen"
+fn_name = "strlen"
+out = "StrlenDecomp.lean"
+args = "x0"
+ret = "x0"
+
+[[fn]]
+atom = "vm_wait"
+fn_name = "vmWait"
+out = "VmWaitDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "mremap_vm_wait"
+fn_name = "mremapVmWait"
+out = "MremapVmWaitDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "munmap_vm_wait"
+fn_name = "munmapVmWait"
+out = "MunmapVmWaitDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "errno_location"
+fn_name = "errnoLocation"
+out = "ErrnoLocationDecomp.lean"
+v4_no_tpidr = false
+args = ""
+ret = "x0"
+
+[[fn]]
+atom = "syscall_ret"
+fn_name = "syscallRetFast"
+out = "SyscallRetFastDecomp.lean"
+args = "x0"
+ret = "x0"
+v4_dead_offsets = [36]
+
+[[fn]]
+atom = "syscall_ret"
+fn_name = "syscallRetFull"
+out = "SyscallRetFullDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["___errno_location:0:1"]
+
+[[fn]]
+atom = "memcmp"
+fn_name = "memcmp"
+out = "MemcmpDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+
+[[fn]]
+atom = "bcmp"
+fn_name = "bcmp"
+out = "BcmpDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["memcmp:3:1"]
+
+[[fn]]
+atom = "get_handler_set"
+fn_name = "getHandlerSet"
+out = "GetHandlerSetDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["memcpy:3:1"]
+
+[[fn]]
+atom = "sigaction"
+fn_name = "sigaction"
+out = "SigactionDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+v4_dead_offsets = [68, 88]
+call_sigs = ["__libc_sigaction:3:1"]
+
+[[fn]]
+atom = "sysv_signal"
+fn_name = "sysvSignal"
+out = "SysvSignalDecomp.lean"
+args = "x0,x1"
+ret = "x0"
+call_sigs = ["__sigaction:3:1"]
+
+[[fn]]
+atom = "exit"
+fn_name = "exit"
+out = "ExitDecomp.lean"
+v4_no_tpidr = false
+args = "x0,x1,x2,x3,x4,x5"
+ret = "x0"
+
+[[fn]]
+atom = "lock"
+fn_name = "lock"
+out = "LockDecomp.lean"
+args = "x0"
+ret = ""
+v4_dead_offsets = [28]
+
+[[fn]]
+atom = "unlock"
+fn_name = "unlock"
+out = "UnlockDecomp.lean"
+args = "x0"
+ret = ""
+v4_dead_offsets = [16]
+
+[[fn]]
+atom = "sysconf"
+fn_name = "sysconf"
+out = "SysconfDecomp.lean"
+args = "x0"
+ret = "x0"
+v4_dead_offsets = [116, 120, 144, 192, 224, 316, 328, 540]
+
+[[fn]]
+atom = "getauxval"
+fn_name = "getauxval"
+out = "GetauxvalDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["___errno_location:0:1"]
+
+[[fn]]
+atom = "syscall_cp"
+fn_name = "syscallCp"
+out = "SyscallCpDecomp.lean"
+args = "x0,x1,x2,x3,x4,x5,x6"
+ret = "x0"
+call_sigs = ["__syscall_cp_c:7:1"]
+
+[[fn]]
+atom = "read"
+fn_name = "read"
+out = "ReadDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["__syscall_cp:7:1", "__syscall_ret:1:1"]
+v4_callee_stacks = ["__syscall_ret:32"]
+
+[[fn]]
+atom = "write"
+fn_name = "write"
+out = "WriteDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["__syscall_cp:7:1", "__syscall_ret:1:1"]
+v4_callee_stacks = ["__syscall_ret:32"]
+
+[[fn]]
+atom = "poll"
+fn_name = "poll"
+out = "PollDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["__syscall_cp:7:1", "__syscall_ret:1:1"]
+v4_callee_stacks = ["__syscall_ret:32"]
+
+[[fn]]
+atom = "abort"
+fn_name = "abort"
+out = "AbortDecomp.lean"
+args = ""
+ret = ""
+v4_dead_offsets = [16]
+call_sigs = ["raise:1:1"]
+v4_callee_stacks = ["raise:192"]
+
+[[fn]]
+atom = "ofl_lock"
+fn_name = "oflLock"
+out = "OflLockDecomp.lean"
+args = ""
+ret = "x0"
+call_sigs = ["__lock:1:0"]
+
+[[fn]]
+atom = "close_file"
+fn_name = "closeFileNull"
+out = "CloseFileNullDecomp.lean"
+args = "x0"
+ret = ""
+v4_dead_offsets = [4]
+
+[[fn]]
+atom = "close_file"
+fn_name = "closeFile"
+out = "CloseFileDecomp.lean"
+args = "x0"
+ret = ""
+v4_dead_offsets = [44, 76, 108]
+
+[[fn]]
+atom = "libc_start_main_init"
+fn_name = "libcStartMainInit"
+out = "LibcStartMainInitDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "init_ssp"
+fn_name = "initSsp"
+out = "InitSspDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "funcs_on_exit"
+fn_name = "funcsOnExit"
+out = "FuncsOnExitDecomp.lean"
+args = ""
+ret = ""
+
+[[fn]]
+atom = "copy_tls"
+fn_name = "copyTls"
+out = "CopyTlsDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["memcpy:3:1"]
+
+# ---- ProofLib V4 synthesized certs (`v4_mode = "synth"` / `"musl"`) ----
+
+[[fn]]
+v4_mode = "synth"
+v4_bridge_kind = "none"
+v4_no_tpidr = false
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "exit_exitAtom"
+fn_name = "exit_exit"
+out = "ExitV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 2
+v4_frame_size = 32
+v4_max_callee_stack = 48
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [36]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "__funcs_on_exit", weak = true },
+  { sym_id = 1, cc_id = 0, stack_need = 32, target_kind = "sym", sym = "__libc_exit_fini", weak = true },
+  { sym_id = 2, cc_id = 0, stack_need = 48, target_kind = "sym", sym = "__stdio_exit", weak = true },
+  { sym_id = 3, cc_id = 2, stack_need = 0, target_kind = "sym", sym = "_Exit" },
+]
+
+# ---- AbortV4 (4 atoms) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "block_app_sigsAtom"
+fn_name = "blockAppSigs"
+out = "AbortV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 3
+v4_frame_size = 0
+v4_chunks = []
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "block:7" },
+]
+v4_musl_svc_calls = [
+  { off = 24, sym_id = 1, cc_id = 10, arg_locs = ["x8", "x0", "x1", "x2", "x3"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "block_all_sigsAtom"
+fn_name = "blockAllSigs"
+out = "AbortV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 3
+v4_frame_size = 0
+v4_chunks = []
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "block:6" },
+]
+v4_musl_svc_calls = [
+  { off = 24, sym_id = 1, cc_id = 10, arg_locs = ["x8", "x0", "x1", "x2", "x3"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "restore_sigsAtom"
+fn_name = "restoreSigs"
+out = "AbortV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 3
+v4_frame_size = 0
+v4_chunks = []
+v4_musl_svc_calls = [
+  { off = 20, sym_id = 0, cc_id = 10, arg_locs = ["x8", "x0", "x1", "x2", "x3"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "raiseAtom"
+fn_name = "raise"
+out = "AbortV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 3
+v4_frame_size = 160
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved", "saved", "saved", "local:0:128"]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "__block_app_sigs" },
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+  { sym_id = 2, cc_id = 3, stack_need = 0, target_kind = "sym", sym = "__restore_sigs" },
+]
+v4_musl_svc_calls = [
+  { off = 44, sym_id = 3, cc_id = 7, arg_locs = ["x8", "x0", "x1"], exiting = false },
+]
+
+# ---- IoSyscallsV4 (2 atoms) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "syscall_cp_cAtom"
+fn_name = "syscall_cp_c"
+out = "IoSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 12
+v4_frame_size = 0
+v4_chunks = []
+v4_musl_svc_calls = [
+  { off = 0x1c, sym_id = 1, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3", "x4", "x5"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "sigaltstackAtom"
+v4_atom_expr = "sigaltstackLiveAtom"
+v4_slice_prefix = 60
+fn_name = "sigaltstack"
+out = "IoSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 5
+v4_frame_size = 16
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [60, 84]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_musl_svc_calls = [
+  { off = 44, sym_id = 1, cc_id = 1, arg_locs = ["x8", "x0", "x1"], exiting = false },
+]
+
+# ---- MemsetV4 (1 atom) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "memsetAtom"
+fn_name = "memset"
+out = "MemsetV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 7
+v4_frame_size = 0
+v4_chunks = []
+
+# ---- SigactionLibcV4 (1 atom) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "libc_sigactionAtom"
+v4_atom_expr = "libcSigactionSplitAtom"
+v4_reloc_renames = [
+  { off = 0x138, sym = "__memcpy_138" },
+  { off = 0x1a0, sym = "__memcpy_1a0" },
+]
+fn_name = "libcSigaction"
+out = "SigactionLibcV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 7
+v4_frame_size = 112
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:64"]
+v4_spills = ["0:-64:64"]
+v4_extra_block_starts = [0x80, 0x90, 0x98, 0xa8]
+v4_callees = [
+  { sym_id = 1, cc_id = 7, stack_need = 0, target_kind = "sym", sym = "__memcpy_138" },
+  { sym_id = 2, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+  { sym_id = 3, cc_id = 7, stack_need = 0, target_kind = "sym", sym = "__memcpy_1a0" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "sigaction:6" },
+  { sym_id = 11, target_kind = "sym", target_name = "__libc", addend = 1 },
+  { sym_id = 12, target_kind = "atom", target_name = "sigaction:7" },
+  { sym_id = 13, target_kind = "sym", target_name = "__eintr_valid_flag" },
+  { sym_id = 14, target_kind = "sym", target_name = "__restore" },
+  { sym_id = 15, target_kind = "sym", target_name = "__restore_rt" },
+]
+v4_musl_svc_calls = [
+  { off = 212, sym_id = 20, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3"], exiting = false },
+  { off = 344, sym_id = 21, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3"], exiting = false },
+]
+
+# ---- StartupExitV4 (1 atom) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "stdio_exitAtom"
+v4_atom_expr = "stdio_exitNoLoopAtom"
+v4_reloc_renames = [
+  { off = 0x1c, sym = "__dead_close_file_1c" },
+]
+fn_name = "stdio_exit_noLoop"
+out = "StartupExitV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 0
+v4_frame_size = 32
+v4_max_callee_stack = 16
+v4_chunks = ["saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [28]
+v4_callees = [
+  { sym_id = 0, cc_id = 1, stack_need = 16, target_kind = "sym", sym = "__ofl_lock" },
+  { sym_id = 1, cc_id = 2, stack_need = 0, target_kind = "atom", atom_name = "__stdio_exit:3" },
+  { sym_id = 2, cc_id = 2, stack_need = 32, target_kind = "atom", atom_name = "__stdio_exit:3" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "sym", target_name = "__stdin_used", weak = true },
+  { sym_id = 11, target_kind = "sym", target_name = "__stdout_used", weak = true },
+  { sym_id = 12, target_kind = "sym", target_name = "__stderr_used", weak = true },
+]
+
+# ---- StartupMainV4 (3 atoms) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "start_cAtom"
+fn_name = "startC"
+out = "StartupMainV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 3
+v4_frame_size = 0
+v4_chunks = []
+v4_callees = [
+  { sym_id = 1, cc_id = 11, stack_need = 0, target_kind = "sym", sym = "__libc_start_main" },
+]
+v4_musl_got_refs = [
+  { sym_id = 10, got_page_sym = 11, target_kind = "sym", target_name = "_fini", weak = true },
+  { sym_id = 12, got_page_sym = 13, target_kind = "sym", target_name = "_init", weak = true },
+  { sym_id = 14, got_page_sym = 15, target_kind = "sym", target_name = "main" },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "libc_start_main_stage2Atom"
+fn_name = "libcStartMainStage2"
+out = "StartupMainV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 6
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [60]
+v4_callees = [
+  { sym_id = 1, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "__libc_start_init", weak = true },
+  { sym_id = 2, cc_id = 2, stack_need = 0, target_kind = "sym", sym = "exit" },
+]
+v4_musl_ind_calls = [
+  { off = 52, cc_id = 7, stack_need = 0 },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "libc_start_mainAtom"
+fn_name = "libcStartMain"
+out = "StartupMainV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 11
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:8"]
+v4_callees = [
+  { sym_id = 1, cc_id = 4, stack_need = 0, target_kind = "sym", sym = "__init_libc" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "__libc_start_main:8" },
+]
+v4_musl_ind_calls = [
+  { off = 80, cc_id = 7, stack_need = 0 },
+]
+
+# ---- StartupTlsBaseV4 (4 atoms) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "initAtom"
+v4_append_atoms = ["crtn_init_s3Atom"]
+v4_atom_expr = "initMergedAtom"
+fn_name = "initMerged"
+out = "StartupTlsBaseV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "finiAtom"
+v4_append_atoms = ["crtn_fini_s4Atom"]
+v4_atom_expr = "finiMergedAtom"
+fn_name = "finiMerged"
+out = "StartupTlsBaseV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 0
+v4_frame_size = 16
+v4_chunks = ["saved", "saved"]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "do_initAtom"
+v4_atom_expr = "doInitLiveAtom"
+v4_reloc_renames = [
+  { off = 0x30, sym = "__dead_0x30", weak = true },
+]
+fn_name = "do_init"
+out = "StartupTlsBaseV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 0
+v4_frame_size = 0
+v4_chunks = []
+v4_dead_offsets = [32]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "crtbegin:6" },
+]
+v4_musl_got_refs = [
+  { sym_id = 1, got_page_sym = 2, target_kind = "sym", target_name = "__register_frame_info", weak = true },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "do_finiAtom"
+v4_atom_expr = "doFiniLiveAtom"
+v4_reloc_renames = [
+  { off = 0x30, sym = "__dead_0x30", weak = true },
+  { off = 0x4c, sym = "__dead_0x4c", weak = true },
+  { off = 0x64, sym = "__dead_0x64", weak = true },
+]
+fn_name = "do_fini"
+out = "StartupTlsBaseV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 0
+v4_frame_size = 0
+v4_chunks = []
+v4_dead_offsets = [32, 92]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "atom", target_name = "crtbegin:5" },
+]
+v4_musl_got_refs = [
+  { sym_id = 1, got_page_sym = 2, target_kind = "sym", target_name = "__cxa_finalize", weak = true },
+  { sym_id = 3, got_page_sym = 4, target_kind = "sym", target_name = "__deregister_frame_info", weak = true },
+]
+
+# ---- StaticInitTlsV4 (1 atom) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "init_tlsAtom"
+fn_name = "init_tls"
+out = "StaticInitTlsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 2
+v4_frame_size = 16
+v4_max_callee_stack = 80
+v4_chunks = ["saved", "saved"]
+v4_dead_offsets = [124, 320, 352, 372, 420]
+v4_extra_block_starts = [392]
+v4_callees = [
+  { sym_id = 0, cc_id = 3, stack_need = 80, target_kind = "sym", sym = "__copy_tls" },
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__init_tp" },
+]
+v4_data_refs = [
+  { sym_id = 2, target_kind = "sym", target_name = "__default_stacksize" },
+  { sym_id = 3, target_kind = "atom", target_name = "__init_tls:7" },
+  { sym_id = 4, target_kind = "sym", target_name = "__libc" },
+  { sym_id = 5, target_kind = "atom", target_name = "__init_tls:6" },
+]
+v4_musl_got_refs = [
+  { sym_id = 6, got_page_sym = 7, target_kind = "sym", target_name = "_DYNAMIC", weak = true },
+]
+
+# ---- InitLibcV4 (1 atom) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "init_libcAtom"
+fn_name = "init_libc"
+out = "InitLibcV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 4
+v4_frame_size = 400
+v4_max_callee_stack = 96
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:56", "local:0:304"]
+v4_dead_offsets = [212, 288]
+v4_extra_block_starts = [264, 268]
+v4_callees = [
+  { sym_id = 1, cc_id = 7, stack_need = 0, target_kind = "sym", sym = "memset" },
+  { sym_id = 2, cc_id = 2, stack_need = 96, target_kind = "sym", sym = "__init_tls" },
+  { sym_id = 3, cc_id = 2, stack_need = 0, target_kind = "sym", sym = "__init_ssp", weak = true },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "sym", target_name = "__libc" },
+  { sym_id = 11, target_kind = "sym", target_name = "__hwcap" },
+  { sym_id = 12, target_kind = "sym", target_name = "__sysinfo" },
+]
+v4_musl_got_refs = [
+  { sym_id = 20, got_page_sym = 21, target_kind = "sym", target_name = "__environ" },
+  { sym_id = 22, got_page_sym = 23, target_kind = "sym", target_name = "__progname_full" },
+  { sym_id = 24, got_page_sym = 25, target_kind = "sym", target_name = "__progname" },
+]
+
+# ---- VmSyscallsV4 (5 atoms) ----
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "mprotectAtom"
+fn_name = "mprotect"
+out = "VmSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 7
+v4_frame_size = 16
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved"]
+v4_callees = [
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "sym", target_name = "__libc", addend = 48 },
+]
+v4_musl_svc_calls = [
+  { off = 0x38, sym_id = 2, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "munmapAtom"
+fn_name = "munmap"
+out = "VmSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 5
+v4_frame_size = 32
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "__vm_wait", weak = true },
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_musl_svc_calls = [
+  { off = 0x24, sym_id = 2, cc_id = 1, arg_locs = ["x8", "x0", "x1"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "mremapAtom"
+fn_name = "mremap"
+out = "VmSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 10
+v4_frame_size = 112
+v4_max_callee_stack = 32
+v4_chunks = ["saved", "saved", "saved", "pad:80", "local:0:8"]
+v4_dead_offsets = [68, 92]
+v4_callees = [
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_musl_svc_calls = [
+  { off = 0x30, sym_id = 2, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3", "x4"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "mmapAtom"
+v4_atom_expr = "mmapMaskAtom"
+v4_reloc_renames = [
+  { off = 0x7c, sym = "__mmap_dead_7c" },
+  { off = 0x94, sym = "__mmap_dead_94" },
+]
+fn_name = "mmapAnon"
+out = "VmSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 11
+v4_frame_size = 64
+v4_max_callee_stack = 0
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "pad:16"]
+v4_dead_offsets = [124, 148, 168]
+v4_callees = [
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_musl_svc_calls = [
+  { off = 0x4c, sym_id = 2, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3", "x4", "x5"], exiting = false },
+]
+
+[[fn]]
+v4_mode = "musl"
+extra_imports = ["VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge", "VerifiedLibraries.MuslRust.Proofs.V4.CcTable", "VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews"]
+open = ["VerifiedLibraries.MuslRust.V4"]
+atom = "mmapAtom"
+v4_atom_expr = "mmapMaskAtom"
+v4_reloc_renames = [
+  { off = 0x7c, sym = "__mmap_dead_7c" },
+  { off = 0x94, sym = "__mmap_dead_94" },
+]
+fn_name = "mmapFixed"
+out = "VmSyscallsV4.lean"
+namespace = "VerifiedLibraries.MuslRust.V4"
+v4_cc_id = 11
+v4_frame_size = 64
+v4_max_callee_stack = 0
+v4_skip_cert1 = true
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "local:0:16"]
+v4_dead_offsets = [92, 124, 148]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "__vm_wait", weak = true },
+  { sym_id = 1, cc_id = 3, stack_need = 32, target_kind = "sym", sym = "__syscall_ret" },
+]
+v4_musl_svc_calls = [
+  { off = 76, sym_id = 2, cc_id = 1, arg_locs = ["x8", "x0", "x1", "x2", "x3", "x4", "x5"], exiting = false },
+]

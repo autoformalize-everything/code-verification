@@ -19,6 +19,7 @@
 # 1. The machine itself: the engine, its proof library and generated code.
 [group 1]
 Arm64.*
+AsmCore.*
 ProofLib.*
 GeneratedLean.*
 # Engine `mallocng` build-generated object module (gitignored in `arm64-semantics`).
@@ -62,12 +63,14 @@ LibsignalBinary.Specifications.SignalSession.CliElf
 # Rust type layouts, hashbrown internals and vtable slots taken from the compiled binary.
 LibsignalBinary.Proofs.AsmConstants
 LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 
 # 5. Not specifications: proofs, theorems, tests and the computational development. A trusted
 # statement must not rest on any of their definitions. Denied as whole trees for the statement
 # run; the checker has no default deny, so a module outside every pattern here is not denied.
 [group 5]
 LibsignalBinary.Proofs.*
+LibsignalBinary.UntrustedSpecs.*
 LibsignalBinary.SpecAudit.*
 LibsignalBinary.Cli
 LibsignalBinary.Heap.*

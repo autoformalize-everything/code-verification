@@ -9,39 +9,12 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKeyDefs
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
-
-set_option warningAsError false
-
-public section
-
-set_option autoImplicit false
 
 /-!
 # Closed-Form Session-Model Definitions for `consume_message_key`
 
-Pure ratchet-model definitions (`chainStepN`, `skippedKeys`, `ChainsOk`) separated from machine-level
-imports.
+**Checked by Lean.** Backward-compatibility re-export of `chainStepN`, `skippedKeys`, and
+`ChainsOk` from `LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKeyDefs`.
 -/
-
-namespace CryptoVerification.SessionModel
-
-open CryptoGames CryptoGames.HMAC CryptoGames.HKDF CryptoGames.LibsignalSession
-/-- Iterated chain-key step (`n` applications of `nextChainKey` without `u32::MAX` overflow checks). -/
-@[expose] def chainStepN (F : ShaCompress) : ℕ → ChainKey → ChainKey
-  | 0, ck => ck
-  | n + 1, ck =>
-    chainStepN F n ⟨bytesToKey32 (Ratchet.chainHmac F ck.key Ratchet.chainKeySeed), ck.index + 1⟩
-
-/-- Skipped message keys generated across `n` chain steps from `ck`, ordered newest first. -/
-@[expose] def skippedKeys (F : ShaCompress) : ℕ → ChainKey → List MessageKeyGenerator
-  | 0, _ => []
-  | n + 1, ck =>
-    skippedKeys F n ⟨bytesToKey32 (Ratchet.chainHmac F ck.key Ratchet.chainKeySeed), ck.index + 1⟩ ++
-      [ck.messageKeys F]
-
-/-- Representation invariant: each receiver chain holds at most `maxMessageKeys` (2000) non-empty seeds. -/
-@[expose] def ChainsOk (st : RatchetState) : Prop :=
-  ∀ c ∈ st.receiverChains, c.messageKeys.length ≤ maxMessageKeys ∧ ∀ k ∈ c.messageKeys, k.seed ≠ []
-
-end CryptoVerification.SessionModel

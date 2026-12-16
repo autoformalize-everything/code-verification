@@ -47,8 +47,7 @@ open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (Ext stepAIface v ext_refl_wk ex
   eLet eCaseOpt eCaseSum eAny letV bindV caseOptV
   exprCostUB_eLet exprCostUB_eCaseOpt exprCostUB_eCaseSum exprCostUB_eAny
   orE eval_orE isSomeE eval_isSomeE liftP_pure liftP_bind)
-open Computational.Proofs.E2E.Dsl.SmReachInv (SmReachBounded DrvSmReachInv
-  smReachBounded_oracleImplR drvSmReachInv_bhE2EStepLocalSm)
+open Computational.Proofs.E2E.Dsl.SmReachInv (SmReachBounded smReachBounded_oracleImplR)
 open Computational.Proofs.E2E.Dsl.M2Interfaces (DrSessionSimIface e2eGsEnc smQdec_smQenc)
 open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eMirrorPrinEntryTy e2eMirrorBaseEnc
   e2eInstMetaTy e2eInstMetaEnc e2eInstMetaDec_e2eInstMetaEnc e2eModelInstTy e2eModelInstEnc
@@ -118,8 +117,7 @@ theorem eval_corrTblOfListE_apply (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
   apply List.any_congr rfl; intro x
   by_cases hx : u = x
   · subst hx; simp
-  · have hval : u.val ≠ x.val := fun hv => hx (Fin.ext hv)
-    simp [hval, hx]
+  · simp [show u.val ≠ x.val from fun hv => hx (Fin.ext hv), hx]
 
 theorem cost_corrTblOfListE (nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (corrPrinsE : Expr Ops' Γ (.list (FinT S.N_id))) :
@@ -193,10 +191,9 @@ theorem cost_instIkACorrListE (nCorr nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (prinsE : Expr Ops' Γ (.list (e2eMirrorPrinEntryTy S))) :
     (instIkACorrListE nCorr nPrins sidE ikAPkE corrPrinsE prinsE).cost ≤
       sidE.cost + ikAPkE.cost + corrPrinsE.cost + prinsE.cost + 140 * nCorr + 160 * nPrins + 150 := by
-  unfold instIkACorrListE
   have h1 := cost_instIkACorrTblE nPrins sidE ikAPkE (corrTblOfListE nCorr corrPrinsE) prinsE
   have h2 := cost_corrTblOfListE nCorr corrPrinsE
-  omega
+  unfold instIkACorrListE; omega
 
 /-- Evaluates per-instance cleanliness `bhE2EDrvInstClean σ i` (`DEV-C17`) over `e2eDrvStateTy`. -/
 @[expose] def drvInstCleanDrvStateE (qStart nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -212,7 +209,6 @@ theorem cost_instIkACorrListE (nCorr nPrins : ℕ) {Γ : List (Ty (e2eSig ℓ))}
         .and (.and (isSomeE (initPrinOptE (.fst (v d)))) (.not (.fst (.snd (v im)))))
           (respNotRevealedE nCorr (v im) (.fst (v args)))
 
-set_option linter.unusedSimpArgs false in
 theorem eval_drvInstCleanDrvStateE (qStart nCorr : ℕ) (σ : BHE2EDrvState S ℓ) (i : ℕ)
     (hinstLen : σ.insts.length ≤ qStart) (hmetaLen : σ.instMeta.length ≤ qStart)
     (hrevLen : σ.revealedSpks.length ≤ nCorr)
@@ -230,24 +226,19 @@ theorem eval_drvInstCleanDrvStateE (qStart nCorr : ℕ) (σ : BHE2EDrvState S �
   have hM : (σ.instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by simp [hmetaLen]
   unfold drvInstCleanDrvStateE bhE2EDrvInstClean
   simp only [eLet, eCaseOpt, Expr.eval]
-  rw [eval_listGetOptE qStart _ _ _ (by simpa [v, Ext.wk, Expr.eval, Env.get, eval_v_refl,
-    env_get_zero, hinsts] using hI)]
-  simp only [v, Ext.wk, Expr.eval, Env.get, eval_v_refl, env_get_zero, hinsts, hix,
-    List.getElem?_map]
-  rcases hd : σ.insts[i]? with _ | d
+  rw [eval_listGetOptE qStart _ _ _ (by simpa [v, Ext.wk, Expr.eval, Env.get, hinsts] using hI)]
+  simp only [v, Ext.wk, Expr.eval, Env.get, hinsts, hix, List.getElem?_map]
+  rcases σ.insts[i]? with _ | d
   · rfl
   · simp only [Option.map]
-    rw [eval_listGetOptE qStart _ _ _ (by simpa [v, Ext.wk, Expr.eval, Env.get, eval_v_refl,
-      env_get_zero, hmetas] using hM)]
-    simp only [v, Ext.wk, Expr.eval, Env.get, eval_v_refl, env_get_zero, hmetas, hix,
-      List.getElem?_map]
-    rcases him : σ.instMeta[i]? with _ | im
+    rw [eval_listGetOptE qStart _ _ _ (by simpa [v, Ext.wk, Expr.eval, Env.get, hmetas] using hM)]
+    simp only [Expr.eval, Env.get, hmetas, List.getElem?_map]
+    rcases σ.instMeta[i]? with _ | im
     · rfl
-    · simp only [Option.map, Expr.eval, eval_isSomeE, eval_initPrinOptVal, v, Ext.wk, Env.get,
-        eval_v_refl, env_get_zero, e2eModelInstEnc, e2eInstMetaEnc, sidOfV_sidV]
+    · simp only [Option.map, Expr.eval, Env.get, eval_isSomeE, eval_initPrinOptVal,
+        e2eModelInstEnc, e2eInstMetaEnc, sidOfV_sidV]
       rw [eval_respNotRevealedE nCorr _ _ _ (im := im) (revSpks := σ.revealedSpks)
-        (by simp [v, Ext.wk, Expr.eval, Env.get, eval_v_refl, env_get_zero, e2eInstMetaEnc])
-        (by simp [v, Ext.wk, Expr.eval, Env.get, eval_v_refl, env_get_zero, hrev]) hrevLen]
+        (by simp [Expr.eval, e2eInstMetaEnc]) (by simp [Expr.eval, hrev]) hrevLen]
       rfl
 
 theorem cost_drvInstCleanDrvStateE (qStart nCorr : ℕ) {Γ : List (Ty (e2eSig ℓ))}
@@ -273,27 +264,6 @@ theorem cost_drvInstCleanDrvStateE (qStart nCorr : ℕ) {Γ : List (Ty (e2eSig �
   simp only [isSomeE, initPrinOptE, eLet, eCaseOpt, eCaseSum, Expr.cost,
     Computational.Proofs.E2E.Dsl.PqxdhSimTypes.cost_v] at hg1 hg2 hrn ⊢
   omega
-
-def tblSetSlotE {Γ : List (Ty (e2eSig ℓ))} (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ)))
-    (idxE : Expr Ops' Γ .nat) (valE : Expr Ops' Γ (instSlotTy ℓ)) :
-    Expr Ops' Γ (.tbl (instSlotTy ℓ)) :=
-  .tset tblE idxE valE
-
-private theorem eval_tblSetSlotE {Γ : List (Ty (e2eSig ℓ))}
-    (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ))) (idxE : Expr Ops' Γ .nat)
-    (valE : Expr Ops' Γ (instSlotTy ℓ)) (ρ : Env Γ)
-    (insts : List (BHModelInst S ℓ)) (i : ℕ) (d' : BHModelInst S ℓ)
-    (htbl : tblE.eval ρ = encodeInstTbl insts) (hidx : idxE.eval ρ = i)
-    (hval : valE.eval ρ = instSlotOfModelInst d') (hi : i < insts.length) :
-    (tblSetSlotE tblE idxE valE).eval ρ = encodeInstTbl (insts.set i d') := by
-  simp only [tblSetSlotE, Expr.eval, hidx, hval, htbl]
-  exact tset_encodeInstTbl insts i d' hi
-
-private theorem cost_tblSetSlotE {Γ : List (Ty (e2eSig ℓ))}
-    (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ))) (idxE : Expr Ops' Γ .nat)
-    (valE : Expr Ops' Γ (instSlotTy ℓ)) :
-    (tblSetSlotE tblE idxE valE).cost ≤ tblE.cost + idxE.cost + valE.cost + 128 :=
-  Nat.le_refl _
 
 @[expose] def modelInstToHmE {Γ : List (Ty (e2eSig ℓ))}
     (dE : Expr Ops' Γ (e2eModelInstTy S ℓ)) (imE : Expr Ops' Γ (e2eInstMetaTy S ℓ)) :
@@ -358,7 +328,7 @@ private theorem cost_slotHmToModelInstE {Γ : List (Ty (e2eSig ℓ))}
   dsimp only [slotHmToModelInstE, Expr.v0, Expr.cost]; omega
 
 attribute [local irreducible] corrTblOfListE instIkACorrTblE instIkACorrListE
-  drvInstCleanDrvStateE tblSetSlotE modelInstToHmE modelInstToSlotE slotHmToModelInstE
+  drvInstCleanDrvStateE modelInstToHmE modelInstToSlotE slotHmToModelInstE
 
 end DriverExprs
 
@@ -376,73 +346,60 @@ local notation "SmDom'" =>
 @[simp] private theorem cost_v {Γ Δ : List (Ty (e2eSig ℓ))} [Ext Γ Δ] {τ : Ty (e2eSig ℓ)}
     (x : Var Γ τ) : (v (O := Ops') (Δ := Δ) x).cost = 1 := rfl
 
-private theorem le_add_letV {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)} {acc B : ℕ}
-    (e : Expr Ops' Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ)
+section CompHelpers
+variable {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
+  {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
+
+private theorem le_add_letV {acc B : ℕ} (e : Expr Ops' Γ τ)
+    (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ)
     (hk : ∀ x, (acc + 2 + e.cost) + (k x).cost ≤ B) : acc + (letV e k).cost ≤ B := by
   have := hk .zero; dsimp only [letV, Comp.cost]; omega
 
-private theorem le_add_letV_of {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)} {acc C₀ B : ℕ}
-    (e : Expr Ops' Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (he : e.cost ≤ C₀)
+private theorem le_add_letV_of {acc C₀ B : ℕ} (e : Expr Ops' Γ τ)
+    (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (he : e.cost ≤ C₀)
     (hk : ∀ x, (acc + 2 + C₀) + (k x).cost ≤ B) : acc + (letV e k).cost ≤ B := by
   have := hk .zero; dsimp only [letV, Comp.cost]; omega
 
-private theorem le_add_bindV_of {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)} {acc C₀ B : ℕ}
-    (c : Comp Ops' I Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (hc : c.cost ≤ C₀)
+private theorem le_add_bindV_of {acc C₀ B : ℕ} (c : Comp Ops' I Γ τ)
+    (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (hc : c.cost ≤ C₀)
     (hk : ∀ x, (acc + 1 + C₀) + (k x).cost ≤ B) : acc + (bindV c k).cost ≤ B := by
   have := hk .zero; dsimp only [bindV, Comp.cost]; omega
 
-private theorem le_add_caseOptV_of {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)} {acc C₀ B : ℕ}
-    (e : Expr Ops' Γ (.opt τ)) (n : Comp Ops' I Γ υ)
-    (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (he : e.cost ≤ C₀)
+private theorem le_add_caseOptV_of {acc C₀ B : ℕ} (e : Expr Ops' Γ (.opt τ))
+    (n : Comp Ops' I Γ υ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (he : e.cost ≤ C₀)
     (hn : (acc + 1 + C₀) + n.cost ≤ B) (hk : ∀ x, (acc + 1 + C₀) + (k x).cost ≤ B) :
     acc + (caseOptV e n k).cost ≤ B := by
   have := hk .zero; dsimp only [caseOptV, Comp.cost]; omega
 
-private theorem le_add_ite {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {υ : Ty (e2eSig ℓ)} {acc B : ℕ}
-    (b : Expr Ops' Γ .bool) (t f : Comp Ops' I Γ υ)
+private theorem le_add_ite {acc B : ℕ} (b : Expr Ops' Γ .bool) (t f : Comp Ops' I Γ υ)
     (ht : (acc + 1 + b.cost) + t.cost ≤ B) (hf : (acc + 1 + b.cost) + f.cost ≤ B) :
     acc + (Comp.ite b t f).cost ≤ B := by
   dsimp only [Comp.cost]; omega
 
-private theorem liftP_bind_pure {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {α β : Type} (m : ProbComp α) (f : α → β) :
+private theorem liftP_bind_pure {α β : Type} (m : ProbComp α) (f : α → β) :
     (I.liftP m >>= fun x => pure (f x)) = I.liftP (f <$> m) := by
   simp only [← liftP_pure I, ← liftP_bind I, map_eq_bind_pure_comp, Function.comp_def]
 
-private theorem map_map_prob {α β γ : Type} (f : β → γ) (g : α → β) (m : ProbComp α) :
-    f <$> (g <$> m) = (fun x => f (g x)) <$> m := by
-  simp [Functor.map_map]
-
-private theorem eval_letV {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
-    (e : Expr Ops' Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (ρ : Env Γ) :
-    (letV e k).eval ρ = (k .zero).eval (Env.cons (e.eval ρ) ρ) := by
+private theorem eval_letV (e : Expr Ops' Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ)
+    (ρ : Env Γ) : (letV e k).eval ρ = (k .zero).eval (Env.cons (e.eval ρ) ρ) := by
   simp [letV, Comp.eval]
 
-private theorem eval_bindV {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
-    (c : Comp Ops' I Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (ρ : Env Γ) :
-    (bindV c k).eval ρ = c.eval ρ >>= fun x => (k .zero).eval (Env.cons x ρ) := rfl
+private theorem eval_bindV (c : Comp Ops' I Γ τ) (k : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ)
+    (ρ : Env Γ) : (bindV c k).eval ρ = c.eval ρ >>= fun x => (k .zero).eval (Env.cons x ρ) := rfl
 
-private theorem eval_ite_comp {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {υ : Ty (e2eSig ℓ)}
-    (b : Expr Ops' Γ .bool) (t f : Comp Ops' I Γ υ) (ρ : Env Γ) (bv : Bool) (hb : b.eval ρ = bv) :
+private theorem eval_ite_comp (b : Expr Ops' Γ .bool) (t f : Comp Ops' I Γ υ) (ρ : Env Γ)
+    (bv : Bool) (hb : b.eval ρ = bv) :
     (Comp.ite b t f).eval ρ = if bv then t.eval ρ else f.eval ρ := by
   simp only [Comp.eval, hb]
 
-private theorem eval_caseOptV {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
-    {Γ : List (Ty (e2eSig ℓ))} {τ υ : Ty (e2eSig ℓ)}
-    (e : Expr Ops' Γ (.opt τ)) (n : Comp Ops' I Γ υ)
+private theorem eval_caseOptV (e : Expr Ops' Γ (.opt τ)) (n : Comp Ops' I Γ υ)
     (s : Var (τ :: Γ) τ → Comp Ops' I (τ :: Γ) υ) (ρ : Env Γ) (ov : Option τ.denote)
     (he : e.eval ρ = ov) :
     (caseOptV e n s).eval ρ =
       Option.casesOn ov (n.eval ρ) (fun x => (s .zero).eval (Env.cons x ρ)) := by
   cases ov <;> simp [caseOptV, Comp.eval, he]
+
+end CompHelpers
 
 private theorem eval_isBobAcceptVal (sq : SmDom')
     (r : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range sq)
@@ -492,10 +449,10 @@ theorem stepInstSlotC_cost (sim : DrSessionSimIface ℓ P C K decT encT)
     (stepInstSlotC sim I₀ qBound qep slotE qE).cost ≤
       slotE.cost + qE.cost + sim.oracleStepCost qBound qep + 60 := by
   rw [← Nat.zero_add (Comp.cost _)]; unfold stepInstSlotC
-  apply le_add_letV; intro args; apply le_add_letV; intro sl; apply le_add_letV; intro q0
+  repeat (apply le_add_letV; intro _)
   apply le_add_ite
   · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
-  · apply le_add_bindV_of _ _ (sim.oracleStepC_cost _ _ _ _ _); intro res
+  · apply le_add_bindV_of _ _ (sim.oracleStepC_cost _ _ _ _ _); intro _
     simp only [Comp.cost, Expr.cost, cost_v]; omega
 
 theorem stepInstSlotC_eval (sim : DrSessionSimIface ℓ P C K decT encT)
@@ -521,81 +478,13 @@ theorem stepInstSlotC_eval (sim : DrSessionSimIface ℓ P C K decT encT)
   cases hgs : d.gs with
   | none => simp [instSlotOfModelInst, hgs]
   | some gs =>
-    have hr : SmReachBounded C K qBound gs := hreach gs hgs
     simp only [instSlotOfModelInst, hgs, Bool.false_eq_true, ↓reduceIte]
-    rw [sim.oracleStepC_eval I₀ qBound qep _ _ _ d.idA d.idB d.spkCoins gs sq hr rfl rfl]
-    rw [liftP_bind_pure, map_map_prob]
+    rw [sim.oracleStepC_eval I₀ qBound qep _ _ _ d.idA d.idB d.spkCoins gs sq
+      (hreach gs hgs) rfl rfl, liftP_bind_pure, Functor.map_map]
     congr 1; apply congrArg (· <$> _); funext out
     exact Prod.ext (smRenc_id_eq_packSmRespEnc sq out.1) rfl
 
 attribute [local irreducible] stepInstSlotC
-
-def stepInstTblSlotC (sim : DrSessionSimIface ℓ P C K decT encT)
-    {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T) (qBound qep : ℕ)
-    {Γ : List (Ty (e2eSig ℓ))} (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ)))
-    (idxE : Expr Ops' Γ .nat) (qE : Expr Ops' Γ smQT) :
-    Comp Ops' (stepAIface ℓ I₀) Γ (.prod (smRT GhostStT) (.tbl (instSlotTy ℓ))) :=
-  letV (.pair tblE (.pair idxE qE)) fun args =>
-    letV (.fst (v args)) fun tb => letV (.fst (.snd (v args))) fun ix =>
-    letV (.snd (.snd (v args))) fun q0 =>
-      bindV (stepInstSlotC sim I₀ qBound qep (.tget (v tb) (v ix)) (v q0)) fun res =>
-        letV (tblSetSlotE (v tb) (v ix) (.snd (v res))) fun tb' =>
-          .ret (.pair (.fst (v res)) (v tb'))
-
-@[simp] theorem stepInstTblSlotC_queries (sim : DrSessionSimIface ℓ P C K decT encT)
-    {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T) (qBound qep : ℕ)
-    {Γ : List (Ty (e2eSig ℓ))} (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ)))
-    (idxE : Expr Ops' Γ .nat) (qE : Expr Ops' Γ smQT) (w : (stepAIface ℓ I₀).Tag → ℕ) :
-    (stepInstTblSlotC sim I₀ qBound qep tblE idxE qE).queries w (fun _ => 0) = 0 := by
-  simp [stepInstTblSlotC, letV, bindV, Comp.queries]
-
-theorem stepInstTblSlotC_cost (sim : DrSessionSimIface ℓ P C K decT encT)
-    {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T) (qBound qep : ℕ)
-    {Γ : List (Ty (e2eSig ℓ))} (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ)))
-    (idxE : Expr Ops' Γ .nat) (qE : Expr Ops' Γ smQT) :
-    (stepInstTblSlotC sim I₀ qBound qep tblE idxE qE).cost ≤
-      tblE.cost + idxE.cost + qE.cost + sim.oracleStepCost qBound qep + 285 := by
-  rw [← Nat.zero_add (Comp.cost _)]; unfold stepInstTblSlotC
-  apply le_add_letV; intro args; apply le_add_letV; intro tb
-  apply le_add_letV; intro ix; apply le_add_letV; intro q0
-  apply le_add_bindV_of _ _ (stepInstSlotC_cost sim _ _ _ _ _); intro res
-  apply le_add_letV_of _ _ (cost_tblSetSlotE _ _ _); intro tb'
-  simp only [Comp.cost, Expr.cost, cost_v]; omega
-
-theorem stepInstTblSlotC_eval (sim : DrSessionSimIface ℓ P C K decT encT)
-    {ι : Type} {T : OracleSpec ι} (I₀ : Iface (e2eSig ℓ) T) (qBound qep : ℕ)
-    {Γ : List (Ty (e2eSig ℓ))} (tblE : Expr Ops' Γ (.tbl (instSlotTy ℓ)))
-    (idxE : Expr Ops' Γ .nat) (qE : Expr Ops' Γ smQT)
-    (ρ : Env Γ) (insts : List (BHModelInst S ℓ)) (i : ℕ) (d : BHModelInst S ℓ) (sq : SmDom')
-    (htbl : tblE.eval ρ = encodeInstTbl insts) (hidx : idxE.eval ρ = i) (hq : qE.eval ρ = smQenc sq)
-    (hd : insts[i]? = some d) (hreach : ∀ gs ∈ d.gs, SmReachBounded C K qBound gs) :
-    (stepInstTblSlotC sim I₀ qBound qep tblE idxE qE).eval ρ =
-      match d.gs with
-      | none => pure (packSmRespEnc (none, none, none), encodeInstTbl insts)
-      | some gs =>
-        (stepAIface ℓ I₀).liftP
-          ((fun out => (packSmRespEnc (bhPackSmResp sq out.1),
-              encodeInstTbl (insts.set i { d with gs := some out.2 }))) <$>
-            ((CryptoGames.SM.oracleImplR
-                (sessionSchemeFixedSpk
-                  (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins)
-                (2 + 1) qep (configRefuseEarlyBobCorr decT encT) sq).run gs)) := by
-  have hi : i < insts.length := (List.getElem?_eq_some_iff.mp hd).1
-  unfold stepInstTblSlotC
-  simp only [letV, bindV, v, ext_refl_wk, ext_step_wk, Comp.eval, Expr.eval,
-    env_get_zero, env_get_succ, pure_bind, htbl, hidx, hq]
-  rw [stepInstSlotC_eval sim I₀ qBound qep _ _ _ d sq
-    (by simp [Expr.eval, env_get_zero, env_get_succ, encodeInstTbl, hd]) rfl hreach]
-  cases d.gs with
-  | none =>
-    simp only [pure_bind]
-    rw [eval_tblSetSlotE _ _ _ _ insts i d rfl rfl rfl hi, list_set_of_getElem? insts i d hd]
-  | some gs =>
-    rw [liftP_bind_pure, map_map_prob]
-    congr 1; apply congrArg (· <$> _); funext out; dsimp only
-    rw [eval_tblSetSlotE _ _ _ _ insts i { d with gs := some out.2 } rfl rfl rfl hi]
-
-attribute [local irreducible] stepInstTblSlotC
 
 /-- Single-instance model step factoring the inner `some d, some im` body of `bhE2EStepLocalSm`. -/
 def bhStepSingleInst (C : Crypto) (K : MlKem) (qep : ℕ)
@@ -611,8 +500,8 @@ def bhStepSingleInst (C : Crypto) (K : MlKem) (qep : ℕ)
       match bhFilterLocalSmQuery im.bobAccepted d.sid d.hdr sq with
       | none => pure ((none, none, none), d, im)
       | some q' => do
-        let spqr := spqrV1SessionUniformCoins C.F K
-        let sch := sessionSchemeFixedSpk (paramsIdsWithSpqr C spqr d.idA d.idB) ℓ d.spkCoins
+        let sch := sessionSchemeFixedSpk
+          (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins
         let cfg := configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT
         let (r, gs') ← (CryptoGames.SM.oracleImplR sch (2 + 1) qep cfg q').run gs
         let im' := if !im.bobAccepted && bhIsBobAcceptSMResp q' r then
@@ -698,22 +587,20 @@ theorem stepSingleInstC_cost (sim : DrSessionSimIface ℓ P C K decT encT)
     (stepSingleInstC sim I₀ qBound qep hmE slotE ikACorrE qE).cost ≤
       hmE.cost + slotE.cost + ikACorrE.cost + qE.cost + sim.oracleStepCost qBound qep + 8300 := by
   rw [← Nat.zero_add (Comp.cost _)]; unfold stepSingleInstC
-  apply le_add_letV; intro args; apply le_add_letV; intro hm; apply le_add_letV; intro sl
-  apply le_add_letV; intro ikc; apply le_add_letV; intro q0; apply le_add_letV; intro sid
-  apply le_add_letV; intro hdr; apply le_add_letV; intro im; apply le_add_letV; intro bobAcc
-  apply le_add_letV_of _ _ (cost_isBobRecvSmQueryE _); intro isRecv
+  iterate 9 (apply le_add_letV; intro _)
+  apply le_add_letV_of _ _ (cost_isBobRecvSmQueryE _); intro _
   apply le_add_ite
-  · apply le_add_letV_of _ _ (cost_setInstMetaAcceptE _ _); intro im1
+  · apply le_add_letV_of _ _ (cost_setInstMetaAcceptE _ _); intro _
     simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
   · apply le_add_ite
     · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
     · apply le_add_caseOptV_of _ _ _ (cost_filterLocalSmQueryE _ _ _ _)
       · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
-      · intro qf
-        apply le_add_bindV_of _ _ (stepInstSlotC_cost sim _ _ _ _ _); intro res
-        apply le_add_letV_of _ _ (cost_isBobAcceptSmRespE _ _); intro isAcc
-        apply le_add_letV_of _ _ (cost_setInstMetaAcceptE _ _); intro imAcc
-        apply le_add_letV; intro im'
+      · intro _
+        apply le_add_bindV_of _ _ (stepInstSlotC_cost sim _ _ _ _ _); intro _
+        apply le_add_letV_of _ _ (cost_isBobAcceptSmRespE _ _); intro _
+        apply le_add_letV_of _ _ (cost_setInstMetaAcceptE _ _); intro _
+        apply le_add_letV; intro _
         simp only [Comp.cost, Expr.cost, cost_v]; omega
 
 theorem stepSingleInstC_eval (sim : DrSessionSimIface ℓ P C K decT encT)
@@ -745,14 +632,13 @@ theorem stepSingleInstC_eval (sim : DrSessionSimIface ℓ P C K decT encT)
       simp only [instSlotOfModelInst, hgs, Bool.false_eq_true, ↓reduceIte,
         eval_filterLocalSmQueryVal, Expr.eval, env_get_zero, env_get_succ,
         sidOfV_sidV, hdrOfV_hdrV, smQdec_smQenc]
-      cases hflt : bhFilterLocalSmQuery im.bobAccepted d.sid d.hdr sq with
+      cases bhFilterLocalSmQuery im.bobAccepted d.sid d.hdr sq with
       | none => simp [liftP_pure, hgs]
       | some q' =>
         dsimp only [Option.map]
         rw [stepInstSlotC_eval sim I₀ qBound qep _ _ _ d q'
           (by simp [Expr.eval, env_get_zero, env_get_succ, instSlotOfModelInst, hgs]) rfl hreach]
-        simp only [hgs]
-        rw [liftP_bind_pure]
+        simp only [hgs]; rw [liftP_bind_pure]
         congr 1
         simp only [map_eq_bind_pure_comp, LawfulMonad.bind_assoc, pure_bind, Function.comp_def]
         congr 1; funext ⟨r, gs'⟩; congr 1
@@ -818,27 +704,24 @@ theorem stepLocalSmC_cost {S : Setup} (sim : DrSessionSimIface ℓ P C K decT en
     (stepLocalSmC sim I₀ qStart nCorr nPrins qBound qep σE idxE qE).cost ≤
       σE.cost + idxE.cost + qE.cost + stepLocalSmCost sim qStart nCorr nPrins qBound qep := by
   rw [← Nat.zero_add (Comp.cost _)]; unfold stepLocalSmC stepLocalSmCost
-  apply le_add_letV; intro args; apply le_add_letV; intro s; apply le_add_letV; intro ix
-  apply le_add_letV; intro q0; apply le_add_letV; intro base; apply le_add_letV; intro cp
-  apply le_add_letV; intro adv; apply le_add_letV; intro insts; apply le_add_letV; intro metas
-  apply le_add_letV; intro tail
-  apply le_add_letV_of _ _ (cost_drvInstCleanDrvStateE _ _ _ _ _ _); intro cl
+  iterate 10 (apply le_add_letV; intro _)
+  apply le_add_letV_of _ _ (cost_drvInstCleanDrvStateE _ _ _ _ _ _); intro _
   apply le_add_ite
   · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
   · apply le_add_caseOptV_of _ _ _ (cost_listGetOptE _ _ _)
     · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
-    · intro dEnc
+    · intro _
       apply le_add_caseOptV_of _ _ _ (cost_listGetOptE _ _ _)
       · simp only [Comp.cost, Expr.cost, cost_v, cost_emptySmRespE]; omega
-      · intro imEnc
-        apply le_add_letV_of _ _ (cost_modelInstToHmE _ _); intro hm
-        apply le_add_letV_of _ _ (cost_modelInstToSlotE _); intro sl
-        apply le_add_letV_of _ _ (cost_instIkACorrListE _ _ _ _ _ _); intro ikc
-        apply le_add_bindV_of _ _ (stepSingleInstC_cost sim _ _ _ _ _ _ _); intro res
-        apply le_add_letV_of _ _ (cost_slotHmToModelInstE _ _); intro dEnc'
-        apply le_add_letV; intro imEnc'
-        apply le_add_letV_of _ _ (cost_listSetE _ _ _ _); intro insts'
-        apply le_add_letV_of _ _ (cost_listSetE _ _ _ _); intro metas'
+      · intro _
+        apply le_add_letV_of _ _ (cost_modelInstToHmE _ _); intro _
+        apply le_add_letV_of _ _ (cost_modelInstToSlotE _); intro _
+        apply le_add_letV_of _ _ (cost_instIkACorrListE _ _ _ _ _ _); intro _
+        apply le_add_bindV_of _ _ (stepSingleInstC_cost sim _ _ _ _ _ _ _); intro _
+        apply le_add_letV_of _ _ (cost_slotHmToModelInstE _ _); intro _
+        apply le_add_letV; intro _
+        apply le_add_letV_of _ _ (cost_listSetE _ _ _ _); intro _
+        apply le_add_letV_of _ _ (cost_listSetE _ _ _ _); intro _
         simp only [Comp.cost, Expr.cost, cost_v]; omega
 
 theorem stepLocalSmC_eval {S : Setup} (sim : DrSessionSimIface ℓ P C K decT encT)
@@ -869,35 +752,31 @@ theorem stepLocalSmC_eval {S : Setup} (sim : DrSessionSimIface ℓ P C K decT en
   · simp [hcl, Comp.eval, Expr.eval]
   · simp only [hcl, Bool.false_eq_true, ↓reduceIte]
     rw [eval_caseOptV _ _ _ _ ((σ.insts.map (e2eModelInstEnc (ℓ := ℓ)))[i]?)
-      (by exact eval_listGetOptE qStart _ _ _ hInstMapLen)]
-    rw [List.getElem?_map]
+      (by exact eval_listGetOptE qStart _ _ _ hInstMapLen), List.getElem?_map]
     cases hd : σ.insts[i]? with
     | none => simp [Comp.eval, Expr.eval]
     | some d =>
       dsimp only [Option.map, Option.casesOn]
       rw [eval_caseOptV _ _ _ _ ((σ.instMeta.map (e2eInstMetaEnc (ℓ := ℓ)))[i]?)
-        (by exact eval_listGetOptE qStart _ _ _ hMetaMapLen)]
-      rw [List.getElem?_map]
+        (by exact eval_listGetOptE qStart _ _ _ hMetaMapLen), List.getElem?_map]
       cases him : σ.instMeta[i]? with
       | none => simp [Comp.eval, Expr.eval]
       | some im =>
         dsimp only [Option.map, Option.casesOn]
-        rw [eval_letV, eval_letV, eval_letV, eval_bindV]
-        rw [eval_modelInstToHmE _ _ _ d im (by rfl) (by rfl)]
-        rw [eval_modelInstToSlotE _ _ d (by rfl)]
-        rw [eval_instIkACorrListE nCorr nPrins _ _ _ _ _ σ d
-          (by rfl) (by rfl) (by rfl) (by rfl) hCorrLen hPrinLen]
-        rw [stepSingleInstC_eval sim I₀ qBound qep _ _ _ _ _
-          (bhE2EInstIkACorr σ d) d im sq (by rfl) (by rfl) (by rfl) (by rfl)
-          (hSess d (List.mem_of_getElem? hd))]
+        rw [eval_letV, eval_letV, eval_letV, eval_bindV,
+          eval_modelInstToHmE _ _ _ d im rfl rfl,
+          eval_modelInstToSlotE _ _ d rfl,
+          eval_instIkACorrListE nCorr nPrins _ _ _ _ _ σ d rfl rfl rfl rfl hCorrLen hPrinLen,
+          stepSingleInstC_eval sim I₀ qBound qep _ _ _ _ _
+            (bhE2EInstIkACorr σ d) d im sq rfl rfl rfl rfl (hSess d (List.mem_of_getElem? hd))]
         simp only [eval_letV, Comp.eval]
-        rw [liftP_bind_pure, map_map_prob, map_map_prob]
+        rw [liftP_bind_pure, Functor.map_map, Functor.map_map]
         congr 1; apply congrArg (· <$> _); funext out
         dsimp only [Expr.eval, env_get_zero, env_get_succ]
-        rw [eval_slotHmToModelInstE _ _ _ out.2.1 out.2.2 (by rfl) (by rfl)]
+        rw [eval_slotHmToModelInstE _ _ _ out.2.1 out.2.2 rfl rfl]
         dsimp only [e2eInstHdrMetaEnc]
         rw [eval_listSetE qStart _ _ _ _ (by exact hInstMapLen),
-          eval_listSetE qStart _ _ _ _ (by exact hMetaMapLen)]
+            eval_listSetE qStart _ _ _ _ (by exact hMetaMapLen)]
         dsimp only [Expr.eval, env_get_zero, env_get_succ]
         rw [map_set_eq (e2eModelInstEnc (ℓ := ℓ)) σ.insts i out.2.1,
             map_set_eq (e2eInstMetaEnc (ℓ := ℓ)) σ.instMeta i out.2.2]
@@ -915,11 +794,6 @@ attribute [local irreducible] stepLocalSmC
 
 /-! ## Reachability preservation -/
 
-theorem smReachBounded_mono {C : Crypto} {K : MlKem} {qBound qBound' : ℕ}
-    {gs : GameState (GhostState Bytes) (Plain ℓ) Bytes}
-    (h : SmReachBounded C K qBound gs) (hle : qBound ≤ qBound') :
-    SmReachBounded C K qBound' gs := h.mono hle
-
 theorem smReachBounded_step_oracleImplR (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
     (qep qBound : ℕ) (spkCoins : BitVec 256) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (qry : SmDom') {gs : GameState (GhostState Bytes) (Plain ℓ) Bytes}
@@ -933,92 +807,6 @@ theorem smReachBounded_step_oracleImplR (C : Crypto) (K : MlKem) (idA idB : Iden
     SmReachBounded C K (qBound + 1) out.2 :=
   smReachBounded_oracleImplR C K idA idB ℓ (2 + 1) qep qBound spkCoins
     (configRefuseEarlyBobCorr decT encT) qry h hout
-
-theorem drvSmReachInv_stepLocalSm (C : Crypto) (K : MlKem) (qep : ℕ)
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    {σ : BHE2EDrvState S ℓ} (h : DrvSmReachInv C K σ) (i : ℕ) (sq : SmDom')
-    {out : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
-    (hout : out ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
-    DrvSmReachInv C K out.2 :=
-  drvSmReachInv_bhE2EStepLocalSm C K qep decT encT h i sq hout
-
-/-- Per-slot `SmReachBounded` preservation across `bhE2EStepLocalSm`. -/
-theorem smReachBounded_bhE2EStepLocalSm (C : Crypto) (K : MlKem) (qep : ℕ)
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    {σ : BHE2EDrvState S ℓ} (i : ℕ) (sq : SmDom')
-    {qBound : ℕ} (hi : ∀ d ∈ σ.insts[i]?, ∀ gs ∈ d.gs, SmReachBounded C K qBound gs)
-    {out : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
-    (hout : out ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
-    out.2.insts.length = σ.insts.length ∧
-      (∀ d' ∈ out.2.insts[i]?, ∀ gs' ∈ d'.gs, SmReachBounded C K (qBound + 1) gs') ∧
-      (∀ j : ℕ, j ≠ i → out.2.insts[j]? = σ.insts[j]?) := by
-  have hpure : out.2 = σ →
-      out.2.insts.length = σ.insts.length ∧
-        (∀ d' ∈ out.2.insts[i]?, ∀ gs' ∈ d'.gs, SmReachBounded C K (qBound + 1) gs') ∧
-        (∀ j : ℕ, j ≠ i → out.2.insts[j]? = σ.insts[j]?) := fun heq => by
-    rw [heq]
-    exact ⟨rfl, fun d' hd' gs' hgs' => (hi d' hd' gs' hgs').mono (Nat.le_succ qBound),
-      fun _ _ => rfl⟩
-  rw [bhE2EStepLocalSm_eq_filtered] at hout
-  by_cases hcl : !bhE2EDrvInstClean σ i
-  · simp only [hcl, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout
-    exact hpure (congrArg Prod.snd hout)
-  · simp only [hcl, Bool.false_eq_true, ↓reduceIte] at hout
-    cases hd : σ.insts[i]? with
-    | none =>
-      simp only [hd, support_pure, Set.mem_singleton_iff] at hout
-      exact hpure (congrArg Prod.snd hout)
-    | some d =>
-      cases him : σ.instMeta[i]? with
-      | none =>
-        simp only [hd, him, support_pure, Set.mem_singleton_iff] at hout
-        exact hpure (congrArg Prod.snd hout)
-      | some im =>
-        simp only [hd, him] at hout
-        by_cases hcorr : !im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σ d
-        · simp only [hcorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hout; subst hout
-          exact ⟨rfl, fun d' hd' gs' hgs' => (hi d' hd' gs' hgs').mono (Nat.le_succ qBound),
-            fun _ _ => rfl⟩
-        · simp only [hcorr, Bool.false_eq_true, ↓reduceIte] at hout
-          cases hgs : d.gs with
-          | none =>
-            simp only [hgs, support_pure, Set.mem_singleton_iff] at hout
-            exact hpure (congrArg Prod.snd hout)
-          | some gs =>
-            simp only [hgs] at hout
-            cases hflt : bhFilterLocalSmQuery im.bobAccepted d.sid d.hdr sq with
-            | none =>
-              simp only [hflt, support_pure, Set.mem_singleton_iff] at hout
-              exact hpure (congrArg Prod.snd hout)
-            | some q' =>
-              simp only [hflt, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-              rcases hout with ⟨⟨r, gs'⟩, hstep, rfl⟩
-              have hiLt : i < σ.insts.length := (List.getElem?_eq_some_iff.mp hd).1
-              have hgs' := smReachBounded_step_oracleImplR C K d.idA d.idB qep qBound d.spkCoins
-                decT encT q' (hi d hd gs hgs) hstep
-              refine ⟨by simp, ?_, fun j hj => by simp [Ne.symm hj]⟩
-              intro d' hd' gs0 hgs0
-              simp only [List.getElem?_set_self hiLt, Option.mem_def, Option.some.injEq] at hd'
-              subst hd'; simp only [Option.mem_def, Option.some.injEq] at hgs0; subst hgs0
-              exact hgs'
-
-/-- Uniform `DrvSessionsBounded C K (qBound + 1)` preservation across `bhE2EStepLocalSm`. -/
-theorem smReachBounded_all_bhE2EStepLocalSm (C : Crypto) (K : MlKem) (qep : ℕ)
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    {σ : BHE2EDrvState S ℓ} {qBound : ℕ}
-    (hall : DrvSessionsBounded C K qBound σ) (i : ℕ) (sq : SmDom')
-    {out : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
-    (hout : out ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
-    DrvSessionsBounded C K (qBound + 1) out.2 := by
-  have ⟨_, hi', hother⟩ := smReachBounded_bhE2EStepLocalSm C K qep decT encT i sq
-    (fun d hd => hall d (List.mem_of_getElem? hd)) hout
-  intro d' hd' gs' hgs'
-  obtain ⟨j, hjLt, rfl⟩ := List.getElem_of_mem hd'
-  have hjOpt : out.2.insts[j]? = some out.2.insts[j] := List.getElem?_eq_getElem hjLt
-  by_cases hji : j = i
-  · subst hji; exact hi' _ hjOpt gs' hgs'
-  · rw [hother j hji] at hjOpt
-    exact (hall _ (List.mem_of_getElem? hjOpt) gs' hgs').mono (Nat.le_succ qBound)
 
 end StepHandlers
 

@@ -112,8 +112,7 @@ open Computational.Proofs.WordRAM.Compile.ExtAssembleC (CompMapCfmOK QueryCode S
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred FrameDiscipline ansGuard gsupp
   guardRun numRegs wireCoins wireEval wireSpec)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc ramLoad_time
-  support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc ramLoad_time)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
 open Computational.Proofs.WordRAM.Compile.Transducer (mkTransducer)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPhaseHalt (WCost wCost_where_iff)
@@ -878,7 +877,7 @@ theorem desSerOKG_clamped_rawHalts_wireIso {S : Sig} {O : Ops S} {ι ιW : Type}
   rcases oz with _ | z
   · exact False.elim (hnn hoz)
   · dsimp only [Option.map_some] at ho ⊢
-    have hzF : some z ∈ support (F (gP c0)) := support_simulateQ_subset (implWhere P) _ hoz
+    have hzF : some z ∈ support (F (gP c0)) := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hoz
     have hq_le := ramRunPhase_where_queries_le P w RAMMacros.none p fuel snap bs Q hRQ ho
     have hsz := hsufz z hzF
     have hc0t : c0.time = 0 := ramLoad_time hload

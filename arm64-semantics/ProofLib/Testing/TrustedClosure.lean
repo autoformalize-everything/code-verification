@@ -38,7 +38,7 @@ theorem cleanPureMemSvc : Arm64.Program.pureMem.svc = Arm64.Syscall.standard :=
   rfl
 
 /--
-info: trusted-closure: 2 declaration(s) across 1 module(s) verified (30 `Arm64.Trusted.*` module(s) reached; zero non-alloc leaks).
+info: trusted-closure: 2 declaration(s) across 1 module(s) verified (51 `Arm64.Trusted.*` module(s) reached; zero non-alloc leaks).
 -/
 #guard_msgs in
 #trusted_closure_module! ProofLib.Testing.TrustedClosure
@@ -49,8 +49,8 @@ info: trusted-closure: 2 declaration(s) across 1 module(s) verified (30 `Arm64.T
 
 /--
 error: trusted-closure: 2 non-alloc leak(s) into `Arm64.Trusted.Syscalls.Alloc`:
-  - ProofLib.Testing.TrustedClosure.Fixtures: `ProofLib.Testing.TrustedClosure.Fixtures.leakyStdioAllocProg` uses non-alloc bundle(s) [Arm64.Program.stdioCli, Arm64.Syscall.stdioCli] yet reaches `Arm64.Trusted.Syscalls.Alloc` / allocator handlers [Arm64.execBrk, Arm64.execMadvise, Arm64.execMmapRel, Arm64.execMprotect, Arm64.execMremapRel, Arm64.execMunmap, Arm64.Syscall.alloc, Arm64.Syscall.allocTable]
-  - ProofLib.Testing.TrustedClosure.Fixtures: `ProofLib.Testing.TrustedClosure.Fixtures.leakyStdioAllocThm` uses non-alloc bundle(s) [Arm64.Program.stdioCli, Arm64.Syscall.stdioCli] yet reaches `Arm64.Trusted.Syscalls.Alloc` / allocator handlers [Arm64.execBrk, Arm64.execMadvise, Arm64.execMmapRel, Arm64.execMprotect, Arm64.execMremapRel, Arm64.execMunmap, Arm64.Syscall.alloc, Arm64.Syscall.allocTable]
+  - ProofLib.Testing.TrustedClosure.Fixtures: `ProofLib.Testing.TrustedClosure.Fixtures.leakyStdioAllocProg` uses non-alloc bundle(s) [Arm64.Program.stdioCli, Arm64.Syscall.stdioCli] yet reaches `Arm64.Trusted.Syscalls.Alloc` / allocator handlers [Arm64.execBrk, Arm64.execMadvise, Arm64.execMmapRel, Arm64.execMprotect, Arm64.execMremapRel, Arm64.execMunmap, AsmCore.execBrk, AsmCore.execMadvise, AsmCore.execMmapRel, AsmCore.execMprotect, AsmCore.execMremapRel, AsmCore.execMunmap, Arm64.Syscall.alloc, Arm64.Syscall.allocTable]
+  - ProofLib.Testing.TrustedClosure.Fixtures: `ProofLib.Testing.TrustedClosure.Fixtures.leakyStdioAllocThm` uses non-alloc bundle(s) [Arm64.Program.stdioCli, Arm64.Syscall.stdioCli] yet reaches `Arm64.Trusted.Syscalls.Alloc` / allocator handlers [Arm64.execBrk, Arm64.execMadvise, Arm64.execMmapRel, Arm64.execMprotect, Arm64.execMremapRel, Arm64.execMunmap, AsmCore.execBrk, AsmCore.execMadvise, AsmCore.execMmapRel, AsmCore.execMprotect, AsmCore.execMremapRel, AsmCore.execMunmap, Arm64.Syscall.alloc, Arm64.Syscall.allocTable]
 -/
 #guard_msgs in
 #trusted_closure_module! ProofLib.Testing.TrustedClosure.Fixtures

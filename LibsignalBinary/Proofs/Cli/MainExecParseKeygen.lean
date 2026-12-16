@@ -61,6 +61,7 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParseKeygen
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome bytesOfString)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Entails MachineRegs Reaches StackBelow CalleeSavedPreserved
   cStringOfBytes emp regsOwn fdCredit fsEntries ptsTo ptsToU32 ptsToU64 ptsToUninit
@@ -1066,7 +1067,7 @@ theorem main_postparse_keygen_ok
           ptsToUninit ((rb0.sp - 1248#64) + 0x450#64) 48 ∗
           readSavedFrame rb0 ∗ RustVecU8Buf m.Block 0 1#64 [] ∗
           CoinsState pl .discarded cPtr coinsBs ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
-          fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
+          openatCap ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
             StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb')) :
@@ -1076,7 +1077,7 @@ theorem main_postparse_keygen_ok
         ptsToUninit ((rb0.sp - 1248#64) + 0x60#64) 1056 ∗ readSavedFrame rb0 ∗
         ParsedKeygenAt550 m.Block (rb0.sp - 1248#64) rb550 meName meDev n ∗
         MainCstrBufOwn m.Block cstrBufPtr pairs ∗ MainStrVecOwn m.Block strCap strBufPtr pairs ∗
-        CoinsGlobalsOwn pl 1#64 0 ∗ fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗ rest)
+        CoinsGlobalsOwn pl 1#64 0 ∗ openatCap ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗ rest)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
@@ -1142,14 +1143,14 @@ theorem main_postparse_keygen_ok
   have hbuf0 : emp ⊢ RustVecU8Buf m.Block 0 1#64 [] := by unfold RustVecU8Buf; simp only [↓reduceIte]; exact AtomSep.pure_intro ⟨trivial, by decide⟩
   refine reaches_perm (step_keygen_678_to_7ac deps (rb := rb678) (cstrBufPtr := cstrBufPtr) (pairsLen := pairs.length) (meName := meName) (meDev := meDev) (n := n)
     (rest := readSavedFrame rb0 ∗ RustVecU8Buf m.Block 0 1#64 [] ∗ CoinsState pl .discarded cPtr coinsBs ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
-      fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
+      openatCap ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
     hsp0_al hsp0_bnd (by rw [hrb678]) (by rw [hrb678]) (by rw [hrb678]) (by rw [hrb678]) (by rw [hrb678]) (by rw [hrb678]) (by rw [hrb678]; exact hsm5c8)
     fun rb7ac w40 w48 w58 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 =>
       reaches_perm (hk7ac pa2 sa2 cPtr w40 w48 w58 rb7ac (by omega) (by omega) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (by sep_perm)) ?_
   refine Entails.trans (by sep_cancel : _ ⊢ emp ∗ (ctx ∗ regsOwn rb678 ∗ StackBelow spF (mainStackRem m rstk) ∗
       ptsToUninit spF 64 ∗ ptsTo (spF + 0x50#64) .full (leBytes64 1#64) ∗ ptsToUninit (spF + 0x60#64) 1056 ∗
       ParsedKeygenPost5c8 m.Block spF rb678 meName meDev n ∗ readSavedFrame rb0 ∗ CoinsState pl .discarded cPtr coinsBs ∗
-      MainCstrBufOwn m.Block cstrBufPtr pairs ∗ fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)) ?_
+      MainCstrBufOwn m.Block cstrBufPtr pairs ∗ openatCap ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)) ?_
   exact Entails.trans (sepConj_mono_left _ hbuf0) (by sep_perm)
 
 end LibsignalBinary.Proofs.Cli.MainExecParseKeygen

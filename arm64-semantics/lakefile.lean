@@ -14,16 +14,21 @@ open Lake DSL System
 # Root Workspace Build Configuration (`lakefile.lean`)
 
 The repository is organized as layered standalone Lake packages:
-- `Arm64/lakefile.toml` (`arm64`, zero dependencies): trusted ISA semantics, ELF/object loaders,
+- `AsmCore/lakefile.toml` (`asm-core`, zero dependencies): ISA-agnostic trusted core definitions
+  (`AsmCore.lean` + `AsmCore/**`).
+- `Arm64/lakefile.toml` (`arm64`, requires `asm-core`): trusted ISA semantics, ELF/object loaders,
   and specification DSLs (`Arm64.lean` + `Arm64.Trusted.*`).
-- `ProofLib/lakefile.toml` (`prooflib`, requires `arm64`): untrusted verification tactics,
-  symbolic execution, separation logic (`ProofLib`), and ProofLib tactic/linter regression tests
-  (`ProofLib.Testing`).
-- `Arm64/Testing/lakefile.toml` (`arm64-testing`, requires `arm64` and `prooflib`): standalone
+- `ProofLib/Core/lakefile.toml` (`prooflib-core`, requires `asm-core`): ISA-agnostic shared proof
+  foundation (`Iris`, `ProofLibSolversCore`, `ProofLibBVCore`, `ProofLibCore`, plus opt-in
+  `ProofLibCoreV4`, `ProofLibCoreV5`, `ProofLibFastExecCore`, and `ProofLibCoreTesting`).
+- `ProofLib/Arm64/lakefile.toml` (`prooflib-arm64`, requires `arm64` and `prooflib-core`): AArch64
+  verification tactics, symbolic execution, separation logic (`ProofLib`, plus opt-in
+  `ProofLibArm64V4`, `ProofLibArm64V5`, `VDec`, `ProofLibFastExecArm64`), and regression tests (`ProofLib.Testing`).
+- `Arm64/Testing/lakefile.toml` (`arm64-testing`, requires `arm64`, `prooflib-core`, and `prooflib-arm64`): standalone
   ISA/loader/syscall conformance & regression tests, guided tours (`Arm64Testing`), and test
   executables (`unit_tests`, `diff_eval`, `elf_eval`, `placed_eval`, `elf_run`).
 - `VerifiedLibraries/lakefile.lean` (`verified-libraries`, requires `prooflib`): reusable
-  verified C/Rust runtime foundations (`Mallocng`, `Musl`, `MuslRust`, `RustStd`, `FrcCli`).
+  verified C/Rust runtime foundations (`Mallocng`, `Musl`, `MuslRust`, `RustStd`, `CxxAbi`, `Libcxx`).
 - `Equivalence/lakefile.toml` (`equivalence`, requires `prooflib`): program-equivalence theory
   over placed ARM64 code (`Equivalence.Spec.*` trusted vocabulary, `Equivalence.Proofs.*`
   untrusted lemmas); not required by this root package.
@@ -77,6 +82,7 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   let rootLibLean := dir / ".lake" / "build" / "lib" / "lean"
   let rootIr := dir / ".lake" / "build" / "ir"
   for ext in #["olean", "olean.hash", "ilean", "ilean.hash", "trace"] do
+    removeFileIfExists ((rootLibLean / "AsmCore").withExtension ext)
     removeFileIfExists ((rootLibLean / "Arm64").withExtension ext)
     removeFileIfExists ((rootLibLean / "Arm64" / "Legacy").withExtension ext)
     removeFileIfExists ((rootLibLean / "Specs").withExtension ext)
@@ -86,6 +92,7 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
     removeFileIfExists ((rootLibLean / "Arm64" / "Testing").withExtension ext)
     removeFileIfExists ((rootLibLean / "VerifiedLibraries").withExtension ext)
   for ext in #["c", "setup.json"] do
+    removeFileIfExists ((rootIr / "AsmCore").withExtension ext)
     removeFileIfExists ((rootIr / "Arm64").withExtension ext)
     removeFileIfExists ((rootIr / "Arm64" / "Legacy").withExtension ext)
     removeFileIfExists ((rootIr / "Specs").withExtension ext)
@@ -94,6 +101,8 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
     removeFileIfExists ((rootIr / "Iris").withExtension ext)
     removeFileIfExists ((rootIr / "Arm64" / "Testing").withExtension ext)
     removeFileIfExists ((rootIr / "VerifiedLibraries").withExtension ext)
+  removeDirAllIfExists (rootLibLean / "AsmCore")
+  removeDirAllIfExists (rootIr / "AsmCore")
   removeDirAllIfExists (rootLibLean / "Arm64" / "Trusted")
   removeDirAllIfExists (rootIr / "Arm64" / "Trusted")
   removeDirAllIfExists (rootLibLean / "Arm64" / "Legacy")
@@ -133,8 +142,10 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   -- 3. Evict any module in `Arm64`, `ProofLib`, `Arm64/Testing`, `VerifiedLibraries`, the root
   --    package, or any `CaseStudies/<Lib>` package whose `.olean.hash` or Lean toolchain githash
   --    disagrees with its `.trace`.
+  sanitizePackageBuildDir (dir / "AsmCore" / ".lake" / "build")
   sanitizePackageBuildDir (dir / "Arm64" / ".lake" / "build")
-  sanitizePackageBuildDir (dir / "ProofLib" / ".lake" / "build")
+  sanitizePackageBuildDir (dir / "ProofLib" / "Core" / ".lake" / "build")
+  sanitizePackageBuildDir (dir / "ProofLib" / "Arm64" / ".lake" / "build")
   sanitizePackageBuildDir (dir / "Arm64" / "Testing" / ".lake" / "build")
   sanitizePackageBuildDir (dir / "VerifiedLibraries" / ".lake" / "build")
   sanitizePackageBuildDir (dir / ".lake" / "build")
@@ -149,7 +160,7 @@ workspace. -/
 def checkNoActiveLakeBuild (dir : FilePath) : IO (Option String) := do
   let csDirs ← discoverCaseStudyDirs dir
   let allPkgDirs :=
-    #[dir, dir / "Arm64", dir / "ProofLib", dir / "Arm64" / "Testing", dir / "VerifiedLibraries"] ++ csDirs
+    #[dir, dir / "AsmCore", dir / "Arm64", dir / "ProofLib" / "Core", dir / "ProofLib" / "Arm64", dir / "Arm64" / "Testing", dir / "VerifiedLibraries"] ++ csDirs
   for pkgDir in allPkgDirs do
     for relLock in #[FilePath.mk ".lake" / "build" / "lake.lock", FilePath.mk ".lake" / "config" / "lakefile.olean.lock"] do
       let lockFile := pkgDir / relLock
@@ -190,8 +201,10 @@ script sanitize (args) do
     IO.eprintln s!"error: refusing to run 'lake run sanitize' while a build is active ({reason}). Wait for 'lake build' to finish first."
     return 1
   if args.contains "--clean" then
+    removeDirAllIfExists (__dir__ / "AsmCore" / ".lake" / "build")
     removeDirAllIfExists (__dir__ / "Arm64" / ".lake" / "build")
-    removeDirAllIfExists (__dir__ / "ProofLib" / ".lake" / "build")
+    removeDirAllIfExists (__dir__ / "ProofLib" / "Core" / ".lake" / "build")
+    removeDirAllIfExists (__dir__ / "ProofLib" / "Arm64" / ".lake" / "build")
     removeDirAllIfExists (__dir__ / "Arm64" / "Testing" / ".lake" / "build")
     removeDirAllIfExists (__dir__ / "VerifiedLibraries" / ".lake" / "build")
     removeDirAllIfExists (__dir__ / ".lake" / "build")
@@ -207,13 +220,15 @@ package «arm64-semantics» where
   weakLeanArgs := leanMemoryCapArgs
   moreGlobalServerArgs := leanMemoryCapArgs
 
+require «asm-core» from "AsmCore"
 require arm64 from "Arm64"
-require prooflib from "ProofLib"
+require «prooflib-core» from "ProofLib/Core"
+require «prooflib-arm64» from "ProofLib/Arm64"
 require «arm64-testing» from "Arm64/Testing"
 
 meta if get_config? env = some "dev" then
 require «doc-gen4» from git
-  "https://github.com/leanprover/doc-gen4" @ "v4.35.0"
+  "https://github.com/leanprover/doc-gen4" @ "v4.36.0"
 
 /-- No-op root `rustExports` target for backward compatibility (`VerifiedLibraries` and each
 `CaseStudies/<Lib>` package own their own `rustExports` target). -/

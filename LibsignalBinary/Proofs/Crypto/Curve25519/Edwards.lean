@@ -15,13 +15,15 @@ public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecomp -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMul -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.Curve25519.SubtleCtEq
 import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode
 import LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatio
+import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompCompress
+import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompNegMont
+import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompCtEq
 
 /-!
 # Twisted Edwards (`Ed25519` / `XEdDSA`) & `sqrt_ratio_i` Contract Bundle (`Edwards`)
@@ -100,7 +102,9 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
 open LibsignalBinary.Proofs.Crypto.Curve25519.SubtleCtEq (
   subtle_black_box_u8_atom_ok subtle_ct_eq_32_atom_ok fe51_to_bytes_atom_ok
 )
-open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode (scalarAsRadix16Spec scalar_as_radix_16_atom_ok)
+open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarRecode (
+  scalarAsRadix16Spec scalar_as_radix_16_atom_ok
+)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
   Ed51Point Proj51Point ProjNiels51 AffineNiels51 fe51SqrtRatioISpec decompressSpec
   edwardsCompressSpec edwardsToMontgomerySpec edwardsCtEqSpec edwardsMulBaseClampedSpec
@@ -113,6 +117,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
   edwardsMulBaseClampedSym edwardsScalarMulBasepointTableSym edwardsMulScalarSym
   edwardsIsTorsionFreeSym edwardsVartimeDoubleScalarMulSym
   ed25519BasepointTableSym ed25519BasepointTableInnerSym
+  decompressCallOffsets edwardsToMontgomeryCallOffsets edwardsCompressCallOffsets edwardsCtEqCallOffsets
   projDoubleSpec edAddProjNielsSpec edSubProjNielsSpec edAddAffineNielsSpec edSubAffineNielsSpec
   affineLookupSelectSpec projLookupSelectSpec projLookupFromSpec nafLookup5FromSpec
   edwardsNegSpec edwardsMulByPow2Spec edwardsBasepointTableMulBaseSpec
@@ -120,10 +125,11 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
   edwardsVartimeDoubleScalarMulSpec
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatio (fe51_sqrt_ratio_i_ctx_ok)
-open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecomp (
-  decompressCallOffsets edwardsToMontgomeryCallOffsets edwardsCompressCallOffsets edwardsCtEqCallOffsets
-  decompress_ctx_ok edwards_neg_ctx_ok edwards_to_montgomery_ctx_ok edwards_compress_ctx_ok edwards_ct_eq_ctx_ok
+open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompCompress (decompress_ctx_ok)
+open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompNegMont (
+  edwards_neg_ctx_ok edwards_to_montgomery_ctx_ok edwards_compress_ctx_ok
 )
+open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompCtEq (edwards_ct_eq_ctx_ok)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels (
   projDoubleCallOffsets edProjNielsCallOffsets edAffineNielsCallOffsets
   completedAsProjective_valid completedAsExtended_valid edAsProjNiels_valid
@@ -140,10 +146,12 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTables (
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMul (
   iterEdDouble_eq_edNatSmul iterEdDouble_eq_edSmul
-  mulByPow2CallOffsets mulBaseCallOffsets mulScalarCallOffsets isTorsionFreeCallOffsets vartimeCallOffsets
+  mulByPow2CallOffsets mulBaseCallOffsets mulScalarCallOffsets
+  isTorsionFreeCallOffsets vartimeCallOffsets
   edwards_mul_by_pow_2_atom_ok edwards_basepoint_table_mul_base_atom_ok
   edwards_mul_base_clamped_atom_ok edwards_scalar_mul_basepoint_table_atom_ok
-  edwards_mul_scalar_atom_ok edwards_is_torsion_free_atom_ok edwards_vartime_double_scalar_mul_atom_ok
+  edwards_mul_scalar_atom_ok edwards_is_torsion_free_atom_ok
+  edwards_vartime_double_scalar_mul_atom_ok
 )
 
 export LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModels (
@@ -160,23 +168,32 @@ transitive callees `LookupTable<ProjectiveNielsPoint>::{select,from}` / `Edwards
 (omitted under `--gc-sections` when `PublicKey::is_canonical` is stripped). -/
 structure EdwardsTorsionFreePlacement (pl : LinkPlacement) : Prop where
   sym_ct_eq : pl.symAddr edwardsCtEqSym =
-    pl.atomAddr rNvXsd_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtCs7kxhSvIOAtE_6subtle14ConstantTimeEq5ct_eqAtom.id := by decide
+    pl.atomAddr rNvXsd_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtCs7kxhSvIOAtE_6subtle14ConstantTimeEq5ct_eqAtom.id := by
+      decide
   sym_is_torsion_free : pl.symAddr edwardsIsTorsionFreeSym =
-    pl.atomAddr rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_freeAtom.id := by decide
+    pl.atomAddr rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_freeAtom.id := by
+      decide
   sym_proj_lookup_from : pl.symAddr projLookupFromSym =
-    pl.atomAddr rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id := by decide
+    pl.atomAddr rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id := by
+      decide
   sym_mul_scalar : pl.symAddr edwardsMulScalarSym =
-    pl.atomAddr rNvXsq_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtB5_12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mulAtom.id := by decide
+    pl.atomAddr rNvXsq_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtB5_12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mulAtom.id := by
+      decide
   ven_ed_ct_eq : ∀ off ∈ edwardsCtEqCallOffsets,
-    pl.veneerAt rNvXsd_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtCs7kxhSvIOAtE_6subtle14ConstantTimeEq5ct_eqAtom.id off = none := by decide
+    pl.veneerAt rNvXsd_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtCs7kxhSvIOAtE_6subtle14ConstantTimeEq5ct_eqAtom.id off = none := by
+      decide
   ven_is_torsion_free : ∀ off ∈ isTorsionFreeCallOffsets,
-    pl.veneerAt rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_freeAtom.id off = none := by decide
+    pl.veneerAt rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint15is_torsion_freeAtom.id off = none := by
+      decide
   ven_proj_select : ∀ off ∈ projSelectCallOffsets,
-    pl.veneerAt rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7Atom.id off = none := by decide
+    pl.veneerAt rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7Atom.id off = none := by
+      decide
   ven_proj_lookup_from : ∀ off ∈ projLookupFromCallOffsets,
-    pl.veneerAt rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id off = none := by decide
+    pl.veneerAt rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id off = none := by
+      decide
   ven_mul_scalar : ∀ off ∈ mulScalarCallOffsets,
-    pl.veneerAt rNvXsq_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtB5_12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mulAtom.id off = none := by decide
+    pl.veneerAt rNvXsq_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtB5_12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mulAtom.id off = none := by
+      decide
   cst16_1d0_eq : pl.atomAddr cst16_off1d0Atom.id = pl.atomAddr cst16_off190Atom.id := by decide
   cst16_1e0_eq : pl.atomAddr cst16_off1e0Atom.id = pl.atomAddr cst16_off140Atom.id := by decide
 
@@ -186,69 +203,101 @@ for `FieldElement51::sqrt_ratio_i` and all Twisted Edwards primitives (excluding
 structure EdwardsPlacement (pl : LinkPlacement) : Prop where
   field51 : Field51Placement pl := by exact {}
   sym_decompress : pl.symAddr decompressSym =
-    pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompressAtom.id := by decide
+    pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompressAtom.id := by
+      decide
   sym_compress : pl.symAddr edwardsCompressSym =
-    pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compressAtom.id := by decide
+    pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compressAtom.id := by
+      decide
   sym_to_montgomery : pl.symAddr edwardsToMontgomerySym =
-    pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id := by decide
+    pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id := by
+      decide
   sym_neg : pl.symAddr edwardsNegSym =
-    pl.atomAddr rNvXso_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtNtNtCs2kXltWtc1W_4core3ops5arith3Neg3negAtom.id := by decide
+    pl.atomAddr rNvXso_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtNtNtCs2kXltWtc1W_4core3ops5arith3Neg3negAtom.id := by
+      decide
   sym_proj_double : pl.symAddr projDoubleSym =
-    pl.atomAddr rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom.id := by decide
+    pl.atomAddr rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom.id := by
+      decide
   sym_add_proj_niels : pl.symAddr edAddProjNielsSym =
-    pl.atomAddr rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom.id := by decide
+    pl.atomAddr rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom.id := by
+      decide
   sym_sub_proj_niels : pl.symAddr edSubProjNielsSym =
-    pl.atomAddr rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom.id := by decide
+    pl.atomAddr rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom.id := by
+      decide
   sym_add_affine_niels : pl.symAddr edAddAffineNielsSym =
-    pl.atomAddr rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom.id := by decide
+    pl.atomAddr rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom.id := by
+      decide
   sym_sub_affine_niels : pl.symAddr edSubAffineNielsSym =
-    pl.atomAddr rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom.id := by decide
+    pl.atomAddr rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom.id := by
+      decide
   sym_naf_lookup5_from : pl.symAddr nafLookup5FromSym =
-    pl.atomAddr rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id := by decide
+    pl.atomAddr rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id := by
+      decide
   sym_mul_by_pow_2 : pl.symAddr edwardsMulByPow2Sym =
-    pl.atomAddr rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2Atom.id := by decide
+    pl.atomAddr rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2Atom.id := by
+      decide
   sym_mul_base : pl.symAddr edwardsBasepointTableMulBaseSym =
-    pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id := by decide
+    pl.atomAddr rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id := by
+      decide
   sym_mul_base_clamped : pl.symAddr edwardsMulBaseClampedSym =
-    pl.atomAddr rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id := by decide
+    pl.atomAddr rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id := by
+      decide
   sym_scalar_mul_bp_table : pl.symAddr edwardsScalarMulBasepointTableSym =
-    pl.atomAddr rNvXsX_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtNtB7_6scalar6ScalarINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtB5_21EdwardsBasepointTableE3mulAtom.id := by decide
+    pl.atomAddr rNvXsX_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtNtB7_6scalar6ScalarINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtB5_21EdwardsBasepointTableE3mulAtom.id := by
+      decide
   sym_vartime_dsmb : pl.symAddr edwardsVartimeDoubleScalarMulSym =
-    pl.atomAddr rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepointAtom.id := by decide
+    pl.atomAddr rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepointAtom.id := by
+      decide
   sym_bp_table : pl.symAddr ed25519BasepointTableSym =
-    pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLEAtom.id := by decide
+    pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants23ED25519_BASEPOINT_TABLEAtom.id := by
+      decide
   sym_bp_table_inner : pl.symAddr ed25519BasepointTableInnerSym =
-    pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id := by decide
+    pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id := by
+      decide
   ven_decompress : ∀ off ∈ decompressCallOffsets,
-    pl.veneerAt rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompressAtom.id off = none := by decide
+    pl.veneerAt rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompressAtom.id off = none := by
+      decide
   ven_to_montgomery : ∀ off ∈ edwardsToMontgomeryCallOffsets,
-    pl.veneerAt rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id off = none := by decide
+    pl.veneerAt rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id off = none := by
+      decide
   ven_compress : ∀ off ∈ edwardsCompressCallOffsets,
-    pl.veneerAt rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compressAtom.id off = none := by decide
+    pl.veneerAt rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compressAtom.id off = none := by
+      decide
   ven_proj_double : ∀ off ∈ projDoubleCallOffsets,
-    pl.veneerAt rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom.id off = none := by decide
+    pl.veneerAt rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6doubleAtom.id off = none := by
+      decide
   ven_add_proj_niels : ∀ off ∈ edProjNielsCallOffsets,
-    pl.veneerAt rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom.id off = none := by decide
+    pl.veneerAt rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3addAtom.id off = none := by
+      decide
   ven_sub_proj_niels : ∀ off ∈ edProjNielsCallOffsets,
-    pl.veneerAt rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom.id off = none := by decide
+    pl.veneerAt rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3subAtom.id off = none := by
+      decide
   ven_add_affine_niels : ∀ off ∈ edAffineNielsCallOffsets,
-    pl.veneerAt rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom.id off = none := by decide
+    pl.veneerAt rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3addAtom.id off = none := by
+      decide
   ven_sub_affine_niels : ∀ off ∈ edAffineNielsCallOffsets,
-    pl.veneerAt rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom.id off = none := by decide
+    pl.veneerAt rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3subAtom.id off = none := by
+      decide
   ven_affine_select : ∀ off ∈ affineSelectCallOffsets,
-    pl.veneerAt rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom.id off = none := by decide
+    pl.veneerAt rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom.id off = none := by
+      decide
   ven_naf_lookup5_from : ∀ off ∈ nafLookup5FromCallOffsets,
-    pl.veneerAt rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id off = none := by decide
+    pl.veneerAt rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4fromAtom.id off = none := by
+      decide
   ven_mul_by_pow_2 : ∀ off ∈ mulByPow2CallOffsets,
-    pl.veneerAt rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2Atom.id off = none := by decide
+    pl.veneerAt rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2Atom.id off = none := by
+      decide
   ven_mul_base : ∀ off ∈ mulBaseCallOffsets,
-    pl.veneerAt rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id off = none := by decide
+    pl.veneerAt rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_baseAtom.id off = none := by
+      decide
   ven_mul_base_clamped :
-    pl.veneerAt rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id 0x28 = none := by decide
+    pl.veneerAt rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id 0x28 = none := by
+      decide
   ven_scalar_mul_bp_table :
-    pl.veneerAt rNvXsX_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtNtB7_6scalar6ScalarINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtB5_21EdwardsBasepointTableE3mulAtom.id 0x0c = none := by decide
+    pl.veneerAt rNvXsX_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtNtB7_6scalar6ScalarINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtB5_21EdwardsBasepointTableE3mulAtom.id 0x0c = none := by
+      decide
   ven_vartime_dsmb : ∀ off ∈ vartimeCallOffsets,
-    pl.veneerAt rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepointAtom.id off = none := by decide
+    pl.veneerAt rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepointAtom.id off = none := by
+      decide
   cst16_1a0_eq : pl.atomAddr cst16_off1a0Atom.id = pl.atomAddr cst16_off140Atom.id := by decide
   cst16_1b0_eq : pl.atomAddr cst16_off1b0Atom.id = pl.atomAddr cst16_off190Atom.id := by decide
   cst16_1c0_eq : pl.atomAddr cst16_off1c0Atom.id = pl.atomAddr cst16_off140Atom.id := by decide
@@ -339,7 +388,8 @@ private theorem dataAtomRealizesBytes_congr {a1 a2 : ObjDataAtom} (pl : LinkPlac
       · split <;> simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
       · simp [dataAtomRealizesBytes_congr pl base hsz hrel fuel]
 
-/-- Transfer `RODataAtomLoaded` across identical relocation-free `.rodata` atoms co-located by `SHF_MERGE`. -/
+/-- Transfer `RODataAtomLoaded` across identical relocation-free `.rodata` atoms co-located by
+`SHF_MERGE`. -/
 theorem roDataAtomLoaded_of_eq_addr {primary secondary : ObjDataAtom} {pl : LinkPlacement}
     (haddr : pl.atomAddr secondary.id = pl.atomAddr primary.id)
     (halign : secondary.align = primary.align := by decide)
@@ -359,7 +409,8 @@ theorem roDataAtomLoaded_of_eq_addr {primary secondary : ObjDataAtom} {pl : Link
     (sepExists_intro (fun s => ⌜dataAtomRealizesSlice secondary pl s = true⌝ ∗
       ptsTo (pl.atomAddr secondary.id) .discarded s) slice)
 
-/-- Convenience adapter deriving `memcpyUninitSpec` from `MuslRustLeavesPlacement` + `MuslRustLeavesCtx`. -/
+/-- Convenience adapter deriving `memcpyUninitSpec` from `MuslRustLeavesPlacement` +
+`MuslRustLeavesCtx`. -/
 theorem edwards_memcpy_of_leaves {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (hmusl : MuslRustLeavesPlacement pl) (hleaves : ctx ⊢ MuslRustLeavesCtx pl)
     (dq : Dfrac) (srcBs : List (BitVec 8)) :
@@ -378,93 +429,125 @@ structure EdwardsContracts (pl : LinkPlacement) : Prop where
   basepoint_table_valid : BasepointRadix16Table32 ed25519BasepointTableVal
   odd_basepoint_table_valid : AffineNielsNafTable64 ed25519OddBasepointTableVal edBasepoint
   basepoint_table_ptr_ok : ∀ {ctx : SepProp}, (ctx ⊢ EdwardsLoadedCtx pl) →
-    (ctx ⊢ ptsToU64 (pl.symAddr ed25519BasepointTableSym) .discarded (pl.symAddr ed25519BasepointTableInnerSym))
+    (ctx ⊢ ptsToU64 (pl.symAddr ed25519BasepointTableSym) .discarded
+      (pl.symAddr ed25519BasepointTableInnerSym))
   sqrt_ratio_i_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Dfrac) (u v : Fe51), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Dfrac) (u v : Fe51),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement5112sqrt_ratio_iAtom.id)
       ctx (fe51SqrtRatioISpec outPtr uPtr vPtr dqU dqV u v)
   decompress_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (yBytes : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (yBytes : List (BitVec 8)),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr decompressSym) ctx (decompressSpec outPtr inPtr dqIn yBytes)
   compress_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edwardsCompressSym) ctx (edwardsCompressSpec outPtr selfPtr dqSelf pt P)
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
+    AbiCallOk onExit (pl.symAddr edwardsCompressSym) ctx
+      (edwardsCompressSpec outPtr selfPtr dqSelf pt P)
   to_montgomery_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edwardsToMontgomerySym) ctx (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P)
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
+    AbiCallOk onExit (pl.symAddr edwardsToMontgomerySym) ctx
+      (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P)
   to_montgomery_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id)
       ctx (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P)
   neg_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr edwardsNegSym) ctx (edwardsNegSpec outPtr selfPtr dqSelf pt P)
   ct_eq_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (ptA ptB : Ed51Point) (P Q : EdPoint),
-    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
-    AbiCallOk onExit (pl.symAddr edwardsCtEqSym) ctx (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q)
+    EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
+    AbiCallOk onExit (pl.symAddr edwardsCtEqSym) ctx
+      (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q)
   proj_double_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (pt : Proj51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (pt : Proj51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr projDoubleSym) ctx (projDoubleSpec outPtr inPtr dqIn pt P)
   add_proj_niels_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edAddProjNielsSym) ctx (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+    AbiCallOk onExit (pl.symAddr edAddProjNielsSym) ctx
+      (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
   sub_proj_niels_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edSubProjNielsSym) ctx (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+    AbiCallOk onExit (pl.symAddr edSubProjNielsSym) ctx
+      (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
   add_affine_niels_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edAddAffineNielsSym) ctx (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+    AbiCallOk onExit (pl.symAddr edAddAffineNielsSym) ctx
+      (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
   sub_affine_niels_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
     (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edSubAffineNielsSym) ctx (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
-  affine_lookup_select_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr tablePtr : BitVec 64) (dqTab : Dfrac) (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8),
+    AbiCallOk onExit (pl.symAddr edSubAffineNielsSym) ctx
+      (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q)
+  affine_lookup_select_atom_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
+    (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8),
     (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom.id)
       ctx (affineLookupSelectSpec outPtr tablePtr dqTab ns P d)
-  proj_lookup_select_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr tablePtr : BitVec 64) (dqTab : Dfrac) (ns : List ProjNiels51) (P : EdPoint) (d : BitVec 8),
-    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
+  proj_lookup_select_atom_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
+    (ns : List ProjNiels51) (P : EdPoint) (d : BitVec 8),
+    EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7Atom.id)
       ctx (projLookupSelectSpec outPtr tablePtr dqTab ns P d)
   proj_lookup_from_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
-    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
+    EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     (∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) →
-    AbiCallOk onExit (pl.symAddr projLookupFromSym) ctx (projLookupFromSpec outPtr selfPtr dqSelf pt P)
+    AbiCallOk onExit (pl.symAddr projLookupFromSym) ctx
+      (projLookupFromSpec outPtr selfPtr dqSelf pt P)
   naf_lookup5_from_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint), (ctx ⊢ EdwardsLoadedCtx pl) →
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     (∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) →
-    AbiCallOk onExit (pl.symAddr nafLookup5FromSym) ctx (nafLookup5FromSpec outPtr selfPtr dqSelf pt P)
+    AbiCallOk onExit (pl.symAddr nafLookup5FromSym) ctx
+      (nafLookup5FromSpec outPtr selfPtr dqSelf pt P)
   mul_by_pow_2_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint) (k : Nat),
     (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edwardsMulByPow2Sym) ctx (edwardsMulByPow2Spec outPtr selfPtr dqSelf pt P k)
-  basepoint_table_mul_base_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
+    AbiCallOk onExit (pl.symAddr edwardsMulByPow2Sym) ctx
+      (edwardsMulByPow2Spec outPtr selfPtr dqSelf pt P k)
+  basepoint_table_mul_base_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (outPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes : List (BitVec 8)),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr edwardsBasepointTableMulBaseSym) ctx
       (edwardsBasepointTableMulBaseSpec
         (pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id)
         outPtr scalarPtr dqScalar sBytes)
   mul_base_clamped_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr scalarPtr : BitVec 64) (bs : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
-    AbiCallOk onExit (pl.symAddr edwardsMulBaseClampedSym) ctx (edwardsMulBaseClampedSpec outPtr scalarPtr bs)
-  mul_base_clamped_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    AbiCallOk onExit (pl.symAddr edwardsMulBaseClampedSym) ctx
+      (edwardsMulBaseClampedSpec outPtr scalarPtr bs)
+  mul_base_clamped_atom_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr scalarPtr : BitVec 64) (bs : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id)
       ctx (edwardsMulBaseClampedSpec outPtr scalarPtr bs)
-  scalar_mul_basepoint_table_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
+  scalar_mul_basepoint_table_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (outPtr scalarPtr : BitVec 64) (dqScalar : Dfrac) (sBytes : List (BitVec 8)),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr edwardsScalarMulBasepointTableSym) ctx
       (edwardsScalarMulBasepointTableSpec
         (pl.atomAddr rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.id)
@@ -472,29 +555,38 @@ structure EdwardsContracts (pl : LinkPlacement) : Prop where
   mul_scalar_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr ptPtr scalarPtr : BitVec 64) (dqPt dqScalar : Dfrac)
     (pt : Ed51Point) (P : EdPoint) (sBytes : List (BitVec 8)),
-    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
+    EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     (∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) →
     AbiCallOk onExit (pl.symAddr edwardsMulScalarSym) ctx
       (edwardsMulScalarSpec outPtr ptPtr scalarPtr dqPt dqScalar pt P sBytes)
   is_torsion_free_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint),
-    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
+    EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsLoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     (∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) →
-    AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx (edwardsIsTorsionFreeSpec selfPtr dqSelf pt P)
-  vartime_double_scalar_mul_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx
+      (edwardsIsTorsionFreeSpec selfPtr dqSelf pt P)
+  vartime_double_scalar_mul_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
     (outPtr aPtr ptPtr bPtr : BitVec 64) (dqA dqPt dqB : Dfrac)
     (aBytes : List (BitVec 8)) (pt : Ed51Point) (P : EdPoint) (bBytes : List (BitVec 8)),
     (ctx ⊢ EdwardsLoadedCtx pl) →
     (∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) →
     AbiCallOk onExit (pl.symAddr edwardsVartimeDoubleScalarMulSym) ctx
       (edwardsVartimeDoubleScalarMulSpec outPtr aPtr ptPtr bPtr dqA dqPt dqB aBytes pt P bBytes)
-  scalar_as_radix_16_atom_ok : ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (bs : List (BitVec 8)), (ctx ⊢ EdwardsLoadedCtx pl) →
+  scalar_as_radix_16_atom_ok :
+    ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (bs : List (BitVec 8)),
+    (ctx ⊢ EdwardsLoadedCtx pl) →
     AbiCallOk onExit
       (pl.atomAddr rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom.id)
       ctx (scalarAsRadix16Spec outPtr selfPtr dqSelf bs)
 
 /-! ## 4. Top-Level Assembly Theorem (`edwards_holds`) -/
+
+private theorem abi_rw_sym {onExit : ProcessOutcome → Prop} {a b : BitVec 64} {ctx : SepProp} {spec}
+    (h : a = b) (hok : AbiCallOk onExit b ctx spec) : AbiCallOk onExit a ctx spec := h ▸ hok
 
 private theorem sep_dup2 {ctx A B : SepProp} [SepPersistent ctx] (hA : ctx ⊢ A) (hB : ctx ⊢ B) :
     ctx ⊢ A ∗ B := Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hA hB)
@@ -503,16 +595,26 @@ private theorem sep_dup3 {ctx A B C : SepProp} [SepPersistent ctx]
     (hA : ctx ⊢ A) (hB : ctx ⊢ B) (hC : ctx ⊢ C) : ctx ⊢ A ∗ B ∗ C :=
   sep_dup2 hA (sep_dup2 hB hC)
 
+local macro "ed_ent " h:term:arg c:ident : term =>
+  `(Entails.trans $h (by unfold $c; sep_cancel))
+
 private theorem pF51 {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ EdwardsLoadedCtx pl) :
-    ctx ⊢ Field51LoadedCtx pl := Entails.trans h (by unfold EdwardsLoadedCtx; sep_cancel)
+    ctx ⊢ Field51LoadedCtx pl := ed_ent h EdwardsLoadedCtx
 private theorem pDC {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ EdwardsLoadedCtx pl) :
-    ctx ⊢ EdwardsDecompSubCtx pl := Entails.trans h (by unfold EdwardsLoadedCtx; sep_cancel)
+    ctx ⊢ EdwardsDecompSubCtx pl := ed_ent h EdwardsLoadedCtx
 private theorem pMD {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ EdwardsLoadedCtx pl) :
-    ctx ⊢ EdwardsModelsSubCtx pl := Entails.trans h (by unfold EdwardsLoadedCtx; sep_cancel)
+    ctx ⊢ EdwardsModelsSubCtx pl := ed_ent h EdwardsLoadedCtx
 private theorem pTB {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ EdwardsLoadedCtx pl) :
-    ctx ⊢ EdwardsTablesSubCtx pl := Entails.trans h (by unfold EdwardsLoadedCtx; sep_cancel)
+    ctx ⊢ EdwardsTablesSubCtx pl := ed_ent h EdwardsLoadedCtx
 private theorem pML {pl : LinkPlacement} {ctx : SepProp} (h : ctx ⊢ EdwardsLoadedCtx pl) :
-    ctx ⊢ EdwardsMulSubCtx pl := Entails.trans h (by unfold EdwardsLoadedCtx; sep_cancel)
+    ctx ⊢ EdwardsMulSubCtx pl := ed_ent h EdwardsLoadedCtx
+
+local macro "eF51 " h:term:arg : term => `(ed_ent (pF51 $h) Field51LoadedCtx)
+local macro "eDC " h:term:arg : term => `(ed_ent (pDC $h) EdwardsDecompSubCtx)
+local macro "eMD " h:term:arg : term => `(ed_ent (pMD $h) EdwardsModelsSubCtx)
+local macro "eTB " h:term:arg : term => `(ed_ent (pTB $h) EdwardsTablesSubCtx)
+local macro "eML " h:term:arg : term => `(ed_ent (pML $h) EdwardsMulSubCtx)
+local macro "eTF " h:term:arg : term => `(ed_ent $h EdwardsTorsionFreeCtx)
 
 /-- Discharges all `SqrtRatio` and Twisted Edwards contracts (`EdwardsContracts pl`) from the three
 Layer 1 `Field51` atom contracts (`fe51_mul_atom_ok`, `fe51_pow2k_atom_ok`, `fe51_pow22501_atom_ok`)
@@ -539,330 +641,130 @@ theorem edwards_holds {pl : LinkPlacement} (hpl : EdwardsPlacement pl)
           CodeAtomLoaded rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldNtB5_14FieldElement515pow2kAtom pl)
         (fe51Pow22501Spec outPtr inPtr dqIn fe)) :
     EdwardsContracts pl := by
-  have hBpTab : ∃ tabs,
-      EdwardsModelsDefs.basepointRadix16TableBytes tabs =
-        rNvNtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u649constants40ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDENAtom.bytes ∧
-      BasepointRadix16Table32 tabs :=
-    ⟨ed25519BasepointTableVal, ed25519BasepointTable_bytes, ed25519BasepointTable_valid⟩
-  have hOddTab : ∃ oddNs,
-      EdwardsModelsDefs.affineNielsTableBytes oddNs =
-        lanon_77ec82538d828664b8f09b792e1c0ea0_36Atom.bytes ∧
-      AffineNielsNafTable64 oddNs edBasepoint :=
-    ⟨ed25519OddBasepointTableVal, ed25519OddBasepointTable_bytes, ed25519OddBasepointTable_valid⟩
-  have hmul_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (dst pA pB : BitVec 64) (dA dB : Dfrac) (a b : Fe51) :
-      AbiCallOk onExit (pl.symAddr fe51MulSym) ctx (fe51MulSpec dst pA pB dA dB a b) := by
-    rw [hpl.field51.sym_mul]
-    exact AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (hMulAtom dst pA pB dA dB a b)
-  have hpow2k_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (dst src : BitVec 64) (dIn : Dfrac) (fe : Fe51) (k : Nat) :
-      AbiCallOk onExit (pl.symAddr fe51Pow2kSym) ctx (fe51Pow2kSpec dst src dIn fe k) := by
-    rw [hpl.field51.sym_pow2k]
-    exact AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (hPow2kAtom dst src dIn fe k)
-  have hpow22501_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (dst src : BitVec 64) (dIn : Dfrac) (fe : Fe51) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501Atom.id)
-        ctx (fe51Pow22501Spec dst src dIn fe) :=
-    AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (hPow22501Atom dst src dIn fe)
-  have hto_bytes_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (dst src : BitVec 64) (dIn : Dfrac) (fe : Fe51) :
-      AbiCallOk onExit (pl.symAddr fe51ToBytesSym) ctx (fe51ToBytesSpec dst src dIn fe) := by
-    rw [hpl.field51.sym_to_bytes]
-    exact AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (fe51_to_bytes_atom_ok onExit pl dst src dIn fe)
-  have hbb_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr subtleBlackBoxU8Sym) ctx subtleBlackBoxU8Spec := by
-    rw [hpl.field51.sym_black_box]
-    exact AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (subtle_black_box_u8_atom_ok onExit pl)
-  have hslice_ct_eq_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (pA pB : BitVec 64) (dA dB : Dfrac)
-      (bsA bsB : List (BitVec 8)) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsk1SDsd9Puwl_16curve25519_dalekAtom.id)
-        ctx (subtleCtEq32Spec pA pB dA dB bsA bsB) :=
-    AbiCallOk.mono_ctx (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (subtle_ct_eq_32_atom_ok onExit pl pA pB dA dB bsA bsB
-        hpl.field51.ven_ct_eq hpl.field51.sym_black_box)
-  have hcst140 {ctx : SepProp} (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      ctx ⊢ RODataAtomLoaded cst16_off140Atom pl :=
-    Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel)
-  have hcst190 {ctx : SepProp} (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      ctx ⊢ RODataAtomLoaded cst16_off190Atom pl :=
-    Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel)
-  have hsqrt_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr uPtr vPtr : BitVec 64) (dqU dqV : Dfrac) (u v : Fe51)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement5112sqrt_ratio_iAtom.id)
-        ctx (fe51SqrtRatioISpec outPtr uPtr vPtr dqU dqV u v) :=
-    fe51_sqrt_ratio_i_ctx_ok outPtr uPtr vPtr dqU dqV u v
-      (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (Entails.trans (pF51 hctx) (by unfold Field51LoadedCtx; sep_cancel))
-      (hcst140 hctx) hpl.field51.ven_sqrt_ratio_i
-      (hmul_ctx hctx) (hpow2k_ctx hctx) (hpow22501_ctx hctx)
-      (hto_bytes_ctx hctx) (hslice_ct_eq_ctx hctx) (hbb_ctx hctx)
-  have hdouble_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (pt : Proj51Point) (P : EdPoint)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr projDoubleSym) ctx (projDoubleSpec outPtr inPtr dqIn pt P) := by
-    rw [hpl.sym_proj_double]
-    exact AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pMD hctx) (by unfold EdwardsModelsSubCtx; sep_cancel)) Entails.rfl)
-      (proj_double_atom_ok onExit pl outPtr inPtr dqIn pt P (hpow2k_ctx hctx) hpl.ven_proj_double)
-  have hadd_proj_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-      (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr edAddProjNielsSym) ctx
-        (edAddProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    rw [hpl.sym_add_proj_niels]
-    exact AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pMD hctx) (by unfold EdwardsModelsSubCtx; sep_cancel)) Entails.rfl)
-      (ed_add_proj_niels_atom_ok onExit pl outPtr selfPtr otherPtr dqSelf dqOther pt n P Q
-        (hmul_ctx hctx) hpl.ven_add_proj_niels)
-  have hsub_proj_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-      (pt : Ed51Point) (n : ProjNiels51) (P Q : EdPoint) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr edSubProjNielsSym) ctx
-        (edSubProjNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    rw [hpl.sym_sub_proj_niels]
-    exact AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pMD hctx) (by unfold EdwardsModelsSubCtx; sep_cancel)) Entails.rfl)
-      (ed_sub_proj_niels_atom_ok onExit pl outPtr selfPtr otherPtr dqSelf dqOther pt n P Q
-        (hmul_ctx hctx) hpl.ven_sub_proj_niels)
-  have hadd_aff_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-      (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr edAddAffineNielsSym) ctx
-        (edAddAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    rw [hpl.sym_add_affine_niels]
-    exact AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pMD hctx) (by unfold EdwardsModelsSubCtx; sep_cancel)) Entails.rfl)
-      (ed_add_affine_niels_atom_ok onExit pl outPtr selfPtr otherPtr dqSelf dqOther pt n P Q
-        (hmul_ctx hctx) hpl.ven_add_affine_niels)
-  have hsub_aff_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr otherPtr : BitVec 64) (dqSelf dqOther : Dfrac)
-      (pt : Ed51Point) (n : AffineNiels51) (P Q : EdPoint) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit (pl.symAddr edSubAffineNielsSym) ctx
-        (edSubAffineNielsSpec outPtr selfPtr otherPtr dqSelf dqOther pt n P Q) := by
-    rw [hpl.sym_sub_affine_niels]
-    exact AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pMD hctx) (by unfold EdwardsModelsSubCtx; sep_cancel)) Entails.rfl)
-      (ed_sub_affine_niels_atom_ok onExit pl outPtr selfPtr otherPtr dqSelf dqOther pt n P Q
-        (hmul_ctx hctx) hpl.ven_sub_affine_niels)
-  have haff_sel_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-      (ns : List AffineNiels51) (P : EdPoint) (d : BitVec 8) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7Atom.id)
-        ctx (affineLookupSelectSpec outPtr tablePtr dqTab ns P d) :=
+  let hmul {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d pA pB dA dB a b :=
+    abi_rw_sym hpl.field51.sym_mul (AbiCallOk.mono_ctx (eF51 hctx) (hMulAtom (onExit := onExit) d pA pB dA dB a b))
+  let hpow2k {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s dI fe k :=
+    abi_rw_sym hpl.field51.sym_pow2k (AbiCallOk.mono_ctx (eF51 hctx) (hPow2kAtom (onExit := onExit) d s dI fe k))
+  let hpow22501 {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s dI fe :=
+    AbiCallOk.mono_ctx (eF51 hctx) (hPow22501Atom (onExit := onExit) d s dI fe)
+  let htoBytes {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s dI fe :=
+    abi_rw_sym hpl.field51.sym_to_bytes (AbiCallOk.mono_ctx (eF51 hctx) (fe51_to_bytes_atom_ok onExit pl d s dI fe))
+  let hbb {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) :=
+    abi_rw_sym hpl.field51.sym_black_box (AbiCallOk.mono_ctx (eF51 hctx) (subtle_black_box_u8_atom_ok onExit pl))
+  let hctEq32 {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) pA pB dA dB bsA bsB :=
+    AbiCallOk.mono_ctx (eF51 hctx)
+      (subtle_ct_eq_32_atom_ok onExit pl pA pB dA dB bsA bsB hpl.field51.ven_ct_eq hpl.field51.sym_black_box)
+  let hcst140 {ctx} (hctx : ctx ⊢ EdwardsLoadedCtx pl) : ctx ⊢ RODataAtomLoaded cst16_off140Atom pl := eF51 hctx
+  let hcst190 {ctx} (hctx : ctx ⊢ EdwardsLoadedCtx pl) : ctx ⊢ RODataAtomLoaded cst16_off190Atom pl := eDC hctx
+  let hsqrt {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d uP vP dU dV u v :=
+    fe51_sqrt_ratio_i_ctx_ok (onExit := onExit) d uP vP dU dV u v (eF51 hctx) (eF51 hctx) (hcst140 hctx)
+      hpl.field51.ven_sqrt_ratio_i (hmul hctx) (hpow2k hctx) (hpow22501 hctx)
+      (htoBytes hctx) (hctEq32 hctx) (hbb hctx)
+  let hdouble {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s dI pt P :=
+    abi_rw_sym hpl.sym_proj_double <| AbiCallOk.mono_ctx (sep_dup2 (eMD hctx) Entails.rfl)
+      (proj_double_atom_ok onExit pl d s dI pt P (hpow2k hctx) hpl.ven_proj_double)
+  let haddProj {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s o dS dO pt n P Q :=
+    abi_rw_sym hpl.sym_add_proj_niels <| AbiCallOk.mono_ctx (sep_dup2 (eMD hctx) Entails.rfl)
+      (ed_add_proj_niels_atom_ok onExit pl d s o dS dO pt n P Q (hmul hctx) hpl.ven_add_proj_niels)
+  let hsubProj {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s o dS dO pt n P Q :=
+    abi_rw_sym hpl.sym_sub_proj_niels <| AbiCallOk.mono_ctx (sep_dup2 (eMD hctx) Entails.rfl)
+      (ed_sub_proj_niels_atom_ok onExit pl d s o dS dO pt n P Q (hmul hctx) hpl.ven_sub_proj_niels)
+  let haddAff {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s o dS dO pt n P Q :=
+    abi_rw_sym hpl.sym_add_affine_niels <| AbiCallOk.mono_ctx (sep_dup2 (eMD hctx) Entails.rfl)
+      (ed_add_affine_niels_atom_ok onExit pl d s o dS dO pt n P Q (hmul hctx) hpl.ven_add_affine_niels)
+  let hsubAff {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s o dS dO pt n P Q :=
+    abi_rw_sym hpl.sym_sub_affine_niels <| AbiCallOk.mono_ctx (sep_dup2 (eMD hctx) Entails.rfl)
+      (ed_sub_affine_niels_atom_ok onExit pl d s o dS dO pt n P Q (hmul hctx) hpl.ven_sub_affine_niels)
+  let haffSel {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d t dT ns P dg :=
     AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-        (sep_dup3 (Entails.trans (hcst190 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_1b0_eq))
-          (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_1c0_eq)) Entails.rfl))
-      (affine_lookup_select_atom_ok_of_bb onExit pl outPtr tablePtr dqTab ns P d
-        (hbb_ctx hctx) hpl.ven_affine_select)
-  have hproj_sel_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr tablePtr : BitVec 64) (dqTab : Dfrac)
-      (ns : List ProjNiels51) (P : EdPoint) (d : BitVec 8)
-      (hplTf : EdwardsTorsionFreePlacement pl)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7Atom.id)
-        ctx (projLookupSelectSpec outPtr tablePtr dqTab ns P d) :=
+      (sep_dup2 (eTB hctx) (sep_dup3 (Entails.trans (hcst190 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_1b0_eq))
+        (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_1c0_eq)) Entails.rfl))
+      (affine_lookup_select_atom_ok_of_bb onExit pl d t dT ns P dg (hbb hctx) hpl.ven_affine_select)
+  let hprojSel {onExit} {ctx} [SepPersistent ctx] (hplTf : EdwardsTorsionFreePlacement pl)
+      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) d t dT ns P dg :=
     AbiCallOk.mono_ctx
-      (sep_dup2 (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-        (sep_dup3 (Entails.trans (hcst190 hctx) (roDataAtomLoaded_of_eq_addr hplTf.cst16_1d0_eq))
-          (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hplTf.cst16_1e0_eq)) Entails.rfl))
-      (proj_lookup_select_atom_ok_of_bb onExit pl outPtr tablePtr dqTab ns P d
-        (hbb_ctx hctx) hplTf.ven_proj_select)
-  have hproj_from_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint)
-      (hplTf : EdwardsTorsionFreePlacement pl)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl)
-      (hmemcpy : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) :
-      AbiCallOk onExit (pl.symAddr projLookupFromSym) ctx
-        (projLookupFromSpec outPtr selfPtr dqSelf pt P) := by
-    rw [hplTf.sym_proj_lookup_from]
-    exact proj_lookup_from_atom_ok_ctx outPtr selfPtr dqSelf pt P
-      (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-      (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-      (hmul_ctx hctx) (fun d s o dS dO p n Q R => hadd_proj_ctx d s o dS dO p n Q R hctx)
-      hmemcpy hplTf.ven_proj_lookup_from
-  have hnaf5_from_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl)
-      (hmemcpy : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs)) :
-      AbiCallOk onExit (pl.symAddr nafLookup5FromSym) ctx
-        (nafLookup5FromSpec outPtr selfPtr dqSelf pt P) := by
-    rw [hpl.sym_naf_lookup5_from]
-    exact naf_lookup5_from_atom_ok_ctx outPtr selfPtr dqSelf pt P
-      (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-      (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-      (hmul_ctx hctx) (fun d s dI p Q => hdouble_ctx d s dI p Q hctx)
-      (fun d s o dS dO p n Q R => hadd_proj_ctx d s o dS dO p n Q R hctx)
-      hmemcpy hpl.ven_naf_lookup5_from
-  have hct_eq_ed_ctx {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (ptA ptB : Ed51Point) (P Q : EdPoint)
-      (hplTf : EdwardsTorsionFreePlacement pl)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) :
-      AbiCallOk onExit (pl.symAddr edwardsCtEqSym) ctx
-        (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q) := by
-    rw [hplTf.sym_ct_eq]
-    exact edwards_ct_eq_ctx_ok ptrA ptrB dqA dqB ptA ptB P Q
-      (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-      hplTf.ven_ed_ct_eq (hmul_ctx hctx) (hslice_ct_eq_ctx hctx) (hbb_ctx hctx)
-  have hto_mont_atom {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr selfPtr : BitVec 64) (dqSelf : Dfrac) (pt : Ed51Point) (P : EdPoint)
-      (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomeryAtom.id)
-        ctx (edwardsToMontgomerySpec outPtr selfPtr dqSelf pt P) :=
-    edwards_to_montgomery_ctx_ok outPtr selfPtr dqSelf pt P
-      (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-      hpl.ven_to_montgomery (hpow22501_ctx hctx) (hpow2k_ctx hctx) (hmul_ctx hctx)
-  have hmul_base_clamped_atom {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-      (outPtr scalarPtr : BitVec 64) (bs : List (BitVec 8)) (hctx : ctx ⊢ EdwardsLoadedCtx pl) :
-      AbiCallOk onExit
-        (pl.atomAddr rNvMss_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint16mul_base_clampedAtom.id)
-        ctx (edwardsMulBaseClampedSpec outPtr scalarPtr bs) :=
-    edwards_mul_base_clamped_atom_ok outPtr scalarPtr bs
-      (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-      (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-      (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-      (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-      (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-      (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-      hBpTab hpl.ven_mul_base_clamped hpl.ven_mul_base hpl.ven_mul_by_pow_2
+      (sep_dup2 (eTF hctxTf) (sep_dup3 (Entails.trans (hcst190 hctx) (roDataAtomLoaded_of_eq_addr hplTf.cst16_1d0_eq))
+        (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hplTf.cst16_1e0_eq)) Entails.rfl))
+      (proj_lookup_select_atom_ok_of_bb onExit pl d t dT ns P dg (hbb hctx) hplTf.ven_proj_select)
+  let hprojFrom {onExit} {ctx} [SepPersistent ctx] (hplTf : EdwardsTorsionFreePlacement pl)
+      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) hmemcpy d s dS pt P :=
+    abi_rw_sym hplTf.sym_proj_lookup_from <|
+      proj_lookup_from_atom_ok_ctx (onExit := onExit) d s dS pt P (eTF hctxTf) (eTB hctx)
+        (hmul hctx) (haddProj hctx) hmemcpy hplTf.ven_proj_lookup_from
+  let hnaf5From {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) hmemcpy d s dS pt P :=
+    abi_rw_sym hpl.sym_naf_lookup5_from <|
+      naf_lookup5_from_atom_ok_ctx (onExit := onExit) d s dS pt P (eTB hctx) (eTB hctx)
+        (hmul hctx) (hdouble hctx) (haddProj hctx) hmemcpy hpl.ven_naf_lookup5_from
+  let hctEqEd {onExit} {ctx} [SepPersistent ctx] (hplTf : EdwardsTorsionFreePlacement pl)
+      (hctx : ctx ⊢ EdwardsLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) pA pB dA dB ptA ptB P Q :=
+    abi_rw_sym hplTf.sym_ct_eq <|
+      edwards_ct_eq_ctx_ok (onExit := onExit) pA pB dA dB ptA ptB P Q (eTF hctxTf)
+        hplTf.ven_ed_ct_eq (hmul hctx) (hctEq32 hctx) (hbb hctx)
+  let htoMont {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s dS pt P :=
+    edwards_to_montgomery_ctx_ok (onExit := onExit) d s dS pt P (eDC hctx)
+      hpl.ven_to_montgomery (hpow22501 hctx) (hpow2k hctx) (hmul hctx)
+  let hmulBaseClamped {onExit} {ctx} [SepPersistent ctx] (hctx : ctx ⊢ EdwardsLoadedCtx pl) d s bs :=
+    edwards_mul_base_clamped_atom_ok (onExit := onExit) d s bs
+      (eML hctx) (eML hctx) (eML hctx) (eML hctx) (eTB hctx) (eML hctx)
+      ⟨_, ed25519BasepointTable_bytes, ed25519BasepointTable_valid⟩ hpl.ven_mul_base_clamped hpl.ven_mul_base hpl.ven_mul_by_pow_2
       hpl.sym_bp_table_inner hpl.sym_mul_base hpl.sym_mul_by_pow_2
-      (fun d t dT ns P dg => haff_sel_ctx d t dT ns P dg hctx)
-      (fun d s o dS dO p n P Q => hadd_aff_ctx d s o dS dO p n P Q hctx)
-      (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
+      (haffSel hctx) (haddAff hctx) (hdouble hctx) (hmul hctx)
   exact {
     placement := hpl
     basepoint_table_valid := ed25519BasepointTable_valid
     odd_basepoint_table_valid := ed25519OddBasepointTable_valid
     basepoint_table_ptr_ok := fun hctx => by
-      rw [hpl.sym_bp_table]
-      exact Entails.trans (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-        (ed25519_basepoint_table_ptr_ptsTo pl)
-    sqrt_ratio_i_atom_ok := hsqrt_ctx
-    decompress_ok := fun outPtr inPtr dqIn yBytes hctx => by
-      rw [hpl.sym_decompress]
-      exact decompress_ctx_ok outPtr inPtr dqIn yBytes
-        (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-        (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-        (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-        (hcst190 hctx)
-        (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_1a0_eq))
-        hpl.ven_decompress (hpow2k_ctx hctx) (hmul_ctx hctx)
-        (fun d uP vP dU dV u v => hsqrt_ctx d uP vP dU dV u v hctx) (hbb_ctx hctx)
-    compress_ok := fun outPtr selfPtr dqSelf pt P hctx => by
-      rw [hpl.sym_compress]
-      exact edwards_compress_ctx_ok outPtr selfPtr dqSelf pt P
-        (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-        hpl.ven_compress (hpow22501_ctx hctx) (hpow2k_ctx hctx) (hmul_ctx hctx) (hbb_ctx hctx)
-    to_montgomery_ok := fun outPtr selfPtr dqSelf pt P hctx => by
-      rw [hpl.sym_to_montgomery]; exact hto_mont_atom outPtr selfPtr dqSelf pt P hctx
-    to_montgomery_atom_ok := hto_mont_atom
-    neg_ok := fun outPtr selfPtr dqSelf pt P hctx => by
-      rw [hpl.sym_neg]
-      exact edwards_neg_ctx_ok outPtr selfPtr dqSelf pt P
-        (Entails.trans (pDC hctx) (by unfold EdwardsDecompSubCtx; sep_cancel))
-        (Entails.trans (hcst140 hctx) (roDataAtomLoaded_of_eq_addr hpl.cst16_9b0_eq))
-    ct_eq_ok := hct_eq_ed_ctx
-    proj_double_ok := hdouble_ctx
-    add_proj_niels_ok := hadd_proj_ctx
-    sub_proj_niels_ok := hsub_proj_ctx
-    add_affine_niels_ok := hadd_aff_ctx
-    sub_affine_niels_ok := hsub_aff_ctx
-    affine_lookup_select_atom_ok := haff_sel_ctx
-    proj_lookup_select_atom_ok := hproj_sel_ctx
-    proj_lookup_from_ok := hproj_from_ctx
-    naf_lookup5_from_ok := hnaf5_from_ctx
-    mul_by_pow_2_ok := fun outPtr selfPtr dqSelf pt P k hctx => by
-      rw [hpl.sym_mul_by_pow_2]
-      exact edwards_mul_by_pow_2_atom_ok outPtr selfPtr dqSelf pt P k
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        hpl.ven_mul_by_pow_2 (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
-    basepoint_table_mul_base_ok := fun outPtr scalarPtr dqScalar sBytes hctx => by
-      rw [hpl.sym_mul_base]
-      exact edwards_basepoint_table_mul_base_atom_ok outPtr scalarPtr dqScalar sBytes
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        hBpTab hpl.ven_mul_base hpl.ven_mul_by_pow_2 hpl.sym_mul_by_pow_2
-        (fun d t dT ns P dg => haff_sel_ctx d t dT ns P dg hctx)
-        (fun d s o dS dO p n P Q => hadd_aff_ctx d s o dS dO p n P Q hctx)
-        (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
-    mul_base_clamped_ok := fun outPtr scalarPtr bs hctx => by
-      rw [hpl.sym_mul_base_clamped]; exact hmul_base_clamped_atom outPtr scalarPtr bs hctx
-    mul_base_clamped_atom_ok := hmul_base_clamped_atom
-    scalar_mul_basepoint_table_ok := fun outPtr scalarPtr dqScalar sBytes hctx => by
-      rw [hpl.sym_scalar_mul_bp_table]
-      exact edwards_scalar_mul_basepoint_table_atom_ok outPtr scalarPtr dqScalar sBytes
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        hBpTab hpl.ven_scalar_mul_bp_table hpl.ven_mul_base hpl.ven_mul_by_pow_2
-        hpl.sym_mul_base hpl.sym_mul_by_pow_2
-        (fun d t dT ns P dg => haff_sel_ctx d t dT ns P dg hctx)
-        (fun d s o dS dO p n P Q => hadd_aff_ctx d s o dS dO p n P Q hctx)
-        (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
-    mul_scalar_ok := fun outPtr ptPtr scalarPtr dqPt dqScalar pt P sBytes hplTf hctx hctxTf hmemcpy => by
-      rw [hplTf.sym_mul_scalar]
-      exact edwards_mul_scalar_atom_ok outPtr ptPtr scalarPtr dqPt dqScalar pt P sBytes
-        (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        hplTf.ven_mul_scalar
-        (fun d s dI p Q => hproj_from_ctx d s dI p Q hplTf hctx hctxTf hmemcpy)
-        (fun d t dT tab Q dg => hproj_sel_ctx d t dT tab Q dg hplTf hctx hctxTf)
-        (fun d s o dS dO p n Q R => hadd_proj_ctx d s o dS dO p n Q R hctx)
-        (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
-    is_torsion_free_ok := fun selfPtr dqSelf pt P hplTf hctx hctxTf hmemcpy => by
-      rw [hplTf.sym_is_torsion_free]
-      exact edwards_is_torsion_free_atom_ok selfPtr dqSelf pt P
-        (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-        (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans hctxTf (by unfold EdwardsTorsionFreeCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
+      rw [hpl.sym_bp_table]; exact Entails.trans (eTB hctx) (ed25519_basepoint_table_ptr_ptsTo pl)
+    sqrt_ratio_i_atom_ok := fun d u v dU dV x y h => hsqrt h d u v dU dV x y
+    decompress_ok := fun d s dI bs h => abi_rw_sym hpl.sym_decompress <|
+      decompress_ctx_ok d s dI bs (eDC h) (eDC h) (eDC h) (hcst190 h)
+        (Entails.trans (hcst140 h) (roDataAtomLoaded_of_eq_addr hpl.cst16_1a0_eq))
+        hpl.ven_decompress (hpow2k h) (hmul h) (hsqrt h) (hbb h)
+    compress_ok := fun d s dS pt P h => abi_rw_sym hpl.sym_compress <|
+      edwards_compress_ctx_ok d s dS pt P (eDC h) hpl.ven_compress (hpow22501 h) (hpow2k h) (hmul h) (hbb h)
+    to_montgomery_ok := fun d s dS pt P h => abi_rw_sym hpl.sym_to_montgomery (htoMont h d s dS pt P)
+    to_montgomery_atom_ok := fun d s dS pt P h => htoMont h d s dS pt P
+    neg_ok := fun d s dS pt P h => abi_rw_sym hpl.sym_neg <|
+      edwards_neg_ctx_ok d s dS pt P (eDC h)
+        (Entails.trans (hcst140 h) (roDataAtomLoaded_of_eq_addr hpl.cst16_9b0_eq))
+    ct_eq_ok := fun pA pB dA dB ptA ptB P Q hplTf h hTf => hctEqEd hplTf h hTf pA pB dA dB ptA ptB P Q
+    proj_double_ok := fun d s dI pt P h => hdouble h d s dI pt P
+    add_proj_niels_ok := fun d s o dS dO pt n P Q h => haddProj h d s o dS dO pt n P Q
+    sub_proj_niels_ok := fun d s o dS dO pt n P Q h => hsubProj h d s o dS dO pt n P Q
+    add_affine_niels_ok := fun d s o dS dO pt n P Q h => haddAff h d s o dS dO pt n P Q
+    sub_affine_niels_ok := fun d s o dS dO pt n P Q h => hsubAff h d s o dS dO pt n P Q
+    affine_lookup_select_atom_ok := fun d t dT ns P dg h => haffSel h d t dT ns P dg
+    proj_lookup_select_atom_ok := fun d t dT ns P dg hplTf h hTf => hprojSel hplTf h hTf d t dT ns P dg
+    proj_lookup_from_ok := fun d s dS pt P hplTf h hTf hm => hprojFrom hplTf h hTf hm d s dS pt P
+    naf_lookup5_from_ok := fun d s dS pt P h hm => hnaf5From h hm d s dS pt P
+    mul_by_pow_2_ok := fun d s dS pt P k h => abi_rw_sym hpl.sym_mul_by_pow_2 <|
+      edwards_mul_by_pow_2_atom_ok d s dS pt P k (eML h) hpl.ven_mul_by_pow_2 (hdouble h) (hmul h)
+    basepoint_table_mul_base_ok := fun d s dS bs h => abi_rw_sym hpl.sym_mul_base <|
+      edwards_basepoint_table_mul_base_atom_ok d s dS bs
+        (eML h) (eML h) (eML h) (eTB h) (eML h) ⟨_, ed25519BasepointTable_bytes, ed25519BasepointTable_valid⟩ hpl.ven_mul_base hpl.ven_mul_by_pow_2
+        hpl.sym_mul_by_pow_2 (haffSel h) (haddAff h) (hdouble h) (hmul h)
+    mul_base_clamped_ok := fun d s bs h => abi_rw_sym hpl.sym_mul_base_clamped (hmulBaseClamped h d s bs)
+    mul_base_clamped_atom_ok := fun d s bs h => hmulBaseClamped h d s bs
+    scalar_mul_basepoint_table_ok := fun d s dS bs h => abi_rw_sym hpl.sym_scalar_mul_bp_table <|
+      edwards_scalar_mul_basepoint_table_atom_ok d s dS bs
+        (eML h) (eML h) (eML h) (eML h) (eTB h) (eML h) ⟨_, ed25519BasepointTable_bytes, ed25519BasepointTable_valid⟩ hpl.ven_scalar_mul_bp_table
+        hpl.ven_mul_base hpl.ven_mul_by_pow_2 hpl.sym_mul_base hpl.sym_mul_by_pow_2
+        (haffSel h) (haddAff h) (hdouble h) (hmul h)
+    mul_scalar_ok := fun d ptP sP dP dS pt P bs hplTf h hTf hm => abi_rw_sym hplTf.sym_mul_scalar <|
+      edwards_mul_scalar_atom_ok d ptP sP dP dS pt P bs (eTF hTf) (eML h) (eML h) hplTf.ven_mul_scalar
+        (hprojFrom hplTf h hTf hm) (hprojSel hplTf h hTf) (haddProj h) (hdouble h) (hmul h)
+    is_torsion_free_ok := fun s dS pt P hplTf h hTf hm => abi_rw_sym hplTf.sym_is_torsion_free <|
+      edwards_is_torsion_free_atom_ok s dS pt P (eTF hTf) (eTF hTf) (eML h) (eTF hTf) (eML h)
         hplTf.ven_is_torsion_free hplTf.ven_mul_scalar hplTf.sym_mul_scalar
-        (fun pA pB dA dB ptA ptB Q R => hct_eq_ed_ctx pA pB dA dB ptA ptB Q R hplTf hctx hctxTf)
-        (fun d s dI p Q => hproj_from_ctx d s dI p Q hplTf hctx hctxTf hmemcpy)
-        (fun d t dT tab Q dg => hproj_sel_ctx d t dT tab Q dg hplTf hctx hctxTf)
-        (fun d s o dS dO p n Q R => hadd_proj_ctx d s o dS dO p n Q R hctx)
-        (fun d s dI p Q => hdouble_ctx d s dI p Q hctx) (hmul_ctx hctx)
-    vartime_double_scalar_mul_ok :=
-        fun outPtr aPtr ptPtr bPtr dqA dqPt dqB aBytes pt P bBytes hctx hmemcpy => by
-      rw [hpl.sym_vartime_dsmb]
-      exact edwards_vartime_double_scalar_mul_atom_ok
-        outPtr aPtr ptPtr bPtr dqA dqPt dqB aBytes pt P bBytes
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (Entails.trans (pTB hctx) (by unfold EdwardsTablesSubCtx; sep_cancel))
-        (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        hOddTab hpl.ven_vartime_dsmb
-        (fun d s dI p Q => hnaf5_from_ctx d s dI p Q hctx hmemcpy)
-        (fun d s dI p Q => hdouble_ctx d s dI p Q hctx)
-        (hmul_ctx hctx) (hpow2k_ctx hctx)
-        (fun d s o dS dO p n Q R => hadd_proj_ctx d s o dS dO p n Q R hctx)
-        (fun d s o dS dO p n Q R => hsub_proj_ctx d s o dS dO p n Q R hctx)
-        (fun d s o dS dO p n Q R => hadd_aff_ctx d s o dS dO p n Q R hctx)
-        (fun d s o dS dO p n Q R => hsub_aff_ctx d s o dS dO p n Q R hctx)
-    scalar_as_radix_16_atom_ok := fun {onExit} {_} [_] outPtr selfPtr dqSelf bs hctx =>
-      AbiCallOk.mono_ctx (Entails.trans (pML hctx) (by unfold EdwardsMulSubCtx; sep_cancel))
-        (scalar_as_radix_16_atom_ok onExit pl outPtr selfPtr dqSelf bs)
+        (hctEqEd hplTf h hTf) (hprojFrom hplTf h hTf hm) (hprojSel hplTf h hTf)
+        (haddProj h) (hdouble h) (hmul h)
+    vartime_double_scalar_mul_ok := fun d aP ptP bP dA dP dB aB pt P bB h hm => abi_rw_sym hpl.sym_vartime_dsmb <|
+      edwards_vartime_double_scalar_mul_atom_ok d aP ptP bP dA dP dB aB pt P bB
+        (eML h) (eTB h) (eML h) ⟨_, ed25519OddBasepointTable_bytes, ed25519OddBasepointTable_valid⟩ hpl.ven_vartime_dsmb
+        (hnaf5From h hm) (hdouble h) (hmul h) (hpow2k h)
+        (haddProj h) (hsubProj h) (haddAff h) (hsubAff h)
+    scalar_as_radix_16_atom_ok := fun {onExit} {_} [_] d s dS bs h =>
+      AbiCallOk.mono_ctx (eML h) (scalar_as_radix_16_atom_ok onExit pl d s dS bs)
   }
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.Edwards

@@ -473,7 +473,10 @@ theorem commitUserAlloc_inv {st : MallocngState} {gPos req off : Nat}
         dsimp only [idx, g] at hor_idx hidx_act ⊢
         rw [hor_idx]
         simp [show ¬ (st.groups[gPos].activeIdx < ctz32Pure st.groups[gPos].availMask) by omega]
-      refine ⟨hbs_false, by simp [st', commitUserAllocState], hoff_le, hfit,
+      refine ⟨hbs_false, by simp [st', commitUserAllocState],
+        ⟨fun hsc_mm => False.elim (by dsimp only [g', g, MMAP_SC] at hsc_mm; omega),
+         fun _ => userAlloc_off_lt_units_of_le258 hsc (h32.2.2.1 g (List.getElem_mem hgPos) hsc) (by omega) hfit⟩,
+        hfit,
         fun hge => False.elim (by omega),
         fun hsc_mm => False.elim (by dsimp only [g', g, MMAP_SC] at hsc_mm; omega)⟩
     · have hget_set : g'.slots[j]'hj = g.slots[j]'hj_old := by
@@ -893,8 +896,9 @@ theorem insertMmap63Group_inv {st : MallocngState}
     rw [hsl0]
     have hbs : (((newG.availMask ||| newG.freedMask).getLsbD 0) || decide (newG.activeIdx < 0)) = false := by
       simp [newG, mkMmap63Group]
-    exact ⟨hbs, by simp [st', insertMmap63GroupState], hoff_le, hfit,
-      fun _ => rfl, fun _ => hslack⟩
+    exact ⟨hbs, by simp [st', insertMmap63GroupState],
+      ⟨fun _ => hoff_le, fun hlt => False.elim (by dsimp only [newG, mkMmap63Group, MMAP_SC] at hlt; omega)⟩,
+      hfit, fun _ => rfl, fun _ => hslack⟩
   have h27' : ∀ g2 ∈ st'.groups, GroupWf st' g2 := by
     intro g2 hg2
     rw [show st'.groups = st.groups ++ [newG] from rfl, List.mem_append, List.mem_singleton] at hg2

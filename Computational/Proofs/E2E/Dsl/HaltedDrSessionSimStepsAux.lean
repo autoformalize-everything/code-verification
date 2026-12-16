@@ -13,7 +13,6 @@ public import Computational.Proofs.E2E.Dsl.DrSessionSim -- proof-setup: allow-pu
 import Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping
 import Computational.Proofs.E2E.Dsl.DrSessionSimSend
 public import Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.Dsl.LocalSessionStep
 import Computational.Proofs.E2E.Dsl.SmReachInv
 public import Computational.Proofs.E2E.Dsl.SpqrSim -- proof-setup: allow-public-import
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
@@ -70,13 +69,11 @@ open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
    wk1Comp wk1Comp_queries wk1Comp_cost wk1Comp_eval)
 
 theorem liftP_pure {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
-    {α : Type} (a : α) : I.liftP (pure a) = pure a := by
-  simp [Iface.liftP]
+    {α : Type} (a : α) : I.liftP (pure a) = pure a := by simp [Iface.liftP]
 
 theorem liftP_bind {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
     {α β : Type} (p : ProbComp α) (k : α → ProbComp β) :
-    I.liftP (p >>= k) = (I.liftP p >>= fun a => I.liftP (k a)) := by
-  simp [Iface.liftP]
+    I.liftP (p >>= k) = (I.liftP p >>= fun a => I.liftP (k a)) := by simp [Iface.liftP]
 
 theorem liftP_map {S₀ : Sig} {ι : Type} {T : OracleSpec ι} (I : Iface S₀ T)
     {α β : Type} (f : α → β) (p : ProbComp α) :
@@ -92,51 +89,35 @@ private theorem epMgmt_preserve_fields {ℓ Δ qep : ℕ}
   split_ifs at hep <;> simp only [Option.some.injEq] at hep <;> subst hep <;> exact ⟨rfl, rfl, rfl⟩
 
 @[simp] private theorem renExpr_size_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (e : Expr O Γ t) :
-    ∀ {Δ : List (Ty S₀)} (f : ∀ {τ}, Var Γ τ → Var Δ τ),
-      (renExpr f e).size = e.size := by
+    (e : Expr O Γ t) : ∀ {Δ : List (Ty S₀)} (f : ∀ {τ}, Var Γ τ → Var Δ τ), (renExpr f e).size = e.size := by
   induction e <;> intro Δ f <;> simp only [renExpr, Expr.size, *]
 
 @[simp] private theorem renComp_size_loc {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I₀ Γ t) :
-    ∀ {Δ : List (Ty S₀)} (f : ∀ {τ}, Var Γ τ → Var Δ τ),
-      (renComp f c).size = c.size := by
+    ∀ {Δ : List (Ty S₀)} (f : ∀ {τ}, Var Γ τ → Var Δ τ), (renComp f c).size = c.size := by
   induction c <;> intro Δ f <;> simp only [renComp, Comp.size, renExpr_size_loc, *]
 
 @[simp] private theorem wk1Comp_size_loc {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {a b : Ty S₀} {Γ : List (Ty S₀)} (c : Comp O I₀ [a] b) :
-    (wk1Comp (Γ := Γ) c).size = c.size :=
-  renComp_size_loc c _
+    (wk1Comp (Γ := Γ) c).size = c.size := renComp_size_loc c _
 
 /-! ## Pre-tracker `e2eOps` send stages -/
 
-abbrev e2eTTop (ℓ : ℕ) : Ty (e2eSig ℓ) :=
-  .prod (e2eGsTy ℓ) CryptoVerification.E2E.Costed.smQT
-
+abbrev e2eTTop (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) CryptoVerification.E2E.Costed.smQT
 abbrev e2eTrArgT (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod .bool (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512))
-
 abbrev e2eChArgT (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
     (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512)))
-
-abbrev e2eTrInTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
-  .prod (e2eGsTy ℓ) (e2eTrArgT ℓ)
-
-abbrev e2eChInTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
-  .prod (e2eGsTy ℓ) (e2eChArgT ℓ)
-
-abbrev e2eCoinsBadT (ℓ : ℕ) : Ty (e2eSig ℓ) :=
-  .prod CryptoVerification.E2E.Costed.BV512 .bool
-
+abbrev e2eTrInTy (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) (e2eTrArgT ℓ)
+abbrev e2eChInTy (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) (e2eChArgT ℓ)
+abbrev e2eCoinsBadT (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.BV512 .bool
 abbrev e2eSendCallInTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod (e2eGsTy ℓ)
     (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512))
-
 abbrev e2eSendStageOutTy (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .opt (.prod CryptoVerification.E2E.Costed.BV512
     (.prod (CryptoVerification.E2E.Costed.B 32) (e2eGsTy ℓ)))
-
 abbrev e2eOracleSendCtx (ℓ : ℕ) : List (Ty (e2eSig ℓ)) :=
   [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ, e2eTrArgT ℓ, e2eTTop ℓ, e2eTTop ℓ]
 
@@ -174,264 +155,147 @@ private theorem hb256_s : bits 256 = 9 := rfl
 private theorem size_var_s {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
     {τ : Ty (e2eSig ℓ)} (x : Var Γ τ) : (Expr.var (O := O) x).size = 1 := rfl
 
-private theorem size_pureOp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (o : E2EPureOp)
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ (o.dom ℓ)) :
-    (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) o e).size =
-      e.size + o.opSize + 1 := rfl
-
-private theorem size_cryptoOp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (o : E2ECryptoOp)
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ (o.dom ℓ)) :
-    (e2eCryptoOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) o e).size =
-      e.size + 1 := rfl
-
 private theorem le_sz_letE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B : ℕ}
-    {e : Expr O Γ a} {k : Expr O (a :: Γ) b}
-    (h : A + e.size + 1 + k.size ≤ B) : A + (Expr.letE e k).size ≤ B := by
-  simp only [Expr.size]; omega
-
+    {e : Expr O Γ a} {k : Expr O (a :: Γ) b} (h : A + e.size + 1 + k.size ≤ B) :
+    A + (Expr.letE e k).size ≤ B := by simp only [Expr.size]; omega
 private theorem le_sz_caseOptE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B : ℕ}
     {e : Expr O Γ (.opt a)} {n : Expr O Γ b} {s : Expr O (a :: Γ) b}
     (h : A + e.size + n.size + 1 + s.size ≤ B) : A + (Expr.caseOpt e n s).size ≤ B := by
   simp only [Expr.size]; omega
-
 private theorem le_sz_ret_of {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a : Ty S₀} {A B E0 : ℕ} {e : Expr O Γ a}
     (he : e.size ≤ E0) (h : A + E0 + 1 ≤ B) : A + (Comp.ret (I := I₀) e).size ≤ B := by
   simp only [Comp.size]; omega
-
-private theorem le_sz_bind {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B : ℕ}
-    {c : Comp O I₀ Γ a} {k : Comp O I₀ (a :: Γ) b}
-    (h : A + c.size + 1 + k.size ≤ B) : A + (Comp.bind c k).size ≤ B := by
-  simp only [Comp.size]; omega
-
 private theorem le_sz_bind_of {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B C0 : ℕ}
     {c : Comp O I₀ Γ a} {k : Comp O I₀ (a :: Γ) b}
     (hc : c.size ≤ C0) (h : A + C0 + 1 + k.size ≤ B) : A + (Comp.bind c k).size ≤ B := by
   simp only [Comp.size]; omega
-
-private theorem le_sz_caseOptC {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B : ℕ}
-    {e : Expr O Γ (.opt a)} {n : Comp O I₀ Γ b} {s : Comp O I₀ (a :: Γ) b}
-    (h : A + e.size + n.size + 1 + s.size ≤ B) : A + (Comp.caseOpt e n s).size ≤ B := by
-  simp only [Comp.size]; omega
-
 private theorem le_sz_caseOptC_of {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B E0 : ℕ}
     {e : Expr O Γ (.opt a)} {n : Comp O I₀ Γ b} {s : Comp O I₀ (a :: Γ) b}
     (he : e.size ≤ E0) (h : A + E0 + n.size + 1 + s.size ≤ B) :
-    A + (Comp.caseOpt e n s).size ≤ B := by
-  simp only [Comp.size]; omega
-
+    A + (Comp.caseOpt e n s).size ≤ B := by simp only [Comp.size]; omega
 private theorem le_sz_iteC {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} {Γ : List (Ty S₀)} {a : Ty S₀} {A B : ℕ}
-    {c : Expr O Γ .bool} {t f : Comp O I₀ Γ a}
-    (h : A + c.size + t.size + 1 + f.size ≤ B) : A + (Comp.ite c t f).size ≤ B := by
-  simp only [Comp.size]; omega
+    {c : Expr O Γ .bool} {t f : Comp O I₀ Γ a} (h : A + c.size + t.size + 1 + f.size ≤ B) :
+    A + (Comp.ite c t f).size ≤ B := by simp only [Comp.size]; omega
 
-private theorem size_spqrBraidSendC_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrBraidSendC (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀ e).size =
-      e.size + 2 := rfl
+section OpsSize
 
-private theorem size_spqrChainFromVnC_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrChainFromVnC (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀ e).size =
-      e.size + 2 := rfl
+variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+  {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+  {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
 
-private theorem size_spqrChainAddEpochC_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrChainAddEpochC (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀ e).size =
-      e.size + 2 := rfl
+local notation "EOps" => e2eOps ℓ P C K decT encT
 
-private theorem size_spqrChainNextKeyC_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrChainNextKeyC (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀ e).size =
-      e.size + 2 := rfl
-
-private theorem size_listGetExpr_s {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {α : Ty (e2eSig ℓ)} (fuel : ℕ) (idx : Expr O Γ .nat) (l : Expr O Γ (.list α)) :
+private theorem size_pureOp_s (o : E2EPureOp) (e : Expr EOps Γ (o.dom ℓ)) :
+    (e2ePureOp o e).size = e.size + o.opSize + 1 := rfl
+private theorem size_cryptoOp_s (o : E2ECryptoOp) (e : Expr EOps Γ (o.dom ℓ)) :
+    (e2eCryptoOp o e).size = e.size + 1 := rfl
+private theorem size_listGetExpr_s {O : Ops (e2eSig ℓ)} {α : Ty (e2eSig ℓ)} (fuel : ℕ)
+    (idx : Expr O Γ .nat) (l : Expr O Γ (.list α)) :
     (listGetExpr fuel idx l).size ≤ idx.size + l.size + 2 * bits fuel + 35 := by
   simp only [listGetExpr, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1_s]; omega
-
-private theorem size_spqrEpochIdxExpr_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
-    (curEp : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (linksLen : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (epoch : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrEpochIdxExpr (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      curEp linksLen epoch).size ≤ curEp.size + linksLen.size + epoch.size + 60 := by
+private theorem size_spqrEpochIdxExpr_s (curEp linksLen epoch : Expr EOps Γ _) :
+    (spqrEpochIdxExpr curEp linksLen epoch).size ≤ curEp.size + linksLen.size + epoch.size + 60 := by
   simp only [spqrEpochIdxExpr, Expr.size, Expr.v0, Expr.v1, size_pureOp_s, E2EPureOp.opSize, hb1_s]
   omega
 
-private theorem size_spqrResolveChainComp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrResolveChainComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      I₀ vn? ch?).size ≤ vn?.size + ch?.size + 25 := by
-  simp only [spqrResolveChainComp, Comp.size, Expr.size, Expr.v0, size_spqrChainFromVnC_s]
-  omega
-
-private theorem size_spqrAddEpochOptComp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (ch : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrAddEpochOptComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      I₀ ch epSec?).size ≤ ch.size + epSec?.size + 45 := by
-  simp only [spqrAddEpochOptComp, Comp.size, Expr.size, Expr.v0, Expr.v1,
-    size_spqrChainAddEpochC_s]
-  omega
-
-private theorem size_spqrChainSendKeyComp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (ch : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (epoch : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrChainSendKeyComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      I₀ ch epoch).size ≤ ch.size + epoch.size + 550 := by
+private theorem size_spqrChainSendKeyComp_s (ch epoch : Expr EOps Γ _) :
+    (spqrChainSendKeyComp I₀ ch epoch).size ≤ ch.size + epoch.size + 550 := by
   rw [← Nat.zero_add (Comp.size _)]; unfold spqrChainSendKeyComp
-  apply le_sz_bind; apply le_sz_iteC; apply le_sz_caseOptC_of (size_spqrEpochIdxExpr_s _ _ _)
-  apply le_sz_bind; apply le_sz_caseOptC_of (size_listGetExpr_s 4 _ _)
-  apply le_sz_caseOptC; apply le_sz_bind_of (by rw [size_spqrChainNextKeyC_s])
-  apply le_sz_caseOptC
+  apply le_sz_bind_of (Nat.le_refl _); apply le_sz_iteC
+  apply le_sz_caseOptC_of (size_spqrEpochIdxExpr_s _ _ _)
+  apply le_sz_bind_of (Nat.le_refl _); apply le_sz_caseOptC_of (size_listGetExpr_s 4 _ _)
+  apply le_sz_caseOptC_of (Nat.le_refl _)
+  apply le_sz_bind_of (by simp only [spqrChainNextKeyC, Comp.size, size_cryptoOp_s]; exact Nat.le_refl _)
+  apply le_sz_caseOptC_of (Nat.le_refl _)
   simp only [linksClearSendPrefixExpr, clearLinkSendNextExpr, listDropExpr, listSetExpr,
     Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6,
-    size_var_s, size_pureOp_s, E2EPureOp.opSize, List.length_nil, hb1_s, hb4_s]
-  omega
+    size_var_s, size_pureOp_s, E2EPureOp.opSize, List.length_nil, hb1_s, hb4_s]; omega
 
-private theorem size_spqrRunSendChainComp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (vn? : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (ch? : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (epSec? : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (msgEpoch : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrRunSendChainComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      I₀ vn? ch? epSec? msgEpoch).size ≤
+private theorem size_spqrRunSendChainComp_s (vn? ch? epSec? msgEpoch : Expr EOps Γ _) :
+    (spqrRunSendChainComp I₀ vn? ch? epSec? msgEpoch).size ≤
       vn?.size + ch?.size + epSec?.size + msgEpoch.size + 700 := by
+  have hRes : ∀ {Γ' : List (Ty (e2eSig ℓ))} (a b : Expr EOps Γ' _),
+      (spqrResolveChainComp I₀ a b).size ≤ a.size + b.size + 25 := fun a b => by
+    simp only [spqrResolveChainComp, spqrChainFromVnC, Comp.size, Expr.size, Expr.v0,
+      size_cryptoOp_s]; omega
+  have hAdd : ∀ {Γ' : List (Ty (e2eSig ℓ))} (a b : Expr EOps Γ' _),
+      (spqrAddEpochOptComp I₀ a b).size ≤ a.size + b.size + 45 := fun a b => by
+    simp only [spqrAddEpochOptComp, spqrChainAddEpochC, Comp.size, Expr.size, Expr.v0, Expr.v1,
+      size_cryptoOp_s]; omega
   rw [← Nat.zero_add (Comp.size _)]; unfold spqrRunSendChainComp
-  apply le_sz_bind; apply le_sz_bind_of (size_spqrResolveChainComp_s _ _)
-  apply le_sz_caseOptC; apply le_sz_bind_of (size_spqrAddEpochOptComp_s _ _)
-  apply le_sz_caseOptC; apply le_sz_iteC
+  apply le_sz_bind_of (Nat.le_refl _); apply le_sz_bind_of (hRes _ _)
+  apply le_sz_caseOptC_of (Nat.le_refl _); apply le_sz_bind_of (hAdd _ _)
+  apply le_sz_caseOptC_of (Nat.le_refl _); apply le_sz_iteC
   refine Nat.le_trans (Nat.add_le_add_left (size_spqrChainSendKeyComp_s _ _) _) ?_
   simp only [Comp.size, Expr.size, Expr.v0, Expr.v2, Expr.v4,
     size_var_s, size_pureOp_s, E2EPureOp.opSize]; omega
 
-private theorem size_spqrSendComp_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (spqrSendComp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I₀ e).size ≤
-      e.size + 900 := by
+private theorem size_spqrSendComp_s (e : Expr EOps Γ _) :
+    (spqrSendComp I₀ e).size ≤ e.size + 900 := by
   rw [← Nat.zero_add (Comp.size _)]; unfold spqrSendComp
-  apply le_sz_bind; apply le_sz_caseOptC; apply le_sz_caseOptC
-  apply le_sz_bind_of (by rw [size_spqrBraidSendC_s])
-  apply le_sz_caseOptC; apply le_sz_bind_of (size_spqrRunSendChainComp_s _ _ _ _)
-  apply le_sz_caseOptC
+  apply le_sz_bind_of (Nat.le_refl _); apply le_sz_caseOptC_of (Nat.le_refl _)
+  apply le_sz_caseOptC_of (Nat.le_refl _)
+  apply le_sz_bind_of (by simp only [spqrBraidSendC, Comp.size, size_cryptoOp_s]; exact Nat.le_refl _)
+  apply le_sz_caseOptC_of (Nat.le_refl _)
+  apply le_sz_bind_of (size_spqrRunSendChainComp_s _ _ _ _)
+  apply le_sz_caseOptC_of (Nat.le_refl _)
   simp only [Comp.size, Expr.size, Expr.v0, Expr.v2, Expr.v3, Expr.v5,
     size_var_s, size_pureOp_s, E2EPureOp.opSize, List.length_nil]; omega
 
-private def optLitSz_s (opt : Option CryptoVerification.E2E.Bytes) : ℕ :=
+private def optLitSz_s (opt : Option Bytes) : ℕ :=
   match opt with | none => 1 | some bs => bs.length + 3
 
-private theorem optLitSz_le_s (opt : Option CryptoVerification.E2E.Bytes)
-    (h : ∀ bs ∈ opt, bs.length ≤ 128) : optLitSz_s opt ≤ 131 := by
+private theorem optLitSz_le_s (opt : Option Bytes) (h : ∀ bs ∈ opt, bs.length ≤ 128) :
+    optLitSz_s opt ≤ 131 := by
   cases opt with
   | none => simp [optLitSz_s]
-  | some bs =>
-    have hbs : bs.length ≤ 128 := h bs rfl
-    simp only [optLitSz_s]
-    omega
+  | some bs => have := h bs rfl; simp only [optLitSz_s]; omega
 
-private theorem size_optBytes32LitE_eq_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ' : List (Ty (e2eSig ℓ))} (opt : Option CryptoVerification.E2E.Bytes) :
+private theorem size_optBytes32LitE_eq_s (opt : Option Bytes) :
     (optBytes32LitE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      (Γ := Γ') opt).size = optLitSz_s opt := by
+      (Γ := Γ) opt).size = optLitSz_s opt := by
   cases opt with
   | none => rfl
-  | some bs =>
-    simp only [optBytes32LitE, optLitSz_s, size_pureOp_s, E2EPureOp.opSize, Expr.size]
-    omega
+  | some bs => simp only [optBytes32LitE, optLitSz_s, size_pureOp_s, E2EPureOp.opSize, Expr.size]; omega
 
-private theorem size_drSendPreE_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
-    (gE : Expr (e2eOps ℓ P C K decT encT) Γ CryptoVerification.E2E.Costed.GhostStT) :
-    (drSendPreE (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) gE).size ≤
-      gE.size + 120 := by
-  simp only [drSendPreE, sessionVersionEffE, gpSc, gpVer, gpRemId, Expr.size,
-    Expr.v0, Expr.v1, Expr.v2, size_pureOp_s, E2EPureOp.opSize, hb256_s]
-  omega
-
-private theorem size_drSendPostE_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
-    (gE : Expr (e2eOps ℓ P C K decT encT) Γ CryptoVerification.E2E.Costed.GhostStT)
-    (mE : Expr (e2eOps ℓ P C K decT encT) Γ CryptoVerification.E2E.Costed.PlainT)
-    (partsE : Expr (e2eOps ℓ P C K decT encT) Γ ghostPartsT)
-    (scE : Expr (e2eOps ℓ P C K decT encT) Γ drSenderChainT)
-    (remIdE : Expr (e2eOps ℓ P C K decT encT) Γ IdKey)
-    (pqOutE : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (drSendPostE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      gE mE partsE scE remIdE pqOutE).size ≤
+private theorem size_drSendPostE_s (gE : Expr EOps Γ CryptoVerification.E2E.Costed.GhostStT)
+    (mE : Expr EOps Γ CryptoVerification.E2E.Costed.PlainT)
+    (partsE : Expr EOps Γ ghostPartsT) (scE : Expr EOps Γ drSenderChainT)
+    (remIdE : Expr EOps Γ IdKey) (pqOutE : Expr EOps Γ _) :
+    (drSendPostE gE mE partsE scE remIdE pqOutE).size ≤
       gE.size + mE.size + partsE.size + scE.size + remIdE.size + pqOutE.size + 610 := by
-  have h1 := optLitSz_le_s (CryptoVerification.E2E.serializedPartyAddresses
+  have h1 := optLitSz_le_s _ (serializedPartyAddresses_length_le_128
     CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse .B .A)
-    (serializedPartyAddresses_length_le_128 _ .B .A)
-  have h2 := optLitSz_le_s (CryptoVerification.E2E.serializedPartyAddresses
+  have h2 := optLitSz_le_s _ (serializedPartyAddresses_length_le_128
     CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse .A .B)
-    (serializedPartyAddresses_length_le_128 _ .A .B)
   rw [← Nat.zero_add (Expr.size _)]; unfold drSendPostE
   apply le_sz_letE; apply le_sz_caseOptE; apply le_sz_letE
   simp only [sendAddrsE, size_optBytes32LitE_eq_s, sessionVersionEffE, sendsInE,
     gpIsB, gpVer, gpLocId, gpRemId, gpRk, gpPrevCtr, gpPend, gpEp, gpCEps, gpRcs, gpMk,
     Expr.size, Expr.v0, Expr.v1, Expr.v2, size_var_s,
-    size_pureOp_s, E2EPureOp.opSize, List.length_nil, size_cryptoOp_s, hb0_s, hb1_s, hb2_s]
-  omega
+    size_pureOp_s, E2EPureOp.opSize, List.length_nil, size_cryptoOp_s, hb0_s, hb1_s, hb2_s]; omega
 
-private theorem size_drSendC_s {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I₀ : Iface (e2eSig ℓ) T} {Γ : List (Ty (e2eSig ℓ))}
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ
+private theorem size_drSendC_s (e : Expr EOps Γ
       (.prod CryptoVerification.E2E.Costed.GhostStT
         (.prod CryptoVerification.E2E.Costed.PlainT CryptoVerification.E2E.Costed.BV512))) :
     (drSendC (spqrDslHooks ℓ P C K decT encT) I₀ e).size ≤ e.size + 1850 := by
+  have hPre : ∀ {Γ' : List (Ty (e2eSig ℓ))} (gE : Expr EOps Γ' CryptoVerification.E2E.Costed.GhostStT),
+      (drSendPreE gE).size ≤ gE.size + 120 := fun gE => by
+    simp only [drSendPreE, sessionVersionEffE, gpSc, gpVer, gpRemId, Expr.size,
+      Expr.v0, Expr.v1, Expr.v2, size_pureOp_s, E2EPureOp.opSize, hb256_s]; omega
   rw [← Nat.zero_add (Comp.size _)]; unfold drSendC; dsimp only [spqrDslHooks]
-  apply le_sz_bind; apply le_sz_caseOptC_of (size_drSendPreE_s _)
-  apply le_sz_bind_of (size_spqrSendComp_s _); apply le_sz_caseOptC
+  apply le_sz_bind_of (Nat.le_refl _); apply le_sz_caseOptC_of (hPre _)
+  apply le_sz_bind_of (size_spqrSendComp_s _); apply le_sz_caseOptC_of (Nat.le_refl _)
   apply le_sz_ret_of (size_drSendPostE_s _ _ _ _ _ _)
   simp only [gpPqSt, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
     size_var_s, size_pureOp_s, E2EPureOp.opSize, List.length_nil]; omega
 
+end OpsSize
 end DirectSendSize
-
-private theorem size_drSendInOracleCtx {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
-    (drSendInOracleCtx (Pt := Pt) P C K decT encT (ℓ := ℓ)).size ≤ 26726 := by
-  have hs := size_drSendC_s (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-    (I₀ := stepAIface ℓ (emptyTargetE2EIface ℓ)) (Γ := e2eOracleSendCtx ℓ)
-    (.pair (pGet (e2eGsSt .v0) (.fst (.snd .v2)))
-      (.pair (.fst (.snd (.snd .v2))) (.fst .v1)))
-  simp only [drSendInOracleCtx, pGet, e2eGsSt, Expr.size, Expr.v0, Expr.v1, Expr.v2, size_var_s] at hs ⊢
-  omega
 
 @[expose] def wkSend6Ren {S₀ : Sig} {a b c d e f : Ty S₀} {Δ : List (Ty S₀)} :
     ∀ {τ}, Var [a, b, c, d, e, f] τ → Var (a :: b :: c :: d :: e :: f :: Δ) τ
@@ -446,14 +310,91 @@ private theorem pullEnv_wkSend6Ren {S₀ : Sig} {a b c d e f : Ty S₀} {Δ : Li
     (va : a.denote) (vb : b.denote) (vc : c.denote) (vd : d.denote) (ve : e.denote) (vf : f.denote)
     (ρ : Env Δ) :
     pullEnv (wkSend6Ren (Δ := Δ)) (.cons va (.cons vb (.cons vc (.cons vd (.cons ve (.cons vf ρ)))))) =
-      .cons va (.cons vb (.cons vc (.cons vd (.cons ve (.cons vf .nil))))) :=
-  rfl
+      .cons va (.cons vb (.cons vc (.cons vd (.cons ve (.cons vf .nil))))) := rfl
 
-@[expose] def drSendStageCallC {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
-    Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ))
-      [e2eSendCallInTy ℓ]
-      (.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32)) :=
+theorem size_var_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {τ : Ty S₀}
+    (x : Var Γ τ) : (Expr.var (O := O) x).size = 1 := rfl
+
+section BookkeepingSize
+
+variable {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
+
+private theorem size_sm_orE_loc (a b : Expr O Γ .bool) :
+    (CryptoGames.SM.orE a b).size = a.size + b.size + 2 := by
+  simp only [CryptoGames.SM.orE, Expr.size]; omega
+
+private theorem size_e2eSendOKE_loc (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool) :
+    (e2eSendOKE s p).size ≤ s.size + p.size + 30 := by
+  have hb0 : bits 0 = 1 := rfl
+  simp only [e2eSendOKE, e2eGsEpoch, Expr.size, Expr.v0, hb0]; omega
+
+private theorem size_e2eSafeChE_loc (Δ : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool) :
+    (e2eSafeChE Δ s p).size ≤ s.size + p.size + bits Δ + 60 := by
+  unfold e2eSafeChE
+  simp only [e2eGsEpoch, e2eGsTL, pGet, healedByE, leN, Expr.size, Expr.v0, Expr.v1]; omega
+
+private theorem size_e2eEpMgmtE_loc (Δ qep : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p bad : Expr O Γ .bool) :
+    (e2eEpMgmtE Δ qep s p bad).size ≤
+      s.size + p.size + bad.size + bits Δ + 2 * bits qep + 550 := by
+  have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl; have hb2 : bits 2 = 2 := rfl
+  unfold e2eEpMgmtE
+  simp only [e2eSafeChE, e2eLeakE, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
+    e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
+    pGet, pSet, sendsInE, healedByE, leN, maxN, maxOptE,
+    Expr.size, Expr.v0, Expr.v1, size_var_loc, hb0, hb1, hb2]; omega
+
+private theorem size_e2eCompContainsE_loc (q : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (pos : Expr O Γ posTy) :
+    (e2eCompContainsE q s pos).size ≤ s.size + pos.size + bits q + 60 := by
+  unfold e2eCompContainsE
+  simp only [e2eGsComp, posEq, posSender, posEpoch, posIdx, boolEq, Expr.size, Expr.v0, Expr.v1]
+  omega
+
+private theorem le_size_letE_of_loc {S₀ : Sig} {O₀ : Ops S₀} {Γ₀ : List (Ty S₀)} {a b : Ty S₀}
+    {A B E0 : ℕ} {e : Expr O₀ Γ₀ a} {k : Expr O₀ (a :: Γ₀) b}
+    (he : e.size ≤ E0) (h : A + E0 + 1 + k.size ≤ B) : A + (Expr.letE e k).size ≤ B := by
+  simp only [Expr.size]; omega
+
+private theorem size_e2eRecordE_loc (q Δ : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool)
+    (st' : Expr O Γ CryptoVerification.E2E.Costed.GhostStT) (pos : Expr O Γ posTy)
+    (msg : Expr O Γ CryptoVerification.E2E.Costed.PlainT)
+    (ct : Expr O Γ (CryptoVerification.E2E.Costed.B 32)) (isChall : Expr O Γ .bool) :
+    (e2eRecordE q Δ s p st' pos msg ct isChall).size ≤
+      s.size + p.size + st'.size + pos.size + msg.size + ct.size + isChall.size +
+        bits Δ + 2 * bits q + 500 := by
+  rw [← Nat.zero_add (Expr.size _)]; unfold e2eRecordE
+  apply le_size_letE_of_loc (Nat.le_refl _)
+  apply le_size_letE_of_loc (by
+    simp only [Expr.size]
+    exact Nat.add_le_add_right
+      (Nat.add_le_add (size_e2eSafeChE_loc Δ _ _) (size_e2eCompContainsE_loc q _ _)) 1)
+  simp only [e2eGsMk, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
+    e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
+    e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
+    pSet, posSender, posEpoch, posIdx, posEq, boolEq, size_sm_orE_loc,
+    Expr.size, Expr.v0, Expr.v1, Expr.v2, size_var_loc]; omega
+
+end BookkeepingSize
+
+section SendStages
+
+variable {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
+  (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+
+local notation "EOps" => e2eOps ℓ P C K decT encT
+local notation "StepI" => stepAIface ℓ (emptyTargetE2EIface ℓ)
+local notation "SendOutT" => Ty.prod CryptoVerification.E2E.Costed.GhostStT
+  (CryptoVerification.E2E.Costed.B 32)
+
+private theorem size_drSendInOracleCtx :
+    (drSendInOracleCtx (Pt := Pt) P C K decT encT (ℓ := ℓ)).size ≤ 26726 := by
+  have hs := size_drSendC_s (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+    (I₀ := StepI) (Γ := e2eOracleSendCtx ℓ)
+    (.pair (pGet (e2eGsSt .v0) (.fst (.snd .v2))) (.pair (.fst (.snd (.snd .v2))) (.fst .v1)))
+  simp only [drSendInOracleCtx, pGet, e2eGsSt, Expr.size, Expr.v0, Expr.v1, Expr.v2,
+    size_var_s] at hs ⊢
+  omega
+
+@[expose] def drSendStageCallC : Comp EOps StepI [e2eSendCallInTy ℓ] SendOutT :=
   .bind (.ret (.pair (.fst .v0) (.inr (.inr (.inr (.inr (.bool false)))))))
     (.bind (.ret .v0)
       (.bind (.ret (.pair (.fst (.snd .v2)) (.pair (.fst (.snd (.snd .v2))) .none)))
@@ -462,34 +403,26 @@ private theorem pullEnv_wkSend6Ren {S₀ : Sig} {a b c d e f : Ty S₀} {Δ : Li
             (.bind (.ret (.fst .v5))
               (renComp wkSend6Ren (drSendInOracleCtx P C K decT encT)))))))
 
-private theorem drSendStageCallC_queries_zero {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (w : (stepAIface ℓ (emptyTargetE2EIface ℓ)).Tag → ℕ) :
+private theorem drSendStageCallC_queries_zero (w : Iface.Tag StepI → ℕ) :
     (drSendStageCallC P C K decT encT).queries w (fun _ => 0) = 0 := by
   simp [drSendStageCallC, drSendInOracleCtx, Comp.queries, renComp_queries, drSendC_queries]
 
-private theorem drSendStageCallC_cost_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
+private theorem drSendStageCallC_cost_le :
     (drSendStageCallC P C K decT encT (ℓ := ℓ)).cost ≤ 67900 + 10 * (ℓ / 32 + 1) := by
-  have hc := drSendC_cost (spqrDslHooks ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ))
-    (.pair (pGet (e2eGsSt .v0) (.fst (.snd .v2)))
-      (.pair (.fst (.snd (.snd .v2))) (.fst .v1)) :
-      Expr (e2eOps ℓ P C K decT encT) (e2eOracleSendCtx ℓ) _)
+  have hc := drSendC_cost (spqrDslHooks ℓ P C K decT encT) StepI
+    (.pair (pGet (e2eGsSt .v0) (.fst (.snd .v2))) (.pair (.fst (.snd (.snd .v2))) (.fst .v1)) :
+      Expr EOps (e2eOracleSendCtx ℓ) _)
   simp only [drSendStageCallC, drSendInOracleCtx, pGet, e2eGsSt, renComp_cost, Comp.cost, Expr.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hc ⊢
   omega
 
-private theorem drSendStageCallC_size_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
+private theorem drSendStageCallC_size_le :
     (drSendStageCallC P C K decT encT (ℓ := ℓ)).size ≤ 26770 := by
   have hs := size_drSendInOracleCtx P C K decT encT (ℓ := ℓ)
   simp only [drSendStageCallC, renComp_size_loc, Comp.size, Expr.size,
-    Expr.v0, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
-  omega
+    Expr.v0, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; omega
 
-private theorem drSendStageCallC_eval {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (idA idB : IdentityKey) (spkCoins : BitVec 256)
+private theorem drSendStageCallC_eval (idA idB : IdentityKey) (spkCoins : BitVec 256)
     (s1 : GameState (GhostState Bytes) (Plain ℓ) Bytes)
     (party : Party) (m : Plain ℓ) (rCoins : BitVec 512)
     (hgParty : PartyReachInv C K (s1.st party)) :
@@ -501,127 +434,87 @@ private theorem drSendStageCallC_eval {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.P
   simp only [drSendStageCallC, Comp.eval, Expr.eval, Expr.v0, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
     Env.get, pure_bind, renComp_eval, pullEnv_wkSend6Ren]
   set ρSend : Env (e2eOracleSendCtx ℓ) :=
-    .cons (e2eGsEnc s1)
-      (.cons (rCoins, false)
-        (.cons (e2eGsEnc s1, (partyEnc party, (m, none)))
-          (.cons (partyEnc party, (m, none))
-            (.cons (e2eGsEnc s1, Sum.inr (Sum.inr (Sum.inr (Sum.inr false))))
-              (.cons (e2eGsEnc s1, Sum.inr (Sum.inr (Sum.inr (Sum.inr false)))) .nil)))))
-  have hIn :
-      (Expr.pair (pGet (e2eGsSt (Expr.v0 (O := e2eOps ℓ P C K decT encT))) (.fst (.snd .v2)))
-        (.pair (.fst (.snd (.snd .v2))) (.fst .v1))).eval ρSend =
-      (s1.st party, (m, rCoins)) := by
-    have hp := pGet_eval (e2eGsSt (Expr.v0 (O := e2eOps ℓ P C K decT encT)))
-      (.fst (.snd .v2)) ρSend s1.st party rfl rfl
-    simp only [Expr.eval, hp]
-    rfl
-  have hgIn : PartyReachInv C K
-      ((Expr.pair (pGet (e2eGsSt (Expr.v0 (O := e2eOps ℓ P C K decT encT))) (.fst (.snd .v2)))
-        (.pair (.fst (.snd (.snd .v2))) (.fst .v1))).eval ρSend).1 := by
-    rw [hIn]; exact hgParty
+    .cons (e2eGsEnc s1) (.cons (rCoins, false) (.cons (e2eGsEnc s1, (partyEnc party, (m, none)))
+      (.cons (partyEnc party, (m, none))
+        (.cons (e2eGsEnc s1, .inr (.inr (.inr (.inr false))))
+          (.cons (e2eGsEnc s1, .inr (.inr (.inr (.inr false)))) .nil)))))
+  have hIn : (Expr.pair (pGet (e2eGsSt (Expr.v0 (O := EOps))) (.fst (.snd .v2)))
+      (.pair (.fst (.snd (.snd .v2))) (.fst .v1))).eval ρSend = (s1.st party, (m, rCoins)) := by
+    have hp := pGet_eval (e2eGsSt (Expr.v0 (O := EOps))) (.fst (.snd .v2)) ρSend s1.st party rfl rfl
+    simp only [Expr.eval, hp]; rfl
   unfold drSendInOracleCtx
-  rw [drSendC_eval (spqrDslHooks ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ)) _
-    ρSend idA idB spkCoins hgIn, hIn]
+  rw [drSendC_eval (spqrDslHooks ℓ P C K decT encT) StepI _ ρSend idA idB spkCoins
+    (by rw [hIn]; exact hgParty), hIn]
 
 /-- Pre-tracker `e2eOps` stage for `transmit`. -/
-@[expose] def drTrSendStageC {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
-    Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ))
-      [e2eTrInTy ℓ] (e2eSendStageOutTy ℓ) :=
+@[expose] def drTrSendStageC (q Δ qep : ℕ) : Comp EOps StepI [e2eTrInTy ℓ] (e2eSendStageOutTy ℓ) :=
   .ite (CryptoGames.SM.orE (.not (e2eSendOKE (.fst .v0) (.fst (.snd .v0)))) (e2eGsWin (.fst .v0)))
     (.ret .none)
-    (.bind (e2eSamIfNec512C
-        (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
+    (.bind (e2eSamIfNec512C (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
         (.snd (.snd (.snd .v0))))
       (.caseOpt (e2eEpMgmtE Δ qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0))
         (.ret .none)
-        (.bind (.ret (.pair .v0
-            (.pair (.fst (.snd .v2)) (.pair (.fst (.snd (.snd .v2))) (.fst .v1)))))
+        (.bind (.ret (.pair .v0 (.pair (.fst (.snd .v2)) (.pair (.fst (.snd (.snd .v2))) (.fst .v1)))))
           (.bind (wk1Comp (drSendStageCallC P C K decT encT))
-            (let st' : Expr (e2eOps ℓ P C K decT encT) _ _ := .fst .v0
-             let ct' : Expr (e2eOps ℓ P C K decT encT) _ _ := .snd .v0
-             let s1 : Expr (e2eOps ℓ P C K decT encT) _ (e2eGsTy ℓ) := .v2
-             let rCoins : Expr (e2eOps ℓ P C K decT encT) _ _ := .fst .v3
-             let p4 : Expr (e2eOps ℓ P C K decT encT) _ .bool := .fst (.snd .v4)
-             let m4 : Expr (e2eOps ℓ P C K decT encT) _ _ := .fst (.snd (.snd .v4))
-             let posE : Expr (e2eOps ℓ P C K decT encT) _ posTy :=
+            (let st' : Expr EOps _ _ := .fst .v0
+             let ct' : Expr EOps _ _ := .snd .v0
+             let s1 : Expr EOps _ (e2eGsTy ℓ) := .v2
+             let p4 : Expr EOps _ .bool := .fst (.snd .v4)
+             let posE : Expr EOps _ posTy :=
                .pair p4 (.pair (pGet (e2eGsEpoch s1) p4) (.add (pGet (e2eGsIdx s1) p4) (.nat 1)))
-             .ret (.some (.pair rCoins
-               (.pair ct' (e2eRecordE q Δ s1 p4 st' posE m4 ct' (.bool false))))))))))
+             .ret (.some (.pair (.fst .v3)
+               (.pair ct' (e2eRecordE q Δ s1 p4 st' posE (.fst (.snd (.snd .v4))) ct' (.bool false))))))))))
 
 /-- Pre-tracker `e2eOps` stage for `chall`. -/
-@[expose] def drChSendStageC {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
-    Comp (e2eOps ℓ P C K decT encT) (stepAIface ℓ (emptyTargetE2EIface ℓ))
-      [e2eChInTy ℓ] (e2eSendStageOutTy ℓ) :=
+@[expose] def drChSendStageC (q Δ qep : ℕ) : Comp EOps StepI [e2eChInTy ℓ] (e2eSendStageOutTy ℓ) :=
   .ite (CryptoGames.SM.orE (.not (e2eSendOKE (.fst .v0) (.fst (.snd .v0)))) (e2eGsWin (.fst .v0)))
     (.ret .none)
-    (.bind (e2eSamIfNec512C
-        (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
+    (.bind (e2eSamIfNec512C (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
         (.snd (.snd (.snd (.snd .v0)))))
       (.caseOpt (e2eEpMgmtE Δ qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0))
         (.ret .none)
         (.ite (.not (e2eSafeChE Δ .v0 (.fst (.snd .v2))))
           (.ret .none)
-          (let mCh2 : Expr (e2eOps ℓ P C K decT encT) _ _ :=
-             .ite (e2eGsB (.fst .v2))
-               (.fst (.snd (.snd (.snd .v2))))
-               (.fst (.snd (.snd .v2)))
+          (let mCh2 : Expr EOps _ _ :=
+             .ite (e2eGsB (.fst .v2)) (.fst (.snd (.snd (.snd .v2)))) (.fst (.snd (.snd .v2)))
            .bind (.ret (.pair .v0 (.pair (.fst (.snd .v2)) (.pair mCh2 (.fst .v1)))))
              (.bind (wk1Comp (drSendStageCallC P C K decT encT))
-               (let st' : Expr (e2eOps ℓ P C K decT encT) _ _ := .fst .v0
-                let ct' : Expr (e2eOps ℓ P C K decT encT) _ _ := .snd .v0
-                let s1 : Expr (e2eOps ℓ P C K decT encT) _ (e2eGsTy ℓ) := .v2
-                let rCoins : Expr (e2eOps ℓ P C K decT encT) _ _ := .fst .v3
-                let gs4 : Expr (e2eOps ℓ P C K decT encT) _ (e2eGsTy ℓ) := .fst .v4
-                let p4 : Expr (e2eOps ℓ P C K decT encT) _ .bool := .fst (.snd .v4)
-                let mCh4 : Expr (e2eOps ℓ P C K decT encT) _ _ :=
-                  .ite (e2eGsB gs4)
-                    (.fst (.snd (.snd (.snd .v4))))
-                    (.fst (.snd (.snd .v4)))
-                let posE : Expr (e2eOps ℓ P C K decT encT) _ posTy :=
+               (let st' : Expr EOps _ _ := .fst .v0
+                let ct' : Expr EOps _ _ := .snd .v0
+                let s1 : Expr EOps _ (e2eGsTy ℓ) := .v2
+                let p4 : Expr EOps _ .bool := .fst (.snd .v4)
+                let mCh4 : Expr EOps _ _ :=
+                  .ite (e2eGsB (.fst .v4)) (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4)))
+                let posE : Expr EOps _ posTy :=
                   .pair p4 (.pair (pGet (e2eGsEpoch s1) p4) (.add (pGet (e2eGsIdx s1) p4) (.nat 1)))
-                .ret (.some (.pair rCoins
+                .ret (.some (.pair (.fst .v3)
                   (.pair ct' (e2eRecordE q Δ s1 p4 st' posE mCh4 ct' (.bool true)))))))))))
 
-@[simp] theorem drTrSendStageC_queries_zero {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) (w : (stepAIface ℓ (emptyTargetE2EIface ℓ)).Tag → ℕ) :
+@[simp] theorem drTrSendStageC_queries_zero (q Δ qep : ℕ) (w : Iface.Tag StepI → ℕ) :
     (drTrSendStageC P C K decT encT q Δ qep).queries w (fun _ => 0) = 0 := by
   simp [drTrSendStageC, Comp.queries, e2eSamIfNec512C_queries_zero,
     wk1Comp_queries, drSendStageCallC_queries_zero]
 
-@[simp] theorem drChSendStageC_queries_zero {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) (w : (stepAIface ℓ (emptyTargetE2EIface ℓ)).Tag → ℕ) :
+@[simp] theorem drChSendStageC_queries_zero (q Δ qep : ℕ) (w : Iface.Tag StepI → ℕ) :
     (drChSendStageC P C K decT encT q Δ qep).queries w (fun _ => 0) = 0 := by
   simp [drChSendStageC, Comp.queries, e2eSamIfNec512C_queries_zero,
     wk1Comp_queries, drSendStageCallC_queries_zero]
 
-theorem drTrSendStageC_cost_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
+theorem drTrSendStageC_cost_le (q Δ qep : ℕ) :
     (drTrSendStageC P C K decT encT q Δ qep (ℓ := ℓ)).cost ≤
       70500 + 10 * (ℓ / 32 + 1) + 135 * q + 2 * bits Δ + bits qep := by
-  let OO := e2eOps ℓ P C K decT encT
-  let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-    (CryptoVerification.E2E.Costed.B 32)
-  have hsendOK := cost_e2eSendOKE_le (ℓ := ℓ) (O' := OO)
-    (.fst .v0 : Expr OO [e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
-  have hsam := e2eSamIfNec512C_cost
-    (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
-    (.snd (.snd (.snd .v0)) : Expr OO [e2eTrInTy ℓ] _)
-  have hep := cost_e2eEpMgmtE_le (ℓ := ℓ) (O' := OO) Δ qep
-    (.fst .v1 : Expr OO [e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
+  have hsendOK := cost_e2eSendOKE_le (ℓ := ℓ) (O' := EOps)
+    (.fst .v0 : Expr EOps [e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
+  have hsam := e2eSamIfNec512C_cost (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
+    (.snd (.snd (.snd .v0)) : Expr EOps [e2eTrInTy ℓ] _)
+  have hep := cost_e2eEpMgmtE_le (ℓ := ℓ) (O' := EOps) Δ qep
+    (.fst .v1 : Expr EOps [e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
   have hsend := drSendStageCallC_cost_le P C K decT encT (ℓ := ℓ) (Pt := Pt)
-  have hrec := cost_e2eRecordE_le (ℓ := ℓ) (O' := OO) q Δ
-    (.v2 : Expr OO [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ))
+  have hrec := cost_e2eRecordE_le (ℓ := ℓ) (O' := EOps) q Δ
+    (.v2 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ))
     (.fst (.snd .v4)) (.fst .v0)
-    (.pair (.fst (.snd .v4))
-      (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-        (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
     (.fst (.snd (.snd .v4))) (.snd .v0) (.bool false)
   have hb1 : bits 1 = 1 := rfl
   simp only [drTrSendStageC, CryptoGames.SM.orE, pGet, e2eGsWin, e2eGsEpoch, e2eGsIdx,
@@ -629,32 +522,24 @@ theorem drTrSendStageC_cost_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitiv
     at hsendOK hsam hep hrec ⊢
   omega
 
-theorem drChSendStageC_cost_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
+theorem drChSendStageC_cost_le (q Δ qep : ℕ) :
     (drChSendStageC P C K decT encT q Δ qep (ℓ := ℓ)).cost ≤
       70700 + 10 * (ℓ / 32 + 1) + 135 * q + 3 * bits Δ + bits qep := by
-  let OO := e2eOps ℓ P C K decT encT
-  let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-    (CryptoVerification.E2E.Costed.B 32)
-  have hsendOK := cost_e2eSendOKE_le (ℓ := ℓ) (O' := OO)
-    (.fst .v0 : Expr OO [e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
-  have hsam := e2eSamIfNec512C_cost
-    (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
-    (.snd (.snd (.snd (.snd .v0))) : Expr OO [e2eChInTy ℓ] _)
-  have hep := cost_e2eEpMgmtE_le (ℓ := ℓ) (O' := OO) Δ qep
-    (.fst .v1 : Expr OO [e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
-  have hsafe := cost_e2eSafeChE_le (ℓ := ℓ) (O' := OO) Δ
-    (.v0 : Expr OO [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v2))
+  have hsendOK := cost_e2eSendOKE_le (ℓ := ℓ) (O' := EOps)
+    (.fst .v0 : Expr EOps [e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
+  have hsam := e2eSamIfNec512C_cost (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ))
+    (.snd (.snd (.snd (.snd .v0))) : Expr EOps [e2eChInTy ℓ] _)
+  have hep := cost_e2eEpMgmtE_le (ℓ := ℓ) (O' := EOps) Δ qep
+    (.fst .v1 : Expr EOps [e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
+  have hsafe := cost_e2eSafeChE_le (ℓ := ℓ) (O' := EOps) Δ
+    (.v0 : Expr EOps [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v2))
   have hsend := drSendStageCallC_cost_le P C K decT encT (ℓ := ℓ) (Pt := Pt)
-  have hrec := cost_e2eRecordE_le (ℓ := ℓ) (O' := OO) q Δ
-    (.v2 : Expr OO [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ))
+  have hrec := cost_e2eRecordE_le (ℓ := ℓ) (O' := EOps) q Δ
+    (.v2 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ))
     (.fst (.snd .v4)) (.fst .v0)
-    (.pair (.fst (.snd .v4))
-      (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-        (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
-    (.ite (e2eGsB (.fst .v4))
-      (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.ite (e2eGsB (.fst .v4)) (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
     (.snd .v0) (.bool true)
   have hb1 : bits 1 = 1 := rfl
   simp only [drChSendStageC, CryptoGames.SM.orE, pGet, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
@@ -662,117 +547,28 @@ theorem drChSendStageC_cost_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitiv
     at hsendOK hsam hep hsafe hrec ⊢
   omega
 
-/-! ## Bookkeeping size helpers -/
-
-theorem size_var_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {τ : Ty S₀}
-    (x : Var Γ τ) : (Expr.var (O := O) x).size = 1 := rfl
-
-private theorem size_sm_orE_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)}
-    (a b : Expr O Γ .bool) : (CryptoGames.SM.orE a b).size = a.size + b.size + 2 := by
-  simp only [CryptoGames.SM.orE, Expr.size]; omega
-
-private theorem size_e2eSendOKE_loc {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool) :
-    (e2eSendOKE s p).size ≤ s.size + p.size + 30 := by
-  have hb0 : bits 0 = 1 := rfl
-  simp only [e2eSendOKE, e2eGsEpoch, Expr.size, Expr.v0, hb0]
-  omega
-
-private theorem size_e2eSafeChE_loc {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (Δ : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool) :
-    (e2eSafeChE Δ s p).size ≤ s.size + p.size + bits Δ + 60 := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  unfold e2eSafeChE
-  simp only [e2eGsEpoch, e2eGsTL, pGet, healedByE, leN,
-    Expr.size, Expr.v0, Expr.v1]
-  omega
-
-private theorem size_e2eEpMgmtE_loc {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (Δ qep : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p bad : Expr O Γ .bool) :
-    (e2eEpMgmtE Δ qep s p bad).size ≤
-      s.size + p.size + bad.size + bits Δ + 2 * bits qep + 550 := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  have hb2 : bits 2 = 2 := rfl
-  unfold e2eEpMgmtE
-  simp only [e2eSafeChE, e2eLeakE, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
-    e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-    pGet, pSet, sendsInE, healedByE, leN, maxN, maxOptE,
-    Expr.size, Expr.v0, Expr.v1, size_var_loc, hb0, hb1, hb2]
-  omega
-
-private theorem size_e2eCompContainsE_loc {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (q : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (pos : Expr O Γ posTy) :
-    (e2eCompContainsE q s pos).size ≤ s.size + pos.size + bits q + 60 := by
-  unfold e2eCompContainsE
-  simp only [e2eGsComp, posEq, posSender, posEpoch, posIdx, boolEq,
-    Expr.size, Expr.v0, Expr.v1]
-  omega
-
-private theorem le_size_letE_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B : ℕ}
-    {e : Expr O Γ a} {k : Expr O (a :: Γ) b}
-    (h : A + e.size + 1 + k.size ≤ B) : A + (Expr.letE e k).size ≤ B := by
-  simp only [Expr.size]; omega
-
-private theorem le_size_letE_of_loc {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀} {A B E0 : ℕ}
-    {e : Expr O Γ a} {k : Expr O (a :: Γ) b}
-    (he : e.size ≤ E0) (h : A + E0 + 1 + k.size ≤ B) : A + (Expr.letE e k).size ≤ B := by
-  simp only [Expr.size]; omega
-
-private theorem size_e2eRecordE_loc {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (q Δ : ℕ) (s : Expr O Γ (e2eGsTy ℓ)) (p : Expr O Γ .bool)
-    (st' : Expr O Γ CryptoVerification.E2E.Costed.GhostStT) (pos : Expr O Γ posTy)
-    (msg : Expr O Γ CryptoVerification.E2E.Costed.PlainT)
-    (ct : Expr O Γ (CryptoVerification.E2E.Costed.B 32)) (isChall : Expr O Γ .bool) :
-    (e2eRecordE q Δ s p st' pos msg ct isChall).size ≤
-      s.size + p.size + st'.size + pos.size + msg.size + ct.size + isChall.size +
-        bits Δ + 2 * bits q + 500 := by
-  rw [← Nat.zero_add (Expr.size _)]; unfold e2eRecordE
-  apply le_size_letE_loc
-  apply le_size_letE_of_loc (by
-    simp only [Expr.size]
-    exact Nat.add_le_add_right
-      (Nat.add_le_add (size_e2eSafeChE_loc Δ _ _) (size_e2eCompContainsE_loc q _ _)) 1)
-  simp only [e2eGsMk, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
-    e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
-    e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-    pSet, posSender, posEpoch, posIdx, posEq, boolEq, size_sm_orE_loc,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, size_var_loc]
-  omega
-
-private theorem size_samIfNec512_loc {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    {Γ : List (Ty (e2eSig ℓ))}
-    (optR : Expr (e2eOps ℓ P C K decT encT) Γ (.opt CryptoVerification.E2E.Costed.BV512)) :
-    (e2eSamIfNec512C
-      (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ)) optR).size ≤
+private theorem size_samIfNec512_loc {Γ : List (Ty (e2eSig ℓ))}
+    (optR : Expr EOps Γ (.opt CryptoVerification.E2E.Costed.BV512)) :
+    (e2eSamIfNec512C (e2eStepACoinSamplers ℓ P C K decT encT (emptyTargetE2EIface ℓ)) optR).size ≤
       optR.size + 25 := by
   simp only [e2eSamIfNec512C, e2eStepACoinSamplers, DrSessionSim.E2ECoinSamplers.ofSmpEq,
-    DrSessionSim.mkE2ECoinSamplers, Comp.size, Expr.size, Expr.v0]
-  omega
+    DrSessionSim.mkE2ECoinSamplers, Comp.size, Expr.size, Expr.v0]; omega
 
-theorem drTrSendStageC_size_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
+theorem drTrSendStageC_size_le (q Δ qep : ℕ) :
     (drTrSendStageC P C K decT encT q Δ qep (ℓ := ℓ)).size ≤
       28100 + 2 * bits q + 2 * bits Δ + 2 * bits qep := by
-  let OO := e2eOps ℓ P C K decT encT
-  let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-    (CryptoVerification.E2E.Costed.B 32)
-  have hsendOK := size_e2eSendOKE_loc (O := OO)
-    (.fst .v0 : Expr OO [e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
+  have hsendOK := size_e2eSendOKE_loc (O := EOps)
+    (.fst .v0 : Expr EOps [e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
   have hsam := size_samIfNec512_loc P C K decT encT (Pt := Pt)
-    (.snd (.snd (.snd .v0)) : Expr OO [e2eTrInTy ℓ] _)
-  have hep := size_e2eEpMgmtE_loc (O := OO) Δ qep
-    (.fst .v1 : Expr OO [e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
+    (.snd (.snd (.snd .v0)) : Expr EOps [e2eTrInTy ℓ] _)
+  have hep := size_e2eEpMgmtE_loc (O := EOps) Δ qep
+    (.fst .v1 : Expr EOps [e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
   have hsend := drSendStageCallC_size_le P C K decT encT (ℓ := ℓ) (Pt := Pt)
-  have hrec := size_e2eRecordE_loc (O := OO) q Δ
-    (.v2 : Expr OO [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ))
+  have hrec := size_e2eRecordE_loc (O := EOps) q Δ
+    (.v2 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] (e2eGsTy ℓ))
     (.fst (.snd .v4)) (.fst .v0)
-    (.pair (.fst (.snd .v4))
-      (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-        (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
     (.fst (.snd (.snd .v4))) (.snd .v0) (.bool false)
   have hb1 : bits 1 = 1 := rfl
   simp only [drTrSendStageC, size_sm_orE_loc, pGet, e2eGsWin, e2eGsEpoch, e2eGsIdx,
@@ -780,37 +576,32 @@ theorem drTrSendStageC_size_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitiv
     size_var_loc, hb1] at hsendOK hsam hep hrec ⊢
   omega
 
-theorem drChSendStageC_size_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) :
+theorem drChSendStageC_size_le (q Δ qep : ℕ) :
     (drChSendStageC P C K decT encT q Δ qep (ℓ := ℓ)).size ≤
       28200 + 2 * bits q + 3 * bits Δ + 2 * bits qep := by
-  let OO := e2eOps ℓ P C K decT encT
-  let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-    (CryptoVerification.E2E.Costed.B 32)
-  have hsendOK := size_e2eSendOKE_loc (O := OO)
-    (.fst .v0 : Expr OO [e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
+  have hsendOK := size_e2eSendOKE_loc (O := EOps)
+    (.fst .v0 : Expr EOps [e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v0))
   have hsam := size_samIfNec512_loc P C K decT encT (Pt := Pt)
-    (.snd (.snd (.snd (.snd .v0))) : Expr OO [e2eChInTy ℓ] _)
-  have hep := size_e2eEpMgmtE_loc (O := OO) Δ qep
-    (.fst .v1 : Expr OO [e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
-  have hsafe := size_e2eSafeChE_loc (O := OO) Δ
-    (.v0 : Expr OO [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v2))
+    (.snd (.snd (.snd (.snd .v0))) : Expr EOps [e2eChInTy ℓ] _)
+  have hep := size_e2eEpMgmtE_loc (O := EOps) Δ qep
+    (.fst .v1 : Expr EOps [e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v1)) (.snd .v0)
+  have hsafe := size_e2eSafeChE_loc (O := EOps) Δ
+    (.v0 : Expr EOps [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ)) (.fst (.snd .v2))
   have hsend := drSendStageCallC_size_le P C K decT encT (ℓ := ℓ) (Pt := Pt)
-  have hrec := size_e2eRecordE_loc (O := OO) q Δ
-    (.v2 : Expr OO [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ))
+  have hrec := size_e2eRecordE_loc (O := EOps) q Δ
+    (.v2 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eGsTy ℓ))
     (.fst (.snd .v4)) (.fst .v0)
-    (.pair (.fst (.snd .v4))
-      (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-        (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
-    (.ite (e2eGsB (.fst .v4))
-      (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.ite (e2eGsB (.fst .v4)) (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
     (.snd .v0) (.bool true)
   have hb1 : bits 1 = 1 := rfl
   simp only [drChSendStageC, size_sm_orE_loc, pGet, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
     wk1Comp_size_loc, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
     size_var_loc, hb1] at hsendOK hsam hep hsafe hrec ⊢
   omega
+
+end SendStages
 
 /-! ## Stage evaluation and `SmReachBounded` preservation -/
 
@@ -849,197 +640,161 @@ theorem drChSendStageC_size_le {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitiv
         pure (some (coins, (out.2,
           s₁.record Δ Q out.1 ⟨⟨Q, s₁.epoch Q, s₁.idx Q + 1⟩, mCh, out.2⟩ true)))
 
-theorem drTrSendStageC_eval {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) (idA idB : IdentityKey) (spkCoins : BitVec 256)
+section SendStageEval
+
+variable {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
+  (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+
+local notation "EOps" => e2eOps ℓ P C K decT encT
+local notation "StepI" => stepAIface ℓ (emptyTargetE2EIface ℓ)
+local notation "SendOutT" => Ty.prod CryptoVerification.E2E.Costed.GhostStT
+  (CryptoVerification.E2E.Costed.B 32)
+
+private theorem drSendStage_tail_eval {InT : Ty (e2eSig ℓ)} (q Δ : ℕ)
+    (idA idB : IdentityKey) (spkCoins : BitVec 256)
+    (s1 : GameState (GhostState Bytes) (Plain ℓ) Bytes) (Q : Party) (m : Plain ℓ)
+    (rCoins : BitVec 512) (bad : Bool) (isCh : Bool) (inVal : InT.denote)
+    (mE3 : Expr EOps [e2eGsTy ℓ, e2eCoinsBadT ℓ, InT] CryptoVerification.E2E.Costed.PlainT)
+    (mE4 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, InT]
+      CryptoVerification.E2E.Costed.PlainT)
+    (pE3 : Expr EOps [e2eGsTy ℓ, e2eCoinsBadT ℓ, InT] .bool)
+    (pE4 : Expr EOps [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, InT] .bool)
+    (hgParty : PartyReachInv C K (s1.st Q))
+    (htr : s1.trans.length ≤ q) (hcp : (dedupComp s1.comp).length ≤ q)
+    (hp3 : pE3.eval (.cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))) = partyEnc Q)
+    (hm3 : mE3.eval (.cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))) = m)
+    (hp4 : ∀ out, pE4.eval (.cons out (.cons (e2eGsEnc s1, (partyEnc Q, (m, rCoins)))
+      (.cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))))) = partyEnc Q)
+    (hm4 : ∀ out, mE4.eval (.cons out (.cons (e2eGsEnc s1, (partyEnc Q, (m, rCoins)))
+      (.cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))))) = m) :
+    let sm := sessionSchemeFixedSpk
+      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins
+    let out := sm.send (s1.st Q) m rCoins
+    (Comp.bind (.ret (.pair .v0 (.pair pE3 (.pair mE3 (.fst .v1)))))
+      (.bind (wk1Comp (drSendStageCallC P C K decT encT))
+        (.ret (.some (.pair (.fst .v3) (.pair (.snd .v0)
+          (e2eRecordE q Δ .v2 pE4 (.fst .v0)
+            (.pair pE4 (.pair (pGet (e2eGsEpoch .v2) pE4) (.add (pGet (e2eGsIdx .v2) pE4) (.nat 1))))
+            mE4 (.snd .v0) (.bool isCh)))))))).eval
+      (.cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))) =
+    Iface.liftP StepI ((Option.map fun (coins, (ct, gsRec)) => (coins, (ct, e2eGsEnc gsRec))) <$>
+      (pure (some (rCoins, (out.2,
+        s1.record Δ Q out.1 ⟨⟨Q, s1.epoch Q, s1.idx Q + 1⟩, m, out.2⟩ isCh))) : ProbComp _)) := by
+  intro sm out
+  set ρ₃ : Env [e2eGsTy ℓ, e2eCoinsBadT ℓ, InT] :=
+    .cons (e2eGsEnc s1) (.cons (rCoins, bad) (.cons inVal .nil))
+  simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v1, pure_bind, wk1Comp_eval, hp3, hm3, ρ₃]
+  rw [drSendStageCallC_eval P C K decT encT idA idB spkCoins s1 Q m rCoins hgParty]
+  simp only [pure_bind, map_pure, liftP_pure, Option.map]
+  set ρ₄ : Env [SendOutT, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, InT] :=
+    .cons out (.cons (e2eGsEnc s1, (partyEnc Q, (m, rCoins))) ρ₃)
+  have hp4' : pE4.eval ρ₄ = partyEnc Q := hp4 out
+  have hm4' : mE4.eval ρ₄ = m := hm4 out
+  have hpos4 :
+      (Expr.pair pE4 (.pair (pGet (e2eGsEpoch .v2) pE4) (.add (pGet (e2eGsIdx .v2) pE4) (.nat 1)))).eval ρ₄ =
+      posEnc ⟨Q, s1.epoch Q, s1.idx Q + 1⟩ := by
+    have hep4 := pGet_eval (t := .nat) (e2eGsEpoch .v2) pE4 ρ₄ s1.epoch Q rfl hp4'
+    have hidx4 := pGet_eval (t := .nat) (e2eGsIdx .v2) pE4 ρ₄ s1.idx Q rfl hp4'
+    simp only [Expr.eval, hp4', hep4, hidx4]; rfl
+  have hrec4 := eval_e2eRecordE q Δ (.v2 : Expr EOps _ (e2eGsTy ℓ)) pE4 (.fst .v0)
+    (.pair pE4 (.pair (pGet (e2eGsEpoch .v2) pE4) (.add (pGet (e2eGsIdx .v2) pE4) (.nat 1))))
+    mE4 (.snd .v0) (.bool isCh) ρ₄ s1 Q ⟨Q, s1.epoch Q, s1.idx Q + 1⟩ htr hcp rfl hp4' hpos4
+  dsimp only [Expr.v0] at hrec4
+  change pure (some ((Expr.v3.eval ρ₄).1, out.2, _)) = _
+  rw [show (Expr.v3.eval ρ₄).1 = rCoins from rfl, hrec4, hm4']; rfl
+
+theorem drTrSendStageC_eval (q Δ qep : ℕ) (idA idB : IdentityKey) (spkCoins : BitVec 256)
     (gs : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-    (Q : Party) (m : Plain ℓ) (optR : Option (BitVec 512))
-    (h : SmReachBounded C K q gs) :
+    (Q : Party) (m : Plain ℓ) (optR : Option (BitVec 512)) (h : SmReachBounded C K q gs) :
     (drTrSendStageC P C K decT encT q Δ qep).eval
         (.cons (e2eGsEnc gs, (partyEnc Q, (m, optR))) .nil) =
-      (stepAIface ℓ (emptyTargetE2EIface ℓ)).liftP
-        ((Option.map fun (coins, (ct, gsRec)) => (coins, (ct, e2eGsEnc gsRec))) <$>
-          trStageProb
-            (sessionSchemeFixedSpk
-              (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins)
-            Δ qep (configRefuseEarlyBobCorr decT encT) gs Q m optR) := by
-  let OO := e2eOps ℓ P C K decT encT
-  set sm := sessionSchemeFixedSpk
-    (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins
+      Iface.liftP StepI ((Option.map fun (coins, (ct, gsRec)) => (coins, (ct, e2eGsEnc gsRec))) <$>
+        trStageProb (sessionSchemeFixedSpk
+          (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins)
+          Δ qep (configRefuseEarlyBobCorr decT encT) gs Q m optR) := by
   set cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes := configRefuseEarlyBobCorr decT encT
   set ρ₁ : Env [e2eTrInTy ℓ] := .cons (e2eGsEnc gs, (partyEnc Q, (m, optR))) .nil
   unfold drTrSendStageC trStageProb
-  have hSendOK : (e2eSendOKE (.fst (Expr.v0 (O := OO))) (.fst (.snd .v0))).eval ρ₁ =
-      cfg.sendOK gs Q :=
+  have hSendOK : (e2eSendOKE (.fst (Expr.v0 (O := EOps))) (.fst (.snd .v0))).eval ρ₁ = cfg.sendOK gs Q :=
     eval_e2eSendOKE decT encT (.fst .v0) (.fst (.snd .v0)) ρ₁ gs Q rfl rfl
-  have hWin : (e2eGsWin (.fst (Expr.v0 (O := OO)))).eval ρ₁ = gs.win := rfl
+  have hWin : (e2eGsWin (.fst (Expr.v0 (O := EOps)))).eval ρ₁ = gs.win := rfl
   simp only [Comp.eval, CryptoGames.SM.orE, Expr.eval, hSendOK, hWin]
   by_cases hok : cfg.sendOK gs Q
   · by_cases hwin : gs.win
     · simp [hok, hwin]
-    · have hOptR : (Expr.snd (.snd (.snd (Expr.v0 (O := OO))))).eval ρ₁ = optR := rfl
-      simp only [hok, hwin, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
-        e2eSamIfNec512C_eval, hOptR, map_bind, liftP_bind]
+    · simp only [hok, hwin, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+        e2eSamIfNec512C_eval, show (Expr.snd (.snd (.snd (Expr.v0 (O := EOps))))).eval ρ₁ = optR from rfl,
+        map_bind, liftP_bind]
       refine bind_congr fun ⟨rCoins, bad⟩ => ?_
       set ρ₂ : Env [e2eCoinsBadT ℓ, e2eTrInTy ℓ] := .cons (rCoins, bad) ρ₁
-      have hep : (e2eEpMgmtE Δ qep (.fst (Expr.v1 (O := OO))) (.fst (.snd .v1)) (.snd .v0)).eval ρ₂ =
+      have hep : (e2eEpMgmtE Δ qep (.fst (Expr.v1 (O := EOps))) (.fst (.snd .v1)) (.snd .v0)).eval ρ₂ =
           (gs.epMgmt Δ qep Q bad).map e2eGsEnc :=
         eval_e2eEpMgmtE Δ qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0) ρ₂ gs Q rfl rfl
       rw [hep]
       cases hepEq : gs.epMgmt Δ qep Q bad with
-      | none =>
-        simp [Option.map]
+      | none => simp [Option.map]
       | some s1 =>
         simp only [Option.map_some]
         obtain ⟨hst1, htr1, hcp1⟩ := epMgmt_preserve_fields hepEq
-        set ρ₃ : Env [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] := .cons (e2eGsEnc s1) ρ₂
-        have hgParty : PartyReachInv C K (s1.st Q) := hst1 ▸ h.reach.party Q
-        simp only [pure_bind, wk1Comp_eval]
-        have hCallArg :
-            ((Expr.v0 (O := OO)).eval ρ₃,
-              ((Expr.v2 (O := OO)).eval ρ₃).2.1,
-              ((Expr.v2 (O := OO)).eval ρ₃).2.2.1,
-              ((Expr.v1 (O := OO)).eval ρ₃).1) =
-            (e2eGsEnc s1, (partyEnc Q, (m, rCoins))) := rfl
-        rw [hCallArg, drSendStageCallC_eval P C K decT encT idA idB spkCoins s1 Q m rCoins hgParty]
-        simp only [pure_bind, map_pure, liftP_pure, Option.map]
-        let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-          (CryptoVerification.E2E.Costed.B 32)
-        set out := sm.send (s1.st Q) m rCoins
-        set ρ₄ : Env [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eTrInTy ℓ] :=
-          .cons out (.cons (e2eGsEnc s1, (partyEnc Q, (m, rCoins))) ρ₃)
-        have hpos4 :
-            (Expr.pair (.fst (.snd (Expr.v4 (O := OO))))
-              (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-                (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1)))).eval ρ₄ =
-            posEnc ⟨Q, s1.epoch Q, s1.idx Q + 1⟩ := by
-          have hep4 : (pGet (e2eGsEpoch (Expr.v2 (O := OO))) (.fst (.snd .v4))).eval ρ₄ =
-              s1.epoch Q := pGet_eval (t := .nat) _ _ ρ₄ s1.epoch Q rfl rfl
-          have hidx4 : (pGet (e2eGsIdx (Expr.v2 (O := OO))) (.fst (.snd .v4))).eval ρ₄ =
-              s1.idx Q := pGet_eval (t := .nat) _ _ ρ₄ s1.idx Q rfl rfl
-          simp only [Expr.eval, hep4, hidx4]
-          rfl
-        have htr1_le : s1.trans.length ≤ q := htr1 ▸ h.lists.trans_le
-        have hcp1_le : (dedupComp s1.comp).length ≤ q := hcp1 ▸ h.lists.dedupComp_le
-        have hrec4 := eval_e2eRecordE q Δ (.v2 : Expr OO _ (e2eGsTy ℓ)) (.fst (.snd .v4))
-          (.fst .v0)
-          (.pair (.fst (.snd .v4))
-            (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-              (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
-          (.fst (.snd (.snd .v4))) (.snd .v0) (.bool false)
-          ρ₄ s1 Q ⟨Q, s1.epoch Q, s1.idx Q + 1⟩
-          htr1_le hcp1_le rfl rfl hpos4
-        simp only [Expr.eval, hrec4]
-        rfl
+        exact drSendStage_tail_eval (InT := e2eTrInTy ℓ) P C K decT encT q Δ idA idB spkCoins s1 Q
+          m rCoins bad false (e2eGsEnc gs, (partyEnc Q, (m, optR)))
+          (.fst (.snd (.snd .v2))) (.fst (.snd (.snd .v4))) (.fst (.snd .v2)) (.fst (.snd .v4))
+          (hst1 ▸ h.reach.party Q) (htr1 ▸ h.lists.trans_le) (hcp1 ▸ h.lists.dedupComp_le)
+          rfl rfl (fun _ => rfl) (fun _ => rfl)
   · simp [hok]
 
-theorem drChSendStageC_eval {ℓ : ℕ} {Pt : Type} (P : SignalPqxdh.Primitives)
-    (C : Crypto) (K : MlKem) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (q Δ qep : ℕ) (idA idB : IdentityKey) (spkCoins : BitVec 256)
+theorem drChSendStageC_eval (q Δ qep : ℕ) (idA idB : IdentityKey) (spkCoins : BitVec 256)
     (gs : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-    (Q : Party) (m0 m1 : Plain ℓ) (optR : Option (BitVec 512))
-    (h : SmReachBounded C K q gs) :
+    (Q : Party) (m0 m1 : Plain ℓ) (optR : Option (BitVec 512)) (h : SmReachBounded C K q gs) :
     (drChSendStageC P C K decT encT q Δ qep).eval
         (.cons (e2eGsEnc gs, (partyEnc Q, (m0, (m1, optR)))) .nil) =
-      (stepAIface ℓ (emptyTargetE2EIface ℓ)).liftP
-        ((Option.map fun (coins, (ct, gsRec)) => (coins, (ct, e2eGsEnc gsRec))) <$>
-          chStageProb
-            (sessionSchemeFixedSpk
-              (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins)
-            Δ qep (configRefuseEarlyBobCorr decT encT) gs Q m0 m1 optR) := by
-  let OO := e2eOps ℓ P C K decT encT
-  set sm := sessionSchemeFixedSpk
-    (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins
+      Iface.liftP StepI ((Option.map fun (coins, (ct, gsRec)) => (coins, (ct, e2eGsEnc gsRec))) <$>
+        chStageProb (sessionSchemeFixedSpk
+          (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins)
+          Δ qep (configRefuseEarlyBobCorr decT encT) gs Q m0 m1 optR) := by
   set cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes := configRefuseEarlyBobCorr decT encT
   set ρ₁ : Env [e2eChInTy ℓ] := .cons (e2eGsEnc gs, (partyEnc Q, (m0, (m1, optR)))) .nil
   unfold drChSendStageC chStageProb
-  have hSendOK : (e2eSendOKE (.fst (Expr.v0 (O := OO))) (.fst (.snd .v0))).eval ρ₁ =
-      cfg.sendOK gs Q :=
+  have hSendOK : (e2eSendOKE (.fst (Expr.v0 (O := EOps))) (.fst (.snd .v0))).eval ρ₁ = cfg.sendOK gs Q :=
     eval_e2eSendOKE decT encT (.fst .v0) (.fst (.snd .v0)) ρ₁ gs Q rfl rfl
-  have hWin : (e2eGsWin (.fst (Expr.v0 (O := OO)))).eval ρ₁ = gs.win := rfl
+  have hWin : (e2eGsWin (.fst (Expr.v0 (O := EOps)))).eval ρ₁ = gs.win := rfl
   simp only [Comp.eval, CryptoGames.SM.orE, Expr.eval, hSendOK, hWin]
   by_cases hok : cfg.sendOK gs Q
   · by_cases hwin : gs.win
     · simp [hok, hwin]
-    · have hOptR : (Expr.snd (.snd (.snd (.snd (Expr.v0 (O := OO)))))).eval ρ₁ = optR := rfl
-      simp only [hok, hwin, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
-        e2eSamIfNec512C_eval, hOptR, map_bind, liftP_bind]
+    · simp only [hok, hwin, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+        e2eSamIfNec512C_eval,
+        show (Expr.snd (.snd (.snd (.snd (Expr.v0 (O := EOps)))))).eval ρ₁ = optR from rfl,
+        map_bind, liftP_bind]
       refine bind_congr fun ⟨rCoins, bad⟩ => ?_
       set ρ₂ : Env [e2eCoinsBadT ℓ, e2eChInTy ℓ] := .cons (rCoins, bad) ρ₁
-      have hep : (e2eEpMgmtE Δ qep (.fst (Expr.v1 (O := OO))) (.fst (.snd .v1)) (.snd .v0)).eval ρ₂ =
+      have hep : (e2eEpMgmtE Δ qep (.fst (Expr.v1 (O := EOps))) (.fst (.snd .v1)) (.snd .v0)).eval ρ₂ =
           (gs.epMgmt Δ qep Q bad).map e2eGsEnc :=
         eval_e2eEpMgmtE Δ qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0) ρ₂ gs Q rfl rfl
       rw [hep]
       cases hepEq : gs.epMgmt Δ qep Q bad with
-      | none =>
-        simp [Option.map]
+      | none => simp [Option.map]
       | some s1 =>
         simp only [Option.map_some]
         obtain ⟨hst1, htr1, hcp1⟩ := epMgmt_preserve_fields hepEq
         set ρ₃ : Env [e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] := .cons (e2eGsEnc s1) ρ₂
-        have hSafe : (e2eSafeChE Δ (Expr.v0 (O := OO)) (.fst (.snd .v2))).eval ρ₃ =
-            s1.safeCh Δ Q :=
+        have hSafe : (e2eSafeChE Δ (Expr.v0 (O := EOps)) (.fst (.snd .v2))).eval ρ₃ = s1.safeCh Δ Q :=
           eval_e2eSafeChE Δ .v0 (.fst (.snd .v2)) ρ₃ s1 Q rfl rfl
         simp only [hSafe]
         by_cases hsafe : s1.safeCh Δ Q
         · simp only [hsafe, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          set mCh := if gs.b then m1 else m0
-          have hmCh3 :
-              (Expr.ite (e2eGsB (.fst (Expr.v2 (O := OO))))
-                (.fst (.snd (.snd (.snd .v2))))
-                (.fst (.snd (.snd .v2)))).eval ρ₃ = mCh := by
-            simp [ρ₃, ρ₂, ρ₁, mCh, e2eGsB, e2eGsEnc, Expr.eval, Expr.v2]
-          have hgParty : PartyReachInv C K (s1.st Q) := hst1 ▸ h.reach.party Q
-          simp only [pure_bind, wk1Comp_eval]
-          have hCallArg :
-              ((Expr.v0 (O := OO)).eval ρ₃,
-                ((Expr.v2 (O := OO)).eval ρ₃).2.1,
-                (if (e2eGsB (.fst (Expr.v2 (O := OO)))).eval ρ₃ = true
-                 then ((Expr.v2 (O := OO)).eval ρ₃).2.2.2.1
-                 else ((Expr.v2 (O := OO)).eval ρ₃).2.2.1),
-                ((Expr.v1 (O := OO)).eval ρ₃).1) =
-              (e2eGsEnc s1, (partyEnc Q, (mCh, rCoins))) := by
-            simp [ρ₃, ρ₂, ρ₁, mCh, e2eGsB, e2eGsEnc, Expr.eval, Expr.v0, Expr.v1, Expr.v2]
-          rw [hCallArg, drSendStageCallC_eval P C K decT encT idA idB spkCoins s1 Q mCh rCoins hgParty]
-          simp only [pure_bind, map_pure, liftP_pure, Option.map]
-          let tOut : Ty (e2eSig ℓ) := .prod CryptoVerification.E2E.Costed.GhostStT
-            (CryptoVerification.E2E.Costed.B 32)
-          set out := sm.send (s1.st Q) mCh rCoins
-          set ρ₄ : Env [tOut, e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] :=
-            .cons out (.cons (e2eGsEnc s1, (partyEnc Q, (mCh, rCoins))) ρ₃)
-          have hmCh4 :
-              (Expr.ite (e2eGsB (.fst (Expr.v4 (O := OO))))
-                (.fst (.snd (.snd (.snd .v4))))
-                (.fst (.snd (.snd .v4)))).eval ρ₄ = mCh := by
-            simp [ρ₄, ρ₃, ρ₂, ρ₁, mCh, e2eGsB, e2eGsEnc, Expr.eval, Expr.v4]
-          have hpos4 :
-              (Expr.pair (.fst (.snd (Expr.v4 (O := OO))))
-                (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-                  (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1)))).eval ρ₄ =
-              posEnc ⟨Q, s1.epoch Q, s1.idx Q + 1⟩ := by
-            have hep4 : (pGet (e2eGsEpoch (Expr.v2 (O := OO))) (.fst (.snd .v4))).eval ρ₄ =
-                s1.epoch Q := pGet_eval (t := .nat) _ _ ρ₄ s1.epoch Q rfl rfl
-            have hidx4 : (pGet (e2eGsIdx (Expr.v2 (O := OO))) (.fst (.snd .v4))).eval ρ₄ =
-                s1.idx Q := pGet_eval (t := .nat) _ _ ρ₄ s1.idx Q rfl rfl
-            simp only [Expr.eval, hep4, hidx4]
-            rfl
-          have htr1_le : s1.trans.length ≤ q := htr1 ▸ h.lists.trans_le
-          have hcp1_le : (dedupComp s1.comp).length ≤ q := hcp1 ▸ h.lists.dedupComp_le
-          have hrec4 := eval_e2eRecordE q Δ (.v2 : Expr OO _ (e2eGsTy ℓ)) (.fst (.snd .v4))
-            (.fst .v0)
-            (.pair (.fst (.snd .v4))
-              (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
-                (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
-            (.ite (e2eGsB (.fst .v4))
-              (.fst (.snd (.snd (.snd .v4))))
-              (.fst (.snd (.snd .v4))))
-            (.snd .v0) (.bool true)
-            ρ₄ s1 Q ⟨Q, s1.epoch Q, s1.idx Q + 1⟩
-            htr1_le hcp1_le rfl rfl hpos4
-          simp only [Expr.eval, hrec4]
-          rfl
+          exact drSendStage_tail_eval (InT := e2eChInTy ℓ) P C K decT encT q Δ idA idB spkCoins s1 Q
+            (if gs.b then m1 else m0) rCoins bad true (e2eGsEnc gs, (partyEnc Q, (m0, (m1, optR))))
+            (.ite (e2eGsB (.fst .v2)) (.fst (.snd (.snd (.snd .v2)))) (.fst (.snd (.snd .v2))))
+            (.ite (e2eGsB (.fst .v4)) (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
+            (.fst (.snd .v2)) (.fst (.snd .v4))
+            (hst1 ▸ h.reach.party Q) (htr1 ▸ h.lists.trans_le) (hcp1 ▸ h.lists.dedupComp_le)
+            rfl (by simp [e2eGsB, e2eGsEnc, Expr.eval, Expr.v2])
+            (fun _ => rfl) (fun _ => by simp [e2eGsB, e2eGsEnc, Expr.eval, Expr.v4])
         · simp [hsafe]
   · simp [hok]
+
+end SendStageEval
 
 theorem smReachBounded_of_trStageProb {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (spkCoins : BitVec 256)
@@ -1056,35 +811,27 @@ theorem smReachBounded_of_trStageProb {ℓ : ℕ} {Pt : Type}
   set sm := sessionSchemeFixedSpk
     (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ spkCoins
   set cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes := configRefuseEarlyBobCorr decT encT
-  suffices hsup :
-      (some ct, gsRec) ∈
-        support ((oracleImplR sm Δ qep cfg (.inl (.inl (.inl (.inl (Q, m, optR)))))).run gs) by
-    exact smReachBounded_oracleImplR C K idA idB ℓ Δ qep q spkCoins cfg
-      (.inl (.inl (.inl (.inl (Q, m, optR))))) hReach hsup
+  suffices hsup : (some ct, gsRec) ∈
+      support ((oracleImplR sm Δ qep cfg (.inl (.inl (.inl (.inl (Q, m, optR)))))).run gs) from
+    smReachBounded_oracleImplR C K idA idB ℓ Δ qep q spkCoins cfg _ hReach hsup
   unfold trStageProb at hmem
   by_cases hguard : !(cfg.sendOK gs Q) || gs.win
   · simp [hguard] at hmem
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte, support_bind, Set.mem_iUnion,
-      exists_prop] at hmem
+  · simp only [hguard, Bool.false_eq_true, ↓reduceIte, support_bind, Set.mem_iUnion, exists_prop] at hmem
     rcases hmem with ⟨⟨rC, bad⟩, hSam, hEp⟩
     cases hepEq : gs.epMgmt Δ qep Q bad with
     | none => simp [hepEq] at hEp
     | some s₁ =>
       simp only [hepEq, support_pure, Set.mem_singleton_iff, Option.some.injEq, Prod.mk.injEq] at hEp
       rcases hEp with ⟨rfl, rfl, rfl⟩
-      have hok : cfg.sendOK gs Q = true := by
-        cases h1 : cfg.sendOK gs Q <;> simp_all
-      have hwin : gs.win = false := by
-        cases h2 : gs.win <;> simp_all
-      change (some (sm.send (s₁.st Q) m coins).2, _) ∈
-        support ((transmitR sm Δ qep cfg (Q, m, optR)).run gs)
+      have hok : cfg.sendOK gs Q = true := by cases h1 : cfg.sendOK gs Q <;> simp_all
+      have hwin : gs.win = false := by cases h2 : gs.win <;> simp_all
+      change (some _, _) ∈ support ((transmitR sm Δ qep cfg (Q, m, optR)).run gs)
       unfold transmitR transmitImpl
       simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
         pure_bind, hok, hwin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         support_bind, Set.mem_iUnion, exists_prop]
-      exact ⟨((coins, bad), gs),
-        by simp; exact hSam,
-        by simp [hepEq]; exact ⟨rfl, rfl⟩⟩
+      exact ⟨((coins, bad), gs), by simp; exact hSam, by simp [hepEq]; exact ⟨rfl, rfl⟩⟩
 
 theorem smReachBounded_of_chStageProb {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (spkCoins : BitVec 256)
@@ -1103,16 +850,13 @@ theorem smReachBounded_of_chStageProb {ℓ : ℕ} {Pt : Type}
   set cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes := configRefuseEarlyBobCorr decT encT
   have hchallAllowed : ∀ t, cfg.base.challAllowedIn t = true := fun _ => rfl
   have hchallMsg : ∀ t, cfg.base.challMsg t = none := fun _ => rfl
-  suffices hsup :
-      (some ct, gsRec) ∈
-        support ((oracleImplR sm Δ qep cfg (.inl (.inl (.inl (.inr (Q, m0, m1, optR)))))).run gs) by
-    exact smReachBounded_oracleImplR C K idA idB ℓ Δ qep q spkCoins cfg
-      (.inl (.inl (.inl (.inr (Q, m0, m1, optR))))) hReach hsup
+  suffices hsup : (some ct, gsRec) ∈
+      support ((oracleImplR sm Δ qep cfg (.inl (.inl (.inl (.inr (Q, m0, m1, optR)))))).run gs) from
+    smReachBounded_oracleImplR C K idA idB ℓ Δ qep q spkCoins cfg _ hReach hsup
   unfold chStageProb at hmem
   by_cases hguard : !(cfg.sendOK gs Q) || gs.win
   · simp [hguard] at hmem
-  · simp only [hguard, Bool.false_eq_true, ↓reduceIte, support_bind, Set.mem_iUnion,
-      exists_prop] at hmem
+  · simp only [hguard, Bool.false_eq_true, ↓reduceIte, support_bind, Set.mem_iUnion, exists_prop] at hmem
     rcases hmem with ⟨⟨rC, bad⟩, hSam, hEp⟩
     cases hepEq : gs.epMgmt Δ qep Q bad with
     | none => simp [hepEq] at hEp
@@ -1122,17 +866,14 @@ theorem smReachBounded_of_chStageProb {ℓ : ℕ} {Pt : Type}
       · simp only [hsafe, Bool.not_true, Bool.false_eq_true, ↓reduceIte, support_pure,
           Set.mem_singleton_iff, Option.some.injEq, Prod.mk.injEq] at hEp
         rcases hEp with ⟨rfl, rfl, rfl⟩
-        have hok : cfg.sendOK gs Q = true := by
-          cases h1 : cfg.sendOK gs Q <;> simp_all
-        have hwin : gs.win = false := by
-          cases h2 : gs.win <;> simp_all
+        have hok : cfg.sendOK gs Q = true := by cases h1 : cfg.sendOK gs Q <;> simp_all
+        have hwin : gs.win = false := by cases h2 : gs.win <;> simp_all
         change (some _, _) ∈ support ((challR sm Δ qep cfg (Q, m0, m1, optR)).run gs)
         unfold challR challImpl
         simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
           pure_bind, hok, hwin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           support_bind, Set.mem_iUnion, exists_prop]
-        exact ⟨((coins, bad), gs),
-          by simp; exact hSam,
+        exact ⟨((coins, bad), gs), by simp; exact hSam,
           by simp [hepEq, hsafe, hchallAllowed, hchallMsg]; exact ⟨rfl, rfl⟩⟩
       · simp [hsafe] at hEp
 

@@ -136,16 +136,16 @@ end WitnessTransfer
 
 set_option linter.auxLemma false in
 private theorem splitSlash_go_cons_ne_transfer {c : Char} (cur rest : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: rest) = Arm64.splitSlash.go (c :: cur) rest := by
-  delta Arm64.splitSlash.go Arm64.splitSlash.go._f Arm64.splitSlash.go.match_1
+    AsmCore.splitSlash.go cur (c :: rest) = AsmCore.splitSlash.go (c :: cur) rest := by
+  delta AsmCore.splitSlash.go AsmCore.splitSlash.go._f AsmCore.splitSlash.go.match_1
   dsimp only [List.brecOn, List.brecOn.go, List.casesOn]
   split_ifs with h
   · exact absurd h hc
   · rfl
 
 private theorem splitSlash_go_append_slash :
-    ∀ (pref cur cs : List Char), '/' ∉ pref → Arm64.splitSlash.go cur (pref ++ '/' :: cs) =
-      String.ofList (cur.reverse ++ pref) :: Arm64.splitSlash.go [] cs
+    ∀ (pref cur cs : List Char), '/' ∉ pref → AsmCore.splitSlash.go cur (pref ++ '/' :: cs) =
+      String.ofList (cur.reverse ++ pref) :: AsmCore.splitSlash.go [] cs
   | [], cur, cs, _ => by rw [List.nil_append, List.append_nil]; rfl
   | c :: pref, cur, cs, h => by
     have hc : c ≠ '/' := fun heq => h (heq ▸ List.mem_cons_self ..)
@@ -157,7 +157,7 @@ private theorem splitSlash_go_append_slash :
 private theorem normalizePath_head_slash (dir rest : String)
     (hno : '/' ∉ dir.toList) (hne : (!dir.isEmpty && dir != ".") = true) :
     (Arm64.normalizePath ((dir ++ "/") ++ rest)).head? = some dir := by
-  have hsplit : Arm64.splitSlash ((dir ++ "/") ++ rest) = dir :: Arm64.splitSlash.go [] rest.toList := by
+  have hsplit : Arm64.splitSlash ((dir ++ "/") ++ rest) = dir :: AsmCore.splitSlash.go [] rest.toList := by
     unfold Arm64.splitSlash
     simpa [String.toList_append] using splitSlash_go_append_slash dir.toList [] rest.toList hno
   simp [Arm64.normalizePath, hsplit, hne]

@@ -1,0 +1,257 @@
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`, `Tpidr`, `With`) decompilation
+# configuration for `VerifiedLibraries/Mallocng`.
+
+base_dir = "../.."
+atoms = "Generated/MallocngAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_l2 = true
+v4_emit_with = true
+v4_cc_table = "mallocngCallConvs"
+v4_cc_entries = [
+  { id = 0, gpr_args = 0, gpr_rets = 1, lean_expr = "cc0_1" },
+  { id = 1, gpr_args = 1, gpr_rets = 1, lean_expr = "cc1_1" },
+  { id = 2, gpr_args = 1, gpr_rets = 0, lean_expr = "cc1_0" },
+  { id = 3, gpr_args = 2, gpr_rets = 1, lean_expr = "cc2_1" },
+  { id = 4, gpr_args = 3, gpr_rets = 1, lean_expr = "cc3_1" },
+  { id = 5, gpr_args = 4, gpr_rets = 1, lean_expr = "cc4_1" },
+  { id = 6, gpr_args = 6, gpr_rets = 1, lean_expr = "cc6_1" },
+  { id = 7, gpr_args = 2, gpr_rets = 2, lean_expr = "cc2_2" },
+]
+
+[[fn]]
+atom = "posix_memalign"
+fn_name = "posixMemalign"
+out = "PosixMemalignDecomp.lean"
+args = "x0,x1,x2"
+ret = "x0"
+call_sigs = ["aligned_alloc:2:1"]
+v4_dead_offsets = [68, 80]
+
+[[fn]]
+atom = "aligned_alloc"
+fn_name = "alignedAlloc"
+out = "AlignedAllocDecomp.lean"
+args = "x0,x1"
+ret = "x0"
+call_sigs = ["__libc_malloc_impl:1:1"]
+v4_dead_offsets = [64, 132, 136, 144, 172, 200, 248, 472, 744]
+
+[[fn]]
+atom = "mallocng_calloc_malloc_allzerop"
+fn_name = "callocAllzerop"
+out = "CallocAllzeropDecomp.lean"
+args = "x0"
+ret = "x0"
+
+[[fn]]
+atom = "malloc_allzerop"
+fn_name = "mallocAllzerop"
+out = "MallocAllzeropDecomp.lean"
+args = "x0"
+ret = "x0"
+v4_dead_offsets = [32, 88]
+
+[[fn]]
+atom = "calloc"
+fn_name = "calloc"
+out = "CallocDecomp.lean"
+args = "x0,x1"
+ret = "x0"
+call_sigs = ["malloc:1:1", "__malloc_allzerop:1:1", "memset:3:1"]
+v4_dead_offsets = [152]
+
+[[fn]]
+atom = "free"
+fn_name = "free"
+out = "FreeDecomp.lean"
+args = "x0"
+ret = ""
+call_sigs = ["__libc_free:1:0"]
+
+[[fn]]
+atom = "mallocng_malloc_libc_malloc_impl"
+fn_name = "mallocImpl"
+out = "MallocImplDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["__unlock:1:0", "___errno_location:0:1", "__mmap:6:1", "__malloc_alloc_meta:0:1", "__lock:1:0", "munmap:2:1", "atom:alloc_slotAtom.id:2:1"]
+v4_dead_offsets = [900]
+shards = 4
+
+[[fn]]
+atom = "malloc"
+fn_name = "malloc"
+out = "MallocDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["__libc_malloc_impl:1:1"]
+
+[[fn]]
+atom = "libc_malloc"
+fn_name = "libcMalloc"
+out = "LibcMallocDecomp.lean"
+args = "x0"
+ret = "x0"
+call_sigs = ["__libc_malloc_impl:1:1"]
+
+[[fn]]
+atom = "realloc"
+fn_name = "realloc"
+out = "ReallocDecomp.lean"
+args = "x0,x1"
+ret = "x0"
+call_sigs = ["__libc_realloc:2:1"]
+
+[[fn]]
+atom = "libc_realloc"
+fn_name = "libcRealloc"
+out = "LibcReallocDecomp.lean"
+args = "x0,x1"
+ret = "x0"
+call_sigs = ["__libc_malloc_impl:1:1", "memcpy:3:1", "__libc_free:1:0", "__mremap:4:1", "___errno_location:0:1"]
+v4_dead_offsets = [84, 156]
+shards = 4
+
+# Out-of-source ProofLib V4 certificate synthesis targets (`v4_mode = "synth"`).
+
+[[fn]]
+atom = "malloc_alloc_metaAtom"
+fn_name = "allocMetaV4"
+out = "V4/AllocMetaV4.lean"
+namespace = "VerifiedLibraries.Mallocng"
+extra_imports = ["VerifiedLibraries.Mallocng.Proofs.CcTable"]
+open = ["VerifiedLibraries.Mallocng.CcTable"]
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_bridge_kind = "none"
+v4_l2 = true
+v4_cc_id = 0
+v4_frame_size = 80
+v4_max_callee_stack = 64
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:8"]
+v4_dead_offsets = [568, 584]
+v4_callees = [
+  { sym_id = 0, cc_id = 4, stack_need = 0, target_kind = "sym", sym = "memcpy" },
+  { sym_id = 1, cc_id = 6, stack_need = 64, target_kind = "sym", sym = "__mmap" },
+  { sym_id = 2, cc_id = 4, stack_need = 48, target_kind = "sym", sym = "mprotect" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "mallocng_malloc:8", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "sym", target_name = "__libc", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "sym", target_name = "__libc", addend = 48, sym_addend = 48 },
+]
+v4_hints_name = "allocMetaV4Hints"
+v4_l1_name = "allocMetaV4L1"
+v4_l2_name = "allocMetaV4L2"
+v4_cert1_name = "allocMetaV4_cert1"
+v4_cert2_name = "allocMetaV4_cert2"
+v4_inline_shards = 4
+
+[[fn]]
+atom = "libc_freeAtom"
+fn_name = "libcFreeV4"
+out = "V4/LibcFreeV4.lean"
+namespace = "VerifiedLibraries.Mallocng"
+extra_imports = ["VerifiedLibraries.Mallocng.Proofs.CcTable"]
+open = ["VerifiedLibraries.Mallocng.CcTable"]
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_bridge_kind = "none"
+v4_l2 = true
+v4_cc_id = 2
+v4_frame_size = 48
+v4_max_callee_stack = 1632
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [12, 64, 88, 128, 160, 184, 208, 244, 296, 320, 344, 388, 412, 432, 456, 480, 500, 572, 844]
+v4_callees = [
+  { sym_id = 10, cc_id = 7, stack_need = 1568, target_kind = "atom", atom_name = "mallocng_free:3" },
+  { sym_id = 11, cc_id = 2, stack_need = 1632, target_kind = "sym", sym = "__unlock" },
+  { sym_id = 12, cc_id = 0, stack_need = 1632, target_kind = "sym", sym = "___errno_location" },
+  { sym_id = 13, cc_id = 3, stack_need = 1632, target_kind = "sym", sym = "munmap" },
+  { sym_id = 14, cc_id = 2, stack_need = 1632, target_kind = "sym", sym = "__lock" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_kind = "sym", target_name = "__malloc_context", addend = 0, sym_addend = 0 },
+  { sym_id = 1, target_kind = "sym", target_name = "__malloc_size_classes", addend = 0, sym_addend = 0 },
+  { sym_id = 2, target_kind = "sym", target_name = "__libc", addend = 0, sym_addend = 0 },
+  { sym_id = 3, target_kind = "sym", target_name = "__malloc_lock", addend = 0, sym_addend = 0 },
+]
+v4_hints_name = "libcFreeV4Hints"
+v4_l1_name = "libcFreeV4L1"
+v4_l2_name = "libcFreeV4Fn"
+v4_cert1_name = "libcFreeV4_cert1"
+v4_cert2_name = "libcFreeV4_cert2"
+shards = 4
+
+[[fn]]
+atom = "alloc_slotAtom"
+fn_name = "allocSlot"
+out = "V4/AllocSlotV4.lean"
+namespace = "VerifiedLibraries.Mallocng"
+extra_imports = ["VerifiedLibraries.Mallocng.Proofs.CcTable"]
+open = ["VerifiedLibraries.Mallocng.CcTable"]
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_bridge_kind = "none"
+v4_l2 = false
+v4_cc_id = 3
+v4_frame_size = 96
+v4_max_callee_stack = 0
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [1320, 2260]
+v4_callees = [
+  { sym_id = 0, cc_id = 0, stack_need = 0, target_kind = "sym", sym = "__malloc_alloc_meta" },
+  { sym_id = 1, cc_id = 6, stack_need = 0, target_kind = "sym", sym = "__mmap" },
+  { sym_id = 2, cc_id = 3, stack_need = 0, target_kind = "atom", atom_name = "alloc_slotAtom" },
+]
+v4_data_refs = [
+  { sym_id = 10, target_kind = "atom", target_name = "malloc_contextAtom", addend = 0, sym_addend = 0 },
+  { sym_id = 11, target_kind = "atom", target_name = "malloc_size_classesAtom", addend = 0, sym_addend = 0 },
+  { sym_id = 12, target_kind = "atom", target_name = "debruijn32_4681Atom", addend = 0, sym_addend = 0 },
+  { sym_id = 13, target_kind = "atom", target_name = "small_cnt_tabAtom", addend = 0, sym_addend = 0 },
+  { sym_id = 14, target_kind = "atom", target_name = "med_cnt_tabAtom", addend = 0, sym_addend = 0 },
+  { sym_id = 15, target_kind = "sym", target_name = "__libc", addend = 48, sym_addend = 48 },
+]
+v4_hints_name = "allocSlotHints"
+v4_l1_name = "allocSlotFn"
+v4_cert1_name = "allocSlot_cert1"
+shards = 6
+
+[[fn]]
+atom = "nontrivial_freeAtom"
+fn_name = "nontrivialFree"
+out = "V4/NontrivialFreeV4.lean"
+namespace = "VerifiedLibraries.Mallocng.V4"
+extra_imports = ["VerifiedLibraries.Mallocng.Proofs.CcTable"]
+open = ["VerifiedLibraries.Mallocng.CcTable"]
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_bridge_kind = "none"
+v4_l2 = false
+v4_cc_id = 7
+v4_frame_size = 32
+v4_max_callee_stack = 0
+v4_chunks = ["saved", "saved", "saved", "saved"]
+v4_dead_offsets = [92, 784, 816, 1104]
+v4_callees = [
+  { sym_id = 0, cc_id = 7, stack_need = 0, target_kind = "atom", atom_name = "mallocng_free:3" },
+]
+v4_data_refs = [
+  { sym_id = 1, target_kind = "sym", target_name = "__malloc_context", addend = 0, sym_addend = 0 },
+  { sym_id = 1, target_kind = "sym", target_name = "__malloc_context", addend = 848, sym_addend = 848 },
+  { sym_id = 2, target_kind = "sym", target_name = "__malloc_size_classes", addend = 0, sym_addend = 0 },
+]
+v4_hints_name = "nontrivialFreeHints"
+v4_l1_name = "nontrivialFreeFn"
+v4_cert1_name = "nontrivialFree_check_ok"
+shards = 4

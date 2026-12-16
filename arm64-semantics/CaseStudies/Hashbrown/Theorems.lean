@@ -10,10 +10,12 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Theorems.Top
+public import CaseStudies.Hashbrown.Theorems.V4
 
 /-!
 # Closed Top-Level Theorems for `CaseStudies.Hashbrown` (`CaseStudies.Hashbrown.Theorems`)
 
 Umbrella target (`Role::Theorems`, audited by `scripts/axiom-audit --strict`) re-exporting
-`CaseStudies.Hashbrown.Theorems.Top`.
+`CaseStudies.Hashbrown.Theorems.Top` (stable V2) and `CaseStudies.Hashbrown.Theorems.V4`
+(experimental V4).
 -/

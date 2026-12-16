@@ -10,35 +10,15 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Compile.PqAuthMFTable  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.PqMFTightBudget  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqMFNodesAuth2  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.Desc  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscPqTight
 import Computational.Proofs.WordRAM.Compile.LenAIRfl
-import Computational.Proofs.WordRAM.Form1.AuthGapDhKHSize
 
 /-!
 # Tight `256 * descBits ≤ 2 ^ 38` Bounds for Canonicalized Macro-Free `Auth` Transducers (`PqMFTightAuth`)
-
-Untrusted, proofs only. Proves `(S, b, w)`-parametric tight description-length bounds
-(`descBits ≤ 2 ^ 30`, hence `256 * descBits ≤ 2 ^ 38`) for the 7 canonicalized macro-free `Auth`
-transducers consumed by `Auth1KeyUnboundedRAMHyps` over `(pqAuthEMF w, pqECNat* w hw cap)` and
-arbitrary native `RedCode` / `RedCode2` phase codecs (`cP ≤ 12,000`, threshold `N₀ = 2 ^ 22`):
-
-1. **Tight static code-length counter `pqAuthTightCompLen` (§1):**
-   Bounds `compLen (pqAuthEMF w) (pqECNatReSamp …)` with `48` instructions on `pqMFTbl0` ops, `98`
-   on other `pqMFTbl` ops, exact per-op caps (`111 / 274 / 1060 / 260 / 539`) on the 5 `Auth`
-   inline ops, `47` on `.sample`, and `1145` on `.query`.
-2. **Two-threshold `GenW N₀` & arbitrary-`PhaseCode` `descBits` shift (§2):**
-   Uses `PqQuerySer`'s `SmallP N₀` on both native query serializer and deserializer so each
-   `.query` node pays at most `5 * natFieldBits N` wide bits (`pqLenGuardBlk cap`), while
-   `pqAuthEMF_extWOp_1954` bounds all pure-op wide bits by `1954 * compNodes` without `2 * cost`
-   blowup on `canon*R`.
-3. **Additive `mapQueryComp` / `canon*R` / `reSampR` transfer lemmas (§3):**
-   Bounds `pqAuthTightCompLen`, `compNodes`, `Comp.size`, `compSamps`, and `compQueries` additively
-   in `compQueries` across `canonAuthSigDdhR`, `canonAuthPrimR`, `canonAuthPrimR2`, `canonPrfMkR`,
-   and `canonPrfHmacR`.
 -/
 
 public section
@@ -48,188 +28,133 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Compile.PqMFTightAuth
 
 open OracleSpec
-open _root_.MainSecurity (RAMWordWindow RAMWidthOK natFieldBits RAMInstr RAMProgram
-  OracleRAMTransducer TwoStageRAMTransducer ramProgramBits)
-open _root_.ReductionDsl (Sig Ty Ops Expr Comp Iface Var GameCodec CostedReduction
-  TwoStageCostedReduction AtomicPureOp PTag pqAtomicSig pqAtomicOps bits reductionSizeBudget)
-open _root_.SignalPqxdh (Setup QueryBudget)
-open _root_.SignalPqxdh.Costed (AuthPTag FirstMsgPTag pqAuthPrimIface pqAuthSigAndDdhIface
-  pqPrfMkIface pqPrfHmacIface)
-open _root_.SignalPqxdh.Security (stepCostBudget)
-open _root_.SignalPqxdh.Security.Abstract (pqxdhAddrBudget)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs Slots compSize)
-open Computational.Proofs.WordRAM.Compile.DescBits (natFieldBits_mono)
-open Computational.Proofs.WordRAM.Compile.CodeSize (fmax wideBits wideSum wideSum_append
-  wideSum_cons exprNodes compNodes exprLitW compLitW compLitW_le)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (SmallF SmallP smallP_append
-  wideSum_of_smallP GenW offs_cons sp_copyFin)
-open Computational.Proofs.WordRAM.Compile.CodeSizeComp (ExtWC)
-open Computational.Proofs.WordRAM.Compile.CodeSizeReq (bits_le_of_lt_two_pow compReq_le_nodes)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExtWOp exprOpW compOpW redOpW dslCompSize
-  compSize_le_two_dslCompSize genW_mono_L compileExpr_genW_op)
-open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (red2OpW)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen exprLen)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC compileComp compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompGen (codePrim)
-open Computational.Proofs.WordRAM.Compile.CompConsumeFirst (consumeFirstMLen_le)
-open Computational.Proofs.WordRAM.Compile.Templates.Scalar (copyFin_length)
-open Computational.Proofs.WordRAM.Compile.Prims (loadSlot storeSlot)
-open Computational.Proofs.WordRAM.Compile.Phase (regX regC regT)
-open Computational.Proofs.WordRAM.Compile.QueryG (qSeg1 regQ regD)
-open Computational.Proofs.WordRAM.Compile.QueryGN (qSeg3N codeQueryN codeQueryN_length)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (pqLenGuardBlk sp_pqLenGuardBlk)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (SampCode QueryCode concreteExtCodeC
-  concreteExtCodeC_extWC)
-open Computational.Proofs.WordRAM.Compile.CompileRed (PhaseCode RedCode phaseProg compilePhase
-  compilePhase_length compileRed)
-open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2 compileRed2)
-open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB)
-open Computational.Proofs.WordRAM.Compile.CompileSim2 (compileRed2B)
-open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl withInlineE_opLen_none
-  withInlineE_opLen_some)
-open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
-open Computational.Proofs.WordRAM.Compile.LoopBaseExt (loopBase)
-open Computational.Proofs.WordRAM.Compile.PqMFTable (pqMFTbl pqMFTbl0 pqMFTbl0_bnd pqEMF
-  pqEMF_extL)
-open Computational.Proofs.WordRAM.Compile.PqAuthMFTable (pqAuthExtraOpB pqAuthExtraTbl pqAuthMFTbl
-  pqAuthEMF pqAuthEMF_extR pqAuthEMF_extWOp_1954 pqAuthExtraTbl_bnd_1000)
-open Computational.Proofs.WordRAM.Compile.UnifSamp (wordCap)
-open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampCodeR atomicSampCodeR_W)
-open Computational.Proofs.WordRAM.Compile.PqSampR (pqSampR atomicSampCodeR_L64)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampC reSampR reSampR2
-  size_reSampR size_reSampR2)
-open Computational.Proofs.WordRAM.Native.PqAnsBridge (PqIfaceAnsBridge pqAuthPrimAnsBridge
-  pqAuthSigDdhAnsBridge pqPrfMkAnsBridge pqPrfHmacAnsBridge)
-open Computational.Proofs.WordRAM.Native.PqQuerySer (PqIfaceQuerySer sp_qSeg3N pqAuthPrimQuerySer
-  pqAuthSigDdhQuerySer pqPrfMkQuerySer pqPrfHmacQuerySer)
-open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels withKindFuels2
-  withKindFuels_descBits)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (pqRedSizeMax dslCompSize_le_size
-  natFieldBits_le_of_lt_two_pow ramProgramBits_le_44_wide wideSum_le_of_smallP
-  natFieldBits_le_386_of_lt_w192 natFieldBits_two_pow_22_le isPqMFTbl0Op
-  pqMFTbl0_covers_of_isPqMFTbl0Op compSamps compQueries genW_codePrim_shift redSamps1 redQueries1
-  redSamps2 redQueries2)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (PBT CanonWidths castPB widenPBE zero32E
-  fit32VarE canonSaltE widenSigDom widenSpqrRecvDom widenDmkDom widenAeadDom canonAuthPTagQuery
-  mapQueryComp mapQueryRed mapQueryRed2 canonAuthPrimC canonAuthPrimR canonAuthPrimR2
-  canonAuthSigDdhQuery canonAuthSigDdhC canonAuthSigDdhR canonPrfMkQuery canonPrfMkC canonPrfMkR
-  canonPrfHmacQuery canonPrfHmacC canonPrfHmacR querySerReSamp tightWidths)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile (pqECNatReSamp pqECNatAuthPrim
-  pqECNatAuthSigDdh pqECNatPrfMk pqECNatPrfHmac pqECNatReSamp_extRC)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampExprSize clampExprTightLen
-  clampExprTightLen_mono clampFixedE clampIn1 clampIn2 clampPhase1 clampPhase3
-  compNodes_clampPhase1_le compNodes_clampPhase3_le compQueries_clampPhase1 compQueries_clampPhase3
-  compSamps_clampPhase1 compSamps_clampPhase3 needsClamp renClamp1 renClamp3 size_clampIn1_le
-  size_clampIn2_le)
-open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface)
-open Computational.Proofs.SignalPqxdh.AtomicLift (embedTy exprRename compRename mapComp tlAuthPrim
-  tlPrfMk tlPrfHmac)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH
-  (shadowArmC shadowFstC shadowInitC shadowBindC shadowBind2C)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (dispatchAuthQ
-  authQueryAtomicTy)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH
-  (prfCk1KeyKindProgH prfMsgKeys1KeyKindProgH prfHmac1KeyKindProgH shcrAuth1KeyKindProgH
-   aeadCpa1KeyKindProgH prfCkKindHandleC prfMkKindHandleC prfHmacKindHandleC
-   shcrKindInitC shcrKindHandlePreC shcrKindResumeC shcrKindHandlePostC
-   cpaRecvArmC cpaKindHandlePreC cpaKindHandlePostC
-   liftAuthPrim1 liftPrfMk1 liftPrfHmac1)
+open CodeSize (compLitW compNodes exprNodes wideSum)
+open CodeSizeCompile (GenW)
+open CodeSizeCompile.ExtL (anyB findB foldrB mapB op)
+open CodeSizeDepth (compOpW exprOpW)
+open CodeSizeReq (compReq_le_nodes)
+open CompCompile (ExtCodeC compLen compReq compileComp)
+open CompGen (codePrim)
+open CompileRed (PhaseCode RedCode compilePhase)
+open CompileRed2 (RedCode2)
+open CompileSim (compileRedB)
+open CompileSim2 (compileRed2B)
+open Computational.Proofs.SignalPqxdh.AtomicLift (compRename embedTy exprRename mapComp tlAuthPrim
+  tlPrfHmac tlPrfMk)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (authQueryAtomicTy
+  dispatchAuthQ)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH (aeadCpa1KeyKindProgH
+  cpaKindHandlePostC cpaKindHandlePreC cpaRecvArmC liftAuthPrim1 liftPrfHmac1 liftPrfMk1
+  prfCk1KeyKindProgH prfCkKindHandleC prfHmac1KeyKindProgH prfHmacKindHandleC prfMkKindHandleC
+  prfMsgKeys1KeyKindProgH shcrAuth1KeyKindProgH shcrKindHandlePostC shcrKindHandlePreC
+  shcrKindInitC shcrKindResumeC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1g2KindInit)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH
-  (a1s2KindProgH a1g2KindProgH a1s2KindHandleH a1g2KindHandleH)
-open Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd (compNodes_le_of_nb)
-open Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1 (a1s2H_init_nb a1s2H_handle_nb
-  a1s2H_finish_nb a1g2H_init_nb a1g2H_handle_nb a1g2H_finish_nb ckH_init_nb ckH_handle_nb
-  ckH_finish_nb mkH_init_nb mkH_handle_nb mkH_finish_nb hmH_init_nb hmH_handle_nb hmH_finish_nb)
-open Computational.Proofs.WordRAM.Compile.PqMFNodesAuth2 (shcrAH_init_nb shcrAH_handlePre_nb
-  shcrAH_chDone_nb shcrAH_resume_nb shcrAH_handlePost_nb shcrAH_finish_nb cpaH_init_nb
-  cpaH_handlePre_nb cpaH_chDone_nb cpaH_resume_nb cpaH_handlePost_nb cpaH_finish_nb)
-open Computational.Proofs.WordRAM.Form1.AuthGapDhKHSize (a1s2KindProgH_size_le)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1g2KindHandleH
+  a1g2KindProgH a1s2KindHandleH a1s2KindProgH)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH (shadowArmC
+  shadowBind2C shadowBindC shadowFstC shadowInitC)
+open ExprCompile (Gen exprLen)
+open Form1.KindFuel (withKindFuels withKindFuels2)
+open Form1.Pqxdh.CanonComp (CanonWidths PBT canonAuthPTagQuery canonAuthPrimC canonAuthPrimR
+  canonAuthPrimR2 canonAuthSigDdhC canonAuthSigDdhQuery canonPrfHmacC canonPrfHmacQuery
+  canonPrfHmacR canonPrfMkC canonPrfMkQuery canonPrfMkR canonSaltE castPB fit32VarE mapQueryComp
+  querySerReSamp widenAeadDom widenDmkDom widenPBE widenSigDom widenSpqrRecvDom zero32E)
+open Form1.Pqxdh.Desc (compQueries compSamps isPqMFTbl0Op natFieldBits_le_386_of_lt_w192
+  pqMFTbl0_covers_of_isPqMFTbl0Op redQueries1 redQueries2 redSamps1 redSamps2)
+open Form1.Pqxdh.KernelSimCompile (pqECNatAuthPrim pqECNatPrfHmac pqECNatPrfMk pqECNatReSamp
+  pqECNatReSamp_extRC)
+open Form1.Pqxdh.Link (pqBaseSampFn)
+open Form1.Pqxdh.PqCanonClampIn (clampExprSize clampExprTightLen clampExprTightLen_mono
+  clampFixedE clampIn1 clampIn2 clampPhase1 clampPhase3 compNodes_clampPhase1_le
+  compNodes_clampPhase3_le compQueries_clampPhase1 compQueries_clampPhase3 compSamps_clampPhase1
+  compSamps_clampPhase3 renClamp1 renClamp3)
+open InlineBlobEq (inlineE)
+open InlineOps (InlineTbl withInlineE_opLen_none withInlineE_opLen_some)
+open LoopBaseExt (loopBase)
+open Native.PqAnsBridge (PqIfaceAnsBridge)
+open Native.PqQuerySer (PqIfaceQuerySer pqAuthPrimQuerySer pqPrfHmacQuerySer pqPrfMkQuerySer)
+open PqAuthMFTable (pqAuthEMF pqAuthEMF_extR pqAuthEMF_extWOp_1954 pqAuthExtraOpB pqAuthExtraTbl
+  pqAuthExtraTbl_bnd_1000 pqAuthMFTbl)
+open PqMFNodesAuth1 (ckH_finish_nb ckH_handle_nb ckH_init_nb hmH_finish_nb hmH_handle_nb
+  hmH_init_nb mkH_finish_nb mkH_handle_nb mkH_init_nb)
+open PqMFNodesAuth2 (cpaH_chDone_nb cpaH_finish_nb cpaH_handlePost_nb cpaH_handlePre_nb
+  cpaH_init_nb cpaH_resume_nb shcrAH_chDone_nb shcrAH_finish_nb shcrAH_handlePost_nb
+  shcrAH_handlePre_nb shcrAH_init_nb shcrAH_resume_nb)
+open PqMFNodesKeyInd (compNB compNodes_le_of_nb)
+open PqMFTable (pqEMF pqEMF_extL pqMFTbl pqMFTbl0 pqMFTbl0_bnd)
+open PqSampR (atomicSampCodeR_L64 pqSampR)
+open ReSamp (SampFn reSampC reSampI reSampR reSampR2)
+open UnifSamp (wordCap)
+open UnifSampRandAtomic (atomicSampCodeR)
+open _root_.MainSecurity (natFieldBits ramProgramBits)
+open _root_.ReductionDsl (AtomicPureOp Comp CostedReduction Expr GameCodec Iface Ops PTag Sig
+  TwoStageCostedReduction Ty Var pqAtomicOps pqAtomicSig)
+open _root_.SignalPqxdh (QueryBudget Setup)
+open _root_.SignalPqxdh.Costed (AuthPTag pqAuthPrimIface pqAuthSigAndDdhIface pqPrfHmacIface
+  pqPrfMkIface)
+open _root_.SignalPqxdh.Costed.FirstMsgPTag (aeadDec aeadEnc chainKdfNext chainKdfSeed
+  deriveMsgKeys rootCreateChain spqrInitRecv spqrInitSend)
+open _root_.SignalPqxdh.LegacyCosted (pqPrimIface pqSig pqxdhOps)
 
 /-! ## 1. Tight Static Instruction-Count Counter for `(pqAuthEMF w, pqECNatReSamp …)` -/
 
 section TightAuthLen
 
-/-- Tight per-operator instruction overhead for `pqAuthEMF w`: `48` on `pqMFTbl0`, `1060` on the
-5 extra `Auth` inline operators (`pqAuthExtraOpB`), and `98` on all remaining operators. -/
+/-- Tight per-operator instruction overhead for `pqAuthEMF w`. -/
 @[expose] def pqAuthTightOpLen (o : AtomicPureOp) : Nat :=
-  if isPqMFTbl0Op o then 48
-  else if pqAuthExtraOpB o then 1060
-  else 98
+  if isPqMFTbl0Op o then 48 else if pqAuthExtraOpB o then 1060 else 98
 
 private theorem pqAuthTightOpLen_ge_98 {o : AtomicPureOp} (h : isPqMFTbl0Op o = false) :
     98 ≤ pqAuthTightOpLen o := by
-  unfold pqAuthTightOpLen
-  simp only [h, Bool.false_eq_true, ↓reduceIte]
-  split_ifs <;> decide
+  unfold pqAuthTightOpLen; simp only [h, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> decide
 
 private theorem pqAuthExtraOpB_of_some {w : Nat} {o : AtomicPureOp}
     {io : Computational.Proofs.WordRAM.Compile.InlineOps.InlineOp pqAtomicOps o}
     (h : pqAuthExtraTbl w o = some io) : pqAuthExtraOpB o = true := by
-  cases o <;> first
-    | rfl
-    | simp [pqAuthExtraTbl, InlineTbl.orElse,
-        Computational.Proofs.WordRAM.Compile.InlineSpqrAssemble.atomicSpqrAssembleTbl,
-        Computational.Proofs.WordRAM.Compile.InlineSpqrPreamble.atomicSpqrPreambleTbl,
-        Computational.Proofs.WordRAM.Compile.InlineWrapPreKey.atomicWrapPreKeyTbl,
-        Computational.Proofs.WordRAM.Compile.InlineWireInner.atomicWireInnerTbl,
-        Computational.Proofs.WordRAM.Compile.InlineParsePreKey.atomicParsePreKeyTbl] at h
+  cases o <;> first | rfl | simp [pqAuthExtraTbl, InlineTbl.orElse,
+    InlineSpqrAssemble.atomicSpqrAssembleTbl, InlineSpqrPreamble.atomicSpqrPreambleTbl,
+    InlineWrapPreKey.atomicWrapPreKeyTbl, InlineWireInner.atomicWireInnerTbl,
+    InlineParsePreKey.atomicParsePreKeyTbl] at h
 
 theorem pqAuthEMF_opLen_tight {w : Nat} (hw : 64 ≤ w) (o : AtomicPureOp) (la : Nat) :
     (pqAuthEMF w).opLen o la ≤ la + pqAuthTightOpLen o := by
   by_cases h0 : isPqMFTbl0Op o = true
   · have hCov := pqMFTbl0_covers_of_isPqMFTbl0Op w h0
-    unfold InlineTbl.Covers at hCov
     cases hm0 : pqMFTbl0 w o with
     | none => exact absurd hm0 hCov
     | some io =>
-      have hm : pqMFTbl w o = some io := by
-        unfold pqMFTbl InlineTbl.orElse; rw [hm0]
-      have hAuth : pqAuthMFTbl w o = some io := by
-        unfold pqAuthMFTbl InlineTbl.orElse; rw [hm]
-      unfold pqAuthEMF inlineE pqAuthTightOpLen
-      simp only [h0, ↓reduceIte]
+      have hAuth : pqAuthMFTbl w o = some io := by simp [pqAuthMFTbl, pqMFTbl, InlineTbl.orElse, hm0]
+      unfold pqAuthEMF inlineE pqAuthTightOpLen; simp only [h0, ↓reduceIte]
       rw [withInlineE_opLen_some (loopBase pqAtomicOps) (pqAuthMFTbl w) hAuth]
       exact (pqMFTbl0_bnd w hw (N := w) (by omega) le_rfl).len_le o io hm0 la
   · have h0f : isPqMFTbl0Op o = false := Bool.eq_false_iff.mpr h0
+    have h98 := pqAuthTightOpLen_ge_98 h0f
     cases hm : pqMFTbl w o with
     | some io =>
-      have hAuth : pqAuthMFTbl w o = some io := by
-        unfold pqAuthMFTbl InlineTbl.orElse; rw [hm]
+      have hAuth : pqAuthMFTbl w o = some io := by simp [pqAuthMFTbl, InlineTbl.orElse, hm]
       have hEq : (pqAuthEMF w).opLen o la = (pqEMF w).opLen o la := by
         unfold pqAuthEMF pqEMF inlineE
-        rw [withInlineE_opLen_some (loopBase pqAtomicOps) (pqAuthMFTbl w) hAuth,
-          withInlineE_opLen_some (loopBase pqAtomicOps) (pqMFTbl w) hm]
-      have hBase := (pqEMF_extL w hw (C := 98) le_rfl).op o la
-      have h98 := pqAuthTightOpLen_ge_98 h0f
-      omega
+        rw [withInlineE_opLen_some _ _ hAuth, withInlineE_opLen_some _ _ hm]
+      have hBase := (pqEMF_extL w hw (C := 98) le_rfl).op o la; omega
     | none =>
-      have hAuthEq : pqAuthMFTbl w o = pqAuthExtraTbl w o := by
-        unfold pqAuthMFTbl InlineTbl.orElse; rw [hm]
+      have hAuthEq : pqAuthMFTbl w o = pqAuthExtraTbl w o := by simp [pqAuthMFTbl, InlineTbl.orElse, hm]
       cases hx : pqAuthExtraTbl w o with
       | some io =>
-        have hex : pqAuthExtraOpB o = true := pqAuthExtraOpB_of_some hx
-        rw [hx] at hAuthEq
+        have hex := pqAuthExtraOpB_of_some hx; rw [hx] at hAuthEq
         unfold pqAuthEMF inlineE pqAuthTightOpLen
         simp only [h0f, hex, Bool.false_eq_true, ↓reduceIte]
-        rw [withInlineE_opLen_some (loopBase pqAtomicOps) (pqAuthMFTbl w) hAuthEq]
+        rw [withInlineE_opLen_some _ _ hAuthEq]
         exact (pqAuthExtraTbl_bnd_1000 w hw (N := w) (by omega) le_rfl).len_le o io hx la
       | none =>
-        rw [hx] at hAuthEq
-        unfold pqAuthEMF inlineE
-        rw [withInlineE_opLen_none (loopBase pqAtomicOps) (pqAuthMFTbl w) hAuthEq]
-        have h98 := pqAuthTightOpLen_ge_98 h0f
-        change la ≤ la + pqAuthTightOpLen o
-        omega
+        rw [hx] at hAuthEq; unfold pqAuthEMF inlineE
+        rw [withInlineE_opLen_none _ _ hAuthEq]; change la ≤ la + pqAuthTightOpLen o; omega
 
 /-- Static `w`-independent upper bound on `exprLen (pqAuthEMF w) e`. -/
 @[expose] def pqAuthTightExprLen : {Γ : List (Ty pqAtomicSig)} → {t : Ty pqAtomicSig} →
     Expr pqAtomicOps Γ t → Nat
   | _, _, .var _ => 6
   | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none => 4
-  | _, _, .add a b | _, _, .sub a b | _, _, .and a b =>
-      pqAuthTightExprLen a + pqAuthTightExprLen b + 10
+  | _, _, .add a b | _, _, .sub a b | _, _, .and a b => pqAuthTightExprLen a + pqAuthTightExprLen b + 10
   | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a => pqAuthTightExprLen a + 8
   | _, _, .lt a b => pqAuthTightExprLen a + pqAuthTightExprLen b + 11
   | _, _, .eqN a b => pqAuthTightExprLen a + pqAuthTightExprLen b + 15
@@ -246,10 +171,8 @@ theorem pqAuthEMF_opLen_tight {w : Nat} (hw : 64 ≤ w) (o : AtomicPureOp) (la :
   | _, _, .len l => pqAuthTightExprLen l + 5
   | _, _, .take n l => pqAuthTightExprLen n + pqAuthTightExprLen l + 19
   | _, _, .appendL _ a b => pqAuthTightExprLen a + pqAuthTightExprLen b + 37
-  | _, _, .findB _ l q | _, _, .anyB _ l q | _, _, .mapB _ l q =>
-      pqAuthTightExprLen l + pqAuthTightExprLen q + 98
-  | _, _, .foldrB _ l z f =>
-      pqAuthTightExprLen l + pqAuthTightExprLen z + pqAuthTightExprLen f + 98
+  | _, _, .findB _ l q | _, _, .anyB _ l q | _, _, .mapB _ l q => pqAuthTightExprLen l + pqAuthTightExprLen q + 98
+  | _, _, .foldrB _ l z f => pqAuthTightExprLen l + pqAuthTightExprLen z + pqAuthTightExprLen f + 98
   | _, _, .tconst a => pqAuthTightExprLen a + 13
   | _, _, .tget m i => pqAuthTightExprLen m + pqAuthTightExprLen i + 26
   | _, _, .tset m i a => pqAuthTightExprLen m + pqAuthTightExprLen i + pqAuthTightExprLen a + 52
@@ -257,36 +180,29 @@ theorem pqAuthEMF_opLen_tight {w : Nat} (hw : 64 ≤ w) (o : AtomicPureOp) (la :
 theorem exprLen_pqAuthEMF_le {w : Nat} (hw : 64 ≤ w) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t),
       exprLen (pqAuthEMF w) e ≤ pqAuthTightExprLen e := by
-  have hL := Computational.Proofs.WordRAM.Compile.LoopBaseW.loopBase_extL pqAtomicOps
-    (C := 98) (by decide)
+  have hL := LoopBaseW.loopBase_extL pqAtomicOps (C := 98) (by decide)
   intro Γ t e
   induction e with
   | op o a ih =>
-    have hop := pqAuthEMF_opLen_tight hw o (exprLen (pqAuthEMF w) a)
+    have := pqAuthEMF_opLen_tight hw o (exprLen (pqAuthEMF w) a)
     simp only [exprLen, pqAuthTightExprLen]; omega
-  | findB K a b iha ihb =>
-    have := hL.findB K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b)
-    change (pqAuthEMF w).findBLen K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b) ≤ _
-    change (loopBase pqAtomicOps).findBLen K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b) ≤
-      pqAuthTightExprLen a + pqAuthTightExprLen b + 98
-    omega
-  | anyB K a b iha ihb =>
-    have := hL.anyB K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b)
-    change (loopBase pqAtomicOps).anyBLen K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b) ≤
-      pqAuthTightExprLen a + pqAuthTightExprLen b + 98
-    omega
-  | mapB K a b iha ihb =>
-    have := hL.mapB K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b)
-    change (loopBase pqAtomicOps).mapBLen K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b) ≤
-      pqAuthTightExprLen a + pqAuthTightExprLen b + 98
-    omega
-  | foldrB K a b c iha ihb ihc =>
-    have := hL.foldrB K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b)
-      (exprLen (pqAuthEMF w) c)
-    change (loopBase pqAtomicOps).foldrBLen K (exprLen (pqAuthEMF w) a) (exprLen (pqAuthEMF w) b)
-      (exprLen (pqAuthEMF w) c) ≤
-      pqAuthTightExprLen a + pqAuthTightExprLen b + pqAuthTightExprLen c + 98
-    omega
+  | findB K l p iha ihb =>
+    have := hL.findB K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) p)
+    change (loopBase pqAtomicOps).findBLen K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) p) ≤
+      pqAuthTightExprLen l + pqAuthTightExprLen p + 98; omega
+  | anyB K l p iha ihb =>
+    have := hL.anyB K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) p)
+    change (loopBase pqAtomicOps).anyBLen K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) p) ≤
+      pqAuthTightExprLen l + pqAuthTightExprLen p + 98; omega
+  | mapB K l f iha ihb =>
+    have := hL.mapB K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) f)
+    change (loopBase pqAtomicOps).mapBLen K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) f) ≤
+      pqAuthTightExprLen l + pqAuthTightExprLen f + 98; omega
+  | foldrB K l z f iha ihb ihc =>
+    have := hL.foldrB K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) z) (exprLen (pqAuthEMF w) f)
+    change (loopBase pqAtomicOps).foldrBLen K (exprLen (pqAuthEMF w) l) (exprLen (pqAuthEMF w) z)
+      (exprLen (pqAuthEMF w) f) ≤
+      pqAuthTightExprLen l + pqAuthTightExprLen z + pqAuthTightExprLen f + 98; omega
   | _ => simp only [exprLen, pqAuthTightExprLen] at *; omega
 
 /-- Static `w`-independent upper bound on `compLen (pqAuthEMF w) (pqECNatReSamp …) cm`. -/
@@ -300,10 +216,8 @@ theorem exprLen_pqAuthEMF_le {w : Nat} (hw : 64 ≤ w) :
   | _, _, .sample _ e => pqAuthTightExprLen e + 47
   | _, _, .query _ e => pqAuthTightExprLen e + 1145
   | _, _, .iter _ e b => pqAuthTightExprLen e + pqAuthTightCompLen b + 28
-  | _, _, .findM _ e b | _, _, .anyM _ e b => pqAuthTightExprLen e + pqAuthTightCompLen b + 52
-  | _, _, .mapM _ e b => pqAuthTightExprLen e + pqAuthTightCompLen b + 52
-  | _, _, .consumeFirstM _ l p mk =>
-      pqAuthTightExprLen l + pqAuthTightCompLen p + pqAuthTightExprLen mk + 104
+  | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => pqAuthTightExprLen e + pqAuthTightCompLen b + 52
+  | _, _, .consumeFirstM _ l p mk => pqAuthTightExprLen l + pqAuthTightCompLen p + pqAuthTightExprLen mk + 104
   | _, _, .foldM _ l z f => pqAuthTightExprLen l + pqAuthTightExprLen z + pqAuthTightCompLen f + 47
 
 /-- Total `pqAuthTightCompLen` across all 3 phases of a 1-stage reduction. -/
@@ -329,22 +243,16 @@ theorem compLen_pqECNatReSamp_le {ιT ιW : Type} {T : OracleSpec ιT} {I : Ifac
     [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
     {B : PqIfaceAnsBridge I W} {w cap : Nat} (hw : 64 ≤ w) (f : SampFn I)
     (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w) :
-    ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-      (cm : Comp pqAtomicOps (reSampI I f) Γ t),
-      compLen (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm ≤
-        pqAuthTightCompLen cm := by
+    ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps (reSampI I f) Γ t),
+      compLen (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm ≤ pqAuthTightCompLen cm := by
   intro Γ t cm
   have hSmp := atomicSampCodeR_L64 (I := reSampI I f) (C := 47) hw le_rfl hI
   have hQry := (querySerReSamp Sr f).queryL (by omega) cap
   have h := AutoCompileMiscPqTight.compLen_asmExtCodeC_gen (pqAuthEMF w)
-    (atomicSampCodeR w (by omega) hI)
-    ((querySerReSamp Sr f).nativeQueryCode (by omega) cap)
-    pqAuthTightExprLen 47 1145 0
-    (fun e => exprLen_pqAuthEMF_le hw e)
-    (fun s => hSmp.1 s)
+    (atomicSampCodeR w (by omega) hI) ((querySerReSamp Sr f).nativeQueryCode (by omega) cap)
+    pqAuthTightExprLen 47 1145 0 (fun e => exprLen_pqAuthEMF_le hw e) (fun s => hSmp.1 s)
     (fun g => by have := hQry.len_le g; omega) cm
-  rw [← pqAuthTightCompLen_eq] at h
-  dsimp only [pqECNatReSamp]; omega
+  rw [← pqAuthTightCompLen_eq] at h; dsimp only [pqECNatReSamp]; omega
 
 end TightAuthLen
 
@@ -352,40 +260,33 @@ end TightAuthLen
 
 section TightAuthGenWAndPhase
 
-/-- Two-threshold `nativeQueryCode` `GenW N₀` lemma: both `Sr'.serCode` and `B'.desCode` are
-`SmallP N₀` (`wideSum N₀ = 0`), so only the 5-instruction `pqLenGuardBlk cap` (`cap ≤ N`) can
-exceed `N₀`, adding at most `5 * natFieldBits N` wide bits per `.query` node. -/
-theorem genW_pqECNatQuery_shift {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
-    {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {N₀ N w cap : Nat}
-    (hw : 0 < w) (hN₀ : 15 ≤ N₀) (hwN₀ : w ≤ N₀) (hNN : N₀ ≤ N) (hcap : cap ≤ N)
-    (Sr : PqIfaceQuerySer B w) (g : I.Tag)
+variable {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T} {W : OracleSpec ιW}
+  [MainSecurity.BitCodec W.Domain] [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
+  {B : PqIfaceAnsBridge I W}
+
+local notation "ECN(" w "," f "," hI "," Sr "," cap ")" => pqECNatReSamp w (by omega) f hI Sr cap
+
+theorem genW_pqECNatQuery_shift {N₀ N w cap : Nat} (hw : 0 < w) (hN₀ : 15 ≤ N₀) (hwN₀ : w ≤ N₀)
+    (hNN : N₀ ≤ N) (hcap : cap ≤ N) (Sr : PqIfaceQuerySer B w) (g : I.Tag)
     {gE : Gen} {lE rE La : Nat} (hE : GenW N₀ gE lE rE La) :
     let qc := Sr.nativeQueryCode hw cap
     GenW N₀ (codePrim gE lE (qc.gQ g))
-      (lE + qc.lQ g + 6) (max 3 (max (rE + 1) (qc.rQ g + 2)))
-      (La + 5 * natFieldBits N) :=
+      (lE + qc.lQ g + 6) (max 3 (max (rE + 1) (qc.rQ g + 2))) (La + 5 * natFieldBits N) :=
   AutoCompileMiscPqTight.genW_pqNatQuery_shift_core hw hN₀ hwN₀ hNN hcap Sr g hE
-
-private theorem pqAuthTightOpLen_ge_48 (o : AtomicPureOp) : 48 ≤ pqAuthTightOpLen o := by
-  unfold pqAuthTightOpLen
-  split_ifs <;> decide
 
 private theorem exprOpW_le_41_tightLen {wOp : AtomicPureOp → Nat}
     (hw : ∀ o, wOp o ≤ 1954) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (e : Expr pqAtomicOps Γ t) :
-    exprOpW wOp e ≤ 41 * pqAuthTightExprLen e := by
+    (e : Expr pqAtomicOps Γ t) : exprOpW wOp e ≤ 41 * pqAuthTightExprLen e := by
   induction e with
   | op o a ih =>
-    have ho := hw o; have h48 := pqAuthTightOpLen_ge_48 o
+    have ho := hw o
+    have h48 : 48 ≤ pqAuthTightOpLen o := by unfold pqAuthTightOpLen; split_ifs <;> decide
     simp only [exprOpW, pqAuthTightExprLen, Nat.mul_add]; omega
   | _ => simp only [exprOpW, pqAuthTightExprLen, Nat.mul_add] at *; omega
 
 theorem compOpW_le_41_tightLen {wOp : AtomicPureOp → Nat}
-    (hw : ∀ o, wOp o ≤ 1954) {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps I Γ t) :
-    compOpW wOp cm ≤ 41 * pqAuthTightCompLen cm := by
+    (hw : ∀ o, wOp o ≤ 1954) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (cm : Comp pqAtomicOps I Γ t) : compOpW wOp cm ≤ 41 * pqAuthTightCompLen cm := by
   induction cm with
   | ret e | sample _ e | query _ e =>
     have := exprOpW_le_41_tightLen hw e; simp only [compOpW, pqAuthTightCompLen, Nat.mul_add]; omega
@@ -398,26 +299,18 @@ theorem compOpW_le_41_tightLen {wOp : AtomicPureOp → Nat}
     have := exprOpW_le_41_tightLen hw l; have := exprOpW_le_41_tightLen hw mk
     simp only [compOpW, pqAuthTightCompLen, Nat.mul_add]; omega
 
-theorem compOpW_1954_le_tightLen {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps I Γ t) :
-    compOpW (fun _ => 1954) cm ≤ 41 * pqAuthTightCompLen cm :=
+theorem compOpW_1954_le_tightLen {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (cm : Comp pqAtomicOps I Γ t) : compOpW (fun _ => 1954) cm ≤ 41 * pqAuthTightCompLen cm :=
   compOpW_le_41_tightLen (fun _ => le_rfl) cm
 
-/-- **Shifted `GenW N₀` for `compileComp w (pqAuthEMF w) (pqECNatReSamp …) cm` (`64 ≤ w ≤ 192`):**
-charges `1954` wide bits per `.op` node, `47 * natFieldBits N` per `.sample`, and
-`5 * natFieldBits N` per `.query`. -/
-theorem compileComp_pqECNatReSamp_genW_shift {ιT ιW : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {N₀ N w cap : Nat}
+theorem compileComp_pqECNatReSamp_genW_shift {N₀ N w cap : Nat}
     (hw : 64 ≤ w) (hw192 : w ≤ 192) (hN₀ : 512 ≤ N₀) (hwN₀ : w ≤ N₀) (hNN : N₀ ≤ N)
     (hwc : wordCap w ≤ N) (hcap : cap ≤ N) (f : SampFn I)
     (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w) :
-    ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-      (cm : Comp pqAtomicOps (reSampI I f) Γ t),
-      GenW N₀ (compileComp w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm)
-        (compLen (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm)
-        (compReq (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm)
+    ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps (reSampI I f) Γ t),
+      GenW N₀ (compileComp w (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
+        (compLen (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
+        (compReq (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
         (compLitW cm + compOpW (fun _ => 1954) cm +
           compSamps cm * (47 * natFieldBits N) + compQueries cm * (5 * natFieldBits N)) :=
   AutoCompileMiscPqTight.compileComp_asmExtCodeC_atomicSmp_genW (pqAuthEMF w) (fun _ => 1954) hw
@@ -426,7 +319,6 @@ theorem compileComp_pqECNatReSamp_genW_shift {ιT ιW : Type} {T : OracleSpec ι
     (fun g _ _ _ _ hE => genW_pqECNatQuery_shift (by omega) (by omega) hwN₀ hNN hcap
       (querySerReSamp Sr f) g hE)
 
-/-- Per-phase `PhaseCode` layout and wide-sum hypotheses at small threshold `N₀`. -/
 structure PhaseShiftOK (N₀ cP Wpc lB rB : Nat) (pc : PhaseCode) : Prop where
   len_le : pc.pre.length + pc.suf.length ≤ cP
   wide_le : wideSum N₀ pc.pre + wideSum N₀ pc.suf ≤ Wpc
@@ -434,22 +326,16 @@ structure PhaseShiftOK (N₀ cP Wpc lB rB : Nat) (pc : PhaseCode) : Prop where
   req_le : pc.dst + rB ≤ N₀
   pre_body_le : pc.pre.length + lB ≤ N₀
 
-/-- 1-stage `RedCode` bundle of `PhaseShiftOK` across `(init, step, fin)`. -/
-structure RedCodeShiftOK {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
-    (E : Computational.Proofs.WordRAM.Compile.ExprCompile.ExtCode pqAtomicOps)
-    (EC : ExtCodeC pqAtomicOps I)
-    (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out)
+structure RedCodeShiftOK {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
+    {rIn aIn aOut out : Ty pqAtomicSig} (E : ExprCompile.ExtCode pqAtomicOps)
+    (EC : ExtCodeC pqAtomicOps I) (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out)
     (N₀ cP Wpc : Nat) (rc : RedCode) : Prop where
   init : PhaseShiftOK N₀ cP Wpc (compLen E EC R.init) (compReq E EC R.init) rc.init
   step : PhaseShiftOK N₀ cP Wpc (compLen E EC R.handle) (compReq E EC R.handle) rc.step
   fin : PhaseShiftOK N₀ cP Wpc (compLen E EC R.finish) (compReq E EC R.finish) rc.fin
 
-/-- 2-stage `RedCode2` bundle of `PhaseShiftOK` across all 6 phases. -/
-structure RedCode2ShiftOK {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-    {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig}
-    (E : Computational.Proofs.WordRAM.Compile.ExprCompile.ExtCode pqAtomicOps)
+structure RedCode2ShiftOK {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
+    {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig} (E : ExprCompile.ExtCode pqAtomicOps)
     (EC : ExtCodeC pqAtomicOps I)
     (R : TwoStageCostedReduction pqAtomicOps I G Cd rIn aIn aOut ch rIn2 out)
     (N₀ cP Wpc : Nat) (rc : RedCode2) : Prop where
@@ -460,153 +346,77 @@ structure RedCode2ShiftOK {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomic
   post : PhaseShiftOK N₀ cP Wpc (compLen E EC R.handlePost) (compReq E EC R.handlePost) rc.post
   fin : PhaseShiftOK N₀ cP Wpc (compLen E EC R.finish) (compReq E EC R.finish) rc.fin
 
-theorem compilePhase_pqAuth_bits_shift {ιT ιW : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {N₀ N w cap cP Wpc : Nat}
+theorem compilePhase_pqAuth_bits_shift {N₀ N w cap cP Wpc : Nat}
     (hw : 64 ≤ w) (hw192 : w ≤ 192) (hN₀ : 512 ≤ N₀) (hwN₀ : w ≤ N₀) (hNN : N₀ ≤ N)
     (hwc : wordCap w ≤ N) (hcap : cap ≤ N) (f : SampFn I)
     (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w)
     (pc : PhaseCode) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (cm : Comp pqAtomicOps (reSampI I f) Γ t)
-    (hpc : PhaseShiftOK N₀ cP Wpc
-      (compLen (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm)
-      (compReq (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm) pc) :
-    ramProgramBits (compilePhase w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) pc cm) ≤
+    (hpc : PhaseShiftOK N₀ cP Wpc (compLen (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
+      (compReq (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm) pc) :
+    ramProgramBits (compilePhase w (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) pc cm) ≤
       12 + natFieldBits (N₀ + cP + 1) +
-        (cP + compLen (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm + 1) *
-          (44 + natFieldBits N₀) +
+        (cP + compLen (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm + 1) * (44 + natFieldBits N₀) +
         Wpc + 4 * cm.size + 41 * pqAuthTightCompLen cm +
         compSamps cm * (47 * natFieldBits N) + compQueries cm * (5 * natFieldBits N) := by
-  have h := AutoCompileMiscPqTight.compilePhase_bits_of_genW (pqAuthEMF w)
-    (pqECNatReSamp w (by omega) f hI Sr cap) pc cm (by omega) hpc.len_le hpc.wide_le hpc.offs_le
-    hpc.req_le hpc.pre_body_le
+  have := AutoCompileMiscPqTight.compilePhase_bits_of_genW (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) pc cm
+    (by omega) hpc.len_le hpc.wide_le hpc.offs_le hpc.req_le hpc.pre_body_le
     (compileComp_pqECNatReSamp_genW_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr cm)
-  have hlit := AutoCompileMiscPqTight.compLitW_le_4_size cm
-  have hop := compOpW_1954_le_tightLen cm
-  omega
+  have := AutoCompileMiscPqTight.compLitW_le_4_size cm
+  have := compOpW_1954_le_tightLen cm; omega
 
-/-- **Generic 1-stage `descBits` upper bound on `(pqAuthEMF w, pqECNatReSamp …)` for arbitrary
-`rc : RedCode` at threshold `N₀`.** -/
-theorem res1_descBits_le_pqAuthECNat_tight {ιT ιW κ : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-    {rIn aIn aOut out : Ty pqAtomicSig} {N₀ N w cap cP Wpc : Nat} (Bm : Nat)
+theorem res1_descBits_le_pqAuthECNat_tight {κ : Type} {G : OracleSpec κ}
+    {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
+    {N₀ N w cap cP Wpc : Nat} (Bm : Nat)
     (hw : 64 ≤ w) (hw192 : w ≤ 192) (hN₀ : 512 ≤ N₀) (hwN₀ : w ≤ N₀)
     (hNN : N₀ ≤ N) (hNw : N < 2 ^ w) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
     (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w)
-    (R : CostedReduction pqAtomicOps (reSampI I f) G Cd rIn aIn aOut out)
-    (rc : RedCode) (ks : List Nat)
-    (hrc : RedCodeShiftOK (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R N₀ cP Wpc rc) :
-    (withKindFuels
-        (compileRedB Bm w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R rc)
-        ks).descBits ≤
+    (R : CostedReduction pqAtomicOps (reSampI I f) G Cd rIn aIn aOut out) (rc : RedCode) (ks : List Nat)
+    (hrc : RedCodeShiftOK (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) R N₀ cP Wpc rc) :
+    (withKindFuels (compileRedB Bm w (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) R rc) ks).descBits ≤
       3 * (12 + natFieldBits (N₀ + cP + 1) + (cP + 1) * (44 + natFieldBits N₀) + Wpc) +
         pqAuthTightRed1Len R * (85 + natFieldBits N₀) +
-        4 * R.size +
-        redSamps1 R * (47 * 386) + redQueries1 R * (5 * 386) := by
-  have hnfbN : natFieldBits N ≤ 386 := natFieldBits_le_386_of_lt_w192 hNw hw192
+        4 * R.size + redSamps1 R * (47 * 386) + redQueries1 R * (5 * 386) := by
+  have hnfbN := natFieldBits_le_386_of_lt_w192 hNw hw192
+  have hP := fun (pc : PhaseCode) {Γ t} (cm : Comp pqAtomicOps (reSampI I f) Γ t)
+      (hpc : PhaseShiftOK N₀ cP Wpc (compLen (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
+        (compReq (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm) pc) =>
+    compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr pc cm hpc
+  have hL := fun {Γ t} (cm : Comp pqAtomicOps (reSampI I f) Γ t) => compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr cm
   exact AutoCompileMiscPqTight.red1_descBits_of_phases (cOp := 41)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.init R.init hrc.init)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.step R.handle hrc.step)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.fin R.finish hrc.fin)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.init)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.handle)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.finish)
-    (Nat.mul_le_mul_left 47 hnfbN) (Nat.mul_le_mul_left 5 hnfbN)
+    (hP rc.init R.init hrc.init) (hP rc.step R.handle hrc.step) (hP rc.fin R.finish hrc.fin)
+    (hL R.init) (hL R.handle) (hL R.finish) (Nat.mul_le_mul_left 47 hnfbN) (Nat.mul_le_mul_left 5 hnfbN)
 
-/-- **Generic 2-stage `descBits` upper bound on `(pqAuthEMF w, pqECNatReSamp …)` for arbitrary
-`rc : RedCode2` at threshold `N₀`.** -/
-theorem res2_descBits_le_pqAuthECNat_tight {ιT ιW κ : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-    {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig} {N₀ N w cap cP Wpc : Nat} (Bm : Nat)
+theorem res2_descBits_le_pqAuthECNat_tight {κ : Type} {G : OracleSpec κ}
+    {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig}
+    {N₀ N w cap cP Wpc : Nat} (Bm : Nat)
     (hw : 64 ≤ w) (hw192 : w ≤ 192) (hN₀ : 512 ≤ N₀) (hwN₀ : w ≤ N₀)
     (hNN : N₀ ≤ N) (hNw : N < 2 ^ w) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
     (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w)
     (R : TwoStageCostedReduction pqAtomicOps (reSampI I f) G Cd rIn aIn aOut ch rIn2 out)
     (rc : RedCode2) (ksPre ksPost : List Nat)
-    (hrc : RedCode2ShiftOK (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R N₀ cP Wpc rc) :
-    (withKindFuels2
-        (compileRed2B Bm w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R rc)
-        ksPre ksPost).descBits ≤
+    (hrc : RedCode2ShiftOK (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) R N₀ cP Wpc rc) :
+    (withKindFuels2 (compileRed2B Bm w (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) R rc) ksPre ksPost).descBits ≤
       6 * (12 + natFieldBits (N₀ + cP + 1) + (cP + 1) * (44 + natFieldBits N₀) + Wpc) +
         pqAuthTightRed2Len R * (85 + natFieldBits N₀) +
-        4 * R.size +
-        redSamps2 R * (47 * 386) + redQueries2 R * (5 * 386) := by
-  have hnfbN : natFieldBits N ≤ 386 := natFieldBits_le_386_of_lt_w192 hNw hw192
+        4 * R.size + redSamps2 R * (47 * 386) + redQueries2 R * (5 * 386) := by
+  have hnfbN := natFieldBits_le_386_of_lt_w192 hNw hw192
+  have hP := fun (pc : PhaseCode) {Γ t} (cm : Comp pqAtomicOps (reSampI I f) Γ t)
+      (hpc : PhaseShiftOK N₀ cP Wpc (compLen (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm)
+        (compReq (pqAuthEMF w) (ECN(w, f, hI, Sr, cap)) cm) pc) =>
+    compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr pc cm hpc
+  have hL := fun {Γ t} (cm : Comp pqAtomicOps (reSampI I f) Γ t) => compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr cm
   exact AutoCompileMiscPqTight.red2_descBits_of_phases (cOp := 41)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.init R.init hrc.init)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.pre R.handlePre hrc.pre)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.cd R.chDone hrc.cd)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.res R.resume hrc.res)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.post R.handlePost hrc.post)
-    (compilePhase_pqAuth_bits_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr rc.fin R.finish hrc.fin)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.init)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.handlePre)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.chDone)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.resume)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.handlePost)
-    (compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr R.finish)
+    (hP rc.init R.init hrc.init) (hP rc.pre R.handlePre hrc.pre) (hP rc.cd R.chDone hrc.cd)
+    (hP rc.res R.resume hrc.res) (hP rc.post R.handlePost hrc.post) (hP rc.fin R.finish hrc.fin)
+    (hL R.init) (hL R.handlePre) (hL R.chDone) (hL R.resume) (hL R.handlePost) (hL R.finish)
     (Nat.mul_le_mul_left 47 hnfbN) (Nat.mul_le_mul_left 5 hnfbN)
 
-theorem two_pow_22_le_of_wordCap {w N : Nat} (hw : 64 ≤ w) (hwc : wordCap w ≤ N) :
-    2 ^ 22 ≤ N := by
+theorem two_pow_22_le_of_wordCap {w N : Nat} (hw : 64 ≤ w) (hwc : wordCap w ≤ N) : 2 ^ 22 ≤ N := by
   unfold wordCap at hwc
-  have hp : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw
-  have h22 : (2 : Nat) ^ 22 ≤ 2 ^ 64 - 1 := by norm_num
+  have : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw
+  have : (2 : Nat) ^ 22 ≤ 2 ^ 64 - 1 := by norm_num
   omega
-
-/-- **Concrete `Auth` 1-stage `descBits ≤ 2 ^ 30 ∧ 256 * descBits ≤ 2 ^ 38` discharger at
-`N₀ = 2 ^ 22`, `cP ≤ 12,000`, `Wpc ≤ 20 * 386`:**
-closes from `pqAuthTightRed1Len R ≤ 7,000,000`, `redSamps1 R ≤ 1,500`, `redQueries1 R ≤ 2,500`,
-and `R.size ≤ 2 ^ 24 + 2 ^ 12 * 408 + 200,000`. -/
-theorem res1_desc_pqAuthECNat_30 {ιT ιW κ : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-    {rIn aIn aOut out : Ty pqAtomicSig} {N w cap cP Wpc : Nat} (Bm : Nat)
-    (hw : 64 ≤ w) (hw192 : w ≤ 192) (hNw : N < 2 ^ w) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
-    (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w)
-    (R : CostedReduction pqAtomicOps (reSampI I f) G Cd rIn aIn aOut out)
-    (rc : RedCode) (ks : List Nat) (hcP : cP ≤ 12000) (hWpc : Wpc ≤ 20 * 386)
-    (hrc : RedCodeShiftOK (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap)
-      R (2 ^ 22) cP Wpc rc)
-    (hLen : pqAuthTightRed1Len R ≤ 7000000)
-    (hSmp : redSamps1 R ≤ 1500) (hQry : redQueries1 R ≤ 2500)
-    (hSz : R.size ≤ 2 ^ 24 + 2 ^ 12 * 408 + 200000) :
-    (withKindFuels
-        (compileRedB Bm w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R rc)
-        ks).descBits ≤ 2 ^ 30 ∧
-      256 * (withKindFuels
-        (compileRedB Bm w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R rc)
-        ks).descBits ≤ 2 ^ 38 := by
-  have hNN := two_pow_22_le_of_wordCap hw hwc
-  have hD := res1_descBits_le_pqAuthECNat_tight (N₀ := 2 ^ 22) Bm hw hw192 (by decide) (by omega)
-    hNN hNw hwc hcap f hI Sr R rc ks hrc
-  have hnfb0 : 44 + natFieldBits (2 ^ 22) ≤ 92 := by
-    have := natFieldBits_two_pow_22_le; omega
-  have hnfb85 : 85 + natFieldBits (2 ^ 22) ≤ 133 := by
-    have := natFieldBits_two_pow_22_le; omega
-  have hnfb : natFieldBits (2 ^ 22 + cP + 1) ≤ 48 :=
-    natFieldBits_le_of_lt_two_pow (k := 23) (by omega)
-  have hcPM : (cP + 1) * (44 + natFieldBits (2 ^ 22)) ≤ 12001 * 92 :=
-    Nat.mul_le_mul (by omega) hnfb0
-  have hLM : pqAuthTightRed1Len R * (85 + natFieldBits (2 ^ 22)) ≤ 7000000 * 133 :=
-    Nat.mul_le_mul hLen hnfb85
-  have hSM : redSamps1 R * (47 * 386) ≤ 1500 * (47 * 386) := Nat.mul_le_mul_right _ hSmp
-  have hQM : redQueries1 R * (5 * 386) ≤ 2500 * (5 * 386) := Nat.mul_le_mul_right _ hQry
-  have h30 : (withKindFuels
-      (compileRedB Bm w (pqAuthEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) R rc)
-      ks).descBits ≤ 2 ^ 30 := by
-    have hnum : 3 * (12 + 48 + 12001 * 92 + 20 * 386) + 7000000 * 133 +
-        4 * (2 ^ 24 + 2 ^ 12 * 408 + 200000) +
-        1500 * (47 * 386) + 2500 * (5 * 386) ≤ 2 ^ 30 := by decide
-    omega
-  have h38 : 256 * (2 ^ 30 : Nat) = 2 ^ 38 := by decide
-  exact ⟨h30, by omega⟩
 
 end TightAuthGenWAndPhase
 
@@ -616,24 +426,20 @@ section ReSampAndCanonTransfer
 
 @[simp] theorem pqAuthTightCompLen_reSampC {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} (f : SampFn I) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ t) :
-    pqAuthTightCompLen (reSampC f c) = pqAuthTightCompLen c := by
+    (c : Comp pqAtomicOps I Γ t) : pqAuthTightCompLen (reSampC f c) = pqAuthTightCompLen c := by
   induction c <;> simp_all [reSampC, pqAuthTightCompLen] <;> rfl
 
 @[simp] theorem compSamps_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compSamps (reSampC f c) = compSamps c := by
-  induction c <;> simp_all [reSampC, compSamps]
+    compSamps (reSampC f c) = compSamps c := by induction c <;> simp_all [reSampC, compSamps]
 
 @[simp] theorem compQueries_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compQueries (reSampC f c) = compQueries c := by
-  induction c <;> simp_all [reSampC, compQueries]
+    compQueries (reSampC f c) = compQueries c := by induction c <;> simp_all [reSampC, compQueries]
 
 @[simp] theorem compNodes_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (f : SampFn I) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    compNodes (reSampC f c) = compNodes c := by
-  induction c <;> simp_all [reSampC, compNodes] <;> rfl
+    compNodes (reSampC f c) = compNodes c := by induction c <;> simp_all [reSampC, compNodes] <;> rfl
 
 theorem compSamps_mapQueryComp {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -641,15 +447,8 @@ theorem compSamps_mapQueryComp {ι : Type} {T : OracleSpec ι} {I : Iface pqAtom
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       compSamps (fQ g e) = 0) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      compSamps (mapQueryComp @fQ c) = compSamps c
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      simp [mapQueryComp, compSamps, compSamps_mapQueryComp fQ hfQ c,
-        compSamps_mapQueryComp fQ hfQ k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      simp [mapQueryComp, compSamps, compSamps_mapQueryComp fQ hfQ b]
+      compSamps (mapQueryComp @fQ c) = compSamps c := by
+  intro Γ t c; induction c with | query g e => exact hfQ g e | _ => simp [mapQueryComp, compSamps, *]
 
 theorem compQueries_mapQueryComp {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -657,15 +456,21 @@ theorem compQueries_mapQueryComp {ι : Type} {T : OracleSpec ι} {I : Iface pqAt
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       compQueries (fQ g e) = 1) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      compQueries (mapQueryComp @fQ c) = compQueries c
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      simp [mapQueryComp, compQueries, compQueries_mapQueryComp fQ hfQ c,
-        compQueries_mapQueryComp fQ hfQ k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      simp [mapQueryComp, compQueries, compQueries_mapQueryComp fQ hfQ b]
+      compQueries (mapQueryComp @fQ c) = compQueries c := by
+  intro Γ t c; induction c with | query g e => exact hfQ g e | _ => simp [mapQueryComp, compQueries, *]
+
+local macro "mqc_add_proof" fn:ident "," f:ident "," h:ident : tactic => `(tactic| (
+  intro Γ t c
+  induction c with
+  | ret _ | sample _ _ => simp [mapQueryComp, $fn:term, compQueries]
+  | query g e => have := $h g e; simp only [mapQueryComp, $fn:term, compQueries, Nat.mul_one]; omega
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      simp only [mapQueryComp, $fn:term, compQueries, Nat.mul_add]
+      rw [show (fun {Γ} => @$f Γ) = @$f from rfl]; omega
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      simp only [mapQueryComp, $fn:term, compQueries]
+      rw [show (fun {Γ} => @$f Γ) = @$f from rfl]; omega))
 
 theorem size_mapQueryComp_add {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {K : Nat}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -673,40 +478,16 @@ theorem size_mapQueryComp_add {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomi
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       (fQ g e).size ≤ e.size + 1 + K) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      (mapQueryComp @fQ c).size ≤ c.size + K * compQueries c
-  | _, _, .ret _ | _, _, .sample _ _ => by simp [mapQueryComp, compQueries]
-  | _, _, .query g e => by
-      have h := hfQ g e
-      simp only [mapQueryComp, Comp.size, compQueries, Nat.mul_one]; omega
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      have hc := size_mapQueryComp_add fQ hfQ c
-      have hk := size_mapQueryComp_add fQ hfQ k
-      simp only [mapQueryComp, Comp.size, compQueries, Nat.mul_add]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      have hb := size_mapQueryComp_add fQ hfQ b
-      simp only [mapQueryComp, Comp.size, compQueries]; omega
+      (mapQueryComp @fQ c).size ≤ c.size + K * compQueries c := by mqc_add_proof Comp.size, fQ, hfQ
 
-theorem compNodes_mapQueryComp_add {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {K : Nat}
+theorem compNodes_mapQueryComp_add {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {K : Nat}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
       Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g))
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       compNodes (fQ g e) ≤ exprNodes e + 1 + K) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      compNodes (mapQueryComp @fQ c) ≤ compNodes c + K * compQueries c
-  | _, _, .ret _ | _, _, .sample _ _ => by simp [mapQueryComp, compQueries]
-  | _, _, .query g e => by
-      have h := hfQ g e
-      simp only [mapQueryComp, compNodes, compQueries, Nat.mul_one]; omega
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      have hc := compNodes_mapQueryComp_add fQ hfQ c
-      have hk := compNodes_mapQueryComp_add fQ hfQ k
-      simp only [mapQueryComp, compNodes, compQueries, Nat.mul_add]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      have hb := compNodes_mapQueryComp_add fQ hfQ b
-      simp only [mapQueryComp, compNodes, compQueries]; omega
+      compNodes (mapQueryComp @fQ c) ≤ compNodes c + K * compQueries c := by
+  mqc_add_proof compNodes, fQ, hfQ
 
 theorem pqAuthTightCompLen_mapQueryComp_add {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {K : Nat}
@@ -715,485 +496,216 @@ theorem pqAuthTightCompLen_mapQueryComp_add {ι : Type} {T : OracleSpec ι}
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       pqAuthTightCompLen (fQ g e) ≤ pqAuthTightExprLen e + 1145 + K) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      pqAuthTightCompLen (mapQueryComp @fQ c) ≤ pqAuthTightCompLen c + K * compQueries c
-  | _, _, .ret _ | _, _, .sample _ _ => by simp [mapQueryComp, compQueries]
-  | _, _, .query g e => by
-      have h := hfQ g e
-      simp only [mapQueryComp, pqAuthTightCompLen, compQueries, Nat.mul_one]; omega
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      have hc := pqAuthTightCompLen_mapQueryComp_add fQ hfQ c
-      have hk := pqAuthTightCompLen_mapQueryComp_add fQ hfQ k
-      simp only [mapQueryComp, pqAuthTightCompLen, compQueries, Nat.mul_add]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => by
-      have hb := pqAuthTightCompLen_mapQueryComp_add fQ hfQ b
-      simp only [mapQueryComp, pqAuthTightCompLen, compQueries]; omega
+      pqAuthTightCompLen (mapQueryComp @fQ c) ≤ pqAuthTightCompLen c + K * compQueries c := by
+  mqc_add_proof pqAuthTightCompLen, fQ, hfQ
+
+private theorem mapQueryComp_stats5 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Ksz Kn Kl : Nat}
+    (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
+      Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g))
+    (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
+      compSamps (fQ g e) = 0 ∧ compQueries (fQ g e) = 1 ∧
+      (fQ g e).size ≤ e.size + 1 + Ksz ∧ compNodes (fQ g e) ≤ exprNodes e + 1 + Kn ∧
+      pqAuthTightCompLen (fQ g e) ≤ pqAuthTightExprLen e + 1145 + Kl)
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) :
+    compSamps (mapQueryComp @fQ c) = compSamps c ∧ compQueries (mapQueryComp @fQ c) = compQueries c ∧
+      (mapQueryComp @fQ c).size ≤ c.size + Ksz * compQueries c ∧
+      compNodes (mapQueryComp @fQ c) ≤ compNodes c + Kn * compQueries c ∧
+      pqAuthTightCompLen (mapQueryComp @fQ c) ≤ pqAuthTightCompLen c + Kl * compQueries c :=
+  ⟨compSamps_mapQueryComp _ (fun g e => (hfQ g e).1) c,
+   compQueries_mapQueryComp _ (fun g e => (hfQ g e).2.1) c,
+   size_mapQueryComp_add _ (fun g e => (hfQ g e).2.2.1) c,
+   compNodes_mapQueryComp_add _ (fun g e => (hfQ g e).2.2.2.1) c,
+   pqAuthTightCompLen_mapQueryComp_add _ (fun g e => (hfQ g e).2.2.2.2) c⟩
 
 /-! ### Per-query bounds on `widenPBE`, `widen*Dom`, `canonSaltE`, `canonAuthPTagQuery` -/
 
 @[simp] private theorem exprNodes_castPB {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
-    (e : Expr pqAtomicOps Γ (PBT a)) : exprNodes (castPB h e) = exprNodes e := by
-  cases h; rfl
+    (e : Expr pqAtomicOps Γ (PBT a)) : exprNodes (castPB h e) = exprNodes e := by cases h; rfl
 
 @[simp] private theorem pqAuthTightExprLen_castPB {Γ : List (Ty pqAtomicSig)} {a b : ℕ+}
     (h : a = b) (e : Expr pqAtomicOps Γ (PBT a)) :
-    pqAuthTightExprLen (castPB h e) = pqAuthTightExprLen e := by
-  cases h; rfl
+    pqAuthTightExprLen (castPB h e) = pqAuthTightExprLen e := by cases h; rfl
 
-private theorem size_widenPBE (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (PBT k)) : (widenPBE k M e).size ≤ e.size + 1 := by
-  unfold widenPBE
-  split_ifs <;> simp only [Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.castPB_size,
-    Expr.size, pqAtomicOps, ReductionDsl.atomicPureOps, AtomicPureOp.opSize] <;> omega
+local macro "tri_o" : tactic => `(tactic| exact ⟨by omega, by omega, by omega⟩)
+local macro "ptag_o" : tactic => `(tactic| exact ⟨trivial, trivial, by omega, by omega, by omega⟩)
 
-private theorem exprNodes_widenPBE (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (PBT k)) : exprNodes (widenPBE k M e) ≤ exprNodes e + 1 := by
-  unfold widenPBE
-  split_ifs <;> simp only [exprNodes_castPB, exprNodes] <;> omega
-
-private theorem pqAuthTightExprLen_widenPBE (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+private theorem widenPBE_stats (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (PBT k)) :
-    pqAuthTightExprLen (widenPBE k M e) ≤ pqAuthTightExprLen e + 98 := by
+    (widenPBE k M e).size ≤ e.size + 1 ∧ exprNodes (widenPBE k M e) ≤ exprNodes e + 1 ∧
+      pqAuthTightExprLen (widenPBE k M e) ≤ pqAuthTightExprLen e + 98 := by
   unfold widenPBE
-  split_ifs <;> simp [pqAuthTightExprLen_castPB, pqAuthTightExprLen, pqAuthTightOpLen,
-    isPqMFTbl0Op, pqAuthExtraOpB]
+  split_ifs <;>
+    simp only [Form1.Pqxdh.CanonComp.castPB_size, exprNodes_castPB, pqAuthTightExprLen_castPB,
+      Expr.size, exprNodes, pqAuthTightExprLen, pqAuthTightOpLen, isPqMFTbl0Op, pqAuthExtraOpB,
+      pqAtomicOps, ReductionDsl.atomicPureOps, AtomicPureOp.opSize, Bool.false_eq_true, ↓reduceIte] <;>
+    tri_o
 
-@[simp] private theorem widenSigDom_self (m : ℕ+) {Γ : List (Ty pqAtomicSig)}
+local macro "widen_dom_tac " d:ident a:ident b:ident e:ident arg:term : tactic => `(tactic| (
+  by_cases h : $a = $b
+  · subst h; rw [show $d $a $a $e = $e by unfold $d; simp]; tri_o
+  · obtain ⟨h1, h2, h3⟩ := widenPBE_stats $a $b $arg
+    unfold $d; simp only [h, ↓reduceDIte, Expr.size, exprNodes, pqAuthTightExprLen] at h1 h2 h3 ⊢; tri_o))
+
+private theorem widenSigDom_stats (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
-    widenSigDom m m e = e := by simp [widenSigDom]
+    (widenSigDom m M e).size ≤ e.size + 12 ∧ exprNodes (widenSigDom m M e) ≤ exprNodes e + 12 ∧
+      pqAuthTightExprLen (widenSigDom m M e) ≤ pqAuthTightExprLen e + 220 := by
+  widen_dom_tac widenSigDom m M e (.fst (.snd (.var .zero)) : Expr pqAtomicOps (_ :: Γ) (PBT m))
 
-@[simp] private theorem widenSpqrRecvDom_self (c : ℕ+) {Γ : List (Ty pqAtomicSig)}
+private theorem widenSpqrRecvDom_stats (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
-    widenSpqrRecvDom c c e = e := by simp [widenSpqrRecvDom]
+    (widenSpqrRecvDom c M e).size ≤ e.size + 7 ∧ exprNodes (widenSpqrRecvDom c M e) ≤ exprNodes e + 7 ∧
+      pqAuthTightExprLen (widenSpqrRecvDom c M e) ≤ pqAuthTightExprLen e + 170 := by
+  widen_dom_tac widenSpqrRecvDom c M e (.snd (.var .zero) : Expr pqAtomicOps (_ :: Γ) (PBT c))
 
-@[simp] private theorem widenDmkDom_self (s : ℕ+) {Γ : List (Ty pqAtomicSig)}
+private theorem widenDmkDom_stats (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
-    widenDmkDom s s e = e := by simp [widenDmkDom]
+    (widenDmkDom s M e).size ≤ e.size + 11 ∧ exprNodes (widenDmkDom s M e) ≤ exprNodes e + 11 ∧
+      pqAuthTightExprLen (widenDmkDom s M e) ≤ pqAuthTightExprLen e + 220 := by
+  widen_dom_tac widenDmkDom s M e (.var .zero : Expr pqAtomicOps (PBT s :: _ :: Γ) (PBT s))
 
-@[simp] private theorem widenAeadDom_self (a b : ℕ+) {Γ : List (Ty pqAtomicSig)}
+private theorem widenAeadDom_stats (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b)))) :
-    widenAeadDom a b a b e = e := by simp [widenAeadDom]
-
-private theorem size_widenSigDom (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
-    (widenSigDom m M e).size ≤ e.size + 12 := by
-  by_cases h : m = M
-  · subst h; rw [widenSigDom_self]; omega
-  · have hw := size_widenPBE m M (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps ((.prod (PBT 32) (.prod (PBT m) (PBT 64))) :: Γ) (PBT m))
-    simp only [widenSigDom, h, ↓reduceDIte, Expr.size] at hw ⊢; omega
-
-private theorem exprNodes_widenSigDom (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
-    exprNodes (widenSigDom m M e) ≤ exprNodes e + 12 := by
-  by_cases h : m = M
-  · subst h; rw [widenSigDom_self]; omega
-  · have hw := exprNodes_widenPBE m M (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps ((.prod (PBT 32) (.prod (PBT m) (PBT 64))) :: Γ) (PBT m))
-    simp only [widenSigDom, h, ↓reduceDIte, exprNodes] at hw ⊢; omega
-
-private theorem pqAuthTightExprLen_widenSigDom (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
-    pqAuthTightExprLen (widenSigDom m M e) ≤ pqAuthTightExprLen e + 220 := by
-  by_cases h : m = M
-  · subst h; rw [widenSigDom_self]; omega
-  · have hw := pqAuthTightExprLen_widenPBE m M (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps ((.prod (PBT 32) (.prod (PBT m) (PBT 64))) :: Γ) (PBT m))
-    simp only [widenSigDom, h, ↓reduceDIte, pqAuthTightExprLen] at hw ⊢; omega
-
-private theorem size_widenSpqrRecvDom (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
-    (widenSpqrRecvDom c M e).size ≤ e.size + 7 := by
-  by_cases h : c = M
-  · subst h; rw [widenSpqrRecvDom_self]; omega
-  · have hw := size_widenPBE c M (.snd (.var .zero) :
-      Expr pqAtomicOps ((.prod (PBT 32) (PBT c)) :: Γ) (PBT c))
-    simp only [widenSpqrRecvDom, h, ↓reduceDIte, Expr.size] at hw ⊢; omega
-
-private theorem exprNodes_widenSpqrRecvDom (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
-    exprNodes (widenSpqrRecvDom c M e) ≤ exprNodes e + 7 := by
-  by_cases h : c = M
-  · subst h; rw [widenSpqrRecvDom_self]; omega
-  · have hw := exprNodes_widenPBE c M (.snd (.var .zero) :
-      Expr pqAtomicOps ((.prod (PBT 32) (PBT c)) :: Γ) (PBT c))
-    simp only [widenSpqrRecvDom, h, ↓reduceDIte, exprNodes] at hw ⊢; omega
-
-private theorem pqAuthTightExprLen_widenSpqrRecvDom (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
-    pqAuthTightExprLen (widenSpqrRecvDom c M e) ≤ pqAuthTightExprLen e + 170 := by
-  by_cases h : c = M
-  · subst h; rw [widenSpqrRecvDom_self]; omega
-  · have hw := pqAuthTightExprLen_widenPBE c M (.snd (.var .zero) :
-      Expr pqAtomicOps ((.prod (PBT 32) (PBT c)) :: Γ) (PBT c))
-    simp only [widenSpqrRecvDom, h, ↓reduceDIte, pqAuthTightExprLen] at hw ⊢; omega
-
-private theorem size_widenDmkDom (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
-    (widenDmkDom s M e).size ≤ e.size + 11 := by
-  by_cases h : s = M
-  · subst h; rw [widenDmkDom_self]; omega
-  · have hw := size_widenPBE s M (.var .zero :
-      Expr pqAtomicOps (PBT s :: (.prod (PBT 32) (.opt (PBT s))) :: Γ) (PBT s))
-    simp only [widenDmkDom, h, ↓reduceDIte, Expr.size] at hw ⊢; omega
-
-private theorem exprNodes_widenDmkDom (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
-    exprNodes (widenDmkDom s M e) ≤ exprNodes e + 11 := by
-  by_cases h : s = M
-  · subst h; rw [widenDmkDom_self]; omega
-  · have hw := exprNodes_widenPBE s M (.var .zero :
-      Expr pqAtomicOps (PBT s :: (.prod (PBT 32) (.opt (PBT s))) :: Γ) (PBT s))
-    simp only [widenDmkDom, h, ↓reduceDIte, exprNodes] at hw ⊢; omega
-
-private theorem pqAuthTightExprLen_widenDmkDom (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
-    pqAuthTightExprLen (widenDmkDom s M e) ≤ pqAuthTightExprLen e + 220 := by
-  by_cases h : s = M
-  · subst h; rw [widenDmkDom_self]; omega
-  · have hw := pqAuthTightExprLen_widenPBE s M (.var .zero :
-      Expr pqAtomicOps (PBT s :: (.prod (PBT 32) (.opt (PBT s))) :: Γ) (PBT s))
-    simp only [widenDmkDom, h, ↓reduceDIte, pqAuthTightExprLen] at hw ⊢; omega
-
-private theorem size_widenAeadDom (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b)))) :
-    (widenAeadDom a b A B e).size ≤ e.size + 13 := by
+    (widenAeadDom a b A B e).size ≤ e.size + 13 ∧ exprNodes (widenAeadDom a b A B e) ≤ exprNodes e + 13 ∧
+      pqAuthTightExprLen (widenAeadDom a b A B e) ≤ pqAuthTightExprLen e + 320 := by
   by_cases h : a = A ∧ b = B
-  · obtain ⟨rfl, rfl⟩ := h; rw [widenAeadDom_self]; omega
-  · have h1 := size_widenPBE a A (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT a))
-    have h2 := size_widenPBE b B (.snd (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT b))
-    simp only [widenAeadDom, h, ↓reduceDIte, Expr.size] at h1 h2 ⊢; omega
+  · obtain ⟨rfl, rfl⟩ := h; rw [show widenAeadDom a b a b e = e by simp [widenAeadDom]]; tri_o
+  · obtain ⟨s1, n1, l1⟩ := widenPBE_stats a A (.fst (.snd (.var .zero)) : Expr pqAtomicOps (_ :: Γ) (PBT a))
+    obtain ⟨s2, n2, l2⟩ := widenPBE_stats b B (.snd (.snd (.var .zero)) : Expr pqAtomicOps (_ :: Γ) (PBT b))
+    simp only [widenAeadDom, h, ↓reduceDIte, Expr.size, exprNodes, pqAuthTightExprLen] at s1 n1 l1 s2 n2 l2 ⊢
+    tri_o
 
-private theorem exprNodes_widenAeadDom (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b)))) :
-    exprNodes (widenAeadDom a b A B e) ≤ exprNodes e + 13 := by
-  by_cases h : a = A ∧ b = B
-  · obtain ⟨rfl, rfl⟩ := h; rw [widenAeadDom_self]; omega
-  · have h1 := exprNodes_widenPBE a A (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT a))
-    have h2 := exprNodes_widenPBE b B (.snd (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT b))
-    simp only [widenAeadDom, h, ↓reduceDIte, exprNodes] at h1 h2 ⊢; omega
-
-private theorem pqAuthTightExprLen_widenAeadDom (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b)))) :
-    pqAuthTightExprLen (widenAeadDom a b A B e) ≤ pqAuthTightExprLen e + 320 := by
-  by_cases h : a = A ∧ b = B
-  · obtain ⟨rfl, rfl⟩ := h; rw [widenAeadDom_self]; omega
-  · have h1 := pqAuthTightExprLen_widenPBE a A (.fst (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT a))
-    have h2 := pqAuthTightExprLen_widenPBE b B (.snd (.snd (.var .zero)) :
-      Expr pqAtomicOps
-        ((.prod SignalPqxdh.Costed.msgKeysT (.prod (PBT a) (PBT b))) :: Γ) (PBT b))
-    simp only [widenAeadDom, h, ↓reduceDIte, pqAuthTightExprLen] at h1 h2 ⊢; omega
-
-private theorem size_canonSaltE (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+private theorem canonSaltE_stats (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.opt (PBT s))) :
-    (canonSaltE s M e).size ≤ e.size + 77 := by
+    (canonSaltE s M e).size ≤ e.size + 77 ∧ exprNodes (canonSaltE s M e) ≤ exprNodes e + 13 ∧
+      pqAuthTightExprLen (canonSaltE s M e) ≤ pqAuthTightExprLen e + 675 := by
   unfold canonSaltE
-  have h1 := size_widenPBE 32 M (zero32E (Γ := Γ))
-  have h2 := size_widenPBE 32 M (fit32VarE s (Γ := Γ))
-  simp only [zero32E, fit32VarE, Expr.size, pqAtomicOps, ReductionDsl.atomicPureOps,
-    AtomicPureOp.opSize, List.length_replicate] at h1 h2 ⊢
-  omega
-
-private theorem exprNodes_canonSaltE (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.opt (PBT s))) :
-    exprNodes (canonSaltE s M e) ≤ exprNodes e + 13 := by
-  unfold canonSaltE
-  have h1 := exprNodes_widenPBE 32 M (zero32E (Γ := Γ))
-  have h2 := exprNodes_widenPBE 32 M (fit32VarE s (Γ := Γ))
-  simp only [zero32E, fit32VarE, exprNodes] at h1 h2 ⊢; omega
-
-private theorem pqAuthTightExprLen_canonSaltE (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.opt (PBT s))) :
-    pqAuthTightExprLen (canonSaltE s M e) ≤ pqAuthTightExprLen e + 675 := by
-  unfold canonSaltE
-  have h1 := pqAuthTightExprLen_widenPBE 32 M (zero32E (Γ := Γ))
-  have h2 := pqAuthTightExprLen_widenPBE 32 M (fit32VarE s (Γ := Γ))
-  simp only [zero32E, fit32VarE, pqAuthTightExprLen, pqAuthTightOpLen, isPqMFTbl0Op,
-    pqAuthExtraOpB, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
-  omega
+  obtain ⟨s1, n1, l1⟩ := widenPBE_stats 32 M (zero32E (Γ := Γ))
+  obtain ⟨s2, n2, l2⟩ := widenPBE_stats 32 M (fit32VarE s (Γ := Γ))
+  simp only [zero32E, fit32VarE, Expr.size, exprNodes, pqAuthTightExprLen, pqAuthTightOpLen,
+    isPqMFTbl0Op, pqAuthExtraOpB, pqAtomicOps, ReductionDsl.atomicPureOps, AtomicPureOp.opSize,
+    List.length_replicate, Bool.false_eq_true, ↓reduceIte] at s1 n1 l1 s2 n2 l2 ⊢; tri_o
 
 private theorem canonAuthPTagQuery_stats {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
     (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod)
-    (hS : ∀ t e, compSamps (inj t e) = 0)
-    (hQ : ∀ t e, compQueries (inj t e) = 1)
+    (hS : ∀ t e, compSamps (inj t e) = 0) (hQ : ∀ t e, compQueries (inj t e) = 1)
     (hSz : ∀ t e, (inj t e).size = e.size + 1)
     (hN : ∀ t e, compNodes (inj t e) = exprNodes e + 1)
     (hL : ∀ t e, pqAuthTightCompLen (inj t e) = pqAuthTightExprLen e + 1145)
     (t : AuthPTag) (e : Expr pqAtomicOps Γ t.dom) :
-    compSamps (canonAuthPTagQuery W inj t e) = 0 ∧
-      compQueries (canonAuthPTagQuery W inj t e) = 1 ∧
+    compSamps (canonAuthPTagQuery W inj t e) = 0 ∧ compQueries (canonAuthPTagQuery W inj t e) = 1 ∧
       (canonAuthPTagQuery W inj t e).size ≤ e.size + 1 + 30 ∧
       compNodes (canonAuthPTagQuery W inj t e) ≤ exprNodes e + 1 + 25 ∧
       pqAuthTightCompLen (canonAuthPTagQuery W inj t e) ≤ pqAuthTightExprLen e + 1145 + 500 := by
   rcases t with t | t
   · cases t with
     | sigSign m | sigVerify m =>
-      dsimp only [AuthPTag.dom, PTag.dom] at e
-      have hs := size_widenSigDom m W.sig e
-      have hn := exprNodes_widenSigDom m W.sig e
-      have hl := pqAuthTightExprLen_widenSigDom m W.sig e
-      refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthPTagQuery, hSz, hN, hL]; omega)
+      dsimp only [AuthPTag.dom, PTag.dom] at e; obtain ⟨_, _, _⟩ := widenSigDom_stats m W.sig e
+      simp only [canonAuthPTagQuery, hS, hQ, hSz, hN, hL]; ptag_o
     | hkdfDerive96 m =>
-      dsimp only [AuthPTag.dom, PTag.dom] at e
-      have hs := size_widenPBE m W.hkdf e
-      have hn := exprNodes_widenPBE m W.hkdf e
-      have hl := pqAuthTightExprLen_widenPBE m W.hkdf e
-      refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthPTagQuery, hSz, hN, hL]; omega)
-    | _ =>
-      refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthPTagQuery, hSz, hN, hL]; omega)
+      dsimp only [AuthPTag.dom, PTag.dom] at e; obtain ⟨_, _, _⟩ := widenPBE_stats m W.hkdf e
+      simp only [canonAuthPTagQuery, hS, hQ, hSz, hN, hL]; ptag_o
+    | _ => simp only [canonAuthPTagQuery, hS, hQ, hSz, hN, hL]; ptag_o
   · cases t with
     | rootCreateChain | chainKdfSeed | chainKdfNext =>
-      refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthPTagQuery, hSz, hN, hL]; omega)
+      simp only [canonAuthPTagQuery, hS, hQ, hSz, hN, hL]; ptag_o
     | deriveMsgKeys s =>
-      dsimp only [AuthPTag.dom, FirstMsgPTag.dom] at e
-      have hs := size_widenDmkDom s W.dmk e
-      have hn := exprNodes_widenDmkDom s W.dmk e
-      have hl := pqAuthTightExprLen_widenDmkDom s W.dmk e
-      refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthPTagQuery, hSz, hN, hL]; omega)
+      dsimp only [AuthPTag.dom, SignalPqxdh.Costed.FirstMsgPTag.dom] at e
+      obtain ⟨_, _, _⟩ := widenDmkDom_stats s W.dmk e
+      simp only [canonAuthPTagQuery, hS, hQ, hSz, hN, hL]; ptag_o
     | spqrInitSend p c =>
-      dsimp only [AuthPTag.dom, FirstMsgPTag.dom] at e
+      dsimp only [AuthPTag.dom, SignalPqxdh.Costed.FirstMsgPTag.dom] at e
       by_cases h : p = W.spqrP ∧ c = W.spqrC
       · obtain ⟨rfl, rfl⟩ := h
-        refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, and_self, ↓reduceDIte, hSz, hN, hL]; omega)
-      · have hs1 := size_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrP))
-        have hs2 := size_widenPBE W.spqrC c (.snd (.snd (.var .zero)) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrC))
-        have hn1 := exprNodes_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrP))
-        have hn2 := exprNodes_widenPBE W.spqrC c (.snd (.snd (.var .zero)) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrC))
-        have hl1 := pqAuthTightExprLen_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrP))
-        have hl2 := pqAuthTightExprLen_widenPBE W.spqrC c (.snd (.snd (.var .zero)) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC))) ::
-             (.opt (.prod (PBT W.spqrP) (.prod (.opt (PBT 32)) (PBT W.spqrC)))) :: Γ)
-            (PBT W.spqrC))
-        refine ⟨by simp [canonAuthPTagQuery, h, compSamps, hS],
-          by simp [canonAuthPTagQuery, h, compQueries, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, h, ↓reduceDIte, Comp.size, Expr.size, compNodes,
-            exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hSz, hN, hL] at hs1 hs2 hn1 hn2 hl1 hl2 ⊢
-           omega)
+        simp only [canonAuthPTagQuery, and_self, ↓reduceDIte, hS, hQ, hSz, hN, hL]; ptag_o
+      · obtain ⟨s1, n1, l1⟩ := widenPBE_stats W.spqrP p (.fst (.var .zero) : Expr pqAtomicOps (_ :: _ :: Γ) (PBT W.spqrP))
+        obtain ⟨s2, n2, l2⟩ := widenPBE_stats W.spqrC c (.snd (.snd (.var .zero)) : Expr pqAtomicOps (_ :: _ :: Γ) (PBT W.spqrC))
+        simp only [canonAuthPTagQuery, h, ↓reduceDIte, Comp.size, Expr.size, compSamps, compQueries,
+          compNodes, exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hS, hQ, hSz, hN, hL] at s1 n1 l1 s2 n2 l2 ⊢; ptag_o
     | spqrInitRecv p c =>
-      dsimp only [AuthPTag.dom, FirstMsgPTag.dom] at e
-      have hds := size_widenSpqrRecvDom c W.spqrRecvC e
-      have hdn := exprNodes_widenSpqrRecvDom c W.spqrRecvC e
-      have hdl := pqAuthTightExprLen_widenSpqrRecvDom c W.spqrRecvC e
+      dsimp only [AuthPTag.dom, SignalPqxdh.Costed.FirstMsgPTag.dom] at e
+      obtain ⟨_, _, _⟩ := widenSpqrRecvDom_stats c W.spqrRecvC e
       by_cases hp : p = W.spqrP
-      · subst hp
-        refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, ↓reduceDIte, hSz, hN, hL]; omega)
-      · have hs1 := size_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.opt (PBT 32))) ::
-             (.opt (.prod (PBT W.spqrP) (.opt (PBT 32)))) :: Γ)
-            (PBT W.spqrP))
-        have hn1 := exprNodes_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.opt (PBT 32))) ::
-             (.opt (.prod (PBT W.spqrP) (.opt (PBT 32)))) :: Γ)
-            (PBT W.spqrP))
-        have hl1 := pqAuthTightExprLen_widenPBE W.spqrP p (.fst (.var .zero) :
-          Expr pqAtomicOps
-            ((.prod (PBT W.spqrP) (.opt (PBT 32))) ::
-             (.opt (.prod (PBT W.spqrP) (.opt (PBT 32)))) :: Γ)
-            (PBT W.spqrP))
-        refine ⟨by simp [canonAuthPTagQuery, hp, compSamps, hS],
-          by simp [canonAuthPTagQuery, hp, compQueries, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, hp, ↓reduceDIte, Comp.size, Expr.size, compNodes,
-            exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hSz, hN, hL] at hs1 hn1 hl1 ⊢
-           omega)
+      · subst hp; simp only [canonAuthPTagQuery, ↓reduceDIte, hS, hQ, hSz, hN, hL]; ptag_o
+      · obtain ⟨s1, n1, l1⟩ := widenPBE_stats W.spqrP p (.fst (.var .zero) : Expr pqAtomicOps (_ :: _ :: Γ) (PBT W.spqrP))
+        simp only [canonAuthPTagQuery, hp, ↓reduceDIte, Comp.size, Expr.size, compSamps, compQueries,
+          compNodes, exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hS, hQ, hSz, hN, hL] at s1 n1 l1 ⊢; ptag_o
     | aeadEnc a m c =>
-      dsimp only [AuthPTag.dom, FirstMsgPTag.dom] at e
-      have hds := size_widenAeadDom a m W.encA W.encM e
-      have hdn := exprNodes_widenAeadDom a m W.encA W.encM e
-      have hdl := pqAuthTightExprLen_widenAeadDom a m W.encA W.encM e
+      dsimp only [AuthPTag.dom, SignalPqxdh.Costed.FirstMsgPTag.dom] at e
+      obtain ⟨_, _, _⟩ := widenAeadDom_stats a m W.encA W.encM e
       by_cases hc : c = W.encC
-      · subst hc
-        refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, ↓reduceDIte, hSz, hN, hL]; omega)
-      · have hs1 := size_widenPBE W.encC c (.var .zero :
-          Expr pqAtomicOps (PBT W.encC :: Γ) (PBT W.encC))
-        have hn1 := exprNodes_widenPBE W.encC c (.var .zero :
-          Expr pqAtomicOps (PBT W.encC :: Γ) (PBT W.encC))
-        have hl1 := pqAuthTightExprLen_widenPBE W.encC c (.var .zero :
-          Expr pqAtomicOps (PBT W.encC :: Γ) (PBT W.encC))
-        refine ⟨by simp [canonAuthPTagQuery, hc, compSamps, hS],
-          by simp [canonAuthPTagQuery, hc, compQueries, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, hc, ↓reduceDIte, Comp.size, Expr.size, compNodes,
-            exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hSz, hN, hL] at hs1 hn1 hl1 ⊢
-           omega)
+      · subst hc; simp only [canonAuthPTagQuery, ↓reduceDIte, hS, hQ, hSz, hN, hL]; ptag_o
+      · obtain ⟨s1, n1, l1⟩ := widenPBE_stats W.encC c (.var .zero : Expr pqAtomicOps (PBT W.encC :: Γ) (PBT W.encC))
+        simp only [canonAuthPTagQuery, hc, ↓reduceDIte, Comp.size, Expr.size, compSamps, compQueries,
+          compNodes, exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hS, hQ, hSz, hN, hL] at s1 n1 l1 ⊢; ptag_o
     | aeadDec a c m =>
-      dsimp only [AuthPTag.dom, FirstMsgPTag.dom] at e
-      have hds := size_widenAeadDom a c W.decA W.decC e
-      have hdn := exprNodes_widenAeadDom a c W.decA W.decC e
-      have hdl := pqAuthTightExprLen_widenAeadDom a c W.decA W.decC e
+      dsimp only [AuthPTag.dom, SignalPqxdh.Costed.FirstMsgPTag.dom] at e
+      obtain ⟨_, _, _⟩ := widenAeadDom_stats a c W.decA W.decC e
       by_cases hm : m = W.decM
-      · subst hm
-        refine ⟨by simp [canonAuthPTagQuery, hS], by simp [canonAuthPTagQuery, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, ↓reduceDIte, hSz, hN, hL]; omega)
-      · have hs1 := size_widenPBE W.decM m (.var .zero :
-          Expr pqAtomicOps (PBT W.decM :: (.opt (PBT W.decM)) :: Γ) (PBT W.decM))
-        have hn1 := exprNodes_widenPBE W.decM m (.var .zero :
-          Expr pqAtomicOps (PBT W.decM :: (.opt (PBT W.decM)) :: Γ) (PBT W.decM))
-        have hl1 := pqAuthTightExprLen_widenPBE W.decM m (.var .zero :
-          Expr pqAtomicOps (PBT W.decM :: (.opt (PBT W.decM)) :: Γ) (PBT W.decM))
-        refine ⟨by simp [canonAuthPTagQuery, hm, compSamps, hS],
-          by simp [canonAuthPTagQuery, hm, compQueries, hQ], ?_, ?_, ?_⟩ <;>
-          (simp only [canonAuthPTagQuery, hm, ↓reduceDIte, Comp.size, Expr.size, compNodes,
-            exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hSz, hN, hL] at hs1 hn1 hl1 ⊢
-           omega)
+      · subst hm; simp only [canonAuthPTagQuery, ↓reduceDIte, hS, hQ, hSz, hN, hL]; ptag_o
+      · obtain ⟨s1, n1, l1⟩ := widenPBE_stats W.decM m (.var .zero : Expr pqAtomicOps (PBT W.decM :: _ :: Γ) (PBT W.decM))
+        simp only [canonAuthPTagQuery, hm, ↓reduceDIte, Comp.size, Expr.size, compSamps, compQueries,
+          compNodes, exprNodes, pqAuthTightCompLen, pqAuthTightExprLen, hS, hQ, hSz, hN, hL] at s1 n1 l1 ⊢; ptag_o
 
-/-- Unified additive bounds across `canonAuthPrimC W c`. -/
 theorem canonAuthPrimC_stats (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqAuthPrimIface Γ t) :
-    compSamps (canonAuthPrimC W c) = compSamps c ∧
-      compQueries (canonAuthPrimC W c) = compQueries c ∧
+    compSamps (canonAuthPrimC W c) = compSamps c ∧ compQueries (canonAuthPrimC W c) = compQueries c ∧
       (canonAuthPrimC W c).size ≤ c.size + 30 * compQueries c ∧
       compNodes (canonAuthPrimC W c) ≤ compNodes c + 25 * compQueries c ∧
-      pqAuthTightCompLen (canonAuthPrimC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c := by
-  have hQ : ∀ {Δ} g (e : Expr pqAtomicOps Δ _), _ := fun g e =>
-    canonAuthPTagQuery_stats W (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e')
-      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-      (fun _ e' => by simp only [compNodes]; omega) (fun _ _ => rfl) g e
-  exact ⟨compSamps_mapQueryComp _ (fun g e => (hQ g e).1) c,
-    compQueries_mapQueryComp _ (fun g e => (hQ g e).2.1) c,
-    size_mapQueryComp_add _ (fun g e => (hQ g e).2.2.1) c,
-    compNodes_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.1) c,
-    pqAuthTightCompLen_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.2) c⟩
+      pqAuthTightCompLen (canonAuthPrimC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c :=
+  mapQueryComp_stats5 _ (fun g e => canonAuthPTagQuery_stats W
+    (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e') (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => by simp only [compNodes]; omega) (fun _ _ => rfl) g e) c
 
-/-- Unified additive bounds across `canonAuthSigDdhC W c`. -/
 theorem canonAuthSigDdhC_stats (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqAuthSigAndDdhIface Γ t) :
-    compSamps (canonAuthSigDdhC W c) = compSamps c ∧
-      compQueries (canonAuthSigDdhC W c) = compQueries c ∧
+    compSamps (canonAuthSigDdhC W c) = compSamps c ∧ compQueries (canonAuthSigDdhC W c) = compQueries c ∧
       (canonAuthSigDdhC W c).size ≤ c.size + 30 * compQueries c ∧
       compNodes (canonAuthSigDdhC W c) ≤ compNodes c + 25 * compQueries c ∧
-      pqAuthTightCompLen (canonAuthSigDdhC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c := by
-  have hQ : ∀ {Δ} (g : pqAuthSigAndDdhIface.Tag) (e : Expr pqAtomicOps Δ _),
-      compSamps (canonAuthSigDdhQuery W g e) = 0 ∧
-      compQueries (canonAuthSigDdhQuery W g e) = 1 ∧
-      (canonAuthSigDdhQuery W g e).size ≤ e.size + 1 + 30 ∧
-      compNodes (canonAuthSigDdhQuery W g e) ≤ exprNodes e + 1 + 25 ∧
-      pqAuthTightCompLen (canonAuthSigDdhQuery W g e) ≤ pqAuthTightExprLen e + 1145 + 500 := by
-    intro Δ g e
+      pqAuthTightCompLen (canonAuthSigDdhC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c :=
+  mapQueryComp_stats5 _ (fun g e => by
     rcases g with t0 | (m | ⟨⟩)
-    · exact canonAuthPTagQuery_stats W
-        (fun t' e' => Comp.query (I := pqAuthSigAndDdhIface) (Sum.inl t') e')
-        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-        (fun _ e' => by simp only [compNodes]; omega) (fun _ _ => rfl) t0 e
+    · exact canonAuthPTagQuery_stats W (fun t' e' => Comp.query (I := pqAuthSigAndDdhIface) (.inl t') e')
+        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by simp only [compNodes]; omega)
+        (fun _ _ => rfl) t0 e
     · dsimp only [canonAuthSigDdhQuery, pqAuthSigAndDdhIface, SignalPqxdh.Costed.sigAndDdhOracle] at e ⊢
-      have hs := size_widenPBE m W.sig e
-      have hn := exprNodes_widenPBE m W.sig e
-      have hl := pqAuthTightExprLen_widenPBE m W.sig e
-      refine ⟨rfl, rfl, ?_, ?_, ?_⟩ <;>
-        (simp only [Comp.size, compNodes, pqAuthTightCompLen]; omega)
-    · refine ⟨rfl, rfl, ?_, ?_, ?_⟩ <;>
-        (simp only [canonAuthSigDdhQuery, Comp.size, compNodes, pqAuthTightCompLen]; omega)
-  exact ⟨compSamps_mapQueryComp _ (fun g e => (hQ g e).1) c,
-    compQueries_mapQueryComp _ (fun g e => (hQ g e).2.1) c,
-    size_mapQueryComp_add _ (fun g e => (hQ g e).2.2.1) c,
-    compNodes_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.1) c,
-    pqAuthTightCompLen_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.2) c⟩
+      obtain ⟨_, _, _⟩ := widenPBE_stats m W.sig e
+      simp only [compSamps, compQueries, Comp.size, compNodes, pqAuthTightCompLen]; ptag_o
+    · simp only [canonAuthSigDdhQuery, compSamps, compQueries, Comp.size, compNodes, pqAuthTightCompLen]; ptag_o) c
 
-/-- Unified additive bounds across `canonPrfMkC W c`. -/
 theorem canonPrfMkC_stats (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqPrfMkIface Γ t) :
-    compSamps (canonPrfMkC W c) = compSamps c ∧
-      compQueries (canonPrfMkC W c) = compQueries c ∧
+    compSamps (canonPrfMkC W c) = compSamps c ∧ compQueries (canonPrfMkC W c) = compQueries c ∧
       (canonPrfMkC W c).size ≤ c.size + 77 * compQueries c ∧
       compNodes (canonPrfMkC W c) ≤ compNodes c + 25 * compQueries c ∧
-      pqAuthTightCompLen (canonPrfMkC W c) ≤ pqAuthTightCompLen c + 675 * compQueries c := by
-  have hQ : ∀ {Δ} (g : pqPrfMkIface.Tag) (e : Expr pqAtomicOps Δ _),
-      compSamps (canonPrfMkQuery W g e) = 0 ∧
-      compQueries (canonPrfMkQuery W g e) = 1 ∧
-      (canonPrfMkQuery W g e).size ≤ e.size + 1 + 77 ∧
-      compNodes (canonPrfMkQuery W g e) ≤ exprNodes e + 1 + 25 ∧
-      pqAuthTightCompLen (canonPrfMkQuery W g e) ≤ pqAuthTightExprLen e + 1145 + 675 := by
-    intro Δ g e
+      pqAuthTightCompLen (canonPrfMkC W c) ≤ pqAuthTightCompLen c + 675 * compQueries c :=
+  mapQueryComp_stats5 _ (fun g e => by
     rcases g with t0 | s
     · dsimp only [canonPrfMkQuery]
       obtain ⟨h1, h2, h3, h4, h5⟩ := canonAuthPTagQuery_stats W
-        (fun t' e' => Comp.query (I := pqPrfMkIface) (Sum.inl t') e')
-        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-        (fun _ e' => by simp only [compNodes]; omega) (fun _ _ => rfl) t0 e
+        (fun t' e' => Comp.query (I := pqPrfMkIface) (.inl t') e') (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun _ _ => rfl) (fun _ _ => by simp only [compNodes]; omega) (fun _ _ => rfl) t0 e
       exact ⟨h1, h2, by omega, h4, by omega⟩
     · dsimp only [canonPrfMkQuery, pqPrfMkIface, SignalPqxdh.Costed.msgKeyPrfOracle] at e ⊢
-      have hs := size_canonSaltE s W.prfMk e
-      have hn := exprNodes_canonSaltE s W.prfMk e
-      have hl := pqAuthTightExprLen_canonSaltE s W.prfMk e
-      refine ⟨rfl, rfl, ?_, ?_, ?_⟩ <;>
-        (simp only [Comp.size, compNodes, pqAuthTightCompLen]; omega)
-  exact ⟨compSamps_mapQueryComp _ (fun g e => (hQ g e).1) c,
-    compQueries_mapQueryComp _ (fun g e => (hQ g e).2.1) c,
-    size_mapQueryComp_add _ (fun g e => (hQ g e).2.2.1) c,
-    compNodes_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.1) c,
-    pqAuthTightCompLen_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.2) c⟩
+      obtain ⟨_, _, _⟩ := canonSaltE_stats s W.prfMk e
+      simp only [compSamps, compQueries, Comp.size, compNodes, pqAuthTightCompLen]; ptag_o) c
 
-/-- Unified additive bounds across `canonPrfHmacC W c`. -/
 theorem canonPrfHmacC_stats (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqPrfHmacIface Γ t) :
-    compSamps (canonPrfHmacC W c) = compSamps c ∧
-      compQueries (canonPrfHmacC W c) = compQueries c ∧
+    compSamps (canonPrfHmacC W c) = compSamps c ∧ compQueries (canonPrfHmacC W c) = compQueries c ∧
       (canonPrfHmacC W c).size ≤ c.size + 30 * compQueries c ∧
       compNodes (canonPrfHmacC W c) ≤ compNodes c + 25 * compQueries c ∧
-      pqAuthTightCompLen (canonPrfHmacC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c := by
-  have hQ : ∀ {Δ} (g : pqPrfHmacIface.Tag) (e : Expr pqAtomicOps Δ _),
-      compSamps (canonPrfHmacQuery W g e) = 0 ∧
-      compQueries (canonPrfHmacQuery W g e) = 1 ∧
-      (canonPrfHmacQuery W g e).size ≤ e.size + 1 + 30 ∧
-      compNodes (canonPrfHmacQuery W g e) ≤ exprNodes e + 1 + 25 ∧
-      pqAuthTightCompLen (canonPrfHmacQuery W g e) ≤ pqAuthTightExprLen e + 1145 + 500 := by
-    intro Δ g e
+      pqAuthTightCompLen (canonPrfHmacC W c) ≤ pqAuthTightCompLen c + 500 * compQueries c :=
+  mapQueryComp_stats5 _ (fun g e => by
     rcases g with t0 | m
-    · exact canonAuthPTagQuery_stats W
-        (fun t' e' => Comp.query (I := pqPrfHmacIface) (Sum.inl t') e')
-        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
-        (fun _ e' => by simp only [compNodes]; omega) (fun _ _ => rfl) t0 e
+    · exact canonAuthPTagQuery_stats W (fun t' e' => Comp.query (I := pqPrfHmacIface) (.inl t') e')
+        (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by simp only [compNodes]; omega)
+        (fun _ _ => rfl) t0 e
     · dsimp only [canonPrfHmacQuery, pqPrfHmacIface, SignalPqxdh.Costed.hmacPrfOracle] at e ⊢
-      have hs := size_widenPBE m W.hmac e
-      have hn := exprNodes_widenPBE m W.hmac e
-      have hl := pqAuthTightExprLen_widenPBE m W.hmac e
-      refine ⟨rfl, rfl, ?_, ?_, ?_⟩ <;>
-        (simp only [Comp.size, compNodes, pqAuthTightCompLen]; omega)
-  exact ⟨compSamps_mapQueryComp _ (fun g e => (hQ g e).1) c,
-    compQueries_mapQueryComp _ (fun g e => (hQ g e).2.1) c,
-    size_mapQueryComp_add _ (fun g e => (hQ g e).2.2.1) c,
-    compNodes_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.1) c,
-    pqAuthTightCompLen_mapQueryComp_add _ (fun g e => (hQ g e).2.2.2.2) c⟩
+      obtain ⟨_, _, _⟩ := widenPBE_stats m W.hmac e
+      simp only [compSamps, compQueries, Comp.size, compNodes, pqAuthTightCompLen]; ptag_o) c
 
 end ReSampAndCanonTransfer
 
@@ -1201,280 +713,211 @@ end ReSampAndCanonTransfer
 
 section AuthPhaseChecker
 
-/-- Boolean tight expression instruction-length bound `pqAuthTightExprLen e ≤ L`. -/
-@[expose] def exprLenB (L : Nat) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (e : Expr pqAtomicOps Γ t) : Bool :=
+variable {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)}
+
+@[expose] def exprLenB (L : Nat) {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t) : Bool :=
   Nat.ble (pqAuthTightExprLen e) L
 
-/-- Boolean combined bound on `(pqAuthTightCompLen c, compSamps c, compQueries c)`. -/
-@[expose] def authPhaseB (L S Q : Nat) {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ t) : Bool :=
+@[expose] def authPhaseB (L S Q : Nat) {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) : Bool :=
   Nat.ble (pqAuthTightCompLen c) L && Nat.ble (compSamps c) S && Nat.ble (compQueries c) Q
 
-theorem of_exprLenB {L : Nat} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    {e : Expr pqAtomicOps Γ t} (h : exprLenB L e = true) : pqAuthTightExprLen e ≤ L :=
-  Nat.le_of_ble_eq_true h
+theorem of_exprLenB {L : Nat} {t : Ty pqAtomicSig} {e : Expr pqAtomicOps Γ t}
+    (h : exprLenB L e = true) : pqAuthTightExprLen e ≤ L := Nat.le_of_ble_eq_true h
 
-theorem of_authPhaseB {L S Q : Nat} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t}
-    (h : authPhaseB L S Q c = true) :
-    pqAuthTightCompLen c ≤ L ∧ compSamps c ≤ S ∧ compQueries c ≤ Q := by
+theorem of_authPhaseB {L S Q : Nat} {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t}
+    (h : authPhaseB L S Q c = true) : pqAuthTightCompLen c ≤ L ∧ compSamps c ≤ S ∧ compQueries c ≤ Q := by
   simp only [authPhaseB, Bool.and_eq_true] at h
   exact ⟨Nat.le_of_ble_eq_true h.1.1, Nat.le_of_ble_eq_true h.1.2, Nat.le_of_ble_eq_true h.2⟩
 
-private theorem mk_authPhaseB {L S Q : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    {c : Comp pqAtomicOps I Γ t}
+private theorem mk_authPhaseB {L S Q : Nat} {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t}
     (hL : pqAuthTightCompLen c ≤ L) (hS : compSamps c ≤ S) (hQ : compQueries c ≤ Q) :
     authPhaseB L S Q c = true := by
   simp only [authPhaseB, Bool.and_eq_true]
   exact ⟨⟨Nat.ble_eq_true_of_le hL, Nat.ble_eq_true_of_le hS⟩, Nat.ble_eq_true_of_le hQ⟩
 
 theorem authPhaseB_mono {L L' S S' Q Q' : Nat} (hL : L ≤ L') (hS : S ≤ S') (hQ : Q ≤ Q')
-    {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t}
-    (hc : authPhaseB L S Q c = true) : authPhaseB L' S' Q' c = true := by
-  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  exact mk_authPhaseB (cL.trans hL) (cS.trans hS) (cQ.trans hQ)
+    {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t} (hc : authPhaseB L S Q c = true) :
+    authPhaseB L' S' Q' c = true := by
+  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc; exact mk_authPhaseB (cL.trans hL) (cS.trans hS) (cQ.trans hQ)
 
-theorem pqAuthTightExprLen_rename {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (e : Expr pqAtomicOps Γ t) :
+theorem pqAuthTightExprLen_rename {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t) :
     ∀ {Δ : List (Ty pqAtomicSig)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
       pqAuthTightExprLen (exprRename ξ e) = pqAuthTightExprLen e := by
   induction e <;> intro Δ ξ <;> simp [exprRename, pqAuthTightExprLen, *]
 
-theorem pqAuthTightCompLen_rename {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) :
+theorem pqAuthTightCompLen_rename {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) :
     ∀ {Δ : List (Ty pqAtomicSig)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
       pqAuthTightCompLen (compRename ξ c) = pqAuthTightCompLen c := by
   induction c <;> intro Δ ξ <;> simp [compRename, pqAuthTightCompLen, pqAuthTightExprLen_rename, *]
 
-theorem compSamps_rename {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    ∀ {Δ : List (Ty S)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
+theorem compSamps_rename {S : Sig} {O : Ops S} {I : Iface S T} {Γ : List (Ty S)} {t : Ty S}
+    (c : Comp O I Γ t) : ∀ {Δ : List (Ty S)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
       compSamps (compRename ξ c) = compSamps c := by
   induction c <;> intro Δ ξ <;> simp [compRename, compSamps, *]
 
-theorem compQueries_rename {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    ∀ {Δ : List (Ty S)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
+theorem compQueries_rename {S : Sig} {O : Ops S} {I : Iface S T} {Γ : List (Ty S)} {t : Ty S}
+    (c : Comp O I Γ t) : ∀ {Δ : List (Ty S)} (ξ : ∀ {a}, Var Γ a → Var Δ a),
       compQueries (compRename ξ c) = compQueries c := by
   induction c <;> intro Δ ξ <;> simp [compRename, compQueries, *]
 
-theorem authPhaseB_rename (L S Q : Nat) {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t)
+theorem authPhaseB_rename (L S Q : Nat) {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t)
     {Δ : List (Ty pqAtomicSig)} (ξ : ∀ {a}, Var Γ a → Var Δ a) :
     authPhaseB L S Q (compRename ξ c) = authPhaseB L S Q c := by
   simp [authPhaseB, pqAuthTightCompLen_rename]
 
-theorem pqAuthTightExprLen_clampFixedE_le {Γ : List (Ty pqAtomicSig)} (t : Ty pqAtomicSig)
-    (e : Expr pqAtomicOps Γ t) :
+theorem pqAuthTightExprLen_clampFixedE_le (t : Ty pqAtomicSig) (e : Expr pqAtomicOps Γ t) :
     pqAuthTightExprLen (clampFixedE t e) ≤ clampExprTightLen (pqAuthTightExprLen e) t := by
   induction t with
-  | base s =>
-    cases s with
-    | pbytes k =>
-      change pqAuthTightExprLen e + 98 ≤ pqAuthTightExprLen e + 98
-      exact le_rfl
-    | _ => exact le_rfl
+  | base s => cases s <;> exact le_rfl
   | prod a b iha ihb =>
     have ha := le_trans (iha (.fst e)) (clampExprTightLen_mono (L₂ := pqAuthTightExprLen e + 13)
       (by dsimp only [pqAuthTightExprLen]; omega) a)
     have hb := le_trans (ihb (.snd e)) (clampExprTightLen_mono (L₂ := pqAuthTightExprLen e + 13)
       (by dsimp only [pqAuthTightExprLen]; omega) b)
-    dsimp only [clampFixedE, clampExprTightLen, pqAuthTightExprLen] at ha hb ⊢
-    omega
+    dsimp only [clampFixedE, clampExprTightLen, pqAuthTightExprLen] at ha hb ⊢; omega
   | _ => exact le_rfl
 
-theorem authPhaseB_clampPhase1 {L S Q : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {rIn out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [rIn] out}
-    (hc : authPhaseB L S Q c = true) :
+theorem authPhaseB_clampPhase1 {L S Q : Nat} {rIn out : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps I [rIn] out} (hc : authPhaseB L S Q c = true) :
     authPhaseB (L + clampExprTightLen 6 rIn + 6) S Q (clampPhase1 c) = true := by
   obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  have hS := compSamps_clampPhase1 c
-  have hQ := compQueries_clampPhase1 c
-  have hL : pqAuthTightCompLen (clampPhase1 c) ≤
-      pqAuthTightCompLen c + clampExprTightLen 6 rIn + 6 := by
-    unfold clampPhase1
-    split_ifs
+  have hS := compSamps_clampPhase1 c; have hQ := compQueries_clampPhase1 c
+  have hL : pqAuthTightCompLen (clampPhase1 c) ≤ pqAuthTightCompLen c + clampExprTightLen 6 rIn + 6 := by
+    unfold clampPhase1; split_ifs
     · have hv := pqAuthTightExprLen_clampFixedE_le (Γ := [rIn]) rIn (.var .zero)
       have hren := pqAuthTightCompLen_rename c renClamp1
-      dsimp only [pqAuthTightCompLen, pqAuthTightExprLen] at hv ⊢
-      omega
+      dsimp only [pqAuthTightCompLen, pqAuthTightExprLen] at hv ⊢; omega
     · omega
   exact mk_authPhaseB (by omega) (by omega) (by omega)
 
-theorem authPhaseB_clampPhase3 {L S Q : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {t₀ t₁ rIn2 out : Ty pqAtomicSig}
+theorem authPhaseB_clampPhase3 {L S Q : Nat} {t₀ t₁ rIn2 out : Ty pqAtomicSig}
     {c : Comp pqAtomicOps I [t₀, t₁, rIn2] out} (hc : authPhaseB L S Q c = true) :
     authPhaseB (L + clampExprTightLen 6 rIn2 + 6) S Q (clampPhase3 c) = true := by
   obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  have hS := compSamps_clampPhase3 c
-  have hQ := compQueries_clampPhase3 c
-  have hL : pqAuthTightCompLen (clampPhase3 c) ≤
-      pqAuthTightCompLen c + clampExprTightLen 6 rIn2 + 6 := by
-    unfold clampPhase3
-    split_ifs
-    · have hv := pqAuthTightExprLen_clampFixedE_le (Γ := [t₀, t₁, rIn2]) rIn2
-        (.var (.succ (.succ .zero)))
+  have hS := compSamps_clampPhase3 c; have hQ := compQueries_clampPhase3 c
+  have hL : pqAuthTightCompLen (clampPhase3 c) ≤ pqAuthTightCompLen c + clampExprTightLen 6 rIn2 + 6 := by
+    unfold clampPhase3; split_ifs
+    · have hv := pqAuthTightExprLen_clampFixedE_le (Γ := [t₀, t₁, rIn2]) rIn2 (.var (.succ (.succ .zero)))
       have hren := pqAuthTightCompLen_rename c renClamp3
-      dsimp only [pqAuthTightCompLen, pqAuthTightExprLen] at hv ⊢
-      omega
+      dsimp only [pqAuthTightCompLen, pqAuthTightExprLen] at hv ⊢; omega
     · omega
   exact mk_authPhaseB (by omega) (by omega) (by omega)
 
-theorem compNB_clampPhase1 {N : Nat} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {rIn out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [rIn] out}
-    (hc : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N c = true) :
-    Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB
-      (N + clampExprSize 1 rIn + 2) (clampPhase1 c) = true := by
-  have hN := compNodes_le_of_nb hc
-  have hC := compNodes_clampPhase1_le c
-  exact Nat.ble_eq_true_of_le (by omega)
+theorem compNB_clampPhase1 {N : Nat} {rIn out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [rIn] out}
+    (hc : compNB N c = true) : compNB (N + clampExprSize 1 rIn + 2) (clampPhase1 c) = true :=
+  Nat.ble_eq_true_of_le (by have := compNodes_le_of_nb hc; have := compNodes_clampPhase1_le c; omega)
 
-theorem compNB_clampPhase3 {N : Nat} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {t₀ t₁ rIn2 out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [t₀, t₁, rIn2] out}
-    (hc : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N c = true) :
-    Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB
-      (N + clampExprSize 1 rIn2 + 2) (clampPhase3 c) = true := by
-  have hN := compNodes_le_of_nb hc
-  have hC := compNodes_clampPhase3_le c
-  exact Nat.ble_eq_true_of_le (by omega)
+theorem compNB_clampPhase3 {N : Nat} {t₀ t₁ rIn2 out : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps I [t₀, t₁, rIn2] out} (hc : compNB N c = true) :
+    compNB (N + clampExprSize 1 rIn2 + 2) (clampPhase3 c) = true :=
+  Nat.ble_eq_true_of_le (by have := compNodes_le_of_nb hc; have := compNodes_clampPhase3_le c; omega)
 
-theorem authPhaseB_bind {L1 S1 Q1 L2 S2 Q2 : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {a t : Ty pqAtomicSig}
+local macro "mk_pb_simp" "[]" : tactic => `(tactic|
+  exact mk_authPhaseB
+    (by simp only [pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
+    (by simp only [compSamps, compSamps_rename]; omega)
+    (by simp only [compQueries, compQueries_rename]; omega))
+
+local macro "mk_pb_simp" "[" ds:Lean.Parser.Tactic.simpLemma,+ "]" : tactic => `(tactic|
+  exact mk_authPhaseB
+    (by simp only [$ds,*, pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
+    (by simp only [$ds,*, compSamps, compSamps_rename]; omega)
+    (by simp only [$ds,*, compQueries, compQueries_rename]; omega))
+
+theorem authPhaseB_bind {L1 S1 Q1 L2 S2 Q2 : Nat} {a t : Ty pqAtomicSig}
     {c : Comp pqAtomicOps I Γ a} {k : Comp pqAtomicOps I (a :: Γ) t}
     (hc : authPhaseB L1 S1 Q1 c = true) (hk : authPhaseB L2 S2 Q2 k = true) :
     authPhaseB (L1 + L2 + 6) (S1 + S2) (Q1 + Q2) (.bind c k) = true := by
-  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  obtain ⟨kL, kS, kQ⟩ := of_authPhaseB hk
-  exact mk_authPhaseB (by simp only [pqAuthTightCompLen]; omega)
-    (by simp only [compSamps]; omega) (by simp only [compQueries]; omega)
+  obtain ⟨_, _, _⟩ := of_authPhaseB hc; obtain ⟨_, _, _⟩ := of_authPhaseB hk; mk_pb_simp []
 
-theorem authPhaseB_caseOpt {L0 L1 S1 Q1 L2 S2 Q2 : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {a t : Ty pqAtomicSig}
-    {e : Expr pqAtomicOps Γ (.opt a)} {n : Comp pqAtomicOps I Γ t}
-    {s : Comp pqAtomicOps I (a :: Γ) t}
-    (he : exprLenB L0 e = true) (hn : authPhaseB L1 S1 Q1 n = true)
-    (hs : authPhaseB L2 S2 Q2 s = true) :
+theorem authPhaseB_caseOpt {L0 L1 S1 Q1 L2 S2 Q2 : Nat} {a t : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.opt a)} {n : Comp pqAtomicOps I Γ t} {s : Comp pqAtomicOps I (a :: Γ) t}
+    (he : exprLenB L0 e = true) (hn : authPhaseB L1 S1 Q1 n = true) (hs : authPhaseB L2 S2 Q2 s = true) :
     authPhaseB (L0 + L1 + L2 + 21) (S1 + S2) (Q1 + Q2) (.caseOpt e n s) = true := by
-  have eL := of_exprLenB he
-  obtain ⟨nL, nS, nQ⟩ := of_authPhaseB hn
-  obtain ⟨sL, sS, sQ⟩ := of_authPhaseB hs
-  exact mk_authPhaseB (by simp only [pqAuthTightCompLen]; omega)
-    (by simp only [compSamps]; omega) (by simp only [compQueries]; omega)
+  have := of_exprLenB he; obtain ⟨_, _, _⟩ := of_authPhaseB hn; obtain ⟨_, _, _⟩ := of_authPhaseB hs; mk_pb_simp []
 
-theorem authPhaseB_shadowArmC {L S Q : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {a σR sh r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
-    {arm : Comp pqAtomicOps I (a :: σR :: Γ) (.prod r σR)}
-    (h : authPhaseB L S Q arm = true) :
+theorem authPhaseB_shadowArmC {L S Q : Nat} {a σR sh r : Ty pqAtomicSig}
+    {arm : Comp pqAtomicOps I (a :: σR :: Γ) (.prod r σR)} (h : authPhaseB L S Q arm = true) :
     authPhaseB (L + 120) S Q (shadowArmC (sh := sh) arm) = true := by
-  obtain ⟨hL, hS, hQ⟩ := of_authPhaseB h
-  exact mk_authPhaseB
-    (by simp only [shadowArmC, pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
-    (by simp only [shadowArmC, compSamps, compSamps_rename]; omega)
-    (by simp only [shadowArmC, compQueries, compQueries_rename]; omega)
+  obtain ⟨_, _, _⟩ := of_authPhaseB h; mk_pb_simp [shadowArmC]
 
-theorem authPhaseB_shadowFstC {L S Q : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {σR sh r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+theorem authPhaseB_shadowFstC {L S Q : Nat} {σR sh r : Ty pqAtomicSig}
     {c : Comp pqAtomicOps I (σR :: Γ) r} (h : authPhaseB L S Q c = true) :
     authPhaseB (L + 25) S Q (shadowFstC (sh := sh) c) = true := by
-  obtain ⟨hL, hS, hQ⟩ := of_authPhaseB h
-  exact mk_authPhaseB
-    (by simp only [shadowFstC, pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
-    (by simp only [shadowFstC, compSamps, compSamps_rename]; omega)
-    (by simp only [shadowFstC, compQueries, compQueries_rename]; omega)
+  obtain ⟨_, _, _⟩ := of_authPhaseB h; mk_pb_simp [shadowFstC]
 
-theorem authPhaseB_shadowInitC {L S Q L0 : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {u σR sh : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+theorem authPhaseB_shadowInitC {L S Q L0 : Nat} {u σR sh : Ty pqAtomicSig}
     {c : Comp pqAtomicOps I Γ (.prod u σR)} {sh0 : Expr pqAtomicOps (.prod u σR :: Γ) sh}
     (h : authPhaseB L S Q c = true) (h0 : exprLenB L0 sh0 = true) :
     authPhaseB (L + L0 + 80) S Q (shadowInitC c sh0) = true := by
-  obtain ⟨hL, hS, hQ⟩ := of_authPhaseB h
-  have eL := of_exprLenB h0
-  exact mk_authPhaseB
-    (by simp only [shadowInitC, pqAuthTightCompLen, pqAuthTightExprLen]; omega)
-    (by simp only [shadowInitC, compSamps]; omega)
-    (by simp only [shadowInitC, compQueries]; omega)
+  obtain ⟨_, _, _⟩ := of_authPhaseB h; have := of_exprLenB h0; mk_pb_simp [shadowInitC]
 
-theorem authPhaseB_shadowBindC {L1 S1 Q1 L2 S2 Q2 : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {a σR sh t r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+theorem authPhaseB_shadowBindC {L1 S1 Q1 L2 S2 Q2 : Nat} {a σR sh t r : Ty pqAtomicSig}
     {pre : Comp pqAtomicOps I (a :: σR :: sh :: Γ) (.prod t sh)}
     {post : Comp pqAtomicOps I (t :: a :: σR :: Γ) (.prod r σR)}
     (h1 : authPhaseB L1 S1 Q1 pre = true) (h2 : authPhaseB L2 S2 Q2 post = true) :
     authPhaseB (L1 + L2 + 160) (S1 + S2) (Q1 + Q2) (shadowBindC pre post) = true := by
-  obtain ⟨pL, pS, pQ⟩ := of_authPhaseB h1
-  obtain ⟨qL, qS, qQ⟩ := of_authPhaseB h2
-  exact mk_authPhaseB
-    (by simp only [shadowBindC, pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
-    (by simp only [shadowBindC, compSamps, compSamps_rename]; omega)
-    (by simp only [shadowBindC, compQueries, compQueries_rename]; omega)
+  obtain ⟨_, _, _⟩ := of_authPhaseB h1; obtain ⟨_, _, _⟩ := of_authPhaseB h2; mk_pb_simp [shadowBindC]
 
-theorem authPhaseB_shadowBind2C {L1 S1 Q1 L2 S2 Q2 L3 S3 Q3 : Nat} {ι : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {a σR sh t r₁ r : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+theorem authPhaseB_shadowBind2C {L1 S1 Q1 L2 S2 Q2 L3 S3 Q3 : Nat} {a σR sh t r₁ r : Ty pqAtomicSig}
     {pre : Comp pqAtomicOps I (a :: σR :: sh :: Γ) (.prod t sh)}
     {post1 : Comp pqAtomicOps I (t :: a :: σR :: Γ) r₁}
     {post2 : Comp pqAtomicOps I (r₁ :: a :: σR :: Γ) (.prod r σR)}
     (h1 : authPhaseB L1 S1 Q1 pre = true) (h2 : authPhaseB L2 S2 Q2 post1 = true)
     (h3 : authPhaseB L3 S3 Q3 post2 = true) :
-    authPhaseB (L1 + L2 + L3 + 170) (S1 + S2 + S3) (Q1 + Q2 + Q3)
-      (shadowBind2C pre post1 post2) = true := by
-  obtain ⟨pL, pS, pQ⟩ := of_authPhaseB h1
-  obtain ⟨qL, qS, qQ⟩ := of_authPhaseB h2
-  obtain ⟨rL, rS, rQ⟩ := of_authPhaseB h3
-  exact mk_authPhaseB
-    (by simp only [shadowBind2C, pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightCompLen_rename]; omega)
-    (by simp only [shadowBind2C, compSamps, compSamps_rename]; omega)
-    (by simp only [shadowBind2C, compQueries, compQueries_rename]; omega)
+    authPhaseB (L1 + L2 + L3 + 170) (S1 + S2 + S3) (Q1 + Q2 + Q3) (shadowBind2C pre post1 post2) = true := by
+  obtain ⟨_, _, _⟩ := of_authPhaseB h1; obtain ⟨_, _, _⟩ := of_authPhaseB h2
+  obtain ⟨_, _, _⟩ := of_authPhaseB h3; mk_pb_simp [shadowBind2C]
+
+private theorem authPhaseB_bindRetRen {L S Q Le : Nat} {a r : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ a} {c : Comp pqAtomicOps I [a] r} {ξ : ∀ {u}, Var [a] u → Var (a :: Γ) u}
+    (he : exprLenB Le e = true) (hc : authPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (.bind (.ret e) (compRename ξ c)) = true :=
+  authPhaseB_mono (by omega) (by omega) (by omega)
+    (authPhaseB_bind (L1 := Le) (S1 := 0) (Q1 := 0) (L2 := L) (S2 := S) (Q2 := Q)
+      (mk_authPhaseB (of_exprLenB he) le_rfl le_rfl) ((authPhaseB_rename L S Q c ξ).trans hc))
 
 theorem authPhaseB_liftAuthPrim1 {L S Q Le : Nat} {a r : Ty pqSig}
-    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ : List (Ty pqAtomicSig)}
-    {e : Expr pqAtomicOps Γ (embedTy a)}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {e : Expr pqAtomicOps Γ (embedTy a)}
     (he : exprLenB Le e = true) (hc : authPhaseB L S Q (mapComp tlAuthPrim c) = true) :
-    authPhaseB (L + Le + 10) S Q (liftAuthPrim1 c e) = true := by
-  have eL := of_exprLenB he
-  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  exact mk_authPhaseB
-    (by simp only [liftAuthPrim1, pqAuthTightCompLen, pqAuthTightCompLen_rename]; omega)
-    (by simp only [liftAuthPrim1, compSamps, compSamps_rename]; omega)
-    (by simp only [liftAuthPrim1, compQueries, compQueries_rename]; omega)
+    authPhaseB (L + Le + 10) S Q (liftAuthPrim1 c e) = true := authPhaseB_bindRetRen he hc
 
 theorem authPhaseB_liftPrfMk1 {L S Q Le : Nat} {a r : Ty pqSig}
     {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface [a] r}
-    {Γ : List (Ty pqAtomicSig)} {e : Expr pqAtomicOps Γ (embedTy a)}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
     (he : exprLenB Le e = true) (hc : authPhaseB L S Q (mapComp tlPrfMk c) = true) :
-    authPhaseB (L + Le + 10) S Q (liftPrfMk1 c e) = true := by
-  have eL := of_exprLenB he
-  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  unfold liftPrfMk1
-  exact authPhaseB_mono (L := Le + L + 6) (S := 0 + S) (Q := 0 + Q) (by omega) (by omega) (by omega)
-    (authPhaseB_bind (mk_authPhaseB eL le_rfl le_rfl)
-      (Eq.trans (authPhaseB_rename L S Q (mapComp tlPrfMk c) _) hc))
+    authPhaseB (L + Le + 10) S Q (liftPrfMk1 c e) = true := authPhaseB_bindRetRen he hc
 
 theorem authPhaseB_liftPrfHmac1 {L S Q Le : Nat} {a r : Ty pqSig}
     {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r}
-    {Γ : List (Ty pqAtomicSig)} {e : Expr pqAtomicOps Γ (embedTy a)}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
     (he : exprLenB Le e = true) (hc : authPhaseB L S Q (mapComp tlPrfHmac c) = true) :
-    authPhaseB (L + Le + 10) S Q (liftPrfHmac1 c e) = true := by
-  have eL := of_exprLenB he
-  obtain ⟨cL, cS, cQ⟩ := of_authPhaseB hc
-  unfold liftPrfHmac1
-  exact authPhaseB_mono (L := Le + L + 6) (S := 0 + S) (Q := 0 + Q) (by omega) (by omega) (by omega)
-    (authPhaseB_bind (mk_authPhaseB eL le_rfl le_rfl)
-      (Eq.trans (authPhaseB_rename L S Q (mapComp tlPrfHmac c) _) hc))
+    authPhaseB (L + Le + 10) S Q (liftPrfHmac1 c e) = true := authPhaseB_bindRetRen he hc
 
-theorem authPhaseB_dispatchAuthQ {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    (Ls Ss Qs Lsd Ssd Qsd Lrv Srv Qrv : Nat)
-    {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
-    {qE : Expr pqAtomicOps Γ authQueryAtomicTy}
-    {a1 : Comp pqAtomicOps I _ out} {a2 : Comp pqAtomicOps I _ out}
-    {a3 : Comp pqAtomicOps I _ out} {a4 : Comp pqAtomicOps I _ out}
-    {a5 : Comp pqAtomicOps I _ out} {a6 : Comp pqAtomicOps I _ out}
-    {a7 : Comp pqAtomicOps I _ out} {a8 : Comp pqAtomicOps I _ out}
-    {a9 : Comp pqAtomicOps I _ out} {a10 : Comp pqAtomicOps I _ out}
-    {a11 : Comp pqAtomicOps I _ out} {a12 : Comp pqAtomicOps I _ out}
-    (hq : exprLenB 30 qE = true)
+private theorem authPhaseB_dispatchAuthQ_spk (Ls Ss Qs L3 S3 Q3 Lsd Ssd Qsd Lrv Srv Qrv : Nat)
+    {out : Ty pqAtomicSig} {qE : Expr pqAtomicOps Γ authQueryAtomicTy}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 : Comp pqAtomicOps I _ out} (hq : exprLenB 30 qE = true)
+    (h1 : authPhaseB Ls Ss Qs a1 = true) (h2 : authPhaseB Ls Ss Qs a2 = true)
+    (h3 : authPhaseB L3 S3 Q3 a3 = true) (h4 : authPhaseB Ls Ss Qs a4 = true)
+    (h5 : authPhaseB Lsd Ssd Qsd a5 = true) (h6 : authPhaseB Lsd Ssd Qsd a6 = true)
+    (h7 : authPhaseB Lrv Srv Qrv a7 = true) (h8 : authPhaseB Lrv Srv Qrv a8 = true)
+    (h9 : authPhaseB Ls Ss Qs a9 = true) (h10 : authPhaseB Ls Ss Qs a10 = true)
+    (h11 : authPhaseB Ls Ss Qs a11 = true) (h12 : authPhaseB Ls Ss Qs a12 = true) :
+    authPhaseB (7 * Ls + L3 + 2 * Lsd + 2 * Lrv + 550)
+      (7 * Ss + S3 + 2 * Ssd + 2 * Srv) (7 * Qs + Q3 + 2 * Qsd + 2 * Qrv)
+      (dispatchAuthQ qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12) = true := by
+  have := of_exprLenB hq
+  obtain ⟨_, _, _⟩ := of_authPhaseB h1; obtain ⟨_, _, _⟩ := of_authPhaseB h2
+  obtain ⟨_, _, _⟩ := of_authPhaseB h3; obtain ⟨_, _, _⟩ := of_authPhaseB h4
+  obtain ⟨_, _, _⟩ := of_authPhaseB h5; obtain ⟨_, _, _⟩ := of_authPhaseB h6
+  obtain ⟨_, _, _⟩ := of_authPhaseB h7; obtain ⟨_, _, _⟩ := of_authPhaseB h8
+  obtain ⟨_, _, _⟩ := of_authPhaseB h9; obtain ⟨_, _, _⟩ := of_authPhaseB h10
+  obtain ⟨_, _, _⟩ := of_authPhaseB h11; obtain ⟨_, _, _⟩ := of_authPhaseB h12
+  mk_pb_simp [dispatchAuthQ, Expr.v0]
+
+theorem authPhaseB_dispatchAuthQ (Ls Ss Qs Lsd Ssd Qsd Lrv Srv Qrv : Nat)
+    {out : Ty pqAtomicSig} {qE : Expr pqAtomicOps Γ authQueryAtomicTy}
+    {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 : Comp pqAtomicOps I _ out} (hq : exprLenB 30 qE = true)
     (h1 : authPhaseB Ls Ss Qs a1 = true) (h2 : authPhaseB Ls Ss Qs a2 = true)
     (h3 : authPhaseB Ls Ss Qs a3 = true) (h4 : authPhaseB Ls Ss Qs a4 = true)
     (h5 : authPhaseB Lsd Ssd Qsd a5 = true) (h6 : authPhaseB Lsd Ssd Qsd a6 = true)
@@ -1482,92 +925,72 @@ theorem authPhaseB_dispatchAuthQ {ι : Type} {T : OracleSpec ι} {I : Iface pqAt
     (h9 : authPhaseB Ls Ss Qs a9 = true) (h10 : authPhaseB Ls Ss Qs a10 = true)
     (h11 : authPhaseB Ls Ss Qs a11 = true) (h12 : authPhaseB Ls Ss Qs a12 = true) :
     authPhaseB (8 * Ls + 2 * Lsd + 2 * Lrv + 550)
-      (8 * Ss + 2 * Ssd + 2 * Srv)
-      (8 * Qs + 2 * Qsd + 2 * Qrv)
-      (dispatchAuthQ qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12) = true := by
-  have lq := of_exprLenB hq
-  obtain ⟨l1, s1, q1⟩ := of_authPhaseB h1; obtain ⟨l2, s2, q2⟩ := of_authPhaseB h2
-  obtain ⟨l3, s3, q3⟩ := of_authPhaseB h3; obtain ⟨l4, s4, q4⟩ := of_authPhaseB h4
-  obtain ⟨l5, s5, q5⟩ := of_authPhaseB h5; obtain ⟨l6, s6, q6⟩ := of_authPhaseB h6
-  obtain ⟨l7, s7, q7⟩ := of_authPhaseB h7; obtain ⟨l8, s8, q8⟩ := of_authPhaseB h8
-  obtain ⟨l9, s9, q9⟩ := of_authPhaseB h9; obtain ⟨l10, s10, q10⟩ := of_authPhaseB h10
-  obtain ⟨l11, s11, q11⟩ := of_authPhaseB h11; obtain ⟨l12, s12, q12⟩ := of_authPhaseB h12
-  exact mk_authPhaseB
-    (by simp only [dispatchAuthQ, pqAuthTightCompLen, pqAuthTightExprLen, Expr.v0,
-          pqAuthTightCompLen_rename]; omega)
-    (by simp only [dispatchAuthQ, compSamps, compSamps_rename]; omega)
-    (by simp only [dispatchAuthQ, compQueries, compQueries_rename]; omega)
+      (8 * Ss + 2 * Ssd + 2 * Srv) (8 * Qs + 2 * Qsd + 2 * Qrv)
+      (dispatchAuthQ qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12) = true :=
+  authPhaseB_mono (by omega) (by omega) (by omega)
+    (authPhaseB_dispatchAuthQ_spk Ls Ss Qs Ls Ss Qs Lsd Ssd Qsd Lrv Srv Qrv hq
+      h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12)
 
-/-! ### 4a. `prfMsgKeys1KeyKindProgH` (`mkH`, largest phase — `< 2 ^ 22`) -/
+/-! ### 4a. Per-reduction `authPhaseB` certificates -/
+
+local macro "pb_rfl" : tactic => `(tactic| (as_aux_lemma => kernel_rfl))
+local macro "pb_arm " L:term:max S:term:max Q:term:max : tactic =>
+  `(tactic| (refine authPhaseB_shadowArmC (L := $L) (S := $S) (Q := $Q) ?_; pb_rfl))
+local macro "pb_b " L1:term:max S1:term:max Q1:term:max L2:term:max S2:term:max Q2:term:max : tactic =>
+  `(tactic| refine authPhaseB_bind (L1 := $L1) (S1 := $S1) (Q1 := $Q1) (L2 := $L2) (S2 := $S2) (Q2 := $Q2) ?_ ?_)
+local macro "pb_l1 " L:term:max S:term:max Q:term:max : tactic =>
+  `(tactic| (refine authPhaseB_liftAuthPrim1 (L := $L) (S := $S) (Q := $Q) (Le := 300) ?_ ?_ <;> pb_rfl))
+local macro "pb_bindLift " fn:ident L1:term:max S1:term:max Q1:term:max L:term:max Le:term:max
+    L2:term:max S2:term:max Q2:term:max : tactic =>
+  `(tactic| (
+    refine authPhaseB_shadowBindC (L1 := $L1) (S1 := $S1) (Q1 := $Q1)
+      (L2 := $L2) (S2 := $S2) (Q2 := $Q2) ?_ (by pb_rfl)
+    refine $fn (L := $L) (S := $S1) (Q := $Q1) (Le := $Le) ?_ ?_ <;> pb_rfl))
+local macro "pb_bind2Lift " L1:term:max S1:term:max Q1:term:max L:term:max
+    L2:term:max S2:term:max Q2:term:max L3:term:max S3:term:max Q3:term:max : tactic =>
+  `(tactic| (
+    refine authPhaseB_shadowBind2C (L1 := $L1) (S1 := $S1) (Q1 := $Q1)
+      (L2 := $L2) (S2 := $S2) (Q2 := $Q2) (L3 := $L3) (S3 := $S3) (Q3 := $Q3) ?_ (by pb_rfl) (by pb_rfl)
+    pb_l1 $L $S1 $Q1))
+local macro "pb_4224 " tS:tactic " | " tSd:tactic " | " tRv:tactic : tactic =>
+  `(tactic| (
+    (· $tS; done); (· $tS; done); (· $tS; done); (· $tS; done)
+    (· $tSd; done); (· $tSd; done); (· $tRv; done); (· $tRv; done)
+    (· $tS; done); (· $tS; done); (· $tS; done); (· $tS; done)))
 
 theorem mkH_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (15000 + 200 + 80) 15 15 (prfMsgKeys1KeyKindProgH S b).init = true := by
-  simp only [prfMsgKeys1KeyKindProgH]
-  refine authPhaseB_shadowInitC ?_ rfl
-  as_aux_lemma => kernel_rfl
+  simp only [prfMsgKeys1KeyKindProgH]; exact authPhaseB_shadowInitC (by pb_rfl) rfl
 
 theorem mkH_finish_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (15000 + 25) 5 5 (prfMsgKeys1KeyKindProgH S b).finish = true := by
-  simp only [prfMsgKeys1KeyKindProgH]
-  refine authPhaseB_shadowFstC ?_
-  as_aux_lemma => kernel_rfl
+  simp only [prfMsgKeys1KeyKindProgH]; exact authPhaseB_shadowFstC (by pb_rfl)
 
 theorem mkH_handle_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 30000 + 2 * 290000 + 2 * 1090000 + 550)
-      (8 * 10 + 2 * 40 + 2 * 70)
-      (8 * 5 + 2 * 120 + 2 * 565)
+      (8 * 10 + 2 * 40 + 2 * 70) (8 * 5 + 2 * 120 + 2 * 565)
       (prfMsgKeys1KeyKindProgH S b).handle = true := by
   simp only [prfMsgKeys1KeyKindProgH, prfMkKindHandleC]
   refine authPhaseB_dispatchAuthQ 30000 10 5 290000 40 120 1090000 70 565 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 259840) (S1 := 35) (Q1 := 115)
-      (L2 := 30000) (S2 := 5) (Q2 := 5) ?_ ?_
-    · refine authPhaseB_liftPrfMk1 (L := 259630) (S := 35) (Q := 115) (Le := 200) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 259840) (S1 := 35) (Q1 := 115)
-      (L2 := 30000) (S2 := 5) (Q2 := 5) ?_ ?_
-    · refine authPhaseB_liftPrfMk1 (L := 259630) (S := 35) (Q := 115) (Le := 200) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 1059840) (S1 := 65) (Q1 := 560)
-      (L2 := 30000) (S2 := 5) (Q2 := 5) ?_ ?_
-    · refine authPhaseB_liftPrfMk1 (L := 1059630) (S := 65) (Q := 560) (Le := 200) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 1059840) (S1 := 65) (Q1 := 560)
-      (L2 := 30000) (S2 := 5) (Q2 := 5) ?_ ?_
-    · refine authPhaseB_liftPrfMk1 (L := 1059630) (S := 65) (Q := 560) (Le := 200) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 29880) (S := 10) (Q := 5) ?_; as_aux_lemma => kernel_rfl
-
-/-! ### 4b. `a1s2KindProgH` & `a1g2KindProgH` -/
+  pb_4224 pb_arm 29880 10 5
+    | pb_bindLift authPhaseB_liftPrfMk1 259840 35 115 259630 200 30000 5 5
+    | pb_bindLift authPhaseB_liftPrfMk1 1059840 65 560 1059630 200 30000 5 5
 
 theorem a1s2H_init_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 30000 30 30 (a1s2KindProgH S b).init = true := by
-  as_aux_lemma => kernel_rfl
+    authPhaseB 30000 30 30 (a1s2KindProgH S b).init = true := by pb_rfl
 
 theorem a1s2H_handle_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 350000 + 2 * 350000 + 550)
-      (8 * 15 + 2 * 40 + 2 * 40)
-      (8 * 15 + 2 * 120 + 2 * 120)
+      (8 * 15 + 2 * 40 + 2 * 40) (8 * 15 + 2 * 120 + 2 * 120)
       (a1s2KindProgH S b).handle = true := by
   show authPhaseB _ _ _ (a1s2KindHandleH S b) = true
   refine authPhaseB_dispatchAuthQ 50000 15 15 350000 40 120 350000 40 120 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals pb_rfl
 
 theorem a1s2H_finish_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 30000 10 10 (a1s2KindProgH S b).finish = true := by
-  as_aux_lemma => kernel_rfl
+    authPhaseB 30000 10 10 (a1s2KindProgH S b).finish = true := by pb_rfl
 
 theorem a1g2H_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB 30000 30 30 (a1g2KindProgH S b).init = true := by
@@ -1579,457 +1002,180 @@ theorem a1g2H_init_pb (S : Setup) (b : QueryBudget) :
     _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bernoulliRatioC,
     _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bindV]
   repeat' split
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals pb_rfl
 
 theorem a1g2H_handle_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 350000 + 2 * 350000 + 550)
-      (8 * 15 + 2 * 40 + 2 * 40)
-      (8 * 15 + 2 * 120 + 2 * 120)
+      (8 * 15 + 2 * 40 + 2 * 40) (8 * 15 + 2 * 120 + 2 * 120)
       (a1g2KindProgH S b).handle = true := by
   show authPhaseB _ _ _ (a1g2KindHandleH S b) = true
   refine authPhaseB_dispatchAuthQ 50000 15 15 350000 40 120 350000 40 120 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals pb_rfl
 
 theorem a1g2H_finish_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 250000 60 150 (a1g2KindProgH S b).finish = true := by
-  as_aux_lemma => kernel_rfl
-
-/-! ### 4c. `prfCk1KeyKindProgH` & `prfHmac1KeyKindProgH` -/
+    authPhaseB 250000 60 150 (a1g2KindProgH S b).finish = true := by pb_rfl
 
 theorem ckH_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 200 + 80) 20 20 (prfCk1KeyKindProgH S b).init = true := by
-  simp only [prfCk1KeyKindProgH]
-  refine authPhaseB_shadowInitC ?_ rfl
-  as_aux_lemma => kernel_rfl
+  simp only [prfCk1KeyKindProgH]; exact authPhaseB_shadowInitC (by pb_rfl) rfl
 
 theorem ckH_finish_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 25) 10 10 (prfCk1KeyKindProgH S b).finish = true := by
-  simp only [prfCk1KeyKindProgH]
-  refine authPhaseB_shadowFstC ?_
-  as_aux_lemma => kernel_rfl
+  simp only [prfCk1KeyKindProgH]; exact authPhaseB_shadowFstC (by pb_rfl)
 
 theorem ckH_handle_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 510000 + 2 * 760000 + 550)
-      (8 * 15 + 2 * 50 + 2 * 95)
-      (8 * 10 + 2 * 200 + 2 * 320)
+      (8 * 15 + 2 * 50 + 2 * 95) (8 * 10 + 2 * 200 + 2 * 320)
       (prfCk1KeyKindProgH S b).handle = true := by
   simp only [prfCk1KeyKindProgH, prfCkKindHandleC]
   refine authPhaseB_dispatchAuthQ 50000 15 10 510000 50 200 760000 95 320 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBind2C (L1 := 450310) (S1 := 40) (Q1 := 180)
-      (L2 := 40000) (S2 := 5) (Q2 := 15) (L3 := 19520) (S3 := 5) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 450000) (S := 40) (Q := 180) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBind2C (L1 := 450310) (S1 := 40) (Q1 := 180)
-      (L2 := 40000) (S2 := 5) (Q2 := 15) (L3 := 19520) (S3 := 5) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 450000) (S := 40) (Q := 180) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBind2C (L1 := 700310) (S1 := 85) (Q1 := 300)
-      (L2 := 40000) (S2 := 5) (Q2 := 15) (L3 := 19520) (S3 := 5) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 700000) (S := 85) (Q := 300) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBind2C (L1 := 700310) (S1 := 85) (Q1 := 300)
-      (L2 := 40000) (S2 := 5) (Q2 := 15) (L3 := 19520) (S3 := 5) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 700000) (S := 85) (Q := 300) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
+  pb_4224 pb_arm 49880 15 10
+    | pb_bind2Lift 450310 40 180 450000 40000 5 15 19520 5 5
+    | pb_bind2Lift 700310 85 300 700000 40000 5 15 19520 5 5
 
 theorem hmH_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 200 + 80) 20 20 (prfHmac1KeyKindProgH S b).init = true := by
-  simp only [prfHmac1KeyKindProgH]
-  refine authPhaseB_shadowInitC ?_ rfl
-  as_aux_lemma => kernel_rfl
+  simp only [prfHmac1KeyKindProgH]; exact authPhaseB_shadowInitC (by pb_rfl) rfl
 
 theorem hmH_finish_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 25) 10 10 (prfHmac1KeyKindProgH S b).finish = true := by
-  simp only [prfHmac1KeyKindProgH]
-  refine authPhaseB_shadowFstC ?_
-  as_aux_lemma => kernel_rfl
+  simp only [prfHmac1KeyKindProgH]; exact authPhaseB_shadowFstC (by pb_rfl)
 
 theorem hmH_handle_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 490000 + 2 * 490000 + 550)
-      (8 * 15 + 2 * 55 + 2 * 55)
-      (8 * 10 + 2 * 115 + 2 * 115)
+      (8 * 15 + 2 * 55 + 2 * 55) (8 * 10 + 2 * 115 + 2 * 115)
       (prfHmac1KeyKindProgH S b).handle = true := by
   simp only [prfHmac1KeyKindProgH, prfHmacKindHandleC]
   refine authPhaseB_dispatchAuthQ 50000 15 10 490000 55 115 490000 55 115 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 450310) (S1 := 45) (Q1 := 100)
-      (L2 := 39530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftPrfHmac1 (L := 450000) (S := 45) (Q := 100) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 450310) (S1 := 45) (Q1 := 100)
-      (L2 := 39530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftPrfHmac1 (L := 450000) (S := 45) (Q := 100) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 450310) (S1 := 45) (Q1 := 100)
-      (L2 := 39530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftPrfHmac1 (L := 450000) (S := 45) (Q := 100) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 450310) (S1 := 45) (Q1 := 100)
-      (L2 := 39530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftPrfHmac1 (L := 450000) (S := 45) (Q := 100) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-
-/-! ### 4d. Two-stage `shcrAuth1KeyKindProgH` & `aeadCpa1KeyKindProgH` -/
+  pb_4224 pb_arm 49880 15 10
+    | pb_bindLift authPhaseB_liftPrfHmac1 450310 45 100 450000 300 39530 10 15
+    | pb_bindLift authPhaseB_liftPrfHmac1 450310 45 100 450000 300 39530 10 15
 
 theorem shcrAH_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (25000 + 5000 + 6) (25 + 5) (20 + 5) (shcrAuth1KeyKindProgH S b).init = true := by
-  simp only [shcrAuth1KeyKindProgH, shcrKindInitC,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC]
-  refine authPhaseB_bind (L1 := 25000) (S1 := 25) (Q1 := 20)
-    (L2 := 5000) (S2 := 5) (Q2 := 5) ?_ ?_
-  · split <;> as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
+  simp only [shcrAuth1KeyKindProgH, shcrKindInitC, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC]
+  pb_b 25000 25 20 5000 5 5
+  · split <;> pb_rfl
+  · pb_rfl
 
 theorem shcrAH_chDone_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 10000 5 5 (shcrAuth1KeyKindProgH S b).chDone = true := by
-  as_aux_lemma => kernel_rfl
+    authPhaseB 10000 5 5 (shcrAuth1KeyKindProgH S b).chDone = true := by pb_rfl
 
 theorem shcrAH_resume_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB (250310 + 40000 + 6) (30 + 10) (80 + 15)
-      (shcrAuth1KeyKindProgH S b).resume = true := by
+    authPhaseB (250310 + 40000 + 6) (30 + 10) (80 + 15) (shcrAuth1KeyKindProgH S b).resume = true := by
   simp only [shcrAuth1KeyKindProgH, shcrKindResumeC]
-  refine authPhaseB_bind (L1 := 250310) (S1 := 30) (Q1 := 80)
-    (L2 := 40000) (S2 := 10) (Q2 := 15) ?_ ?_
-  · refine authPhaseB_liftAuthPrim1 (L := 250000) (S := 30) (Q := 80) (Le := 300) ?_ ?_ <;>
-      as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
+  pb_b 250310 30 80 40000 10 15
+  · pb_l1 250000 30 80
+  · pb_rfl
 
 theorem shcrAH_finish_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 10000 5 5 (shcrAuth1KeyKindProgH S b).finish = true := by
-  as_aux_lemma => kernel_rfl
-
-private theorem authPhaseB_dispatchAuthQ_spk {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    (Ls Ss Qs L3 S3 Q3 Lsd Ssd Qsd Lrv Srv Qrv : Nat)
-    {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
-    {qE : Expr pqAtomicOps Γ authQueryAtomicTy}
-    {a1 : Comp pqAtomicOps I _ out} {a2 : Comp pqAtomicOps I _ out}
-    {a3 : Comp pqAtomicOps I _ out} {a4 : Comp pqAtomicOps I _ out}
-    {a5 : Comp pqAtomicOps I _ out} {a6 : Comp pqAtomicOps I _ out}
-    {a7 : Comp pqAtomicOps I _ out} {a8 : Comp pqAtomicOps I _ out}
-    {a9 : Comp pqAtomicOps I _ out} {a10 : Comp pqAtomicOps I _ out}
-    {a11 : Comp pqAtomicOps I _ out} {a12 : Comp pqAtomicOps I _ out}
-    (hq : exprLenB 30 qE = true)
-    (h1 : authPhaseB Ls Ss Qs a1 = true) (h2 : authPhaseB Ls Ss Qs a2 = true)
-    (h3 : authPhaseB L3 S3 Q3 a3 = true) (h4 : authPhaseB Ls Ss Qs a4 = true)
-    (h5 : authPhaseB Lsd Ssd Qsd a5 = true) (h6 : authPhaseB Lsd Ssd Qsd a6 = true)
-    (h7 : authPhaseB Lrv Srv Qrv a7 = true) (h8 : authPhaseB Lrv Srv Qrv a8 = true)
-    (h9 : authPhaseB Ls Ss Qs a9 = true) (h10 : authPhaseB Ls Ss Qs a10 = true)
-    (h11 : authPhaseB Ls Ss Qs a11 = true) (h12 : authPhaseB Ls Ss Qs a12 = true) :
-    authPhaseB (7 * Ls + L3 + 2 * Lsd + 2 * Lrv + 550)
-      (7 * Ss + S3 + 2 * Ssd + 2 * Srv)
-      (7 * Qs + Q3 + 2 * Qsd + 2 * Qrv)
-      (dispatchAuthQ qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12) = true := by
-  have lq := of_exprLenB hq
-  obtain ⟨l1, s1, q1⟩ := of_authPhaseB h1; obtain ⟨l2, s2, q2⟩ := of_authPhaseB h2
-  obtain ⟨l3, s3, q3⟩ := of_authPhaseB h3; obtain ⟨l4, s4, q4⟩ := of_authPhaseB h4
-  obtain ⟨l5, s5, q5⟩ := of_authPhaseB h5; obtain ⟨l6, s6, q6⟩ := of_authPhaseB h6
-  obtain ⟨l7, s7, q7⟩ := of_authPhaseB h7; obtain ⟨l8, s8, q8⟩ := of_authPhaseB h8
-  obtain ⟨l9, s9, q9⟩ := of_authPhaseB h9; obtain ⟨l10, s10, q10⟩ := of_authPhaseB h10
-  obtain ⟨l11, s11, q11⟩ := of_authPhaseB h11; obtain ⟨l12, s12, q12⟩ := of_authPhaseB h12
-  exact mk_authPhaseB
-    (by simp only [dispatchAuthQ, pqAuthTightCompLen, pqAuthTightExprLen, Expr.v0,
-          pqAuthTightCompLen_rename]; omega)
-    (by simp only [dispatchAuthQ, compSamps, compSamps_rename]; omega)
-    (by simp only [dispatchAuthQ, compQueries, compQueries_rename]; omega)
+    authPhaseB 10000 5 5 (shcrAuth1KeyKindProgH S b).finish = true := by pb_rfl
 
 theorem shcrAH_handlePre_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (7 * 50000 + 250000 + 2 * 480000 + 2 * 480000 + 550)
-      (7 * 15 + 70 + 2 * 60 + 2 * 60)
-      (7 * 10 + 140 + 2 * 180 + 2 * 180)
+      (7 * 15 + 70 + 2 * 60 + 2 * 60) (7 * 10 + 140 + 2 * 180 + 2 * 180)
       (shcrAuth1KeyKindProgH S b).handlePre = true := by
   simp only [shcrAuth1KeyKindProgH, shcrKindHandlePreC]
   refine authPhaseB_dispatchAuthQ_spk 50000 15 10 250000 70 140 480000 60 180 480000 60 180 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 210310) (S1 := 30) (Q1 := 80)
-      (L2 := 269684) (S2 := 30) (Q2 := 100) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 210000) (S := 30) (Q := 80) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · refine authPhaseB_caseOpt (L0 := 30) (L1 := 264633) (S1 := 28) (Q1 := 98)
-        (L2 := 5000) (S2 := 2) (Q2 := 2) rfl ?_ ?_
-      · refine authPhaseB_bind (L1 := 263627) (S1 := 27) (Q1 := 97)
-          (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-        · refine authPhaseB_bind (L1 := 220310) (S1 := 20) (Q1 := 85)
-            (L2 := 43311) (S2 := 7) (Q2 := 12) ?_ ?_
-          · refine authPhaseB_liftAuthPrim1 (L := 220000) (S := 20) (Q := 85) (Le := 300) ?_ ?_ <;>
-              as_aux_lemma => kernel_rfl
-          · as_aux_lemma => kernel_rfl
-        · as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 210310) (S1 := 30) (Q1 := 80)
-      (L2 := 269684) (S2 := 30) (Q2 := 100) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 210000) (S := 30) (Q := 80) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · refine authPhaseB_caseOpt (L0 := 30) (L1 := 264633) (S1 := 28) (Q1 := 98)
-        (L2 := 5000) (S2 := 2) (Q2 := 2) rfl ?_ ?_
-      · refine authPhaseB_bind (L1 := 263627) (S1 := 27) (Q1 := 97)
-          (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-        · refine authPhaseB_bind (L1 := 220310) (S1 := 20) (Q1 := 85)
-            (L2 := 43311) (S2 := 7) (Q2 := 12) ?_ ?_
-          · refine authPhaseB_liftAuthPrim1 (L := 220000) (S := 20) (Q := 85) (Le := 300) ?_ ?_ <;>
-              as_aux_lemma => kernel_rfl
-          · as_aux_lemma => kernel_rfl
-        · as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 478994) (S1 := 59) (Q1 := 179)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-        (L2 := 48678) (S2 := 9) (Q2 := 14) ?_ ?_
-      · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-          as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 478994) (S1 := 59) (Q1 := 179)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-        (L2 := 48678) (S2 := 9) (Q2 := 14) ?_ ?_
-      · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-          as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
+  pb_4224 pb_rfl
+    | (pb_b 210310 30 80 269684 30 100
+       · pb_l1 210000 30 80
+       · refine authPhaseB_caseOpt (L0 := 30) (L1 := 264633) (S1 := 28) (Q1 := 98)
+           (L2 := 5000) (S2 := 2) (Q2 := 2) rfl ?_ (by pb_rfl)
+         pb_b 263627 27 97 1000 1 1
+         · pb_b 220310 20 85 43311 7 12
+           · pb_l1 220000 20 85
+           · pb_rfl
+         · pb_rfl)
+    | (pb_b 478994 59 179 1000 1 1
+       · pb_b 430310 50 165 48678 9 14
+         · pb_l1 430000 50 165
+         · pb_rfl
+       · pb_rfl)
 
 theorem shcrAH_handlePost_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (7 * 50000 + 250000 + 2 * 480000 + 2 * 480000 + 550)
-      (7 * 15 + 70 + 2 * 60 + 2 * 60)
-      (7 * 10 + 140 + 2 * 180 + 2 * 180)
+      (7 * 15 + 70 + 2 * 60 + 2 * 60) (7 * 10 + 140 + 2 * 180 + 2 * 180)
       (shcrAuth1KeyKindProgH S b).handlePost = true := by
   simp only [shcrAuth1KeyKindProgH, shcrKindHandlePostC]
   refine authPhaseB_dispatchAuthQ_spk 50000 15 10 250000 70 140 480000 60 180 480000 60 180 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-      (L2 := 49684) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-      (L2 := 49684) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-      (L2 := 49684) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 430310) (S1 := 50) (Q1 := 165)
-      (L2 := 49684) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 165) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
-  · as_aux_lemma => kernel_rfl
+  pb_4224 pb_rfl
+    | (pb_b 430310 50 165 49684 10 15
+       · pb_l1 430000 50 165
+       · pb_rfl)
+    | (pb_b 430310 50 165 49684 10 15
+       · pb_l1 430000 50 165
+       · pb_rfl)
 
 theorem cpaH_init_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 200 + 80) 20 20 (aeadCpa1KeyKindProgH S b).init = true := by
-  simp only [aeadCpa1KeyKindProgH]
-  refine authPhaseB_shadowInitC ?_ rfl
-  as_aux_lemma => kernel_rfl
+  simp only [aeadCpa1KeyKindProgH]; exact authPhaseB_shadowInitC (by pb_rfl) rfl
 
 theorem cpaH_chDone_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (10000 + 25) 5 5 (aeadCpa1KeyKindProgH S b).chDone = true := by
-  simp only [aeadCpa1KeyKindProgH]
-  refine authPhaseB_shadowFstC ?_
-  as_aux_lemma => kernel_rfl
+  simp only [aeadCpa1KeyKindProgH]; exact authPhaseB_shadowFstC (by pb_rfl)
 
 theorem cpaH_resume_pb (S : Setup) (b : QueryBudget) :
-    authPhaseB 60000 30 30 (aeadCpa1KeyKindProgH S b).resume = true := by
-  as_aux_lemma => kernel_rfl
+    authPhaseB 60000 30 30 (aeadCpa1KeyKindProgH S b).resume = true := by pb_rfl
 
 theorem cpaH_finish_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (20000 + 25) 5 5 (aeadCpa1KeyKindProgH S b).finish = true := by
-  simp only [aeadCpa1KeyKindProgH]
-  refine authPhaseB_shadowFstC ?_
-  as_aux_lemma => kernel_rfl
+  simp only [aeadCpa1KeyKindProgH]; exact authPhaseB_shadowFstC (by pb_rfl)
 
 theorem cpaH_handlePre_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 480000 + 2 * 480000 + 550)
-      (8 * 15 + 2 * 60 + 2 * 60)
-      (8 * 10 + 2 * 120 + 2 * 120)
+      (8 * 15 + 2 * 60 + 2 * 60) (8 * 10 + 2 * 120 + 2 * 120)
       (aeadCpa1KeyKindProgH S b).handlePre = true := by
   simp only [aeadCpa1KeyKindProgH, cpaKindHandlePreC]
   refine authPhaseB_dispatchAuthQ 50000 15 10 480000 60 120 480000 60 120 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 1000) (S1 := 1) (Q1 := 1)
-      (L2 := 478994) (S2 := 59) (Q2 := 119) ?_ ?_
-    · as_aux_lemma => kernel_rfl
-    · refine authPhaseB_bind (L1 := 1000) (S1 := 1) (Q1 := 1)
-        (L2 := 477988) (S2 := 58) (Q2 := 118) ?_ ?_
-      · as_aux_lemma => kernel_rfl
-      · refine authPhaseB_bind (L1 := 420310) (S1 := 48) (Q1 := 105)
-          (L2 := 57672) (S2 := 10) (Q2 := 13) ?_ ?_
-        · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-            as_aux_lemma => kernel_rfl
-        · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 1000) (S1 := 1) (Q1 := 1)
-      (L2 := 478994) (S2 := 59) (Q2 := 119) ?_ ?_
-    · as_aux_lemma => kernel_rfl
-    · refine authPhaseB_bind (L1 := 1000) (S1 := 1) (Q1 := 1)
-        (L2 := 477988) (S2 := 58) (Q2 := 118) ?_ ?_
-      · as_aux_lemma => kernel_rfl
-      · refine authPhaseB_bind (L1 := 420310) (S1 := 48) (Q1 := 105)
-          (L2 := 57672) (S2 := 10) (Q2 := 13) ?_ ?_
-        · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-            as_aux_lemma => kernel_rfl
-        · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 478994) (S1 := 59) (Q1 := 119)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · unfold cpaRecvArmC
-      refine authPhaseB_shadowBind2C (L1 := 420310) (S1 := 48) (Q1 := 105)
-        (L2 := 40000) (S2 := 8) (Q2 := 10) (L3 := 18514) (S3 := 3) (Q3 := 4) ?_ ?_ ?_
-      · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-          as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 478994) (S1 := 59) (Q1 := 119)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · unfold cpaRecvArmC
-      refine authPhaseB_shadowBind2C (L1 := 420310) (S1 := 48) (Q1 := 105)
-        (L2 := 40000) (S2 := 8) (Q2 := 10) (L3 := 18514) (S3 := 3) (Q3 := 4) ?_ ?_ ?_
-      · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-          as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-      · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_bind (L1 := 48994) (S1 := 14) (Q1 := 9)
-      (L2 := 1000) (S2 := 1) (Q2 := 1) ?_ ?_
-    · refine authPhaseB_shadowArmC (L := 48874) (S := 14) (Q := 9) ?_; as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
+  pb_4224 (pb_b 48994 14 9 1000 1 1
+           · pb_arm 48874 14 9
+           · pb_rfl)
+    | (pb_b 1000 1 1 478994 59 119
+       · pb_rfl
+       · pb_b 1000 1 1 477988 58 118
+         · pb_rfl
+         · pb_b 420310 48 105 57672 10 13
+           · pb_l1 420000 48 105
+           · pb_rfl)
+    | (pb_b 478994 59 119 1000 1 1
+       · unfold cpaRecvArmC; pb_bind2Lift 420310 48 105 420000 40000 8 10 18514 3 4
+       · pb_rfl)
 
 theorem cpaH_handlePost_pb (S : Setup) (b : QueryBudget) :
     authPhaseB (8 * 50000 + 2 * 480000 + 2 * 480000 + 550)
-      (8 * 15 + 2 * 60 + 2 * 60)
-      (8 * 10 + 2 * 120 + 2 * 120)
+      (8 * 15 + 2 * 60 + 2 * 60) (8 * 10 + 2 * 120 + 2 * 120)
       (aeadCpa1KeyKindProgH S b).handlePost = true := by
   simp only [aeadCpa1KeyKindProgH, cpaKindHandlePostC]
   refine authPhaseB_dispatchAuthQ 50000 15 10 480000 60 120 480000 60 120 rfl
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 430310) (S1 := 50) (Q1 := 105)
-      (L2 := 49530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 105) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowBindC (L1 := 430310) (S1 := 50) (Q1 := 105)
-      (L2 := 49530) (S2 := 10) (Q2 := 15) ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 430000) (S := 50) (Q := 105) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · unfold cpaRecvArmC
-    refine authPhaseB_shadowBind2C (L1 := 420310) (S1 := 48) (Q1 := 105)
-      (L2 := 40000) (S2 := 8) (Q2 := 10) (L3 := 19520) (S3 := 4) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · unfold cpaRecvArmC
-    refine authPhaseB_shadowBind2C (L1 := 420310) (S1 := 48) (Q1 := 105)
-      (L2 := 40000) (S2 := 8) (Q2 := 10) (L3 := 19520) (S3 := 4) (Q3 := 5) ?_ ?_ ?_
-    · refine authPhaseB_liftAuthPrim1 (L := 420000) (S := 48) (Q := 105) (Le := 300) ?_ ?_ <;>
-        as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-    · as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
-  · refine authPhaseB_shadowArmC (L := 49880) (S := 15) (Q := 10) ?_; as_aux_lemma => kernel_rfl
+  pb_4224 pb_arm 49880 15 10
+    | pb_bindLift authPhaseB_liftAuthPrim1 430310 50 105 430000 300 49530 10 15
+    | (unfold cpaRecvArmC; pb_bind2Lift 420310 48 105 420000 40000 8 10 19520 4 5)
 
 end AuthPhaseChecker
 
-/-! ## 5. Reduction-Independent `PhaseCodeSmall22`, Per-Phase `< 2 ^ 22` Bounds, & the 7 Closers -/
+/-! ## 5. Reduction-Independent `PhaseCodeSmall22` & Per-Phase `< 2 ^ 22` Bounds -/
 
 section TightAuthClosers
 
-/-- Reduction-independent `PhaseCode` smallness at threshold `N₀ = 2 ^ 22`: once `compLen ≤ 4,150,000`
-and `compReq ≤ 2,000,000` (proved below for every phase of all 7 canonicalized `Auth` reductions),
-`cP ≤ 12,000` and `pc.dst ≤ 2 ^ 21` discharge `PhaseShiftOK (2 ^ 22)` automatically. -/
 structure PhaseCodeSmall22 (cP Wpc : Nat) (pc : PhaseCode) : Prop where
   len_le : pc.pre.length + pc.suf.length ≤ cP
   wide_le : wideSum (2 ^ 22) pc.pre + wideSum (2 ^ 22) pc.suf ≤ Wpc
   offs_le : ∀ k ∈ pc.offs, k ≤ 2 ^ 22
   dst_le : pc.dst ≤ 2 ^ 21
 
-/-- 1-stage `RedCode` bundle of `PhaseCodeSmall22`. -/
 structure RedCodeSmall22 (cP Wpc : Nat) (rc : RedCode) : Prop where
   init : PhaseCodeSmall22 cP Wpc rc.init
   step : PhaseCodeSmall22 cP Wpc rc.step
   fin : PhaseCodeSmall22 cP Wpc rc.fin
 
-/-- 2-stage `RedCode2` bundle of `PhaseCodeSmall22`. -/
 structure RedCode2Small22 (cP Wpc : Nat) (rc : RedCode2) : Prop where
   init : PhaseCodeSmall22 cP Wpc rc.init
   pre : PhaseCodeSmall22 cP Wpc rc.pre
@@ -2039,171 +1185,41 @@ structure RedCode2Small22 (cP Wpc : Nat) (rc : RedCode2) : Prop where
   fin : PhaseCodeSmall22 cP Wpc rc.fin
 
 theorem PhaseCodeSmall22.toShiftOK {cP Wpc lB rB : Nat} {pc : PhaseCode}
-    (h : PhaseCodeSmall22 cP Wpc pc) (hcP : cP ≤ 12000)
-    (hl : lB ≤ 4150000) (hr : rB ≤ 2000000) :
-    PhaseShiftOK (2 ^ 22) cP Wpc lB rB pc where
-  len_le := h.len_le
-  wide_le := h.wide_le
-  offs_le := h.offs_le
-  req_le := by have := h.dst_le; omega
-  pre_body_le := by have := h.len_le; omega
-
-private theorem redSize_le_pqRedSizeMax {S : Setup} {b : QueryBudget} {sz : Nat}
-    (hB : bits (stepCostBudget S b) ≤ 408)
-    (hsz : sz ≤ reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) + 100) :
-    sz ≤ 2 ^ 24 + 2 ^ 12 * 408 + 100 := by
-  unfold reductionSizeBudget at hsz
-  omega
-
-private theorem compReq_pqECNatReSamp_le_7_nodes {ιT ιW : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {w cap : Nat} (hw : 64 ≤ w) (hw0 : 0 < w)
-    (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w hw0) (Sr : PqIfaceQuerySer B w)
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps (reSampI I f) Γ t) :
-    compReq (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap) cm ≤ 7 * compNodes cm :=
-  compReq_le_nodes (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap) (by decide)
-    (pqAuthEMF_extR w hw) (pqECNatReSamp_extRC w hw0 f hI Sr cap) cm
-
-/-! ### Generic `P0`-opaque 1-stage & 2-stage canonicalized phase + `descBits` helpers -/
+    (h : PhaseCodeSmall22 cP Wpc pc) (hcP : cP ≤ 12000) (hl : lB ≤ 4150000) (hr : rB ≤ 2000000) :
+    PhaseShiftOK (2 ^ 22) cP Wpc lB rB pc :=
+  ⟨h.len_le, h.wide_le, h.offs_le, by have := h.dst_le; omega, by have := h.len_le; omega⟩
 
 private theorem generic_phase_le {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
     {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
     [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
     {B : PqIfaceAnsBridge I W} {w cap Klen L0 S0 Q0 N0 Lcap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w hw0)
-    (Sr : PqIfaceQuerySer B w)
-    {Γ₀ Γ₁ : List (Ty pqAtomicSig)} {t₀ t₁ : Ty pqAtomicSig}
+    (Sr : PqIfaceQuerySer B w) {Γ₀ Γ₁ : List (Ty pqAtomicSig)} {t₀ t₁ : Ty pqAtomicSig}
     (c0 : Comp pqAtomicOps I Γ₀ t₀) (c1 : Comp pqAtomicOps I Γ₁ t₁)
     (hN : compNodes c1 ≤ compNodes c0 + 25 * compQueries c0)
     (hT : pqAuthTightCompLen c1 ≤ pqAuthTightCompLen c0 + Klen * compQueries c0)
-    (hPB : authPhaseB L0 S0 Q0 c0 = true)
-    (hNB : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N0 c0 = true)
-    (hLcap : L0 + Klen * Q0 ≤ Lcap) (hRcap : 7 * (N0 + 25 * Q0) ≤ 2000000) :
+    (hPB : authPhaseB L0 S0 Q0 c0 = true) (hNB : compNB N0 c0 = true)
+    (hLcap : L0 + Klen * Q0 ≤ Lcap := by decide) (hRcap : 7 * (N0 + 25 * Q0) ≤ 2000000 := by decide) :
     compLen (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap) (reSampC f c1) ≤ Lcap ∧
       compReq (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap) (reSampC f c1) ≤ 2000000 := by
-  obtain ⟨pL, _, pQ⟩ := of_authPhaseB hPB
-  have mN := compNodes_le_of_nb hNB
+  obtain ⟨pL, _, pQ⟩ := of_authPhaseB hPB; have mN := compNodes_le_of_nb hNB
   have cL := compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr (reSampC f c1)
-  have cR := compReq_pqECNatReSamp_le_7_nodes (cap := cap) hw hw0 f hI Sr (reSampC f c1)
-  simp only [pqAuthTightCompLen_reSampC] at cL
-  simp only [compNodes_reSampC] at cR
-  have h1 : pqAuthTightCompLen c1 ≤ L0 + Klen * Q0 :=
-    le_trans hT (Nat.add_le_add pL (Nat.mul_le_mul_left _ pQ))
-  have h2 : compNodes c1 ≤ N0 + 25 * Q0 :=
-    le_trans hN (Nat.add_le_add mN (Nat.mul_le_mul_left _ pQ))
+  have cR := compReq_le_nodes (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap) (by decide)
+    (pqAuthEMF_extR w hw) (pqECNatReSamp_extRC w hw0 f hI Sr cap) (reSampC f c1)
+  simp only [pqAuthTightCompLen_reSampC] at cL; simp only [compNodes_reSampC] at cR
+  have := Nat.mul_le_mul_left Klen pQ; have := Nat.mul_le_mul_left 25 pQ
   exact ⟨by omega, by omega⟩
 
-private def CanonCompStats {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ₀ Γ₁ : List (Ty pqAtomicSig)} {t₀ t₁ : Ty pqAtomicSig}
-    (Ksz Klen : Nat) (c0 : Comp pqAtomicOps I Γ₀ t₀) (c1 : Comp pqAtomicOps I Γ₁ t₁) : Prop :=
-  compSamps c1 = compSamps c0 ∧
-    compQueries c1 = compQueries c0 ∧
-    c1.size ≤ c0.size + Ksz * compQueries c0 ∧
-    compNodes c1 ≤ compNodes c0 + 25 * compQueries c0 ∧
-    pqAuthTightCompLen c1 ≤ pqAuthTightCompLen c0 + Klen * compQueries c0
+private theorem authPrim_phase_le (W : CanonWidths) {w cap : Nat} (hw : 64 ≤ w) (hw0 : 0 < w)
+    {Γ t L0 S0 Q0 N0 Lcap} (c : Comp pqAtomicOps pqAuthPrimIface Γ t)
+    (pb : authPhaseB L0 S0 Q0 c = true) (nb : compNB N0 c = true)
+    (hL : L0 + 500 * Q0 ≤ Lcap := by decide) (hR : 7 * (N0 + 25 * Q0) ≤ 2000000 := by decide) :
+    compLen (pqAuthEMF w) (pqECNatAuthPrim w hw0 cap) (reSampC (pqBaseSampFn w hw0) (canonAuthPrimC W c)) ≤ Lcap ∧
+      compReq (pqAuthEMF w) (pqECNatAuthPrim w hw0 cap) (reSampC (pqBaseSampFn w hw0) (canonAuthPrimC W c)) ≤ 2000000 := by
+  dsimp only [pqECNatAuthPrim]
+  exact generic_phase_le (cap := cap) hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0)
+    c _ (canonAuthPrimC_stats W c).2.2.2.1 (canonAuthPrimC_stats W c).2.2.2.2 pb nb hL hR
 
-private theorem hI_sigDdh (w : Nat) (hw0 : 0 < w) :
-    (reSampI pqAuthSigAndDdhIface (pqBaseSampFn w hw0)).smp = pqSampR w hw0 := rfl
-private theorem hEC_sigDdh (w cap : Nat) (hw0 : 0 < w) :
-    pqECNatAuthSigDdh w hw0 cap =
-      pqECNatReSamp w hw0 (pqBaseSampFn w hw0) (hI_sigDdh w hw0) (pqAuthSigDdhQuerySer hw0) cap := rfl
-
-private theorem generic_res1_desc_30 {ιT ιW κ : Type} {T : OracleSpec ιT}
-    {I : Iface pqAtomicSig T} {W : OracleSpec ιW} [MainSecurity.BitCodec W.Domain]
-    [MainSecurity.BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-    {rIn aIn aOut out : Ty pqAtomicSig}
-    {S : Setup} {b : QueryBudget} (hB : bits (stepCostBudget S b) ≤ 408)
-    {N w cap cP Wpc : Nat} (Bm : Nat)
-    (hw : 64 ≤ w) (hw192 : w ≤ 192) (hw0 : 0 < w)
-    (hNw : N < 2 ^ w) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
-    (f : SampFn I) (hI : (reSampI I f).smp = pqSampR w hw0) (Sr : PqIfaceQuerySer B w)
-    (EC : ExtCodeC pqAtomicOps (reSampI I f))
-    (hEC : EC = pqECNatReSamp w hw0 f hI Sr cap)
-    (P0 P1 : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out)
-    {Ksz Klen : Nat}
-    (st1 : CanonCompStats Ksz Klen P0.init P1.init)
-    (st2 : CanonCompStats Ksz Klen P0.handle P1.handle)
-    (st3 : CanonCompStats Ksz Klen P0.finish P1.finish)
-    (rc : RedCode) (ks : List Nat) (hcP : cP ≤ 12000) (hWpc : Wpc ≤ 20 * 386)
-    (hrc : RedCodeSmall22 cP Wpc rc)
-    {L1 S1 Q1 N1 L2 S2 Q2 N2 L3 S3 Q3 N3 : Nat}
-    (pb1 : authPhaseB L1 S1 Q1 P0.init = true)
-    (pb2 : authPhaseB L2 S2 Q2 P0.handle = true)
-    (pb3 : authPhaseB L3 S3 Q3 P0.finish = true)
-    (nb1 : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N1 P0.init = true)
-    (nb2 : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N2 P0.handle = true)
-    (nb3 : Computational.Proofs.WordRAM.Compile.PqMFNodesKeyInd.compNB N3 P0.finish = true)
-    (hSz0 : P0.size ≤ reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) + 100)
-    (hc1 : L1 + Klen * Q1 ≤ 4150000) (hr1 : 7 * (N1 + 25 * Q1) ≤ 2000000)
-    (hc2 : L2 + Klen * Q2 ≤ 4150000) (hr2 : 7 * (N2 + 25 * Q2) ≤ 2000000)
-    (hc3 : L3 + Klen * Q3 ≤ 4150000) (hr3 : 7 * (N3 + 25 * Q3) ≤ 2000000)
-    (hTotL : (L1 + L2 + L3) + Klen * (Q1 + Q2 + Q3) ≤ 7000000)
-    (hTotS : S1 + S2 + S3 ≤ 1500) (hTotQ : Q1 + Q2 + Q3 ≤ 2500)
-    (hTotSz : Ksz * (Q1 + Q2 + Q3) + 100 ≤ 200000) :
-    (withKindFuels
-        (compileRedB Bm w (pqAuthEMF w) EC (reSampR (I := I) f P1) rc)
-        ks).descBits ≤ 2 ^ 30 ∧
-      256 * (withKindFuels
-        (compileRedB Bm w (pqAuthEMF w) EC (reSampR (I := I) f P1) rc)
-        ks).descBits ≤ 2 ^ 38 := by
-  subst hEC
-  obtain ⟨s1, q1, sz1, n1, t1⟩ := st1
-  obtain ⟨s2, q2, sz2, n2, t2⟩ := st2
-  obtain ⟨s3, q3, sz3, n3, t3⟩ := st3
-  obtain ⟨pl1, pr1⟩ := generic_phase_le (cap := cap) hw hw0 f hI Sr P0.init P1.init n1 t1 pb1 nb1 hc1 hr1
-  obtain ⟨pl2, pr2⟩ := generic_phase_le (cap := cap) hw hw0 f hI Sr P0.handle P1.handle n2 t2 pb2 nb2 hc2 hr2
-  obtain ⟨pl3, pr3⟩ := generic_phase_le (cap := cap) hw hw0 f hI Sr P0.finish P1.finish n3 t3 pb3 nb3 hc3 hr3
-  have hShift : RedCodeShiftOK (pqAuthEMF w) (pqECNatReSamp w hw0 f hI Sr cap)
-      (reSampR (I := I) f P1) (2 ^ 22) cP Wpc rc :=
-    ⟨hrc.init.toShiftOK hcP pl1 pr1, hrc.step.toShiftOK hcP pl2 pr2, hrc.fin.toShiftOK hcP pl3 pr3⟩
-  obtain ⟨p1L, p1S, p1Q⟩ := of_authPhaseB pb1
-  obtain ⟨p2L, p2S, p2Q⟩ := of_authPhaseB pb2
-  obtain ⟨p3L, p3S, p3Q⟩ := of_authPhaseB pb3
-  have hSzMax := redSize_le_pqRedSizeMax hB hSz0
-  have mL1 : Klen * compQueries P0.init ≤ Klen * Q1 := Nat.mul_le_mul_left _ p1Q
-  have mL2 : Klen * compQueries P0.handle ≤ Klen * Q2 := Nat.mul_le_mul_left _ p2Q
-  have mL3 : Klen * compQueries P0.finish ≤ Klen * Q3 := Nat.mul_le_mul_left _ p3Q
-  have mZ1 : Ksz * compQueries P0.init ≤ Ksz * Q1 := Nat.mul_le_mul_left _ p1Q
-  have mZ2 : Ksz * compQueries P0.handle ≤ Ksz * Q2 := Nat.mul_le_mul_left _ p2Q
-  have mZ3 : Ksz * compQueries P0.finish ≤ Ksz * Q3 := Nat.mul_le_mul_left _ p3Q
-  exact res1_desc_pqAuthECNat_30 Bm hw hw192 hNw hwc hcap f hI Sr
-    (reSampR (I := I) f P1) rc ks hcP hWpc hShift
-    (by dsimp only [pqAuthTightRed1Len, reSampR]
-        simp only [pqAuthTightCompLen_reSampC]
-        have : Klen * Q1 + Klen * Q2 + Klen * Q3 = Klen * (Q1 + Q2 + Q3) := by ring
-        omega)
-    (by dsimp only [redSamps1, reSampR]
-        simp only [compSamps_reSampC]; omega)
-    (by dsimp only [redQueries1, reSampR]
-        simp only [compQueries_reSampC]; omega)
-    (by rw [size_reSampR]; unfold CostedReduction.size at hSzMax ⊢
-        have : Ksz * Q1 + Ksz * Q2 + Ksz * Q3 = Ksz * (Q1 + Q2 + Q3) := by ring
-        omega)
-
-/-! ### Per-phase `(compLen ≤ 4,150,000, compReq ≤ 2,000,000)` (`< 2 ^ 22`) -/
-
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized `a1g2H`. -/
-theorem a1g2H_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
-    (hw : 64 ≤ w) (hw0 : 0 < w) :
-    let R := reSampR (pqBaseSampFn w hw0) (canonAuthSigDdhR W (clampIn1 (a1g2KindProgH S b)))
-    let EC := pqECNatAuthSigDdh w hw0 cap
-    (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handle ≤ 2200000 ∧ compReq (pqAuthEMF w) EC R.handle ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.finish ≤ 350000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  ⟨generic_phase_le hw hw0 _ rfl (pqAuthSigDdhQuerySer hw0) _ _
-      (canonAuthSigDdhC_stats W _).2.2.2.1 (canonAuthSigDdhC_stats W _).2.2.2.2
-      (authPhaseB_clampPhase1 (a1g2H_init_pb S b)) (compNB_clampPhase1 (a1g2H_init_nb S b))
-      (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthSigDdhQuerySer hw0) _ _
-      (canonAuthSigDdhC_stats W _).2.2.2.1 (canonAuthSigDdhC_stats W _).2.2.2.2
-      (a1g2H_handle_pb S b) (a1g2H_handle_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthSigDdhQuerySer hw0) _ _
-      (canonAuthSigDdhC_stats W _).2.2.2.1 (canonAuthSigDdhC_stats W _).2.2.2.2
-      (a1g2H_finish_pb S b) (a1g2H_finish_nb S b) (by decide) (by decide)⟩
-
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized `ckH`. -/
 theorem ckH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR (pqBaseSampFn w hw0) (canonAuthPrimR W (clampIn1 (prfCk1KeyKindProgH S b)))
@@ -2211,19 +1227,30 @@ theorem ckH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : N
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.handle ≤ 3600000 ∧ compReq (pqAuthEMF w) EC R.handle ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  ⟨generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (authPhaseB_clampPhase1 (ckH_init_pb S b)) (compNB_clampPhase1 (ckH_init_nb S b))
-      (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (ckH_handle_pb S b) (ckH_handle_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (ckH_finish_pb S b) (ckH_finish_nb S b) (by decide) (by decide)⟩
+  ⟨authPrim_phase_le W hw hw0 _ (authPhaseB_clampPhase1 (ckH_init_pb S b)) (compNB_clampPhase1 (ckH_init_nb S b)),
+   authPrim_phase_le W hw hw0 _ (ckH_handle_pb S b) (ckH_handle_nb S b),
+   authPrim_phase_le W hw hw0 _ (ckH_finish_pb S b) (ckH_finish_nb S b)⟩
 
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized `mkH`
-(`handle` `compLen ≤ 4,150,000 < 2 ^ 22 - 12,000`, `compReq ≤ 2,000,000`). -/
+private theorem prfMk_phase_le (W : CanonWidths) {w cap : Nat} (hw : 64 ≤ w) (hw6 : 6 ≤ w) (hw0 : 0 < w)
+    {Γ t L0 S0 Q0 N0 Lcap} (c : Comp pqAtomicOps pqPrfMkIface Γ t)
+    (pb : authPhaseB L0 S0 Q0 c = true) (nb : compNB N0 c = true)
+    (hL : L0 + 675 * Q0 ≤ Lcap := by decide) (hR : 7 * (N0 + 25 * Q0) ≤ 2000000 := by decide) :
+    compLen (pqAuthEMF w) (pqECNatPrfMk w hw6 cap) (reSampC (pqBaseSampFn w hw0) (canonPrfMkC W c)) ≤ Lcap ∧
+      compReq (pqAuthEMF w) (pqECNatPrfMk w hw6 cap) (reSampC (pqBaseSampFn w hw0) (canonPrfMkC W c)) ≤ 2000000 := by
+  dsimp only [pqECNatPrfMk]
+  exact generic_phase_le (cap := cap) hw hw0 (pqBaseSampFn w hw0) rfl (pqPrfMkQuerySer hw6) c _
+    (canonPrfMkC_stats W c).2.2.2.1 (canonPrfMkC_stats W c).2.2.2.2 pb nb hL hR
+
+private theorem prfHmac_phase_le (W : CanonWidths) {w cap : Nat} (hw : 64 ≤ w) (hw0 : 0 < w)
+    {Γ t L0 S0 Q0 N0 Lcap} (c : Comp pqAtomicOps pqPrfHmacIface Γ t)
+    (pb : authPhaseB L0 S0 Q0 c = true) (nb : compNB N0 c = true)
+    (hL : L0 + 500 * Q0 ≤ Lcap := by decide) (hR : 7 * (N0 + 25 * Q0) ≤ 2000000 := by decide) :
+    compLen (pqAuthEMF w) (pqECNatPrfHmac w hw0 cap) (reSampC (pqBaseSampFn w hw0) (canonPrfHmacC W c)) ≤ Lcap ∧
+      compReq (pqAuthEMF w) (pqECNatPrfHmac w hw0 cap) (reSampC (pqBaseSampFn w hw0) (canonPrfHmacC W c)) ≤ 2000000 := by
+  dsimp only [pqECNatPrfHmac]
+  exact generic_phase_le (cap := cap) hw hw0 (pqBaseSampFn w hw0) rfl (pqPrfHmacQuerySer hw0) c _
+    (canonPrfHmacC_stats W c).2.2.2.1 (canonPrfHmacC_stats W c).2.2.2.2 pb nb hL hR
+
 theorem mkH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw6 : 6 ≤ w) (hw0 : 0 < w) :
     let R := reSampR (pqBaseSampFn w hw0) (canonPrfMkR W (prfMsgKeys1KeyKindProgH S b))
@@ -2231,17 +1258,10 @@ theorem mkH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : N
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.handle ≤ 4150000 ∧ compReq (pqAuthEMF w) EC R.handle ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  ⟨generic_phase_le hw hw0 _ rfl (pqPrfMkQuerySer hw6) _ _
-      (canonPrfMkC_stats W _).2.2.2.1 (canonPrfMkC_stats W _).2.2.2.2
-      (mkH_init_pb S b) (mkH_init_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqPrfMkQuerySer hw6) _ _
-      (canonPrfMkC_stats W _).2.2.2.1 (canonPrfMkC_stats W _).2.2.2.2
-      (mkH_handle_pb S b) (mkH_handle_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqPrfMkQuerySer hw6) _ _
-      (canonPrfMkC_stats W _).2.2.2.1 (canonPrfMkC_stats W _).2.2.2.2
-      (mkH_finish_pb S b) (mkH_finish_nb S b) (by decide) (by decide)⟩
+  ⟨prfMk_phase_le W hw hw6 hw0 _ (mkH_init_pb S b) (mkH_init_nb S b),
+   prfMk_phase_le W hw hw6 hw0 _ (mkH_handle_pb S b) (mkH_handle_nb S b),
+   prfMk_phase_le W hw hw6 hw0 _ (mkH_finish_pb S b) (mkH_finish_nb S b)⟩
 
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized `hmH`. -/
 theorem hmH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR (pqBaseSampFn w hw0) (canonPrfHmacR W (prfHmac1KeyKindProgH S b))
@@ -2249,153 +1269,77 @@ theorem hmH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : N
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.handle ≤ 2700000 ∧ compReq (pqAuthEMF w) EC R.handle ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  ⟨generic_phase_le hw hw0 _ rfl (pqPrfHmacQuerySer hw0) _ _
-      (canonPrfHmacC_stats W _).2.2.2.1 (canonPrfHmacC_stats W _).2.2.2.2
-      (hmH_init_pb S b) (hmH_init_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqPrfHmacQuerySer hw0) _ _
-      (canonPrfHmacC_stats W _).2.2.2.1 (canonPrfHmacC_stats W _).2.2.2.2
-      (hmH_handle_pb S b) (hmH_handle_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqPrfHmacQuerySer hw0) _ _
-      (canonPrfHmacC_stats W _).2.2.2.1 (canonPrfHmacC_stats W _).2.2.2.2
-      (hmH_finish_pb S b) (hmH_finish_nb S b) (by decide) (by decide)⟩
+  ⟨prfHmac_phase_le W hw hw0 _ (hmH_init_pb S b) (hmH_init_nb S b),
+   prfHmac_phase_le W hw hw0 _ (hmH_handle_pb S b) (hmH_handle_nb S b),
+   prfHmac_phase_le W hw hw0 _ (hmH_finish_pb S b) (hmH_finish_nb S b)⟩
 
 private theorem shcrAH_phases_pre_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR2 (pqBaseSampFn w hw0) (canonAuthPrimR2 W (clampIn2 (shcrAuth1KeyKindProgH S b)))
     let EC := pqECNatAuthPrim w hw0 cap
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePre ≤ 3000000 ∧
-       compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePre ≤ 3000000 ∧ compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.chDone ≤ 20000 ∧ compReq (pqAuthEMF w) EC R.chDone ≤ 2000000) := by
-  intro R EC
-  let H := shcrAuth1KeyKindProgH S b
-  let P0 := clampIn2 H
-  let P1 := canonAuthPrimR2 W P0
-  let st1 := canonAuthPrimC_stats W P0.init
-  let st2 := canonAuthPrimC_stats W P0.handlePre
-  let st3 := canonAuthPrimC_stats W P0.chDone
-  have pb1 := authPhaseB_clampPhase1 (shcrAH_init_pb S b)
-  have nb1 := compNB_clampPhase1 (shcrAH_init_nb S b)
-  exact
-    ⟨generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.init P1.init
-        st1.2.2.2.1 st1.2.2.2.2 pb1 nb1 (by decide) (by decide),
-     generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0)
-        P0.handlePre P1.handlePre
-        st2.2.2.2.1 st2.2.2.2.2 (shcrAH_handlePre_pb S b) (shcrAH_handlePre_nb S b)
-        (by decide) (by decide),
-     generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.chDone P1.chDone
-        st3.2.2.2.1 st3.2.2.2.2 (shcrAH_chDone_pb S b) (shcrAH_chDone_nb S b)
-        (by decide) (by decide)⟩
+  intro R EC; let P0 := clampIn2 (shcrAuth1KeyKindProgH S b); let P1 := canonAuthPrimR2 W P0
+  exact ⟨generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.init P1.init
+      (canonAuthPrimC_stats W P0.init).2.2.2.1 (canonAuthPrimC_stats W P0.init).2.2.2.2
+      (authPhaseB_clampPhase1 (shcrAH_init_pb S b)) (compNB_clampPhase1 (shcrAH_init_nb S b)),
+    generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.handlePre P1.handlePre
+      (canonAuthPrimC_stats W P0.handlePre).2.2.2.1 (canonAuthPrimC_stats W P0.handlePre).2.2.2.2
+      (shcrAH_handlePre_pb S b) (shcrAH_handlePre_nb S b),
+    generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.chDone P1.chDone
+      (canonAuthPrimC_stats W P0.chDone).2.2.2.1 (canonAuthPrimC_stats W P0.chDone).2.2.2.2
+      (shcrAH_chDone_pb S b) (shcrAH_chDone_nb S b)⟩
 
 private theorem shcrAH_phases_post_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR2 (pqBaseSampFn w hw0) (canonAuthPrimR2 W (clampIn2 (shcrAuth1KeyKindProgH S b)))
     let EC := pqECNatAuthPrim w hw0 cap
     (compLen (pqAuthEMF w) EC R.resume ≤ 350000 ∧ compReq (pqAuthEMF w) EC R.resume ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePost ≤ 3000000 ∧
-       compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePost ≤ 3000000 ∧ compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 20000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) := by
-  intro R EC
-  let H := shcrAuth1KeyKindProgH S b
-  let P0 := clampIn2 H
-  let P1 := canonAuthPrimR2 W P0
-  let st4 := canonAuthPrimC_stats W P0.resume
-  let st5 := canonAuthPrimC_stats W P0.handlePost
-  let st6 := canonAuthPrimC_stats W P0.finish
+  intro R EC; let P0 := clampIn2 (shcrAuth1KeyKindProgH S b); let P1 := canonAuthPrimR2 W P0
   have pb4 := authPhaseB_clampPhase3 (shcrAH_resume_pb S b)
   have pb6 := authPhaseB_clampPhase3 (shcrAH_finish_pb S b)
   have nb4 := compNB_clampPhase3 (shcrAH_resume_nb S b)
   have nb6 := compNB_clampPhase3 (shcrAH_finish_nb S b)
-  exact
-    ⟨generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.resume P1.resume
-        st4.2.2.2.1 st4.2.2.2.2 pb4 nb4 (by decide) (by decide),
-     generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0)
-        P0.handlePost P1.handlePost
-        st5.2.2.2.1 st5.2.2.2.2 (shcrAH_handlePost_pb S b) (shcrAH_handlePost_nb S b)
-        (by decide) (by decide),
-     generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.finish P1.finish
-        st6.2.2.2.1 st6.2.2.2.2 pb6 nb6 (by decide) (by decide)⟩
+  exact ⟨generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.resume P1.resume
+      (canonAuthPrimC_stats W P0.resume).2.2.2.1 (canonAuthPrimC_stats W P0.resume).2.2.2.2 pb4 nb4,
+    generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.handlePost P1.handlePost
+      (canonAuthPrimC_stats W P0.handlePost).2.2.2.1 (canonAuthPrimC_stats W P0.handlePost).2.2.2.2
+      (shcrAH_handlePost_pb S b) (shcrAH_handlePost_nb S b),
+    generic_phase_le hw hw0 (pqBaseSampFn w hw0) rfl (pqAuthPrimQuerySer hw0) P0.finish P1.finish
+      (canonAuthPrimC_stats W P0.finish).2.2.2.1 (canonAuthPrimC_stats W P0.finish).2.2.2.2 pb6 nb6⟩
 
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized 2-stage
-`shcrAH`. -/
 theorem shcrAH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR2 (pqBaseSampFn w hw0) (canonAuthPrimR2 W (clampIn2 (shcrAuth1KeyKindProgH S b)))
     let EC := pqECNatAuthPrim w hw0 cap
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePre ≤ 3000000 ∧
-       compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePre ≤ 3000000 ∧ compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.chDone ≤ 20000 ∧ compReq (pqAuthEMF w) EC R.chDone ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.resume ≤ 350000 ∧ compReq (pqAuthEMF w) EC R.resume ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePost ≤ 3000000 ∧
-       compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePost ≤ 3000000 ∧ compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 20000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  let hPre := shcrAH_phases_pre_le (cap := cap) S b W hw hw0
-  let hPost := shcrAH_phases_post_le (cap := cap) S b W hw hw0
-  ⟨hPre.1, hPre.2.1, hPre.2.2, hPost.1, hPost.2.1, hPost.2.2⟩
+  let h1 := shcrAH_phases_pre_le S b W hw hw0; let h2 := shcrAH_phases_post_le S b W hw hw0
+  ⟨h1.1, h1.2.1, h1.2.2, h2.1, h2.2.1, h2.2.2⟩
 
-/-- Per-phase compiled `(compLen, compReq)` upper bounds (`< 2 ^ 22`) for canonicalized 2-stage
-`cpaH`. -/
 theorem cpaH_phases_le (S : Setup) (b : QueryBudget) (W : CanonWidths) {w cap : Nat}
     (hw : 64 ≤ w) (hw0 : 0 < w) :
     let R := reSampR2 (pqBaseSampFn w hw0) (canonAuthPrimR2 W (aeadCpa1KeyKindProgH S b))
     let EC := pqECNatAuthPrim w hw0 cap
     (compLen (pqAuthEMF w) EC R.init ≤ 50000 ∧ compReq (pqAuthEMF w) EC R.init ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePre ≤ 2650000 ∧
-       compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePre ≤ 2650000 ∧ compReq (pqAuthEMF w) EC R.handlePre ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.chDone ≤ 20000 ∧ compReq (pqAuthEMF w) EC R.chDone ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.resume ≤ 80000 ∧ compReq (pqAuthEMF w) EC R.resume ≤ 2000000) ∧
-      (compLen (pqAuthEMF w) EC R.handlePost ≤ 2650000 ∧
-       compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
+      (compLen (pqAuthEMF w) EC R.handlePost ≤ 2650000 ∧ compReq (pqAuthEMF w) EC R.handlePost ≤ 2000000) ∧
       (compLen (pqAuthEMF w) EC R.finish ≤ 30000 ∧ compReq (pqAuthEMF w) EC R.finish ≤ 2000000) :=
-  ⟨generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_init_pb S b) (cpaH_init_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_handlePre_pb S b) (cpaH_handlePre_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_chDone_pb S b) (cpaH_chDone_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_resume_pb S b) (cpaH_resume_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_handlePost_pb S b) (cpaH_handlePost_nb S b) (by decide) (by decide),
-   generic_phase_le hw hw0 _ rfl (pqAuthPrimQuerySer hw0) _ _
-      (canonAuthPrimC_stats W _).2.2.2.1 (canonAuthPrimC_stats W _).2.2.2.2
-      (cpaH_finish_pb S b) (cpaH_finish_nb S b) (by decide) (by decide)⟩
-
-/-! ### The 7 Tight `Auth` `descBits ≤ 2 ^ 30 ∧ 256 * descBits ≤ 2 ^ 38` Closers -/
-
-/-- **1. `a1s2H_descBits_le_tight` (`Auth` `sig`):**
-`descBits ≤ 2 ^ 30` and `256 * descBits ≤ 2 ^ 38` for `a1s2KindProgH` canonicalized with `W`
-(e.g. `tightWidths`) and compiled with `(pqAuthEMF w, pqECNatAuthSigDdh w hw0 cap)`. -/
-theorem a1s2H_descBits_le_tight (S : Setup) (b : QueryBudget) (hB : bits (stepCostBudget S b) ≤ 408)
-    {N w cap cP Wpc : Nat} (Bm : Nat) (W : CanonWidths)
-    (hw : 64 ≤ w) (hw192 : w ≤ 192) (hw0 : 0 < w)
-    (hNw : N < 2 ^ w) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
-    (rc : RedCode) (ks : List Nat) (hcP : cP ≤ 12000) (hWpc : Wpc ≤ 20 * 386)
-    (hrc : RedCodeSmall22 cP Wpc rc) :
-    let R := reSampR (I := pqAuthSigAndDdhIface) (pqBaseSampFn w hw0)
-      (canonAuthSigDdhR W (clampIn1 (a1s2KindProgH S b)))
-    let T := withKindFuels (compileRedB Bm w (pqAuthEMF w) (pqECNatAuthSigDdh w hw0 cap) R rc) ks
-    T.descBits ≤ 2 ^ 30 ∧ 256 * T.descBits ≤ 2 ^ 38 := by
-  intro R T
-  exact generic_res1_desc_30 (I := pqAuthSigAndDdhIface)
-    hB Bm hw hw192 hw0 hNw hwc hcap (pqBaseSampFn w hw0) (hI_sigDdh w hw0)
-    (pqAuthSigDdhQuerySer hw0) (pqECNatAuthSigDdh w hw0 cap) (hEC_sigDdh w cap hw0)
-    (clampIn1 (a1s2KindProgH S b)) (canonAuthSigDdhR W (clampIn1 (a1s2KindProgH S b)))
-    (canonAuthSigDdhC_stats W _) (canonAuthSigDdhC_stats W _) (canonAuthSigDdhC_stats W _)
-    rc ks hcP hWpc hrc
-    (authPhaseB_clampPhase1 (a1s2H_init_pb S b)) (a1s2H_handle_pb S b) (a1s2H_finish_pb S b)
-    (compNB_clampPhase1 (a1s2H_init_nb S b)) (a1s2H_handle_nb S b) (a1s2H_finish_nb S b)
-    (by have h0 := size_clampIn1_le (a1s2KindProgH S b)
-        have h1 := a1s2KindProgH_size_le S b
-        dsimp only [clampExprSize] at h0; omega)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide)
+  ⟨authPrim_phase_le W hw hw0 _ (cpaH_init_pb S b) (cpaH_init_nb S b),
+   authPrim_phase_le W hw hw0 _ (cpaH_handlePre_pb S b) (cpaH_handlePre_nb S b),
+   authPrim_phase_le W hw hw0 _ (cpaH_chDone_pb S b) (cpaH_chDone_nb S b),
+   authPrim_phase_le W hw hw0 _ (cpaH_resume_pb S b) (cpaH_resume_nb S b),
+   authPrim_phase_le W hw hw0 _ (cpaH_handlePost_pb S b) (cpaH_handlePost_nb S b),
+   authPrim_phase_le W hw hw0 _ (cpaH_finish_pb S b) (cpaH_finish_nb S b)⟩
 
 end TightAuthClosers
 

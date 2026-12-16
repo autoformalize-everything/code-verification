@@ -47,11 +47,9 @@ open CryptoVerification.E2E (BHTargetQuery BHTargetResp BHPrefixCtx BhShallowRed
 open Computational.Proofs.LibsignalCli.MainHaltedPrefixCore (bhClassifyTarget bhClassifyTargetOnly)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedWitness (HaltedTargetAdvPerInstanceBounded)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedWitnessInst (isQueryBoundP_min)
-open Computational.Proofs.E2E.Dsl.CompositionHaltedSimSpecInst (StepBudgetOkInst StepNextInvInst
-  OneStageAtomicSimSpecInst TwoStageAtomicSimSpecInst isKiQ isSendQ isSendQ_inl_inl isStartQ isSessQ
-  isOnlineKiQInst kiPredOf oneStage_simulateQ_eq_and_inv_core oneStage_eval_eq_core
-  twoStage_run1_eq_and_inv_core twoStage_eval1_eq_core twoStage_runFuel_eq_and_inv_core
-  twoStage_eval2_eq_core twoStage_stage12_comp_eq_core)
+open Computational.Proofs.E2E.Dsl.CompositionHaltedSimSpecInst (OneStageAtomicSimSpecInst
+  TwoStageAtomicSimSpecInst isKiQ isSendQ isStartQ isSessQ oneStage_eval_eq_core
+  twoStage_eval1_eq_core twoStage_eval2_eq_core twoStage_stage12_comp_eq_core)
 open Computational.Proofs.E2E.Dsl.KindRedHaltedEval (atomicKindRespEnc)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval (atomicGameRespEnc
   mapMidEnc mapOut1Enc mapPreEnc)
@@ -129,39 +127,6 @@ theorem unpack_qb {ι : Type} {spec : OracleSpec ι} {α : Type}
   · simpa [hp] using h.2 v
   · simpa [hnp] using h.2 v
 
-theorem stepBudgetOkInst_nonRo {S : SignalPqxdh.Setup} {ℓ : ℕ} {α : Type}
-    {b : SignalPqxdh.QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ}
-    {q : (bhTargetGameSpec S ℓ (BitVec 512)).Domain}
-    (hneRo : ∀ sec, q ≠ .inl (.inl (.roQuery sec)))
-    {mx : (bhTargetGameSpec S ℓ (BitVec 512)).Range q →
-      OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α}
-    {qKiDone qKiRem qSendDone qSendRem qStartDone qStartRem : ℕ}
-    {qSessDone qSessRem : ℕ → ℕ}
-    (hOn : (isOnlineKiQ (.inr q) → 0 < qKiRem ∧ ∀ v, (mx v).IsQueryBoundP isOnlineKiQ (qKiRem - 1)) ∧
-      (¬isOnlineKiQ (.inr q) → ∀ v, (mx v).IsQueryBoundP isOnlineKiQ qKiRem))
-    (hSend : (isSendQ (.inr q) → 0 < qSendRem ∧ ∀ v, (mx v).IsQueryBoundP isSendQ (qSendRem - 1)) ∧
-      (¬isSendQ (.inr q) → ∀ v, (mx v).IsQueryBoundP isSendQ qSendRem))
-    (hStart : (isStartQ (.inr q) → 0 < qStartRem ∧ ∀ v, (mx v).IsQueryBoundP isStartQ (qStartRem - 1)) ∧
-      (¬isStartQ (.inr q) → ∀ v, (mx v).IsQueryBoundP isStartQ qStartRem))
-    (hSess : ∀ k < qStart,
-      (isSessQ k (.inr q) → 0 < qSessRem k ∧ ∀ v, (mx v).IsQueryBoundP (isSessQ k) (qSessRem k - 1)) ∧
-      (¬isSessQ k (.inr q) → ∀ v, (mx v).IsQueryBoundP (isSessQ k) (qSessRem k)))
-    (hqKi : qKiDone + qKiRem ≤ (onlineClampedBudget b).q_total)
-    (hqSend : qSendDone + qSendRem ≤ S.N_send_tot)
-    (hqSt : qStartDone + qStartRem ≤ min qStart S.N_send_tot)
-    (hqSess : ∀ k < qStart, qSessDone k + qSessRem k ≤ qs k) :
-    StepBudgetOkInst (onlineClampedBudget b) qStart qs qKiDone qSendDone qStartDone qSessDone q := by
-  rcases hq : q with (kq | cq) | ⟨i, sq⟩
-  · dsimp only [StepBudgetOkInst]
-    have hpos : 0 < qKiRem := (hOn.1 (hq ▸ isOnlineKiQ_of_ne_roQuery fun sec hk => hneRo sec (hq.trans (by rw [hk])))).1
-    refine ⟨by omega, fun hsk => ?_⟩
-    have hposS : 0 < qSendRem := (hSend.1 (by rw [hq]; exact (isSendQ_inl_inl kq).mpr hsk)).1; omega
-  · dsimp only [StepBudgetOkInst]
-    have hpos : 0 < qStartRem := (hStart.1 (by rw [hq]; simp [isStartQ, bhClassifyTarget, bhClassifyTargetOnly])).1; omega
-  · dsimp only [StepBudgetOkInst]; intro hi
-    have hpos : 0 < qSessRem i := ((hSess i hi).1 (by rw [hq]; simp [isSessQ, bhClassifyTarget, bhClassifyTargetOnly])).1
-    have hle := hqSess i hi; omega
-
 /-- Extension of `OneStageAtomicSimSpecInst` at `onlineClampedBudget b` adding `.roQuery sec`
 evaluation and unchanged-counter invariant preservation. -/
 structure OneStageAtomicSimSpecOnline (S : SignalPqxdh.Setup) (Pt : Type) (ℓ : ℕ)
@@ -187,27 +152,6 @@ section OnlineOneStageSimProofs
 variable {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
   {O : Ops (atomicSig ℓ Pt)}
   {b : SignalPqxdh.QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ} {DrvSt : Type}
-
-theorem oneStage_simulateQ_eq_and_inv_online
-    (spec : OneStageAtomicSimSpecOnline S Pt ℓ O b qStart qs DrvSt) :
-    ∀ {α : Type} (oa : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α)
-      (qKiDone qKiRem qSendDone qSendRem qStartDone qStartRem : ℕ)
-      (qSessDone qSessRem : ℕ → ℕ) (σ : DrvSt),
-      oa.IsQueryBoundP isOnlineKiQ qKiRem →
-      oa.IsQueryBoundP isSendQ qSendRem →
-      oa.IsQueryBoundP isStartQ qStartRem →
-      (∀ k < qStart, oa.IsQueryBoundP (isSessQ k) (qSessRem k)) →
-      qKiDone + qKiRem ≤ (onlineClampedBudget b).q_total →
-      qSendDone + qSendRem ≤ S.N_send_tot →
-      qStartDone + qStartRem ≤ min qStart S.N_send_tot →
-      (∀ k < qStart, qSessDone k + qSessRem k ≤ qs k) →
-      spec.Inv qKiDone qSendDone qStartDone qSessDone σ →
-      ((simulateQ spec.R.impl oa).run (spec.drvEnc σ) =
-        Prod.map id spec.drvEnc <$> (simulateQ spec.R_ref.impl oa).run σ) ∧
-      (∀ p ∈ support ((simulateQ spec.R_ref.impl oa).run σ),
-        ∃ qKi1 qSend1 qSt1 qSess1, spec.Inv qKi1 qSend1 qSt1 qSess1 p.2) :=
-  oneStage_simulateQ_eq_and_inv_core true spec.toOneStageAtomicSimSpecInst
-    (fun _ => spec.ro_eq) (fun _ => spec.ro_inv)
 
 /-- Exact `.eval` equivalence between `spec.R` and `spec.R_ref` on any
 `HaltedTargetAdvPerInstanceBounded` adversary `B_A` under `OneStageAtomicSimSpecOnline`. -/
@@ -265,43 +209,6 @@ variable {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
   {O : Ops (atomicSig ℓ Pt)}
   {b : SignalPqxdh.QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ} {DrvSt π_ref : Type}
 
-theorem twoStage_run1_eq_and_inv_online
-    (spec : TwoStageAtomicSimSpecOnline S Pt ℓ O b qStart qs DrvSt π_ref)
-    {α : Type} (dflt : α) :
-    ∀ (oa : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α)
-      (fuel qKiDone qKiRem qSendDone qSendRem qStartDone qStartRem : ℕ)
-      (qSessDone qSessRem : ℕ → ℕ) (σ : DrvSt),
-      oa.IsQueryBoundP isOnlineKiQ qKiRem →
-      oa.IsQueryBoundP isSendQ qSendRem →
-      oa.IsQueryBoundP isStartQ qStartRem →
-      (∀ k < qStart, oa.IsQueryBoundP (isSessQ k) (qSessRem k)) →
-      qKiDone + qKiRem ≤ (onlineClampedBudget b).q_total →
-      qSendDone + qSendRem ≤ S.N_send_tot →
-      qStartDone + qStartRem ≤ min qStart S.N_send_tot →
-      (∀ k < qStart, qSessDone k + qSessRem k ≤ qs k) →
-      spec.Inv qKiDone qSendDone qStartDone qSessDone σ →
-      (spec.R.run1 dflt oa fuel (spec.drvEnc σ) =
-        mapMidEnc spec.drvEnc spec.πEnc <$> spec.R_ref.run1 dflt oa fuel σ) ∧
-      (∀ m ∈ support (spec.R_ref.run1 dflt oa fuel σ),
-        match m with
-        | .done _ σ_out =>
-          ∃ qKi1 qSend1 qSt1 qSess1, spec.Inv qKi1 qSend1 qSt1 qSess1 σ_out
-        | .paused _ _ _ σ_p cont =>
-          ∃ (qKi1 qKiR1 qSend1 qSendR1 qSt1 qStR1 : ℕ) (qSess1 qSessR1 : ℕ → ℕ),
-            qKi1 + qKiR1 ≤ (onlineClampedBudget b).q_total ∧
-            qSend1 + qSendR1 ≤ S.N_send_tot ∧
-            qSt1 + qStR1 ≤ min qStart S.N_send_tot ∧
-            (∀ k < qStart, qSess1 k + qSessR1 k ≤ qs k) ∧
-            spec.Inv qKi1 qSend1 qSt1 qSess1 σ_p ∧
-            spec.PausedInv σ_p ∧
-            ∀ v,
-              (cont v).IsQueryBoundP isOnlineKiQ qKiR1 ∧
-              (cont v).IsQueryBoundP isSendQ qSendR1 ∧
-              (cont v).IsQueryBoundP isStartQ qStR1 ∧
-              (∀ k < qStart, (cont v).IsQueryBoundP (isSessQ k) (qSessR1 k))) :=
-  twoStage_run1_eq_and_inv_core true spec.toTwoStageAtomicSimSpecInst
-    (fun _ => spec.roPre_eq) (fun _ => spec.roPre_inv) dflt
-
 theorem twoStage_eval1_eq_online
     (spec : TwoStageAtomicSimSpecOnline S Pt ℓ O b qStart qs DrvSt π_ref)
     (B_A : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) Bool)
@@ -314,34 +221,6 @@ theorem twoStage_eval1_eq_online
   exact twoStage_eval1_eq_core true spec.toTwoStageAtomicSimSpecInst
     (fun _ => spec.roPre_eq) (fun _ => spec.roPre_inv)
     B_A hOnMin hSend (isQueryBoundP_min B_A isStartQ hStQ hStSend) hSess fuel dflt
-
-theorem twoStage_runFuel_eq_and_inv_online
-    (spec : TwoStageAtomicSimSpecOnline S Pt ℓ O b qStart qs DrvSt π_ref)
-    {α : Type} (dflt : α) :
-    ∀ (oa : OracleComp (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)) α)
-      (fuel qKiDone qKiRem qSendDone qSendRem qStartDone qStartRem : ℕ)
-      (qSessDone qSessRem : ℕ → ℕ) (σ : DrvSt),
-      oa.IsQueryBoundP isOnlineKiQ qKiRem →
-      oa.IsQueryBoundP isSendQ qSendRem →
-      oa.IsQueryBoundP isStartQ qStartRem →
-      (∀ k < qStart, oa.IsQueryBoundP (isSessQ k) (qSessRem k)) →
-      qKiDone + qKiRem ≤ (onlineClampedBudget b).q_total →
-      qSendDone + qSendRem ≤ S.N_send_tot →
-      qStartDone + qStartRem ≤ min qStart S.N_send_tot →
-      (∀ k < qStart, qSessDone k + qSessRem k ≤ qs k) →
-      spec.Inv qKiDone qSendDone qStartDone qSessDone σ →
-      spec.PausedInv σ →
-      (runFuel (C := e2eTargetGameCodec S ℓ Pt)
-          spec.R.handlePost dflt oa fuel (spec.drvEnc σ) =
-        Prod.map id spec.drvEnc <$>
-          bhShallowRunFuel spec.R_ref.qenc spec.R_ref.rdec
-            spec.R_ref.handlePost dflt oa fuel σ) ∧
-      (∀ out ∈ support
-          (bhShallowRunFuel spec.R_ref.qenc spec.R_ref.rdec
-            spec.R_ref.handlePost dflt oa fuel σ),
-        ∃ qKi2 qSend2 qSt2 qSess2, spec.Inv qKi2 qSend2 qSt2 qSess2 out.2) :=
-  twoStage_runFuel_eq_and_inv_core true spec.toTwoStageAtomicSimSpecInst
-    (fun _ => spec.roPost_eq) (fun _ => spec.roPost_inv) dflt
 
 theorem twoStage_eval2_eq_online
     (spec : TwoStageAtomicSimSpecOnline S Pt ℓ O b qStart qs DrvSt π_ref)

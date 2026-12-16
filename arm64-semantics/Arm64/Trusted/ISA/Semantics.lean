@@ -55,11 +55,16 @@ def wrapSvcState {OsExt VmExt : Type}
     tpidrEl0 := s.tpidrEl0 }
 
 /-- Relational supervisor-call application: `s` transitions under `svc` to a raw post-state `sRaw`,
-    wrapped to preserve frozen memory (`Perm.frozen`) and `tpidrEl0`. -/
+    wrapped to preserve frozen memory (`Perm.frozen`), `tpidrEl0`, and `sve.vlLen`, while
+    nondeterministically havocing `Z[VL-1:128]` (`sve.zHigh`), `P0..P15` (`sve.pregs`), and
+    `FFR` (`sve.ffr`) per the Linux AArch64 SVE syscall ABI (`Documentation/arch/arm64/sve.rst`,
+    "System call behaviour", preserving `V0..V31` in `vregs` and the active vector length
+    `sve.vlLen`). -/
 def evalSvcRel {OsExt VmExt : Type}
     (svc : SvcRel OsExt VmExt)
     (s s' : CpuState OsExt VmExt) : Prop :=
-  ∃ sRaw, svc s sRaw ∧ s' = wrapSvcState s sRaw
+  ∃ sRaw sve', svc s sRaw ∧ sve'.vlLen = s.sve.vlLen ∧
+    s' = { wrapSvcState s sRaw with sve := sve' }
 
 /-- AArch64 program configuration parameterized by OS state extension `OsExt` and per-byte VM
     metadata `VmExt`. Instructions are fetched directly from executable memory (`fetchMem`), and

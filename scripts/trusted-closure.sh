@@ -12,13 +12,13 @@
 # It always runs from the repository root, so relative paths in the arguments are resolved against
 # the repository root, not the caller's directory.
 #
-# Why a wrapper: `arm64-semantics` splits the `Arm64` module root between two Lake packages,
-# `Arm64.Trusted.*` in its nested `arm64` package and `Arm64.Testing.*` in its nested
-# `arm64-testing` package (`Arm64/Testing`). Lean's module search takes the first `LEAN_PATH` entry that has an `Arm64/`
-# directory, so a plain `lake env lean --run scripts/TrustedClosure.lean` cannot find
-# `Arm64.Testing.*`, which the statement files import (`LibsignalE2E/Machine.lean`). This script
-# links both halves into one temporary directory and puts it first on `LEAN_PATH`
-# (`Computational/docs/TRUSTED_BASE.md` §1).
+# Why a wrapper: `arm64-semantics` splits two top-level module roots across nested Lake packages:
+# - `Arm64`: `Arm64.Trusted.*` in `arm64` (`Arm64/`) and `Arm64.Testing.*` in `arm64-testing` (`Arm64/Testing`).
+# - `ProofLib`: ISA-neutral modules in `prooflib-core` (`ProofLib/Core/`) and ARM64 modules in `prooflib-arm64` (`ProofLib/Arm64/`).
+# Lean's module search takes the first `LEAN_PATH` entry that has an `Arm64/` or `ProofLib/`
+# directory, so a plain `lake env lean --run scripts/TrustedClosure.lean` cannot find modules from
+# the second half of a split root. This script links all halves into one temporary directory and
+# puts it first on `LEAN_PATH` (`Computational/docs/TRUSTED_BASE.md` §1).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -49,6 +49,58 @@ for f in "$nested"/Arm64/* "$engine"/Arm64/*; do
     exit 2
   }
 done
+
+# Merge split `ProofLib` packages (`prooflib-core`, `prooflib-arm64`, and root `arm64-semantics`
+# if it contributes any `ProofLib` artifacts) recursively so leaf files from every half resolve.
+merge_split_root() {
+  local root="$1"
+  shift
+  python3 - "$merged" "$root" "$@" <<'PY'
+import os, sys
+
+merged, root, *dirs = sys.argv[1:]
+dirs = [os.path.abspath(d) for d in dirs]
+
+def link_checked(src: str, dst: str, label: str) -> None:
+    if os.path.lexists(dst):
+        if os.path.realpath(dst) == os.path.realpath(src):
+            return
+        sys.exit(f"trusted-closure.sh: multiple halves of `{root}` contain {label}")
+    os.symlink(src, dst)
+
+has_any = False
+for d in dirs:
+    if os.path.isdir(os.path.join(d, root)):
+        has_any = True
+        break
+    if os.path.isdir(d) and any(e.startswith(f"{root}.") for e in os.listdir(d)):
+        has_any = True
+        break
+
+if not has_any:
+    sys.exit(0)
+
+os.makedirs(os.path.join(merged, root), exist_ok=True)
+for d in dirs:
+    if os.path.isdir(d):
+        for name in os.listdir(d):
+            if name.startswith(f"{root}."):
+                link_checked(os.path.join(d, name), os.path.join(merged, name), name)
+    sub_root = os.path.join(d, root)
+    if os.path.isdir(sub_root):
+        for dirpath, _dirnames, filenames in os.walk(sub_root):
+            rel_dir = os.path.relpath(dirpath, sub_root)
+            dst_dir = os.path.join(merged, root) if rel_dir == "." else os.path.join(merged, root, rel_dir)
+            os.makedirs(dst_dir, exist_ok=True)
+            for fn in filenames:
+                rel_file = fn if rel_dir == "." else os.path.join(rel_dir, fn)
+                link_checked(os.path.join(dirpath, fn), os.path.join(dst_dir, fn), rel_file)
+PY
+}
+
+merge_split_root ProofLib \
+  arm64-semantics/ProofLib/Core/.lake/build/lib/lean \
+  arm64-semantics/ProofLib/Arm64/.lake/build/lib/lean
 
 export TRUSTED_CLOSURE_MERGED_ARM64="$merged"
 if [[ ${1:-} == --lean-file ]]; then

@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnAluArithSound
-import ProofLib.VDec.Lift.LeafAluSound
 import ProofLib.Sep.Tactics
 
 /-!
@@ -2071,7 +2070,7 @@ theorem liftFnInst_simdLdSt1Multi_sound {onExit : ProcessOutcome → Prop} {pl :
               some (rb.readReg64 rn, simdStoreRegsBytes (SimdMemSize.ofQ q) rb.readVReg128 nregs vt,
                 pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
                 applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (nregs * (if q then 16 else 8)))) := by
-            simp [evalMemWrite?, applyAddrWritebackPure_simdMemWb, hsz_eq]
+            simp [evalMemWrite?, applyAddrWritebackPure_simdMemWb, hsz_eq, atomOff_add4]
           refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel1 pr1.slots_eq hpres01
             hwb_ok1 hwb_lift heval (length_simdStoreRegsBytes _ _ _ _) hwp1 ?_ hcont
           intro Q hs
@@ -3666,7 +3665,7 @@ theorem liftFnInst_simdLdSt1Single_sound {onExit : ProcessOutcome → Prop} {pl 
               some (rb.readReg64 rn, encodeMemSizedPure msz lane64,
                 pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
                 applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm msz.bytes)) := by
-            simp [evalMemWrite?, hvf, hmsz_eq, idx, lane64, applyAddrWritebackPure_simdMemWb]
+            simp [evalMemWrite?, hvf, hmsz_eq, idx, lane64, applyAddrWritebackPure_simdMemWb, atomOff_add4]
           refine fnSimdMemStore_finish hctx hatom_align hchk hsp hrel hrel2 pr1.slots_eq hpres02
             hwb_ok2 hlift heval (length_encodeMemSizedPure msz lane64) hwp2 ?_ hcont
           intro Q hs
@@ -4836,7 +4835,7 @@ theorem liftFnInst_simdLdStSingle_sound {onExit : ProcessOutcome → Prop} {pl :
                   some (rb.readReg64 rn, simdStoreSingleBytes msz idx rb.readVReg128 2 vt,
                     pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
                     applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (2 * msz.bytes))) := by
-                simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb]
+                simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb, atomOff_add4]
               have hnew_eq : simdStoreSingleBytes msz idx rb.readVReg128 2 vt =
                   encodeMemSizedPure msz ((getSimdLane (rb.readVReg128 vt) (msz.bytes * 8) idx).truncate 64) ++
                   encodeMemSizedPure msz ((getSimdLane (rb.readVReg128 (vt + 1#5)) (msz.bytes * 8) idx).truncate 64) := by
@@ -4886,7 +4885,7 @@ theorem liftFnInst_simdLdStSingle_sound {onExit : ProcessOutcome → Prop} {pl :
                       some (rb.readReg64 rn, simdStoreSingleBytes msz idx rb.readVReg128 4 vt,
                         pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
                         applyAddrWritebackPure rb (simdMemWb rb rn postIdx rm (4 * msz.bytes))) := by
-                    simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb]
+                    simp [evalMemWrite?, hvalid_s, msz, idx, applyAddrWritebackPure_simdMemWb, atomOff_add4]
                   cases hmsz : msz
                   · -- `ST4.B`
                     have hmsz' : simdLdStSingleWidth scale size = .B8 := hmsz

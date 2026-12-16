@@ -27,26 +27,28 @@ set_option autoImplicit false
 
 @[expose] public section
 
+local stepindex Nat
+
 namespace AtomSep
 
 open Arm64
 
 private theorem cmra_swap12 {α : Type _} [Iris.CMRA α] (a b c : α) :
     a • (b • c) = b • (a • c) := by
-  rw [Iris.CMRA.assoc, Iris.CMRA.comm (x := a) (y := b), ← Iris.CMRA.assoc]
+  rw [Iris.ORA.assoc, Iris.ORA.comm (x := a) (y := b), ← Iris.ORA.assoc]
 
 private theorem cmra_pull2_of3_frame {α : Type _} [Iris.CMRA α] (a b c d : α) :
     (a • (b • c)) • d = b • (a • (c • d)) := by
-  rw [cmra_swap12 a b c, ← Iris.CMRA.assoc, ← Iris.CMRA.assoc]
+  rw [cmra_swap12 a b c, ← Iris.ORA.assoc, ← Iris.ORA.assoc]
 
 private theorem cmra_push1_to2_frame {α : Type _} [Iris.CMRA α] (a b c d : α) :
     b • (a • (c • d)) = a • ((b • c) • d) := by
-  rw [cmra_swap12 b a (c • d), Iris.CMRA.assoc (x := b) (y := c) (z := d)]
+  rw [cmra_swap12 b a (c • d), Iris.ORA.assoc (x := b) (y := c) (z := d)]
 
 private theorem cmra_pair13_frame {α : Type _} [Iris.CMRA α] (a b c d : α) :
     (a • (b • c)) • d = (a • c) • (b • d) := by
-  rw [Iris.CMRA.comm (x := b) (y := c), Iris.CMRA.assoc (x := a) (y := c) (z := b),
-      ← Iris.CMRA.assoc (x := a • c) (y := b) (z := d)]
+  rw [Iris.ORA.comm (x := b) (y := c), Iris.ORA.assoc (x := a) (y := c) (z := b),
+      ← Iris.ORA.assoc (x := a • c) (y := b) (z := d)]
 
 private theorem state_writeReg32_status (s : State) (r : Reg) (v : BitVec 64) :
     (s.writeReg .W32 r v).status = s.status := by cases r <;> rfl
@@ -108,31 +110,64 @@ private theorem machineRelProp_update_regs_excl_le {s s' : State} {rb rb' : Mach
     MachineRelProp s' (fragRegs rb' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp, hr_oom⟩
+  have hbrks' : s'.os.brkStart = s.os.brkStart := hbrk.1
+  have hbrk' : s'.os.brk = s.os.brk := hbrk.2
+  have hphys' : s'.os.physMemAvail = s.os.physMemAvail := hphys
+  have hfs' : s'.os.fs = s.os.fs := hfs
+  have hsa' : s'.os.sigActions = s.os.sigActions := hsa
+  have hsas' : s'.os.sigAltStack = s.os.sigAltStack := hsas
+  have hsm' : s'.os.sigMask = s.os.sigMask := hsm
+  have hsp' : s'.os.sigPending = s.os.sigPending := hsp
   obtain ⟨hbf_regs, _⟩ := exclOptRel_op_some_frame_none hr_regs
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hr_oom⟩
   · show ExclOptRel (fun r => MachineRegs.ofState s' = r) (some (Iris.Excl.excl ⟨rb'⟩) • bf.regs)
     rw [hbf_regs]
     exact hrb'
-  · rw [htpidr]; exact hr_tpidr
-  · rw [hmem]; exact hr_data
-  · rw [hmem]; exact hr_code
-  · rw [hmem]; exact hr_anon
-  · rcases hbrk with ⟨hbs, hb⟩; rw [hbs, hb]; exact hr_brk
-  · rw [hphys]; exact hr_phys
-  · rw [hfs]; exact hr_fds
-  · rw [hfs]; exact hr_fdc
-  · rw [hfs]; exact hr_stdin
-  · rw [htrace]; exact hr_stdout
-  · rw [htrace]; exact hr_stderr
-  · rw [hfs]; exact hr_fs
-  · rw [hmem]; exact hr_vas
-  · rw [hsa]; exact hr_sa
-  · rw [hsas]; exact hr_sas
+  · dsimp only [arm64LinuxCpuView] at hr_tpidr ⊢; rw [htpidr]; exact hr_tpidr
+  · dsimp only [arm64LinuxCpuView] at hr_data ⊢; rw [hmem]; exact hr_data
+  · dsimp only [arm64LinuxCpuView] at hr_code ⊢; rw [hmem]; exact hr_code
+  · dsimp only [arm64LinuxCpuView] at hr_anon ⊢; rw [hmem]; exact hr_anon
+  · dsimp only [arm64LinuxCpuView] at hr_brk ⊢; rw [hbrks', hbrk']; exact hr_brk
+  · dsimp only [arm64LinuxCpuView] at hr_phys ⊢; rw [hphys']; exact hr_phys
+  · dsimp only [arm64LinuxCpuView] at hr_fds ⊢; rw [hfs']; exact hr_fds
+  · dsimp only [arm64LinuxCpuView] at hr_fdc ⊢; rw [hfs']; exact hr_fdc
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    show ExclOptRel (StdinViewRel s'.os bf.stdout) bf.stdin
+    change ExclOptRel (StdinViewRel s.os bf.stdout) bf.stdin at hr_stdin
+    cases h : bf.stdin with
+    | none => trivial
+    | some e => rw [h] at hr_stdin; cases e with
+      | invalid => exact False.elim hr_stdin
+      | excl v => rcases v with ⟨v⟩; cases v <;> simpa [ExclOptRel, StdinViewRel, hfs'] using hr_stdin
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    have htr' : s'.os.trace = s.os.trace := htrace
+    show ExclOptRel (StdoutViewRel s'.os bf.stderr) bf.stdout
+    change ExclOptRel (StdoutViewRel s.os bf.stderr) bf.stdout at hr_stdout
+    cases h : bf.stdout with
+    | none => trivial
+    | some e => rw [h] at hr_stdout; cases e with
+      | invalid => exact False.elim hr_stdout
+      | excl v => rcases v with ⟨v⟩; cases v <;> simpa [ExclOptRel, StdoutViewRel, hfs', htr'] using hr_stdout
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    have htr' : s'.os.trace = s.os.trace := htrace
+    show ExclOptRel (StderrViewRel s'.os) bf.stderr
+    change ExclOptRel (StderrViewRel s.os) bf.stderr at hr_stderr
+    cases h : bf.stderr with
+    | none => trivial
+    | some e => rw [h] at hr_stderr; cases e with
+      | invalid => exact False.elim hr_stderr
+      | excl v => rcases v with ⟨v⟩; cases v with
+        | inChannel => trivial
+        | batch _ => simpa [ExclOptRel, StderrViewRel, hfs', htr'] using hr_stderr
+  · dsimp only [arm64LinuxCpuView] at hr_fs ⊢; rw [hfs']; exact hr_fs
+  · dsimp only [arm64LinuxCpuView] at hr_vas ⊢; rw [hmem]; exact hr_vas
+  · dsimp only [arm64LinuxCpuView] at hr_sa ⊢; rw [hsa']; exact hr_sa
+  · dsimp only [arm64LinuxCpuView] at hr_sas ⊢; rw [hsas']; exact hr_sas
   · intro k0 hk0
     exact Nat.le_trans hexcl (hr_excl k0 hk0)
-  · rw [hsm]; exact hr_sm
-  · rw [hsp]; exact hr_sp
+  · dsimp only [arm64LinuxCpuView] at hr_sm ⊢; rw [hsm']; exact hr_sm
+  · dsimp only [arm64LinuxCpuView] at hr_sp ⊢; rw [hsp']; exact hr_sp
 
 private theorem machineRelProp_update_regs_excl_dec {s s' : State} {rb rb' : MachineRegs}
     {k : Nat} {bf : MachineFrag}
@@ -153,31 +188,65 @@ private theorem machineRelProp_update_regs_excl_dec {s s' : State} {rb rb' : Mac
     MachineRelProp s' ((fragRegs rb' • fragExclFuel (k - 1)) • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp, hr_oom⟩
+  have hbrks' : s'.os.brkStart = s.os.brkStart := hbrk.1
+  have hbrk' : s'.os.brk = s.os.brk := hbrk.2
+  have hphys' : s'.os.physMemAvail = s.os.physMemAvail := hphys
+  have hfs' : s'.os.fs = s.os.fs := hfs
+  have hsa' : s'.os.sigActions = s.os.sigActions := hsa
+  have hsas' : s'.os.sigAltStack = s.os.sigAltStack := hsas
+  have hsm' : s'.os.sigMask = s.os.sigMask := hsm
+  have hsp' : s'.os.sigPending = s.os.sigPending := hsp
   have hregs_lhs :
       ((fragRegs rb • fragExclFuel k) • bf).regs = some (Iris.Excl.excl ⟨rb⟩) • bf.regs := rfl
   rw [hregs_lhs] at hr_regs
   obtain ⟨hbf_regs, _⟩ := exclOptRel_op_some_frame_none hr_regs
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hr_oom⟩
   · show ExclOptRel (fun r => MachineRegs.ofState s' = r) (some (Iris.Excl.excl ⟨rb'⟩) • bf.regs)
     rw [hbf_regs]
     exact hrb'
-  · rw [htpidr]; exact hr_tpidr
-  · rw [hmem]; exact hr_data
-  · rw [hmem]; exact hr_code
-  · rw [hmem]; exact hr_anon
-  · rcases hbrk with ⟨hbs, hb⟩; rw [hbs, hb]; exact hr_brk
-  · rw [hphys]; exact hr_phys
-  · rw [hfs]; exact hr_fds
-  · rw [hfs]; exact hr_fdc
-  · rw [hfs]; exact hr_stdin
-  · rw [htrace]; exact hr_stdout
-  · rw [htrace]; exact hr_stderr
-  · rw [hfs]; exact hr_fs
-  · rw [hmem]; exact hr_vas
-  · rw [hsa]; exact hr_sa
-  · rw [hsas]; exact hr_sas
+  · dsimp only [arm64LinuxCpuView] at hr_tpidr ⊢; rw [htpidr]; exact hr_tpidr
+  · dsimp only [arm64LinuxCpuView] at hr_data ⊢; rw [hmem]; exact hr_data
+  · dsimp only [arm64LinuxCpuView] at hr_code ⊢; rw [hmem]; exact hr_code
+  · dsimp only [arm64LinuxCpuView] at hr_anon ⊢; rw [hmem]; exact hr_anon
+  · dsimp only [arm64LinuxCpuView] at hr_brk ⊢; rw [hbrks', hbrk']; exact hr_brk
+  · dsimp only [arm64LinuxCpuView] at hr_phys ⊢; rw [hphys']; exact hr_phys
+  · dsimp only [arm64LinuxCpuView] at hr_fds ⊢; rw [hfs']; exact hr_fds
+  · dsimp only [arm64LinuxCpuView] at hr_fdc ⊢; rw [hfs']; exact hr_fdc
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    show ExclOptRel (StdinViewRel s'.os bf.stdout) bf.stdin
+    change ExclOptRel (StdinViewRel s.os bf.stdout) bf.stdin at hr_stdin
+    cases h : bf.stdin with
+    | none => trivial
+    | some e => rw [h] at hr_stdin; cases e with
+      | invalid => exact False.elim hr_stdin
+      | excl v => rcases v with ⟨v⟩; cases v <;> simpa [ExclOptRel, StdinViewRel, hfs'] using hr_stdin
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    have htr' : s'.os.trace = s.os.trace := htrace
+    show ExclOptRel (StdoutViewRel s'.os bf.stderr) bf.stdout
+    change ExclOptRel (StdoutViewRel s.os bf.stderr) bf.stdout at hr_stdout
+    cases h : bf.stdout with
+    | none => trivial
+    | some e => rw [h] at hr_stdout; cases e with
+      | invalid => exact False.elim hr_stdout
+      | excl v => rcases v with ⟨v⟩; cases v <;> simpa [ExclOptRel, StdoutViewRel, hfs', htr'] using hr_stdout
+  · have hfs' : s'.os.fs = s.os.fs := hfs
+    have htr' : s'.os.trace = s.os.trace := htrace
+    show ExclOptRel (StderrViewRel s'.os) bf.stderr
+    change ExclOptRel (StderrViewRel s.os) bf.stderr at hr_stderr
+    cases h : bf.stderr with
+    | none => trivial
+    | some e => rw [h] at hr_stderr; cases e with
+      | invalid => exact False.elim hr_stderr
+      | excl v => rcases v with ⟨v⟩; cases v with
+        | inChannel => trivial
+        | batch _ => simpa [ExclOptRel, StderrViewRel, hfs', htr'] using hr_stderr
+  · dsimp only [arm64LinuxCpuView] at hr_fs ⊢; rw [hfs']; exact hr_fs
+  · dsimp only [arm64LinuxCpuView] at hr_vas ⊢; rw [hmem]; exact hr_vas
+  · dsimp only [arm64LinuxCpuView] at hr_sa ⊢; rw [hsa']; exact hr_sa
+  · dsimp only [arm64LinuxCpuView] at hr_sas ⊢; rw [hsas']; exact hr_sas
   · intro k0 hk0
+    dsimp only [arm64LinuxCpuView] at hr_excl ⊢
     change ExclBound.opOpt (some (k - 1)) bf.exclBound.bound = some k0 at hk0
     cases hbfx : bf.exclBound.bound with
     | none =>
@@ -198,8 +267,8 @@ private theorem machineRelProp_update_regs_excl_dec {s s' : State} {rb rb' : Mac
       have hle_k : s.exclFails.length ≤ k := Nat.le_trans hle_min (Nat.min_le_left k k2)
       have hle_k2 : s.exclFails.length ≤ k2 := Nat.le_trans hle_min (Nat.min_le_right k k2)
       exact Nat.le_min.mpr ⟨by omega, by omega⟩
-  · rw [hsm]; exact hr_sm
-  · rw [hsp]; exact hr_sp
+  · dsimp only [arm64LinuxCpuView] at hr_sm ⊢; rw [hsm']; exact hr_sm
+  · dsimp only [arm64LinuxCpuView] at hr_sp ⊢; rw [hsp']; exact hr_sp
 
 /-- Generic raw step contract for any deterministic atomic read-modify-write instruction (`CAS*`,
     `SWP*`, `LD<op>*`, `ST<op>*`) at `pc -> pc + 4#64` over `fragPtsTo ea (.own 1) oldBs`. -/
@@ -240,7 +309,7 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
     h_not_svc
   have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel_b
   have hrel_pts : MachineRelProp s (fragPtsTo ea (.own 1) oldBs • fragRegs rb) := by
-    rw [Iris.CMRA.comm]; exact hrel_b
+    rw [Iris.ORA.comm]; exact hrel_b
   obtain ⟨hlen64, hcr, _, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
   obtain ⟨_, hcw, _⟩ := ptsTo_full_cells_of_rel hlen64 hrel_pts
   obtain ⟨hst', hpc', hrb', hmem_or, htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
@@ -249,11 +318,11 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
   intro bf hrel
   rcases hmem_or with ⟨hmem_eq, hnew_eq⟩ | hmem_wr
   · subst hnew_eq
-    rw [← Iris.CMRA.assoc] at hrel ⊢
+    rw [← Iris.ORA.assoc] at hrel ⊢
     exact machineRelProp_update_regs hrb' hmem_eq htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel
       hsm' hsp'
   · have hrel_comm : MachineRelProp s (fragPtsTo ea (.own 1) oldBs • (fragRegs rb • bf)) := by
-      rw [cmra_swap12 (fragPtsTo ea (.own 1) oldBs) (fragRegs rb) bf, Iris.CMRA.assoc]
+      rw [cmra_swap12 (fragPtsTo ea (.own 1) oldBs) (fragRegs rb) bf, Iris.ORA.assoc]
       exact hrel
     obtain ⟨_, _, hrel_u⟩ := ptsTo_full_cells_of_rel hlen64 hrel_comm
     rw [hlen] at hrel_u
@@ -265,7 +334,7 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
       (s' := execInstPure inst s) (rb := rb) (rb' := rb')
       hrb' hmem_wr htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
       hsm' hsp'
-    rw [← Iris.CMRA.assoc]
+    rw [← Iris.ORA.assoc]
     exact hstep2
 
 /-- Raw `STXR*` / `STLXR*` step on uninitialized writable memory `fragPtsToUninit ea sz.bytes`
@@ -364,7 +433,7 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 0#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 0#64)
-      rw [← Iris.CMRA.assoc]
+      rw [← Iris.ORA.assoc]
       exact hstep2
     · rw [ownFrag_op, ownFrag_op]
       exact Iris.BI.or_intro_l
@@ -376,7 +445,7 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
     have hk_pos : 0 < k := by
       have hrel_ex : MachineRelProp s (fragExclFuel k) :=
         machineRelProp_mono hrel_b ⟨fragRegs rb • fragPtsToUninit ea sz.bytes, by
-          rw [Iris.CMRA.comm (x := fragExclFuel k), ← Iris.CMRA.assoc]⟩
+          rw [Iris.ORA.comm (x := fragExclFuel k), ← Iris.ORA.assoc]⟩
       have hle : s.exclFails.length ≤ k := hrel_ex.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 k rfl
       omega
     have heval_eq :
@@ -536,7 +605,7 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 0#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 0#64)
-      rw [← Iris.CMRA.assoc]
+      rw [← Iris.ORA.assoc]
       exact hstep2
     · rw [ownFrag_op, ownFrag_op]
       exact Iris.BI.or_intro_l
@@ -548,7 +617,7 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
     have hk_pos : 0 < k := by
       have hrel_ex : MachineRelProp s (fragExclFuel k) :=
         machineRelProp_mono hrel_b ⟨fragRegs rb • fragPtsTo ea (.own 1) oldBs, by
-          rw [Iris.CMRA.comm (x := fragExclFuel k), ← Iris.CMRA.assoc]⟩
+          rw [Iris.ORA.comm (x := fragExclFuel k), ← Iris.ORA.assoc]⟩
       have hle : s.exclFails.length ≤ k := hrel_ex.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 k rfl
       omega
     have heval_eq :

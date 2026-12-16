@@ -12,7 +12,7 @@ module
 public import Computational.Specifications.Assumptions.Assumptions
 public import Computational.Specifications.Assumptions.KemCorrect
 public import Computational.Proofs.SpecLemmas.Assumptions.AssumptionsProofDefs
-public import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.ModelProofDefs
+public import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 
 public section
 

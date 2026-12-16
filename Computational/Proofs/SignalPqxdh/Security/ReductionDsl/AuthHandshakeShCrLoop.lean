@@ -29,7 +29,10 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthHs
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
 open OracleSpec OracleComp RoKem
 
@@ -54,7 +57,7 @@ theorem liftShCrBasePrim_inv (S : Setup) (pk sk : Bytes) (n : Nat) (h : AuthShCr
       ((liftShCrBasePrim (S := S) (pqxdhAuthSimImplPrim S q)).run h) := by
   simp only [liftShCrBasePrim, StateT.run]
   exact HoldsOnLeaves.bind (pqxdhAuthSimImplPrim_hol S n q h.base hI.bnd)
-    fun p hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
+    fun _ hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
 
 set_option maxHeartbeats 1000000 in
 theorem finishAuthSimBasePrim_bnd (S : Setup) (n : Nat) (sid : SessionId S)
@@ -70,53 +73,40 @@ theorem finishAuthSimBasePrim_bnd (S : Setup) (n : Nat) (sid : SessionId S)
     | (refine HoldsOnLeaves.bind (evalHkdfOrRoPrim_hol _ _ _) fun _ _ => ?_)
     | (refine HoldsOnLeaves.bind (evalRootKdfOrRoPrim_hol _ _ _ _) fun _ _ => ?_)
     | (refine HoldsOnLeaves.bind_const _ fun _ => ?_)
-    | split
-    | (dsimp only))
+    | split | (dsimp only))
 
 theorem runAuthShCrSendPrim_inv (S : Setup) (pk sk : Bytes) (n : Nat) (h : AuthShCrState S)
-    (hI : ShInv pk sk n h) (sid : SessionId S) (u : Fin S.N_id) (bu : PreKeyBundleInput)
-    (m0 m1 : Bytes) :
+    (hI : ShInv pk sk n h) (sid : SessionId S) (u : Fin S.N_id) (bu : PreKeyBundleInput) (m0 m1 : Bytes) :
     HoldsOnLeaves (fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2)
       ((runAuthShCrSendPrim S sid u bu m0 m1).run h) := by
   have hI1 : ShInv pk sk (n + 1) h := hI.mono (Nat.le_succ n)
   simp only [runAuthShCrSendPrim, StateT.run]
   refine HoldsOnLeaves.bind_const _ fun o => ?_
-  rcases o with _ | ui
-  · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-      ShInv pk sk (n + 1) x.2) hI1
-  refine HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ =>
-    HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ =>
-    HoldsOnLeaves.bind_const _ fun ok => ?_
+  rcases o with _ | _
+  · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2) hI1
+  iterate 5 refine HoldsOnLeaves.bind_const _ fun _ => ?_
   split
-  · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-      ShInv pk sk (n + 1) x.2) hI1
+  · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2) hI1
   refine HoldsOnLeaves.bind_const _ fun enc => ?_
-  rcases enc with _ | ⟨ss, ct⟩
+  rcases enc with _ | ⟨_, _⟩
   · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
       ShInv pk sk (n + 1) x.2) ⟨hI1.bnd, hI.tpk, hI.tsk⟩
-  refine HoldsOnLeaves.bind (finishAuthSimBasePrim_bnd S n _ _ _ _ _ _ _ _ _ _ _ hI.bnd)
-    fun p hp => HoldsOnLeaves.pure ?_
-  obtain ⟨r, _ | b'⟩ := p
-  · exact ⟨hI1.bnd, hI.tpk, hI.tsk⟩
-  · exact ⟨hp b' rfl, hI.tpk, hI.tsk⟩
+  exact HoldsOnLeaves.bind (finishAuthSimBasePrim_bnd S n _ _ _ _ _ _ _ _ _ _ _ hI.bnd) fun ⟨_, b?⟩ hp =>
+    HoldsOnLeaves.pure (by rcases b? with _ | b'; exact ⟨hI1.bnd, hI.tpk, hI.tsk⟩; exact ⟨hp b' rfl, hI.tpk, hI.tsk⟩)
 
 theorem runAuthShCrAcceptPrim_inv (S : Setup) (pk sk : Bytes) (n : Nat) (h : AuthShCrState S)
-    (hI : ShInv pk sk n h) (k : Fin S.N_id) (j : Fin S.N_recv) (hdr : HandshakeHdr)
-    (q : AuthQuery S) :
+    (hI : ShInv pk sk n h) (k : Fin S.N_id) (j : Fin S.N_recv) (hdr : HandshakeHdr) (q : AuthQuery S) :
     HoldsOnLeaves (fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2)
       ((runAuthShCrAcceptPrim S k j hdr q).run h) := by
   simp only [runAuthShCrAcceptPrim, StateT.run, stApply_bind]
-  refine HoldsOnLeaves.bind (liftShCrBasePrim_inv S pk sk n h hI q) fun p hp => ?_
-  obtain ⟨r, h'⟩ := p
+  refine HoldsOnLeaves.bind (liftShCrBasePrim_inv S pk sk n h hI q) fun ⟨_, _⟩ hp => ?_
   simp only [recordAcceptKemGenericPrim]
   split
   · exact HoldsOnLeaves.pure hp
   split
   · exact HoldsOnLeaves.pure hp
-  refine HoldsOnLeaves.bind_const _ fun o => ?_
-  rcases o with _ | ss
-  · exact HoldsOnLeaves.pure hp
-  · exact HoldsOnLeaves.pure ⟨hp.bnd, hp.tpk, hp.tsk⟩
+  exact HoldsOnLeaves.bind_const _ fun o => by
+    rcases o with _ | _ <;> exact HoldsOnLeaves.pure ⟨hp.bnd, hp.tpk, hp.tsk⟩
 
 set_option maxHeartbeats 1000000 in
 theorem pqxdhAuthShCrPrimImpl_inv (S : Setup) (pk sk : Bytes) (n : Nat) (q : AuthQuery S)
@@ -128,40 +118,27 @@ theorem pqxdhAuthShCrPrimImpl_inv (S : Setup) (pk sk : Bytes) (n : Nat) (q : Aut
   have hI0 := hI
   obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩, htp, hts⟩ := hI
   cases q
-  case genSPK u j =>
-    simp only [pqxdhAuthShCrPrimImpl, runAuthShCrGenSPKPrim, StateT.run, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte]
+  case genSPK =>
+    simp only [pqxdhAuthShCrPrimImpl, runAuthShCrGenSPKPrim, StateT.run, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte]
     split
     · exact hL _
     · split
       · simp only [genSpkTargetAuthPrim]
         split
-        · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-            ShInv pk sk (n + 1) x.2) hI1
+        · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2) hI1
         split
         swap
-        · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-            ShInv pk sk (n + 1) x.2) hI1
-        refine HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ =>
-          HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ =>
-          HoldsOnLeaves.bind_const _ fun _ => HoldsOnLeaves.bind_const _ fun _ =>
-          HoldsOnLeaves.pure ⟨?_, htp, hts⟩
-        hol_leaf
+        · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2) hI1
+        iterate 6 refine HoldsOnLeaves.bind_const _ fun _ => ?_
+        exact HoldsOnLeaves.pure ⟨by hol_leaf, htp, hts⟩
       · exact hL _
-  case sendOPK u i bu m0 m1 =>
+  case sendOPK | sendNoOPK =>
     simp only [pqxdhAuthShCrPrimImpl]
     split
-    · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-        ShInv pk sk (n + 1) x.2) hI1
-    · exact runAuthShCrSendPrim_inv S pk sk n h hI0 _ u bu m0 m1
-  case sendNoOPK u i bu m0 m1 =>
-    simp only [pqxdhAuthShCrPrimImpl]
-    split
-    · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S =>
-        ShInv pk sk (n + 1) x.2) hI1
-    · exact runAuthShCrSendPrim_inv S pk sk n h hI0 _ u bu m0 m1
-  case recvOPK k j o msg => exact runAuthShCrAcceptPrim_inv S pk sk n h hI0 k j msg.hdr _
-  case recvNoOPK k j l msg => exact runAuthShCrAcceptPrim_inv S pk sk n h hI0 k j msg.hdr _
+    · exact HoldsOnLeaves.pure (P := fun x : AuthResponse × AuthShCrState S => ShInv pk sk (n + 1) x.2) hI1
+    · exact runAuthShCrSendPrim_inv S pk sk n h hI0 _ _ _ _ _
+  case recvOPK | recvNoOPK => exact runAuthShCrAcceptPrim_inv S pk sk n h hI0 _ _ _ _
   all_goals exact hL _
 
 /-! ## Pause check -/
@@ -204,28 +181,23 @@ theorem tryPauseMidAux_shallow (S : Setup) (sIdx : Nat) (sid : SessionId S) (u :
           else pure none) := by
   simp only [tryPauseMidAux, map_eq_bind_pure_comp, bind_assoc, Function.comp_def]
   refine bind_congr fun o => ?_
-  rcases o with _ | ui
+  rcases o with _ | _
   · simp
   simp only [bind_assoc, pure_bind]
-  refine bind_congr fun ok => ?_
-  cases ok
-  · simp
-  · by_cases hc : (h.sendCount == sIdx) = true <;> simp [hc, toPaused]
+  exact bind_congr fun ok => by
+    cases ok
+    simp
+    by_cases hc : (h.sendCount == sIdx) = true <;> simp [hc, toPaused]
 
 theorem tryPauseMid_shallow (S : Setup) (sIdx : Nat) (q : AuthQuery S)
-    (cont : (authSpec S).Range q → OracleComp (unifSpec + authSpec S) Bool)
-    (h : AuthShCrState S) :
-    tryPauseAuthQueryPrim S sIdx q cont h =
-      Option.map (toPaused h cont) <$> tryPauseMid S sIdx q h := by
+    (cont : (authSpec S).Range q → OracleComp (unifSpec + authSpec S) Bool) (h : AuthShCrState S) :
+    tryPauseAuthQueryPrim S sIdx q cont h = Option.map (toPaused h cont) <$> tryPauseMid S sIdx q h := by
   cases q <;> simp only [tryPauseAuthQueryPrim, tryPauseMid, map_pure, Option.map_none]
-  case sendOPK u i bu m0 m1 =>
+  case sendOPK | sendNoOPK =>
     split
-    · simp
-    · rw [tryPauseMidAux_shallow]; rfl
-  case sendNoOPK u i bu m0 m1 =>
-    split
-    · simp
-    · rw [tryPauseMidAux_shallow]; rfl
+    simp
+    rw [tryPauseMidAux_shallow]
+    rfl
 
 section PauseEval
 variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -233,25 +205,10 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [h₁ : Ext Γ
   (hs : env.get (h₁.wk sV) = shcrStToVal sIdx chosen h) (hB : AuthBaseListsBounded K h.base)
 include hs hB
 
-theorem tryPauseOpk_eval (xV : Var Γ₂ sendQTy) (u : Fin S.N_id) (i : Fin S.N_send_opk)
-    (b : PreKeyBundleInput) (m0 m1 : Bytes)
-    (hx : env.get (h₂.wk xV) = (u.val, (i.val, (preKeyBundleToVal b, (m0, m1))))) :
-    (tryPauseC S K true sV xV).eval env =
-      Option.map pauseToVal <$> tryPauseMid S sIdx (.sendOPK u i b m0 m1) h := by
-  unfold tryPauseC
-  simp only [letV, bindV, caseOptV, Comp.eval_letC, Comp.eval, Expr.eval, v, hx, hs, Env.get_vs,
-    Env.get_vz, Ext.step_wk, Ext.refl_wk, sendGuardE, scBase, shcrStToVal, buOpkB, isSomeE,
-    ite_true]
-  simp only [tryPauseMid]
-  obtain ⟨ikB, spkId, spkB, spkSig, opkB, pqspkId, pqspkB, pqspkSig⟩ := b
-  rcases opkB with _ | ⟨oid, opk⟩
-  · simp [preKeyBundleToVal]
-  simp only [preKeyBundleToVal, bundleV, Option.isNone_some, Bool.not_true, Bool.false_eq_true,
-    ite_false]
-  set b : PreKeyBundleInput :=
-    ⟨ikB, spkId, spkB, spkSig, some (oid, opk), pqspkId, pqspkB, pqspkSig⟩ with hbdef
-  erw [preCheckC_eval S K (Env.cons (authStateToVal h.base) env) true Var.vz h.base rfl hB xV
-    (.sendOPK u i) u i.val b m0 m1 (by simpa using hx) rfl]
+set_option hygiene false in
+local macro "tryPause_tail" flag:term:max sid:term:max : tactic => `(tactic| (
+  erw [preCheckC_eval S K (Env.cons (authStateToVal h.base) env) $flag Var.vz h.base rfl hB xV $sid u i.val b m0 m1
+    (by simpa using hx) rfl]
   simp only [tryPauseMidAux, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
   refine bind_congr fun o => ?_
   rcases o with _ | ui
@@ -260,49 +217,41 @@ theorem tryPauseOpk_eval (xV : Var Γ₂ sendQTy) (u : Fin S.N_id) (i : Fin S.N_
   erw [checkSigsC_eval S K _ Var.vz h.base (by simp) Var.vz b rfl hB.principals_le]
   simp only [bind_assoc, pure_bind]
   refine bind_congr fun ok => ?_
-  simp only [eval_natEq, scCnt, scSIdx, Expr.eval,
-    Env.get_vs]
+  simp only [eval_natEq, scCnt, scSIdx, Expr.eval, Env.get_vs]
   erw [hs]
   cases ok
   · simp
-  · by_cases hc : h.sendCount = sIdx
-    · simp [hc, shcrStToVal]
-    · simp [hc, shcrStToVal]
+  · by_cases hc : h.sendCount = sIdx <;> simp [hc, shcrStToVal]))
+
+theorem tryPauseOpk_eval (xV : Var Γ₂ sendQTy) (u : Fin S.N_id) (i : Fin S.N_send_opk)
+    (b : PreKeyBundleInput) (m0 m1 : Bytes)
+    (hx : env.get (h₂.wk xV) = (u.val, (i.val, (preKeyBundleToVal b, (m0, m1))))) :
+    (tryPauseC S K true sV xV).eval env = Option.map pauseToVal <$> tryPauseMid S sIdx (.sendOPK u i b m0 m1) h := by
+  unfold tryPauseC
+  simp only [letV, bindV, caseOptV, Comp.eval_letC, Comp.eval, Expr.eval, v, hx, hs, Env.get_vs,
+    Env.get_vz, Ext.step_wk, Ext.refl_wk, sendGuardE, scBase, shcrStToVal, buOpkB, isSomeE, ite_true, tryPauseMid]
+  obtain ⟨ikB, spkId, spkB, spkSig, opkB, pqspkId, pqspkB, pqspkSig⟩ := b
+  rcases opkB with _ | ⟨oid, opk⟩
+  · simp [preKeyBundleToVal]
+  simp only [preKeyBundleToVal, bundleV, Option.isNone_some, Bool.not_true, Bool.false_eq_true, ite_false]
+  set b : PreKeyBundleInput := ⟨ikB, spkId, spkB, spkSig, some (oid, opk), pqspkId, pqspkB, pqspkSig⟩
+  tryPause_tail true (.sendOPK u i)
 
 theorem tryPauseNoOpk_eval (xV : Var Γ₂ sendQTy) (u : Fin S.N_id) (i : Fin S.N_send_no_opk)
     (b : PreKeyBundleInput) (m0 m1 : Bytes)
     (hx : env.get (h₂.wk xV) = (u.val, (i.val, (preKeyBundleToVal b, (m0, m1))))) :
-    (tryPauseC S K false sV xV).eval env =
-      Option.map pauseToVal <$> tryPauseMid S sIdx (.sendNoOPK u i b m0 m1) h := by
+    (tryPauseC S K false sV xV).eval env = Option.map pauseToVal <$> tryPauseMid S sIdx
+    (.sendNoOPK u i b m0 m1) h := by
   unfold tryPauseC
   simp only [letV, bindV, caseOptV, Comp.eval_letC, Comp.eval, Expr.eval, v, hx, hs, Env.get_vs,
-    Env.get_vz, Ext.step_wk, Ext.refl_wk, sendGuardE, scBase, shcrStToVal, buOpkB, isSomeE,
-    Bool.false_eq_true, ↓reduceIte]
-  simp only [tryPauseMid]
+    Env.get_vz, Ext.step_wk, Ext.refl_wk, sendGuardE, scBase, shcrStToVal, buOpkB, isSomeE, Bool.false_eq_true,
+      ↓reduceIte, tryPauseMid]
   obtain ⟨ikB, spkId, spkB, spkSig, opkB, pqspkId, pqspkB, pqspkSig⟩ := b
-  rcases opkB with _ | ⟨oid, opk⟩
+  rcases opkB with _ | ⟨_, _⟩
   case some => simp [preKeyBundleToVal]
   simp only [preKeyBundleToVal, bundleV, Option.isSome_none, Bool.false_eq_true, ite_false]
   set b : PreKeyBundleInput := ⟨ikB, spkId, spkB, spkSig, none, pqspkId, pqspkB, pqspkSig⟩
-    with hbdef
-  erw [preCheckC_eval S K (Env.cons (authStateToVal h.base) env) false Var.vz h.base rfl hB xV
-    (.sendNoOPK u i) u i.val b m0 m1 (by simpa using hx) rfl]
-  simp only [tryPauseMidAux, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
-  refine bind_congr fun o => ?_
-  rcases o with _ | ui
-  · simp []
-  simp only [Option.map_some]
-  erw [checkSigsC_eval S K _ Var.vz h.base (by simp) Var.vz b rfl hB.principals_le]
-  simp only [bind_assoc, pure_bind]
-  refine bind_congr fun ok => ?_
-  simp only [eval_natEq, scCnt, scSIdx, Expr.eval,
-    Env.get_vs]
-  erw [hs]
-  cases ok
-  · simp
-  · by_cases hc : h.sendCount = sIdx
-    · simp [hc, shcrStToVal]
-    · simp [hc, shcrStToVal]
+  tryPause_tail false (.sendNoOPK u i)
 
 end PauseEval
 
@@ -313,12 +262,11 @@ theorem pauseCheckC_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)
     (hq : env.get (h₂.wk qV) = authQueryToVal q) :
     (pauseCheckC S K sV qV).eval env = Option.map pauseToVal <$> tryPauseMid S sIdx q h := by
   unfold pauseCheckC
-  cases q <;> simp only [caseSumV, v, Comp.eval_caseSumC_elim, Expr.eval, hq,
-    authQueryToVal]
-  case sendOPK u i bu m0 m1 =>
-    exact tryPauseOpk_eval S K _ _ h sIdx chosen (by simpa using hs) hB _ u i bu m0 m1 (by simp)
+  cases q <;> simp only [caseSumV, v, Comp.eval_caseSumC_elim, Expr.eval, hq, authQueryToVal]
+  case sendOPK u i bu m0 m1 => exact tryPauseOpk_eval S K _ _ h sIdx chosen (by simpa using hs) hB _ u i bu m0 m1 (by
+      simp)
   case sendNoOPK u i bu m0 m1 =>
-    exact tryPauseNoOpk_eval S K _ _ h sIdx chosen (by simpa using hs) hB _ u i bu m0 m1 (by simp)
+      exact tryPauseNoOpk_eval S K _ _ h sIdx chosen (by simpa using hs) hB _ u i bu m0 m1 (by simp)
   all_goals simp [Comp.eval, Expr.eval, tryPauseMid]
 
 /-! ## Pre-pause step -/
@@ -343,12 +291,11 @@ theorem shcrPreC_eval (S : Setup) (Q K n : Nat) (q : AuthQuery S) (h : AuthShCrS
   rw [pauseCheckC_eval S K _ _ h sIdx chosen rfl hK _ q rfl]
   simp only [stepMid, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
   refine bind_congr fun o => ?_
-  rcases o with _ | d
+  rcases o with _ | ⟨_, _, _, _, _⟩
   · simp only [Option.map_none, Expr.eval]
     rw [shcrPostC_eval S K n _ _ _ q h sIdx chosen (by simp) (by simp) hB hn]
     simp [map_eq_bind_pure_comp, Expr.eval, v]
-  · obtain ⟨sid, bu, m0, m1, ui⟩ := d
-    simp [Expr.eval, v, pauseToVal, shcrStToVal, preKeyBundleToVal]
+  · simp [Expr.eval, v, pauseToVal, shcrStToVal, preKeyBundleToVal]
 
 @[expose] def Gsh (S : Setup) :
     Option Bytes × RedProg2State (authSpec S) Bool (PauseMid S) (AuthShCrState S) →
@@ -360,28 +307,19 @@ theorem stepUntilShCr_eq (S : Setup) (sIdx : Nat) (mx : OracleComp (unifSpec + a
     (h : AuthShCrState S) (fuel : Nat) :
     stepUntilShCrFuelAuthPrim S sIdx mx h fuel =
       Gsh S <$> stepUntilPauseFuel false (stepMid S sIdx) mx fuel h := by
-  refine stepUntilPauseFuel_char false (stepMid S sIdx) (Gsh S)
-    (fun mx fuel h => stepUntilShCrFuelAuthPrim S sIdx mx h fuel) ?_ ?_ ?_ ?_ mx fuel h
-  · intro a fuel s; rfl
-  · intro uq k fuel s
-    simp only [stepUntilShCrFuelAuthPrim]
-    rw [OracleComp.construct_query_bind]
-  · intro gq k s
-    simp only [stepUntilShCrFuelAuthPrim]
-    rw [OracleComp.construct_query_bind]
-    rfl
-  · intro gq k fuel s
-    simp only [stepUntilShCrFuelAuthPrim]
-    rw [OracleComp.construct_query_bind]
-    dsimp only
-    rw [tryPauseMid_shallow, bind_map_left]
-    simp only [stepMid, bind_assoc]
-    refine bind_congr fun o => ?_
-    rcases o with _ | d
-    · simp only [Option.map_none, map_eq_bind_pure_comp, bind_assoc]
-      rfl
-    · simp only [Option.map_some, pure_bind]
-      rfl
+  refine stepUntilPauseFuel_char false (stepMid S sIdx) (Gsh S) (fun mx fuel h =>
+    stepUntilShCrFuelAuthPrim S sIdx mx h fuel)
+    (fun _ _ _ => rfl) (fun _ _ _ _ => by simp only [stepUntilShCrFuelAuthPrim]; rw [OracleComp.construct_query_bind])
+    (fun _ _ _ => by simp only [stepUntilShCrFuelAuthPrim]; rw [OracleComp.construct_query_bind]; rfl) ?_ mx fuel h
+  intro _ _ _ _
+  simp only [stepUntilShCrFuelAuthPrim]
+  rw [OracleComp.construct_query_bind]
+  dsimp only
+  rw [tryPauseMid_shallow, bind_map_left]
+  simp only [stepMid, bind_assoc]
+  exact bind_congr fun o => by
+    rcases o with _ | _ <;> simp only [Option.map_none, Option.map_some, map_eq_bind_pure_comp, bind_assoc,
+      pure_bind] <;> rfl
 
 theorem runWithFuelShCr_eq (S : Setup) (mx : OracleComp (unifSpec + authSpec S) Bool)
     (h : AuthShCrState S) (fuel : Nat) :
@@ -389,12 +327,9 @@ theorem runWithFuelShCr_eq (S : Setup) (mx : OracleComp (unifSpec + authSpec S) 
       runWithFuelPrim false (fun q s => (pqxdhAuthShCrPrimImpl true S q).run s) mx fuel h := by
   have := runWithFuelPrim_char false (fun q s => (pqxdhAuthShCrPrimImpl true S q).run s) id
     (fun mx fuel h => runWithFuelAuthShCrPrim S mx h fuel) (fun _ _ _ => rfl)
-    (fun uq k fuel s => by
-      simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind])
-    (fun gq k s => by
-      simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind]; rfl)
-    (fun gq k fuel s => by
-      simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind]) mx fuel h
+    (fun _ _ _ _ => by simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind])
+    (fun _ _ _ => by simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind]; rfl)
+    (fun _ _ _ _ => by simp only [runWithFuelAuthShCrPrim]; rw [OracleComp.construct_query_bind]) mx fuel h
   rw [this, id_map]
 
 /-! ## Init, resume, and finish evaluation -/
@@ -403,26 +338,20 @@ theorem shcrResume_eval (S : Setup) (Q K : Nat) (d : PauseMid S) (h : AuthShCrSt
     (sIdx : Nat) (chosen ss ct : Bytes) (hB : AuthBaseListsBounded K h.base) :
     (shcrReductionAuthProg S Q K).resume.eval
         (.cons (shcrStToVal sIdx chosen h) (.cons (pauseToVal d) (.cons (ss, ct) .nil))) =
-      encSCS sIdx d.2.1.pqspkB <$>
-        postKemAuthPrim S d.1 d.2.1 d.2.2.1 d.2.2.2.1 d.2.2.2.2 h ss ct := by
+      encSCS sIdx d.2.1.pqspkB <$> postKemAuthPrim S d.1 d.2.1 d.2.2.1 d.2.2.2.1 d.2.2.2.2 h ss ct := by
   obtain ⟨sid, bu, m0, m1, ui⟩ := d
   dsimp only [shcrReductionAuthProg, authCodec]
-  simp only [shcrResumeC, letV, bindV, Comp.eval_letC, Comp.eval,
-    Expr.eval, v, Env.get_vs, Env.get_vz, Ext.step_wk, Ext.refl_wk, scBase, shcrStToVal,
-    postKemAuthPrim, eval_sampleBytes32,
-    sampleScalar32, sampleCoins32, SignalPqxdh.Security.embedUnif, map_eq_bind_pure_comp,
-    bind_assoc]
+  simp only [shcrResumeC, letV, bindV, Comp.eval_letC, Comp.eval, Expr.eval, v, Env.get_vs, Env.get_vz,
+    Ext.step_wk, Ext.refl_wk, scBase, shcrStToVal, postKemAuthPrim, eval_sampleBytes32,
+    sampleScalar32, sampleCoins32, SignalPqxdh.Security.embedUnif, map_eq_bind_pure_comp, bind_assoc]
   refine bind_congr fun ek => bind_congr fun eph => bind_congr fun spc => ?_
-  erw [finishC_eval S K _ Var.vz h.base rfl hB Var.vz sid bu m0 m1 ui rfl Var.vz ek eph spc rfl
-    Var.vz ss ct rfl]
+  erw [finishC_eval S K _ Var.vz h.base rfl hB Var.vz sid bu m0 m1 ui rfl Var.vz ek eph spc rfl Var.vz ss ct rfl]
   rw [map_eq_bind_pure_comp, bind_assoc]
   refine bind_congr fun o => ?_
   simp only [Function.comp_apply, pure_bind]
-  erw [shcrFinC_eval S _ Var.vz h sIdx chosen rfl _ sid rfl _ bu.pqspkB rfl Var.vz ss ct rfl
-    Var.vz o rfl]
+  erw [shcrFinC_eval S _ Var.vz h sIdx chosen rfl _ sid rfl _ bu.pqspkB rfl Var.vz ss ct rfl Var.vz o rfl]
   simp only [pure_bind]
-  rcases o with ⟨r, _ | b'⟩ <;>
-    simp [applyShCrFinish, encSCS, shcrStToVal, pauseToVal, preKeyBundleToVal]
+  rcases o with ⟨_, _ | _⟩ <;> simp [applyShCrFinish, encSCS, shcrStToVal, pauseToVal, preKeyBundleToVal]
 
 theorem shcrFinish_eval (S : Setup) (Q K : Nat) (a : Bool) (h : AuthShCrState S) (sIdx : Nat)
     (chosen ss ct : Bytes) :
@@ -441,9 +370,25 @@ theorem shcrFinish_eval (S : Setup) (Q K : Nat) (a : Bool) (h : AuthShCrState S)
 private theorem embedUnif_sampleIndexRange_congr {α : Type} {N : Nat} (hN : 0 < N)
     (f g : Nat → OracleComp PrimBaseSpec α) (hfg : ∀ j < N, f j = g j) :
     (embedUnif (sampleIndexRange N) >>= f) = (embedUnif (sampleIndexRange N) >>= g) := by
-  simp only [SignalPqxdh.Security.embedUnif, sampleIndexRange, hN, ↓reduceDIte,
-    liftComp_bind, liftComp_pure, bind_assoc, pure_bind]
+  simp only [SignalPqxdh.Security.embedUnif, sampleIndexRange, hN, ↓reduceDIte, liftComp_bind, liftComp_pure,
+    bind_assoc, pure_bind]
   exact bind_congr fun j => hfg j.val j.isLt
+
+set_option hygiene false in
+local macro "shcrInit_body" : tactic => `(tactic| (
+  split_ifs with h0
+  · simp only [bindV, eval_sampleBool, Comp.eval, Expr.eval, v, emptyAuthStE, shcrStToVal, initSh,
+      authStateToVal, AuthState.empty, Option.map, Nat.zero_div, Nat.zero_mod, List.map_nil]; rfl
+  · have hPos : 0 < S.N_recv := Nat.pos_of_mul_pos_left (Nat.pos_of_mul_pos_right (Nat.pos_of_ne_zero h0))
+    simp only [bindV, eval_sampleIndex, eval_sampleBool, Comp.eval]
+    refine bind_congr fun uIdx => embedUnif_sampleIndexRange_congr hPos _ _ fun jIdx hj =>
+      bind_congr fun sIdx => bind_congr fun secb => ?_
+    have hDiv : (uIdx * S.N_recv + jIdx) / S.N_recv = uIdx := by
+      rw [Nat.add_comm, Nat.add_mul_div_right jIdx uIdx hPos, Nat.div_eq_of_lt hj, Nat.zero_add]
+    have hMod : (uIdx * S.N_recv + jIdx) % S.N_recv = jIdx := by
+      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
+    simp only [Expr.eval, v, emptyAuthStE, shcrStToVal, initSh, authStateToVal, AuthState.empty, Option.map, hDiv,
+      hMod, List.map_nil]; rfl))
 
 theorem shcrInit_eval (S : Setup) (Q K : Nat) (pk sk : Bytes) :
     (shcrReductionAuthProg S Q K).init.eval (.cons (pk, sk) .nil) =
@@ -455,28 +400,9 @@ theorem shcrInit_eval (S : Setup) (Q K : Nat) (pk sk : Bytes) :
         let jIdx ← embedUnif (sampleIndexRange S.N_recv)
         let sIdx ← embedUnif (sampleIndexRange S.N_send_tot)
         let secb ← embedUnif ($ᵗ Bool)
-        pure ((), shcrStToVal sIdx pk
-          (initSh S secb (uIdx * S.N_recv + jIdx) pk sk))) := by
+        pure ((), shcrStToVal sIdx pk (initSh S secb (uIdx * S.N_recv + jIdx) pk sk))) := by
   dsimp only [shcrReductionAuthProg, authCodec]
-  split_ifs with h0
-  · simp only [bindV, eval_sampleBool, Comp.eval, Expr.eval, v, emptyAuthStE,
-      shcrStToVal, initSh, authStateToVal, AuthState.empty, Option.map, Nat.zero_div, Nat.zero_mod,
-      List.map_nil]
-    rfl
-  · have hPos : 0 < S.N_recv :=
-      Nat.pos_of_mul_pos_left (Nat.pos_of_mul_pos_right (Nat.pos_of_ne_zero h0))
-    simp only [bindV, eval_sampleIndex, eval_sampleBool, Comp.eval]
-    refine bind_congr fun uIdx => ?_
-    refine embedUnif_sampleIndexRange_congr hPos _ _ fun jIdx hj => ?_
-    refine bind_congr fun sIdx => bind_congr fun secb => ?_
-    have hDiv : (uIdx * S.N_recv + jIdx) / S.N_recv = uIdx := by
-      rw [Nat.add_comm, Nat.add_mul_div_right jIdx uIdx hPos,
-        Nat.div_eq_of_lt hj, Nat.zero_add]
-    have hMod : (uIdx * S.N_recv + jIdx) % S.N_recv = jIdx := by
-      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
-    simp only [Expr.eval, v, emptyAuthStE, shcrStToVal, initSh, authStateToVal,
-      AuthState.empty, Option.map, hDiv, hMod, List.map_nil]
-    rfl
+  shcrInit_body
 
 /-- Evaluation of the clamped one-key `init` (`shcrInit1KeyC`). -/
 theorem shcrInit1Key_eval (S : Setup) (M : Nat) (pk sk : Bytes) :
@@ -489,27 +415,8 @@ theorem shcrInit1Key_eval (S : Setup) (M : Nat) (pk sk : Bytes) :
         let jIdx ← embedUnif (sampleIndexRange S.N_recv)
         let sIdx ← embedUnif (sampleIndexRange (min M S.N_send_tot))
         let secb ← embedUnif ($ᵗ Bool)
-        pure ((), shcrStToVal sIdx pk
-          (initSh S secb (uIdx * S.N_recv + jIdx) pk sk))) := by
+        pure ((), shcrStToVal sIdx pk (initSh S secb (uIdx * S.N_recv + jIdx) pk sk))) := by
   dsimp only [shcrInit1KeyC]
-  split_ifs with h0
-  · simp only [bindV, eval_sampleBool, Comp.eval, Expr.eval, v, emptyAuthStE,
-      shcrStToVal, initSh, authStateToVal, AuthState.empty, Option.map, Nat.zero_div, Nat.zero_mod,
-      List.map_nil]
-    rfl
-  · have hPos : 0 < S.N_recv :=
-      Nat.pos_of_mul_pos_left (Nat.pos_of_mul_pos_right (Nat.pos_of_ne_zero h0))
-    simp only [bindV, eval_sampleIndex, eval_sampleBool, Comp.eval]
-    refine bind_congr fun uIdx => ?_
-    refine embedUnif_sampleIndexRange_congr hPos _ _ fun jIdx hj => ?_
-    refine bind_congr fun sIdx => bind_congr fun secb => ?_
-    have hDiv : (uIdx * S.N_recv + jIdx) / S.N_recv = uIdx := by
-      rw [Nat.add_comm, Nat.add_mul_div_right jIdx uIdx hPos,
-        Nat.div_eq_of_lt hj, Nat.zero_add]
-    have hMod : (uIdx * S.N_recv + jIdx) % S.N_recv = jIdx := by
-      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hj]
-    simp only [Expr.eval, v, emptyAuthStE, shcrStToVal, initSh, authStateToVal,
-      AuthState.empty, Option.map, hDiv, hMod, List.map_nil]
-    rfl
+  shcrInit_body
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

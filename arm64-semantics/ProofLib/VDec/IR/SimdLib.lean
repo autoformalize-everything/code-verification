@@ -1501,6 +1501,20 @@ theorem evalSimdThreeSameVal_sub_eq_zip (q : Bool) (size : BitVec 2) (hvalid : !
   unfold evalSimdThreeSameVal
   simp [hcond]
 
+/-- `evalSimdThreeSameVal` for 3-register signed `CMGE` (`u = false, opc = 00111`) reduces to `zipSimdLanes`. -/
+theorem evalSimdThreeSameVal_cmge_eq_zip (q : Bool) (size : BitVec 2) (hvalid : !(size == 0b11#2 && !q))
+    (vn vm vd : BitVec 128) :
+    evalSimdThreeSameVal q false size 0b00111#5 vn vm vd =
+      let esize := 8 <<< size.toNat
+      let laneMask : BitVec 128 := (1#128 <<< esize) - 1#128
+      let signBit : BitVec 128 := 1#128 <<< (esize - 1)
+      zipSimdLanes q esize vn vm (fun a b =>
+        if BitVec.ule (b ^^^ signBit) (a ^^^ signBit) then laneMask else 0#128) := by
+  have hcond : (size == 0b11#2 && !q) = false := by
+    cases h : (size == 0b11#2 && !q) <;> simp_all
+  unfold evalSimdThreeSameVal
+  simp [hcond]
+
 /-- `evalSimdThreeSameVal` for `MUL` (`u = false, opc = 10011, size ≠ 11`) reduces to `zipSimdLanes`. -/
 theorem evalSimdThreeSameVal_mul_eq_zip (q : Bool) (size : BitVec 2) (hsz : size ≠ 0b11#2)
     (vn vm vd : BitVec 128) :
@@ -4161,6 +4175,18 @@ theorem evalSimdTwoRegMiscVal_not_involutive (vn vd1 vd2 : BitVec 128) :
     evalSimdTwoRegMiscVal true true 0b00#2 0b00101#5
       (evalSimdTwoRegMiscVal true true 0b00#2 0b00101#5 vn vd1) vd2 = vn := by
   simp
+
+/-- `evalSimdTwoRegMiscVal` for `CMGE Vd.<T>, Vn.<T>, #0` (`u = true, opc = 01000`) reduces to `mapSimdLanes`. -/
+theorem evalSimdTwoRegMiscVal_cmgeZero_eq_map (q : Bool) (size : BitVec 2)
+    (hvalid : !(size == 0b11#2 && !q)) (vn vd : BitVec 128) :
+    evalSimdTwoRegMiscVal q true size 0b01000#5 vn vd =
+      let esize := 8 <<< size.toNat
+      let laneMask : BitVec 128 := (1#128 <<< esize) - 1#128
+      mapSimdLanes q esize vn (fun a => if !a.getLsbD (esize - 1) then laneMask else 0#128) := by
+  have hcond : (size == 0b11#2 && !q) = false := by
+    cases h : (size == 0b11#2 && !q) <;> simp_all
+  unfold evalSimdTwoRegMiscVal
+  simp [hcond]
 
 private theorem getLsbD_append_block_zero {n W : Nat} (a : BitVec n) (b : BitVec W) {r : Nat}
     (hr : r < W) : (a ++ b).getLsbD r = b.getLsbD r := by

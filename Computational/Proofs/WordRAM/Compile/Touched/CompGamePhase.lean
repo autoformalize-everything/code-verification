@@ -13,9 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.Touched.NativePhase  -- proof
 public import Computational.Proofs.WordRAM.Form1.Composition.CompGameDesSer  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.Touched.NatInvAt
 
-/-!
-# Touched-address sidecar: stack-buffered `NSerST`, `bhQueryDesCode`, and `CompGameDesSer` phase wrappers (`CompGamePhase`)
--/
+/-! # Touched-address sidecar: `CompGameDesSer` phase wrappers (`CompGamePhase`) -/
 
 public section
 
@@ -25,43 +23,38 @@ namespace Computational.Proofs.WordRAM.Compile.Touched.CompGamePhase
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMSnapshot Fits
-  wordsFor packBits ramRunPhase WireCodec nativeWire)
-open _root_.ReductionDsl (Sig SigCodec Ty Env Ops Comp Iface TwoStageCostedReduction atomicSig
-  prefixCtxT)
+  wordsFor ramRunPhase nativeWire)
+open _root_.ReductionDsl (Sig SigCodec Ty Env Ops Comp Iface atomicSig)
 open _root_.SignalPqxdh (Setup)
-open _root_.CryptoVerification.E2E.RAM (BhG bhGame PrefixCtx prefixWire)
+open _root_.CryptoVerification.E2E.RAM (BhG bhGame)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec BlockAt)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Slots wireSpec wireEval
+open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp wireSpec wireEval
   AnsPred gsupp)
 open Computational.Proofs.WordRAM.Compile.Templates.Common (block_mono)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
 open Computational.Proofs.WordRAM.Compile.Phase (regOut regLen InvN Hmax LayoutOK InOK)
 open Computational.Proofs.WordRAM.Compile.CompileRed (phaseProg)
-open Computational.Proofs.WordRAM.Compile.CompileCodec2 (Inv1N Inv2N)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (rC fits_mono)
 open Computational.Proofs.WordRAM.DslBitCodecProofs (tyFlat)
 open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length)
 open Computational.Proofs.WordRAM.Form1.RestrictSupport (supportWhere)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.PqPhaseLaySer (regLen_ge13)
 open Computational.Proofs.WordRAM.Native.PqPhaseCodec (NatWidthOK)
 open Computational.Proofs.WordRAM.Native.DesSlope (ndesSlopeTD laySlope layConst)
 open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (WrPostS NSerPreS NSerS
   nsersPrefixed nsersProd noTblSer)
 open Computational.Proofs.WordRAM.Form1.Composition.CompGameDesSer (e2eTargetGameCodecSat
-  unitLayA boolLayA boolPairLayA unitLayA_layEnc boolLayA_layEnc boolPairLayA_layEnc
-  unitLayA_layOK boolLayA_layOK boolPairLayA_layOK bhQueryDesCode bhQueryDesLen bhQueryTD
-  unitSerA boolSerA prefixCtxSerA unitSerA_time boolSerA_time prefixCtxSerA_time_le
+  unitLayA boolLayA unitLayA_layEnc boolLayA_layEnc unitLayA_layOK boolLayA_layOK
+  bhQueryDesCode bhQueryDesLen bhQueryTD unitSerA boolSerA unitSerA_time boolSerA_time
   nsersRaiseStk nsersConst DepAnd IsInl IsInr SubNav NSerSP nsersSub nsersCaseSub
   idxFlatArmS dhSecretsArmS keyIndRSerFull bhRespPairSer natSerSufS NatSerHaltPreS
-  pairQLoadCode compPreSumSer compInitPC compHandlePC compFinishPC compCdPC compFin2PC
-  compPreSaveQPC compResPairPC InvPQT)
+  pairQLoadCode compInitPC compHandlePC compFinishPC)
 open Computational.Proofs.WordRAM.Compile.Touched.Basic (isSimpleAll InstrsTouchedBelow BlockTouched)
 open Computational.Proofs.WordRAM.Compile.Touched.RunOrHalt (CompOKGHT)
 open Computational.Proofs.WordRAM.Compile.Touched.MacroWord (DesOKT DetBT DetBT.of_detB_blockTouched)
 open Computational.Proofs.WordRAM.Compile.Touched.Native (NSerIT)
 open Computational.Proofs.WordRAM.Compile.Touched.NatInvAt (natInitPC_touched_where_at
-  natFinishPC_touched_where_at natCdPC_touched_where_at natFin2PC_touched_where_at)
+  natFinishPC_touched_where_at)
 
 /-! ## 1. Stack-Buffered Native Bit-Stream Serializer Aliases -/
 
@@ -86,7 +79,8 @@ theorem nsersRaiseStk_t {stk stk' : Nat} {t : Ty S} {π : List Bool} (hs : stk �
   Form1.Composition.CompGameDesSer.nsersRaiseStk_t hs hA
 
 theorem nsersPrefixed_t {stk : Nat} (h13 : 13 ≤ lenR.val) (bs : List Bool) {t : Ty S}
-    {π : List Bool} {A : NSerS w enc lenR stk t π} (hA : NSerST A) : NSerST (nsersPrefixed h13 bs A) :=
+    {π : List Bool} {A : NSerS w enc lenR stk t π} (hA : NSerST A) :
+    NSerST (nsersPrefixed h13 bs A) :=
   Form1.Composition.CompQuerySer.nsersPrefixed_t h13 bs hA
 
 theorem nsersProd_t {stk : Nat} (h13 : 13 ≤ lenR.val) {t u : Ty S} {π : List Bool}
@@ -176,7 +170,7 @@ theorem natSerHaltST_spec {S : Sig} {ι : Type} {spec : OracleSpec ι}
     (Form1.Composition.CompGameDesSer.natSerSufS_touched (spec := spec) hw M enc p o extra stk HB Hm tS
       S0 hS0 Pser htS hblk).mono (fun _ _ h => h) (fun _ _ ⟨_, _, _, _, hHm, _⟩ => by omega)⟩
 
-/-! ## 2. `bhQueryDes_desOKT`, Glue Aliases, and Closed Phase `*_touched_where` Theorems -/
+/-! ## 2. `bhQueryDes_desOKT`, Glue Aliases, and Phase `*_touched_where` Theorems -/
 
 theorem bhQueryDes_desOKT {S : Setup} {ℓ w : Nat} {Pt : Type} [BitCodec Pt] (hw4 : 4 ≤ w)
     {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
@@ -186,7 +180,8 @@ theorem bhQueryDes_desOKT {S : Setup} {ℓ w : Nat} {Pt : Type} [BitCodec Pt] (h
       bs = (bhGame S ℓ).encQ t ∧ q = (e2eTargetGameCodecSat S ℓ Pt w).qenc t ∧
       Fits w bs.length ∧ bhQueryTD w bs.length ≤ T)
     (hc : BlockAt p o (bhQueryDesCode S ℓ w Pt hw4 o)) :
-    DesOKT (spec := spec) w M (aEnc ℓ Pt) p o bhQueryDesLen HB T (e2eTargetGameCodecSat S ℓ Pt w).Q In :=
+    DesOKT (spec := spec) w M (aEnc ℓ Pt) p o bhQueryDesLen HB T
+      (e2eTargetGameCodecSat S ℓ Pt w).Q In :=
   Form1.Composition.CompGameDesSer.bhQueryDes_desOKT hw4 M p o HB T In hIn hc
 
 @[simp] theorem pairQLoadCode_isSimpleAll (dst qSlot : Nat) :
@@ -198,176 +193,93 @@ theorem pairQLoadCode_instrsTouchedBelow (dst qSlot B : Nat) (c : RAMCfg numRegs
     InstrsTouchedBelow B (pairQLoadCode dst qSlot) c :=
   Form1.Composition.CompGameDesSer.pairQLoadCode_instrsTouchedBelow dst qSlot B c hq hd hp hhp
 
-section NoSetupPhaseTouched
+section PhaseTouched
 variable {ℓ w B : Nat} {Pt : Type} [BitCodec Pt] {O : Ops (atomicSig ℓ Pt)} {ι : Type}
   {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
   [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-  (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop) (hw : 0 < w) (M : RAMMacros)
-  (Ans : AnsPred I) (FB HB dst room Δ Q xMax lB tB tD tS : Nat) (hB : Hmax HB Δ Q + tS ≤ B)
-  {σ : Ty (atomicSig ℓ Pt)} (body : RAMProgram numRegs) (hlB : body.length = lB)
-include hB hlB
+  (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
 
-theorem compInitPC_touched_where (cm : Comp O I [.unit] (.prod .unit σ))
-    (hW : NatWidthOK w HB Δ Q tS) (hL : LayoutOK FB HB dst room) (hΔ : tD + tB ≤ Δ)
-    (htD : w + 25 ≤ tD) (htS : 10 ≤ tS) (bs : List Bool) (hbs : bs = [])
-    {time : Env [.unit] → Nat} (htime : time (.cons () .nil) ≤ tB)
+theorem compInitPC_touched_where (hw : 0 < w) (M : RAMMacros) (Ans : AnsPred I)
+    (FB HB dst room Δ Q xMax lB tB tD tS : Nat) (hB : Hmax HB Δ Q + tS ≤ B)
+    {σ : Ty (atomicSig ℓ Pt)} (body : RAMProgram numRegs) (hlB : body.length = lB)
+    (cm : Comp O I [.unit] (.prod .unit σ)) (hW : NatWidthOK w HB Δ Q tS)
+    (hL : LayoutOK FB HB dst room) (hΔ : tD + tB ≤ Δ) (htD : w + 25 ≤ tD) (htS : 10 ≤ tS)
+    (bs : List Bool) (hbs : bs = []) {time : Env [.unit] → Nat} (htime : time (.cons () .nil) ≤ tB)
     (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons () .nil))
     (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
       (phaseProg (compInitPC ℓ w Pt hw FB HB room xMax lB tD tS dst) body)
-      (compInitPC ℓ w Pt hw FB HB room xMax lB tD tS dst).pre.length lB cm [1] dst room time) (fuel : Nat) :
+      (compInitPC ℓ w Pt hw FB HB room xMax lB tD tS dst).pre.length lB cm [1] dst room time)
+    (fuel : Nat) :
     ∀ {out : List Bool} {c_end : RAMCfg numRegs},
       some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
         (phaseProg (compInitPC ℓ w Pt hw FB HB room xMax lB tD tS dst) body)
         fuel (RAMSnapshot.empty numRegs) bs) → ∀ a ∈ c_end.touched, a < B := by
   subst hbs; intro out c_end; have hHB0 := hL.2.1
   have hin : InOK w HB [] := ⟨fits_mono hW.2 (by change 0 ≤ Hmax HB Δ Q + tS; omega), by
-    rw [packBits_length hw]; simp [wordsFor, show w ≠ 0 by omega, Nat.div_eq_of_lt (show w - 1 < w by omega)]; omega⟩
+    rw [packBits_length hw]
+    simp [wordsFor, show w ≠ 0 by omega, Nat.div_eq_of_lt (show w - 1 < w by omega)]; omega⟩
   have hHm : HB + Δ ≤ Hmax HB Δ Q := by
     unfold Hmax; have := Nat.le_mul_of_pos_left Δ (show 0 < Q + 2 by omega); omega
-  exact natInitPC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + Δ) (Hmax HB Δ Q) xMax lB tB tD tS hB
-    (unitLayA (ℓ := ℓ) (Pt := Pt)) trivial rfl (unitSerA (ℓ := ℓ) (Pt := Pt) w []) (unitSerA_t w [])
-    body hlB cm (x := ()) (fun _ => True) (fun _ _ => trivial) hW hL (by omega) hHm
+  exact natInitPC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + Δ) (Hmax HB Δ Q)
+    xMax lB tB tD tS hB (unitLayA (ℓ := ℓ) (Pt := Pt)) trivial rfl
+    (unitSerA (ℓ := ℓ) (Pt := Pt) w []) (unitSerA_t w []) body hlB cm (x := ())
+    (fun _ => True) (fun _ _ => trivial) hW hL (by omega) hHm
     (fun _ _ => by rw [unitSerA_time]; omega) [] hin (unitLayA_layEnc ()).symm (unitLayA_layOK ())
     trivial (by simp [unitLayA, ndesSlopeTD, laySlope, layConst]; omega) htime hfits hok fuel
 
-theorem compFinishPC_touched_where (cm : Comp O I [σ, .bool] .bool) {s : σ.denote} {b : Bool}
-    {k : Nat} (hkQ : k ≤ Q) (hW : NatWidthOK w HB Δ Q tS) (hL : LayoutOK FB HB dst room)
-    (hΔ : tD + tB ≤ Δ) (htD : w + 50 ≤ tD) (htS : 23 ≤ tS) (snap : RAMSnapshot numRegs)
+theorem compFinishPC_touched_where (hw : 0 < w) (M : RAMMacros) (Ans : AnsPred I)
+    (FB HB dst room Δ Q xMax lB tB tD tS : Nat) (hB : Hmax HB Δ Q + tS ≤ B)
+    {σ : Ty (atomicSig ℓ Pt)} (body : RAMProgram numRegs) (hlB : body.length = lB)
+    (cm : Comp O I [σ, .bool] .bool) {s : σ.denote} {b : Bool} {k : Nat} (hkQ : k ≤ Q)
+    (hW : NatWidthOK w HB Δ Q tS) (hL : LayoutOK FB HB dst room) (hΔ : tD + tB ≤ Δ)
+    (htD : w + 50 ≤ tD) (htS : 23 ≤ tS) (snap : RAMSnapshot numRegs)
     (hsnap_tch : ∀ a ∈ snap.touched, a < B) (hinv : InvN w (aEnc ℓ Pt) HB Δ Q σ k snap s)
     (bs : List Bool) (hbs : bs = (nativeWire false).encode b) (hin : InOK w HB bs)
     {time : Env [σ, .bool] → Nat} (htime : time (.cons s (.cons b .nil)) ≤ tB)
     (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons s (.cons b .nil)))
     (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
       (phaseProg (compFinishPC ℓ w Pt hw FB room xMax lB tD tS dst) body)
-      (compFinishPC ℓ w Pt hw FB room xMax lB tD tS dst).pre.length lB cm [0, 1] dst room time) (fuel : Nat) :
+      (compFinishPC ℓ w Pt hw FB room xMax lB tD tS dst).pre.length lB cm [0, 1] dst room time)
+    (fuel : Nat) :
     ∀ {out : List Bool} {c_end : RAMCfg numRegs},
       some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
         (phaseProg (compFinishPC ℓ w Pt hw FB room xMax lB tD tS dst) body) fuel snap bs) →
       ∀ a ∈ c_end.touched, a < B := by
   subst hbs; intro out c_end
   have hbs1 : ((nativeWire false).encode b).length = 1 := by cases b <;> rfl
-  have hle : (Q - k + 1) * Δ + Δ ≤ (Q + 2) * Δ := by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
+  have hle : (Q - k + 1) * Δ + Δ ≤ (Q + 2) * Δ := by
+    rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hHm : HB + (Q - k + 1) * Δ ≤ Hmax HB Δ Q := by unfold Hmax; omega
-  exact natFinishPC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + (Q - k + 1) * Δ) (Hmax HB Δ Q)
-    xMax lB tB tD tS hB (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial rfl (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (boolSerA_t w [])
-    body hlB cm (s := s) (b := b) (fun _ => True) (fun _ _ => trivial) hW hL (by unfold Hmax; omega)
-    (fun o _ => by rw [boolSerA_time]; omega) snap hsnap_tch ⟨hinv.1, hinv.2.1, hHm, hinv.2.2⟩ _ hin
-    (boolLayA_layEnc b).symm (boolLayA_layOK b) trivial (by rw [hbs1]; simp [boolLayA, ndesSlopeTD, laySlope, layConst]; omega) htime hfits hok fuel
-
-theorem compCdPC_touched_where (cm : Comp O I [σ, .bool] (prefixCtxT (ℓ := ℓ) (Pt := Pt)))
-    {s : σ.denote} {b : Bool} {k k' : Nat} (hk : k' < k) (hkQ : k ≤ Q)
-    (hW : NatWidthOK w HB Δ Q tS) (hL : LayoutOK FB HB dst room) (hΔ : tD + tB ≤ Δ)
-    (htD : w + 50 ≤ tD) (htS : 37210 ≤ tS) (snap : RAMSnapshot numRegs)
-    (hsnap_tch : ∀ a ∈ snap.touched, a < B) (hinv : InvN w (aEnc ℓ Pt) HB Δ Q σ k snap s)
-    (bs : List Bool) (hbs : bs = (nativeWire false).encode b) (hin : InOK w HB bs)
-    {time : Env [σ, .bool] → Nat} (htime : time (.cons s (.cons b .nil)) ≤ tB)
-    (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons s (.cons b .nil)))
-    (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
-      (phaseProg (compCdPC ℓ w Pt hw FB room xMax lB tD tS dst) body)
-      (compCdPC ℓ w Pt hw FB room xMax lB tD tS dst).pre.length lB cm [0, 1] dst room time) (fuel : Nat) :
-    ∀ {out : List Bool} {c_end : RAMCfg numRegs},
-      some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
-        (phaseProg (compCdPC ℓ w Pt hw FB room xMax lB tD tS dst) body) fuel snap bs) →
-      ∀ a ∈ c_end.touched, a < B := by
-  subst hbs; intro out c_end
-  have hbs1 : ((nativeWire false).encode b).length = 1 := by cases b <;> rfl
-  have hstep : (Q - k + 1) * Δ + Δ ≤ (Q - k' + 1) * Δ := by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
-  have hle2 : (Q - k' + 1) * Δ ≤ (Q + 2) * Δ := Nat.mul_le_mul_right _ (by omega)
-  have hHm : HB + (Q - k + 1) * Δ ≤ Hmax HB Δ Q := by unfold Hmax; omega
-  exact natCdPC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + (Q - k + 1) * Δ)
-    (HB + (Q - k' + 1) * Δ) (Hmax HB Δ Q) xMax lB tB tD tS hB (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial rfl
-    (prefixCtxSerA (ℓ := ℓ) (Pt := Pt) w []) (Form1.Composition.CompGameDesSer.prefixCtxSerA_t w []) body hlB cm
-    (s := s) (b := b) (fun _ => True) (fun _ _ => trivial) hW hL (by omega) (by unfold Hmax; omega)
-    (fun ctx _ => by have := prefixCtxSerA_time_le (ℓ := ℓ) (Pt := Pt) w [] ctx (by simp); omega)
-    snap hsnap_tch ⟨hinv.1, hinv.2.1, hHm, hinv.2.2⟩ _ hin (boolLayA_layEnc b).symm (boolLayA_layOK b) trivial
+  exact natFinishPC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + (Q - k + 1) * Δ)
+    (Hmax HB Δ Q) xMax lB tB tD tS hB (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial rfl
+    (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (boolSerA_t w []) body hlB cm (s := s) (b := b)
+    (fun _ => True) (fun _ _ => trivial) hW hL (by unfold Hmax; omega)
+    (fun o _ => by rw [boolSerA_time]; omega) snap hsnap_tch ⟨hinv.1, hinv.2.1, hHm, hinv.2.2⟩
+    _ hin (boolLayA_layEnc b).symm (boolLayA_layOK b) trivial
     (by rw [hbs1]; simp [boolLayA, ndesSlopeTD, laySlope, layConst]; omega) htime hfits hok fuel
 
-theorem compFin2PC_touched_where (cm : Comp O I [σ, .bool, .bool] .bool) {s : σ.denote}
-    {b y : Bool} {k : Nat} (hkQ : k ≤ Q) (hW : NatWidthOK w HB Δ Q tS)
-    (hL : LayoutOK FB HB dst room) (hdst : 2 < dst) (hΔ : tD + tB ≤ Δ) (htD : w + 90 ≤ tD)
-    (htS : 23 ≤ tS) (snap : RAMSnapshot numRegs) (hsnap_tch : ∀ a ∈ snap.touched, a < B)
-    (hinv : InvN w (aEnc ℓ Pt) HB Δ Q σ k snap s) (bs : List Bool)
-    (hbs : bs = (nativeWire false).encode b ++ (nativeWire false).encode y) (hin : InOK w HB bs)
-    {time : Env [σ, .bool, .bool] → Nat} (htime : time (.cons s (.cons b (.cons y .nil))) ≤ tB)
-    (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons s (.cons b (.cons y .nil))))
-    (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
-      (phaseProg (compFin2PC ℓ w Pt hw FB room xMax lB tD tS dst) body)
-      (compFin2PC ℓ w Pt hw FB room xMax lB tD tS dst).pre.length lB cm [0, 1, 2] dst room time) (fuel : Nat) :
-    ∀ {out : List Bool} {c_end : RAMCfg numRegs},
-      some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
-        (phaseProg (compFin2PC ℓ w Pt hw FB room xMax lB tD tS dst) body) fuel snap bs) →
-      ∀ a ∈ c_end.touched, a < B := by
-  subst hbs; intro out c_end
-  have hbs2 : ((nativeWire false).encode b ++ (nativeWire false).encode y).length = 2 := by cases b <;> cases y <;> rfl
-  have hle : (Q - k + 1) * Δ + Δ ≤ (Q + 2) * Δ := by rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
-  have hHm : HB + (Q - k + 1) * Δ ≤ Hmax HB Δ Q := by unfold Hmax; omega
-  exact natFin2PC_touched_where_at P hw M (aEnc ℓ Pt) Ans FB HB dst room (HB + (Q - k + 1) * Δ) (Hmax HB Δ Q)
-    xMax lB tB tD tS hB (boolPairLayA (ℓ := ℓ) (Pt := Pt)) ⟨trivial, trivial⟩ rfl (boolSerA (ℓ := ℓ) (Pt := Pt) w [])
-    (boolSerA_t w []) body hlB cm (s := s) (b := b) (y := y) (fun _ => True) (fun _ _ => trivial)
-    hW hL hdst (by unfold Hmax; omega) (fun o _ => by rw [boolSerA_time]; omega) snap hsnap_tch
-    ⟨hinv.1, hinv.2.1, hHm, hinv.2.2⟩ _ hin (boolPairLayA_layEnc b y).symm (boolPairLayA_layOK (b, y))
-    ⟨trivial, trivial⟩ (by rw [hbs2]; simp [boolPairLayA, ndesSlopeTD, laySlope, layConst]; omega) htime hfits hok fuel
-
-end NoSetupPhaseTouched
-
-section SetupPhaseTouched
-variable {S : Setup} {ℓ w B : Nat} {Pt : Type} [BitCodec Pt]
-
-theorem compPreSaveQPC_touched_where [Inhabited Pt] {O : Ops (atomicSig ℓ Pt)} {ι : Type}
-    {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
-    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-    (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop) (hw4 : 4 ≤ w) (M : RAMMacros)
-    (Ans : AnsPred I) (R : TwoStageCostedReduction O I (BhG S ℓ) (e2eTargetGameCodecSat S ℓ Pt w)
-      .unit .unit .bool (prefixCtxT (ℓ := ℓ) (Pt := Pt)) .bool .bool)
-    (FB HB dst room Δ q₁ q₂ xMax lB tB tD tS : Nat) (hB : Hmax HB Δ (q₁ + q₂ + 1) + tS ≤ B)
-    (body : RAMProgram numRegs) (hlB : body.length = lB) {t : (BhG S ℓ).Domain} {n : Nat}
-    (hn : n < q₁) {s : R.σ.denote}
-    (hResp : ∀ r s', .inl (r, s') ∈ gsupp I Ans (wireEval R.handlePre
-        (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))) →
-      4 + 3 + (5 + (compPreSumSer S ℓ w Pt).time (.inl ((e2eTargetGameCodecSat S ℓ Pt w).qenc t, r)) + 5) ≤ tS)
-    (htSR : 37250 ≤ tS) (hW : NatWidthOK w HB Δ (q₁ + q₂ + 1) tS) (hL : LayoutOK FB HB dst room)
-    (hdst3 : 3 ≤ dst) (hΔ : tD + tB ≤ Δ) (snap : RAMSnapshot numRegs)
-    (hsnap_tch : ∀ a ∈ snap.touched, a < B) (hinv : Inv1N w (aEnc ℓ Pt) HB Δ q₁ q₂ R.σ (n + 1) snap s)
-    (hin : InOK w HB ((bhGame S ℓ).encQ t)) (htD : bhQueryTD w ((bhGame S ℓ).encQ t).length ≤ tD)
-    {time : Env [R.σ, (e2eTargetGameCodecSat S ℓ Pt w).Q] → Nat}
-    (htime : time (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)) ≤ tB)
-    (hfits : compFitsW w (aEnc ℓ Pt) Ans R.handlePre (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)))
-    (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
-      (phaseProg (compPreSaveQPC S ℓ w Pt hw4 FB room xMax lB tD tS dst) body)
-      (compPreSaveQPC S ℓ w Pt hw4 FB room xMax lB tD tS dst).pre.length lB R.handlePre [0, 1] dst room time) (fuel : Nat) :
-    ∀ {out : List Bool} {c_end : RAMCfg numRegs},
-      some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
-        (phaseProg (compPreSaveQPC S ℓ w Pt hw4 FB room xMax lB tD tS dst) body)
-        fuel snap ((bhGame S ℓ).encQ t)) → ∀ a ∈ c_end.touched, a < B := by
-  have hDS := Form1.Composition.CompGameDesSer.compPreSaveQ_dsPre_touched hw4 M Ans R (prefixWire S ℓ Pt).cCh rfl
-    FB HB dst room Δ q₁ q₂ xMax lB tB tD tS B body hlB hn hResp htSR hW hL hdst3 hΔ hinv hin htD hB
-  have hHB : HB ≤ Hmax HB Δ (q₁ + q₂ + 1) := by change HB ≤ HB + _; omega
-  exact fun {_ _} h => hDS.phaseProg_touched_where_comp P hlB htime hfits hok hsnap_tch (by have := hin.2; omega) h
-
-variable {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-  [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
-  [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-  (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
-
-theorem compHandlePC_touched_where (hw4 : 4 ≤ w) (M : RAMMacros) (Ans : AnsPred I)
+theorem compHandlePC_touched_where {S : Setup} (hw4 : 4 ≤ w) (M : RAMMacros) (Ans : AnsPred I)
     (FB HB dst room Δ Q xMax lB tB tD tS : Nat) (hB : Hmax HB Δ Q + tS ≤ B)
     {σ : Ty (atomicSig ℓ Pt)} (body : RAMProgram numRegs) (hlB : body.length = lB)
-    (cm : Comp O I [σ, (e2eTargetGameCodecSat S ℓ Pt w).Q] (.prod (e2eTargetGameCodecSat S ℓ Pt w).R σ))
+    (cm : Comp O I [σ, (e2eTargetGameCodecSat S ℓ Pt w).Q]
+      (.prod (e2eTargetGameCodecSat S ℓ Pt w).R σ))
     {s : σ.denote} (t : (BhG S ℓ).Domain)
     (hResp : ∀ v ∈ gsupp I Ans (wireEval cm (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))),
-      2 + 3 + (5 + (bhRespPairSer S ℓ w Pt []).time ((e2eTargetGameCodecSat S ℓ Pt w).qenc t, v.1) + 5) ≤ tS)
+      2 + 3 + (5 + (bhRespPairSer S ℓ w Pt []).time
+        ((e2eTargetGameCodecSat S ℓ Pt w).qenc t, v.1) + 5) ≤ tS)
     (hW : NatWidthOK w HB Δ Q tS) (hL : LayoutOK FB HB dst room) (hΔ : tD + tB ≤ Δ)
     {k k' : Nat} (hk : k' < k) (hkQ : k ≤ Q) (snap : RAMSnapshot numRegs)
     (hsnap_tch : ∀ a ∈ snap.touched, a < B) (hinv : InvN w (aEnc ℓ Pt) HB Δ Q σ k snap s)
     (hin : InOK w HB ((bhGame S ℓ).encQ t)) (htD : bhQueryTD w ((bhGame S ℓ).encQ t).length ≤ tD)
     {time : Env [σ, (e2eTargetGameCodecSat S ℓ Pt w).Q] → Nat}
     (htime : time (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)) ≤ tB)
-    (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)))
+    (hfits : compFitsW w (aEnc ℓ Pt) Ans cm
+      (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)))
     (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
       (phaseProg (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst) body)
-      (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst).pre.length lB cm [0, 1] dst room time) (fuel : Nat) :
+      (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst).pre.length lB cm [0, 1] dst room time)
+    (fuel : Nat) :
     ∀ {out : List Bool} {c_end : RAMCfg numRegs},
       some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
         (phaseProg (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst) body)
@@ -375,41 +287,18 @@ theorem compHandlePC_touched_where (hw4 : 4 ≤ w) (M : RAMMacros) (Ans : AnsPre
   have hDS : Form1.Composition.CompGameDesSer.DesSerOKGT I w M (aEnc ℓ Pt) Ans
       (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst)
       (phaseProg (compHandlePC S ℓ w Pt hw4 FB room xMax lB tD tS dst) body) lB tB
-      snap ((bhGame S ℓ).encQ t) cm (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)) id
+      snap ((bhGame S ℓ).encQ t) cm
+      (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)) id
       (fun p v => True ∧ InvN w (aEnc ℓ Pt) HB Δ Q σ k' p.2 v.2) B :=
-    Form1.Composition.CompGameDesSer.compHandle_desSerOKVT hw4 M FB HB dst room Δ Q xMax lB tB tD tS B body hlB t
-      (fun _ _ => True) (fun r => 2 + 3 + (5 + (bhRespPairSer S ℓ w Pt []).time
+    Form1.Composition.CompGameDesSer.compHandle_desSerOKVT hw4 M FB HB dst room Δ Q xMax lB tB tD tS
+      B body hlB t (fun _ _ => True)
+      (fun r => 2 + 3 + (5 + (bhRespPairSer S ℓ w Pt []).time
         ((e2eTargetGameCodecSat S ℓ Pt w).qenc t, r) + 5) ≤ tS)
       _ hResp hW hL hΔ (fun _ h => h) (fun _ _ => trivial) k k' hk hkQ snap s hinv hin htD hB
   have hHB : HB ≤ Hmax HB Δ Q := by change HB ≤ HB + _; omega
-  exact fun {_ _} h => hDS.phaseProg_touched_where_comp P hlB htime hfits hok hsnap_tch (by have := hin.2; omega) h
+  exact fun {_ _} h =>
+    hDS.phaseProg_touched_where_comp P hlB htime hfits hok hsnap_tch (by have := hin.2; omega) h
 
-theorem compResPairPC_touched_where (hw : 0 < w) (M : RAMMacros) (Ans : AnsPred I)
-    (FB HB dst room Δ q₁ q₂ xMax lB tB tD tS : Nat) (hB : Hmax HB Δ (q₁ + q₂ + 1) + tS ≤ B)
-    {σ π : Ty (atomicSig ℓ Pt)} (body : RAMProgram numRegs) (hlB : body.length = lB)
-    (cm : Comp O I [σ, π, .bool] (.prod (e2eTargetGameCodecSat S ℓ Pt w).R σ))
-    {t : (BhG S ℓ).Domain} {pv : π.denote} {s : σ.denote} {y : Bool}
-    (hResp : ∀ v ∈ gsupp I Ans (wireEval cm (.cons s (.cons pv (.cons y .nil)))),
-      2 + 3 + (5 + (bhRespPairSer S ℓ w Pt []).time ((e2eTargetGameCodecSat S ℓ Pt w).qenc t, v.1) + 5) ≤ tS)
-    (hW : NatWidthOK w HB Δ (q₁ + q₂ + 1) tS) (hL : LayoutOK FB HB dst room) (hdst : 3 < dst)
-    (hΔ : tD + tB ≤ Δ) (htD : w + 50 ≤ tD) (snap : RAMSnapshot numRegs)
-    (hsnap_tch : ∀ a ∈ snap.touched, a < B) (hinv : InvPQT S ℓ w FB HB Δ q₁ q₂ Pt π σ t snap pv s)
-    (bs : List Bool) (hbs : bs = (nativeWire false).encode y) (hin : InOK w HB bs)
-    {time : Env [σ, π, .bool] → Nat} (htime : time (.cons s (.cons pv (.cons y .nil))) ≤ tB)
-    (hfits : compFitsW w (aEnc ℓ Pt) Ans cm (.cons s (.cons pv (.cons y .nil))))
-    (hok : CompOKGHT P w M (aEnc ℓ Pt) Ans
-      (phaseProg (compResPairPC S ℓ w Pt hw FB room xMax lB tD tS dst) body)
-      (compResPairPC S ℓ w Pt hw FB room xMax lB tD tS dst).pre.length lB cm [0, 1, 2] dst room time) (fuel : Nat) :
-    ∀ {out : List Bool} {c_end : RAMCfg numRegs},
-      some (out, c_end) ∈ supportWhere P (ramRunPhase (spec := wireSpec I) w M
-        (phaseProg (compResPairPC S ℓ w Pt hw FB room xMax lB tD tS dst) body) fuel snap bs) →
-      ∀ a ∈ c_end.touched, a < B := by
-  subst hbs
-  have hDS := Form1.Composition.CompGameDesSer.compResPair_dsRes_touched hw M Ans FB HB dst room Δ q₁ q₂ xMax lB tB
-    tD tS B body hlB cm (nativeWire false) rfl hResp hW hL hdst hΔ htD hinv hin hB
-  have hHB : HB ≤ Hmax HB Δ (q₁ + q₂ + 1) := by change HB ≤ HB + _; omega
-  exact fun {_ _} h => hDS.phaseProg_touched_where_comp P hlB htime hfits hok hsnap_tch (by have := hin.2; omega) h
-
-end SetupPhaseTouched
+end PhaseTouched
 
 end Computational.Proofs.WordRAM.Compile.Touched.CompGamePhase

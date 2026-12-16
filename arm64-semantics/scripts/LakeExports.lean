@@ -13,44 +13,51 @@ limitations under the License.
 Included by the root `lakefile.lean` and by per-case-study `CaseStudies/<Lib>/lakefile.lean`
 files via `include_lake_file`. Provides:
 - `ExportTargetSpec`, `shardOutputs`, `exportToolInputs`, `ensureRustExports`, `ensureDecompiles`:
-  incremental `rust-obj2lean` export generation, `.code.bin`/`.data.bin` input trace tracking, and
+  incremental `elf2lean` export generation, `.code.bin`/`.data.bin` input trace tracking, and
   TOML-driven out-of-source `arm64-decompile` generation (`Proofs/Build/decompile.toml`).
 - `sanitizePackageBuildDir`: evicts out-of-sync `.olean`/`.trace` artifacts.
 - `leanMaxMemMb`, `leanMemoryCapArgs`, `standardLeanOptions`: adaptive `-M` memory cap and
   canonical compiler/linter options.
 -/
 
-/-- Per-target translation specification for incremental `rust-obj2lean` regeneration. -/
+/-- Per-target translation specification for incremental `elf2lean` regeneration. -/
 structure ExportTargetSpec where
   name : String
   config : String
   inputs : Array String
   outputs : Array String
 
+/-- Per-binary deterministic ELF build specification for incremental Lake generation. -/
+structure ElfBuildSpec where
+  name : String
+  buildScript : String
+  inputs : Array String
+  output : String
+
 /-- Downloads and checksum-verifies the upstream sources under `third_party/`. -/
 def fetchUpstreamScript : String := "scripts/fetch-upstream-sources.sh"
 
-/-- Shared `rust-obj2lean` tool inputs, relative to the repository root directory. -/
+/-- Shared `elf2lean` tool inputs, relative to the repository root directory. -/
 def exportToolInputs : Array String := #[
   fetchUpstreamScript,
   "tools/Cargo.toml",
   "tools/Cargo.lock",
-  "tools/rust-obj2lean/Cargo.toml",
-  "tools/rust-obj2lean/src/lib.rs",
-  "tools/rust-obj2lean/src/main.rs",
-  "tools/rust-obj2lean/src/trusted_common/mod.rs",
-  "tools/rust-obj2lean/src/trusted_extractor/mod.rs",
-  "tools/rust-obj2lean/src/trusted_extractor/extracted_obj.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/mod.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/aarch64_reloc.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/cxx_demangle.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/extract.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/emit.rs",
-  "tools/rust-obj2lean/src/untrusted_atoms/elf_placement.rs",
-  "tools/rust-obj2lean/src/untrusted_driver/mod.rs",
-  "tools/rust-obj2lean/src/untrusted_driver/config.rs",
-  "tools/rust-obj2lean/src/untrusted_driver/externs.rs",
-  "tools/rust-obj2lean/src/untrusted_driver/pipeline.rs"
+  "tools/elf2lean/Cargo.toml",
+  "tools/elf2lean/src/lib.rs",
+  "tools/elf2lean/src/main.rs",
+  "tools/elf2lean/src/trusted_common/mod.rs",
+  "tools/elf2lean/src/trusted_extractor/mod.rs",
+  "tools/elf2lean/src/trusted_extractor/extracted_obj.rs",
+  "tools/elf2lean/src/untrusted_atoms/mod.rs",
+  "tools/elf2lean/src/untrusted_atoms/aarch64_reloc.rs",
+  "tools/elf2lean/src/untrusted_atoms/cxx_demangle.rs",
+  "tools/elf2lean/src/untrusted_atoms/extract.rs",
+  "tools/elf2lean/src/untrusted_atoms/emit.rs",
+  "tools/elf2lean/src/untrusted_atoms/elf_placement.rs",
+  "tools/elf2lean/src/untrusted_driver/mod.rs",
+  "tools/elf2lean/src/untrusted_driver/config.rs",
+  "tools/elf2lean/src/untrusted_driver/externs.rs",
+  "tools/elf2lean/src/untrusted_driver/pipeline.rs"
 ]
 
 /-- Expand a generated lemma module stem into its barrel `.lean` file plus `n` shard `.lean` files. -/
@@ -85,25 +92,31 @@ def computeRelativeFilesTrace (dir : FilePath) (caption : String) (files : Array
 def rustcBuildTrace (rustc : String) : BuildTrace :=
   .ofHash (pureHash rustc) s!"rustc: {rustc}"
 
-/-- Normalized value of `RUST_OBJ2LEAN_PERTURB_BYTES` (`"0"` when unset or empty). -/
+private def getEnvWithFallback (primary fallback : String) : IO (Option String) := do
+  match ← IO.getEnv primary with
+  | some v => if !v.trimAscii.toString.isEmpty then return some v
+  | none => pure ()
+  IO.getEnv fallback
+
+/-- Normalized value of `ELF2LEAN_PERTURB_BYTES` (`"0"` when unset or empty). -/
 def perturbBytesEnv : IO String := do
-  match ← IO.getEnv "RUST_OBJ2LEAN_PERTURB_BYTES" with
+  match ← getEnvWithFallback "ELF2LEAN_PERTURB_BYTES" "RUST_OBJ2LEAN_PERTURB_BYTES" with
   | some v =>
     let t := v.trimAscii.toString
     return if t.isEmpty then "0" else t
   | none => return "0"
 
-/-- Pure `BuildTrace` for `RUST_OBJ2LEAN_PERTURB_BYTES` when non-zero, mixed into input traces
+/-- Pure `BuildTrace` for `ELF2LEAN_PERTURB_BYTES` when non-zero, mixed into input traces
 so switching between normal and perturbed layouts invalidates cached exports. -/
 def perturbBuildTrace (perturbBytes : String) : BuildTrace :=
-  .ofHash (pureHash s!"RUST_OBJ2LEAN_PERTURB_BYTES={perturbBytes}")
+  .ofHash (pureHash s!"ELF2LEAN_PERTURB_BYTES={perturbBytes}")
     s!"perturb: {perturbBytes}"
 
 /-- Optional comma- or whitespace-separated list of `ExportTargetSpec.name`s to perturb when
-`RUST_OBJ2LEAN_PERTURB_BYTES` is non-zero (`RUST_OBJ2LEAN_PERTURB_TARGETS`). When empty or
+`ELF2LEAN_PERTURB_BYTES` is non-zero (`ELF2LEAN_PERTURB_TARGETS`). When empty or
 unset, all targets in `specs` are perturbed. -/
 def perturbTargetsEnv : IO (Array String) := do
-  match ← IO.getEnv "RUST_OBJ2LEAN_PERTURB_TARGETS" with
+  match ← getEnvWithFallback "ELF2LEAN_PERTURB_TARGETS" "RUST_OBJ2LEAN_PERTURB_TARGETS" with
   | some v =>
     let parts := (v.replace "," " ").splitOn " "
     return (parts.filterMap fun p =>
@@ -113,9 +126,9 @@ def perturbTargetsEnv : IO (Array String) := do
 
 /--
 Run `scripts/fetch-upstream-sources.sh` for `targets` (all default targets when empty) and
-return the environment that points `rust-obj2lean` at the verified git checkouts it reports.
+return the environment that points `elf2lean` at the verified git checkouts it reports.
 
-The `*_NO_CLONE` variables make `rust-obj2lean` fail rather than fall back to cloning (or to a
+The `*_NO_CLONE` variables make `elf2lean` fail rather than fall back to cloning (or to a
 `~/sw/<name>` checkout) should a checkout ever not be found, so only verified code is compiled.
 -/
 def fetchUpstreamSources (repoRoot : FilePath) (targets : Array String) :
@@ -183,6 +196,71 @@ def generatedImportsOfFile (path : FilePath) (genRelDir : String := "Examples/Ge
         unless out.contains relPath do
           out := out.push relPath
   return out
+
+/--
+Deterministically build generated ELF binaries declared in `specs` unless they are already up to
+date on disk, returning the Lake `BuildTrace` of all consumed inputs and generated outputs together
+with the output `FilePath`s.
+
+Warm-path behavior:
+- Computes content hashes only over `spec.inputs` (including `spec.buildScript`), without probing host
+  compilers, so cached CI shards without native toolchains hit `.{stampName}.inputs.stamp` in
+  `genRelDir` and succeed immediately.
+- Writes stamps inside `IO`-typed `try ... catch` helpers so read-only mounts never fail a warm
+  build.
+-/
+def ensureGeneratedElfs (dir : FilePath) (specs : Array ElfBuildSpec)
+    (stampName : String := "ensureElfs") (genRelDir : String := "Generated") :
+    JobM (BuildTrace × Array FilePath) := do
+  let stampMatches (p : FilePath) (expected : String) : IO Bool := do
+    if ← p.pathExists then
+      let text ← try IO.FS.readFile p catch _ => return false
+      return text.trimAscii.toString == expected
+    else
+      return false
+  let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
+    try
+      writeFileAtomic stampFile content
+    catch _ =>
+      pure ()
+  let genDir := dir / FilePath.mk genRelDir
+  let specTraces ← specs.mapM fun spec => do
+    let inputsTrace ← computeRelativeFilesTrace dir s!"elf-inputs:{spec.name}" spec.inputs
+    let fullSpecTrace := (BuildTrace.nil s!"elf:{spec.name}:{spec.buildScript}:{spec.output}").mix inputsTrace
+    return (spec, fullSpecTrace, fullSpecTrace.hash.hex)
+  let topInputsTrace := specTraces.foldl (init := BuildTrace.nil stampName) fun acc (_, tr, _) =>
+    acc.mix tr
+  let topFp := topInputsTrace.hash.hex
+  let topStamp := genDir / s!".{stampName}.inputs.stamp"
+  let outPaths := specs.map fun s => dir / FilePath.mk s.output
+  let allOutputsExist ← specs.allM fun s => (dir / FilePath.mk s.output).pathExists
+  if !(allOutputsExist && (← stampMatches topStamp topFp)) then
+    for (spec, _, specFp) in specTraces do
+      let outPath := dir / FilePath.mk spec.output
+      let specStamp := genDir / s!".{stampName}.{spec.name}.inputs.stamp"
+      let outExists ← outPath.pathExists
+      if !(outExists && (← stampMatches specStamp specFp)) then
+        updateAction .build
+        IO.FS.createDirAll genDir
+        if let some parent := outPath.parent then
+          IO.FS.createDirAll parent
+        let scriptPath := dir / FilePath.mk spec.buildScript
+        let out ← IO.Process.output {
+          cmd := "bash"
+          args := #[scriptPath.toString]
+          cwd := dir
+        }
+        unless out.stdout.isEmpty do IO.eprint out.stdout
+        unless out.stderr.isEmpty do IO.eprint out.stderr
+        if out.exitCode != 0 then
+          unless out.stderr.isEmpty do logError out.stderr
+          error s!"{spec.buildScript} ({spec.name}) failed with exit code {out.exitCode}"
+        unless ← outPath.pathExists do
+          error s!"{spec.buildScript} succeeded for '{spec.name}', but expected ELF is missing: {outPath}"
+        writeStampBestEffort specStamp (specFp ++ "\n")
+    writeStampBestEffort topStamp (topFp ++ "\n")
+  let outTrace ← computeRelativeFilesTrace dir s!"{stampName}:outputs" (specs.map (·.output))
+  return (topInputsTrace.mix outTrace, outPaths)
 
 /--
 Regenerate `specs` outputs unless they are already up to date, returning the Lake `BuildTrace` of
@@ -257,7 +335,7 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
       "0"
   let computeTraces :
       IO (Array (ExportTargetSpec × BuildTrace × BuildTrace × String) × BuildTrace × String) := do
-    let baseToolTrace ← computeRelativeFilesTrace repoRoot "rust-obj2lean" exportToolInputs
+    let baseToolTrace ← computeRelativeFilesTrace repoRoot "elf2lean" exportToolInputs
     let specTraces ← specs.mapM fun spec => do
       let specFilesTrace ← computeRelativeFilesTrace dir s!"inputs:{spec.name}" spec.inputs
       let sp := specPerturbBytes spec
@@ -390,7 +468,7 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
   if !dirtySpecs.isEmpty then
     updateAction .build
     IO.FS.createDirAll genDir
-    -- Do not pre-delete outputs before running `rust-obj2lean` so its `write_if_changed` check
+    -- Do not pre-delete outputs before running `elf2lean` so its `write_if_changed` check
     -- preserves existing `.lean` mtimes when generated output text is unchanged.
     let manifest := repoRoot / "tools" / "Cargo.toml"
     let mut distinctPerturbs : Array String := #[]
@@ -401,7 +479,7 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
       let mut args : Array String := #[
         "run", "--release", "--quiet", "--locked",
         "--manifest-path", manifest.toString,
-        "--bin", "rust-obj2lean",
+        "--bin", "elf2lean",
         "--",
         "--out-dir", dir.toString,
         "--module-prefix", genModPrefix
@@ -417,7 +495,7 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
         cmd := "cargo"
         args := args
         cwd := repoRoot
-        env := upstreamEnv.push ("RUST_OBJ2LEAN_PERTURB_BYTES", some sp)
+        env := upstreamEnv.push ("ELF2LEAN_PERTURB_BYTES", some sp)
       }
       unless out.stdout.isEmpty do IO.eprint out.stdout
       unless out.stderr.isEmpty do IO.eprint out.stderr
@@ -430,16 +508,16 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
               removeFileIfExists (dir / imp)
             if ← p.pathExists then
               IO.FS.removeFile p
-        error s!"rust-obj2lean failed with exit code {out.exitCode}"
+        error s!"elf2lean failed with exit code {out.exitCode}"
     for (spec, _, _, _, _) in dirtySpecs do
       for output in spec.outputs do
         let p := dir / output
         unless ← p.pathExists do
-          error s!"rust-obj2lean succeeded for target '{spec.name}', but expected output is missing: {p}"
+          error s!"elf2lean succeeded for target '{spec.name}', but expected output is missing: {p}"
         for imp in (← generatedImportsOfFile p genRelDir genModPrefix) do
           let impPath := dir / imp
           unless ← impPath.pathExists do
-            error s!"rust-obj2lean succeeded for target '{spec.name}', but imported output is missing: {impPath}"
+            error s!"elf2lean succeeded for target '{spec.name}', but imported output is missing: {impPath}"
     let buildLog := (← getLog).takeFrom iniPos
     IO.FS.createDirAll buildDir
     for (spec, tTrace, tFp, tInputsFp, _) in dirtySpecs do
@@ -455,7 +533,7 @@ def ensureRustExports (dir : FilePath) (specs : Array ExportTargetSpec)
   writeStampBestEffort genInputsStamp inputsFp
   return (fullTrace, allOutputPaths)
 
-/-- Per-binary placement specification for incremental `rust-obj2lean place-elf` regeneration. -/
+/-- Per-binary placement specification for incremental `elf2lean place-elf` regeneration. -/
 structure ElfPlacementSpec where
   name : String
   elf : String
@@ -468,7 +546,7 @@ structure ElfPlacementSpec where
   units : Array String
 
 /--
-Regenerate `rust-obj2lean place-elf` witnesses in `specs` unless they are already up to date,
+Regenerate `elf2lean place-elf` witnesses in `specs` unless they are already up to date,
 honoring `LAKE_TRUST_CACHED_RUST_EXPORTS=true` and `.inputs.stamp` / `.stamp` files in `genRelDir`
 so warm CI shards (`verify-examples*`, `verify-all-examples`) never invoke `cargo`, `rustc`, or `zig`.
 -/
@@ -486,7 +564,7 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
       return false
   let writeStampBestEffort (stampFile : FilePath) (content : String) : IO Unit := do
     try writeFileAtomic stampFile content catch _ => pure ()
-  let baseToolTrace ← computeRelativeFilesTrace repoRoot "rust-obj2lean" exportToolInputs
+  let baseToolTrace ← computeRelativeFilesTrace repoRoot "elf2lean" exportToolInputs
   let perturbBytes ← perturbBytesEnv
   let toolTrace := if perturbBytes == "0" then baseToolTrace else baseToolTrace.mix (perturbBuildTrace perturbBytes)
   let genDir := dir / FilePath.mk genRelDir
@@ -536,7 +614,7 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
           (match rustcOpt with
           | some r => pure (some r)
           | none => if trustCached && outExists then rustcVersion? else pure none)
-        | error "`rustc` is not on PATH (required to run `rust-obj2lean place-elf`)."
+        | error "`rustc` is not on PATH (required to run `elf2lean place-elf`)."
       let pFullTrace := pInputsTrace.mix (rustcBuildTrace rustc)
       let pFp := pFullTrace.hash.hex
       if outExists && ((← stampMatches pBuildStamp pFp) || (← stampMatches pGenStamp pFp)) then
@@ -556,7 +634,7 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
         let mut args : Array String := #[
           "run", "--release", "--quiet", "--locked",
           "--manifest-path", manifest.toString,
-          "--bin", "rust-obj2lean",
+          "--bin", "elf2lean",
           "--",
           "place-elf",
           "--elf", (dir / FilePath.mk spec.elf).toString,
@@ -577,9 +655,9 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
         unless out.stderr.isEmpty do IO.eprint out.stderr
         if out.exitCode != 0 then
           unless out.stderr.isEmpty do logError out.stderr
-          error s!"rust-obj2lean place-elf ({spec.name}) failed with exit code {out.exitCode}"
+          error s!"elf2lean place-elf ({spec.name}) failed with exit code {out.exitCode}"
         unless ← outPath.pathExists do
-          error s!"rust-obj2lean place-elf succeeded for '{spec.name}', but expected output is missing: {outPath}"
+          error s!"elf2lean place-elf succeeded for '{spec.name}', but expected output is missing: {outPath}"
         IO.FS.createDirAll buildDir
         writeStampBestEffort pBuildStamp pFp
         writeStampBestEffort pGenStamp pFp
@@ -903,7 +981,11 @@ partial def sanitizePackageBuildDir (pkgBuildDir : FilePath) : IO Unit := do
   walk libLeanDir (FilePath.mk "")
 
 /-- Adaptive Lean per-process memory cap (`-M`, in MiB), evaluated on every Lake run.
-Canonical policy: `scripts/lean-mem-policy`. -/
+Defaults to `12288` MiB in CI or when `/proc/meminfo` is unavailable, and scales up to
+`16384` MiB (`clamp(0.4 * (MemAvailable - 8 GiB), 12288, 16384)`) on larger hosts so
+parallel `lake build` workers fail fast on pathological kernel reductions instead of
+spiraling past host memory limits. Set `LEAN_MAX_MEM_MB` (parsed as `Nat`, clamped to
+`>= 4096`) to override explicitly. Canonical policy: `scripts/lean-mem-policy`. -/
 unsafe def leanMaxMemMbImpl (_ : Unit) : Nat :=
   unsafeBaseIO do
     let env? (k : String) : BaseIO (Option String) := do
@@ -912,7 +994,7 @@ unsafe def leanMaxMemMbImpl (_ : Unit) : Nat :=
       | none => pure none
     if let some v ← env? "LEAN_MAX_MEM_MB" then
       if let some n := v.toNat? then
-        if n > 0 then return n
+        if n > 0 then return max 4096 n
     let ci ← env? "CI"
     let gha ← env? "GITHUB_ACTIONS"
     let isCi := [ci, gha].any fun
@@ -930,7 +1012,7 @@ unsafe def leanMaxMemMbImpl (_ : Unit) : Nat :=
     | none => return 12288
     | some availKb =>
       let scaled := (availKb - 8 * 1024 * 1024) * 4 / 10 / 1024
-      return min 32768 (max 12288 scaled)
+      return min 16384 (max 12288 scaled)
 
 @[implemented_by leanMaxMemMbImpl] opaque leanMaxMemMb : Unit → Nat
 
@@ -1049,9 +1131,11 @@ def isGeneratedModuleName (mod : Lean.Name) : Bool :=
 
 /-- Build a `ModuleFacetDecl` for `Module.inputFacet` that ensures the owning package's
 `target rustExports` runs before Lake reads any generated module (`isGeneratedModuleName`) of a
-package that declares one, mixes companion `.code.bin` / `.data.bin` hashes into generated modules'
-input traces, and mixes any `snapshot% "<file>.snapshot.json"` (plus its `.bin` sidecar) or
-`elf_image% "<file>.elf"` into the input trace of modules that embed process snapshots or ELF images.
+package that declares one, ensures the owning package's `target ensureElfs` (if declared) runs
+before Lake reads any module embedding `elf_image%` / `file_bytes%`, mixes companion `.code.bin` /
+`.data.bin` hashes into generated modules' input traces, and mixes any
+`snapshot% "<file>.snapshot.json"` (plus its `.bin` sidecar) or `elf_image%` / `file_bytes%` file
+into the input trace of modules that embed process snapshots or ELF images.
 
 Lake keeps one `Module.inputFacet` per workspace (the last package to declare it wins), so the
 facet must not depend on which package declares it: every package that includes this file
@@ -1070,41 +1154,52 @@ def mkGeneratedInputFacet (_genRoot : Lean.Name := .anonymous) : ModuleFacetDecl
           setTrace trace
           return {input with trace}
     else
-      (← Module.inputFacetConfig.run mod).mapM (sync := true) fun input => do
-        let text ← try IO.FS.readFile input.path catch _ => pure ""
-        let snapRels := extractSnapshotPaths text
-        let elfRels := extractElfImagePaths text
-        if snapRels.isEmpty && elfRels.isEmpty then
-          return input
-        let dir := input.path.parent.getD "."
-        let mut trace := input.trace
-        for rel in snapRels do
-          let p : FilePath := rel
-          let jsonPath := if p.isAbsolute then p else dir / p
-          if ← jsonPath.pathExists then
-            trace ← mixSidecarFileTrace input.trace.caption trace jsonPath
-            let binPath := jsonPath.withExtension "bin"
-            if ← binPath.pathExists then
-              trace ← mixSidecarFileTrace input.trace.caption trace binPath
+      let needsEnsureElfs ←
+        if (mod.pkg.findTargetDecl? `ensureElfs).isSome then
+          let text ← try IO.FS.readFile mod.leanFile catch _ => pure ""
+          pure !(extractElfImagePaths text).isEmpty
+        else
+          pure false
+      let buildInput : FetchM (Job ModuleInput) := do
+        (← Module.inputFacetConfig.run mod).mapM (sync := true) fun input => do
+          let text ← try IO.FS.readFile input.path catch _ => pure ""
+          let snapRels := extractSnapshotPaths text
+          let elfRels := extractElfImagePaths text
+          if snapRels.isEmpty && elfRels.isEmpty then
+            return input
+          let dir := input.path.parent.getD "."
+          let mut trace := input.trace
+          for rel in snapRels do
+            let p : FilePath := rel
+            let jsonPath := if p.isAbsolute then p else dir / p
+            if ← jsonPath.pathExists then
+              trace ← mixSidecarFileTrace input.trace.caption trace jsonPath
+              let binPath := jsonPath.withExtension "bin"
+              if ← binPath.pathExists then
+                trace ← mixSidecarFileTrace input.trace.caption trace binPath
+              else
+                trace := trace.mix (.ofHash (pureHash s!"missing:{binPath}") binPath.toString)
+              if let some snapDir := jsonPath.parent then
+                if ← snapDir.pathExists then
+                  let entries ← snapDir.readDir
+                  let extraBins := entries.filterMap fun e =>
+                    if e.path != binPath && e.path.extension == some "bin" then some e.path else none
+                  for bp in extraBins.qsort (fun a b => a.toString < b.toString) do
+                    trace ← mixSidecarFileTrace input.trace.caption trace bp
             else
-              trace := trace.mix (.ofHash (pureHash s!"missing:{binPath}") binPath.toString)
-            if let some snapDir := jsonPath.parent then
-              if ← snapDir.pathExists then
-                let entries ← snapDir.readDir
-                let extraBins := entries.filterMap fun e =>
-                  if e.path != binPath && e.path.extension == some "bin" then some e.path else none
-                for bp in extraBins.qsort (fun a b => a.toString < b.toString) do
-                  trace ← mixSidecarFileTrace input.trace.caption trace bp
-          else
-            trace := trace.mix (.ofHash (pureHash s!"missing:{jsonPath}") jsonPath.toString)
-        for rel in elfRels do
-          let p : FilePath := rel
-          let elfPath := if p.isAbsolute then p else dir / p
-          if ← elfPath.pathExists then
-            trace ← mixSidecarFileTrace input.trace.caption trace elfPath
-          else
-            trace := trace.mix (.ofHash (pureHash s!"missing:{elfPath}") elfPath.toString)
-        setTrace trace
-        return {input with trace}
+              trace := trace.mix (.ofHash (pureHash s!"missing:{jsonPath}") jsonPath.toString)
+          for rel in elfRels do
+            let p : FilePath := rel
+            let elfPath := if p.isAbsolute then p else dir / p
+            if ← elfPath.pathExists then
+              trace ← mixSidecarFileTrace input.trace.caption trace elfPath
+            else
+              trace := trace.mix (.ofHash (pureHash s!"missing:{elfPath}") elfPath.toString)
+          setTrace trace
+          return {input with trace}
+      if needsEnsureElfs then
+        (← (mod.pkg.target `ensureElfs).fetch).bindM (sync := true) fun _ => buildInput
+      else
+        buildInput
 
 

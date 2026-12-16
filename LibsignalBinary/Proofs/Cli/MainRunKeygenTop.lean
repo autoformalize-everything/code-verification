@@ -74,6 +74,7 @@ open VerifiedLibraries.RustStd (
 open VerifiedLibraries.RustStd.Pure (findLastByte)
 open LibsignalBinary.Proofs.Runtime.Defs (
   FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
+  openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx)
@@ -209,7 +210,7 @@ private def dirGetMissingEmptyDeserSpec (γ : GName) (pl : LinkPlacement)
     ptsToUninit sretPtr 48 ∗
     DirOwn (MallocngBlock γ) dirPtr 1#64 0 dqDir [] ∗
     ptsTo namePtr dqName addressFileBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
   post := fun _ _ =>
     ptsToU64 sretPtr .full resultOkNeg2Word ∗
@@ -219,7 +220,7 @@ private def dirGetMissingEmptyDeserSpec (γ : GName) (pl : LinkPlacement)
     ptsToUninit (sretPtr + 32#64) 16 ∗
     DirOwn (MallocngBlock γ) dirPtr 1#64 0 dqDir [] ∗
     ptsTo namePtr dqName addressFileBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 7) (remSlots6400 - poolAllocSlots6400 7)
 
@@ -605,7 +606,7 @@ theorem run_keygen_0220_at
     StoresOwn pl (MallocngBlock γ) storesPtr .full {} ∗
     ptsTo inputPtr dqIn input ∗
     CoinsState pl dqTape nextPtr tape ∗
-    CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
   post := fun _ _ =>
     CliRunResultOwn pl (MallocngBlock γ) sretPtr
@@ -616,7 +617,7 @@ theorem run_keygen_0220_at
     CoinsState pl dqTape
       (nextPtr + BitVec.ofNat 64 (Nat.min (keygenCoinsOff n) tape.length))
       (tape.drop (keygenCoinsOff n)) ∗
-    CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 7 - PRELUDE_POOL_PHYS - n * ITER_POOL_PHYS)
       (remSlots6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400)
@@ -847,7 +848,7 @@ theorem cli_run_keygen_deser_atom_ok
         StoresOwn pl (MallocngBlock γ) storesPtr .full {} ∗
         ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗
-        CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
           (remPhys - poolAllocPhys 7) (remSlots6400 - poolAllocSlots6400 7))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
@@ -861,12 +862,12 @@ theorem cli_run_keygen_deser_atom_ok
         CoinsState pl dqTape
           (nextPtr + BitVec.ofNat 64 (Nat.min (keygenCoinsOff n) tape.length))
           (tape.drop (keygenCoinsOff n)) ∗
-        CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        CliHwStorageInv pl ∗ Sha512HwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
           (remPhys - poolAllocPhys 7 - PRELUDE_POOL_PHYS - n * ITER_POOL_PHYS)
           (remSlots6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400))) := by
     refine ReachesAt.conseq (by sep_perm) ?_
-      (ReachesAt.frame_left (ptsTo inputPtr dqIn input ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries) hrun)
+      (ReachesAt.frame_left (ptsTo inputPtr dqIn input ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries) hrun)
     rw [AtomSep.sepExists_sepConj_right]
     exact AtomSep.sepExists_mono fun _ => by sep_perm
   exact Reaches.mono_pre (by sep_cancel)

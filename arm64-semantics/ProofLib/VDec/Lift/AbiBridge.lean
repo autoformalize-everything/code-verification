@@ -11,6 +11,7 @@ module
 
 public import ProofLib.VDec.Lift.FnSound
 import ProofLib.VDec.IR.Tactics
+public meta import Lean
 
 /-!
 # Generic `AbiSpec ↔ IRCallSpec` & `CalleeAbiEnv` Bridge Combinators (`VDec.Lift.AbiBridge`)
@@ -2399,38 +2400,29 @@ theorem abiCallPostSret_0_nil (s : AbiSpec) (args : List Val) :
 @[simp] theorem abiCallPostAddrSret_8_0 (s sret a0 a1 a2 a3 a4 a5 a6 a7) : abiCallPostAddrSret s 8 0 [.i64 sret, .i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5, .i64 a6, .i64 a7] [] = s.post { x8 := sret, x0 := a0, x1 := a1, x2 := a2, x3 := a3, x4 := a4, x5 := a5, x6 := a6, x7 := a7 } {} := rfl
 @[simp] theorem abiCallPostAddrSret_8_1 (s sret a0 a1 a2 a3 a4 a5 a6 a7 r0) : abiCallPostAddrSret s 8 1 [.i64 sret, .i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5, .i64 a6, .i64 a7] [.i64 r0] = s.post { x8 := sret, x0 := a0, x1 := a1, x2 := a2, x3 := a3, x4 := a4, x5 := a5, x6 := a6, x7 := a7 } { x0 := r0 } := rfl
 @[simp] theorem abiCallPostAddrSret_8_2 (s sret a0 a1 a2 a3 a4 a5 a6 a7 r0 r1) : abiCallPostAddrSret s 8 2 [.i64 sret, .i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5, .i64 a6, .i64 a7] [.i64 r0, .i64 r1] = s.post { x8 := sret, x0 := a0, x1 := a1, x2 := a2, x3 := a3, x4 := a4, x5 := a5, x6 := a6, x7 := a7 } { x0 := r0, x1 := r1 } := rfl
-macro "ir_abi_simp" : tactic => `(tactic| (
-  try dsimp only [envGetList, envGet]
-  simp only [abiCallSpec, abiCallSpecAddr, abiCallSpecAddrSret, abiCallSpecSret,
-    abiCallPost_0, abiCallPost_1, abiCallPost_2,
-    abiCallPostSret_0, abiCallPostSret_1, abiCallPostSret_2,
-    abiCallPost, abiCallPostSret,
-    abiCallPre_0, abiCallPre_1, abiCallPre_2, abiCallPre_3, abiCallPre_4,
-    abiCallPre_5, abiCallPre_6, abiCallPre_7, abiCallPre_8,
-    abiCallPreSret_0, abiCallPreSret_1, abiCallPreSret_2, abiCallPreSret_3, abiCallPreSret_4,
-    abiCallPreSret_5, abiCallPreSret_6, abiCallPreSret_7, abiCallPreSret_8,
-    abiCallPostAddr_0_0, abiCallPostAddr_0_1, abiCallPostAddr_0_2,
-    abiCallPostAddr_1_0, abiCallPostAddr_1_1, abiCallPostAddr_1_2,
-    abiCallPostAddr_2_0, abiCallPostAddr_2_1, abiCallPostAddr_2_2,
-    abiCallPostAddr_3_0, abiCallPostAddr_3_1, abiCallPostAddr_3_2,
-    abiCallPostAddr_4_0, abiCallPostAddr_4_1, abiCallPostAddr_4_2,
-    abiCallPostAddr_5_0, abiCallPostAddr_5_1, abiCallPostAddr_5_2,
-    abiCallPostAddr_6_0, abiCallPostAddr_6_1, abiCallPostAddr_6_2,
-    abiCallPostAddr_7_0, abiCallPostAddr_7_1, abiCallPostAddr_7_2,
-    abiCallPostAddr_8_0, abiCallPostAddr_8_1, abiCallPostAddr_8_2,
-    abiCallPostAddrSret_0_0, abiCallPostAddrSret_0_1, abiCallPostAddrSret_0_2,
-    abiCallPostAddrSret_1_0, abiCallPostAddrSret_1_1, abiCallPostAddrSret_1_2,
-    abiCallPostAddrSret_2_0, abiCallPostAddrSret_2_1, abiCallPostAddrSret_2_2,
-    abiCallPostAddrSret_3_0, abiCallPostAddrSret_3_1, abiCallPostAddrSret_3_2,
-    abiCallPostAddrSret_4_0, abiCallPostAddrSret_4_1, abiCallPostAddrSret_4_2,
-    abiCallPostAddrSret_5_0, abiCallPostAddrSret_5_1, abiCallPostAddrSret_5_2,
-    abiCallPostAddrSret_6_0, abiCallPostAddrSret_6_1, abiCallPostAddrSret_6_2,
-    abiCallPostAddrSret_7_0, abiCallPostAddrSret_7_1, abiCallPostAddrSret_7_2,
-    abiCallPostAddrSret_8_0, abiCallPostAddrSret_8_1, abiCallPostAddrSret_8_2,
-    regsOfArgs_0, regsOfArgs_1, regsOfArgs_2, regsOfArgs_3, regsOfArgs_4,
-    regsOfArgs_5, regsOfArgs_6, regsOfArgs_7, regsOfArgs_8,
-    regsOfArgsSret_0, regsOfArgsSret_1, regsOfArgsSret_2, regsOfArgsSret_3, regsOfArgsSret_4,
-    regsOfArgsSret_5, regsOfArgsSret_6, regsOfArgsSret_7, regsOfArgsSret_8]))
+/-- Direct projection lemmas avoiding unfolding `IRCallSpec.mk` (and traversing the unused
+    `.pre`/`.post` field or un-applied `abiCallPost` lambdas) during `ir_abi_simp`. -/
+theorem abiCallSpec_pre (a r : Nat) (s : AbiSpec) :
+    (abiCallSpec a r s).pre = abiCallPre s a := rfl
+theorem abiCallSpec_post (a r : Nat) (s : AbiSpec) (args rv : List Val) :
+    (abiCallSpec a r s).post args rv = abiCallPost s args r rv := rfl
+theorem abiCallSpecSret_pre (a r : Nat) (s : AbiSpec) :
+    (abiCallSpecSret a r s).pre = abiCallPreSret s a := rfl
+theorem abiCallSpecSret_post (a r : Nat) (s : AbiSpec) (args rv : List Val) :
+    (abiCallSpecSret a r s).post args rv = abiCallPostSret s args r rv := rfl
+theorem abiCallSpecAddr_pre (a r : Nat) (s : AbiSpec) :
+    (abiCallSpecAddr a r s).pre = abiCallPre s a := rfl
+theorem abiCallSpecAddr_post (a r : Nat) (s : AbiSpec) (args rv : List Val) :
+    (abiCallSpecAddr a r s).post args rv = abiCallPostAddr s a r args rv := rfl
+theorem abiCallSpecAddrSret_pre (a r : Nat) (s : AbiSpec) :
+    (abiCallSpecAddrSret a r s).pre = abiCallPreSret s a := rfl
+theorem abiCallSpecAddrSret_post (a r : Nat) (s : AbiSpec) (args rv : List Val) :
+    (abiCallSpecAddrSret a r s).post args rv = abiCallPostAddrSret s a r args rv := rfl
+
+/-- Normalize `envGetList`/`envGet` and `abiCallSpec*`/`abiCallPre*`/`abiCallPost*`/`regsOfArgs*`
+    expressions using an environment-keyed cached `Simp.Context` while short-circuiting unrelated
+    spatial `SepProp` atoms, `IRFn`, and `CalleeEnv` subterms. -/
+syntax (name := irAbiSimpTac) "ir_abi_simp" : tactic
 theorem valsMatchCallArgsSret_eq {rb : MachineRegs} {n : Nat} {args : List Val}
     (h : valsMatchCallArgsSret rb n args) : args = readCallArgValsSret rb n := by
   rcases h with ⟨rest, rfl, hrest⟩
@@ -6381,3 +6373,268 @@ theorem liftFnAtom_abi_sound_alloca_got_deadBlocks (hctx : ctx ⊢ CodeAtomLoade
 end SoundWrappersDeadBlocks
 
 end VDec.Lift
+
+end
+
+public meta section
+
+namespace VDec.Lift
+
+open Lean Meta Elab Tactic
+
+private structure CachedIrAbiSimpThms where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  isExporting : Bool := false
+  auxDeps : Array Name := #[]
+  thms? : Option SimpTheorems := none
+  deriving Nonempty
+
+private initialize irAbiSimpThmsCache : IO.Ref CachedIrAbiSimpThms ← IO.mkRef {}
+
+private def irAbiSimpCfg : Simp.Config := {
+  dsimp := true, beta := true, iota := true, proj := true,
+  zeta := true, zetaDelta := false, decide := false
+}
+
+private def irAbiSimpPreLemmas : Array Name := #[
+  ``VDec.Lift.abiCallSpec_pre,
+  ``VDec.Lift.abiCallSpec_post,
+  ``VDec.Lift.abiCallSpecSret_pre,
+  ``VDec.Lift.abiCallSpecSret_post,
+  ``VDec.Lift.abiCallSpecAddr_pre,
+  ``VDec.Lift.abiCallSpecAddr_post,
+  ``VDec.Lift.abiCallSpecAddrSret_pre,
+  ``VDec.Lift.abiCallSpecAddrSret_post
+]
+
+private def irAbiSimpUnfolds : Array Name := #[
+  ``VDec.IR.envGetList,
+  ``VDec.IR.envGet,
+  ``VDec.Lift.abiCallSpec,
+  ``VDec.Lift.abiCallSpecAddr,
+  ``VDec.Lift.abiCallSpecAddrSret,
+  ``VDec.Lift.abiCallSpecSret,
+  ``VDec.Lift.abiCallPost,
+  ``VDec.Lift.abiCallPostSret
+]
+
+private def irAbiSimpLemmas : Array Name := #[
+  ``eq_self, ``iff_self,
+  ``VDec.Lift.abiCallPost_0, ``VDec.Lift.abiCallPost_1, ``VDec.Lift.abiCallPost_2,
+  ``VDec.Lift.abiCallPostSret_0, ``VDec.Lift.abiCallPostSret_1, ``VDec.Lift.abiCallPostSret_2,
+  ``VDec.Lift.abiCallPre_0, ``VDec.Lift.abiCallPre_1, ``VDec.Lift.abiCallPre_2,
+  ``VDec.Lift.abiCallPre_3, ``VDec.Lift.abiCallPre_4, ``VDec.Lift.abiCallPre_5,
+  ``VDec.Lift.abiCallPre_6, ``VDec.Lift.abiCallPre_7, ``VDec.Lift.abiCallPre_8,
+  ``VDec.Lift.abiCallPreSret_0, ``VDec.Lift.abiCallPreSret_1, ``VDec.Lift.abiCallPreSret_2,
+  ``VDec.Lift.abiCallPreSret_3, ``VDec.Lift.abiCallPreSret_4, ``VDec.Lift.abiCallPreSret_5,
+  ``VDec.Lift.abiCallPreSret_6, ``VDec.Lift.abiCallPreSret_7, ``VDec.Lift.abiCallPreSret_8,
+  ``VDec.Lift.abiCallPostAddr_0_0, ``VDec.Lift.abiCallPostAddr_0_1, ``VDec.Lift.abiCallPostAddr_0_2,
+  ``VDec.Lift.abiCallPostAddr_1_0, ``VDec.Lift.abiCallPostAddr_1_1, ``VDec.Lift.abiCallPostAddr_1_2,
+  ``VDec.Lift.abiCallPostAddr_2_0, ``VDec.Lift.abiCallPostAddr_2_1, ``VDec.Lift.abiCallPostAddr_2_2,
+  ``VDec.Lift.abiCallPostAddr_3_0, ``VDec.Lift.abiCallPostAddr_3_1, ``VDec.Lift.abiCallPostAddr_3_2,
+  ``VDec.Lift.abiCallPostAddr_4_0, ``VDec.Lift.abiCallPostAddr_4_1, ``VDec.Lift.abiCallPostAddr_4_2,
+  ``VDec.Lift.abiCallPostAddr_5_0, ``VDec.Lift.abiCallPostAddr_5_1, ``VDec.Lift.abiCallPostAddr_5_2,
+  ``VDec.Lift.abiCallPostAddr_6_0, ``VDec.Lift.abiCallPostAddr_6_1, ``VDec.Lift.abiCallPostAddr_6_2,
+  ``VDec.Lift.abiCallPostAddr_7_0, ``VDec.Lift.abiCallPostAddr_7_1, ``VDec.Lift.abiCallPostAddr_7_2,
+  ``VDec.Lift.abiCallPostAddr_8_0, ``VDec.Lift.abiCallPostAddr_8_1, ``VDec.Lift.abiCallPostAddr_8_2,
+  ``VDec.Lift.abiCallPostAddrSret_0_0, ``VDec.Lift.abiCallPostAddrSret_0_1, ``VDec.Lift.abiCallPostAddrSret_0_2,
+  ``VDec.Lift.abiCallPostAddrSret_1_0, ``VDec.Lift.abiCallPostAddrSret_1_1, ``VDec.Lift.abiCallPostAddrSret_1_2,
+  ``VDec.Lift.abiCallPostAddrSret_2_0, ``VDec.Lift.abiCallPostAddrSret_2_1, ``VDec.Lift.abiCallPostAddrSret_2_2,
+  ``VDec.Lift.abiCallPostAddrSret_3_0, ``VDec.Lift.abiCallPostAddrSret_3_1, ``VDec.Lift.abiCallPostAddrSret_3_2,
+  ``VDec.Lift.abiCallPostAddrSret_4_0, ``VDec.Lift.abiCallPostAddrSret_4_1, ``VDec.Lift.abiCallPostAddrSret_4_2,
+  ``VDec.Lift.abiCallPostAddrSret_5_0, ``VDec.Lift.abiCallPostAddrSret_5_1, ``VDec.Lift.abiCallPostAddrSret_5_2,
+  ``VDec.Lift.abiCallPostAddrSret_6_0, ``VDec.Lift.abiCallPostAddrSret_6_1, ``VDec.Lift.abiCallPostAddrSret_6_2,
+  ``VDec.Lift.abiCallPostAddrSret_7_0, ``VDec.Lift.abiCallPostAddrSret_7_1, ``VDec.Lift.abiCallPostAddrSret_7_2,
+  ``VDec.Lift.abiCallPostAddrSret_8_0, ``VDec.Lift.abiCallPostAddrSret_8_1, ``VDec.Lift.abiCallPostAddrSret_8_2,
+  ``VDec.Lift.regsOfArgs_0, ``VDec.Lift.regsOfArgs_1, ``VDec.Lift.regsOfArgs_2,
+  ``VDec.Lift.regsOfArgs_3, ``VDec.Lift.regsOfArgs_4, ``VDec.Lift.regsOfArgs_5,
+  ``VDec.Lift.regsOfArgs_6, ``VDec.Lift.regsOfArgs_7, ``VDec.Lift.regsOfArgs_8,
+  ``VDec.Lift.regsOfArgsSret_0, ``VDec.Lift.regsOfArgsSret_1, ``VDec.Lift.regsOfArgsSret_2,
+  ``VDec.Lift.regsOfArgsSret_3, ``VDec.Lift.regsOfArgsSret_4, ``VDec.Lift.regsOfArgsSret_5,
+  ``VDec.Lift.regsOfArgsSret_6, ``VDec.Lift.regsOfArgsSret_7, ``VDec.Lift.regsOfArgsSret_8
+]
+
+private def addIrAbiConstNoAux (env0 : Environment) (thms : SimpTheorems)
+    (auxDeps : Array Name) (nm : Name) (post : Bool := true) : MetaM (SimpTheorems × Array Name) := do
+  let cinfo ← getConstVal nm
+  let isEq ← forallTelescopeReducing cinfo.type fun _ result => return result.eq?.isSome
+  let entries ←
+    if isEq then
+      Lean.Meta.mkSimpTheoremFromConst nm (post := post) (inv := false)
+        (prio := eval_prio default)
+    else
+      let us := cinfo.levelParams.map mkLevelParam
+      let proof := mkMData {} (mkConst nm us)
+      Lean.Meta.mkSimpTheoremFromExpr (.decl nm true false) cinfo.levelParams.toArray proof
+        (inv := false) (post := post) (prio := eval_prio default)
+  let mut thms' := thms
+  let mut aux' := auxDeps
+  for st in entries do
+    for c in st.proof.getUsedConstants do
+      if !env0.isImportedConst c && !aux'.contains c then
+        aux' := aux'.push c
+    thms' := thms'.addSimpTheorem st
+  return (thms', aux')
+
+private def getOrBuildIrAbiSimpThms : MetaM SimpTheorems := do
+  let env0 ← getEnv
+  let mainMod := env0.header.mainModule
+  let numMods := env0.header.moduleNames.size
+  let numImp := env0.header.imports.size
+  let isExp := env0.isExporting
+  let cur ← irAbiSimpThmsCache.get
+  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
+     cur.isExporting == isExp && cur.auxDeps.all (fun nm => env0.containsOnBranch nm) then
+    if let some thms := cur.thms? then
+      return thms
+  let mut thms : SimpTheorems := {}
+  let mut auxDeps : Array Name := #[]
+  for decl in irAbiSimpUnfolds do
+    if !env0.isImportedConst decl && !auxDeps.contains decl then
+      auxDeps := auxDeps.push decl
+    let entries ← Lean.Meta.mkSimpEntryOfDeclToUnfold decl
+    for entry in entries do
+      match entry with
+      | .thm st =>
+        for c in st.proof.getUsedConstants do
+          if !env0.isImportedConst c && !auxDeps.contains c then
+            auxDeps := auxDeps.push c
+      | .toUnfold nm =>
+        if !env0.isImportedConst nm && !auxDeps.contains nm then
+          auxDeps := auxDeps.push nm
+      | .toUnfoldThms nm eqns =>
+        if !env0.isImportedConst nm && !auxDeps.contains nm then
+          auxDeps := auxDeps.push nm
+        for eqn in eqns do
+          if !env0.isImportedConst eqn && !auxDeps.contains eqn then
+            auxDeps := auxDeps.push eqn
+      thms := thms.addSimpEntry entry
+  for lem in irAbiSimpPreLemmas do
+    if !env0.isImportedConst lem && !auxDeps.contains lem then
+      auxDeps := auxDeps.push lem
+    (thms, auxDeps) ← addIrAbiConstNoAux env0 thms auxDeps lem (post := false)
+  for lem in irAbiSimpLemmas do
+    if !env0.isImportedConst lem && !auxDeps.contains lem then
+      auxDeps := auxDeps.push lem
+    (thms, auxDeps) ← addIrAbiConstNoAux env0 thms auxDeps lem
+  irAbiSimpThmsCache.set {
+    mainModule := mainMod
+    numModules := numMods
+    numImported := numImp
+    isExporting := isExp
+    auxDeps := auxDeps
+    thms? := some thms
+  }
+  return thms
+
+private def isIrAbiTriggerConst (nm : Name) : Bool :=
+  nm == ``VDec.IR.envGetList || nm == ``VDec.IR.envGet ||
+  nm == ``VDec.Lift.abiCallSpec || nm == ``VDec.Lift.abiCallSpecAddr ||
+  nm == ``VDec.Lift.abiCallSpecAddrSret || nm == ``VDec.Lift.abiCallSpecSret ||
+  nm == ``VDec.Lift.abiCallPre || nm == ``VDec.Lift.abiCallPreSret ||
+  nm == ``VDec.Lift.abiCallPost || nm == ``VDec.Lift.abiCallPostSret ||
+  nm == ``VDec.Lift.abiCallPostAddr || nm == ``VDec.Lift.abiCallPostAddrSret ||
+  nm == ``VDec.Lift.regsOfArgs || nm == ``VDec.Lift.regsOfArgsSret
+
+private def hasIrAbiSimpTriggerRaw (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub with
+    | .app (.lam ..) _ => true
+    | .letE .. => true
+    | .proj _ _ (.app ..) => true
+    | .const nm _ => isIrAbiTriggerConst nm
+    | _ => false).isSome
+
+private def hasIrAbiSimpTrigger (env : Environment) (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    match sub with
+    | .app (.lam ..) _ => true
+    | .letE .. => true
+    | .proj _ _ (.app ..) => true
+    | .const nm _ =>
+      if isIrAbiTriggerConst nm then true
+      else if Lean.getReducibilityStatusCore env nm == .reducible then
+        match env.find? nm with
+        | some (.defnInfo d) => hasIrAbiSimpTriggerRaw d.value
+        | _ => false
+      else false
+    | _ => false).isSome
+
+private def isIrAbiStructuralHead (nm : Name) : Bool :=
+  nm == ``Eq || nm == ``Iff || nm == ``And || nm == ``Or || nm == ``Not || nm == ``Exists ||
+  nm == ``AtomSep.sepConj || nm == ``AtomSep.Entails || nm == ``AtomSep.sepExists ||
+  nm == ``AtomSep.sepOr || nm == ``VDec.IR.wpOps || nm == ``VDec.IR.wpTerm ||
+  nm == ``VDec.IR.IRReaches || nm == ``VDec.IR.IRReachesCore || nm == ``VDec.IR.IRReachesExit
+
+private def shouldSkipIrAbiSubterm (env : Environment) (e : Expr) : Bool :=
+  let ec := e.cleanupAnnotations
+  match ec.getAppFn.constName? with
+  | some ``AtomSep.sepConj => false
+  | some nm =>
+    if isIrAbiStructuralHead nm then
+      nm != ``Eq && nm != ``Iff && !hasIrAbiSimpTrigger env ec
+    else
+      !isIrAbiTriggerConst nm && !hasIrAbiSimpTrigger env ec
+  | none =>
+    !ec.isForall && !hasIrAbiSimpTrigger env ec
+
+@[tactic irAbiSimpTac]
+def evalIrAbiSimp : Tactic := fun _ =>
+  withMainContext do
+    let mvarId ← getMainGoal
+    let tgt ← instantiateMVars (← mvarId.getType)
+    let env ← getEnv
+    let thms ← getOrBuildIrAbiSimpThms
+    let ctx ← Simp.mkContext irAbiSimpCfg (simpTheorems := #[thms])
+      (congrTheorems := ← getSimpCongrTheorems)
+    let baseMethods := Simp.mkDefaultMethodsCore #[]
+    let methods : Simp.Methods := {
+      baseMethods with
+      pre := fun e => do
+        if shouldSkipIrAbiSubterm env e then
+          return .done { expr := e }
+        let ec := e.cleanupAnnotations
+        if ec.isAppOfArity ``AtomSep.Entails 2 then
+          let lhs := ec.getArg! 0
+          let rhs := ec.getArg! 1
+          let rL : Simp.Result ←
+            if !hasIrAbiSimpTrigger env lhs then pure { expr := lhs } else Simp.simp lhs
+          let rR : Simp.Result ←
+            if !hasIrAbiSimpTrigger env rhs then pure { expr := rhs } else Simp.simp rhs
+          if rL.expr == lhs && rR.expr == rhs then
+            return .done { expr := e }
+          let newE := mkApp2 ec.getAppFn rL.expr rR.expr
+          let h? ← match rL.proof?, rR.proof? with
+            | none, none => pure none
+            | some hL, none =>
+              let h1 ← mkCongrArg ec.getAppFn hL
+              pure (some (← mkCongrFun h1 rhs))
+            | none, some hR =>
+              pure (some (← mkCongrArg (mkApp ec.getAppFn rL.expr) hR))
+            | some hL, some hR =>
+              let h1 ← mkCongrArg ec.getAppFn hL
+              pure (some (← mkCongr h1 hR))
+          return .done { expr := newE, proof? := h? }
+        baseMethods.pre e
+      dpre := fun e => do
+        if shouldSkipIrAbiSubterm env e then
+          return .done e
+        baseMethods.dpre e
+    }
+    let (res, _) ← Simp.main tgt ctx (methods := methods)
+    if res.expr.isTrue then
+      match res.proof? with
+      | some h => mvarId.assign (mkApp2 (mkConst ``of_eq_true) tgt h)
+      | none => mvarId.assign (mkConst ``True.intro)
+      replaceMainGoal []
+    else
+      if res.expr == tgt then
+        throwError "ir_abi_simp made no progress"
+      let mvarId' ← applySimpResultToTarget mvarId tgt res
+      replaceMainGoal [mvarId']
+
+end VDec.Lift
+
+end

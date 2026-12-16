@@ -17,9 +17,13 @@ A–C). Each row gives a **status**:
 * **trusted**: a definition or specification in the trusted computing base (audited by
   [`scripts/trusted-closure.sh`](../scripts/trusted-closure.sh) and catalogued in
   [`Computational/docs/TRUSTED_BASE.md`](../Computational/docs/TRUSTED_BASE.md)).
-* **disproof**: a proved theorem refuting the security specification on a deliberately broken binary
-  ($\neg\mathrm{Sec}(\mathit{Asm}_{\mathrm{bug}})$, i.e., `¬ SignalSessionSecure mutantCliElfBytes`;
-  33 proved bugs across 67 registered historical, synthetic, and natural mutants, §6).
+* **disproof**: a proved theorem refuting a specification on a deliberately broken binary
+  ($\neg\mathrm{Sec}(\mathit{Asm}_{\mathrm{bug}})$, i.e., `¬ SignalSessionSecure mutantCliElfBytes`
+  on the symbolic side—33 proved bugs—and `DisproofComputational.lean` on the computational
+  side—42 proved real-ELF bugs: 41/42 Tier 1a `BinaryRefinementRefuted`, plus
+  `Mutants/Synthetic/Bug05` proving Tier 2 `GameAdvantageRefuted` / `BenchmarkGuaranteeRefuted`
+  under `BenchmarkSampleNttRare` alongside unconditional Tier 1a—across 67 registered historical,
+  synthetic, and natural mutants, §6).
 
 Names are stable; line numbers are omitted. Related guides:
 * [`Computational/docs/TRUSTED_BASE.md`](../Computational/docs/TRUSTED_BASE.md) — exact trusted
@@ -65,8 +69,8 @@ Names are stable; line numbers are omitted. Related guides:
 |---|---|---|
 | Thin theorem entrypoints & transitive specification closure | [`Symbolic/Theorems/`](../Symbolic/Theorems/), [`Computational/Theorems/`](../Computational/Theorems/), [`scripts/TrustedClosure.lean`](../scripts/TrustedClosure.lean), [`scripts/trusted-closure.sh`](../scripts/trusted-closure.sh), [`scripts/trust_banner_headlines.txt`](../scripts/trust_banner_headlines.txt) | Trusted-base audit tooling (§5.3) |
 | Non-vacuity and premise-satisfiability sanity theorems | Symbolic model: [`Symbolic/Tests/ModelNonVacuity.lean`](../Symbolic/Tests/ModelNonVacuity.lean), [`Symbolic/Proofs/Tests/Model/ComposedNonVacuity.lean`](../Symbolic/Proofs/Tests/Model/ComposedNonVacuity.lean); Symbolic CLI & externs: [`Symbolic/Tests/CliNonvacuity.lean`](../Symbolic/Tests/CliNonvacuity.lean), [`Symbolic/Tests/ExternWitness.lean`](../Symbolic/Tests/ExternWitness.lean); Computational: [`Computational/Tests/NonVacuity/PrimeOrderX25519Satisfiable.lean`](../Computational/Tests/NonVacuity/PrimeOrderX25519Satisfiable.lean), [`PqHeadlineSatisfiable.lean`](../Computational/Tests/NonVacuity/PqHeadlineSatisfiable.lean), [`FirstMessageRoundtrip.lean`](../Computational/Tests/NonVacuity/FirstMessageRoundtrip.lean), [`Computational/Tests/Sanity/InOrder.lean`](../Computational/Tests/Sanity/InOrder.lean), [`Window.lean`](../Computational/Tests/Sanity/Window.lean) | proved |
-| Synthetic Mutants (e.g., skipping MAC verification) | [`BugInjection/Mutants/Synthetic/bugs.toml`](../BugInjection/Mutants/Synthetic/bugs.toml), [`BugInjection/Mutants/Synthetic/`](../BugInjection/Mutants/Synthetic/), [`BugInjection/Proofs/Spec/`](../BugInjection/Proofs/Spec/) (e.g., [`SyntheticImplicitRejectMac/Top.lean`](../BugInjection/Proofs/Spec/SyntheticImplicitRejectMac/Top.lean)), [`BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean`](../BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean) | 17 Synthetic Mutants (`Bug01`–`Bug17`, each with `NonVacuity.lean` and `DisproofSymbolic.lean` proving `¬ SignalSessionSecure mutantCliElfBytes` with `0` `sorry`) |
-| Historical bug injection | [`BugInjection/README.md`](../BugInjection/README.md), [`BugInjection/Historical/`](../BugInjection/Historical/) | 4 historical vulnerabilities (2 Cheval et al. 2026: `SmallSubgroup`, `WeakState`; 2 CV2F★ CCS '26 UKS: `WrongReceiverUks`, `WrongSenderUks`) proved against `¬ SignalSessionSecure mutantCliElfBytes` (`0` `sorry`; §6) |
+| Synthetic Mutants (e.g., skipping MAC verification) | [`BugInjection/Mutants/Synthetic/bugs.toml`](../BugInjection/Mutants/Synthetic/bugs.toml), [`BugInjection/Mutants/Synthetic/`](../BugInjection/Mutants/Synthetic/), [`BugInjection/Proofs/Spec/`](../BugInjection/Proofs/Spec/) (e.g., [`SyntheticImplicitRejectMac/Top.lean`](../BugInjection/Proofs/Spec/SyntheticImplicitRejectMac/Top.lean)), [`BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean`](../BugInjection/Mutants/Synthetic/Bug05/DisproofSymbolic.lean), [`DisproofComputational.lean`](../BugInjection/Mutants/Synthetic/Bug05/DisproofComputational.lean) | 17 Synthetic Mutants (`Bug01`–`Bug17`, each with `NonVacuity.lean`, `DisproofSymbolic.lean` proving `¬ SignalSessionSecure mutantCliElfBytes`, and `DisproofComputational.lean`: 16 Tier 1a `BinaryRefinementRefuted`, plus `Bug05` Tier 2 under `BenchmarkSampleNttRare` alongside unconditional Tier 1a, `0` `sorry`) |
+| Historical bug injection | [`BugInjection/README.md`](../BugInjection/README.md), [`BugInjection/Historical/`](../BugInjection/Historical/) | 4 historical vulnerabilities (2 Cheval et al. 2026: `SmallSubgroup`, `WeakState`; 2 CV2F★ CCS '26 UKS: `WrongReceiverUks`, `WrongSenderUks`) proved against both `¬ SignalSessionSecure mutantCliElfBytes` (`DisproofSymbolic.lean`) and Tier 1a `BinaryRefinementRefuted` (`DisproofComputational.lean`, `0` `sorry`; §6) |
 
 ### §2.2 Machine-Code Semantics
 
@@ -243,7 +247,7 @@ and unconditional `.OutOfMemory` freedom to yield **Theorem 2** on $G(\Sigma_{\m
 | Transitive declaration-closure tool & headline list | [`scripts/TrustedClosure.lean`](../scripts/TrustedClosure.lean), [`scripts/trusted-closure.sh`](../scripts/trusted-closure.sh), [`scripts/trust_banner_headlines.txt`](../scripts/trust_banner_headlines.txt) |
 | Symbolic TCB, Computational TCB, and Shared binary TCB | [`Symbolic/Specifications/`](../Symbolic/Specifications/), [`Computational/Specifications/`](../Computational/Specifications/), [`LibsignalBinary/Specifications/`](../LibsignalBinary/Specifications/) |
 | AArch64 ISA, loader, and Linux syscall TCB | [`arm64-semantics/Arm64/Trusted/`](../arm64-semantics/Arm64/Trusted/), [`arm64-semantics/scripts/tcb-map`](../arm64-semantics/scripts/tcb-map), [`arm64-semantics/scripts/trusted-closure`](../arm64-semantics/scripts/trusted-closure) |
-| Reproducible stock `rust-lld` ELF build & pre-link `.o` symbol verification (`A-LINK`) | [`scripts/cli-elf-stock`](../scripts/cli-elf-stock), [`scripts/stock-pin/alink_check.py`](../scripts/stock-pin/alink_check.py), [`arm64-semantics/tools/rust-obj2lean/`](../arm64-semantics/tools/rust-obj2lean/) |
+| Reproducible stock `rust-lld` ELF build & pre-link `.o` symbol verification (`A-LINK`) | [`scripts/cli-elf-stock`](../scripts/cli-elf-stock), [`scripts/stock-pin/alink_check.py`](../scripts/stock-pin/alink_check.py), [`arm64-semantics/tools/elf2lean/`](../arm64-semantics/tools/elf2lean/) |
 | Independent kernel replay & axiom gatekeeper | [`comparator/README.md`](../comparator/README.md), [`comparator/run.sh`](../comparator/run.sh), [`arm64-semantics/scripts/axiom-audit`](../arm64-semantics/scripts/axiom-audit) |
 
 ---
@@ -254,25 +258,33 @@ Four historical vulnerabilities—two reported by Cheval et al. (2026) and two U
 (UKS) bugs reported in *CV2F★* (Blanchet et al., ACM CCS '26)—are reintroduced by reverse-applying
 their upstream fix commits onto `libsignal` v0.105.4 and compiling static AArch64 ELF binaries
 $\mathit{Asm}_{\mathrm{bug}}$ (`mutantCliElfBytes`). Across **67 registered bugs** (4 historical,
-17 synthetic specification-audit probes, and 46 spec-blind natural mutants), all **33 proved bugs**
-(4 historical + 17 synthetic + 12 in-scope natural) prove
+17 synthetic specification-audit probes, and 46 spec-blind natural mutants), **33 symbolic
+disproofs** (4 historical + 17 synthetic + 12 in-scope natural) prove
 `¬ DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes` (`0` `sorry`), the
 negation of Theorem 1's `SignalSessionSecure` statement
-([`Security/Binary.lean`](../Symbolic/Specifications/Security/Binary.lean)); the remaining 34
-natural mutants carry explicit triage justifications (including 9 caught by `Computational` and 1
-spec-revision gap) in [`BugInjection/Mutants/Natural/TRIAGE.md`](../BugInjection/Mutants/Natural/TRIAGE.md).
+([`Security/Binary.lean`](../Symbolic/Specifications/Security/Binary.lean)), and **42 computational
+disproofs** (`DisproofComputational.lean`: 4 historical + 17 synthetic + 21 natural, including
+`Bug05` and `Bug08` under tightened `DEV-CLI3` Clause 6 `PksmRejectedAt` plus 9 Computational-only
+natural mutants) refute the computational specifications on compiled mutant ELFs—41/42 proving
+Tier 1a `BinaryRefinementRefuted` (`¬ CliPqxdhBinaryCorrect mutantCliElfBytes`), 1/42
+(`Mutants/Synthetic/Bug05`) proving Tier 2 `GameAdvantageRefuted` / `BenchmarkGuaranteeRefuted`
+under `BenchmarkSampleNttRare` alongside unconditional Tier 1a, and 0/42 currently instantiating
+Tier 1b `ProcessWellBehavedRefuted` on a compiled ELF. The remaining 25 non-caught natural mutants
+carry explicit triage justifications (including 1 spec-revision gap on `#26`) in
+[`BugInjection/Mutants/Natural/TRIAGE.md`](../BugInjection/Mutants/Natural/TRIAGE.md).
 
 The default `BugInjection` target builds the witnesses' machine-free `(S)` spec halves and
-non-vacuity checks, whereas the per-mutant disproof modules and binary proofs live in the
-non-default Lake library `BugInjectionDisproofs` ([`lakefile.lean`](../lakefile.lean)), elaborated
-per mutant via `CV_BUG_INJECTION=<bug>` (see [`BugInjection/PIPELINE.md`](../BugInjection/PIPELINE.md)).
+non-vacuity checks, whereas the per-mutant disproof modules and binary/computational proofs live in
+the non-default Lake library `BugInjectionDisproofs` ([`lakefile.lean`](../lakefile.lean)),
+elaborated per mutant via `CV_BUG_INJECTION=<bug>` (see [`BugInjection/PIPELINE.md`](../BugInjection/PIPELINE.md)).
 See [`BugInjection/README.md`](../BugInjection/README.md),
 [`BugInjection/`](../BugInjection/)
 ([`Framework/`](../BugInjection/Framework/), [`Historical/`](../BugInjection/Historical/),
 [`Mutants/Synthetic/`](../BugInjection/Mutants/Synthetic/),
 [`Mutants/Natural/`](../BugInjection/Mutants/Natural/),
-[`Proofs/Spec/`](../BugInjection/Proofs/Spec/), and
-[`Proofs/Binary/`](../BugInjection/Proofs/Binary/)),
+[`Proofs/Spec/`](../BugInjection/Proofs/Spec/),
+[`Proofs/Binary/`](../BugInjection/Proofs/Binary/), and
+[`Proofs/Computational/`](../BugInjection/Proofs/Computational/)),
 and [`third_party/libsignal/bug-injection/README.md`](../third_party/libsignal/bug-injection/README.md)
 (AGPL-3.0-only diffs under [`patches/`](../third_party/libsignal/bug-injection/patches/) and the
 replayer crate [`harness/`](../third_party/libsignal/bug-injection/harness/)).

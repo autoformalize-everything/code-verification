@@ -45,12 +45,18 @@ under the `AtomSep` (`ProofLib`) plan
 <a id="phase-4"></a>
 ## Phase 4: Whole-Binary Link & Audit
 
+- Dual stable ProofLib V2 (`Proofs/V2/`) and experimental ProofLib V4 (`Proofs/V4/`) proofs
+  sharing `Proofs/{Pure,Base,MapSpecs,AllocShims}` with out-of-source decompilation
+  (`Proofs/Build/decompile.toml` -> `Generated/*Decomp.lean` and `Proofs/Build/decompile_v4.toml`
+  -> `Generated/V4/*V4.lean`, zero committed V4 IR).
 - Layout-generic `execve` → `_start` → `__libc_start_main` → `main` → `exit_group` bridge
-  (`Proofs/ExecveLink.lean`) parameterized over `HashbrownOpsIface` and `HashbrownHeapPoolInit`
-  with zero `*Placement.lean` imports.
-- Concrete ELF static-memory carving (`Proofs/Link.lean`, `elab_static_carve` +
-  `muslRust_execve_start_reaches` + `elfRunsTo_universal_of_budgeted`) and end-to-end theorem
-  `hashbrown_cli_universal : HashbrownCliUniversalStmt` in `Theorems/Top.lean`.
+  (`Proofs/{V2,V4}/ExecveLink.lean`) parameterized over `HashbrownOpsIface` and
+  `HashbrownHeapPoolInit` with zero `*Placement.lean` imports.
+- Concrete ELF static-memory carving (`Proofs/{V2,V4}/Link.lean`, `elab_static_carve` +
+  `muslRust_execve_start_reaches` + `elfRunsTo_universal_of_budgeted`) discharging the frozen
+  `HashbrownCliUniversalStmt` in `Theorems/Top.lean` (`hashbrown_cli_universal`, stable V2) and
+  `Theorems/V4.lean` (`hashbrown_cli_universal_v4`, experimental V4), both re-exported by
+  `Theorems.lean`.
 - `D16.A` whole-binary modularity check (`Testing/Perturbed/`, `Testing/PerturbedIsEmpty.lean`,
   `Testing/PerturbedLink.lean`) relinking a perturbed `hashbrown_is_empty` (`.rodata` 256-byte LUT +
   `.data`/`.bss` `AtomicU64` globals shifting `.text`/`.rodata`/`.data`/`.bss` addresses) with zero

@@ -70,35 +70,35 @@ open LibsignalBinary.Proofs.Spqr.StatesFromPbEntry (
 open LibsignalBinary.Proofs.Spqr.StatesFromPbOk (
   leBytes64_word64_readSlice8 leBytes128_word128_readSlice16
 )
-open LibsignalBinary.Proofs.Spqr.StatesFromPbPack (sretBytes010_190 pack_polyEncoder_at_008)
+open LibsignalBinary.Proofs.Spqr.StatesFromPbPack (sretBytes010_190)
 open LibsignalBinary.Proofs.Spqr.StatesFromPbReloc (
   polyEncTag64 polyEncTag32 polyEncPolys PolyEncCoreHeap PolyDecCoreHeap ProtoPolyEncHeap
   unpack_polyEncoderTag64 extract_polySlice_from_core388
 )
 open LibsignalBinary.Proofs.Spqr.AutoStatesFromEngine (
-  VecProps IteBuf OptEncHeap unpack_optPolyEncPB polyEncOut_err_to_uninit polyEncTag64_ne_two merge_pts_off
+  VecProps IteBuf OptEncHeap unpack_optPolyEncPB polyEncTag64_ne_two
 )
 open LibsignalBinary.Proofs.Spqr.AutoStatesFromDecEngine (
-  OptDecHeap unpack_optPolyDecPB polyDecOut_err_to_uninit
+  OptDecHeap unpack_optPolyDecPB
 )
 open LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs (
-  ErrBfmPack P0 Q0 SWP StatesV2Ctx U0 V2OkStageGaps V2OkStageOwn V2SretWritten W0
-  addPState_eq_false_of_lt63 alloca1_sub8_eq copy23_q16_u8_ov15 dropEkSentV2_fnSpecAt
+  ErrBfmPack OptAuthFlatSpec P0 Q0 SWP StatesV2Ctx U0 V2OkStageGaps V2OkStageOwn V2SretWritten W0
+  addPState_eq_false_of_lt63 copy23_q16_u8_ov15 dropEkSentV2_fnSpecAt
   dropPoly16V2_fnSpecAt dropPolyEncV2_fnSpecAt dropProtoPolyEncV2_fnSpecAt iteBuf_to_uninit
   ite_emp_eq_zero ite_emp_ne_zero leBytes128_length leBytes32_length leBytes64_word64_exact
   merge_11x16_v2 mkOk429Regs mul24_shift_v2 ofNat64_beq_zero_false ofNat64_beq_zero_true
   pack_polyDecoder_from_sret_v2 polyDecFromPbV2Spec polyDecFromPbV2_fnSpecAt polyEncFromPbV2Spec
-  polyEncFromPbV2_fnSpecAt polyEncoderTag64_to_own readSlice_append_left readSlice_append_right
-  subPState32_eq_false subPState64_ne_true_of_ne uninit_merge2 uninit_off_merge2
+  polyEncFromPbV2_fnSpecAt polyEncoderTag64_to_own ptsTo_merge_eq readSlice_append_left
+  readSlice_append_right subPState32_eq_false subPState64_ne_true_of_ne
   unpack_optDecHeap_some unpack_polyDecFromPb_ok v2_copy15_rev v2_copy23_take23
   v2_dec400_readSlice_mid v2_dec400_s100_eq v2_err_md_pack v2_err_sd_pack
-  v2_leBytes32_getD0_readSlice1 v2_merge_enc392_b24_368 v2_merge_s250_24_8_L v2_merge_vec24
-  v2_pack_optDecHeap_some v2_pack_protoPolyDec_copy v2_pack_protoPolyEnc_copy v2_polyDec_merge_400
-  v2_polyEnc_merge_392 v2_repack_optPolyEnc_some v2_split_dec400_40_32_328 v2_split_enc392_24_368
-  v2_sretBytes010_190_of_enc392 v2_stage_merge_s360 v2_unpack_byteVec v2_x28_take7_of_readSlice
-  v2_x9_shl8_of_readSlice word64_readSlice_0_leBytes64 word64_readSlice_16_leBytes64
-  word64_readSlice_8_leBytes64 wpOpsG_append wpOps_frame_opaque wp_ok_429 writeSlice_length_eq
-  write_u64_b1_w4_h2_b1
+  v2_flatten_byteVec24 v2_flatten_optAuth48 v2_leBytes32_getD0_readSlice1
+  v2_merge_enc392_b24_368 v2_merge_s250_24_8_L v2_pack_optDecHeap_some
+  v2_pack_protoPolyDec_copy v2_pack_protoPolyEnc_copy v2_polyDec_merge_400
+  v2_polyEnc_merge_392 v2_repack_optPolyEnc_some v2_split_enc392_24_368
+  v2_sretBytes010_190_of_enc392 v2_sret_pack_enc008 v2_stage_merge_s360
+  v2_x28_take7_of_readSlice v2_x9_shl8_of_readSlice word64_readSlice_0_leBytes64
+  wp_ok_429 write_u64_b1_w4_h2_b1
 )
 open GeneratedLean.VDec.SpqrStatesFromPbDecomp (
   spqrStatesFromPbIR spqrStatesFromPb_ir_116 spqrStatesFromPb_ir_117 spqrStatesFromPb_ir_118
@@ -121,6 +121,7 @@ open GeneratedLean.VDec.SpqrStatesFromPbDecomp (
   spqrStatesFromPb_ir_493 spqrStatesFromPb_ir_494 spqrStatesFromPb_ir_495 spqrStatesFromPb_ir_509
   spqrStatesFromPb_ir_510
 )
+
 /-! ## Arm 2 (`HeaderSent`, entry `B25`) -/
 
 section Arm2
@@ -133,82 +134,27 @@ private abbrev Arm2Cloned (m : MallocngIface onExit pl) (u : V1State.Unchunked.E
     (a : ProtoAuthenticator) (dstRk dstMk ptrDk : BitVec 64) (capDk : Nat) : SepProp :=
   ClonedVecBuf m dstRk a.rootKey ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk
 
-private abbrev Arm2UcHi (a0 : BitVec 64) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (dstMk ptrDk : BitVec 64) (capDk : Nat) : SepProp :=
-  W0 a0 1288 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 a0 1296 (BitVec.ofNat 64 a.macKey.length) ∗
-  W0 a0 1304 dstMk ∗ W0 a0 1312 (BitVec.ofNat 64 a.macKey.length) ∗
-  W0 a0 1320 (BitVec.ofNat 64 capDk) ∗ W0 a0 1328 ptrDk ∗
-  W0 a0 1336 (BitVec.ofNat 64 u.dk.length) ∗ W0 a0 1344 u.epoch
-
-private theorem arm2_ucHi_to_uninit (a0 : BitVec 64) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (dstMk ptrDk : BitVec 64) (capDk : Nat) :
-    Arm2UcHi a0 u a dstMk ptrDk capDk ⊢ |==> U0 a0 1288 64 := by
-  dsimp only [Arm2UcHi, W0, U0]
-  iStart as [h0 [h1 [h2 [h3 [h4 [h5 [h6 h7]]]]]]]
-  v2_forget64 h0, (a0 + 1288#64) => u0; v2_forget64 h1, (a0 + 1296#64) => u1
-  v2_forget64 h2, (a0 + 1304#64) => u2; v2_forget64 h3, (a0 + 1312#64) => u3
-  v2_forget64 h4, (a0 + 1320#64) => u4; v2_forget64 h5, (a0 + 1328#64) => u5
-  v2_forget64 h6, (a0 + 1336#64) => u6; v2_forget64 h7, (a0 + 1344#64) => u7
-  v2_merge_uo [u0 u1 u2 u3 u4 u5 u6 u7], a0, 1288, [8, 8, 8, 8, 8, 8, 8, 8] => hall
-  iModIntro; iExact hall
-
 private abbrev Arm2Saved (a0 : BitVec 64) (u : V1State.Unchunked.EkSent)
     (a : ProtoAuthenticator) (dstMk ptrDk : BitVec 64) : SepProp :=
   W0 a0 152 (BitVec.ofNat 64 u.dk.length) ∗ U0 a0 160 32 ∗
   W0 a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 a0 200 dstMk ∗ U0 a0 208 8 ∗ W0 a0 216 ptrDk
 
-omit [SepPersistent ctx] in
-private theorem arm2_pack_ok_v2 (dstRk dstMk ptrDk : BitVec 64) (capDk cap0 : Nat)
-    (a : ProtoAuthenticator) (u : V1State.Unchunked.EkSent)
-    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8)) (dec : PolyDecoder) (mid376 : List (BitVec 8))
-    (wDone : BitVec 64) (rb : MachineRegs)
-    (b94 : List (BitVec 8)) (wa8 : BitVec 64) (bbc : List (BitVec 8))
-    (wc0 wd8 wf0 : BitVec 64) (s100 s250 s360 s770 : List (BitVec 8)) (w918 : BitVec 64)
-    (vdk : VecProps ptrDk u.dk capDk)
-    (hs100_eq : s100 = mid376.drop 64 ++ leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone)
-    (hs250 : s250.length = 0x108) (hs250_t23 : s250.take 23 = readSlice mid376 41 23)
-    (hs360 : s360.length = 0x30) (hs770 : s770.length = 0x28)
-    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) (hmid : mid376.length = 376)
-    (hwDone : wDone.truncate 8 = if dec.isComplete then 1#8 else 0#8)
-    (hx20 : rb.x20 = 4#64) (htag : rb.x18.truncate 32 = polyEncTag32 enc)
-    (hbytes : sretBytes010_190 rb bbc s250 s360 ++ leBytes64 rb.x5 = core388 ++ pad4)
-    (hx11 : rb.x11 = BitVec.ofNat 64 a.rootKey.length) (hwf0 : wf0 = dstRk)
-    (hx24 : rb.x24 = BitVec.ofNat 64 a.rootKey.length) (hw918 : w918 = BitVec.ofNat 64 a.macKey.length)
-    (hx10 : rb.x10 = dstMk) (hwc0 : wc0 = BitVec.ofNat 64 a.macKey.length)
-    (hx26 : rb.x26 = BitVec.ofNat 64 capDk) (hx22 : rb.x22 = ptrDk)
-    (hx2 : rb.x2 = BitVec.ofNat 64 u.dk.length) (hx27 : rb.x27 = u.epoch)
-    (hx14 : rb.x14 = BitVec.ofNat 64 cap0) (hwd8 : leBytes64 wd8 = readSlice mid376 0 8)
-    (hx17 : leBytes64 rb.x17 = readSlice mid376 8 8) (hv4 : leBytes128 rb.simd.v4 = readSlice mid376 16 16)
-    (hwa8 : leBytes64 wa8 = readSlice mid376 32 8) (hb94_0 : [b94.getD 0 0#8] = readSlice mid376 40 1) :
-    (V2SretWritten c.sretPtr rb b94 wa8 bbc wc0 wd8 wf0 s100 s250 s360 s770 w918 ∗
-      (PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-        PolyDecCoreHeap m.Block dec cap0 mid376)) ⊢
-      StatesResultOwn (F := F) m.Block c.sretPtr .full
-        (.ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩)) := by
-  have henc := pack_polyEncoder_at_008 m.Block c.sretPtr rb bbc s250 s360 enc core388 pad4 c.hsret hs250 hs360 hcore hpad4 htag hbytes
-  have hrk := pack_cloned_byteVec m (c.sretPtr + 0x198#64) dstRk a.rootKey (add_ofNat_bound c.hsret (by decide))
-  have hmk := pack_cloned_byteVec m (c.sretPtr + 0x1b0#64) dstMk a.macKey (add_ofNat_bound c.hsret (by decide))
-  have hdk := pack_byteVec_hdr m (c.sretPtr + 0x1c8#64) u.dk capDk ptrDk (add_ofNat_bound c.hsret (by decide)) vdk.hle vdk.hc63 vdk.hne vdk.hbnd
-  have hdec := pack_polyDecoder_from_sret_v2 m c.sretPtr 0x1e8 dec cap0 mid376 s100 s250 b94 wd8 rb.x17 wa8 wDone rb.simd.v4
-    (add_ofNat_bound c.hsret (by decide)) hmid hwDone hs100_eq hs250_t23 hwd8 hx17 hv4 hwa8 hb94_0
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hrk hmk hdk hdec
-  dsimp only [V2SretWritten, Arm2Cloned, IteBuf, StatesResultOwn, StatesOwn,
-    ChunkedHeaderSentOwn, UnchunkedEkSentOwn, AuthenticatorOwn, Authenticator.fromPb]
-  simp only [hx20, hx11, hwf0, hx24, hw918, hx10, hwc0, hx26, hx22, hx2, hx27, hx14]
-  iStart as [[h00 [h08 [h10 [h18 [h20 [h28 [h30 [h38 [h40 [h48 [h50 [h58 [h60 [h68 [h78 [h88 [h90 [ha8 [h190 [h198 [h1a0 [h1a8 [h1b0 [h1b8 [h1c0 [h1c8 [h1d0 [h1d8 [h1e0 [h1e8 [h1f0 [h1f8 [h200 [h210 [h218 [h230 h378]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] [hcoreE [[hrkC [hmkC hdkB]] hcoreD]]]
-  iDestruct (hdec) with [h1e8 h1f0 h1f8 h200 h210 h218 h230 hcoreD] as hdecOwn
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at *
-  iDestruct (hrk) with [h198 h1a0 h1a8 hrkC] as hrkOwn
-  iDestruct (hmk) with [h1b0 h1b8 h1c0 hmkC] as hmkOwn
-  iDestruct (hdk) with [h1c8 h1d0 h1d8 hdkB] as hdkOwn
-  iExists s770; iSplitL []; · iPureIntro; exact ⟨c.hsret, hs770⟩
-  iFrame [h00 h378]; iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
-  iFrame [hdecOwn]
-  iSplitR [hrkOwn hmkOwn hdkOwn h1e0]
-  · iApply (henc); iFrame!
-  · iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
-    iFrame [hdkOwn h1e0]; iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
-    iFrame!
+private abbrev Arm2UcSpec (m : MallocngIface onExit pl) (v : V1State.Chunked.HeaderSent)
+    (u80 : List (BitVec 8)) (ucHeap : SepProp) : Prop :=
+  match v.uc with
+  | none => word64OfBytesLE (readSlice u80 0 8) 0 = vecNoneNicheWord ∧ ucHeap = emp
+  | some u => ∃ (cDk : Nat) (bDk : BitVec 64) (aH : SepProp),
+      VecProps bDk u.dk cDk ∧
+      word64OfBytesLE (readSlice u80 0 8) 0 = BitVec.ofNat 64 cDk ∧
+      word64OfBytesLE (readSlice u80 8 8) 0 = bDk ∧
+      word64OfBytesLE (readSlice u80 16 8) 0 = BitVec.ofNat 64 u.dk.length ∧
+      word64OfBytesLE (readSlice u80 72 8) 0 = u.epoch ∧
+      OptAuthFlatSpec m u.auth (readSlice u80 24 48) aH ∧
+      ucHeap = (aH ∗ IteBuf m bDk u.dk cDk)
+
+private theorem readSlice_u80_auth (u80 : List (BitVec 8)) (o : Nat) (ho : o + 8 ≤ 48) :
+    readSlice u80 (24 + o) 8 = readSlice (readSlice u80 24 48) o 8 := by
+  unfold readSlice; rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
 
 omit [SepPersistent ctx] in
 private theorem arm2_err_194 (x23 x26 x25 : BitVec 64) (err : Error) (pa sa : Nat)
@@ -221,90 +167,93 @@ private theorem arm2_err_194 (x23 x26 x25 : BitVec 64) (err : Error) (pa sa : Na
   v2_err_u64_443 c.deps, c.a0, c.pbPtr, c.sretPtr, c.pb, err, c.physAvail, c.slotsAvail, pa, sa,
     c.hsret, hok.1, hok.2.1, hok.2.2, hpack, 192, 2112, hsretU, ha0, spqrStatesFromPb_ir_194
 
-private theorem arm2_drop_dec_187 (d : PolynomialDecoder) (dCap : BitVec 64) (dec32 : List (BitVec 8))
-    (x23 x26 x25 : BitVec 64) (err : Error) (pa sa : Nat)
-    (hok : c.errOk err pa sa) (h32 : dec32.length = 32) (hpack : ErrBfmPack c.sretPtr x23 x26 x25 err) :
+private theorem arm2_drop_dec_187 (d : PolynomialDecoder) (dCap : BitVec 64)
+    (dec32 : List (BitVec 8)) (x23 x26 x25 : BitVec 64) (err : Error) (pa sa : Nat)
+    (hok : c.errOk err pa sa) (h32 : dec32.length = 32)
+    (hpack : ErrBfmPack c.sretPtr x23 x26 x25 err) :
     (c.base pa sa ∗ OptDecHeap m.Block (some d) dCap dec32 ∗
       ptsToUninit c.a0 1048 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 187 [.i64 dCap, .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32P hg1080 ha1]
+  v2_unfold
+  iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32P hg1080 ha1]
   iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
   rcases hdP with ⟨hc59, hleD, hneD, rfl, hd0, hd8, _, _⟩
-  iCombine hsretU hpb hheap hnest hg0 hg1080 ha1 as hK187
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK187]; iIntros %K187 %hK187
-  dsimp only [spqrStatesFromPb_ir_187]; wp_steps
-  v2_load_s hd32P, c.a0 + 1048#64, dec32, 8
-  v2_load_s hd32P, c.a0 + 1048#64, dec32, 0
-  rw [hK187]; clear hK187; iIntros hK187
-  iDestruct hK187 as [[[[[[hsretU hpb] hheap] hnest] hg0] hg1080] ha1]
-  v2_forget hd32P, (c.a0 + 1048#64), h32 => hd32u
-  v2_merge_u [hg0 hd32u hg1080], c.a0, [1048, 32, 1232] => ha0
+  v2_step_br spqrStatesFromPb_ir_187
+  v2_reclaim [hg0 hd32P hg1080] => ha0
   have h192 : (c.base pa sa ∗ ptsToUninit c.a0 2312 ∗ ptsToUninit c.a1 8 ∗
       (if capD = 0 then emp else ptsToUninit bufD (24 * capD) ∗ m.Block bufD (24 * capD))) ⊢
       c.wp 192 [.i64 (BitVec.ofNat 64 capD), .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25, .i64 bufD] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] ha0 ha1 hbuf]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_192]
+    v2_unfold
+    iStart as [[#hctx [hsretU [hpb hheap]]] ha0 ha1 hbuf]
+    v2_step_br spqrStatesFromPb_ir_192
     by_cases hc0 : capD = 0
     · simp only [hc0, ↓reduceIte]; iDestruct hbuf as _; wp_br_t
       iApply (arm2_err_194 c x23 x26 x25 err pa sa hok hpack); v2_frame!
     · simp only [hc0, ↓reduceIte]; iDestruct hbuf as [hu hblk]
       wp_br_false (ofNat64_beq_zero_false (by omega) hc0)
-      wp_steps; rw [mul24_shift_v2 capD]
+      v2_auto_ops spqrStatesFromPb_ir_193
+      rw [mul24_shift_v2 capD]
       v2_dealloc hctx, c.deps, bufD, 24 * capD, pa, sa, hu, hblk, hheap, hneD
-      wp_steps; dsimp only [spqrStatesFromPb_ir_193]; wp_jump
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_193; v2_jump_fast
       iApply (arm2_err_194 c x23 x26 x25 err pa sa hok hpack); v2_frame!
-  v2_term spqrStatesFromPb_ir_187; rw [hd0, hd8]
+  rw [hd0, hd8]
   v2_drop_nested_loop c.deps, m, d, capD, bufD, hleD, hnest, pa, sa, spqrStatesFromPb_ir_188,
-    189, 190, 191, 192, [.i64 (BitVec.ofNat 64 capD), .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25, .i64 bufD],
+    189, 190, 191, 192,
+    [.i64 (BitVec.ofNat 64 capD), .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25, .i64 bufD],
     (ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 0xe0 ∗ ptsToUninit c.a0 2312 ∗ ptsToUninit c.a1 8), h192
 
 private theorem arm2_err_184 (v : V1State.Chunked.HeaderSent) (encCap dCap x23 x26 x25 : BitVec 64)
     (enc48 dec32 : List (BitVec 8)) (err : Error) (pa sa : Nat)
     (hok : c.errOk err pa sa) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
     (hpack : ErrBfmPack c.sretPtr x23 x26 x25 err) :
-    (c.base pa sa ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+    (c.base pa sa ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
       ptsToUninit c.a0 984 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
       U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 184 [.i64 dCap, .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1]
-  have h186 : ∀ pa' : Nat, pa ≤ pa' → (c.base pa' sa ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 1048 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+  v2_unfold
+  iStart as [[#hctx [hsretU [hpb hheap]]] hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1]
+  have h186 : ∀ pa' : Nat, pa ≤ pa' →
+      (c.base pa' sa ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+        ptsToUninit c.a0 1048 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 186 [.i64 dCap, .i64 x23, .i64 x26, .i64 c.sretPtr, .i64 x25] := by
     intro pa' hpa'
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32 hg1080 ha1]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_186]
+    v2_unfold
+    iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32 hg1080 ha1]
+    v2_step_br spqrStatesFromPb_ir_186
     cases hdec : v.receivingCt1 with
     | none =>
       dsimp only [OptDecHeap]; iDestruct hdecH as %hdNone; rw [hdNone]; wp_br_t
-      v2_forget hd32, (c.a0 + 1048#64), h32 => hd32u
-      v2_merge_u [hg0 hd32u hg1080], c.a0, [1048, 32, 1232] => ha0
+      v2_reclaim [hg0 hd32 hg1080] => ha0
       iApply (arm2_err_194 c x23 x26 x25 err pa' sa ⟨hok.1, by omega, hok.2.2⟩ hpack); v2_frame!
     | some d =>
       iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
       rcases hdP with ⟨hc59, _, _, rfl, _, _, _, ht25⟩
       wp_br_false (addPState_eq_false_of_lt63 (by omega))
       iDestruct (v2_pack_optDecHeap_some m d capD bufD dec32 hc59 ht25) with [hnest] as hdecH
-      iApply (arm2_drop_dec_187 c d (BitVec.ofNat 64 capD) dec32 x23 x26 x25 err pa' sa ⟨hok.1, by omega, hok.2.2⟩ h32 hpack); v2_frame!
-  wp_steps; dsimp only [spqrStatesFromPb_ir_184]
+      iApply (arm2_drop_dec_187 c d (BitVec.ofNat 64 capD) dec32 x23 x26 x25 err pa' sa
+        ⟨hok.1, by omega, hok.2.2⟩ h32 hpack)
+      v2_frame!
+  v2_step_br spqrStatesFromPb_ir_184
   cases henc : v.sendingEk with
   | none =>
     dsimp only [OptEncHeap]; iDestruct hencH as %heNone; rw [heNone]; wp_br_t
-    v2_forget64 heCap, (c.a0 + 984#64) => heCapU; v2_forget he48, (c.a0 + 992#64), h48 => he48U
-    v2_merge_u [hg0 heCapU he48U hg1040], c.a0, [984, 8, 48, 8] => hg0_1048
+    v2_reclaim [hg0 heCap he48 hg1040] => hg0_1048
     iApply (h186 pa (Nat.le_refl _)); v2_frame!
   | some epb =>
-    dsimp only [OptEncHeap]; iDestruct hencH as ⟨%capE, %hcapE, hcoreE⟩; rcases hcapE with ⟨hc63, rfl⟩
+    dsimp only [OptEncHeap]
+    iDestruct hencH as ⟨%capE, %hcapE, hcoreE⟩; rcases hcapE with ⟨hc63, rfl⟩
     wp_br_false (addPState_eq_false_of_lt63 hc63)
-    have hre := v2_repack_optPolyEnc_some m (c.a0 + 984#64) epb capE enc48 (add_ofNat_bound c.hab0 (by decide)) hc63 h48
+    have hre := v2_repack_optPolyEnc_some m (c.a0 + 984#64) epb capE enc48
+      (add_ofNat_bound c.hab0 (by decide)) hc63 h48
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hre
     iDestruct (hre) with [heCap he48 hcoreE] as heOwn
-    iCombine hsretU hpb hdecH hg0 hg1040 hd32 hg1080 ha1 as hK185
-    wp_steps
-    v2_drop_glue hctx, (dropProtoPolyEncV2_fnSpecAt c.deps (c.a0 + 984#64) (pbToProtoPolyEncoder epb) pa sa), heOwn, hheap, (add_ofNat_bound c.hab0 (by decide))
+    v2_auto_ops spqrStatesFromPb_ir_185
+    v2_drop_glue hctx, (dropProtoPolyEncV2_fnSpecAt c.deps (c.a0 + 984#64) (pbToProtoPolyEncoder epb) pa sa),
+      heOwn, hheap, (add_ofNat_bound c.hab0 (by decide))
     iIntros ⟨%pa', %hpa', heOwn, hheap⟩
-    wp_steps; dsimp only [spqrStatesFromPb_ir_185]; wp_jump
-    iDestruct hK185 as [[[[[[[hsretU hpb] hdecH] hg0] hg1040] hd32] hg1080] ha1]
-    v2_merge_u [hg0 heOwn hg1040], c.a0, [984, 56, 8] => hg0_1048
+    v2_auto_steps; v2_term spqrStatesFromPb_ir_185; v2_jump_fast
+    v2_reclaim [hg0 heOwn hg1040] => hg0_1048
     iApply (h186 pa' hpa'); v2_frame!
 
 private theorem arm2_err_406 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
@@ -314,19 +263,20 @@ private theorem arm2_err_406 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchu
       ptsToUninit c.a0 216 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 824 ∗
       P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 406 [.i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 c.sretPtr, .i64 x25] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdkB hdecH hg0 h216 hg224 hd32 hg1080 ha1]
+  v2_unfold
+  iStart as [[#hctx [hsretU [hpb hheap]]] hdkB hdecH hg0 h216 hg224 hd32 hg1080 ha1]
   have h408 : (c.base pa sa ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
       ptsToUninit c.a0 1048 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 408 [.i64 dCap, .i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr, .i64 x25] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32 hg1080 ha1]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_408]
+    v2_unfold
+    iStart as [[#hctx [hsretU [hpb hheap]]] hdecH hg0 hd32 hg1080 ha1]
+    v2_step_br spqrStatesFromPb_ir_408
     have hpk := v2_err_sd_pack c.sretPtr (BitVec.ofNat 64 capDk) x25 c.hsret
     cases hdec : v.receivingCt1 with
     | none =>
       dsimp only [OptDecHeap]; iDestruct hdecH as %hdNone; rw [hdNone]; wp_br_f
-      wp_steps; dsimp only [spqrStatesFromPb_ir_409]; wp_jump
-      v2_forget hd32, (c.a0 + 1048#64), h32 => hd32u
-      v2_merge_u [hg0 hd32u hg1080], c.a0, [1048, 32, 1232] => ha0
+      v2_step_jmp spqrStatesFromPb_ir_409
+      v2_reclaim [hg0 hd32 hg1080] => ha0
       iApply (arm2_err_194 c _ _ x25 .stateDecode pa sa hok hpk); v2_frame!
     | some d =>
       iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
@@ -337,1048 +287,12 @@ private theorem arm2_err_406 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchu
         cases (AtomSep.addPState (BitVec.ofNat 64 capD) 1#64).z <;> decide
       wp_br_true hbr
       iDestruct (v2_pack_optDecHeap_some m d capD bufD dec32 hc59 ht25) with [hnest] as hdecH
-      iApply (arm2_drop_dec_187 c d (BitVec.ofNat 64 capD) dec32 _ _ x25 .stateDecode pa sa hok h32 hpk); v2_frame!
-  wp_steps; dsimp only [spqrStatesFromPb_ir_406]
-  iCombine hsretU hpb hdecH hg0 hg224 hd32 hg1080 ha1 as hK
+      iApply (arm2_drop_dec_187 c d (BitVec.ofNat 64 capD) dec32 _ _ x25 .stateDecode pa sa hok h32 hpk)
+      v2_frame!
+  v2_step_br spqrStatesFromPb_ir_406
   v2_opt_dealloc_ite hctx, c.deps, m, ptrDk, u.dk, capDk, vdk, pa, sa, hdkB, hheap, spqrStatesFromPb_ir_407 => (
-    iDestruct hK as [[[[[[[hsretU hpb] hdecH] hg0] hg224] hd32] hg1080] ha1]
-    v2_forget64 h216, (c.a0 + 216#64) => u216
-    v2_merge_u [hg0 u216 hg224], c.a0, [216, 8, 824] => hg0_1048
+    v2_reclaim [hg0 h216 hg224] => hg0_1048
     iApply (h408); v2_frame!)
-
-private theorem arm2_err_401 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (dstRk dstMk ptrDk dCap x25 : BitVec 64) (capDk : Nat)
-    (dec32 : List (BitVec 8)) (pa sa : Nat)
-    (hok : c.errOk .stateDecode pa sa) (vdk : VecProps ptrDk u.dk capDk) (h32 : dec32.length = 32) :
-    (c.base pa sa ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗ U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗
-      U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 200 ∗ W0 c.a0 1280 dstRk ∗
-      U0 c.a0 1288 1024 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 401 [.i64 (BitVec.ofNat 64 a.rootKey.length), .i64 (BitVec.ofNat 64 a.macKey.length),
-        .i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 dstMk, .i64 c.sretPtr, .i64 x25] := by
-  v2_unfold; dsimp only [Arm2Cloned]
-  iStart as [[#hctx [hsretU [hpb hheap]]] [hrkC [hmkC hdkB]] hdecH hg0 h200 hg208 h216 hg224 hd32 hg1080 h1280 hg1288 ha1]
-  have h403 : (c.base pa sa ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
-      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗ ptsToUninit c.a0 216 ∗ W0 c.a0 216 ptrDk ∗
-      U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 403 [.i64 (BitVec.ofNat 64 a.macKey.length), .i64 (BitVec.ofNat 64 capDk), .i64 dCap,
-        .i64 dstMk, .i64 c.sretPtr, .i64 x25] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hdecH hg0 h216 hg224 hd32 hg1080 ha1]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_403]
-    iCombine hsretU hpb hdkB hdecH hg0 h216 hg224 hd32 hg1080 ha1 as hK
-    iMod (reclaim_clonedVecBuf m dstMk a.macKey) with [hmkC] as [%hmkP hmkD]
-    by_cases hm0 : a.macKey.length = 0
-    · simp only [hm0, ↓reduceIte]; iDestruct hmkD as _; wp_br_t
-      iDestruct hK as [[[[[[[[[hsretU hpb] hdkB] hdecH] hg0] h216] hg224] hd32] hg1080] ha1]
-      iApply (arm2_err_406 c v u ptrDk dCap x25 capDk dec32 pa sa hok vdk h32); v2_frame!
-    · simp only [hm0, ↓reduceIte]; iDestruct hmkD as [hu hblk]
-      wp_br_false (ofNat64_beq_zero_false hmkP.2.2 hm0)
-      wp_steps; dsimp only [spqrStatesFromPb_ir_404]; wp_jump
-      wp_steps; v2_dealloc hctx, c.deps, dstMk, a.macKey.length, pa, sa, hu, hblk, hheap, hmkP.1
-      wp_steps; dsimp only [spqrStatesFromPb_ir_405]; wp_jump
-      iDestruct hK as [[[[[[[[[hsretU hpb] hdkB] hdecH] hg0] h216] hg224] hd32] hg1080] ha1]
-      iApply (arm2_err_406 c v u ptrDk dCap x25 capDk dec32 pa sa hok vdk h32); v2_frame!
-  wp_steps; dsimp only [spqrStatesFromPb_ir_401]
-  iCombine hsretU hpb hmkC hdkB hdecH hg0 hg208 h216 hg224 hd32 hg1080 hg1288 ha1 as hK
-  v2_opt_dealloc_cloned hctx, c.deps, m, dstRk, a.rootKey, pa, sa, hrkC, hheap, spqrStatesFromPb_ir_402 => (
-    iDestruct hK as [[[[[[[[[[[[hsretU hpb] hmkC] hdkB] hdecH] hg0] hg208] h216] hg224] hd32] hg1080] hg1288] ha1]
-    v2_forget64 h200, (c.a0 + 200#64) => u200; v2_forget64 h1280, (c.a0 + 1280#64) => u1280
-    v2_merge_u [hg0 u200 hg208], c.a0, [200, 8, 8] => hg0_216
-    v2_merge_uo [hg1080 u1280 hg1288], c.a0, 1080, [200, 8, 1024] => hg1080_all
-    iApply (h403); v2_frame!)
-
-private theorem arm2_err_396 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (dstRk dstMk ptrDk dCap : BitVec 64) (capDk : Nat)
-    (dec32 : List (BitVec 8)) (pa sa : Nat)
-    (hok : c.errOk .stateDecode pa sa) (vdk : VecProps ptrDk u.dk capDk) (h32 : dec32.length = 32) :
-    (c.base pa sa ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 192 ∗ W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 200 dstMk ∗
-      U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗
-      U0 c.a0 1080 200 ∗ W0 c.a0 1280 dstRk ∗ U0 c.a0 1288 1024 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 396 [.i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 c.sretPtr] := by
-  v2_unfold; dsimp only [Arm2Cloned]
-  iStart as [[#hctx [hsretU [hpb hheap]]] [hrkC [hmkC hdkB]] hdecH hg0 h192 h200 hg208 h216 hg224 hd32 hg1080 h1280 hg1288 ha1]
-  have h398 : (c.base pa sa ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
-      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗ ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗
-      U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 398 [.i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 c.sretPtr] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hdecH hg0 h200 hg208 h216 hg224 hd32 hg1080 ha1]
-    wp_steps; rw [alloca1_sub8_eq]; wp_steps; dsimp only [spqrStatesFromPb_ir_398]
-    v2_forget64 ha1, c.a1 => ha1u
-    iCombine hsretU hpb hdkB hdecH hg0 hg208 h216 hg224 hd32 hg1080 ha1u as hK
-    iMod (reclaim_clonedVecBuf m dstMk a.macKey) with [hmkC] as [%hmkP hmkD]
-    by_cases hm0 : a.macKey.length = 0
-    · iDestruct (ite_emp_eq_zero hm0) with [hmkD] as _
-      wp_br_true (ofNat64_beq_zero_true hm0)
-      iDestruct hK as [[[[[[[[[[hsretU hpb] hdkB] hdecH] hg0] hg208] h216] hg224] hd32] hg1080] ha1u]
-      v2_forget64 h200, (c.a0 + 200#64) => u200
-      v2_merge_u [hg0 u200 hg208], c.a0, [200, 8, 8] => hg0_216
-      iApply (arm2_err_406 c v u ptrDk dCap _ capDk dec32 pa sa hok vdk h32); v2_frame!
-    · iDestruct (ite_emp_ne_zero hm0) with [hmkD] as [hu hblk]
-      wp_br_false (ofNat64_beq_zero_false hmkP.2.2 hm0)
-      wp_steps; dsimp only [spqrStatesFromPb_ir_399]; wp_jump
-      wp_steps; v2_dealloc hctx, c.deps, dstMk, a.macKey.length, pa, sa, hu, hblk, hheap, hmkP.1
-      wp_steps; dsimp only [spqrStatesFromPb_ir_405]; wp_jump
-      iDestruct hK as [[[[[[[[[[hsretU hpb] hdkB] hdecH] hg0] hg208] h216] hg224] hd32] hg1080] ha1u]
-      v2_forget64 h200, (c.a0 + 200#64) => u200
-      v2_merge_u [hg0 u200 hg208], c.a0, [200, 8, 8] => hg0_216
-      iApply (arm2_err_406 c v u ptrDk dCap _ capDk dec32 pa sa hok vdk h32); v2_frame!
-  wp_steps; dsimp only [spqrStatesFromPb_ir_396]
-  v2_forget64 h192, (c.a0 + 192#64) => u192
-  iDestruct (uninit_merge2 c.a0 192 8) with [hg0 u192] as hg0_200
-  iCombine hsretU hpb hmkC hdkB hdecH hg0_200 h200 hg208 h216 hg224 hd32 hg1080 hg1288 ha1 as hK
-  v2_opt_dealloc_cloned hctx, c.deps, m, dstRk, a.rootKey, pa, sa, hrkC, hheap, spqrStatesFromPb_ir_397 => (
-    iDestruct hK as [[[[[[[[[[[[[hsretU hpb] hmkC] hdkB] hdecH] hg0_200] h200] hg208] h216] hg224] hd32] hg1080] hg1288] ha1]
-    v2_forget64 h1280, (c.a0 + 1280#64) => u1280
-    v2_merge_uo [hg1080 u1280 hg1288], c.a0, 1080, [200, 8, 1024] => hg1080_all
-    iApply (h398); v2_frame!)
-
-private theorem arm2_err_490 (u : V1State.Unchunked.EkSent) (a : ProtoAuthenticator)
-    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8))
-    (dstRk dstMk ptrDk : BitVec 64) (capDk : Nat) (pa sa : Nat)
-    (hok : c.errOk .stateDecode pa sa) (vdk : VecProps ptrDk u.dk capDk)
-    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      ptsToUninit c.a0 192 ∗ W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 200 dstMk ∗
-      U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 1056 ∗ W0 c.a0 1280 dstRk ∗
-      U0 c.a0 1288 120 ∗ P0 c.a0 1408 (core388 ++ pad4) ∗ U0 c.a0 1800 512 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 490 [.i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr] := by
-  v2_unfold; dsimp only [Arm2Cloned]
-  iStart as [[#hctx [hsretU [hpb hheap]]] hcoreE [hrkC [hmkC hdkB]] hg0 h192 h200 hg208 h216 hg224 h1280 hg1288 henc392 hg1800 ha1]
-  have hspE := v2_polyEnc_merge_392 (c.a0 + 1408#64) core388 pad4 hcore hpad4
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hspE
-  rw [← hspE]; iDestruct henc392 as [hcP hp4]
-  iDestruct (extract_polySlice_from_core388 m.Block (c.a0 + 1408#64) enc core388 (add_ofNat_bound c.hab0 (by decide)) hcore) with [hcP hcoreE] as [%h16 [hpoly hidx]]
-  v2_forget hidx, ((c.a0 + 1408#64) + 0x180#64), (leBytes32_length _) => hidxU
-  v2_forget hp4, (c.a0 + 1796#64), hpad4 => hp4U
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
-  iCombine hsretU hpb hrkC hmkC hdkB hg0 h192 h200 hg208 h216 hg224 h1280 hg1288 hidxU hp4U hg1800 ha1 as hK490
-  wp_block_hi; dsimp only [spqrStatesFromPb_ir_490]; wp_steps
-  v2_drop_glue hctx, (dropPoly16V2_fnSpecAt c.deps (c.a0 + 1408#64) (polyEncPolys enc) pa sa h16), hpoly, hheap, (add_ofNat_bound c.hab0 (by decide))
-  iIntros ⟨%pa1, %hpa1, hpoly, hheap⟩
-  iDestruct hK490 as [[[[[[[[[[[[[[[[hsretU hpb] hrkC] hmkC] hdkB] hg0] h192] h200] hg208] h216] hg224] h1280] hg1288] hidxU] hp4U] hg1800] ha1]
-  wp_steps
-  have h510 : (c.base pa1 sa ∗ ptsToUninit c.a0 2312 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 510 [.i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] ha0 ha1]
-    wp_block_hi; dsimp only [spqrStatesFromPb_ir_510]; wp_steps; wp_jump
-    iApply (arm2_err_194 c _ _ _ .stateDecode pa1 sa ⟨hok.1, by omega, hok.2.2⟩ (v2_err_sd_pack c.sretPtr (BitVec.ofNat 64 capDk) _ c.hsret)); v2_frame!
-  have h492 : (c.base pa1 sa ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
-      ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗ U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗
-      U0 c.a0 224 2088 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 492 [.i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hg0 h200 hg208 h216 hg224 ha1]
-    have h494 : (c.base pa1 sa ∗ IteBuf m ptrDk u.dk capDk ∗ ptsToUninit c.a0 2312 ∗ ptsToUninit c.a1 8) ⊢
-        c.wp 494 [.i64 (BitVec.ofNat 64 capDk), .i64 ptrDk, .i64 c.sretPtr] := by
-      v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdkB ha0 ha1]
-      wp_block_hi; dsimp only [spqrStatesFromPb_ir_494]; wp_steps
-      v2_opt_dealloc_ite_hi hctx, c.deps, m, ptrDk, u.dk, capDk, vdk, pa1, sa, hdkB, hheap, spqrStatesFromPb_ir_495 => (
-        iApply (h510); v2_frame!)
-    wp_block_hi; dsimp only [spqrStatesFromPb_ir_492]; wp_steps; rw [alloca1_sub8_eq]; wp_steps
-    v2_forget64 ha1, c.a1 => ha1u; v2_forget64 h216, (c.a0 + 216#64) => u216
-    iCombine hsretU hpb hdkB hg0 hg208 u216 hg224 ha1u as hK
-    v2_opt_dealloc_cloned_hi hctx, c.deps, m, dstMk, a.macKey, pa1, sa, hmkC, hheap, spqrStatesFromPb_ir_493 => (
-      iDestruct hK as [[[[[[[hsretU hpb] hdkB] hg0] hg208] u216] hg224] ha1u]
-      v2_forget64 h200, (c.a0 + 200#64) => u200
-      v2_merge_u [hg0 u200 hg208 u216 hg224], c.a0, [200, 8, 8, 8, 2088] => ha0
-      iApply (h494); v2_frame!)
-  v2_forget64 h192, (c.a0 + 192#64) => u192
-  iDestruct (uninit_merge2 c.a0 192 8) with [hg0 u192] as hg0_200
-  iCombine hsretU hpb hmkC hdkB hg0_200 h200 hg208 h216 hg224 hg1288 hpoly hidxU hp4U hg1800 ha1 as hK
-  v2_opt_dealloc_cloned_hi hctx, c.deps, m, dstRk, a.rootKey, pa1, sa, hrkC, hheap, spqrStatesFromPb_ir_491 => (
-    iDestruct hK as [[[[[[[[[[[[[[hsretU hpb] hmkC] hdkB] hg0_200] h200] hg208] h216] hg224] hg1288] hpoly] hidxU] hp4U] hg1800] ha1]
-    v2_forget64 h1280, (c.a0 + 1280#64) => u1280
-    v2_merge_uo [hg224 u1280 hg1288 hpoly hidxU hp4U hg1800], c.a0, 224, [1056, 8, 120, 384, 4, 4, 512] => hg224_all
-    iApply (h492); v2_frame!)
-
-private theorem arm2_err_509 (u : V1State.Unchunked.EkSent) (a : ProtoAuthenticator)
-    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8))
-    (dstRk dstMk ptrDk : BitVec 64) (capDk : Nat) (pa sa : Nat)
-    (hok : c.errOk .stateDecode pa sa) (vdk : VecProps ptrDk u.dk capDk)
-    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      ptsToUninit c.a0 1272 ∗ W0 c.a0 1272 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 1280 dstRk ∗
-      Arm2UcHi c.a0 u a dstMk ptrDk capDk ∗ U0 c.a0 1352 48 ∗
-      W0 c.a0 1400 (polyEncTag64 enc) ∗ P0 c.a0 1408 (core388 ++ pad4) ∗
-      U0 c.a0 1800 512 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 509 [.i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr] := by
-  v2_unfold; dsimp only [Arm2Cloned, Arm2UcHi, W0]
-  iStart as [[#hctx [hsretU [hpb hheap]]] hcoreE [hrkC [hmkC hdkB]] hg0 h1272 h1280 [h1288 [h1296 [h1304 [h1312 [h1320 [h1328 [h1336 h1344]]]]]]] hg1352 h1400 h1408 hg1800 ha1]
-  have hencP := polyEncoderTag64_to_own m (c.a0 + 1400#64) enc core388 pad4 (add_ofNat_bound c.hab0 (by decide)) hcore hpad4
-  have hrk := pack_cloned_byteVec m (c.a0 + 1272#64) dstRk a.rootKey (add_ofNat_bound c.hab0 (by decide))
-  have hmk := pack_cloned_byteVec m (c.a0 + 1296#64) dstMk a.macKey (add_ofNat_bound c.hab0 (by decide))
-  have hdk := pack_byteVec_hdr m (c.a0 + 1320#64) u.dk capDk ptrDk (add_ofNat_bound c.hab0 (by decide)) vdk.hle vdk.hc63 vdk.hne vdk.hbnd
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, ptsToU64] at hencP hrk hmk hdk
-  iDestruct (hencP) with [h1400 h1408 hcoreE] as hencOwn
-  iDestruct (hrk) with [h1272 h1280 h1288 hrkC] as hrkOwn
-  iDestruct (hmk) with [h1296 h1304 h1312 hmkC] as hmkOwn
-  iDestruct (hdk) with [h1320 h1328 h1336 hdkB] as hdkOwn
-  set uc : EkSent (spqrAuthApi F) := { epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }
-  have hucOwn : (SpqrByteVecOwn m.Block (c.a0 + 1272#64) .full a.rootKey ∗
-      SpqrByteVecOwn m.Block (c.a0 + 1296#64) .full a.macKey ∗
-      SpqrByteVecOwn m.Block (c.a0 + 1320#64) .full u.dk ∗ W0 c.a0 1344 u.epoch) ⊢
-      UnchunkedEkSentOwn m.Block (c.a0 + 1272#64) .full uc := by
-    dsimp only [uc, UnchunkedEkSentOwn, AuthenticatorOwn, Authenticator.fromPb, ptsToU64, W0]
-    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
-    iStart as [a1 [a2 [a3 a4]]]
-    iSplitL []; · iPureIntro; exact add_ofNat_bound c.hab0 (by decide)
-    iFrame [a3 a4]; iSplitL []; · iPureIntro; exact add_ofNat_bound c.hab0 (by decide)
-    iFrame!
-  iDestruct (hucOwn) with [hrkOwn hmkOwn hdkOwn h1344] as hucP
-  iCombine hsretU hpb hg0 hg1352 hg1800 ha1 as hK509
-  wp_block_hi; dsimp only [spqrStatesFromPb_ir_509]; wp_steps
-  v2_drop_glue hctx, (dropPolyEncV2_fnSpecAt c.deps (c.a0 + 1400#64) enc pa sa), hencOwn, hheap, (add_ofNat_bound c.hab0 (by decide))
-  iIntros ⟨%pa1, %hpa1, hencOwn, hheap⟩
-  wp_steps
-  v2_drop_glue hctx, (dropEkSentV2_fnSpecAt c.deps (c.a0 + 1272#64) uc pa1 sa), hucP, hheap, (add_ofNat_bound c.hab0 (by decide))
-  iIntros ⟨%pa2, %hpa2, hucP, hheap⟩
-  wp_steps; wp_jump
-  iDestruct hK509 as [[[[[hsretU hpb] hg0] hg1352] hg1800] ha1]
-  v2_merge_u [hg0 hucP hg1352 hencOwn hg1800], c.a0, [1272, 80, 48, 400, 512] => ha0
-  wp_block_hi; dsimp only [spqrStatesFromPb_ir_510]; wp_steps; wp_jump
-  iApply (arm2_err_194 c _ _ _ .stateDecode pa2 sa ⟨hok.1, by omega, hok.2.2⟩ (v2_err_sd_pack c.sretPtr (BitVec.ofNat 64 capDk) _ c.hsret)); v2_frame!
-
-private theorem arm2_ok_413_reclaim_gaps (a0 : BitVec 64)
-    (v8 : BitVec 128) (v96 v152 v192 v200 v216 : BitVec 64) (enc392 : List (BitVec 8))
-    (henc392_len : enc392.length = 392) :
-    ((ptsToUninit a0 8 ∗ Q0 a0 8 v8 ∗ U0 a0 24 72 ∗ W0 a0 96 v96 ∗ U0 a0 104 36) ∗
-     (U0 a0 144 8 ∗ W0 a0 152 v152 ∗ U0 a0 168 12 ∗ W0 a0 192 v192 ∗ W0 a0 200 v200 ∗ W0 a0 216 v216 ∗ U0 a0 224 8) ∗
-     (U0 a0 240 8 ∗ U0 a0 576 8 ∗ U0 a0 848 8 ∗ U0 a0 904 504 ∗ P0 a0 1408 enc392 ∗ U0 a0 1800 96 ∗ U0 a0 1936 376)) ⊢
-      |==> V2OkStageGaps a0 := by
-  dsimp only [Q0, W0, P0, U0]
-  iStart as [[hg0 [h8 [hg24 [h96 hg104]]]] [[hg144 [h152 [hg168 [h192 [h200 [h216 hg224]]]]]] [hg240 [hg576 [hg848 [hg904 [henc392 [hg1800 hg1936]]]]]]]]
-  v2_forget128 h8, (a0 + 8#64) => u8; v2_forget64 h96, (a0 + 96#64) => u96
-  v2_forget64 h152, (a0 + 152#64) => u152; v2_forget64 h192, (a0 + 192#64) => u192
-  v2_forget64 h200, (a0 + 200#64) => u200; v2_forget64 h216, (a0 + 216#64) => u216
-  v2_forget henc392, (a0 + 1408#64), henc392_len => u1408
-  v2_merge_u [hg0 u8 hg24 u96 hg104], a0, [8, 16, 72, 8, 36] => hg0_140
-  iDestruct (uninit_off_merge2 a0 144 8 8) with [hg144 u152] as hg144_16
-  iDestruct (uninit_off_merge2 a0 192 8 8) with [u192 u200] as hg192_16
-  iDestruct (uninit_off_merge2 a0 216 8 8) with [u216 hg224] as hg216_16
-  v2_merge_uo [hg904 u1408 hg1800], a0, 904, [504, 392, 96] => hg904_992
-  dsimp only [V2OkStageGaps]; simp only [Nat.reduceAdd]; iModIntro; iFrame!
-
-private theorem arm2_ok_413 (dstRk dstMk ptrDk : BitVec 64) (capDk cap0 : Nat)
-    (a : ProtoAuthenticator) (u : V1State.Unchunked.EkSent)
-    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8)) (dec : PolyDecoder) (mid376 : List (BitVec 8))
-    (wDone : BitVec 64) (enc392 dec400 u250lo u250m u360lo u360m u360hi : List (BitVec 8))
-    (x9 x28 x17 : BitVec 64) (pa sa : Nat)
-    (hres : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb =
-      .ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩))
-    (vdk : VecProps ptrDk u.dk capDk)
-    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) (hmid : mid376.length = 376)
-    (hwDone : wDone.truncate 8 = if dec.isComplete then 1#8 else 0#8)
-    (henc392_def : core388 ++ pad4 = enc392)
-    (hdec400_def : leBytes64 (BitVec.ofNat 64 cap0) ++ mid376 ++ leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone = dec400)
-    (hu250lo : u250lo.length = 24) (hu250m : u250m.length = 8)
-    (hu360lo : u360lo.length = 24) (hu360m : u360m.length = 8) (hu360hi : u360hi.length = 16)
-    (hx9 : leBytes64 x9 = readSlice enc392 0 8) (hx28 : (leBytes64 x28).take 7 = readSlice enc392 81 7)
-    (hx17 : x17 = word64OfBytesLE (readSlice dec400 16 8) 0)
-    (hpa : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa)
-    (hsa : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      PolyDecCoreHeap m.Block dec cap0 mid376 ∗
-      ptsToUninit c.a0 8 ∗ Q0 c.a0 8 (word128OfBytesLE (readSlice dec400 24 16) 0) ∗ U0 c.a0 24 72 ∗
-      W0 c.a0 96 (polyEncTag64 enc) ∗ U0 c.a0 104 36 ∗
-      P0 c.a0 140 (leBytes32 (BitVec.zeroExtend 32 ((readSlice dec400 48 1).headD 0#8))) ∗ U0 c.a0 144 8 ∗
-      W0 c.a0 152 (BitVec.ofNat 64 u.dk.length) ∗ W0 c.a0 160 (word64OfBytesLE (readSlice dec400 40 8) 0) ∗
-      U0 c.a0 168 12 ∗ U0 c.a0 180 4 ∗ U0 c.a0 184 8 ∗
-      W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 200 dstMk ∗
-      W0 c.a0 208 (word64OfBytesLE (readSlice dec400 8 8) 0) ∗ W0 c.a0 216 ptrDk ∗
-      U0 c.a0 224 8 ∗ W0 c.a0 232 dstRk ∗ U0 c.a0 240 8 ∗ P0 c.a0 248 (readSlice dec400 72 328) ∗ U0 c.a0 576 8 ∗
-      P0 c.a0 584 (writeSlice (writeSlice u250lo 0 (leBytes128 (word128OfBytesLE (readSlice dec400 49 16) 0))) 15 (leBytes64 (word64OfBytesLE (readSlice dec400 64 8) 0))) ∗
-      P0 c.a0 608 u250m ∗ U0 c.a0 616 16 ∗ U0 c.a0 632 16 ∗ U0 c.a0 648 16 ∗ U0 c.a0 664 16 ∗
-      U0 c.a0 680 16 ∗ U0 c.a0 696 16 ∗ U0 c.a0 712 16 ∗ U0 c.a0 728 16 ∗
-      Q0 c.a0 744 (word128OfBytesLE (readSlice enc392 280 16) 0) ∗ Q0 c.a0 760 (word128OfBytesLE (readSlice enc392 296 16) 0) ∗
-      Q0 c.a0 776 (word128OfBytesLE (readSlice enc392 312 16) 0) ∗ Q0 c.a0 792 (word128OfBytesLE (readSlice enc392 328 16) 0) ∗
-      Q0 c.a0 808 (word128OfBytesLE (readSlice enc392 344 16) 0) ∗ Q0 c.a0 824 (word128OfBytesLE (readSlice enc392 360 16) 0) ∗
-      U0 c.a0 840 8 ∗ U0 c.a0 848 8 ∗
-      P0 c.a0 856 (writeSlice (writeSlice u360lo 0 (leBytes128 (word128OfBytesLE (readSlice enc392 129 16) 0))) 15 (leBytes64 (word64OfBytesLE (readSlice enc392 144 8) 0))) ∗
-      P0 c.a0 880 u360m ∗
-      P0 c.a0 888 (writeSlice (writeSlice u360hi 7 (leBytes64 (word64OfBytesLE (readSlice enc392 112 8) 0))) 0 (leBytes64 (word64OfBytesLE (readSlice enc392 105 8) 0))) ∗
-      U0 c.a0 904 504 ∗ P0 c.a0 1408 enc392 ∗ U0 c.a0 1800 96 ∗ P0 c.a0 1896 (dec400.take 40) ∗ U0 c.a0 1936 376 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 413 [.v128 (word128OfBytesLE (readSlice enc392 200 16) 0), .v128 (word128OfBytesLE (readSlice enc392 216 16) 0),
-        .i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8))),
-        .i64 (word64OfBytesLE (readSlice enc392 376 8) 0), .v128 (word128OfBytesLE (readSlice enc392 232 16) 0),
-        .v128 (word128OfBytesLE (readSlice enc392 264 16) 0), .v128 (word128OfBytesLE (readSlice enc392 184 16) 0),
-        .i64 c.sretPtr, .i64 x9, .i64 x28, .i64 u.epoch, .i64 4#64,
-        .i64 (BitVec.ofNat 64 cap0), .i64 (BitVec.ofNat 64 capDk), .i64 x17] := by
-  v2_unfold; iStart as [[hctx [hsretU [hpb hheap]]] hcoreE hcloned hcoreD hg0 h8 hg24 h96 hg104 h140 hg144 h152 h160 hg168 h180u h184u h192 h200 h208 h216 hg224 h232 hg240 hs100 hg576 h584 h608 h616u h632u h648u h664u h680u h696u h712u h728u h744 h760 h776 h792 h808 h824 h840u hg848 h856 h880 h888 hg904 henc392 hg1800 hs770 hg1936 ha1]
-  have henc392_len : enc392.length = 392 := by rw [← henc392_def]; simp [hcore, hpad4]
-  have hdec400_len : dec400.length = 400 := by rw [← hdec400_def]; simp [hmid]
-  iCombine hctx hsretU hpb hheap hcoreE hcloned hcoreD hg0 hg24 hg104 h140 hg144 h160 hg168 h208 hg224 h232 hg240 hs100 hg576 h584 h608 h744 h760 h776 h792 h808 h824 hg848 h856 h880 h888 hg904 hg1800 hs770 hg1936 as hK413
-  iCombine h96 h152 h184u h192 h200 h216 h616u h632u h648u h728u as hP2
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK413]; iIntros %K413 %hK413
-  rw [(List.take_append_drop 25 spqrStatesFromPb_ir_413.ops).symm]; iApply (wpOpsG_append _ _)
-  iApply (wpOps_frame_opaque); iFrame [hP2]; iIntros %KP1 %hKP1
-  conv => arg -1; pattern (spqrStatesFromPb_ir_413.ops.take 25); dsimp only [spqrStatesFromPb_ir_413, List.take]
-  wp_steps; rw [alloca1_sub8_eq]; wp_steps
-  v2_storePairQ_d h664u, h680u, c.a0 + 664#64, c.a0 + 680#64
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 248
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 152
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 8
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 16
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 24
-  v2_storePairQ_d h696u, h712u, c.a0 + 696#64, c.a0 + 712#64
-  rw [hKP1]; clear hKP1; iIntros hP2
-  iDestruct hP2 as [[[[[[[[[h96 h152] h184u] h192] h200] h216] h616u] h632u] h648u] h728u]
-  iCombine h8 h180u h664u h680u h696u h712u h840u ha1 as hP1
-  iApply (wpOps_frame_opaque); iFrame [hP1]; iIntros %KP2 %hKP2
-  conv => arg -1; pattern (spqrStatesFromPb_ir_413.ops.drop 25); dsimp only [spqrStatesFromPb_ir_413, List.drop]
-  wp_steps
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 168
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 32
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 120
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 40
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 48
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 56
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 64
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 72
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 80
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 88
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 104
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 384
-  v2_storePairQ_d h616u, h632u, c.a0 + 616#64, c.a0 + 632#64
-  v2_loadPair64_p h192, h200, c.a0 + 192#64, c.a0 + 200#64, (BitVec.ofNat 64 a.rootKey.length), dstMk
-  rw [hKP2]; clear hKP2; iIntros hP1
-  iDestruct hP1 as [[[[[[[h8 h180u] h664u] h680u] h696u] h712u] h840u] ha1]
-  rw [hK413]; clear hK413; iIntros hK413
-  v2_term spqrStatesFromPb_ir_413; v2_jump_fast
-  iDestruct hK413 as [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[hctx hsretU] hpb] hheap] hcoreE] hcloned] hcoreD] hg0] hg24] hg104] h140] hg144] h160] hg168] h208] hg224] h232] hg240] hs100] hg576] h584] h608] h744] h760] h776] h792] h808] h824] hg848] h856] h880] h888] hg904] hg1800] hs770] hg1936]
-  iCombine hg0 h8 hg24 h96 hg104 as hgA
-  iCombine hg144 h152 hg168 h192 h200 h216 hg224 as hgB
-  iCombine hg240 hg576 hg848 hg904 henc392 hg1800 hg1936 as hgC
-  simp only [sepConj_assoc]
-  iCombine hgB hgC as hgBC; iCombine hgA hgBC as hgAll
-  iMod (arm2_ok_413_reclaim_gaps c.a0 _ _ _ _ _ _ enc392 henc392_len) with [hgAll] as hgaps
-  have h584p := v2_copy23_take23 u250lo dec400 49 hu250lo (by omega)
-  have h856p := v2_copy23_take23 u360lo enc392 129 hu360lo (by omega)
-  have h888p := v2_copy15_rev u360hi enc392 105 hu360hi (by omega)
-  set b584 := writeSlice (writeSlice u250lo 0 (leBytes128 (word128OfBytesLE (readSlice dec400 49 16) 0))) 15 (leBytes64 (word64OfBytesLE (readSlice dec400 64 8) 0))
-  set b856 := writeSlice (writeSlice u360lo 0 (leBytes128 (word128OfBytesLE (readSlice enc392 129 16) 0))) 15 (leBytes64 (word64OfBytesLE (readSlice enc392 144 8) 0))
-  set b888 := writeSlice (writeSlice u360hi 7 (leBytes64 (word64OfBytesLE (readSlice enc392 112 8) 0))) 0 (leBytes64 (word64OfBytesLE (readSlice enc392 105 8) 0))
-  set s250 := b584 ++ u250m ++ readSlice enc392 152 232
-  set s360 := b856 ++ u360m ++ b888
-  have hs250_l : s250.length = 264 := by simp [s250, h584p.1, hu250m, readSlice_length (by omega : 152 + 232 ≤ enc392.length)]
-  have hs360_l : s360.length = 48 := by simp [s360, h856p.1, hu360m, h888p.1]
-  iCombine h584 h608 h616u h632u as hs250_1; iCombine h648u h664u h680u h696u as hs250_2
-  iCombine h712u h728u h744 h760 as hs250_3; iCombine h776 h792 h808 h824 h840u as hs250_4
-  simp only [sepConj_assoc]
-  iCombine hs250_3 hs250_4 as hs250_34; iCombine hs250_2 hs250_34 as hs250_234; iCombine hs250_1 hs250_234 as hs250_raw
-  iDestruct (v2_merge_s250_24_8_L c.a0 b584 u250m enc392 152 h584p.1 hu250m (by omega)) with [hs250_raw] as hs250P
-  iCombine h880 h888 as hs360_b; iCombine h856 hs360_b as hs360_raw
-  iDestruct (v2_stage_merge_s360 c.a0 b856 u360m b888 h856p.1 hu360m h888p.1) with [hs360_raw] as hs360P
-  have hrm : ∀ o n, o + n ≤ 376 → readSlice dec400 (8 + o) n = readSlice mid376 o n := fun o n ho => by
-    rw [← hdec400_def]; exact v2_dec400_readSlice_mid cap0 dec.ptsNeeded mid376 wDone hmid o n ho
-  have hs100_eq : readSlice dec400 72 328 = mid376.drop 64 ++ leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone := by
-    rw [← hdec400_def]; exact v2_dec400_s100_eq cap0 dec.ptsNeeded mid376 wDone hmid
-  have ht32_bbc : (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8))).truncate 32 =
-      BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, BitVec.zeroExtend, hi]
-  rw [ht32_bbc]
-  iApply (wp_ok_429 c.deps c.allocaBase c.pbPtr c.sretPtr
-    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (leBytes32 (BitVec.zeroExtend 32 ((readSlice dec400 48 1).headD 0#8)))
-    (word64OfBytesLE (readSlice dec400 40 8) 0)
-    (leBytes32 (BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8)))
-    (BitVec.ofNat 64 a.macKey.length) (word64OfBytesLE (readSlice dec400 8 8) 0) dstRk
-    (readSlice dec400 72 328) s250 s360 (dec400.take 40) (BitVec.ofNat 64 a.macKey.length)
-    (PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗ PolyDecCoreHeap m.Block dec cap0 mid376)
-    c.pb c.physAvail c.slotsAvail pa sa
-    c.hab c.hsret (leBytes32_length _) (leBytes32_length _) (readSlice_length (by omega)) hs250_l hs360_l (by simp [hdec400_len]) hpa hsa ?_)
-  · iFrame [hctx hsretU hpb hheap hgaps]
-    iSplitR [hcoreE hcloned hcoreD]
-    · dsimp only [V2OkStageOwn]; iFrame!
-    · iFrame!
-  · rw [hres]
-    apply arm2_pack_ok_v2 c dstRk dstMk ptrDk capDk cap0 a u enc core388 pad4 dec mid376 wDone _
-      _ _ _ _ _ _ (readSlice dec400 72 328) s250 s360 (dec400.take 40) _
-      vdk hs100_eq hs250_l ?_ hs360_l (by simp [hdec400_len]) hcore hpad4 hmid hwDone
-      rfl (by dsimp only [mkOk429Regs]; cases h : enc.s <;> simp [polyEncTag64, polyEncTag32, h]) ?_
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      (by rw [hrm 0 8 (by decide), leBytes64_word64_readSlice8 mid376 0 (by omega)])
-      (by dsimp only [mkOk429Regs]; rw [hx17, hrm 8 8 (by decide), leBytes64_word64_readSlice8 mid376 8 (by omega)])
-      (by dsimp only [mkOk429Regs]; rw [AtomSep.Pure.word128OfBytesLE_leBytes128, hrm 16 16 (by decide), leBytes128_word128_readSlice16 mid376 16 (by omega)])
-      (by rw [hrm 32 8 (by decide), leBytes64_word64_readSlice8 mid376 32 (by omega)])
-      (by rw [hrm 40 1 (by decide)]; exact v2_leBytes32_getD0_readSlice1 mid376 40 (by omega))
-    · dsimp only [s250]; rw [List.append_assoc, List.take_append_of_le_length (by omega), h584p.2, hrm 41 23 (by decide)]
-    · rw [henc392_def]
-      have hs250_d : s250.drop 32 = readSlice enc392 152 232 := by
-        dsimp only [s250]; rw [List.drop_append, List.drop_of_length_le (by simp [h584p.1, hu250m]),
-          show (b584 ++ u250m).length = 32 by simp [h584p.1, hu250m], Nat.sub_self, List.drop_zero, List.nil_append]
-      have hr23 : s360.take 23 = readSlice enc392 129 23 := by
-        dsimp only [s360]; rw [List.append_assoc, List.take_append_of_le_length (by omega), h856p.2]
-      have hr15 : readSlice s360 32 15 = readSlice enc392 105 15 := by
-        dsimp only [s360]; unfold readSlice
-        rw [List.drop_append, List.drop_of_length_le (by simp [h856p.1, hu360m]),
-          show (b856 ++ u360m).length = 32 by simp [h856p.1, hu360m], Nat.sub_self, List.drop_zero, List.nil_append, h888p.2]; rfl
-      exact v2_sretBytes010_190_of_enc392 _ enc392 s250 s360 henc392_len hs250_d hr23 hr15
-        hx9 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hx28 rfl rfl rfl rfl
-
-private theorem arm2_ok_412 (dstRk dstMk ptrDk : BitVec 64) (capDk cap0 : Nat)
-    (a : ProtoAuthenticator) (u : V1State.Unchunked.EkSent)
-    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8)) (dec : PolyDecoder) (mid376 : List (BitVec 8))
-    (wDone : BitVec 64) (enc392 dec400 : List (BitVec 8)) (pa sa : Nat)
-    (hres : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb =
-      .ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩))
-    (vdk : VecProps ptrDk u.dk capDk)
-    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) (hmid : mid376.length = 376)
-    (hwDone : wDone.truncate 8 = if dec.isComplete then 1#8 else 0#8)
-    (henc392_def : core388 ++ pad4 = enc392)
-    (hdec400_def : leBytes64 (BitVec.ofNat 64 cap0) ++ mid376 ++ leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone = dec400)
-    (hpa : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa)
-    (hsa : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      PolyDecCoreHeap m.Block dec cap0 mid376 ∗
-      ptsToUninit c.a0 96 ∗ W0 c.a0 96 (polyEncTag64 enc) ∗ U0 c.a0 104 48 ∗
-      Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 1056 ∗ W0 c.a0 1280 dstRk ∗
-      U0 c.a0 1288 120 ∗ P0 c.a0 1408 enc392 ∗ U0 c.a0 1800 96 ∗ P0 c.a0 1896 dec400 ∗ U0 c.a0 2296 16 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 412 [.i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 0 1).headD 0#8))),
-        .i64 (BitVec.ofNat 64 cap0), .i64 c.sretPtr, .i64 u.epoch, .i64 (BitVec.ofNat 64 capDk)] := by
-  v2_unfold; dsimp only [Arm2Saved, W0, U0]
-  iStart as [[#hctx [hsretU [hpb hheap]]] hcoreE hcloned hcoreD hg0 h96 hg104 [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224 h1280 hg1288 henc392 hg1800 hdec400 hg2296 ha1]
-  have henc392_len : enc392.length = 392 := by rw [← henc392_def]; simp [hcore, hpad4]
-  have hdec400_len : dec400.length = 400 := by rw [← hdec400_def]; simp [hmid]
-  v2_split_u hg0, c.a0, [8, 16, 72] => [hg0a [h8u hg24]]
-  v2_split_uo hg104, c.a0, 104, [36, 4, 8] => [hg104a [h140u hg144]]
-  v2_split_uo hg160, c.a0, 160, [8, 12, 4, 8] => [h160u [hg168 [h180u h184u]]]
-  v2_split_uo hg224, c.a0, 224, [8, 8, 8, 328, 8, 24, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 24, 8, 16, 376] =>
-    [hg224a [h232u [hg240 [hs100u [hg576 [h584u [h608u [h616u [h632u [h648u [h664u [h680u [h696u [h712u [h728u [h744u [h760u [h776u [h792u [h808u [h824u [h840u [hg848 [h856u [h880u [h888u hg904a]]]]]]]]]]]]]]]]]]]]]]]]]]
-  iMaterialize h584u as ⟨%u250lo, %hu250lo, h584⟩; iMaterialize h608u as ⟨%u250m, %hu250m, h608⟩
-  iMaterialize h856u as ⟨%u360lo, %hu360lo, h856⟩; iMaterialize h880u as ⟨%u360m, %hu360m, h880⟩
-  iMaterialize h888u as ⟨%u360hi, %hu360hi, h888⟩
-  have h584_1 : (writeSlice u250lo 0 (leBytes128 (word128OfBytesLE (readSlice dec400 49 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [hu250lo, leBytes128_length]; decide)).trans hu250lo
-  have h856_1 : (writeSlice u360lo 0 (leBytes128 (word128OfBytesLE (readSlice enc392 129 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [hu360lo, leBytes128_length]; decide)).trans hu360lo
-  have h888_1 : (writeSlice u360hi 7 (leBytes64 (word64OfBytesLE (readSlice enc392 112 8) 0))).length = 16 :=
-    (writeSlice_length_eq (by rw [hu360hi, leBytes64_length]; decide)).trans hu360hi
-  iCombine hsretU hpb hheap hcoreE hcloned hcoreD hg0a hg24 h96 hg104a hg144 h152 hg168 h180u h184u h192 h200 h216 hg224a hg240 hg576 h608 h616u h632u h648u h664u h680u h696u h712u h728u h840u hg848 h880 hg904a hg1288 hg1800 hg2296 ha1 as hK412
-  iCombine h232u h744u h760u h776u h792u h808u h824u h856 h888 h1280 henc392 as hP23
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK412]; iIntros %K412 %hK412
-  rw [(List.take_append_drop 40 spqrStatesFromPb_ir_412.ops).symm]; iApply (wpOpsG_append _ _)
-  iCombine hP23 hs100u as hP23s; iApply (wpOps_frame_opaque); iFrame [hP23s]; iIntros %KP1 %hKP1
-  conv => arg -1; pattern (spqrStatesFromPb_ir_412.ops.take 40); dsimp only [spqrStatesFromPb_ir_412, List.take]
-  wp_steps
-  v2_load_s hdec400, c.a0 + 1896#64, dec400, 8; v2_load_s hdec400, c.a0 + 1896#64, dec400, 40
-  v2_loadQ_s hdec400, c.a0 + 1896#64, dec400, 49; v2_loadQ_s hdec400, c.a0 + 1896#64, dec400, 24
-  v2_load_s hdec400, c.a0 + 1896#64, dec400, 64; v2_load_s hdec400, c.a0 + 1896#64, dec400, 48
-  v2_load_s hdec400, c.a0 + 1896#64, dec400, 16
-  v2_storeQ_s h584, c.a0 + 584#64, u250lo, 0
-  generalize hb584_1_def : writeSlice u250lo 0 (leBytes128 (word128OfBytesLE (readSlice dec400 49 16) 0)) = b584_1
-  rw [hb584_1_def] at h584_1
-  v2_store_s h584, c.a0 + 584#64, b584_1, 15
-  rw [hKP1]; clear hKP1; iIntros [hP23 hs100u]
-  have hdec_sp := v2_split_dec400_40_32_328 (c.a0 + 1896#64) dec400 hdec400_len
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hdec_sp
-  rw [hdec_sp]; iDestruct hdec400 as [hs770 [hdec_mid hdec_hi]]
-  iCombine h8u h140u h160u hg208 h584 hs770 hdec_mid as hP1
-  iApply (wpOps_frame_opaque); iFrame [hP1]; iIntros %KP1b %hKP1b
-  rw [(List.take_append_drop 1 (List.drop 40 spqrStatesFromPb_ir_412.ops)).symm]; iApply (wpOpsG_append _ _)
-  iApply (wpOps_frame_opaque); iFrame [hP23]; iIntros %KPm %hKPm
-  conv => arg -1; pattern ((spqrStatesFromPb_ir_412.ops.drop 40).take 1); dsimp only [spqrStatesFromPb_ir_412, List.drop, List.take]
-  v2_memcpy hctx, c.deps, (readSlice dec400 72 328), hs100u, hdec_hi, (by simp [readSlice_length (by omega : 72 + 328 ≤ dec400.length)]), (add_ofNat_bound c.hab0 (by decide) (by decide)), (add_ofNat_bound c.hab0 (by decide) (by decide))
-  iIntros %_mc [hs100P [hdec_hi %_hmc]]; wp_steps
-  rw [hKPm]; clear hKPm; iIntros hP23
-  iDestruct hP23 as [[[[[[[[[[h232u h744u] h760u] h776u] h792u] h808u] h824u] h856] h888] h1280] henc392]
-  iCombine hs100P hdec_hi as hPmDone; iApply (wpOps_frame_opaque); iFrame [hPmDone]; iIntros %KPmD %hKPmD
-  rw [(List.take_append_drop 61 (List.drop 1 (List.drop 40 spqrStatesFromPb_ir_412.ops))).symm]; iApply (wpOpsG_append _ _)
-  iCombine h744u h760u h776u h824u as hP3u; iApply (wpOps_frame_opaque); iFrame [hP3u]; iIntros %KP2 %hKP2
-  conv => arg -1; pattern (((spqrStatesFromPb_ir_412.ops.drop 40).drop 1).take 61); dsimp only [spqrStatesFromPb_ir_412, List.drop, List.take]
-  wp_steps
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 129; v2_load_s henc392, c.a0 + 1408#64, enc392, 5
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 1; v2_load_s henc392, c.a0 + 1408#64, enc392, 7
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 105; v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 328
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 112
-  v2_storeQ_s h856, c.a0 + 856#64, u360lo, 0
-  generalize hb856_1_def : writeSlice u360lo 0 (leBytes128 (word128OfBytesLE (readSlice enc392 129 16) 0)) = b856_1
-  rw [hb856_1_def] at h856_1
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 344; v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 312
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 232
-  v2_store_s h888, c.a0 + 888#64, u360hi, 7
-  generalize hb888_1_def : writeSlice u360hi 7 (leBytes64 (word64OfBytesLE (readSlice enc392 112 8) 0)) = b888_1
-  rw [hb888_1_def] at h888_1
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 87
-  v2_store_s h888, c.a0 + 888#64, b888_1, 0
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 85; v2_load_s henc392, c.a0 + 1408#64, enc392, 144
-  v2_storePairQ_d h792u, h808u, c.a0 + 792#64, c.a0 + 808#64
-  rw [hKP2]; clear hKP2; iIntros hP3u; iDestruct hP3u as [[[h744u h760u] h776u] h824u]
-  iCombine h232u h792u h808u h888 h1280 as hP2d; iApply (wpOps_frame_opaque); iFrame [hP2d]; iIntros %KP3 %hKP3
-  conv => arg -1; pattern (((spqrStatesFromPb_ir_412.ops.drop 40).drop 1).drop 61); dsimp only [spqrStatesFromPb_ir_412, List.drop]
-  wp_steps
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 360; v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 280
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 81
-  v2_store_s h856, c.a0 + 856#64, b856_1, 15
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 296; v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 264
-  v2_storePairQ_d h744u, h760u, c.a0 + 744#64, c.a0 + 760#64
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 200; v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 216
-  v2_load_s henc392, c.a0 + 1408#64, enc392, 376; v2_load_s henc392, c.a0 + 1408#64, enc392, 128
-  v2_loadQ_s henc392, c.a0 + 1408#64, enc392, 184
-  rw [hKP3]; clear hKP3; iIntros hP2d; iDestruct hP2d as [[[[h232u h792u] h808u] h888] h1280]
-  rw [hKPmD]; clear hKPmD; iIntros [hs100P hdec_hi]
-  rw [hKP1b]; clear hKP1b; iIntros hP1; iDestruct hP1 as [[[[[[h8u h140u] h160u] hg208] h584] hs770] hdec_mid]
-  rw [hK412]; clear hK412; iIntros hK412
-  rw [← hb584_1_def, ← hb856_1_def, ← hb888_1_def]
-  v2_term spqrStatesFromPb_ir_412; v2_jump_fast
-  iDestruct hK412 as [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[hsretU hpb] hheap] hcoreE] hcloned] hcoreD] hg0a] hg24] h96] hg104a] hg144] h152] hg168] h180u] h184u] h192] h200] h216] hg224a] hg240] hg576] h608] h616u] h632u] h648u] h664u] h680u] h696u] h712u] h728u] h840u] hg848] h880] hg904a] hg1288] hg1800] hg2296] ha1]
-  v2_forget64 h1280, (c.a0 + 1280#64) => u1280
-  v2_forget hdec_mid, (c.a0 + 1936#64), (readSlice_length (by omega : 40 + 32 ≤ dec400.length)) => u1936
-  v2_forget hdec_hi, (c.a0 + 1968#64), (readSlice_length (by omega : 72 + 328 ≤ dec400.length)) => u1968
-  v2_merge_uo [hg904a u1280 hg1288], c.a0, 904, [376, 8, 120] => hg904_504
-  v2_merge_uo [u1936 u1968 hg2296], c.a0, 1936, [32, 328, 16] => hg1936_376
-  simp only [show BitVec.zeroExtend 64 4#32 = 4#64 from rfl]
-  iApply (arm2_ok_413 c dstRk dstMk ptrDk capDk cap0 a u enc core388 pad4 dec mid376 wDone
-    enc392 dec400 u250lo u250m u360lo u360m u360hi _ _ _ pa sa hres vdk hcore hpad4 hmid hwDone henc392_def hdec400_def
-    hu250lo hu250m hu360lo hu360m hu360hi (v2_x9_shl8_of_readSlice enc392 (by omega)) (v2_x28_take7_of_readSlice enc392 80 (by omega)) rfl hpa hsa)
-  v2_frame!
-
-private theorem arm2_b411_dec (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (epb : PolynomialEncoder) (enc : PolyEncoder) (d : PolynomialDecoder)
-    (core388 pad4 enc392 dec32 : List (BitVec 8))
-    (dstRk dstMk ptrDk dCap : BitVec 64) (capDk : Nat) (pa sa : Nat)
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (henc_c : v.sendingEk = some epb) (hencRes : PolyEncoder.fromPb (pbToProtoPolyEncoder epb) = .ok (.ok enc))
-    (hdec_c : v.receivingCt1 = some d) (hpts1e0 : d.ptsNeeded = 0x1e0#32)
-    (vdk : VecProps ptrDk u.dk capDk) (hcore : core388.length = 388) (hpad4 : pad4.length = 4)
-    (henc392_def : core388 ++ pad4 = enc392) (h32 : dec32.length = 32)
-    (hpa_ge : optDecPhys c.deps v.receivingCt1 ≤ pa) (hsa_ge : optDecSlots c.deps v.receivingCt1 ≤ sa)
-    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa - optDecPhys c.deps v.receivingCt1)
-    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa - optDecSlots c.deps v.receivingCt1) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      OptDecHeap m.Block (some d) dCap dec32 ∗
-      ptsToUninit c.a0 96 ∗ W0 c.a0 96 (polyEncTag64 enc) ∗ U0 c.a0 104 48 ∗
-      Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 192 ∗
-      W0 c.a0 1272 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 1280 dstRk ∗ Arm2UcHi c.a0 u a dstMk ptrDk capDk ∗
-      U0 c.a0 1352 48 ∗ W0 c.a0 1400 (polyEncTag64 enc) ∗ P0 c.a0 1408 enc392 ∗ U0 c.a0 1800 512 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 411 [.i64 dCap, .i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 0 1).headD 0#8))),
-        .i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr, .i64 u.epoch] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hcoreE hcloned hdecH hg0 h96 hg104 hsaved hg224 hd32 hg1080 h1272 h1280 hucHi hg1352 h1400 henc392 hg1800 ha1]
-  iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
-  rcases hdP with ⟨hc59, _, _, rfl, _, _, _, ht25⟩
-  v2_split_uo hg1800, c.a0, 1800, [56, 8, 24, 8, 400, 16] => [hg1800a [h1856u [h1864u [h1888u [h1896u hg2296]]]]]
-  iMaterialize h1864u as ⟨%u24, %hu24, h1864⟩
-  have hu24_1 : (writeSlice u24 0 [(readSlice dec32 0 1).headD 0#8]).length = 24 :=
-    (writeSlice_length_eq (by simp [hu24])).trans hu24
-  have hu24_2 : (writeSlice (writeSlice u24 0 [(readSlice dec32 0 1).headD 0#8]) 1
-      (leBytes128 (word128OfBytesLE (readSlice dec32 1 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [hu24_1, leBytes128_length]; decide)).trans hu24_1
-  iCombine hsretU hpbAll hcoreE hcloned hg0 h96 hg104 hsaved hg224 hg1080 h1272 h1280 hucHi hg1352 h1400 henc392 hg1800a hg2296 ha1 as hK411
-  iCombine hK411 hheap hnest h1896u as hK411a
-  wp_block; rw [(List.take_append_drop 22 spqrStatesFromPb_ir_411.ops).symm]; iApply (wpOpsG_append _ _)
-  iApply (wpOps_frame_opaque); iFrame [hK411a]; iIntros %K411 %hK411
-  conv => arg -1; pattern (spqrStatesFromPb_ir_411.ops.take 22); dsimp only [spqrStatesFromPb_ir_411, List.take]
-  wp_steps
-  v2_load_s hd32, c.a0 + 1048#64, dec32, 0; v2_load_s hd32, c.a0 + 1048#64, dec32, 24
-  v2_loadQ_s hd32, c.a0 + 1048#64, dec32, 1; v2_store_s h1864, c.a0 + 1864#64, u24, 0
-  v2_load_s hd32, c.a0 + 1048#64, dec32, 16; v2_storeQ_s h1864, c.a0 + 1864#64, writeSlice u24 0 _, 1
-  v2_store_s h1864, c.a0 + 1864#64, writeSlice (writeSlice u24 0 _) 1 _, 16
-  rw [hK411]; clear hK411; iIntros hK411a; iDestruct hK411a as [[[hK411 hheap] hnest] h1896u]
-  have hpk := v2_pack_protoPolyDec_copy m (c.a0 + 1856#64) d capD bufD u24 dec32 (add_ofNat_bound c.hab0 (by decide)) hc59 hu24 h32 ht25
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hpk
-  iDestruct (hpk) with [h1856u h1864 h1888u hnest] as hdec1856
-  v2_forget hd32, (c.a0 + 1048#64), h32 => u1048
-  conv => arg -1; pattern (spqrStatesFromPb_ir_411.ops.drop 22); dsimp only [spqrStatesFromPb_ir_411, List.drop]
-  wp_steps
-  obtain ⟨decRes, hdecRes⟩ := polyDecoderFromPb_isOk (pbToProtoPolyDecoder d)
-  simp only [hdec_c, optDecPhys, optDecSlots] at hpa_ge hsa_ge hpa_sub hsa_sub
-  iDestruct (polyDecFromPbV2_fnSpecAt c.deps (c.a0 + 1896#64) (c.a0 + 1856#64) (pbToProtoPolyDecoder d) decRes pa sa) with [#hctx] as #hcallDec
-  wp_call; dsimp only [polyDecFromPbV2Spec, CallSpec.fn2_void, CallSpec.a64, AbiVal.as64]
-  iSplitL [h1896u hdec1856 hheap]
-  · iSplitL []
-    · iPureIntro; exact ⟨rfl, rfl, hdecRes, add_ofNat_bound c.hab0 (by decide), add_ofNat_bound c.hab0 (by decide), hpa_ge, hsa_ge⟩
-    · iFrame!
-  iIntros ⟨%pa1, %sa1, %hpa1, hdecOut, h1856_40, hheap⟩
-  iDestruct hK411 as [[[[[[[[[[[[[[[[[[hsretU hpbAll] hcoreE] hcloned] hg0] h96] hg104] hsaved] hg224] hg1080] h1272] h1280] hucHi] hg1352] h1400] henc392] hg1800a] hg2296] ha1]
-  cases decRes with
-  | error errP =>
-    dsimp only [PolyDecoderFromPbOutOwn]; iDestruct hdecOut as [%_hb400 [hneg1 [herrB herrRest]]]; dsimp only [ptsToU64]
-    wp_steps; v2_term spqrStatesFromPb_ir_411; wp_br_t
-    have herr_un := polyDecOut_err_to_uninit (c.a0 + 1896#64) errP
-    dsimp only [ptsToU64] at herr_un; simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at herr_un
-    iCombine herrB herrRest as herrBR; iCombine hneg1 herrBR as herrAll; iMod (herr_un) with [herrAll] as u1896
-    dsimp only [Arm2Saved, W0, U0]
-    iDestruct hsaved as [h152 [hg160 [h192 [h200 [hg208 h216]]]]]
-    v2_forget64 h96, (c.a0 + 96#64) => u96; v2_forget64 h152, (c.a0 + 152#64) => u152
-    v2_forget64 h192, (c.a0 + 192#64) => u192; v2_forget64 h200, (c.a0 + 200#64) => u200
-    v2_forget64 h216, (c.a0 + 216#64) => u216; v2_forget64 ha1, c.a1 => ha1u
-    v2_merge_u [hg0 u96 hg104 u152 hg160 u192 u200 hg208 u216 hg224 u1048 hg1080], c.a0, [96, 8, 48, 8, 32, 8, 8, 8, 8, 824, 32, 192] => hg0_1272
-    v2_merge_uo [hg1800a h1856_40 u1896 hg2296], c.a0, 1800, [56, 40, 400, 16] => hg1800_512
-    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
-      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
-        hdec_c, hpts1e0, CIPHERTEXT1_SIZE, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
-        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi, hencRes,
-        decoderFromPbStateDecode, hdecRes, StatesResult.ofPanic, Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
-    rw [← henc392_def]
-    iApply (arm2_err_509 c u a enc core388 pad4 dstRk dstMk ptrDk capDk pa1 sa1 ⟨herr_pb, by omega, by omega⟩ vdk hcore hpad4); v2_frame!
-  | ok dec =>
-    iDestruct (unpack_polyDecFromPb_ok m (c.a0 + 1896#64) dec) with [hdecOut] as ⟨%cap0, %mid376, %wDone, %hdecP, hcap0P, hmidP, hptsP, hdoneP, hcoreD⟩
-    rcases hdecP with ⟨hcap0_63, hmid_len, hwDone⟩; dsimp only [ptsToU64]
-    wp_steps; v2_term spqrStatesFromPb_ir_411; wp_br_false (addPState_eq_false_of_lt63 hcap0_63)
-    simp only [Nat.reduceAdd]
-    have hdec400_m := v2_polyDec_merge_400 (c.a0 + 1896#64) cap0 mid376 dec.ptsNeeded wDone hmid_len
-    dsimp only [ptsToU64] at hdec400_m; simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hdec400_m
-    iDestruct (hdec400_m) with [hcap0P hmidP hptsP hdoneP] as hdec400
-    v2_forget64 h1272, (c.a0 + 1272#64) => u1272; v2_forget64 h1400, (c.a0 + 1400#64) => u1400
-    iMod (arm2_ucHi_to_uninit c.a0 u a dstMk ptrDk capDk) with [hucHi] as u1288
-    v2_merge_uo [hg224 u1048 hg1080 u1272], c.a0, 224, [824, 32, 192, 8] => hg224_1056
-    v2_merge_uo [u1288 hg1352 u1400], c.a0, 1288, [64, 48, 8] => hg1288_120
-    v2_merge_uo [hg1800a h1856_40], c.a0, 1800, [56, 40] => hg1800_96
-    have hres_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb =
-        .ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩) := by
-      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
-        hdec_c, hpts1e0, CIPHERTEXT1_SIZE, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
-        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi, spqrAuthApi, hencRes,
-        decoderFromPbStateDecode, hdecRes, StatesResult.ofPanic, Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
-    iApply (arm2_ok_412 c dstRk dstMk ptrDk capDk cap0 a u enc core388 pad4 dec mid376 wDone enc392 _ pa1 sa1 hres_pb vdk hcore hpad4 hmid_len hwDone henc392_def rfl (by omega) (by omega))
-    v2_frame!
-
-private theorem arm2_b410_enc (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (epb : PolynomialEncoder) (enc : PolyEncoder)
-    (core388 pad4 enc392 dec32 : List (BitVec 8))
-    (dstRk dstMk ptrDk dCap : BitVec 64) (capDk : Nat) (pa sa : Nat)
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (henc_c : v.sendingEk = some epb) (hencRes : PolyEncoder.fromPb (pbToProtoPolyEncoder epb) = .ok (.ok enc))
-    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
-    (vdk : VecProps ptrDk u.dk capDk) (hcore : core388.length = 388) (hpad4 : pad4.length = 4)
-    (henc392_def : core388 ++ pad4 = enc392) (h32 : dec32.length = 32)
-    (hpa_ge : optDecPhys c.deps v.receivingCt1 ≤ pa) (hsa_ge : optDecSlots c.deps v.receivingCt1 ≤ sa)
-    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa - optDecPhys c.deps v.receivingCt1)
-    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa - optDecSlots c.deps v.receivingCt1) :
-    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 824 ∗
-      P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 192 ∗
-      W0 c.a0 1272 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 1280 dstRk ∗ Arm2UcHi c.a0 u a dstMk ptrDk capDk ∗
-      U0 c.a0 1352 552 ∗ P0 c.a0 1904 enc392 ∗ U0 c.a0 2296 16 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 410 [.i64 (polyEncTag64 enc), .i64 dCap, .i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr, .i64 u.epoch] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hcoreE hcloned hdecH hg0 hsaved hg224 hd32 hg1080 h1272 h1280 hucHi hg1352 hencSrc hg2296 ha1]
-  have henc392_len : enc392.length = 392 := by rw [← henc392_def]; simp [hcore, hpad4]
-  v2_split_u hg0, c.a0, [96, 8, 48] => [hg0a [h96u hg104]]
-  v2_split_uo hg224, c.a0, 224, [24, 24, 776] => [hg224a [h248u hg272]]
-  v2_split_uo hg1352, c.a0, 1352, [48, 8, 24, 368, 104] => [hg1352a [h1400u [h1408u [h1432u hg1800a]]]]
-  iMaterialize h248u as ⟨%u24s, %hu24s, h248⟩; iMaterialize h1408u as ⟨%u24d, %hu24d, h1408⟩
-  have hspE := v2_split_enc392_24_368 (c.a0 + 1904#64) enc392 henc392_len
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hspE
-  rw [hspE]; iDestruct hencSrc as [henc24 henc368]
-  have ht24 : (enc392.take 24).length = 24 := by simp [henc392_len]
-  have h248_1 : (writeSlice u24s 0 (leBytes128 (word128OfBytesLE (readSlice (enc392.take 24) 1 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [hu24s, leBytes128_length]; decide)).trans hu24s
-  have h1408_1 : (writeSlice u24d 0 [(readSlice (enc392.take 24) 0 1).headD 0#8]).length = 24 :=
-    (writeSlice_length_eq (by simp [hu24d])).trans hu24d
-  have hov := copy23_q16_u8_ov15 u24s (enc392.take 24) hu24s (by omega)
-  iCombine hsretU hpbAll hheap hcoreE hcloned hdecH hg0a hg104 hsaved hg224a hg272 hd32 hg1080 h1272 h1280 hucHi hg1352a hg1800a hg2296 ha1 as hK410
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK410]; iIntros %K410 %hK410
-  rw [(List.take_append_drop 21 spqrStatesFromPb_ir_410.ops).symm]; iApply (wpOpsG_append _ _)
-  iCombine h1400u h1408 as h1400_8; iApply (wpOps_frame_opaque); iFrame [h1400_8]; iIntros %KP1 %hKP1
-  conv => arg -1; pattern (spqrStatesFromPb_ir_410.ops.take 21); dsimp only [spqrStatesFromPb_ir_410, List.take]
-  wp_steps
-  v2_loadQ_s henc24, c.a0 + 1904#64, enc392.take 24, 1; v2_load_s henc24, c.a0 + 1904#64, enc392.take 24, 16
-  v2_load_s henc24, c.a0 + 1904#64, enc392.take 24, 0
-  v2_storeQ_s h248, c.a0 + 248#64, u24s, 0; v2_store_s h248, c.a0 + 248#64, writeSlice u24s 0 _, 15
-  have h368l : (readSlice enc392 24 368).length = 368 := readSlice_length (by omega)
-  v2_memcpy hctx, c.deps, (readSlice enc392 24 368), h1432u, henc368, (by rw [h368l]; rfl), (add_ofNat_bound c.hab0 (by decide) (by decide)), (add_ofNat_bound c.hab0 (by decide) (by decide))
-  iIntros %_mc [h1432P [henc368 %_hmc]]; wp_steps
-  rw [hKP1]; clear hKP1; iIntros [h1400u h1408]
-  generalize hb248_def : writeSlice (writeSlice u24s 0 (leBytes128 (word128OfBytesLE (readSlice (enc392.take 24) 1 16) 0))) 15 (leBytes64 (word64OfBytesLE (readSlice (enc392.take 24) 16 8) 0)) = b248
-  rw [hb248_def] at hov
-  conv => arg -1; pattern (spqrStatesFromPb_ir_410.ops.drop 21); dsimp only [spqrStatesFromPb_ir_410, List.drop]
-  wp_steps
-  v2_loadQ_s h248, c.a0 + 248#64, b248, 0; v2_store_s h1408, c.a0 + 1408#64, u24d, 0
-  v2_load_s h248, c.a0 + 248#64, b248, 15; v2_storeQ_s h1408, c.a0 + 1408#64, writeSlice u24d 0 _, 1
-  have h1408_2 : (writeSlice (writeSlice u24d 0 [(readSlice (enc392.take 24) 0 1).headD 0#8]) 1
-      (leBytes128 (word128OfBytesLE (readSlice b248 0 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [h1408_1, leBytes128_length]; decide)).trans h1408_1
-  v2_store_s h1408, c.a0 + 1408#64, writeSlice (writeSlice u24d 0 _) 1 _, 16
-  rw [hK410]; clear hK410; iIntros hK410
-  iDestruct hK410 as [[[[[[[[[[[[[[[[[[[hsretU hpbAll] hheap] hcoreE] hcloned] hdecH] hg0a] hg104] hsaved] hg224a] hg272] hd32] hg1080] h1272] h1280] hucHi] hg1352a] hg1800a] hg2296] ha1]
-  rw [hov.2.1, hov.2.2]
-  have hm1408 := v2_merge_enc392_b24_368 (c.a0 + 1408#64) u24d enc392 hu24d henc392_len
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hm1408
-  iDestruct (hm1408) with [h1408 h1432P] as henc1408
-  v2_forget h248, (c.a0 + 248#64), hov.1 => u248
-  v2_forget henc24, (c.a0 + 1904#64), ht24 => u1904; v2_forget henc368, (c.a0 + 1928#64), h368l => u1928
-  v2_merge_uo [hg224a u248 hg272], c.a0, 224, [24, 24, 776] => hg224_824
-  v2_merge_uo [hg1800a u1904 u1928 hg2296], c.a0, 1800, [104, 24, 368, 16] => hg1800_512
-  v2_term spqrStatesFromPb_ir_410
-  cases hdec_c : v.receivingCt1 with
-  | none =>
-    dsimp only [OptDecHeap]; iDestruct hdecH as %hdNone; rw [hdNone]; wp_br_t
-    dsimp only [Arm2Saved, W0, U0]
-    iDestruct hsaved as [h152 [hg160 [h192 [h200 [hg208 h216]]]]]
-    v2_forget64 h96u, (c.a0 + 96#64) => u96; v2_forget64 h152, (c.a0 + 152#64) => u152
-    v2_forget hd32, (c.a0 + 1048#64), h32 => u1048
-    v2_forget64 h1272, (c.a0 + 1272#64) => u1272; v2_forget64 h1400u, (c.a0 + 1400#64) => u1400
-    iMod (arm2_ucHi_to_uninit c.a0 u a dstMk ptrDk capDk) with [hucHi] as u1288
-    v2_merge_u [hg0a u96 hg104 u152 hg160], c.a0, [96, 8, 48, 8, 32] => hg0_192
-    v2_merge_uo [hg224_824 u1048 hg1080 u1272], c.a0, 224, [824, 32, 192, 8] => hg224_1056
-    v2_merge_uo [u1288 hg1352a u1400], c.a0, 1288, [64, 48, 8] => hg1288_120
-    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
-      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
-        hdec_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
-        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi, hencRes,
-        decoderFromPbStateDecode, StatesResult.ofPanic, Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
-    simp only [hdec_c, optDecPhys, optDecSlots, Nat.sub_zero] at hpa_sub hsa_sub
-    rw [← henc392_def]
-    iApply (arm2_err_490 c u a enc core388 pad4 dstRk dstMk ptrDk capDk pa sa ⟨herr_pb, hpa_sub, hsa_sub⟩ vdk hcore hpad4); v2_frame!
-  | some d =>
-    iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
-    rcases hdP with ⟨hc59, _, _, rfl, _, _, _, ht25⟩
-    wp_br_false (addPState_eq_false_of_lt63 (by omega))
-    iDestruct (v2_pack_optDecHeap_some m d capD bufD dec32 hc59 ht25) with [hnest] as hdecH
-    rw [show readSlice (enc392.take 24) 0 1 = readSlice enc392 0 1 by unfold readSlice; rw [List.drop_zero, List.take_take]; rfl]
-    iApply (arm2_b411_dec c v u a epb enc d core388 pad4 enc392 dec32 dstRk dstMk ptrDk (BitVec.ofNat 64 capD) capDk pa sa hpb huc hdk2400 hau henc_c hencRes hdec_c (by simpa [hdec_c] using hdecOk) vdk hcore hpad4 henc392_def h32 hpa_ge hsa_ge hpa_sub hsa_sub)
-    v2_frame!
-
-private theorem arm2_b395_enc (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (epb : PolynomialEncoder)
-    (dstRk dstMk ptrDk dCap : BitVec 64) (capDk capE : Nat)
-    (pb176 u80 enc48 dec32 : List (BitVec 8)) (pa sa : Nat)
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (henc_c : v.sendingEk = some epb) (hc63 : capE < 2 ^ 63)
-    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
-    (vdk : VecProps ptrDk u.dk capDk) (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
-    (hpb176_def : u80 ++ leBytes64 (BitVec.ofNat 64 capE) ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
-    (hpa_ge : optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 ≤ pa)
-    (hsa_ge : optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 ≤ sa)
-    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa - (optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1))
-    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa - (optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1)) :
-    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa sa ∗
-      Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      ProtoPolyEncHeap m.Block (pbToProtoPolyEncoder epb) capE (enc48.take 44) ∗
-      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗
-      U0 c.a0 224 16 ∗ U0 c.a0 240 8 ∗ U0 c.a0 248 736 ∗ U0 c.a0 984 8 ∗
-      P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 192 ∗
-      W0 c.a0 1272 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 1280 dstRk ∗ Arm2UcHi c.a0 u a dstMk ptrDk capDk ∗
-      U0 c.a0 1352 960 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 395 [.i64 c.pbPtr, .i64 (BitVec.ofNat 64 capE), .i64 dCap, .i64 (BitVec.ofNat 64 capDk),
-        .i64 c.sretPtr, .i64 u.epoch] := by
-  v2_unfold; iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hcloned hcoreE hdecH hg0 hsaved hg224 u240 hg248 u984 he48 hg1040 hd32 hg1080a h1272u h1280 hucHi hg1352 ha1]
-  have h176 : pb176.length = 176 := by rw [← hpb176_def]; simp [h80, h48, h32]
-  v2_split_uo hg1352, c.a0, 1352, [448, 8, 24, 16, 8, 40, 400, 16] => [hg1352a [h1800u [h1808u [h1832u [h1848u [hg1856 [h1896u hg2296]]]]]]]
-  iMaterialize h1808u as ⟨%u24e, %hu24e, h1808⟩
-  have hr_enc (o n : Nat) (ho : o + n ≤ 48) : readSlice pb176 (88 + o) n = readSlice enc48 o n := by
-    rw [← hpb176_def, List.append_assoc, List.append_assoc, List.append_assoc]
-    have h88 : (u80 ++ leBytes64 (BitVec.ofNat 64 capE)).length = 88 := by simp [h80]
-    rw [← List.append_assoc u80 (leBytes64 (BitVec.ofNat 64 capE)), readSlice_append_right (by omega),
-      h88, show 88 + o - 88 = o by omega, readSlice_append_left (by omega)]
-  have hu24e_1 : (writeSlice u24e 0 [(readSlice enc48 0 1).headD 0#8]).length = 24 :=
-    (writeSlice_length_eq (by simp [hu24e])).trans hu24e
-  have hu24e_2 : (writeSlice (writeSlice u24e 0 [(readSlice enc48 0 1).headD 0#8]) 1
-      (leBytes128 (word128OfBytesLE (readSlice pb176 89 16) 0))).length = 24 :=
-    (writeSlice_length_eq (by rw [hu24e_1, leBytes128_length]; decide)).trans hu24e_1
-  iCombine hsretU hpb0 hpbHi hcloned hdecH hg0 hsaved hg224 u240 hg248 u984 hg1040 hd32 hg1080a h1272u h1280 hucHi hg1352a hg1856 hg2296 ha1 as hK395
-  iCombine hK395 hheap hcoreE h1896u as hK395a
-  wp_block; rw [(List.take_append_drop 28 spqrStatesFromPb_ir_395.ops).symm]; iApply (wpOpsG_append _ _)
-  iApply (wpOps_frame_opaque); iFrame [hK395a]; iIntros %K395 %hK395
-  conv => arg -1; pattern (spqrStatesFromPb_ir_395.ops.take 28); dsimp only [spqrStatesFromPb_ir_395, List.take]
-  wp_steps
-  v2_loadQ_s hpb176P, c.pbPtr + 8#64, pb176, 112; v2_load_s he48, c.a0 + 992#64, enc48, 0
-  v2_load_s hpb176P, c.pbPtr + 8#64, pb176, 128; v2_loadQ_s hpb176P, c.pbPtr + 8#64, pb176, 89
-  v2_store_s h1808, c.a0 + 1808#64, u24e, 0; v2_load_s hpb176P, c.pbPtr + 8#64, pb176, 104
-  v2_storeQ_s h1808, c.a0 + 1808#64, writeSlice u24e 0 _, 1
-  v2_store_s h1808, c.a0 + 1808#64, writeSlice (writeSlice u24e 0 _) 1 _, 16
-  rw [hK395]; clear hK395; iIntros hK395a; iDestruct hK395a as [[[hK395 hheap] hcoreE] h1896u]
-  rw [hr_enc 24 16 (by decide), hr_enc 40 8 (by decide), hr_enc 1 16 (by decide), hr_enc 16 8 (by decide)]
-  have hpk := v2_pack_protoPolyEnc_copy m (c.a0 + 1800#64) epb capE u24e enc48 (add_ofNat_bound c.hab0 (by decide)) hc63 hu24e h48
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hpk
-  iDestruct (hpk) with [h1800u h1808 h1832u h1848u hcoreE] as henc1800
-  v2_forget hpb176P, (c.pbPtr + 8#64), h176 => hpb176u; v2_forget he48, (c.a0 + 992#64), h48 => u992
-  conv => arg -1; pattern (spqrStatesFromPb_ir_395.ops.drop 28); dsimp only [spqrStatesFromPb_ir_395, List.drop]
-  wp_steps
-  obtain ⟨encRes, hencRes⟩ := polyEncoderFromPb_isOk (pbToProtoPolyEncoder epb)
-  simp only [henc_c, optEncPhys, optEncSlots] at hpa_ge hsa_ge hpa_sub hsa_sub
-  iDestruct (polyEncFromPbV2_fnSpecAt c.deps (c.a0 + 1896#64) (c.a0 + 1800#64) (pbToProtoPolyEncoder epb) encRes pa sa) with [#hctx] as #hcallEnc
-  wp_call; dsimp only [polyEncFromPbV2Spec, CallSpec.fn2_void, CallSpec.a64, AbiVal.as64]
-  iSplitL [h1896u henc1800 hheap]
-  · iSplitL []
-    · iPureIntro; exact ⟨rfl, rfl, hencRes, add_ofNat_bound c.hab0 (by decide), add_ofNat_bound c.hab0 (by decide), by omega, by omega⟩
-    · iFrame!
-  iIntros ⟨%pa1, %sa1, %hpa1, hencOut, h1800_56, hheap⟩
-  cases encRes with
-  | error errP =>
-    dsimp only [PolyEncoderFromPbOutOwn]; iDestruct hencOut as [%_hb400 [htag2 [herrB herrRest]]]; dsimp only [ptsToU64]
-    wp_steps; v2_term spqrStatesFromPb_ir_395; wp_br_f
-    iDestruct hK395 as [[[[[[[[[[[[[[[[[[[[hsretU hpb0] hpbHi] hcloned] hdecH] hg0] hsaved] hg224] u240] hg248] u984] hg1040] hd32] hg1080a] h1272u] h1280] hucHi] hg1352a] hg1856] hg2296] ha1]
-    v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-    v2_merge_uo [hg224 u240 hg248 u984 u992 hg1040], c.a0, 224, [16, 8, 736, 8, 48, 8] => hg224_824
-    have herr_un := polyEncOut_err_to_uninit (c.a0 + 1896#64) errP
-    dsimp only [ptsToU64] at herr_un; simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at herr_un
-    iCombine herrB herrRest as herrBR; iCombine htag2 herrBR as herrAll; iMod (herr_un) with [herrAll] as u1896
-    dsimp only [Arm2Saved, W0, U0]
-    iDestruct hsaved as [h152 [hg160 [h192 [h200 [hg208 h216]]]]]
-    v2_forget64 h152, (c.a0 + 152#64) => u152; v2_forget64 h1272u, (c.a0 + 1272#64) => u1272
-    iMod (arm2_ucHi_to_uninit c.a0 u a dstMk ptrDk capDk) with [hucHi] as u1288
-    v2_merge_u [hg0 u152 hg160], c.a0, [152, 8, 32] => hg0_192
-    v2_merge_uo [hg1080a u1272], c.a0, 1080, [192, 8] => hg1080_200
-    v2_merge_uo [u1288 hg1352a h1800_56 hg1856 u1896 hg2296], c.a0, 1288, [64, 448, 56, 40, 400, 16] => hg1288_1024
-    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
-      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
-        henc_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
-        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, spqrPolyApi, hencRes,
-        StatesResult.ofPanic, Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
-      cases hdc : v.receivingCt1 with
-      | none => rfl
-      | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
-    iApply (arm2_err_396 c v u a dstRk dstMk ptrDk dCap capDk dec32 pa1 sa1 ⟨herr_pb, by omega, by omega⟩ vdk h32); v2_frame!
-  | ok enc =>
-    dsimp only [PolyEncoderFromPbOutOwn]
-    iDestruct (unpack_polyEncoderTag64 m.Block (c.a0 + 1896#64) enc) with [hencOut] as ⟨%core388, %pad4, %heP, htagP, hcoreP, hpadP, hcoreE'⟩
-    rcases heP with ⟨_, hcoreL, hpadL⟩; dsimp only [ptsToU64]
-    wp_steps; v2_term spqrStatesFromPb_ir_395
-    wp_br_true (subPState64_ne_true_of_ne (by intro h; have hne := polyEncTag64_ne_two enc; simp [h] at hne))
-    iDestruct hK395 as [[[[[[[[[[[[[[[[[[[[hsretU hpb0] hpbHi] hcloned] hdecH] hg0] hsaved] hg224] u240] hg248] u984] hg1040] hd32] hg1080a] h1272u] h1280] hucHi] hg1352a] hg1856] hg2296] ha1]
-    v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-    v2_merge_uo [hg224 u240 hg248 u984 u992 hg1040], c.a0, 224, [16, 8, 736, 8, 48, 8] => hg224_824
-    v2_forget64 htagP, (c.a0 + 1896#64) => u1896
-    v2_merge_uo [hg1352a h1800_56 hg1856 u1896], c.a0, 1352, [448, 56, 40, 8] => hg1352_552
-    have hmE := v2_polyEnc_merge_392 (c.a0 + 1904#64) core388 pad4 hcoreL hpadL
-    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hmE
-    iCombine hcoreP hpadP as henc392P; simp only [Nat.reduceAdd]; rw [hmE]
-    iApply (arm2_b410_enc c v u a epb enc core388 pad4 (core388 ++ pad4) dec32 dstRk dstMk ptrDk dCap capDk pa1 sa1 hpb huc hdk2400 hau henc_c hencRes hdecOk vdk hcoreL hpadL rfl h32 (by omega) (by omega) (by omega) (by omega))
-    v2_frame!
-
-private theorem arm2_b394_enc (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (dstRk dstMk ptrDk encCap dCap x25 : BitVec 64) (capDk : Nat)
-    (pb176 u80 enc48 dec32 : List (BitVec 8)) (pa sa : Nat)
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
-    (vdk : VecProps ptrDk u.dk capDk) (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
-    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
-    (hpa_ge : optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 ≤ pa)
-    (hsa_ge : optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 ≤ sa)
-    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa - (optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1))
-    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa - (optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1)) :
-    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa sa ∗
-      Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗
-      U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 capDk) ∗ U0 c.a0 248 736 ∗
-      W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
-      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 394 [.i64 (dstRk >>> 8), .i64 dstRk, .i64 (BitVec.ofNat 64 a.rootKey.length), .i64 u.epoch,
-        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr, .i64 x25] := by
-  v2_unfold; dsimp only [Arm2Saved, W0, U0]
-  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hcloned hencH hdecH hg0 [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
-  have h176 : pb176.length = 176 := by rw [← hpb176_def]; simp [h80, h48, h32]
-  v2_split_uo hg1080, c.a0, 1080, [192, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 960] =>
-    [hg1080a [h1272u [h1280u [h1288u [h1296u [h1304u [h1312u [h1320u [h1328u [h1336u [h1344u hg1352]]]]]]]]]]]
-  iMaterialize h1280u as ⟨%u8rk, %hu8rk, h1280⟩
-  have hrk1 : (writeSlice u8rk 0 [dstRk.truncate 8]).length = 8 := (writeSlice_length_eq (by simp [hu8rk])).trans hu8rk
-  have hrk2 : (writeSlice (writeSlice u8rk 0 [dstRk.truncate 8]) 5
-      (leBytes16 ((((dstRk >>> 8) >>> 32).truncate 32).truncate 16))).length = 8 :=
-    (writeSlice_length_eq (by rw [hrk1]; simp [leBytes16])).trans hrk1
-  have hrk3 : (writeSlice (writeSlice (writeSlice u8rk 0 [dstRk.truncate 8]) 5
-      (leBytes16 ((((dstRk >>> 8) >>> 32).truncate 32).truncate 16))) 7
-      [((dstRk >>> 8) >>> 48).truncate 8]).length = 8 :=
-    (writeSlice_length_eq (by rw [hrk2]; simp)).trans hrk2
-  iCombine hsretU hpb0 hpb176P hpbHi hheap hcloned hencH hdecH hg0 hg160 h192 hg208 hg224 hg248 he48 hg1040 hd32 hg1080a hg1352 as hK394
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK394]; iIntros %K394 %hK394
-  conv => arg -1; pattern spqrStatesFromPb_ir_394.ops; dsimp only [spqrStatesFromPb_ir_394]
-  wp_steps
-  v2_store_s h1280, c.a0 + 1280#64, u8rk, 0; rw [alloca1_sub8_eq]; wp_steps
-  v2_store_s h1280, c.a0 + 1280#64, writeSlice u8rk 0 _, 5
-  v2_store_s h1280, c.a0 + 1280#64, writeSlice (writeSlice u8rk 0 _) 5 _, 7
-  v2_store_s h1280, c.a0 + 1280#64, writeSlice (writeSlice (writeSlice u8rk 0 _) 5 _) 7 _, 1
-  rw [hK394]; clear hK394; iIntros hK394
-  iDestruct hK394 as [[[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hheap] hcloned] hencH] hdecH] hg0] hg160] h192] hg208] hg224] hg248] he48] hg1040] hd32] hg1080a] hg1352]
-  rw [write_u64_b1_w4_h2_b1 u8rk dstRk hu8rk]
-  v2_forget64 h240, (c.a0 + 240#64) => u240; v2_forget64 heCap, (c.a0 + 984#64) => u984
-  iCombine h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u as hucHi
-  have hucHi' : (((((((W0 c.a0 1288 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 1296 (BitVec.ofNat 64 a.macKey.length)) ∗
-      W0 c.a0 1304 dstMk) ∗ W0 c.a0 1312 (BitVec.ofNat 64 a.macKey.length)) ∗ W0 c.a0 1320 (BitVec.ofNat 64 capDk)) ∗
-      W0 c.a0 1328 ptrDk) ∗ W0 c.a0 1336 (BitVec.ofNat 64 u.dk.length)) ∗ W0 c.a0 1344 u.epoch) ⊢
-      Arm2UcHi c.a0 u a dstMk ptrDk capDk := by
-    simp only [Arm2UcHi, sepConj_assoc]; exact Entails.rfl
-  iDestruct (hucHi') with [hucHi] as hucHi
-  v2_term spqrStatesFromPb_ir_394
-  cases henc_c : v.sendingEk with
-  | none =>
-    dsimp only [OptEncHeap]; iDestruct hencH as %heNone; rw [heNone]; wp_br_t
-    v2_forget hpb176P, (c.pbPtr + 8#64), h176 => hpb176u
-    v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-    v2_forget64 h152, (c.a0 + 152#64) => u152; v2_forget64 h192, (c.a0 + 192#64) => u192
-    v2_forget he48, (c.a0 + 992#64), h48 => u992; v2_forget64 h1272u, (c.a0 + 1272#64) => u1272
-    v2_forget64 ha1, c.a1 => ha1u; iMod (arm2_ucHi_to_uninit c.a0 u a dstMk ptrDk capDk) with [hucHi] as u1288
-    v2_merge_u [hg0 u152 hg160 u192], c.a0, [152, 8, 32, 8] => hg0_200
-    v2_merge_uo [hg224 u240 hg248 u984 u992 hg1040], c.a0, 224, [16, 8, 736, 8, 48, 8] => hg224_824
-    v2_merge_uo [hg1080a u1272], c.a0, 1080, [192, 8] => hg1080_200
-    v2_merge_uo [u1288 hg1352], c.a0, 1288, [64, 960] => hg1288_1024
-    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
-      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
-        henc_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
-        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, Bind.bind, Except.bind, Functor.map, Except.map]
-      cases hdc : v.receivingCt1 with
-      | none => rfl
-      | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
-    iApply (arm2_err_401 c v u a dstRk dstMk ptrDk dCap x25 capDk dec32 pa sa ⟨herr_pb, by omega, by omega⟩ vdk h32); v2_frame!
-  | some epb =>
-    dsimp only [OptEncHeap]; iDestruct hencH as ⟨%capE, %hcapE, hcoreE⟩; rcases hcapE with ⟨hc63, rfl⟩
-    wp_br_false (addPState_eq_false_of_lt63 hc63)
-    iApply (arm2_b395_enc c v u a epb dstRk dstMk ptrDk dCap capDk capE pb176 u80 enc48 dec32 pa sa hpb huc hdk2400 hau henc_c hc63 hdecOk vdk h80 h48 h32 hpb176_def hpa_ge hsa_ge hpa_sub hsa_sub)
-    dsimp only [Arm2Saved]; v2_frame!
-
-private theorem arm2_b377_clone_mk (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (bRk bMk dstRk ptrDk encCap dCap : BitVec 64)
-    (cRk cMk capDk : Nat) (pb176 u80 enc48 dec32 : List (BitVec 8)) (pa1 sa1 : Nat)
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (hmax : V1StateAuthMaxOk c.pb ∨ c.physAvail ≤ MAX_MALLOC_REQ)
-    (hpa_ge : statesFromPbPhysNeed c.deps c.pb ≤ c.physAvail)
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
-    (vrk : VecProps bRk a.rootKey cRk) (vmk : VecProps bMk a.macKey cMk) (vdk : VecProps ptrDk u.dk capDk)
-    (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
-    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
-    (hpa1_ge : optAllocPhysCost a.macKey.length + optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 ≤ pa1)
-    (hsa1_ge : optAllocSlotsCost a.macKey.length + optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 ≤ sa1)
-    (hpa1_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa1 - (optAllocPhysCost a.macKey.length + optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1))
-    (hsa1_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa1 - (optAllocSlotsCost a.macKey.length + optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1)) :
-    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa1 sa1 ∗
-      ClonedVecBuf m dstRk a.rootKey ∗ IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m ptrDk u.dk capDk ∗
-      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 88 ∗ W0 c.a0 88 u.epoch ∗ U0 c.a0 96 56 ∗ W0 c.a0 152 (BitVec.ofNat 64 u.dk.length) ∗
-      U0 c.a0 160 32 ∗ W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ U0 c.a0 200 16 ∗
-      W0 c.a0 216 ptrDk ∗ U0 c.a0 224 8 ∗ W0 c.a0 232 bRk ∗
-      W0 c.a0 240 (BitVec.ofNat 64 capDk) ∗ U0 c.a0 248 736 ∗
-      W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗
-      U0 c.a0 1080 1232 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-      c.wp 377 [.i64 (BitVec.ofNat 64 cRk), .i64 bMk, .i64 dstRk, .i64 (BitVec.ofNat 64 cMk),
-        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
-  v2_unfold
-  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hrkC hrkB hmkB hdkB hencH hdecH hg0 h88 hg96 h152 hg160 h192 hg200 h216 hg224 h232 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
-  have hpn_eq : statesFromPbPhysNeed c.deps c.pb = optAllocPhysCost a.rootKey.length + optAllocPhysCost a.macKey.length + optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 := by
-    simp [statesFromPbPhysNeed, hpb, huc, hau, optInlineAuthPhys, inlineAuthPhysCost, Nat.add_assoc]
-  have hauthMax : (a.rootKey.length ≤ MAX_MALLOC_REQ ∧ a.macKey.length ≤ MAX_MALLOC_REQ) ∨ c.physAvail ≤ MAX_MALLOC_REQ := by
-    rcases hmax with h | h
-    · left; simpa [V1StateAuthMaxOk, hpb, huc, hau, OptAuthMaxOk] using h
-    · exact Or.inr h
-  v2_split_uo hg200, c.a0, 200, [8, 8] => [h200u hg208]
-  wp_steps; rw [alloca1_sub8_eq]; wp_steps; dsimp only [spqrStatesFromPb_ir_377]
-  v2_forget64 h88, (c.a0 + 88#64) => u88
-  v2_merge_u [hg0 u88 hg96], c.a0, [88, 8, 56] => hg0_152
-  iCombine hsretU hpb0 hpb176P hpbHi hrkC hrkB hdkB hencH hdecH hg0_152 h152 hg160 h192 hg208 h216 hg224 h232 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK389
-  v2_hide hK389 => K389, hK389_eq
-  have h389 : ∀ dstMk : BitVec 64,
-      (ctx ∗ m.Heap (pa1 - optAllocPhysCost a.macKey.length) (sa1 - optAllocSlotsCost a.macKey.length) ∗
-        ClonedVecBuf m dstMk a.macKey ∗ IteBuf m bMk a.macKey cMk ∗ W0 c.a0 200 dstMk ∗ K389) ⊢
-      c.wp 389 [.i64 (BitVec.ofNat 64 cRk), .i64 dstRk, .i64 (BitVec.ofNat 64 cMk), .i64 bMk,
-        .i64 u.epoch, .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
-    intro dstMk
-    set pa2 := pa1 - optAllocPhysCost a.macKey.length
-    set sa2 := sa1 - optAllocSlotsCost a.macKey.length
-    rw [hK389_eq]; clear hK389_eq; v2_unfold
-    iStart as [#hctx hheap hmkC hmkB h200 [[[[[[[[[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hrkC] hrkB] hdkB] hencH] hdecH] hg0] h152] hg160] h192] hg208] h216] hg224] h232] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]]
-    have h391 : (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-        ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa2 sa2 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
-        IteBuf m bMk a.macKey cMk ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-        ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 capDk) ∗
-        U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗
-        U0 c.a0 1080 1232 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
-        c.wp 391 [.i64 dstRk, .i64 (BitVec.ofNat 64 cMk), .i64 bMk, .i64 u.epoch, .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
-      v2_unfold; iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hcloned hmkB hencH hdecH hg0 hsaved hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
-      wp_steps; dsimp only [spqrStatesFromPb_ir_391]
-      iCombine hsretU hpb0 hpb176P hpbHi hcloned hencH hdecH hg0 hsaved hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK
-      v2_hide hK => K391, hK391_eq
-      v2_opt_dealloc_ite hctx, c.deps, m, bMk, a.macKey, cMk, vmk, pa2, sa2, hmkB, hheap, spqrStatesFromPb_ir_392 => (
-        rw [hK391_eq]; clear hK391_eq
-        iDestruct hK as [[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hcloned] hencH] hdecH] hg0] hsaved] hg224] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]
-        dsimp only [Arm2Saved]; v2_unfold
-        iDestruct hsaved as [h152 [hg160 [h192 [h200 [hg208 h216]]]]]
-        wp_steps; dsimp only [spqrStatesFromPb_ir_393]
-        wp_br_false (addPState_eq_false_of_lt63 (by have := vrk.hle; have := vrk.hc63; omega))
-        iApply (arm2_b394_enc c v u a dstRk dstMk ptrDk encCap dCap bMk capDk pb176 u80 enc48 dec32 pa2 sa2 hpb huc hdk2400 hau hdecOk vdk h80 h48 h32 hpb176_def (by omega) (by omega) (by omega) (by omega))
-        dsimp only [Arm2Saved]; v2_frame!)
-    wp_steps; dsimp only [spqrStatesFromPb_ir_389]
-    v2_forget64 h232, (c.a0 + 232#64) => u232
-    v2_merge_uo [hg224 u232], c.a0, 224, [8, 8] => hg224_16
-    iCombine hsretU hpb0 hpb176P hpbHi hrkC hmkC hmkB hdkB hencH hdecH hg0 h152 hg160 h192 h200 hg208 h216 hg224_16 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK
-    v2_hide hK => K389', hK389'_eq
-    v2_opt_dealloc_ite hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, pa2, sa2, hrkB, hheap, spqrStatesFromPb_ir_390 => (
-      rw [hK389'_eq]; clear hK389'_eq
-      iDestruct hK as [[[[[[[[[[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hrkC] hmkC] hmkB] hdkB] hencH] hdecH] hg0] h152] hg160] h192] h200] hg208] h216] hg224_16] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]
-      iApply (h391); dsimp only [Arm2Cloned, Arm2Saved]; v2_frame!)
-  have hmkMax : a.macKey.length ≠ 0 → a.macKey.length ≤ MAX_MALLOC_REQ := fun hne =>
-    req_le_max_of_phys_avail (physAvail := c.physAvail) (by simp only [hne, optAllocPhysCost, ↓reduceIte] at hpn_eq; omega)
-      (by rcases hauthMax with h | h; exact Or.inl h.2; exact Or.inr h)
-  v2_clone_vec hctx, c.deps, m, bMk, a.macKey, cMk, vmk, pa1, sa1, hheap, hmkB, hK389,
-    (hmkMax (by assumption)), (by omega), (by omega), spqrStatesFromPb_ir_388, spqrStatesFromPb_ir_378, spqrStatesFromPb_ir_379, h389
-
-private theorem arm2_b119_clone (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
-    (a : ProtoAuthenticator) (bRk bMk ptrDk encCap dCap : BitVec 64)
-    (cRk cMk capDk : Nat) (pb176 u80 enc48 dec32 : List (BitVec 8))
-    (hpb : c.pb.innerState = some (.headerSent v))
-    (hmax : V1StateAuthMaxOk c.pb ∨ c.physAvail ≤ MAX_MALLOC_REQ)
-    (hpa_ge : statesFromPbPhysNeed c.deps c.pb ≤ c.physAvail)
-    (hsa_ge : statesFromPbSlotsNeed c.deps c.pb ≤ c.slotsAvail)
-    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
-    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
-    (vrk : VecProps bRk a.rootKey cRk) (vmk : VecProps bMk a.macKey cMk) (vdk : VecProps ptrDk u.dk capDk)
-    (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
-    (hrkLen : word64OfBytesLE (readSlice u80 40 8) 0 = BitVec.ofNat 64 a.rootKey.length)
-    (hmkLen : word64OfBytesLE (readSlice u80 64 8) 0 = BitVec.ofNat 64 a.macKey.length)
-    (hepoch : word64OfBytesLE (readSlice u80 72 8) 0 = u.epoch)
-    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176) :
-    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap c.physAvail c.slotsAvail ∗
-      IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m ptrDk u.dk capDk ∗
-      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 152 ∗ W0 c.a0 152 (BitVec.ofNat 64 u.dk.length) ∗ U0 c.a0 160 56 ∗
-      W0 c.a0 216 ptrDk ∗ U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 capDk) ∗ U0 c.a0 248 656 ∗
-      P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗
-      P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 119 [.i64 bRk, .i64 (BitVec.ofNat 64 cRk), .i64 bMk, .i64 (BitVec.ofNat 64 cMk),
-        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
-  v2_unfold; iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hrkB hmkB hdkB hencH hdecH hg0 h152 hg160 h216 hg224 h240 hg248 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
-  have hpn_eq : statesFromPbPhysNeed c.deps c.pb = optAllocPhysCost a.rootKey.length + optAllocPhysCost a.macKey.length + optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 := by
-    simp [statesFromPbPhysNeed, hpb, huc, hau, optInlineAuthPhys, inlineAuthPhysCost, Nat.add_assoc]
-  have hsn_eq : statesFromPbSlotsNeed c.deps c.pb = optAllocSlotsCost a.rootKey.length + optAllocSlotsCost a.macKey.length + optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 := by
-    simp [statesFromPbSlotsNeed, hpb, huc, hau, optInlineAuthSlots, inlineAuthSlotsCost, Nat.add_assoc]
-  have hauthMax : (a.rootKey.length ≤ MAX_MALLOC_REQ ∧ a.macKey.length ≤ MAX_MALLOC_REQ) ∨ c.physAvail ≤ MAX_MALLOC_REQ := by
-    rcases hmax with h | h
-    · left; simpa [V1StateAuthMaxOk, hpb, huc, hau, OptAuthMaxOk] using h
-    · exact Or.inr h
-  v2_split_u hg0, c.a0, [88, 8, 56] => [hg0a [h88u hg96]]
-  v2_split_uo hg160, c.a0, 160, [32, 8, 16] => [hg160a [h192u hg200]]
-  v2_split_uo hg224, c.a0, 224, [8, 8] => [hg224a h232u]
-  wp_block; conv => arg -1; pattern spqrStatesFromPb_ir_119.ops; dsimp only [spqrStatesFromPb_ir_119]
-  wp_steps
-  v2_load_s hu80, c.a0 + 904#64, u80, 64; v2_load_s hu80, c.a0 + 904#64, u80, 40
-  rw [alloca1_sub8_eq]; wp_steps; v2_load_s hu80, c.a0 + 904#64, u80, 72
-  rw [hrkLen, hmkLen, hepoch]
-  v2_forget hu80, (c.a0 + 904#64), h80 => u904
-  v2_merge_uo [hg248 u904], c.a0, 248, [656, 80] => hg248_736
-  v2_term spqrStatesFromPb_ir_119
-  iCombine hsretU hpb0 hpb176P hpbHi hmkB hdkB hencH hdecH hg0a h88u hg96 h152 hg160a h192u hg200 h216 hg224a h232u h240 hg248_736 heCap he48 hg1040 hd32 hg1080 ha1 as hK377
-  v2_hide hK377 => K377, hK377_eq
-  have h377 : ∀ dstRk : BitVec 64,
-      (ctx ∗ m.Heap (c.physAvail - optAllocPhysCost a.rootKey.length) (c.slotsAvail - optAllocSlotsCost a.rootKey.length) ∗
-        ClonedVecBuf m dstRk a.rootKey ∗ IteBuf m bRk a.rootKey cRk ∗ K377) ⊢
-      c.wp 377 [.i64 (BitVec.ofNat 64 cRk), .i64 bMk, .i64 dstRk, .i64 (BitVec.ofNat 64 cMk),
-        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
-    intro dstRk
-    rw [hK377_eq]; clear hK377_eq; v2_unfold
-    iStart as [#hctx hheap hrkC hrkB [[[[[[[[[[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hmkB] hdkB] hencH] hdecH] hg0] h88] hg96] h152] hg160] h192] hg200] h216] hg224] h232] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]]
-    iApply (arm2_b377_clone_mk c v u a bRk bMk dstRk ptrDk encCap dCap cRk cMk capDk pb176 u80 enc48 dec32 (c.physAvail - optAllocPhysCost a.rootKey.length) (c.slotsAvail - optAllocSlotsCost a.rootKey.length) hpb hmax hpa_ge huc hdk2400 hau hdecOk vrk vmk vdk h80 h48 h32 hpb176_def (by omega) (by omega) (by omega) (by omega))
-    v2_frame!
-  have hrkMax : a.rootKey.length ≠ 0 → a.rootKey.length ≤ MAX_MALLOC_REQ := fun hne =>
-    req_le_max_of_phys_avail (physAvail := c.physAvail) (by simp only [hne, optAllocPhysCost, ↓reduceIte] at hpn_eq; omega)
-      (by rcases hauthMax with h | h; exact Or.inl h.1; exact Or.inr h)
-  v2_clone_vec hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, c.physAvail, c.slotsAvail, hheap, hrkB, hK377,
-    (hrkMax (by assumption)), (by omega), (by omega), spqrStatesFromPb_ir_376, spqrStatesFromPb_ir_120, spqrStatesFromPb_ir_121, h377
 
 private theorem arm2_b205_err (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
     (ptrDk encCap dCap x26 x25 : BitVec 64) (capDk : Nat) (enc48 dec32 : List (BitVec 8))
@@ -1390,255 +304,770 @@ private theorem arm2_b205_err (v : V1State.Chunked.HeaderSent) (u : V1State.Unch
       U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗
       P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 205 [.i64 dCap, .i64 x26, .i64 c.sretPtr, .i64 x25, .i64 c.pbPtr] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hdkB hencH hdecH hg0 h216 hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
+  v2_unfold
+  iStart as [[#hctx [hsretU [hpbAll hheap]]] hdkB hencH hdecH
+    hg0 h216 hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
   iMod (iteBuf_to_uninit m ptrDk u.dk capDk vdk) with [hdkB] as hdkD
-  wp_steps; dsimp only [spqrStatesFromPb_ir_205]
+  v2_step_br spqrStatesFromPb_ir_205
   by_cases hc : capDk = 0
   · simp only [hc, ↓reduceIte]; iDestruct hdkD as _; wp_br_t
-    wp_steps; dsimp only [spqrStatesFromPb_ir_302]; wp_jump
-    v2_forget64 h216, (c.a0 + 216#64) => u216; v2_forget64 h240, (c.a0 + 240#64) => u240
-    v2_merge_u [hg0 u216 hg224 u240 hg248], c.a0, [216, 8, 16, 8, 736] => hg0_984
-    iApply (arm2_err_184 c v encCap dCap _ x26 x25 enc48 dec32 .stateDecode c.physAvail c.slotsAvail ⟨herr, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr x26 x25 c.hsret)); v2_frame!
+    v2_step_jmp spqrStatesFromPb_ir_302
+    v2_reclaim [hg0 h216 hg224 h240 hg248] => hg0_984
+    iApply (arm2_err_184 c v encCap dCap _ x26 x25 enc48 dec32 .stateDecode c.physAvail c.slotsAvail
+      ⟨herr, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr x26 x25 c.hsret))
+    v2_frame!
   · simp only [hc, ↓reduceIte]; iDestruct hdkD as [hu hblk]
     wp_br_false (ofNat64_beq_zero_false vdk.hc63 hc)
     v2_split_u hg0, c.a0, [192, 8, 16] => [hg0a [h192u hg200]]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_206]; wp_jump
-    iCombine hsretU hpbAll hencH hdecH hg0a h192u hg200 h216 hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK392
-    wp_steps; v2_dealloc hctx, c.deps, ptrDk, capDk, c.physAvail, c.slotsAvail, hu, hblk, hheap, vdk.hne
-    wp_steps; dsimp only [spqrStatesFromPb_ir_392]; wp_jump
-    iDestruct hK392 as [[[[[[[[[[[[[[[[hsretU hpbAll] hencH] hdecH] hg0a] h192u] hg200] h216] hg224] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_393]; wp_br_t
+    v2_step_jmp spqrStatesFromPb_ir_206
+    v2_auto_ops spqrStatesFromPb_ir_392
+    v2_dealloc hctx, c.deps, ptrDk, capDk, c.physAvail, c.slotsAvail, hu, hblk, hheap, vdk.hne
+    v2_auto_steps; v2_term spqrStatesFromPb_ir_392; v2_jump_fast
+    v2_step_br spqrStatesFromPb_ir_393; wp_br_t
     iMaterialize ha1 as ⟨%a1bs, %ha1len, ha1⟩
-    iDestruct (Entails.of_eq (show ptsTo c.a1 .full a1bs = ptsTo c.a1 .full (leBytes64 (word64OfBytesLE a1bs 0)) from
+    iDestruct (Entails.of_eq (show ptsTo c.a1 .full a1bs =
+      ptsTo c.a1 .full (leBytes64 (word64OfBytesLE a1bs 0)) from
       congrArg _ (leBytes64_word64_exact a1bs ha1len))) with [ha1] as ha1
-    wp_steps; rw [alloca1_sub8_eq]; wp_steps; dsimp only [spqrStatesFromPb_ir_400]; wp_jump
-    v2_forget64 ha1, c.a1 => ha1u; v2_forget64 h192u, (c.a0 + 192#64) => u192
-    v2_forget64 h216, (c.a0 + 216#64) => u216; v2_forget64 h240, (c.a0 + 240#64) => u240
-    v2_merge_u [hg0a u192 hg200 u216 hg224 u240 hg248], c.a0, [192, 8, 16, 8, 16, 8, 736] => hg0_984
-    iApply (arm2_err_184 c v encCap dCap _ x26 _ enc48 dec32 .stateDecode c.physAvail c.slotsAvail ⟨herr, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr x26 _ c.hsret)); v2_frame!
+    v2_step_jmp spqrStatesFromPb_ir_400
+    v2_reclaim [ha1] => ha1u
+    v2_reclaim [hg0a h192u hg200 h216 hg224 h240 hg248] => hg0_984
+    iApply (arm2_err_184 c v encCap dCap _ x26 _ enc48 dec32 .stateDecode c.physAvail c.slotsAvail
+      ⟨herr, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr x26 _ c.hsret))
+    v2_frame!
 
-private abbrev Arm2UcSpec (m : MallocngIface onExit pl) (v : V1State.Chunked.HeaderSent)
-    (u80 : List (BitVec 8)) (ucHeap : SepProp) : Prop :=
-  match v.uc with
-  | none => word64OfBytesLE (readSlice u80 0 8) 0 = vecNoneNicheWord ∧ ucHeap = emp
-  | some u => ∃ (cDk : Nat) (bDk : BitVec 64),
-      VecProps bDk u.dk cDk ∧
-      word64OfBytesLE (readSlice u80 0 8) 0 = BitVec.ofNat 64 cDk ∧
-      word64OfBytesLE (readSlice u80 8 8) 0 = bDk ∧
-      word64OfBytesLE (readSlice u80 16 8) 0 = BitVec.ofNat 64 u.dk.length ∧
-      word64OfBytesLE (readSlice u80 72 8) 0 = u.epoch ∧
-      (match u.auth with
-       | none => word64OfBytesLE (readSlice u80 24 8) 0 = vecNoneNicheWord ∧ ucHeap = IteBuf m bDk u.dk cDk
-       | some a => ∃ (cRk cMk : Nat) (bRk bMk : BitVec 64),
-           VecProps bRk a.rootKey cRk ∧ VecProps bMk a.macKey cMk ∧
-           word64OfBytesLE (readSlice u80 24 8) 0 = BitVec.ofNat 64 cRk ∧
-           word64OfBytesLE (readSlice u80 32 8) 0 = bRk ∧
-           word64OfBytesLE (readSlice u80 40 8) 0 = BitVec.ofNat 64 a.rootKey.length ∧
-           word64OfBytesLE (readSlice u80 48 8) 0 = BitVec.ofNat 64 cMk ∧
-           word64OfBytesLE (readSlice u80 56 8) 0 = bMk ∧
-           word64OfBytesLE (readSlice u80 64 8) 0 = BitVec.ofNat 64 a.macKey.length ∧
-           ucHeap = (IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m bDk u.dk cDk))
+private theorem arm2_ok_412 (dstRk dstMk ptrDk : BitVec 64) (capDk cap0 : Nat)
+    (a : ProtoAuthenticator) (u : V1State.Unchunked.EkSent)
+    (enc : PolyEncoder) (core388 pad4 : List (BitVec 8))
+    (dec : PolyDecoder) (mid376 : List (BitVec 8))
+    (wDone : BitVec 64) (enc392 dec400 : List (BitVec 8)) (pa sa : Nat)
+    (hres : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb =
+      .ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩))
+    (vdk : VecProps ptrDk u.dk capDk)
+    (hcore : core388.length = 388) (hpad4 : pad4.length = 4) (hmid : mid376.length = 376)
+    (hwDone : wDone.truncate 8 = if dec.isComplete then 1#8 else 0#8)
+    (henc392_def : core388 ++ pad4 = enc392)
+    (hdec400_def : leBytes64 (BitVec.ofNat 64 cap0) ++ mid376 ++
+      leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone = dec400)
+    (hpa : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa)
+    (hsa : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa) :
+    (c.base pa sa ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
+      PolyDecCoreHeap m.Block dec cap0 mid376 ∗
+      ptsToUninit c.a0 96 ∗ W0 c.a0 96 (polyEncTag64 enc) ∗ U0 c.a0 104 48 ∗
+      Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 1056 ∗ W0 c.a0 1280 dstRk ∗
+      U0 c.a0 1288 120 ∗ P0 c.a0 1408 enc392 ∗ U0 c.a0 1800 96 ∗
+      P0 c.a0 1896 dec400 ∗ U0 c.a0 2296 16 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 412 [.i64 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 0 1).headD 0#8))),
+        .i64 (BitVec.ofNat 64 cap0), .i64 c.sretPtr, .i64 u.epoch, .i64 (BitVec.ofNat 64 capDk)] := by
+  v2_unfold; dsimp only [Arm2Saved, W0, U0]
+  iStart as [[#hctx [hsretU [hpb hheap]]] hcoreE hcloned hcoreD
+    hg0 h96 hg104 [h152 [hg160 [h192 [h200 [hg208 h216]]]]]
+    hg224 h1280 hg1288 henc392 hg1800 hdec400 hg2296 ha1]
+  have henc392_len : enc392.length = 392 := by rw [← henc392_def]; simp [hcore, hpad4]
+  have hdec400_len : dec400.length = 400 := by rw [← hdec400_def]; simp [hmid]
+  v2_split_u hg0, c.a0, [8, 16, 72] => [hg0a [h8u hg24]]
+  v2_split_uo hg104, c.a0, 104, [36, 4, 8] => [hg104a [h140u hg144]]
+  v2_split_uo hg160, c.a0, 160, [8, 12, 4, 8] => [h160u [hg168 [h180u h184u]]]
+  v2_split_uo hg224, c.a0, 224,
+    [8, 8, 8, 328, 8, 24, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 24, 8, 16, 376] =>
+    [hg224a [h232u [hg240 [hs100u [hg576 [h584u [h608u [h616u [h632u [h648u [h664u [h680u [h696u
+      [h712u [h728u [h744u [h760u [h776u [h792u [h808u [h824u [h840u [hg848 [h856u [h880u [h888u hg904a]]]]]]]]]]]]]]]]]]]]]]]]]]
+  iMaterialize h584u as ⟨%u250lo, %hu250lo, h584⟩
+  iMaterialize h608u as ⟨%u250m, %hu250m, h608⟩
+  iMaterialize h856u as ⟨%u360lo, %hu360lo, h856⟩
+  iMaterialize h880u as ⟨%u360m, %hu360m, h880⟩
+  iMaterialize h888u as ⟨%u360hi, %hu360hi, h888⟩
+  have hsp72 : ptsTo (c.a0 + 1896#64) .full dec400 =
+      (ptsTo (c.a0 + 1896#64) .full (dec400.take 72) ∗
+       ptsTo (c.a0 + 1968#64) .full (readSlice dec400 72 328)) := by
+    have hcat : dec400.take 72 ++ readSlice dec400 72 328 = dec400 := by
+      unfold readSlice
+      rw [show (dec400.drop 72).take 328 = dec400.drop 72 from List.take_of_length_le (by simp [hdec400_len]),
+        List.take_append_drop]
+    conv_lhs => rw [← hcat, ptsTo_append (by simp [hdec400_len, readSlice_length (by omega : 72 + 328 ≤ dec400.length)])]
+    rw [List.length_take, hdec400_len, Nat.min_eq_left (by decide)]
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
+  rw [hsp72]; iDestruct hdec400 as [hdec72 hdec_hi]
+  v2_auto_ops spqrStatesFromPb_ir_412
+  v2_memcpy hctx, c.deps, (readSlice dec400 72 328), hs100u, hdec_hi,
+    (by simp [readSlice_length (by omega : 72 + 328 ≤ dec400.length)]),
+    (add_ofNat_bound c.hab0 (by decide) (by decide)),
+    (add_ofNat_bound c.hab0 (by decide) (by decide))
+  iIntros %_mc [hs100P [hdec_hi %_hmc]]
+  v2_auto_steps; v2_term spqrStatesFromPb_ir_412; v2_jump_fast
+  v2_step_jmp spqrStatesFromPb_ir_413
+  have htk : ∀ o n, o + n ≤ 72 → readSlice (dec400.take 72) o n = readSlice dec400 o n := fun o n ho => by
+    unfold readSlice; rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  have hsp40 : ptsTo (c.a0 + 1896#64) .full (dec400.take 72) =
+      (ptsTo (c.a0 + 1896#64) .full (dec400.take 40) ∗
+       ptsTo (c.a0 + 1936#64) .full ((dec400.take 72).drop 40)) := by
+    have hcat : dec400.take 40 ++ (dec400.take 72).drop 40 = dec400.take 72 := by
+      have h1 : (dec400.take 72).take 40 = dec400.take 40 := by rw [List.take_take]; rfl
+      rw [← h1, List.take_append_drop]
+    conv_lhs => rw [← hcat, ptsTo_append (by simp [hdec400_len])]
+    rw [List.length_take, hdec400_len, Nat.min_eq_left (by decide)]
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
+  rw [hsp40]; iDestruct hdec72 as [hs770 hdec_mid]
+  v2_reclaim [hg0a h8u hg24 h96 hg104a] => hg0_140
+  v2_reclaim [hg144 h152] => hg144_16
+  v2_reclaim [h192 h200] => hg192_16
+  v2_reclaim [h216 hg224a] => hg216_16
+  v2_reclaim [hg904a h1280 hg1288 henc392 hg1800] => hg904_992
+  v2_reclaim [hdec_mid hdec_hi hg2296] => hg1936_376
+  rw [htk 8 8 (by decide), htk 40 8 (by decide), htk 49 16 (by decide), htk 24 16 (by decide),
+    htk 64 8 (by decide), htk 48 1 (by decide), htk 16 8 (by decide)]
+  have h584p := v2_copy23_take23 u250lo dec400 49 hu250lo (by omega)
+  have h856p := v2_copy23_take23 u360lo enc392 129 hu360lo (by omega)
+  have h888p := v2_copy15_rev u360hi enc392 105 hu360hi (by omega)
+  set b584 := writeSlice (writeSlice u250lo 0 (leBytes128 (word128OfBytesLE (readSlice dec400 49 16) 0)))
+    15 (leBytes64 (word64OfBytesLE (readSlice dec400 64 8) 0))
+  set b856 := writeSlice (writeSlice u360lo 0 (leBytes128 (word128OfBytesLE (readSlice enc392 129 16) 0)))
+    15 (leBytes64 (word64OfBytesLE (readSlice enc392 144 8) 0))
+  set b888 := writeSlice (writeSlice u360hi 7 (leBytes64 (word64OfBytesLE (readSlice enc392 112 8) 0)))
+    0 (leBytes64 (word64OfBytesLE (readSlice enc392 105 8) 0))
+  set s250 := b584 ++ u250m ++ readSlice enc392 152 232
+  set s360 := b856 ++ u360m ++ b888
+  have hs250_l : s250.length = 264 := by
+    simp [s250, h584p.1, hu250m, readSlice_length (by omega : 152 + 232 ≤ enc392.length)]
+  have hs360_l : s360.length = 48 := by simp [s360, h856p.1, hu360m, h888p.1]
+  iCombine h584 h608 h616u h632u as hs250_1
+  iCombine h648u h664u h680u h696u as hs250_2
+  iCombine h712u h728u h744u h760u as hs250_3
+  iCombine h776u h792u h808u h824u h840u as hs250_4
+  simp only [sepConj_assoc]
+  iCombine hs250_3 hs250_4 as hs250_34
+  iCombine hs250_2 hs250_34 as hs250_234
+  iCombine hs250_1 hs250_234 as hs250_raw
+  iDestruct (v2_merge_s250_24_8_L c.a0 b584 u250m enc392 152 h584p.1 hu250m (by omega))
+    with [hs250_raw] as hs250P
+  iCombine h880 h888 as hs360_b; iCombine h856 hs360_b as hs360_raw
+  iDestruct (v2_stage_merge_s360 c.a0 b856 u360m b888 h856p.1 hu360m h888p.1)
+    with [hs360_raw] as hs360P
+  have hrm : ∀ o n, o + n ≤ 376 → readSlice dec400 (8 + o) n = readSlice mid376 o n := fun o n ho => by
+    rw [← hdec400_def]; exact v2_dec400_readSlice_mid cap0 dec.ptsNeeded mid376 wDone hmid o n ho
+  have hs100_eq : readSlice dec400 72 328 =
+      mid376.drop 64 ++ leBytes64 (BitVec.ofNat 64 dec.ptsNeeded) ++ leBytes64 wDone := by
+    rw [← hdec400_def]; exact v2_dec400_s100_eq cap0 dec.ptsNeeded mid376 wDone hmid
+  have ht32_bbc : (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8))).truncate 32 =
+      BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, BitVec.zeroExtend, hi]
+  rw [ht32_bbc]; simp only [show BitVec.zeroExtend 64 4#32 = 4#64 from rfl]
+  iApply (wp_ok_429 c.deps c.allocaBase c.pbPtr c.sretPtr
+    _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (leBytes32 (BitVec.zeroExtend 32 ((readSlice dec400 48 1).headD 0#8)))
+    (word64OfBytesLE (readSlice dec400 40 8) 0)
+    (leBytes32 (BitVec.zeroExtend 32 ((readSlice enc392 128 1).headD 0#8)))
+    (BitVec.ofNat 64 a.macKey.length) (word64OfBytesLE (readSlice dec400 8 8) 0) dstRk
+    (readSlice dec400 72 328) s250 s360 (dec400.take 40) (BitVec.ofNat 64 a.macKey.length)
+    (PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
+      PolyDecCoreHeap m.Block dec cap0 mid376)
+    c.pb c.physAvail c.slotsAvail pa sa
+    c.hab c.hsret (leBytes32_length _) (leBytes32_length _) (readSlice_length (by omega))
+    hs250_l hs360_l (by simp [hdec400_len]) hpa hsa ?_)
+  · iSplitL []; · iExact #hctx
+    iFrame [hsretU hpb hheap]
+    dsimp only [V2OkStageGaps, V2OkStageOwn]
+    iFrame [hg0_140 hg144_16 hg168 hg192_16 hg216_16 hg240 hg576 hg848 hg904_992 hg1936_376]
+    iFrame [h140u h160u h180u h184u hg208 h232u hs100P hs250P hs360P hs770 ha1]
+    iFrame [hcoreE hcloned hcoreD]
+  · rw [hres, ← sepConj_assoc]
+    refine Entails.trans (AtomSep.sepConj_mono_left _
+      (v2_sret_pack_enc008 m.Block c.sretPtr _ _ _ _ _ _ _ _ _ _ _ _ enc core388 pad4
+        c.hsret hs250_l hs360_l hcore hpad4
+        (by dsimp only [mkOk429Regs]; cases h : enc.s <;> simp [polyEncTag64, polyEncTag32, h]) ?_)) ?_
+    · rw [henc392_def]
+      have hs250_d : s250.drop 32 = readSlice enc392 152 232 := by
+        dsimp only [s250]
+        rw [List.drop_append, List.drop_of_length_le (by simp [h584p.1, hu250m]),
+          show (b584 ++ u250m).length = 32 by simp [h584p.1, hu250m], Nat.sub_self,
+          List.drop_zero, List.nil_append]
+      have hr23 : s360.take 23 = readSlice enc392 129 23 := by
+        dsimp only [s360]; rw [List.append_assoc, List.take_append_of_le_length (by omega), h856p.2]
+      have hr15 : readSlice s360 32 15 = readSlice enc392 105 15 := by
+        dsimp only [s360]; unfold readSlice
+        rw [List.drop_append, List.drop_of_length_le (by simp [h856p.1, hu360m]),
+          show (b856 ++ u360m).length = 32 by simp [h856p.1, hu360m], Nat.sub_self,
+          List.drop_zero, List.nil_append, h888p.2]; rfl
+      exact v2_sretBytes010_190_of_enc392 _ enc392 s250 s360 henc392_len hs250_d hr23 hr15
+        (v2_x9_shl8_of_readSlice enc392 (by omega)) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        (v2_x28_take7_of_readSlice enc392 80 (by omega)) rfl rfl rfl rfl
+    · have hs250_t23 : s250.take 23 = readSlice mid376 41 23 := by
+        dsimp only [s250]
+        rw [List.append_assoc, List.take_append_of_le_length (by omega), h584p.2, hrm 41 23 (by decide)]
+      have hrk := pack_cloned_byteVec m (c.sretPtr + 0x198#64) dstRk a.rootKey (add_ofNat_bound c.hsret (by decide))
+      have hmk := pack_cloned_byteVec m (c.sretPtr + 0x1b0#64) dstMk a.macKey (add_ofNat_bound c.hsret (by decide))
+      have hdk := pack_byteVec_hdr m (c.sretPtr + 0x1c8#64) u.dk capDk ptrDk
+        (add_ofNat_bound c.hsret (by decide)) vdk.hle vdk.hc63 vdk.hne vdk.hbnd
+      have hdec := pack_polyDecoder_from_sret_v2 m c.sretPtr 0x1e8 dec cap0 mid376
+        (readSlice dec400 72 328) s250 (leBytes32 (BitVec.zeroExtend 32 ((readSlice dec400 48 1).headD 0#8)))
+        (word64OfBytesLE (readSlice dec400 8 8) 0) (word64OfBytesLE (readSlice dec400 16 8) 0)
+        (word64OfBytesLE (readSlice dec400 40 8) 0) wDone (word128OfBytesLE (readSlice dec400 24 16) 0)
+        (add_ofNat_bound c.hsret (by decide)) hmid hwDone hs100_eq hs250_t23
+        (by rw [hrm 0 8 (by decide), leBytes64_word64_readSlice8 mid376 0 (by omega)])
+        (by rw [hrm 8 8 (by decide), leBytes64_word64_readSlice8 mid376 8 (by omega)])
+        (by rw [hrm 16 16 (by decide), leBytes128_word128_readSlice16 mid376 16 (by omega)])
+        (by rw [hrm 32 8 (by decide), leBytes64_word64_readSlice8 mid376 32 (by omega)])
+        (by rw [hrm 40 1 (by decide)]; exact v2_leBytes32_getD0_readSlice1 mid376 40 (by omega))
+      simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hrk hmk hdk hdec
+      dsimp only [Arm2Cloned, IteBuf, StatesResultOwn, StatesOwn,
+        ChunkedHeaderSentOwn, UnchunkedEkSentOwn, AuthenticatorOwn, Authenticator.fromPb, mkOk429Regs]
+      iStart as [[h00 [hencOwn [h198 [h1a0 [h1a8 [h1b0 [h1b8 [h1c0 [h1c8 [h1d0 [h1d8 [h1e0
+        [h1e8 [h1f0 [h1f8 [h200 [h210 [h218 [h230 h378]]]]]]]]]]]]]]]]]]] [[hrkC [hmkC hdkB]] hcoreD]]
+      iDestruct (hdec) with [h1e8 h1f0 h1f8 h200 h210 h218 h230 hcoreD] as hdecOwn
+      simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at *
+      iDestruct (hrk) with [h198 h1a0 h1a8 hrkC] as hrkOwn
+      iDestruct (hmk) with [h1b0 h1b8 h1c0 hmkC] as hmkOwn
+      iDestruct (hdk) with [h1c8 h1d0 h1d8 hdkB] as hdkOwn
+      iExists (dec400.take 40)
+      iSplitL []; · iPureIntro; exact ⟨c.hsret, by simp [hdec400_len]⟩
+      iFrame [h00 h378]
+      iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
+      iFrame [hencOwn hdecOwn]
+      iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
+      iFrame [hdkOwn h1e0]
+      iSplitL []; · iPureIntro; exact add_ofNat_bound c.hsret (by decide)
+      iFrame!
 
-private theorem arm2_flatten_uc (m : MallocngIface onExit pl) (pbPtr : BitVec 64) (v : V1State.Chunked.HeaderSent) :
-    OptUnchunkedEkSentPBOwn m.Block (pbPtr + 8#64) .full v.uc ⊢
-      ∃ₛ u80 : List (BitVec 8), ∃ₛ ucHeap : SepProp,
-        ⌜u80.length = 80 ∧ Arm2UcSpec m v u80 ucHeap⌝ ∗ ptsTo (pbPtr + 8#64) .full u80 ∗ ucHeap := by
-  have hrs3 : ∀ (w0 w1 w2 : BitVec 64) (r : List (BitVec 8)),
-      word64OfBytesLE (readSlice ((leBytes64 w0 ++ leBytes64 w1 ++ leBytes64 w2) ++ r) 0 8) 0 = w0 ∧
-      word64OfBytesLE (readSlice ((leBytes64 w0 ++ leBytes64 w1 ++ leBytes64 w2) ++ r) 8 8) 0 = w1 ∧
-      word64OfBytesLE (readSlice ((leBytes64 w0 ++ leBytes64 w1 ++ leBytes64 w2) ++ r) 16 8) 0 = w2 := fun w0 w1 w2 r => by
-    refine ⟨?_, ?_, ?_⟩
-    · simp only [List.append_assoc]; exact word64_readSlice_0_leBytes64 _ _
-    · rw [List.append_assoc (leBytes64 w0 ++ leBytes64 w1)]; exact word64_readSlice_8_leBytes64 _ _ _
-    · exact word64_readSlice_16_leBytes64 _ _ _ _
-  cases huc : v.uc with
-  | none =>
-    simp only [OptUnchunkedEkSentPBOwn, Arm2UcSpec, huc]
-    iStart as ⟨%tail, %hp, hnic, htlP⟩; dsimp only [ptsToU64]
-    iCombine hnic htlP as h80
-    rw [show (ptsTo (pbPtr + 8#64) .full (leBytes64 vecNoneNicheWord) ∗ ptsTo ((pbPtr + 8#64) + 8#64) .full tail) =
-      ptsTo (pbPtr + 8#64) .full (leBytes64 vecNoneNicheWord ++ tail) by rw [ptsTo_append (by simp [hp.2]), leBytes64_length]]
-    iExists (leBytes64 vecNoneNicheWord ++ tail); iExists emp
-    iSplitL []; · iPureIntro; exact ⟨by simp [hp.2], word64_readSlice_0_leBytes64 _ _, rfl⟩
-    iFrame!
-  | some u =>
-    dsimp only [OptUnchunkedEkSentPBOwn, UnchunkedEkSentPBOwn, huc]
-    iStart as [%_hb [hdk [hauth hep]]]
-    iDestruct (v2_unpack_byteVec m (pbPtr + 8#64) u.dk) with [hdk] as ⟨%cDk, %bDk, %vdk, hdkC, hdkP, hdkL, hdkB⟩
-    iCombine hdkC hdkP hdkL as hdk24; rw [v2_merge_vec24]; dsimp only [ptsToU64]
-    set b24 := leBytes64 (BitVec.ofNat 64 cDk) ++ leBytes64 bDk ++ leBytes64 (BitVec.ofNat 64 u.dk.length)
-    have hb24 : b24.length = 24 := by simp [b24]
-    cases hau : u.auth with
-    | none =>
-      simp only [OptProtoAuthenticatorOwn]; iDestruct hauth as ⟨%t40, %hp, haNic, haT⟩; dsimp only [ptsToU64]
-      iCombine haNic haT as ha48
-      rw [show (ptsTo ((pbPtr + 8#64) + 24#64) .full (leBytes64 vecNoneNicheWord) ∗ ptsTo (((pbPtr + 8#64) + 24#64) + 8#64) .full t40) =
-        ptsTo ((pbPtr + 8#64) + 24#64) .full (leBytes64 vecNoneNicheWord ++ t40) by rw [ptsTo_append (by simp [hp.2]), leBytes64_length]]
-      set a48 := leBytes64 vecNoneNicheWord ++ t40
-      have ha48L : a48.length = 48 := by simp [a48, hp.2]
-      iCombine hdk24 ha48 hep as hall80
-      have hm80 : ((ptsTo (pbPtr + 8#64) .full b24 ∗ ptsTo ((pbPtr + 8#64) + 24#64) .full a48) ∗
-          ptsTo ((pbPtr + 8#64) + 72#64) .full (leBytes64 u.epoch)) = ptsTo (pbPtr + 8#64) .full (b24 ++ a48 ++ leBytes64 u.epoch) := by
-        have h1 := merge_pts_off (base := pbPtr + 8#64) (o1 := 0) (o2 := 24) (n1 := 24) (n2 := 48) b24 a48 hb24 ha48L
-        have h2 := merge_pts_off (base := pbPtr + 8#64) (o1 := 0) (o2 := 72) (n1 := 72) (n2 := 8) (b24 ++ a48) (leBytes64 u.epoch) (by simp [hb24, ha48L]) (leBytes64_length _)
-        simp only [BitVec.add_zero] at h1 h2; rw [h1, h2]
-      rw [hm80]; iExists (b24 ++ a48 ++ leBytes64 u.epoch); iExists (IteBuf m bDk u.dk cDk)
-      iSplitL []
-      · iPureIntro; refine ⟨by simp [hb24, ha48L], ?_⟩
-        simp only [Arm2UcSpec, huc]
-        have hd := hrs3 (BitVec.ofNat 64 cDk) bDk (BitVec.ofNat 64 u.dk.length) (a48 ++ leBytes64 u.epoch)
-        rw [← List.append_assoc] at hd
-        refine ⟨cDk, bDk, vdk, hd.1, hd.2.1, hd.2.2, ?_, ?_⟩
-        · rw [readSlice_append_right (by simp [hb24, ha48L]), show (b24 ++ a48).length = 72 by simp [hb24, ha48L], Nat.sub_self]
-          exact word64_readSlice_0_leBytes64 _ []
-        · simp only [hau]; refine ⟨?_, trivial⟩
-          rw [List.append_assoc, readSlice_append_right (by omega), hb24, Nat.sub_self]
-          dsimp only [a48]; rw [List.append_assoc]; exact word64_readSlice_0_leBytes64 _ _
-      · iFrame!
-    | some a =>
-      simp only [OptProtoAuthenticatorOwn, ProtoAuthenticatorOwn]; iDestruct hauth as [%_ha [hrk hmk]]
-      iDestruct (v2_unpack_byteVec m ((pbPtr + 8#64) + 24#64) a.rootKey) with [hrk] as ⟨%cRk, %bRk, %vrk, hrkC, hrkP, hrkL, hrkB⟩
-      iDestruct (v2_unpack_byteVec m (((pbPtr + 8#64) + 24#64) + 24#64) a.macKey) with [hmk] as ⟨%cMk, %bMk, %vmk, hmkC, hmkP, hmkL, hmkB⟩
-      iCombine hrkC hrkP hrkL as hrk24; rw [v2_merge_vec24]
-      iCombine hmkC hmkP hmkL as hmk24; rw [v2_merge_vec24]; simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
-      set r24 := leBytes64 (BitVec.ofNat 64 cRk) ++ leBytes64 bRk ++ leBytes64 (BitVec.ofNat 64 a.rootKey.length)
-      set m24 := leBytes64 (BitVec.ofNat 64 cMk) ++ leBytes64 bMk ++ leBytes64 (BitVec.ofNat 64 a.macKey.length)
-      have hr24 : r24.length = 24 := by simp [r24]
-      have hm24 : m24.length = 24 := by simp [m24]
-      have hm80 : (((ptsTo (pbPtr + 8#64) .full b24 ∗ ptsTo (pbPtr + 32#64) .full r24) ∗
-          ptsTo (pbPtr + 56#64) .full m24) ∗ ptsTo (pbPtr + 80#64) .full (leBytes64 u.epoch)) =
-          ptsTo (pbPtr + 8#64) .full (b24 ++ r24 ++ m24 ++ leBytes64 u.epoch) := by
-        have h1 := merge_pts_off (base := pbPtr) (o1 := 8) (o2 := 32) (n1 := 24) (n2 := 24) b24 r24 hb24 hr24
-        have h2 := merge_pts_off (base := pbPtr) (o1 := 8) (o2 := 56) (n1 := 48) (n2 := 24) (b24 ++ r24) m24 (by simp [hb24, hr24]) hm24
-        have h3 := merge_pts_off (base := pbPtr) (o1 := 8) (o2 := 80) (n1 := 72) (n2 := 8) (b24 ++ r24 ++ m24) (leBytes64 u.epoch) (by simp [hb24, hr24, hm24]) (leBytes64_length _)
-        rw [h1, h2, h3]
-      iCombine hdk24 hrk24 hmk24 hep as hall80; rw [hm80]
-      iExists (b24 ++ r24 ++ m24 ++ leBytes64 u.epoch)
-      iExists (IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m bDk u.dk cDk)
-      iSplitL []
-      · iPureIntro; refine ⟨by simp [hb24, hr24, hm24], ?_⟩
-        simp only [Arm2UcSpec, huc]
-        have hd := hrs3 (BitVec.ofNat 64 cDk) bDk (BitVec.ofNat 64 u.dk.length) (r24 ++ m24 ++ leBytes64 u.epoch)
-        have hr := hrs3 (BitVec.ofNat 64 cRk) bRk (BitVec.ofNat 64 a.rootKey.length) (m24 ++ leBytes64 u.epoch)
-        have hm := hrs3 (BitVec.ofNat 64 cMk) bMk (BitVec.ofNat 64 a.macKey.length) (leBytes64 u.epoch)
-        have hcat1 : b24 ++ (r24 ++ m24 ++ leBytes64 u.epoch) = b24 ++ r24 ++ m24 ++ leBytes64 u.epoch := by simp [List.append_assoc]
-        have hcat2 : b24 ++ (r24 ++ (m24 ++ leBytes64 u.epoch)) = b24 ++ r24 ++ m24 ++ leBytes64 u.epoch := by simp [List.append_assoc]
-        have hcat3 : (b24 ++ r24) ++ (m24 ++ leBytes64 u.epoch) = b24 ++ r24 ++ m24 ++ leBytes64 u.epoch := by simp [List.append_assoc]
-        rw [hcat1] at hd
-        refine ⟨cDk, bDk, vdk, hd.1, hd.2.1, hd.2.2, ?_, ?_⟩
-        · rw [readSlice_append_right (by simp [hb24, hr24, hm24]), show (b24 ++ r24 ++ m24).length = 72 by simp [hb24, hr24, hm24], Nat.sub_self]
-          exact word64_readSlice_0_leBytes64 _ []
-        · simp only [hau]; refine ⟨cRk, cMk, bRk, bMk, vrk, vmk, ?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
-          · rw [← hcat2, readSlice_append_right (by omega), hb24, Nat.sub_self]; exact hr.1
-          · rw [← hcat2, readSlice_append_right (by omega), hb24, show 32 - 24 = 8 from rfl]; exact hr.2.1
-          · rw [← hcat2, readSlice_append_right (by omega), hb24, show 40 - 24 = 16 from rfl]; exact hr.2.2
-          · rw [← hcat3, readSlice_append_right (by simp [hb24, hr24]), show (b24 ++ r24).length = 48 by simp [hb24, hr24], Nat.sub_self]; exact hm.1
-          · rw [← hcat3, readSlice_append_right (by simp [hb24, hr24]), show (b24 ++ r24).length = 48 by simp [hb24, hr24], show 56 - 48 = 8 from rfl]; exact hm.2.1
-          · rw [← hcat3, readSlice_append_right (by simp [hb24, hr24]), show (b24 ++ r24).length = 48 by simp [hb24, hr24], show 64 - 48 = 16 from rfl]; exact hm.2.2
-      · iFrame!
-
-private theorem arm2_b27_err (v : V1State.Chunked.HeaderSent) (encCap dCap : BitVec 64)
-    (u80 enc48 dec32 : List (BitVec 8)) (ucHeap : SepProp)
-    (herr : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .msgDecode))
-    (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
-    (hucS : Arm2UcSpec m v u80 ucHeap) :
-    (c.base c.physAvail c.slotsAvail ∗ ucHeap ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+private theorem arm2_b410_enc (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (dstRk dstMk ptrDk dCap : BitVec 64) (capDk : Nat)
+    (epb : PolynomialEncoder) (enc : PolyEncoder) (core388 pad4 enc392 dec32 : List (BitVec 8))
+    (pa1 sa1 : Nat)
+    (hpb : c.pb.innerState = some (.headerSent v)) (huc : v.uc = some u)
+    (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
+    (henc_c : v.sendingEk = some epb) (hencRes : PolyEncoder.fromPb (pbToProtoPolyEncoder epb) = .ok (.ok enc))
+    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
+    (vdk : VecProps ptrDk u.dk capDk)
+    (hcoreL : core388.length = 388) (hpadL : pad4.length = 4) (henc392_def : core388 ++ pad4 = enc392)
+    (h32 : dec32.length = 32)
+    (hpa_ge : optDecPhys c.deps v.receivingCt1 ≤ pa1) (hsa_ge : optDecSlots c.deps v.receivingCt1 ≤ sa1)
+    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa1 - optDecPhys c.deps v.receivingCt1)
+    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa1 - optDecSlots c.deps v.receivingCt1) :
+    (c.base pa1 sa1 ∗ PolyEncCoreHeap m.Block enc core388 ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
       OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-      ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
-      U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 27 [.i64 dCap, .i64 c.sretPtr] := by
-  v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hucH hencH hdecH hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
-  have h35 : (c.base c.physAvail c.slotsAvail ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗
-      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗ ptsToUninit c.a0 984 ∗ W0 c.a0 984 encCap ∗
-      P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-      c.wp 35 [.i64 dCap, .i64 c.sretPtr] := by
-    v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1]
-    wp_steps; dsimp only [spqrStatesFromPb_ir_35]; wp_jump
-    iApply (arm2_err_184 c v encCap dCap _ _ _ enc48 dec32 .msgDecode c.physAvail c.slotsAvail ⟨herr, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_md_pack c.sretPtr _ _ c.hsret)); v2_frame!
-  v2_ops spqrStatesFromPb_ir_27; v2_load_s hu80, c.a0 + 904#64, u80, 0
-  v2_term spqrStatesFromPb_ir_27
-  cases huc : v.uc with
+      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗ U0 c.a0 224 824 ∗
+      P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 192 ∗ W0 c.a0 1272 (BitVec.ofNat 64 a.rootKey.length) ∗
+      W0 c.a0 1280 dstRk ∗ W0 c.a0 1288 (BitVec.ofNat 64 a.rootKey.length) ∗
+      W0 c.a0 1296 (BitVec.ofNat 64 a.macKey.length) ∗ W0 c.a0 1304 dstMk ∗
+      W0 c.a0 1312 (BitVec.ofNat 64 a.macKey.length) ∗ W0 c.a0 1320 (BitVec.ofNat 64 capDk) ∗
+      W0 c.a0 1328 ptrDk ∗ W0 c.a0 1336 (BitVec.ofNat 64 u.dk.length) ∗ W0 c.a0 1344 u.epoch ∗
+      U0 c.a0 1352 552 ∗ P0 c.a0 1904 enc392 ∗ U0 c.a0 2296 16 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 410 [.i64 (polyEncTag64 enc), .i64 dCap, .i64 (BitVec.ofNat 64 capDk),
+        .i64 c.sretPtr, .i64 u.epoch] := by
+  dsimp only [Arm2Cloned, Arm2Saved]; v2_unfold
+  iStart as [[#hctx [hsretU [hpbAll hheap]]] hcoreE' [hrkC [hmkC hdkB]] hdecH
+    hg0 [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224_824 hd32 hg1080a
+    h1272u h1280 h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u
+    hg1352_552 hencSrc hg2296 ha1]
+  have henc392_len : enc392.length = 392 := by rw [← henc392_def]; simp [hcoreL, hpadL]
+  v2_split_u hg0, c.a0, [96, 8, 48] => [hg0a [h96u hg104]]
+  v2_split_uo hg224_824, c.a0, 224, [24, 24, 776] => [hg224a [h248u hg272]]
+  v2_split_uo hg1352_552, c.a0, 1352, [48, 8, 24, 368, 104] =>
+    [hg1352b [h1400u [h1408u [h1432u hg1800a]]]]
+  iMaterialize h248u as ⟨%u24s, %hu24s, h248⟩
+  iMaterialize h1408u as ⟨%u24d, %hu24d, h1408⟩
+  have hspE := v2_split_enc392_24_368 (c.a0 + 1904#64) enc392 henc392_len
+  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hspE
+  rw [hspE]; iDestruct hencSrc as [henc24 henc368]
+  have hov := copy23_q16_u8_ov15 u24s (enc392.take 24) hu24s (by simp [henc392_len])
+  v2_auto_ops spqrStatesFromPb_ir_410
+  have h368l : (readSlice enc392 24 368).length = 368 := readSlice_length (by omega)
+  v2_memcpy hctx, c.deps, (readSlice enc392 24 368), h1432u, henc368, (by rw [h368l]; rfl),
+    (add_ofNat_bound c.hab0 (by decide) (by decide)),
+    (add_ofNat_bound c.hab0 (by decide) (by decide))
+  iIntros %_mc [h1432P [henc368 %_hmc]]
+  v2_auto_steps; v2_term spqrStatesFromPb_ir_410
+  rw [hov.2.1, hov.2.2]
+  have hm1408 := v2_merge_enc392_b24_368 (c.a0 + 1408#64) u24d enc392 hu24d henc392_len
+  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hm1408
+  iDestruct (hm1408) with [h1408 h1432P] as henc1408
+  v2_reclaim [hg224a h248 hg272] => hg224_824b
+  v2_reclaim [hg1800a henc24 henc368 hg2296] => hg1800_512
+  cases hdec_c : v.receivingCt1 with
   | none =>
-    simp only [Arm2UcSpec, huc] at hucS; rcases hucS with ⟨hnic, rfl⟩
-    rw [hnic]; wp_br_t
-    v2_forget hu80, (c.a0 + 904#64), h80 => u904
-    iDestruct (uninit_merge2 c.a0 904 80) with [hg0 u904] as hg0_984
-    iApply (h35); v2_frame!
-  | some u =>
-    simp only [Arm2UcSpec, huc] at hucS
-    rcases hucS with ⟨cDk, bDk, vdk, hcDk, hbDk, _, _, hauS⟩
-    rw [hcDk]; wp_br_false (addPState_eq_false_of_lt63 vdk.hc63)
-    have h33 : (c.base c.physAvail c.slotsAvail ∗ IteBuf m bDk u.dk cDk ∗
-        OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-        ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
-        U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-        c.wp 33 [.i64 (BitVec.ofNat 64 cDk), .i64 dCap, .i64 c.sretPtr] := by
-      v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hdkB hencH hdecH hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
-      iMod (iteBuf_to_uninit m bDk u.dk cDk vdk) with [hdkB] as hdkD
-      wp_steps; dsimp only [spqrStatesFromPb_ir_33]
-      by_cases hc : cDk = 0
-      · simp only [hc, ↓reduceIte]; iDestruct hdkD as _; wp_br_t
-        v2_forget hu80, (c.a0 + 904#64), h80 => u904
-        iDestruct (uninit_merge2 c.a0 904 80) with [hg0 u904] as hg0_984
-        iApply (h35); v2_frame!
-      · simp only [hc, ↓reduceIte]; iDestruct hdkD as [hu hblk]
-        wp_br_false (ofNat64_beq_zero_false vdk.hc63 hc)
-        wp_block; conv => arg -1; pattern spqrStatesFromPb_ir_34.ops; dsimp only [spqrStatesFromPb_ir_34]
-        iCombine hsretU hpbAll hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1 as hK34
-        iApply (wpOps_frame_opaque); iFrame [hK34]; iIntros %K34 %hK34
-        wp_steps; v2_load_s hu80, c.a0 + 904#64, u80, 8; rw [hbDk]
-        v2_dealloc hctx, c.deps, bDk, cDk, c.physAvail, c.slotsAvail, hu, hblk, hheap, vdk.hne
-        wp_steps; rw [hK34]; clear hK34; iIntros hK34
-        iDestruct hK34 as [[[[[[[[[[hsretU hpbAll] hencH] hdecH] hg0] heCap] he48] hg1040] hd32] hg1080] ha1]
-        v2_term spqrStatesFromPb_ir_34; wp_jump
-        v2_forget hu80, (c.a0 + 904#64), h80 => u904
-        iDestruct (uninit_merge2 c.a0 904 80) with [hg0 u904] as hg0_984
-        iApply (h35); v2_frame!
-    v2_ops spqrStatesFromPb_ir_28; v2_load_s hu80, c.a0 + 904#64, u80, 24
-    v2_term spqrStatesFromPb_ir_28
-    cases hau : u.auth with
-    | none => simp only [hau] at hauS; rcases hauS with ⟨haNic, rfl⟩; rw [haNic]; wp_br_t; iApply (h33); v2_frame!
-    | some a =>
-      simp only [hau] at hauS
-      rcases hauS with ⟨cRk, cMk, bRk, bMk, vrk, vmk, hcRk, hbRk, _, hcMk, hbMk, _, rfl⟩
-      iDestruct hucH as [hrkB [hmkB hdkB]]
-      iMod (iteBuf_to_uninit m bRk a.rootKey cRk vrk) with [hrkB] as hrkD
-      iMod (iteBuf_to_uninit m bMk a.macKey cMk vmk) with [hmkB] as hmkD
-      rw [hcRk]; wp_br_false (addPState_eq_false_of_lt63 vrk.hc63)
-      have h31 : (c.base c.physAvail c.slotsAvail ∗
-          (if cMk = 0 then emp else ptsToUninit bMk cMk ∗ m.Block bMk cMk) ∗ IteBuf m bDk u.dk cDk ∗
-          OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-          ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
-          U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-          c.wp 31 [.i64 (BitVec.ofNat 64 cDk), .i64 dCap, .i64 c.sretPtr] := by
-        v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hmkD hdkB hencH hdecH hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
-        v2_ops spqrStatesFromPb_ir_31; v2_load_s hu80, c.a0 + 904#64, u80, 48; rw [hcMk]
-        v2_term spqrStatesFromPb_ir_31
-        by_cases hc : cMk = 0
-        · simp only [hc, ↓reduceIte]; iDestruct hmkD as _; wp_br_t; iApply (h33); v2_frame!
-        · simp only [hc, ↓reduceIte]; iDestruct hmkD as [hu hblk]
-          wp_br_false (ofNat64_beq_zero_false vmk.hc63 hc)
-          wp_block; conv => arg -1; pattern spqrStatesFromPb_ir_32.ops; dsimp only [spqrStatesFromPb_ir_32]
-          iCombine hsretU hpbAll hdkB hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1 as hK32
-          iApply (wpOps_frame_opaque); iFrame [hK32]; iIntros %K32 %hK32
-          wp_steps; v2_load_s hu80, c.a0 + 904#64, u80, 56; rw [hbMk]
-          v2_dealloc hctx, c.deps, bMk, cMk, c.physAvail, c.slotsAvail, hu, hblk, hheap, vmk.hne
-          wp_steps; rw [hK32]; clear hK32; iIntros hK32
-          iDestruct hK32 as [[[[[[[[[[[hsretU hpbAll] hdkB] hencH] hdecH] hg0] heCap] he48] hg1040] hd32] hg1080] ha1]
-          v2_term spqrStatesFromPb_ir_32; wp_jump; iApply (h33); v2_frame!
-      wp_steps; dsimp only [spqrStatesFromPb_ir_29]
-      by_cases hc : cRk = 0
-      · simp only [hc, ↓reduceIte]; iDestruct hrkD as _; wp_br_t; iApply (h31); v2_frame!
-      · simp only [hc, ↓reduceIte]; iDestruct hrkD as [hu hblk]
-        wp_br_false (ofNat64_beq_zero_false vrk.hc63 hc)
-        wp_block; conv => arg -1; pattern spqrStatesFromPb_ir_30.ops; dsimp only [spqrStatesFromPb_ir_30]
-        iCombine hsretU hpbAll hmkD hdkB hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1 as hK30
-        iApply (wpOps_frame_opaque); iFrame [hK30]; iIntros %K30 %hK30
-        wp_steps; v2_load_s hu80, c.a0 + 904#64, u80, 32; rw [hbRk]
-        v2_dealloc hctx, c.deps, bRk, cRk, c.physAvail, c.slotsAvail, hu, hblk, hheap, vrk.hne
-        wp_steps; rw [hK30]; clear hK30; iIntros hK30
-        iDestruct hK30 as [[[[[[[[[[[[hsretU hpbAll] hmkD] hdkB] hencH] hdecH] hg0] heCap] he48] hg1040] hd32] hg1080] ha1]
-        v2_term spqrStatesFromPb_ir_30; wp_jump; iApply (h31); v2_frame!
+    dsimp only [OptDecHeap]; iDestruct hdecH as %hdNone; rw [hdNone]; wp_br_t
+    v2_reclaim [hg0a h96u hg104 h152 hg160] => hg0_192
+    v2_reclaim [hg224_824b hd32 hg1080a h1272u] => hg224_1056
+    v2_reclaim [h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u hg1352b h1400u] => hg1288_120
+    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
+      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+        hdec_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
+        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi,
+        hencRes, decoderFromPbStateDecode, StatesResult.ofPanic, Except.mapError,
+        Bind.bind, Except.bind, Functor.map, Except.map]
+    simp only [hdec_c, optDecPhys, optDecSlots, Nat.sub_zero] at hpa_sub hsa_sub
+    rw [← henc392_def]
+    have hspE' := v2_polyEnc_merge_392 (c.a0 + 1408#64) core388 pad4 hcoreL hpadL
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hspE'
+    rw [← hspE']; iDestruct henc1408 as [hcP hp4]
+    iDestruct (extract_polySlice_from_core388 m.Block (c.a0 + 1408#64) enc core388
+      (add_ofNat_bound c.hab0 (by decide)) hcoreL) with [hcP hcoreE'] as [%h16 [hpoly hidx]]
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
+    v2_auto_ops_hi spqrStatesFromPb_ir_490
+    v2_drop_glue hctx, (dropPoly16V2_fnSpecAt c.deps (c.a0 + 1408#64) (polyEncPolys enc) pa1 sa1 h16),
+      hpoly, hheap, (add_ofNat_bound c.hab0 (by decide))
+    iIntros ⟨%pa2, %hpa2, hpoly, hheap⟩
+    v2_auto_steps; v2_term spqrStatesFromPb_ir_490
+    v2_reclaim [hg0_192 h192] => hg0_200
+    have h494 : (c.base pa2 sa1 ∗ IteBuf m ptrDk u.dk capDk ∗ ptsToUninit c.a0 2312 ∗ ptsToUninit c.a1 8) ⊢
+        c.wp 494 [.i64 (BitVec.ofNat 64 capDk), .i64 ptrDk, .i64 c.sretPtr] := by
+      v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hdkB ha0 ha1]
+      v2_step_br_hi spqrStatesFromPb_ir_494
+      v2_opt_dealloc_ite_hi hctx, c.deps, m, ptrDk, u.dk, capDk, vdk, pa2, sa1, hdkB, hheap, spqrStatesFromPb_ir_495 => (
+        v2_step_jmp_hi spqrStatesFromPb_ir_510
+        iApply (arm2_err_194 c _ _ _ .stateDecode pa2 sa1 ⟨herr_pb, by omega, by omega⟩
+          (v2_err_sd_pack c.sretPtr (BitVec.ofNat 64 capDk) _ c.hsret)); v2_frame!)
+    have h492 : (c.base pa2 sa1 ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
+        ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗ U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗
+        U0 c.a0 224 2088 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+        c.wp 492 [.i64 (BitVec.ofNat 64 capDk), .i64 c.sretPtr] := by
+      v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hg0 h200 hg208 h216 hg224 ha1]
+      v2_step_br_hi spqrStatesFromPb_ir_492; v2_reclaim [ha1] => ha1u
+      v2_opt_dealloc_cloned_hi hctx, c.deps, m, dstMk, a.macKey, pa2, sa1, hmkC, hheap, spqrStatesFromPb_ir_493 => (
+        v2_reclaim [hg0 h200 hg208 h216 hg224] => ha0; iApply (h494); v2_frame!)
+    v2_opt_dealloc_cloned_hi hctx, c.deps, m, dstRk, a.rootKey, pa2, sa1, hrkC, hheap, spqrStatesFromPb_ir_491 => (
+      v2_reclaim [hg224_1056 h1280 hg1288_120 hpoly hidx hp4 hg1800_512] => hg224_all
+      iApply (h492); v2_frame!)
+  | some d =>
+    iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
+    rcases hdP with ⟨hc59, _, _, rfl, _, _, _, ht25⟩
+    wp_br_false (addPState_eq_false_of_lt63 (by omega))
+    rw [show readSlice (enc392.take 24) 0 1 = readSlice enc392 0 1 by
+      unfold readSlice; rw [List.drop_zero, List.take_take]; rfl]
+    have hpts1e0 : d.ptsNeeded = 0x1e0#32 := by simpa [hdec_c] using hdecOk
+    v2_split_uo hg1800_512, c.a0, 1800, [56, 8, 24, 8, 400, 16] =>
+      [hg1800b [h1856u [h1864u [h1888u [h1896u hg2296b]]]]]
+    iMaterialize h1864u as ⟨%u24, %hu24, h1864⟩
+    v2_auto_ops spqrStatesFromPb_ir_411
+    have hpkD := v2_pack_protoPolyDec_copy m (c.a0 + 1856#64) d capD bufD u24 dec32
+      (add_ofNat_bound c.hab0 (by decide)) hc59 hu24 h32 ht25
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hpkD
+    iDestruct (hpkD) with [h1856u h1864 h1888u hnest] as hdec1856
+    obtain ⟨decRes, hdecRes⟩ := polyDecoderFromPb_isOk (pbToProtoPolyDecoder d)
+    simp only [hdec_c, optDecPhys, optDecSlots] at hpa_ge hsa_ge hpa_sub hsa_sub
+    iDestruct (polyDecFromPbV2_fnSpecAt c.deps (c.a0 + 1896#64) (c.a0 + 1856#64)
+      (pbToProtoPolyDecoder d) decRes pa1 sa1) with [#hctx] as #hcallDec
+    wp_call; iClear hcallDec; dsimp only [polyDecFromPbV2Spec, CallSpec.fn2_void, CallSpec.a64, AbiVal.as64]
+    v2_splitL [h1896u hdec1856 hheap]
+    · iSplitL []
+      · iPureIntro
+        exact ⟨rfl, rfl, hdecRes, add_ofNat_bound c.hab0 (by decide),
+          add_ofNat_bound c.hab0 (by decide), by omega, by omega⟩
+      · iFrame!
+    iIntros ⟨%pa2, %sa2, %hpa2, hdecOut, h1856_40, hheap⟩
+    cases decRes with
+    | error errP =>
+      dsimp only [PolyDecoderFromPbOutOwn]
+      iDestruct hdecOut as [%_hb400 [hneg1 [herrB herrRest]]]; dsimp only [ptsToU64, AtomSep.ptsToU8]
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_411; wp_br_t
+      simp only [Nat.reduceAdd, Nat.reduceSub]
+      v2_reclaim [ha1] => ha1u
+      v2_reclaim [hg0a h96u hg104 h152 hg160 h192 h200 hg208 h216 hg224_824b hd32 hg1080a] => hg0_1272
+      v2_reclaim [hg1800b h1856_40 hneg1 herrB herrRest hg2296b] => hg1800_512b
+      have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
+        simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+          hdec_c, hpts1e0, CIPHERTEXT1_SIZE, huc,
+          CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
+          hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi, hencRes,
+          decoderFromPbStateDecode, hdecRes, StatesResult.ofPanic, Except.mapError,
+          Bind.bind, Except.bind, Functor.map, Except.map]
+      rw [← henc392_def]
+      have hencP := polyEncoderTag64_to_own m (c.a0 + 1400#64) enc core388 pad4
+        (add_ofNat_bound c.hab0 (by decide)) hcoreL hpadL
+      have hrk := pack_cloned_byteVec m (c.a0 + 1272#64) dstRk a.rootKey (add_ofNat_bound c.hab0 (by decide))
+      have hmk := pack_cloned_byteVec m (c.a0 + 1296#64) dstMk a.macKey (add_ofNat_bound c.hab0 (by decide))
+      have hdk := pack_byteVec_hdr m (c.a0 + 1320#64) u.dk capDk ptrDk
+        (add_ofNat_bound c.hab0 (by decide)) vdk.hle vdk.hc63 vdk.hne vdk.hbnd
+      simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, ptsToU64] at hencP hrk hmk hdk
+      iDestruct (hencP) with [h1400u henc1408 hcoreE'] as hencOwn
+      iDestruct (hrk) with [h1272u h1280 h1288u hrkC] as hrkOwn
+      iDestruct (hmk) with [h1296u h1304u h1312u hmkC] as hmkOwn
+      iDestruct (hdk) with [h1320u h1328u h1336u hdkB] as hdkOwn
+      set uc : EkSent (spqrAuthApi F) := { epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }
+      have hucOwn : (SpqrByteVecOwn m.Block (c.a0 + 1272#64) .full a.rootKey ∗
+          SpqrByteVecOwn m.Block (c.a0 + 1296#64) .full a.macKey ∗
+          SpqrByteVecOwn m.Block (c.a0 + 1320#64) .full u.dk ∗ W0 c.a0 1344 u.epoch) ⊢
+          UnchunkedEkSentOwn m.Block (c.a0 + 1272#64) .full uc := by
+        dsimp only [uc, UnchunkedEkSentOwn, AuthenticatorOwn, Authenticator.fromPb, ptsToU64, W0]
+        simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
+        iStart as [a1 [a2 [a3 a4]]]
+        iSplitL []; · iPureIntro; exact add_ofNat_bound c.hab0 (by decide)
+        iFrame [a3 a4]
+        iSplitL []; · iPureIntro; exact add_ofNat_bound c.hab0 (by decide)
+        iFrame!
+      iDestruct (hucOwn) with [hrkOwn hmkOwn hdkOwn h1344u] as hucP
+      v2_auto_ops_hi spqrStatesFromPb_ir_509
+      v2_drop_glue hctx, (dropPolyEncV2_fnSpecAt c.deps (c.a0 + 1400#64) enc pa2 sa2),
+        hencOwn, hheap, (add_ofNat_bound c.hab0 (by decide))
+      iIntros ⟨%pa3, %hpa3, hencOwn, hheap⟩
+      v2_auto_steps
+      v2_drop_glue hctx, (dropEkSentV2_fnSpecAt c.deps (c.a0 + 1272#64) uc pa3 sa2),
+        hucP, hheap, (add_ofNat_bound c.hab0 (by decide))
+      iIntros ⟨%pa4, %hpa4, hucP, hheap⟩
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_509; v2_jump_fast
+      v2_reclaim [hg0_1272 hucP hg1352b hencOwn hg1800_512b] => ha0
+      v2_step_jmp_hi spqrStatesFromPb_ir_510
+      iApply (arm2_err_194 c _ _ _ .stateDecode pa4 sa2 ⟨herr_pb, by omega, by omega⟩
+        (v2_err_sd_pack c.sretPtr (BitVec.ofNat 64 capDk) _ c.hsret)); v2_frame!
+    | ok dec =>
+      iDestruct (unpack_polyDecFromPb_ok m (c.a0 + 1896#64) dec) with [hdecOut] as
+        ⟨%cap0, %mid376, %wDone, %hdecP, hcap0P, hmidP, hptsP, hdoneP, hcoreD⟩
+      rcases hdecP with ⟨hcap0_63, hmid_len, hwDone⟩; dsimp only [ptsToU64]
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_411
+      wp_br_false (addPState_eq_false_of_lt63 hcap0_63)
+      simp only [Nat.reduceAdd]
+      have hdec400_m := v2_polyDec_merge_400 (c.a0 + 1896#64) cap0 mid376 dec.ptsNeeded wDone hmid_len
+      dsimp only [ptsToU64] at hdec400_m
+      simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hdec400_m
+      iDestruct (hdec400_m) with [hcap0P hmidP hptsP hdoneP] as hdec400
+      v2_reclaim [hg224_824b hd32 hg1080a h1272u] => hg224_1056
+      v2_reclaim [h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u hg1352b h1400u] => hg1288_120
+      v2_reclaim [hg1800b h1856_40] => hg1800_96
+      have hres_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb =
+          .ok (.headerSent ⟨{ epoch := u.epoch, auth := Authenticator.fromPb a, dk := u.dk }, enc, dec⟩) := by
+        simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+          hdec_c, hpts1e0, CIPHERTEXT1_SIZE, huc,
+          CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
+          hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, henc_c, spqrPolyApi,
+          spqrAuthApi, hencRes, decoderFromPbStateDecode, hdecRes, StatesResult.ofPanic,
+          Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
+      iApply (arm2_ok_412 c dstRk dstMk ptrDk capDk cap0 a u enc core388 pad4 dec mid376 wDone
+        enc392 _ pa2 sa2 hres_pb vdk hcoreL hpadL hmid_len hwDone henc392_def rfl (by omega) (by omega))
+      dsimp only [Arm2Cloned, Arm2Saved]; v2_frame!
+
+private theorem arm2_err_401 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (dstRk dstMk ptrDk dCap x25 : BitVec 64) (capDk : Nat)
+    (dec32 : List (BitVec 8)) (pa sa : Nat) (hok : c.errOk .stateDecode pa sa)
+    (vdk : VecProps ptrDk u.dk capDk) (h32 : dec32.length = 32) :
+    (c.base pa sa ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗ U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗
+      U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 200 ∗ W0 c.a0 1280 dstRk ∗
+      U0 c.a0 1288 1024 ∗ ptsToUninit c.a1 8) ⊢
+      c.wp 401 [.i64 (BitVec.ofNat 64 a.rootKey.length), .i64 (BitVec.ofNat 64 a.macKey.length),
+        .i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 dstMk, .i64 c.sretPtr, .i64 x25] := by
+  have h403 : (c.base pa sa ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
+      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 216 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗
+      U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+      c.wp 403 [.i64 (BitVec.ofNat 64 a.macKey.length), .i64 (BitVec.ofNat 64 capDk),
+        .i64 dCap, .i64 dstMk, .i64 c.sretPtr, .i64 x25] := by
+    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hdecH hg0 h216 hg224 hd32 hg1080 ha1]
+    v2_step_br spqrStatesFromPb_ir_403
+    iMod (reclaim_clonedVecBuf m dstMk a.macKey) with [hmkC] as [%hmkP hmkD]
+    by_cases hm0 : a.macKey.length = 0
+    · iDestruct (ite_emp_eq_zero hm0) with [hmkD] as _; wp_br_true (ofNat64_beq_zero_true hm0)
+      iApply (arm2_err_406 c v u ptrDk dCap x25 capDk dec32 pa sa hok vdk h32); v2_frame!
+    · iDestruct (ite_emp_ne_zero hm0) with [hmkD] as [hu hblk]
+      wp_br_false (ofNat64_beq_zero_false hmkP.2.2 hm0)
+      v2_step_jmp spqrStatesFromPb_ir_404; v2_auto_ops spqrStatesFromPb_ir_405
+      v2_dealloc hctx, c.deps, dstMk, a.macKey.length, pa, sa, hu, hblk, hheap, hmkP.1
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_405; v2_jump_fast
+      iApply (arm2_err_406 c v u ptrDk dCap x25 capDk dec32 pa sa hok vdk h32); v2_frame!
+  dsimp only [Arm2Cloned]; v2_unfold
+  iStart as [[#hctx [hsretU [hpb hheap]]] [hrkC [hmkC hdkB]] hdecH hg0 h200 hg208 h216 hg224 hd32 hg1080 h1280 hg1288 ha1]
+  v2_step_br spqrStatesFromPb_ir_401
+  v2_opt_dealloc_cloned hctx, c.deps, m, dstRk, a.rootKey, pa, sa, hrkC, hheap, spqrStatesFromPb_ir_402 => (
+    v2_reclaim [hg0 h200 hg208] => hg0_216; v2_reclaim [hg1080 h1280 hg1288] => hg1080_all
+    iApply (h403); v2_frame!)
+
+private theorem arm2_err_396 (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (dstRk dstMk ptrDk dCap : BitVec 64) (capDk : Nat)
+    (dec32 : List (BitVec 8)) (pa sa : Nat) (hok : c.errOk .stateDecode pa sa)
+    (vdk : VecProps ptrDk u.dk capDk) (h32 : dec32.length = 32) :
+    (c.base pa sa ∗ Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 192 ∗ W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ W0 c.a0 200 dstMk ∗
+      U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗ U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗
+      U0 c.a0 1080 200 ∗ W0 c.a0 1280 dstRk ∗ U0 c.a0 1288 1024 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 396 [.i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 c.sretPtr] := by
+  have h398 : (c.base pa sa ∗ ClonedVecBuf m dstMk a.macKey ∗ IteBuf m ptrDk u.dk capDk ∗
+      OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 200 ∗ W0 c.a0 200 dstMk ∗ U0 c.a0 208 8 ∗ W0 c.a0 216 ptrDk ∗
+      U0 c.a0 224 824 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 398 [.i64 (BitVec.ofNat 64 capDk), .i64 dCap, .i64 c.sretPtr] := by
+    v2_unfold; iStart as [[#hctx [hsretU [hpb hheap]]] hmkC hdkB hdecH hg0 h200 hg208 h216 hg224 hd32 hg1080 ha1]
+    v2_step_br spqrStatesFromPb_ir_398; v2_reclaim [ha1] => ha1u
+    iMod (reclaim_clonedVecBuf m dstMk a.macKey) with [hmkC] as [%hmkP hmkD]
+    by_cases hm0 : a.macKey.length = 0
+    · iDestruct (ite_emp_eq_zero hm0) with [hmkD] as _; wp_br_true (ofNat64_beq_zero_true hm0)
+      v2_reclaim [hg0 h200 hg208] => hg0_216
+      iApply (arm2_err_406 c v u ptrDk dCap _ capDk dec32 pa sa hok vdk h32); v2_frame!
+    · iDestruct (ite_emp_ne_zero hm0) with [hmkD] as [hu hblk]
+      wp_br_false (ofNat64_beq_zero_false hmkP.2.2 hm0)
+      v2_step_jmp spqrStatesFromPb_ir_399; v2_auto_ops spqrStatesFromPb_ir_405
+      v2_dealloc hctx, c.deps, dstMk, a.macKey.length, pa, sa, hu, hblk, hheap, hmkP.1
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_405; v2_jump_fast
+      v2_reclaim [hg0 h200 hg208] => hg0_216
+      iApply (arm2_err_406 c v u ptrDk dCap _ capDk dec32 pa sa hok vdk h32); v2_frame!
+  dsimp only [Arm2Cloned]; v2_unfold
+  iStart as [[#hctx [hsretU [hpb hheap]]] [hrkC [hmkC hdkB]] hdecH hg0 h192 h200 hg208 h216 hg224 hd32 hg1080 h1280 hg1288 ha1]
+  v2_step_br spqrStatesFromPb_ir_396; v2_reclaim [hg0 h192] => hg0_200
+  v2_opt_dealloc_cloned hctx, c.deps, m, dstRk, a.rootKey, pa, sa, hrkC, hheap, spqrStatesFromPb_ir_397 => (
+    v2_reclaim [hg1080 h1280 hg1288] => hg1080_all
+    iApply (h398); v2_frame!)
+
+private theorem arm2_b394_main (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (dstRk dstMk ptrDk encCap dCap x25 : BitVec 64) (capDk : Nat)
+    (pb176 u80 enc48 dec32 : List (BitVec 8)) (pa sa : Nat)
+    (hpb : c.pb.innerState = some (.headerSent v))
+    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
+    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
+    (vdk : VecProps ptrDk u.dk capDk) (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
+    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
+    (hpa_ge : optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 ≤ pa)
+    (hsa_ge : optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 ≤ sa)
+    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤
+      pa - (optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1))
+    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤
+      sa - (optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1)) :
+    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗
+      ptsTo (c.pbPtr + 8#64) .full pb176 ∗ ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa sa ∗
+      Arm2Cloned m u a dstRk dstMk ptrDk capDk ∗
+      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk ptrDk ∗
+      U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 capDk) ∗ U0 c.a0 248 736 ∗
+      W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗
+      U0 c.a0 1080 1232 ∗ ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 394 [.i64 (dstRk >>> 8), .i64 dstRk, .i64 (BitVec.ofNat 64 a.rootKey.length), .i64 u.epoch,
+        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr, .i64 x25] := by
+  v2_unfold; dsimp only [Arm2Saved, Arm2Cloned, W0, U0]
+  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap [hrkC [hmkC hdkB]] hencH hdecH hg0
+    [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
+  have h176 : pb176.length = 176 := by rw [← hpb176_def]; simp [h80, h48, h32]
+  v2_split_uo hg1080, c.a0, 1080, [192, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 960] =>
+    [hg1080a [h1272u [h1280u [h1288u [h1296u [h1304u [h1312u [h1320u [h1328u [h1336u [h1344u hg1352]]]]]]]]]]]
+  iMaterialize h1280u as ⟨%u8rk, %hu8rk, h1280⟩
+  v2_step_br spqrStatesFromPb_ir_394
+  rw [write_u64_b1_w4_h2_b1 u8rk dstRk hu8rk]
+  v2_reclaim [h240] => u240; v2_reclaim [heCap] => u984
+  cases henc_c : v.sendingEk with
+  | none =>
+    dsimp only [OptEncHeap]; iDestruct hencH as %heNone; rw [heNone]; wp_br_t
+    v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
+    v2_reclaim [ha1] => ha1u
+    v2_reclaim [hg0 h152 hg160 h192] => hg0_200
+    v2_reclaim [hg224 u240 hg248 u984 he48 hg1040] => hg224_824
+    v2_reclaim [hg1080a h1272u] => hg1080_200
+    v2_reclaim [h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u hg1352] => hg1288_1024
+    have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
+      simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+        henc_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
+        hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode,
+        Bind.bind, Except.bind, Functor.map, Except.map]
+      cases hdc : v.receivingCt1 with
+      | none => rfl
+      | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
+    iApply (arm2_err_401 c v u a dstRk dstMk ptrDk dCap x25 capDk dec32 pa sa
+      ⟨herr_pb, by omega, by omega⟩ vdk h32)
+    dsimp only [Arm2Cloned]; v2_frame!
+  | some epb =>
+    dsimp only [OptEncHeap]
+    iDestruct hencH as ⟨%capE, %hcapE, hcoreE⟩; rcases hcapE with ⟨hc63, rfl⟩
+    wp_br_false (addPState_eq_false_of_lt63 hc63)
+    v2_split_uo hg1352, c.a0, 1352, [448, 8, 24, 16, 8, 40, 400, 16] =>
+      [hg1352a [h1800u [h1808u [h1832u [h1848u [hg1856 [h1896u hg2296]]]]]]]
+    iMaterialize h1808u as ⟨%u24e, %hu24e, h1808⟩
+    have hr_enc (o n : Nat) (ho : o + n ≤ 48) : readSlice pb176 (88 + o) n = readSlice enc48 o n := by
+      rw [← hpb176_def, List.append_assoc, List.append_assoc, List.append_assoc]
+      have h88 : (u80 ++ leBytes64 (BitVec.ofNat 64 capE)).length = 88 := by simp [h80]
+      rw [← List.append_assoc u80 (leBytes64 (BitVec.ofNat 64 capE)), readSlice_append_right (by omega),
+        h88, show 88 + o - 88 = o by omega, readSlice_append_left (by omega)]
+    v2_auto_ops spqrStatesFromPb_ir_395
+    rw [hr_enc 24 16 (by decide), hr_enc 40 8 (by decide), hr_enc 1 16 (by decide), hr_enc 16 8 (by decide)]
+    have hpk := v2_pack_protoPolyEnc_copy m (c.a0 + 1800#64) epb capE u24e enc48
+      (add_ofNat_bound c.hab0 (by decide)) hc63 hu24e h48
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hpk
+    iDestruct (hpk) with [h1800u h1808 h1832u h1848u hcoreE] as henc1800
+    v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
+    v2_reclaim [hg224 u240 hg248 u984 he48 hg1040] => hg224_824
+    obtain ⟨encRes, hencRes⟩ := polyEncoderFromPb_isOk (pbToProtoPolyEncoder epb)
+    simp only [henc_c, optEncPhys, optEncSlots] at hpa_ge hsa_ge hpa_sub hsa_sub
+    iDestruct (polyEncFromPbV2_fnSpecAt c.deps (c.a0 + 1896#64) (c.a0 + 1800#64)
+      (pbToProtoPolyEncoder epb) encRes pa sa) with [#hctx] as #hcallEnc
+    wp_call; iClear hcallEnc; dsimp only [polyEncFromPbV2Spec, CallSpec.fn2_void, CallSpec.a64, AbiVal.as64]
+    v2_splitL [h1896u henc1800 hheap]
+    · iSplitL []
+      · iPureIntro
+        exact ⟨rfl, rfl, hencRes, add_ofNat_bound c.hab0 (by decide),
+          add_ofNat_bound c.hab0 (by decide), by omega, by omega⟩
+      · iFrame!
+    iIntros ⟨%pa1, %sa1, %hpa1, hencOut, h1800_56, hheap⟩
+    cases encRes with
+    | error errP =>
+      dsimp only [PolyEncoderFromPbOutOwn]
+      iDestruct hencOut as [%_hb400 [htag2 [herrB herrRest]]]; dsimp only [ptsToU64, AtomSep.ptsToU8]
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_395; wp_br_f
+      simp only [Nat.reduceAdd, Nat.reduceSub]
+      v2_reclaim [hg0 h152 hg160] => hg0_192
+      v2_reclaim [hg1080a h1272u] => hg1080_200
+      v2_reclaim [h1288u h1296u h1304u h1312u h1320u h1328u h1336u h1344u hg1352a h1800_56 hg1856 htag2 herrB herrRest hg2296] => hg1288_1024
+      have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
+        simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
+          henc_c, huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
+          hdk2400, DECAPSULATION_KEY_SIZE, hau, encoderFromPbStateDecode, spqrPolyApi, hencRes,
+          StatesResult.ofPanic, Except.mapError, Bind.bind, Except.bind, Functor.map, Except.map]
+        cases hdc : v.receivingCt1 with
+        | none => rfl
+        | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
+      iApply (arm2_err_396 c v u a dstRk dstMk ptrDk dCap capDk dec32 pa1 sa1
+        ⟨herr_pb, by omega, by omega⟩ vdk h32)
+      dsimp only [Arm2Cloned]; v2_frame!
+    | ok enc =>
+      dsimp only [PolyEncoderFromPbOutOwn]
+      iDestruct (unpack_polyEncoderTag64 m.Block (c.a0 + 1896#64) enc) with [hencOut] as
+        ⟨%core388, %pad4, %heP, htagP, hcoreP, hpadP, hcoreE'⟩
+      rcases heP with ⟨_, hcoreL, hpadL⟩; dsimp only [ptsToU64]
+      v2_auto_steps; v2_term spqrStatesFromPb_ir_395
+      wp_br_true (subPState64_ne_true_of_ne (by intro h; have hne := polyEncTag64_ne_two enc; simp [h] at hne))
+      v2_reclaim [hg1352a h1800_56 hg1856 htagP] => hg1352_552
+      have hmE := v2_polyEnc_merge_392 (c.a0 + 1904#64) core388 pad4 hcoreL hpadL
+      simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hmE
+      iCombine hcoreP hpadP as hencSrc; simp only [Nat.reduceAdd]; rw [hmE]
+      iApply (arm2_b410_enc c v u a dstRk dstMk ptrDk dCap capDk epb enc core388 pad4 (core388 ++ pad4) dec32
+        pa1 sa1 hpb huc hdk2400 hau henc_c hencRes hdecOk vdk hcoreL hpadL rfl h32
+        (by omega) (by omega) (by omega) (by omega))
+      dsimp only [Arm2Cloned, Arm2Saved]; v2_frame!
+
+private theorem arm2_b389_free (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (bRk bMk dstRk dstMk bDk encCap dCap : BitVec 64)
+    (cRk cMk cDk : Nat) (pb176 u80 enc48 dec32 : List (BitVec 8)) (pa2 sa2 : Nat)
+    (hpb : c.pb.innerState = some (.headerSent v)) (huc : v.uc = some u)
+    (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
+    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
+    (vrk : VecProps bRk a.rootKey cRk) (vmk : VecProps bMk a.macKey cMk) (vdk : VecProps bDk u.dk cDk)
+    (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
+    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
+    (hpa_ge : optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 ≤ pa2)
+    (hsa_ge : optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 ≤ sa2)
+    (hpa_sub : c.physAvail - statesFromPbPhysNeed c.deps c.pb ≤ pa2 - (optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1))
+    (hsa_sub : c.slotsAvail - statesFromPbSlotsNeed c.deps c.pb ≤ sa2 - (optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1)) :
+    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
+      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa2 sa2 ∗
+      Arm2Cloned m u a dstRk dstMk bDk cDk ∗ IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗
+      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk bDk ∗ U0 c.a0 224 8 ∗ W0 c.a0 232 bRk ∗
+      W0 c.a0 240 (BitVec.ofNat 64 cDk) ∗ U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+      U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 389 [.i64 (BitVec.ofNat 64 cRk), .i64 dstRk, .i64 (BitVec.ofNat 64 cMk), .i64 bMk,
+        .i64 u.epoch, .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
+  have h391 : (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
+      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa2 sa2 ∗
+      Arm2Cloned m u a dstRk dstMk bDk cDk ∗ IteBuf m bMk a.macKey cMk ∗
+      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 152 ∗ Arm2Saved c.a0 u a dstMk bDk ∗ U0 c.a0 224 16 ∗
+      W0 c.a0 240 (BitVec.ofNat 64 cDk) ∗ U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+      U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
+      ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 391 [.i64 dstRk, .i64 (BitVec.ofNat 64 cMk), .i64 bMk,
+        .i64 u.epoch, .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
+    dsimp only [Arm2Cloned, Arm2Saved]; v2_unfold
+    iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap [hrkC [hmkC hdkB]] hmkB hencH hdecH
+      hg0 [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
+    v2_step_br spqrStatesFromPb_ir_391
+    v2_opt_dealloc_ite hctx, c.deps, m, bMk, a.macKey, cMk, vmk, pa2, sa2, hmkB, hheap, spqrStatesFromPb_ir_392 => (
+      v2_step_br spqrStatesFromPb_ir_393
+      wp_br_false (addPState_eq_false_of_lt63 (by have := vrk.hle; have := vrk.hc63; omega))
+      iApply (arm2_b394_main c v u a dstRk dstMk bDk encCap dCap bMk cDk pb176 u80 enc48 dec32
+        pa2 sa2 hpb huc hdk2400 hau hdecOk vdk h80 h48 h32 hpb176_def hpa_ge hsa_ge hpa_sub hsa_sub)
+      dsimp only [Arm2Cloned, Arm2Saved]; v2_frame!)
+  dsimp only [Arm2Cloned, Arm2Saved]; v2_unfold
+  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap [hrkC [hmkC hdkB]] hrkB hmkB hencH hdecH
+    hg0 [h152 [hg160 [h192 [h200 [hg208 h216]]]]] hg224a h232 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
+  v2_step_br spqrStatesFromPb_ir_389
+  v2_reclaim [hg224a h232] => hg224_16
+  v2_opt_dealloc_ite hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, pa2, sa2, hrkB, hheap, spqrStatesFromPb_ir_390 => (
+    iApply (h391); dsimp only [Arm2Cloned, Arm2Saved]; v2_frame!)
+
+private theorem arm2_b119_clone (v : V1State.Chunked.HeaderSent) (u : V1State.Unchunked.EkSent)
+    (a : ProtoAuthenticator) (bRk bMk bDk encCap dCap : BitVec 64)
+    (cRk cMk cDk : Nat) (pb176 u80 enc48 dec32 : List (BitVec 8))
+    (hpb : c.pb.innerState = some (.headerSent v))
+    (hmax : V1StateAuthMaxOk c.pb ∨ c.physAvail ≤ MAX_MALLOC_REQ)
+    (hpa_ge : statesFromPbPhysNeed c.deps c.pb ≤ c.physAvail)
+    (hsa_ge : statesFromPbSlotsNeed c.deps c.pb ≤ c.slotsAvail)
+    (huc : v.uc = some u) (hdk2400 : u.dk.length = 2400) (hau : u.auth = some a)
+    (hdecOk : match v.receivingCt1 with | none => True | some d => d.ptsNeeded = 0x1e0#32)
+    (vrk : VecProps bRk a.rootKey cRk) (vmk : VecProps bMk a.macKey cMk) (vdk : VecProps bDk u.dk cDk)
+    (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
+    (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
+    (hlRk : word64OfBytesLE (readSlice (readSlice u80 24 48) 16 8) 0 = BitVec.ofNat 64 a.rootKey.length)
+    (hlMk : word64OfBytesLE (readSlice (readSlice u80 24 48) 40 8) 0 = BitVec.ofNat 64 a.macKey.length)
+    (hep : word64OfBytesLE (readSlice u80 72 8) 0 = u.epoch) :
+    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
+      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap c.physAvail c.slotsAvail ∗
+      IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m bDk u.dk cDk ∗
+      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+      ptsToUninit c.a0 152 ∗ W0 c.a0 152 (BitVec.ofNat 64 u.dk.length) ∗ U0 c.a0 160 56 ∗
+      W0 c.a0 216 bDk ∗ U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 cDk) ∗ U0 c.a0 248 656 ∗
+      P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗
+      P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+      c.wp 119 [.i64 bRk, .i64 (BitVec.ofNat 64 cRk), .i64 bMk, .i64 (BitVec.ofNat 64 cMk),
+        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
+  v2_unfold
+  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hrkB hmkB hdkB hencH hdecH
+    hg0a h152u hg160 h216u hg224 h240u hg248 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
+  have hpn_eq : statesFromPbPhysNeed c.deps c.pb = optAllocPhysCost a.rootKey.length +
+      optAllocPhysCost a.macKey.length + optEncPhys c.deps v.sendingEk + optDecPhys c.deps v.receivingCt1 := by
+    simp [statesFromPbPhysNeed, hpb, huc, hau, optInlineAuthPhys, inlineAuthPhysCost, Nat.add_assoc]
+  have hsn_eq : statesFromPbSlotsNeed c.deps c.pb = optAllocSlotsCost a.rootKey.length +
+      optAllocSlotsCost a.macKey.length + optEncSlots c.deps v.sendingEk + optDecSlots c.deps v.receivingCt1 := by
+    simp [statesFromPbSlotsNeed, hpb, huc, hau, optInlineAuthSlots, inlineAuthSlotsCost, Nat.add_assoc]
+  have hauthMax : (a.rootKey.length ≤ MAX_MALLOC_REQ ∧ a.macKey.length ≤ MAX_MALLOC_REQ) ∨
+      c.physAvail ≤ MAX_MALLOC_REQ := by
+    rcases hmax with h | h
+    · left; simpa [V1StateAuthMaxOk, hpb, huc, hau, OptAuthMaxOk] using h
+    · exact Or.inr h
+  have hrkMax : a.rootKey.length ≠ 0 → a.rootKey.length ≤ MAX_MALLOC_REQ := fun hne =>
+    req_le_max_of_phys_avail (physAvail := c.physAvail)
+      (by simp only [hne, optAllocPhysCost, ↓reduceIte] at hpn_eq; omega)
+      (by rcases hauthMax with h | h; exact Or.inl h.1; exact Or.inr h)
+  have hmkMax : a.macKey.length ≠ 0 → a.macKey.length ≤ MAX_MALLOC_REQ := fun hne =>
+    req_le_max_of_phys_avail (physAvail := c.physAvail)
+      (by simp only [hne, optAllocPhysCost, ↓reduceIte] at hpn_eq; omega)
+      (by rcases hauthMax with h | h; exact Or.inl h.2; exact Or.inr h)
+  set pa1 := c.physAvail - optAllocPhysCost a.rootKey.length
+  set sa1 := c.slotsAvail - optAllocSlotsCost a.rootKey.length
+  set pa2 := pa1 - optAllocPhysCost a.macKey.length
+  set sa2 := sa1 - optAllocSlotsCost a.macKey.length
+  have h377 : ∀ dstRk : BitVec 64,
+      (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
+        ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap pa1 sa1 ∗
+        ClonedVecBuf m dstRk a.rootKey ∗ IteBuf m bRk a.rootKey cRk ∗ IteBuf m bMk a.macKey cMk ∗
+        IteBuf m bDk u.dk cDk ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+        OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+        ptsToUninit c.a0 88 ∗ W0 c.a0 88 u.epoch ∗ U0 c.a0 96 56 ∗ W0 c.a0 152 (BitVec.ofNat 64 u.dk.length) ∗
+        U0 c.a0 160 32 ∗ W0 c.a0 192 (BitVec.ofNat 64 a.rootKey.length) ∗ U0 c.a0 200 16 ∗
+        W0 c.a0 216 bDk ∗ U0 c.a0 224 8 ∗ W0 c.a0 232 bRk ∗
+        W0 c.a0 240 (BitVec.ofNat 64 cDk) ∗ U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+        U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗
+        ptsTo c.a1 .full (leBytes64 (BitVec.ofNat 64 a.macKey.length))) ⊢
+      c.wp 377 [.i64 (BitVec.ofNat 64 cRk), .i64 bMk, .i64 dstRk, .i64 (BitVec.ofNat 64 cMk),
+        .i64 c.pbPtr, .i64 dCap, .i64 c.sretPtr] := by
+    intro dstRk; v2_unfold
+    iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hrkC hrkB hmkB hdkB hencH hdecH
+      hg0b h88u hg96 h152u hg160a h192u hg200 h216u hg224a h232u h240u hg248_736 heCap he48 hg1040 hd32 hg1080 ha1]
+    v2_split_uo hg200, c.a0, 200, [8, 8] => [h200u hg208]
+    v2_step_br spqrStatesFromPb_ir_377
+    v2_reclaim [hg0b h88u hg96] => hg0_152
+    v2_clone_vec_fast hctx, c.deps, m, bMk, a.macKey, cMk, vmk, pa1, sa1,
+      hheap, hmkB, (hmkMax (by assumption)), (by omega), (by omega),
+      spqrStatesFromPb_ir_388, spqrStatesFromPb_ir_378, spqrStatesFromPb_ir_379, dstMk, hmkC => (
+      iApply (arm2_b389_free c v u a bRk bMk dstRk dstMk bDk encCap dCap cRk cMk cDk
+        pb176 u80 enc48 dec32 pa2 sa2 hpb huc hdk2400 hau hdecOk vrk vmk vdk h80 h48 h32 hpb176_def
+        (by omega) (by omega) (by omega) (by omega))
+      dsimp only [Arm2Cloned, Arm2Saved]; rw [hdk2400]; v2_frame!)
+  v2_split_u hg0a, c.a0, [88, 8, 56] => [hg0b [h88u hg96]]
+  v2_split_uo hg160, c.a0, 160, [32, 8, 16] => [hg160a [h192u hg200]]
+  v2_split_uo hg224, c.a0, 224, [8, 8] => [hg224a h232u]
+  v2_step_br spqrStatesFromPb_ir_119
+  rw [readSlice_u80_auth u80 16 (by decide), readSlice_u80_auth u80 40 (by decide), hlRk, hlMk, hep]
+  v2_reclaim [hg248 hu80] => hg248_736
+  v2_clone_vec_fast hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, c.physAvail, c.slotsAvail,
+    hheap, hrkB, (hrkMax (by assumption)), (by omega), (by omega),
+    spqrStatesFromPb_ir_376, spqrStatesFromPb_ir_120, spqrStatesFromPb_ir_121, dstRk, hrkC => (
+    iApply (h377 dstRk); v2_frame!)
 
 private theorem arm2_b116_check (v : V1State.Chunked.HeaderSent) (encCap dCap : BitVec 64)
     (pb176 u80 enc48 dec32 : List (BitVec 8)) (ucHeap : SepProp)
@@ -1650,112 +1079,155 @@ private theorem arm2_b116_check (v : V1State.Chunked.HeaderSent) (encCap dCap : 
     (h80 : u80.length = 80) (h48 : enc48.length = 48) (h32 : dec32.length = 32)
     (hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176)
     (hucS : Arm2UcSpec m v u80 ucHeap) :
-    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗ ptsTo (c.pbPtr + 8#64) .full pb176 ∗
-      ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗ m.Heap c.physAvail c.slotsAvail ∗
-      ucHeap ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
+    (ctx ∗ ptsToUninit c.sretPtr 0x3a0 ∗ ptsToUninit c.pbPtr 8 ∗
+      ptsTo (c.pbPtr + 8#64) .full pb176 ∗ ptsToUninit (c.pbPtr + 0xb8#64) 0x28 ∗
+      m.Heap c.physAvail c.slotsAvail ∗ ucHeap ∗
+      OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
       ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
       U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
       c.wp 116 [.i64 dCap, .i64 c.sretPtr, .i64 c.pbPtr] := by
-  v2_unfold; iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hucH hencH hdecH hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
+  v2_unfold
+  iStart as [#hctx hsretU hpb0 hpb176P hpbHi hheap hucH hencH hdecH
+    hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
   have h176 : pb176.length = 176 := by rw [← hpb176_def]; simp [h80, h48, h32]
-  v2_ops spqrStatesFromPb_ir_116; v2_load_s hu80, c.a0 + 904#64, u80, 0
-  v2_term spqrStatesFromPb_ir_116
+  v2_step_br spqrStatesFromPb_ir_116
   cases huc : v.uc with
   | none =>
     simp only [Arm2UcSpec, huc] at hucS; rcases hucS with ⟨hnic, rfl⟩
-    rw [hnic]; wp_br_t; wp_steps; dsimp only [spqrStatesFromPb_ir_183]; wp_jump
-    v2_forget hpb176P, (c.pbPtr + 8#64), h176 => hpb176u
-    v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-    v2_forget hu80, (c.a0 + 904#64), h80 => u904
-    iDestruct (uninit_merge2 c.a0 904 80) with [hg0 u904] as hg0_984
+    rw [hnic]; wp_br_t; v2_step_jmp spqrStatesFromPb_ir_183
+    v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
+    v2_reclaim [hg0 hu80] => hg0_984
     have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
       simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
         huc, Bind.bind, Except.bind, Functor.map, Except.map]
-      cases hdc : v.receivingCt1 with | none => rfl | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
-    iApply (arm2_err_184 c v encCap dCap _ _ _ enc48 dec32 .stateDecode c.physAvail c.slotsAvail ⟨herr_pb, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr _ _ c.hsret)); v2_frame!
+      cases hdc : v.receivingCt1 with
+      | none => rfl
+      | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
+    iApply (arm2_err_184 c v encCap dCap _ _ _ enc48 dec32 .stateDecode c.physAvail c.slotsAvail
+      ⟨herr_pb, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48 h32 (v2_err_sd_pack c.sretPtr _ _ c.hsret))
+    v2_frame!
   | some u =>
     simp only [Arm2UcSpec, huc] at hucS
-    rcases hucS with ⟨cDk, bDk, vdk, hcDk, hbDk, hlDk, hep, hauS⟩
+    rcases hucS with ⟨cDk, bDk, aH, vdk, hcDk, hbDk, hlDk, hep, hauS, rfl⟩
+    iDestruct hucH as [haH hdkB]
     rw [hcDk]; wp_br_false (addPState_eq_false_of_lt63 vdk.hc63)
-    v2_split_u hg0, c.a0, [152, 8, 56, 8, 16, 8, 656] => [hg0a [h152u [hg160 [h216u [hg224 [h240u hg248]]]]]]
-    wp_block
-    iCombine hsretU hpb0 hpb176P hpbHi hheap hucH hencH hdecH hg0a hg160 hg224 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK117
-    iApply (wpOps_frame_opaque); iFrame [hK117]; iIntros %K117 %hK117
-    conv => arg -1; pattern spqrStatesFromPb_ir_117.ops; dsimp only [spqrStatesFromPb_ir_117]
-    wp_steps
-    v2_load_s hu80, c.a0 + 904#64, u80, 16; v2_load_s hu80, c.a0 + 904#64, u80, 24
-    v2_load_s hu80, c.a0 + 904#64, u80, 32; v2_load_s hu80, c.a0 + 904#64, u80, 48
-    v2_load_s hu80, c.a0 + 904#64, u80, 56; v2_load_s hu80, c.a0 + 904#64, u80, 8
-    rw [hK117]; clear hK117; iIntros hK117
-    iDestruct hK117 as [[[[[[[[[[[[[[[[[hsretU hpb0] hpb176P] hpbHi] hheap] hucH] hencH] hdecH] hg0a] hg160] hg224] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]
-    rw [hlDk, hbDk]; v2_term spqrStatesFromPb_ir_117
+    v2_split_u hg0, c.a0, [152, 8, 56, 8, 16, 8, 656] =>
+      [hg0a [h152u [hg160 [h216u [hg224 [h240u hg248]]]]]]
+    v2_step_br spqrStatesFromPb_ir_117
+    rw [hlDk, hbDk]
     by_cases hdk2400 : u.dk.length = 2400
-    · rw [hdk2400]; wp_br_f; wp_steps; dsimp only [spqrStatesFromPb_ir_118]
+    · rw [hdk2400]; wp_br_f
+      v2_step_br spqrStatesFromPb_ir_118
+      rw [readSlice_u80_auth u80 0 (by decide)]
       cases hau : u.auth with
       | none =>
-        simp only [hau] at hauS; rcases hauS with ⟨haNic, rfl⟩; rw [haNic]; wp_br_t
-        v2_forget hpb176P, (c.pbPtr + 8#64), h176 => hpb176u
-        v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-        v2_forget64 h152u, (c.a0 + 152#64) => u152; v2_forget hu80, (c.a0 + 904#64), h80 => u904
-        v2_merge_u [hg0a u152 hg160], c.a0, [152, 8, 56] => hg0_216
-        iDestruct (uninit_off_merge2 c.a0 248 656 80) with [hg248 u904] as hg248_736
+        simp only [OptAuthFlatSpec, hau] at hauS; rcases hauS with ⟨haNic, rfl⟩
+        rw [haNic]; wp_br_t
+        v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
+        v2_reclaim [hg0a h152u hg160] => hg0_216
+        v2_reclaim [hg248 hu80] => hg248_736
         have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
           simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
             huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
             hdk2400, DECAPSULATION_KEY_SIZE, hau, Bind.bind, Except.bind, Functor.map, Except.map]
-          cases hdc : v.receivingCt1 with | none => rfl | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
-        iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32); v2_frame!
+          cases hdc : v.receivingCt1 with
+          | none => rfl
+          | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
+        iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32)
+        v2_frame!
       | some a =>
-        simp only [hau] at hauS
+        simp only [OptAuthFlatSpec, hau] at hauS
         rcases hauS with ⟨cRk, cMk, bRk, bMk, vrk, vmk, hcRk, hbRk, hlRk, hcMk, hbMk, hlMk, rfl⟩
-        iDestruct hucH as [hrkB [hmkB hdkB]]; rw [hcRk, hbRk, hcMk, hbMk]
+        iDestruct haH as [hrkB hmkB]
+        rw [readSlice_u80_auth u80 8 (by decide), readSlice_u80_auth u80 24 (by decide),
+          readSlice_u80_auth u80 32 (by decide), hcRk, hbRk, hcMk, hbMk]
         wp_br_false (addPState_eq_false_of_lt63 vrk.hc63)
-        have h119 := arm2_b119_clone c v u a bRk bMk bDk encCap dCap cRk cMk cDk pb176 u80 enc48 dec32 hpb hmax hpa_ge hsa_ge huc hdk2400 hau hdecOk vrk vmk vdk h80 h48 h32 hlRk hlMk hep hpb176_def
-        rw [hdk2400] at h119; iApply (h119); v2_unfold
-        iSplitL []; · iExact #hctx
-        iFrame [hsretU hpb0 hpb176P hpbHi hheap hrkB hmkB hdkB hencH hdecH]
-        iFrame [hg0a h152u hg160 h216u hg224 h240u hg248 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
+        iApply (arm2_b119_clone c v u a bRk bMk bDk encCap dCap cRk cMk cDk
+          pb176 u80 enc48 dec32 hpb hmax hpa_ge hsa_ge huc hdk2400 hau hdecOk vrk vmk vdk
+          h80 h48 h32 hpb176_def hlRk hlMk hep)
+        rw [hdk2400]; v2_frame!
     · have hne : BitVec.ofNat 64 u.dk.length ≠ 0x960#64 := by
         intro h; have := congrArg BitVec.toNat h; simp only [BitVec.toNat_ofNat] at this
         have := vdk.hle; have := vdk.hc63; omega
       wp_br_true (subPState64_ne_true_of_ne hne)
-      v2_forget hpb176P, (c.pbPtr + 8#64), h176 => hpb176u
-      v2_merge_u [hpb0 hpb176u hpbHi], c.pbPtr, [8, 176, 0x28] => hpbAll
-      v2_forget64 h152u, (c.a0 + 152#64) => u152; v2_forget hu80, (c.a0 + 904#64), h80 => u904
-      v2_merge_u [hg0a u152 hg160], c.a0, [152, 8, 56] => hg0_216
-      iDestruct (uninit_off_merge2 c.a0 248 656 80) with [hg248 u904] as hg248_736
+      v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
+      v2_reclaim [hg0a h152u hg160] => hg0_216
+      v2_reclaim [hg248 hu80] => hg248_736
       have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) c.pb = .error (.err .stateDecode) := by
         simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
           huc, CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.EkSent.from_pb,
           hdk2400, DECAPSULATION_KEY_SIZE, Bind.bind, Except.bind, Functor.map, Except.map]
-        cases hdc : v.receivingCt1 with | none => rfl | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
-      wp_steps; dsimp only [spqrStatesFromPb_ir_200]
+        cases hdc : v.receivingCt1 with
+        | none => rfl
+        | some d => simp [hdc] at hdecOk; simp [hdecOk, CIPHERTEXT1_SIZE]
+      v2_step_br spqrStatesFromPb_ir_200
+      rw [readSlice_u80_auth u80 0 (by decide)]
       cases hau : u.auth with
       | none =>
-        simp only [hau] at hauS; rcases hauS with ⟨haNic, rfl⟩; rw [haNic]; wp_br_t
-        iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32); v2_frame!
+        simp only [OptAuthFlatSpec, hau] at hauS; rcases hauS with ⟨haNic, rfl⟩
+        rw [haNic]; wp_br_t
+        iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32)
+        v2_frame!
       | some a =>
-        simp only [hau] at hauS
+        simp only [OptAuthFlatSpec, hau] at hauS
         rcases hauS with ⟨cRk, cMk, bRk, bMk, vrk, vmk, hcRk, hbRk, _, hcMk, hbMk, _, rfl⟩
-        iDestruct hucH as [hrkB [hmkB hdkB]]; rw [hcRk, hbRk, hcMk, hbMk]
+        iDestruct haH as [hrkB hmkB]
+        rw [readSlice_u80_auth u80 8 (by decide), readSlice_u80_auth u80 24 (by decide),
+          readSlice_u80_auth u80 32 (by decide), hcRk, hbRk, hcMk, hbMk]
         wp_br_false (addPState_eq_false_of_lt63 vrk.hc63)
-        have h203 : (c.base c.physAvail c.slotsAvail ∗ IteBuf m bMk a.macKey cMk ∗ IteBuf m bDk u.dk cDk ∗
-            OptEncHeap m.Block v.sendingEk encCap enc48 ∗ OptDecHeap m.Block v.receivingCt1 dCap dec32 ∗
-            ptsToUninit c.a0 216 ∗ W0 c.a0 216 bDk ∗ U0 c.a0 224 16 ∗ W0 c.a0 240 (BitVec.ofNat 64 cDk) ∗
-            U0 c.a0 248 736 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ U0 c.a0 1040 8 ∗
-            P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
-            c.wp 203 [.i64 (BitVec.ofNat 64 cMk), .i64 bMk, .i64 dCap, .i64 (BitVec.ofNat 64 cRk), .i64 c.sretPtr, .i64 c.pbPtr] := by
-          v2_unfold; iStart as [[#hctx [hsretU [hpbAll hheap]]] hmkB hdkB hencH hdecH hg0 h216 hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1]
-          wp_steps; dsimp only [spqrStatesFromPb_ir_203]
-          iCombine hsretU hpbAll hdkB hencH hdecH hg0 h216 hg224 h240 hg248 heCap he48 hg1040 hd32 hg1080 ha1 as hK
-          v2_opt_dealloc_ite hctx, c.deps, m, bMk, a.macKey, cMk, vmk, c.physAvail, c.slotsAvail, hmkB, hheap, spqrStatesFromPb_ir_204 => (
-            iDestruct hK as [[[[[[[[[[[[[[[hsretU hpbAll] hdkB] hencH] hdecH] hg0] h216] hg224] h240] hg248] heCap] he48] hg1040] hd32] hg1080] ha1]
-            iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32); v2_frame!)
-        wp_steps; dsimp only [spqrStatesFromPb_ir_201]
-        iCombine hsretU hpbAll hmkB hdkB hencH hdecH hg0_216 h216u hg224 h240u hg248_736 heCap he48 hg1040 hd32 hg1080 ha1 as hK
-        v2_opt_dealloc_ite hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, c.physAvail, c.slotsAvail, hrkB, hheap, spqrStatesFromPb_ir_202 => (
-          iDestruct hK as [[[[[[[[[[[[[[[[hsretU hpbAll] hmkB] hdkB] hencH] hdecH] hg0_216] h216u] hg224] h240u] hg248_736] heCap] he48] hg1040] hd32] hg1080] ha1]
-          iApply (h203); v2_frame!)
+        v2_step_br spqrStatesFromPb_ir_201
+        v2_opt_dealloc_ite hctx, c.deps, m, bRk, a.rootKey, cRk, vrk, c.physAvail, c.slotsAvail,
+          hrkB, hheap, spqrStatesFromPb_ir_202 => (
+          v2_step_br spqrStatesFromPb_ir_203
+          v2_opt_dealloc_ite hctx, c.deps, m, bMk, a.macKey, cMk, vmk, c.physAvail, c.slotsAvail,
+            hmkB, hheap, spqrStatesFromPb_ir_204 => (
+            iApply (arm2_b205_err c v u bDk encCap dCap _ _ cDk enc48 dec32 herr_pb vdk h48 h32)
+            v2_frame!))
+
+private theorem arm2_flatten_uc (m : MallocngIface onExit pl) (pbPtr : BitVec 64)
+    (v : V1State.Chunked.HeaderSent) :
+    OptUnchunkedEkSentPBOwn m.Block (pbPtr + 8#64) .full v.uc ⊢
+      ∃ₛ u80 : List (BitVec 8), ∃ₛ ucHeap : SepProp,
+        ⌜u80.length = 80 ∧ Arm2UcSpec m v u80 ucHeap⌝ ∗ ptsTo (pbPtr + 8#64) .full u80 ∗ ucHeap := by
+  cases huc : v.uc with
+  | none =>
+    simp only [OptUnchunkedEkSentPBOwn, Arm2UcSpec, huc]
+    iStart as ⟨%tail, %hp, hnic, htlP⟩; dsimp only [ptsToU64]
+    iCombine hnic htlP as h80
+    rw [ptsTo_merge_eq (n1 := 8) (n2 := 72) _ _ (leBytes64_length _) hp.2]
+    iExists (leBytes64 vecNoneNicheWord ++ tail); iExists emp
+    iSplitL []; · iPureIntro; exact ⟨by simp [hp.2], word64_readSlice_0_leBytes64 _ _, rfl⟩
+    iFrame!
+  | some u =>
+    dsimp only [OptUnchunkedEkSentPBOwn, UnchunkedEkSentPBOwn, huc]
+    iStart as [%_hb [hdk [hauth hep]]]
+    iDestruct (v2_flatten_byteVec24 m (pbPtr + 8#64) u.dk) with [hdk] as
+      ⟨%d24, %cDk, %bDk, %hdP, hdP, hdkB⟩
+    iDestruct (v2_flatten_optAuth48 m ((pbPtr + 8#64) + 24#64) u.auth) with [hauth] as
+      ⟨%a48, %aH, %haP, haP, haB⟩
+    rcases hdP with ⟨hd24, vdk, _, hdc, hdb, hdl⟩; rcases haP with ⟨ha48, haspec⟩
+    dsimp only [ptsToU64]
+    iCombine hdP haP as h72
+    rw [ptsTo_merge_eq (n1 := 24) (n2 := 48) _ _ hd24 ha48]
+    iCombine h72 hep as h80
+    have h72l : (d24 ++ a48).length = 72 := by simp [hd24, ha48]
+    rw [ptsTo_merge_eq (n1 := 72) (n2 := 8) _ _ h72l (leBytes64_length _)]
+    iExists (d24 ++ a48 ++ leBytes64 u.epoch); iExists (aH ∗ IteBuf m bDk u.dk cDk)
+    iSplitL []
+    · iPureIntro
+      refine ⟨by simp [hd24, ha48], ?_⟩
+      simp only [Arm2UcSpec, huc]
+      refine ⟨cDk, bDk, aH, vdk, ?_, ?_, ?_, ?_, ?_, rfl⟩
+      · rw [List.append_assoc, readSlice_append_left (by omega)]; exact hdc
+      · rw [List.append_assoc, readSlice_append_left (by omega)]; exact hdb
+      · rw [List.append_assoc, readSlice_append_left (by omega)]; exact hdl
+      · rw [readSlice_append_right (by omega), h72l, Nat.sub_self]
+        exact word64_readSlice_0_leBytes64 _ []
+      · rw [List.append_assoc, readSlice_append_right (by omega), hd24, Nat.sub_self,
+          readSlice_append_left (by omega),
+          show readSlice a48 0 48 = a48 by unfold readSlice; simp [List.take_of_length_le (Nat.le_of_eq ha48)]]
+        exact haspec
+    · iFrame!
 
 end Arm2
 
@@ -1782,8 +1254,10 @@ theorem wp_arm2_headerSent {F : ShaCompress} {onExit : ProcessOutcome → Prop} 
   dsimp only [ChunkedHeaderSentPBOwn]; iDestruct hcs as [%_hb176 [hucPB [hencPB hdecPB]]]
   iDestruct (arm2_flatten_uc m pbPtr v) with [hucPB] as ⟨%u80, %ucHeap, %hucP, hu80P, hucH⟩
   rcases hucP with ⟨h80, hucS⟩
-  iDestruct (unpack_optPolyEncPB m.Block ((pbPtr + 8#64) + 0x50#64) v.sendingEk) with [hencPB] as ⟨%encCap, %enc48, %h48, heCapP, he48P, hencH⟩
-  iDestruct (unpack_optPolyDecPB m.Block ((pbPtr + 8#64) + 0x88#64) v.receivingCt1) with [hdecPB] as ⟨%dCap, %dec32, %h32, hdCapP, hd32P, hdecH⟩
+  iDestruct (unpack_optPolyEncPB m.Block ((pbPtr + 8#64) + 0x50#64) v.sendingEk) with [hencPB] as
+    ⟨%encCap, %enc48, %h48, heCapP, he48P, hencH⟩
+  iDestruct (unpack_optPolyDecPB m.Block ((pbPtr + 8#64) + 0x88#64) v.receivingCt1) with [hdecPB] as
+    ⟨%dCap, %dec32, %h32, hdCapP, hd32P, hdecH⟩
   dsimp only [ptsToU64]; simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
   have hmPb : ((((ptsTo (pbPtr + 8#64) .full u80 ∗ ptsTo (pbPtr + 88#64) .full (leBytes64 encCap)) ∗
       ptsTo (pbPtr + 96#64) .full enc48) ∗ ptsTo (pbPtr + 144#64) .full (leBytes64 dCap)) ∗
@@ -1791,39 +1265,15 @@ theorem wp_arm2_headerSent {F : ShaCompress} {onExit : ProcessOutcome → Prop} 
       ptsTo (pbPtr + 8#64) .full (u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32) := by
     simp only [List.append_assoc]
     rw [ptsTo_append (by simp [h80, h48.2, h32]), ptsTo_append (by simp [h48.2, h32]),
-      ptsTo_append (by simp [h48.2, h32]), ptsTo_append (by simp [h32]), h80, leBytes64_length, h48.2, leBytes64_length]
+      ptsTo_append (by simp [h48.2, h32]), ptsTo_append (by simp [h32]),
+      h80, leBytes64_length, h48.2, leBytes64_length]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, sepConj_assoc]
   iCombine hu80P heCapP he48P hdCapP hd32P as hpb176P; rw [hmPb]
   generalize hpb176_def : u80 ++ leBytes64 encCap ++ enc48 ++ leBytes64 dCap ++ dec32 = pb176
   have h176 : pb176.length = 176 := by rw [← hpb176_def]; simp [h80, h48.2, h32]
   v2_split_u ha0, (allocaBase 0), [904, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 1232] =>
     [hg0 [h904u [h920u [h936u [h952u [h968u [h984u [h1000u [h1016u [h1032u [h1048u [h1064u hg1080]]]]]]]]]]]]
-  iCombine hsretU hpb0 hpbHi hheap hucH hencH hdecH hg0 hg1080 ha1 as hK25
-  iCombine h904u h920u h936u h952u h1000u h1016u as hP2
-  wp_block; iApply (wpOps_frame_opaque); iFrame [hK25]; iIntros %K25 %hK25
-  rw [(List.take_append_drop 28 spqrStatesFromPb_ir_25.ops).symm]; iApply (wpOpsG_append _ _)
-  iApply (wpOps_frame_opaque); iFrame [hP2]; iIntros %KP1 %hKP1
-  conv => arg -1; pattern (spqrStatesFromPb_ir_25.ops.take 28); dsimp only [spqrStatesFromPb_ir_25, List.take]
-  wp_steps
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 128; v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 144
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 160; v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 64
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 80
-  have h1032_len : (leBytes128 (word128OfBytesLE (readSlice pb176 128 16) 0)).length = 16 := leBytes128_length _
-  v2_load_s h1032u, allocaBase 0 + 1032#64, leBytes128 (word128OfBytesLE (readSlice pb176 128 16) 0), 8
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 112
-  v2_storePairQ_d h968u, h984u, allocaBase 0 + 968#64, allocaBase 0 + 984#64
-  rw [hKP1]; clear hKP1; iIntros hP2; iDestruct hP2 as [[[[[h904u h920u] h936u] h952u] h1000u] h1016u]
-  iCombine h968u h984u h1032u h1048u h1064u as hP1; iApply (wpOps_frame_opaque); iFrame [hP1]; iIntros %KP2 %hKP2
-  conv => arg -1; pattern (spqrStatesFromPb_ir_25.ops.drop 28); dsimp only [spqrStatesFromPb_ir_25, List.drop]
-  wp_steps
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 96; v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 0
-  v2_storePairQ_d h1000u, h1016u, allocaBase 0 + 1000#64, allocaBase 0 + 1016#64
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 16; v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 48
-  v2_storePairQ_d h904u, h920u, allocaBase 0 + 904#64, allocaBase 0 + 920#64
-  v2_loadQ_s hpb176P, pbPtr + 8#64, pb176, 32
-  v2_storePairQ_d h936u, h952u, allocaBase 0 + 936#64, allocaBase 0 + 952#64
-  rw [hKP2]; clear hKP2; iIntros hP1; iDestruct hP1 as [[[[h968u h984u] h1032u] h1048u] h1064u]
-  rw [hK25]; clear hK25; iIntros hK25; iDestruct hK25 as [[[[[[[[[hsretU hpb0] hpbHi] hheap] hucH] hencH] hdecH] hg0] hg1080] ha1]
+  v2_step_br spqrStatesFromPb_ir_25
   have hm11 := merge_11x16_v2 (allocaBase 0 + 904#64) pb176 h176
   simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at hm11
   iDestruct (hm11) with [h904u h920u h936u h952u h968u h984u h1000u h1016u h1032u h1048u h1064u] as h904_176
@@ -1831,10 +1281,11 @@ theorem wp_arm2_headerSent {F : ShaCompress} {onExit : ProcessOutcome → Prop} 
       (P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗ W0 c.a0 1040 dCap ∗ P0 c.a0 1048 dec32) := by
     rw [← hpb176_def]; simp only [List.append_assoc]
     rw [ptsTo_append (by simp [h80, h48.2, h32]), ptsTo_append (by simp [h48.2, h32]),
-      ptsTo_append (by simp [h48.2, h32]), ptsTo_append (by simp [h32]), h80, leBytes64_length, h48.2, leBytes64_length]
+      ptsTo_append (by simp [h48.2, h32]), ptsTo_append (by simp [h32]),
+      h80, leBytes64_length, h48.2, leBytes64_length]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd, P0, W0, c]
   rw [hsp904]; iDestruct h904_176 as [hu80 [heCap [he48 [hdCap hd32]]]]
-  v2_forget64 hdCap, (allocaBase 0 + 1040#64) => hg1040
+  v2_reclaim [hdCap] => hg1040
   have hdCap_eq : word64OfBytesLE (readSlice (leBytes128 (word128OfBytesLE (readSlice pb176 128 16) 0)) 8 8) 0 = dCap := by
     rw [leBytes128_word128_readSlice16 pb176 128 (by omega)]
     have hr : readSlice (readSlice pb176 128 16) 8 8 = readSlice pb176 136 8 := by
@@ -1844,32 +1295,119 @@ theorem wp_arm2_headerSent {F : ShaCompress} {onExit : ProcessOutcome → Prop} 
       readSlice_append_right (by simp [h80, h48.2]),
       show (u80 ++ leBytes64 encCap ++ enc48).length = 136 by simp [h80, h48.2], Nat.sub_self]
     exact word64_readSlice_0_leBytes64 _ _
-  v2_term spqrStatesFromPb_ir_25; rw [hdCap_eq]
+  rw [hdCap_eq]
   cases hdec_c : v.receivingCt1 with
   | none =>
     dsimp only [OptDecHeap]; iDestruct hdecH as %hdNone; rw [hdNone]; wp_br_t
-    iApply (arm2_b116_check c v encCap vecNoneNicheWord pb176 u80 enc48 dec32 ucHeap hpb hmax hpa_ge hsa_ge (by simp [hdec_c]) h80 h48.2 h32.2 (by rw [← hdNone]; exact hpb176_def) hucS)
+    iApply (arm2_b116_check c v encCap vecNoneNicheWord pb176 u80 enc48 dec32 ucHeap hpb hmax
+      hpa_ge hsa_ge (by simp [hdec_c]) h80 h48.2 h32.2 (by rw [← hdNone]; exact hpb176_def) hucS)
     v2_frame!; rw [hdec_c]; dsimp only [OptDecHeap]; iPureIntro; exact rfl
   | some d =>
     iDestruct (unpack_optDecHeap_some m d dCap dec32) with [hdecH] as ⟨%capD, %bufD, %hdP, hnest⟩
     rcases hdP with ⟨hc59, _, _, rfl, _, _, hpts_sl, ht25⟩
     wp_br_false (addPState_eq_false_of_lt63 (by omega))
-    v2_ops spqrStatesFromPb_ir_26; v2_load_s hd32, allocaBase 0 + 1048#64, dec32, 16
-    rw [show word32OfBytesLE (readSlice dec32 16 4) 0 = d.ptsNeeded by rw [hpts_sl]; exact AtomSep.Pure.word32OfBytesLE_leBytes32 _]
-    v2_term spqrStatesFromPb_ir_26
+    have h32_len : dec32.length = 32 := h32.2
+    dsimp only [c]; v2_unfold; v2_step_br spqrStatesFromPb_ir_26
+    rw [show word32OfBytesLE (readSlice dec32 16 4) 0 = d.ptsNeeded by
+      rw [hpts_sl]; exact AtomSep.Pure.word32OfBytesLE_leBytes32 _]
     iDestruct (v2_pack_optDecHeap_some m d capD bufD dec32 hc59 ht25) with [hnest] as hdecH
     by_cases hpts1e0 : d.ptsNeeded = 0x1e0#32
     · rw [hpts1e0]; wp_br_t
-      iApply (arm2_b116_check c v encCap (BitVec.ofNat 64 capD) pb176 u80 enc48 dec32 ucHeap hpb hmax hpa_ge hsa_ge (by simp [hdec_c, hpts1e0]) h80 h48.2 h32.2 hpb176_def hucS)
+      iApply (arm2_b116_check c v encCap (BitVec.ofNat 64 capD) pb176 u80 enc48 dec32 ucHeap
+        hpb hmax hpa_ge hsa_ge (by simp [hdec_c, hpts1e0]) h80 h48.2 h32.2 hpb176_def hucS)
       v2_frame!; rw [hdec_c]; iExact hdecH
     · wp_br_false (subPState32_eq_false hpts1e0)
-      v2_forget hpb176P, (pbPtr + 8#64), h176 => hpb176u
-      v2_merge_u [hpb0 hpb176u hpbHi], pbPtr, [8, 176, 0x28] => hpbAll
+      v2_reclaim [hpb0 hpb176P hpbHi] => hpbAll
       have hptsNe : d.ptsNeeded.toNat ≠ 480 := fun h => hpts1e0 (BitVec.eq_of_toNat_eq (by simpa using h))
       have herr_pb : States.from_pb spqrPolyApi (spqrAuthApi F) pb = .error (.err .msgDecode) := by
         simp [States.from_pb, hpb, CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.HeaderSent.from_pb,
           hdec_c, CIPHERTEXT1_SIZE, hptsNe, Bind.bind, Except.bind, Functor.map, Except.map]
-      iApply (arm2_b27_err c v encCap (BitVec.ofNat 64 capD) u80 enc48 dec32 ucHeap herr_pb h80 h48.2 h32.2 hucS)
-      v2_frame!; rw [hdec_c]; iExact hdecH
+      have h35 : (c.base physAvail slotsAvail ∗ OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+          OptDecHeap m.Block v.receivingCt1 (BitVec.ofNat 64 capD) dec32 ∗
+          ptsToUninit c.a0 984 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+          U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+          c.wp 35 [.i64 (BitVec.ofNat 64 capD), .i64 sretPtr] := by
+        v2_unfold
+        iStart as [[#hctx [hsretU [hpbAll hheap]]] hencH hdecH hg0 heCap he48 hg1040 hd32 hg1080 ha1]
+        v2_step_jmp spqrStatesFromPb_ir_35
+        iApply (arm2_err_184 c v encCap (BitVec.ofNat 64 capD) _ _ _ enc48 dec32 .msgDecode
+          physAvail slotsAvail ⟨herr_pb, Nat.sub_le _ _, Nat.sub_le _ _⟩ h48.2 h32.2
+          (v2_err_md_pack sretPtr _ _ hsret)); v2_frame!
+      v2_step_br spqrStatesFromPb_ir_27
+      cases huc : v.uc with
+      | none =>
+        simp only [Arm2UcSpec, huc] at hucS; rcases hucS with ⟨hnic, rfl⟩
+        rw [hnic]; wp_br_t
+        v2_reclaim [hg0 hu80] => hg0_984
+        iApply (h35); v2_frame!; rw [hdec_c]; iExact hdecH
+      | some u =>
+        simp only [Arm2UcSpec, huc] at hucS
+        rcases hucS with ⟨cDk, bDk, aH, vdk, hcDk, hbDk, _, _, hauS, rfl⟩
+        iDestruct hucH as [haH hdkB]
+        rw [hcDk]; wp_br_false (addPState_eq_false_of_lt63 vdk.hc63)
+        have h33 : (c.base physAvail slotsAvail ∗ IteBuf m bDk u.dk cDk ∗
+            OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+            OptDecHeap m.Block v.receivingCt1 (BitVec.ofNat 64 capD) dec32 ∗
+            ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+            U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+            c.wp 33 [.i64 (BitVec.ofNat 64 cDk), .i64 (BitVec.ofNat 64 capD), .i64 sretPtr] := by
+          v2_unfold
+          iStart as [[#hctx [hsretU [hpbAll hheap]]] hdkB hencH hdecH
+            hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
+          iMod (iteBuf_to_uninit m bDk u.dk cDk vdk) with [hdkB] as hdkD
+          v2_step_br spqrStatesFromPb_ir_33
+          by_cases hc : cDk = 0
+          · simp only [hc, ↓reduceIte]; iDestruct hdkD as _; wp_br_t
+            v2_reclaim [hg0 hu80] => hg0_984; iApply (h35); v2_frame!
+          · simp only [hc, ↓reduceIte]; iDestruct hdkD as [hu hblk]
+            wp_br_false (ofNat64_beq_zero_false vdk.hc63 hc)
+            v2_auto_ops spqrStatesFromPb_ir_34; rw [hbDk]
+            v2_dealloc hctx, deps, bDk, cDk, physAvail, slotsAvail, hu, hblk, hheap, vdk.hne
+            v2_auto_steps; v2_term spqrStatesFromPb_ir_34; v2_jump_fast
+            v2_reclaim [hg0 hu80] => hg0_984; iApply (h35); v2_frame!
+        v2_step_br spqrStatesFromPb_ir_28
+        rw [readSlice_u80_auth u80 0 (by decide)]
+        cases hau : u.auth with
+        | none =>
+          simp only [OptAuthFlatSpec, hau] at hauS; rcases hauS with ⟨haNic, rfl⟩
+          rw [haNic]; wp_br_t; iApply (h33); v2_frame!; rw [hdec_c]; iExact hdecH
+        | some a =>
+          simp only [OptAuthFlatSpec, hau] at hauS
+          rcases hauS with ⟨cRk, cMk, bRk, bMk, vrk, vmk, hcRk, hbRk, _, hcMk, hbMk, _, rfl⟩
+          iDestruct haH as [hrkB hmkB]
+          iMod (iteBuf_to_uninit m bRk a.rootKey cRk vrk) with [hrkB] as hrkD
+          iMod (iteBuf_to_uninit m bMk a.macKey cMk vmk) with [hmkB] as hmkD
+          rw [hcRk]; wp_br_false (addPState_eq_false_of_lt63 vrk.hc63)
+          have h31 : (c.base physAvail slotsAvail ∗
+              (if cMk = 0 then emp else ptsToUninit bMk cMk ∗ m.Block bMk cMk) ∗ IteBuf m bDk u.dk cDk ∗
+              OptEncHeap m.Block v.sendingEk encCap enc48 ∗
+              OptDecHeap m.Block v.receivingCt1 (BitVec.ofNat 64 capD) dec32 ∗
+              ptsToUninit c.a0 904 ∗ P0 c.a0 904 u80 ∗ W0 c.a0 984 encCap ∗ P0 c.a0 992 enc48 ∗
+              U0 c.a0 1040 8 ∗ P0 c.a0 1048 dec32 ∗ U0 c.a0 1080 1232 ∗ ptsToUninit c.a1 8) ⊢
+              c.wp 31 [.i64 (BitVec.ofNat 64 cDk), .i64 (BitVec.ofNat 64 capD), .i64 sretPtr] := by
+            v2_unfold
+            iStart as [[#hctx [hsretU [hpbAll hheap]]] hmkD hdkB hencH hdecH
+              hg0 hu80 heCap he48 hg1040 hd32 hg1080 ha1]
+            v2_step_br spqrStatesFromPb_ir_31
+            rw [readSlice_u80_auth u80 24 (by decide), hcMk]
+            by_cases hc : cMk = 0
+            · simp only [hc, ↓reduceIte]; iDestruct hmkD as _; wp_br_t; iApply (h33); v2_frame!
+            · simp only [hc, ↓reduceIte]; iDestruct hmkD as [hu hblk]
+              wp_br_false (ofNat64_beq_zero_false vmk.hc63 hc)
+              v2_auto_ops spqrStatesFromPb_ir_32
+              rw [readSlice_u80_auth u80 32 (by decide), hbMk]
+              v2_dealloc hctx, deps, bMk, cMk, physAvail, slotsAvail, hu, hblk, hheap, vmk.hne
+              v2_auto_steps; v2_term spqrStatesFromPb_ir_32; v2_jump_fast; iApply (h33); v2_frame!
+          v2_step_br spqrStatesFromPb_ir_29
+          by_cases hc : cRk = 0
+          · simp only [hc, ↓reduceIte]; iDestruct hrkD as _; wp_br_t
+            iApply (h31); v2_frame!; rw [hdec_c]; iExact hdecH
+          · simp only [hc, ↓reduceIte]; iDestruct hrkD as [hu hblk]
+            wp_br_false (ofNat64_beq_zero_false vrk.hc63 hc)
+            v2_auto_ops spqrStatesFromPb_ir_30
+            rw [readSlice_u80_auth u80 8 (by decide), hbRk]
+            v2_dealloc hctx, deps, bRk, cRk, physAvail, slotsAvail, hu, hblk, hheap, vrk.hne
+            v2_auto_steps; v2_term spqrStatesFromPb_ir_30; v2_jump_fast
+            iApply (h31); v2_frame!; rw [hdec_c]; iExact hdecH
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group5

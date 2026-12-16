@@ -231,6 +231,14 @@ theorem GsuppQDom.of_sessOK_and_qDom {w B : ℕ} {enc : (b : S.Base) → S.den b
     (hW : ∀ ρ, P ρ → WireQDom I A Q (wireEval c ρ)) : GsuppQDom A Q P c Post :=
   fun ρ hp => ⟨hW ρ hp, fun y hy => hS.post ρ hp (hEnv ρ hp) y hy⟩
 
+private theorem GsuppQDom.of_sessOK_fits_and_qDom {w B : ℕ} {enc : (b : S.Base) → S.den b → List Bool}
+    {A : AnsPred I} {Wd : SiteD O I} {Q : QPred I} {Γ : List (Ty S)} {t : Ty S}
+    {P P₀ : Env Γ → Prop} {c : Comp O I Γ t} {Post : Env Γ → t.denote → Prop}
+    (hS : SessOK w enc A Wd P₀ c Post B) (hPre : ∀ ρ, P ρ → P₀ ρ) (hEnv : ∀ ρ, P ρ → EnvFitsW w enc ρ)
+    (hW : ∀ ρ, P ρ → WireQDom I A Q (wireEval c ρ)) :
+    GsuppQDom A Q P c (fun ρ v => Post ρ v ∧ ValFitsW w enc t v) :=
+  fun ρ hp => ⟨hW ρ hp, fun v hv => ⟨hS.post ρ (hPre ρ hp) (hEnv ρ hp) v hv, hS.valFitsW (hPre ρ hp) (hEnv ρ hp) hv⟩⟩
+
 theorem GsuppQDom.ret {A : AnsPred I} {Q : QPred I} {Γ : List (Ty S)} {t : Ty S}
     {P : Env Γ → Prop} (e : Expr O Γ t) {Post : Env Γ → t.denote → Prop}
     (h : ∀ ρ, P ρ → Post ρ (e.eval ρ)) : GsuppQDom A Q P (.ret e) Post :=
@@ -666,6 +674,63 @@ theorem GsuppQDom.liftRe_caseOpt_triv {ℓ w n_out : ℕ} {Pt : Type} [BitCodec 
       (GsuppQDom.renameM (liftRen (fun ⦃_⦄ v => .succ v)) (fun ρ' => .cons (envHd ρ') (envTl (envTl ρ')))
         (fun ρ' _ v => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; cases v <;> rfl)
         hs (fun _ h => h.1.1.1) (fun _ _ _ hp => hp))
+
+private theorem GsuppQDom.liftRe_caseOpt_sessOK {ℓ w n_out B : ℕ} {Pt : Type} [BitCodec Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
+    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I) (hw0 : 0 < w)
+    (Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)))
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+    (qPredOut : W.Domain → Prop) {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)}
+    {P P₀ : Env Γ → Prop} {Qe₀ : Env Γ → Option a.denote → Prop} {Post : Env Γ → t.denote → Prop}
+    (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt a))
+    (n : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Γ t)
+    (s : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) (a :: Γ) t)
+    (hEnv : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ)
+    (h0 : SessOK w (aEnc ℓ Pt) Ans Wd P₀ (liftReE C K Dh encPt encT decT lam I hw0 e) Qe₀ B)
+    (hPre : ∀ ρ, P ρ → P₀ ρ)
+    (hn : GsuppQDom Ans (sessChalQDomWhere (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) hI n_out qPredOut)
+      (fun ρ => P ρ ∧ Qe₀ ρ none) (liftReC C K Dh encPt encT decT lam I hw0 n) Post)
+    (hs : GsuppQDom Ans (sessChalQDomWhere (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) hI n_out qPredOut)
+      (fun ρ' => P (envTl ρ') ∧ Qe₀ (envTl ρ') (some (envHd ρ')) ∧ ValFitsW w (aEnc ℓ Pt) a (envHd ρ'))
+      (liftReC C K Dh encPt encT decT lam I hw0 s) (fun ρ' y => Post (envTl ρ') y)) :
+    GsuppQDom Ans (sessChalQDomWhere (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) hI n_out qPredOut)
+      P (liftReC C K Dh encPt encT decT lam I hw0 (.caseOpt e n s)) Post := by
+  by_cases hq : LiftQFree (W := W) C K Dh encPt encT decT lam e
+  · rw [liftReC_caseOpt_of_qFree C K Dh encPt encT decT lam I hw0 e n s hq]
+    have hPostE : ∀ ρ, P ρ → Qe₀ ρ ((liftReX C K Dh encPt encT decT lam e).eval ρ) ∧
+        ValFitsW w (aEnc ℓ Pt) (.opt a) ((liftReX C K Dh encPt encT decT lam e).eval ρ) := fun ρ hp =>
+      have hmem : (liftReX C K Dh encPt encT decT lam e).eval ρ ∈
+          gsupp _ Ans (wireEval (liftReE C K Dh encPt encT decT lam I hw0 e) ρ) := by
+        dsimp only [liftReE]; rw [liftReC_ret_of_qFree C K Dh encPt encT decT lam I hw0 e hq]; exact pure_mem_gsupp _ _
+      ⟨h0.post ρ (hPre ρ hp) (hEnv ρ hp) _ hmem, h0.valFitsW (hPre ρ hp) (hEnv ρ hp) hmem⟩
+    exact GsuppQDom.caseOpt (Qa := fun ρ x => Qe₀ ρ (some x) ∧ ValFitsW w (aEnc ℓ Pt) a x)
+      (fun ρ x hp hsEq => by obtain ⟨hqe, hvf⟩ := hPostE ρ hp; erw [hsEq] at hqe hvf; exact ⟨hqe, hvf⟩)
+      (hn.conseq (fun ρ ⟨hp, hnEq⟩ => by obtain ⟨hqe, _⟩ := hPostE ρ hp; erw [hnEq] at hqe; exact ⟨hp, hqe⟩) (fun _ _ _ hp => hp))
+      (hs.conseq (fun _ ⟨⟨hp, _⟩, hqa⟩ => ⟨hp, hqa⟩) (fun _ _ _ hp => hp))
+  · rw [liftReC_caseOpt_nonFree C K Dh encPt encT decT lam I hw0 e n s hq]
+    refine GsuppQDom.bind (Qa := fun ρ v => Qe₀ ρ v ∧ ValFitsW w (aEnc ℓ Pt) (.opt a) v)
+      (GsuppQDom.of_sessOK_fits_and_qDom h0 hPre hEnv fun ρ hp =>
+        (liftReE_gsuppQDom_true (n_out := n_out) hI hw0 Ans qPredOut P e ρ hp).1) ?_
+    refine GsuppQDom.caseOpt (a := a) (Qa := fun ρ' x => Qe₀ (envTl ρ') (some x) ∧ ValFitsW w (aEnc ℓ Pt) a x) ?_ ?_ ?_
+    · rintro ρ' x ⟨_, hqe, hvf⟩ hsEq
+      rcases ρ' with _ | ⟨v0, ρ⟩; simp only [Expr.eval, envHd_cons, envTl_cons] at hsEq hqe hvf ⊢
+      change v0 = some x at hsEq; erw [hsEq] at hqe hvf; exact ⟨hqe, hvf⟩
+    · exact GsuppQDom.renameM (fun ⦃_⦄ v => .succ v) envTl (fun ρ' _ _ => by rcases ρ' with _ | ⟨_, _⟩; rfl) hn
+        (fun ρ' ⟨⟨hp, hqe, _⟩, hnEq⟩ => by
+          rcases ρ' with _ | ⟨v0, ρ⟩; simp only [Expr.eval, envHd_cons, envTl_cons] at hnEq hp hqe ⊢
+          change v0 = none at hnEq; erw [hnEq] at hqe; exact ⟨hp, hqe⟩)
+        (fun _ _ _ hp => hp)
+    · exact GsuppQDom.renameM (liftRen (fun ⦃_⦄ v => .succ v)) (fun ρ'' => .cons (envHd ρ'') (envTl (envTl ρ'')))
+        (fun ρ'' _ v => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; cases v <;> rfl) hs
+        (fun _ ⟨⟨⟨hp, _⟩, _⟩, hqa⟩ => ⟨hp, hqa⟩) (fun _ _ _ hp => by simp only [envTl_cons] at hp; exact hp)
 
 theorem GsuppQDom.liftRe_ite_triv {ℓ w n_out : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
@@ -2140,38 +2205,9 @@ theorem SubstGsuppQDom.caseOpt_fsPure {Be : ℕ}
       (fun ρ' y => Post (envTl ρ') y)) :
     SGQ envMap rExpr P (.caseOpt e nC sC) Post := by
   have h0 := SessOK.liftReE_substExpr_wire envMap hwEnv ((compilePureAuxExpr_fsMulti_eq_fsPure C Dh encPt encT idOf lam qep' qR B0 ($ᵗ (BitVec 256)) e).symm ▸ he)
-  unfold SubstGsuppQDom; dsimp only [compilePureAuxComp, substQueryComp]
-  let eSub : Expr FSOps Δ (.opt (mapTy (fSortCKA ℓ Pt) a)) := substExpr envMap (compilePureAuxExpr FsMultiB e)
-  change GsuppQDom Ans _ P (FsReC (.caseOpt eSub _ _)) Post
-  by_cases hq : LiftQFree (W := FsG Pt ℓ) C K Dh encPt encT decT lam eSub
-  · erw [liftReC_caseOpt_of_qFree (W := FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 eSub _ _ hq]
-    have hPostE : ∀ ρ, P ρ → Qe₀ (evalEnvMap envMap ρ) ((liftReX C K Dh encPt encT decT lam eSub).eval ρ) ∧
-        ValFitsW w (aEnc ℓ Pt) (.opt (mapTy (fSortCKA ℓ Pt) a)) ((liftReX C K Dh encPt encT decT lam eSub).eval ρ) := fun ρ hp =>
-      have hmem : (liftReX C K Dh encPt encT decT lam eSub).eval ρ ∈ gsupp _ Ans (wireEval (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 eSub) ρ) := by
-        dsimp only [liftReE]; rw [liftReC_ret_of_qFree (W := FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 eSub hq]; exact pure_mem_gsupp _ _
-      ⟨h0.post ρ (hPre ρ hp) (hEnv ρ hp) _ hmem, h0.valFitsW (hPre ρ hp) (hEnv ρ hp) hmem⟩
-    exact GsuppQDom.caseOpt (Qa := fun ρ x => Qe₀ (evalEnvMap envMap ρ) (some x) ∧ ValFitsW w (aEnc ℓ Pt) (mapTy (fSortCKA ℓ Pt) a) x)
-      (fun ρ x hp hsEq => by obtain ⟨hqe, hvf⟩ := hPostE ρ hp; erw [hsEq] at hqe hvf; exact ⟨hqe, hvf⟩)
-      (hn.conseq (fun ρ ⟨hp, hnEq⟩ => by obtain ⟨hqe, _⟩ := hPostE ρ hp; erw [hnEq] at hqe; exact ⟨hp, hqe⟩) (fun _ _ _ hp => hp))
-      (hs.conseq (fun _ ⟨⟨hp, _⟩, hqa⟩ => ⟨hp, hqa⟩) (fun _ _ _ hp => hp))
-  · unfold SubstGsuppQDom at hn hs
-    erw [liftReC_caseOpt_nonFree (W := FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0 eSub _ _ hq]
-    refine GsuppQDom.bind (Qa := fun ρ v => Qe₀ (evalEnvMap envMap ρ) v ∧ ValFitsW w (aEnc ℓ Pt) (.opt (mapTy (fSortCKA ℓ Pt) a)) v)
-      (fun ρ hp => ⟨(liftReE_gsuppQDom_true (n_out := sessQueryMaxFs ℓ n) (fsaeadHeaderWireBij ℓ Pt) hw0 Ans (sessFsQPred ℓ n) P eSub ρ hp).1,
-        fun v hv => ⟨h0.post ρ (hPre ρ hp) (hEnv ρ hp) v hv, h0.valFitsW (hPre ρ hp) (hEnv ρ hp) hv⟩⟩) ?_
-    refine GsuppQDom.caseOpt (a := mapTy (fSortCKA ℓ Pt) a)
-      (Qa := fun ρ' x => Qe₀ (evalEnvMap envMap (envTl ρ')) (some x) ∧ ValFitsW w (aEnc ℓ Pt) (mapTy (fSortCKA ℓ Pt) a) x) ?_ ?_ ?_
-    · rintro ρ' x ⟨_, hqe, hvf⟩ hsEq
-      rcases ρ' with _ | ⟨v0, ρ⟩; simp only [Expr.eval, envHd_cons, envTl_cons] at hsEq hqe hvf ⊢
-      change v0 = some x at hsEq; erw [hsEq] at hqe hvf; exact ⟨hqe, hvf⟩
-    · exact GsuppQDom.renameM (fun ⦃_⦄ v => .succ v) envTl (fun ρ' _ _ => by rcases ρ' with _ | ⟨_, _⟩; rfl) hn
-        (fun ρ' ⟨⟨hp, hqe, _⟩, hnEq⟩ => by
-          rcases ρ' with _ | ⟨v0, ρ⟩; simp only [Expr.eval, envHd_cons, envTl_cons] at hnEq hp hqe ⊢
-          change v0 = none at hnEq; erw [hnEq] at hqe; exact ⟨hp, hqe⟩)
-        (fun _ _ _ hp => hp)
-    · exact GsuppQDom.renameM (liftRen (fun ⦃_⦄ v => .succ v)) (fun ρ'' => .cons (envHd ρ'') (envTl (envTl ρ'')))
-        (fun ρ'' _ v => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; cases v <;> rfl) hs
-        (fun _ ⟨⟨⟨hp, _⟩, _⟩, hqa⟩ => ⟨hp, hqa⟩) (fun _ _ _ hp => by simp only [envTl_cons] at hp; exact hp)
+  unfold SubstGsuppQDom at hn hs ⊢; dsimp only [compilePureAuxComp, substQueryComp]
+  exact GsuppQDom.liftRe_caseOpt_sessOK (n_out := sessQueryMaxFs ℓ n) (fsaeadHeaderWireBij ℓ Pt) hw0 Ans (sessFsQPred ℓ n)
+    _ _ _ hEnv h0 hPre hn hs
 
 theorem SubstGsuppQDom.caseOpt_noOp_fits
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) FSJ}

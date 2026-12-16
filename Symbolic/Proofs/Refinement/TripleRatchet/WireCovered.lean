@@ -10,14 +10,10 @@ limitations under the License.
 module
 
 public import Symbolic.Specifications.Refinement.Concretization
-import DY.Bytes.Basic
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import DY.ALaCarte.Basic
 import DyLeanLemmas.DY.Bytes.Basic
 public import Symbolic.Proofs.Refinement.EncodeWithSound -- proof-setup: allow-public-import
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.Refinement.EncodeWithCovered
-import VCVio.EvalDist.ProbabilityNotation
 
 /-!
 # Wire coverage for `SignalMessage` encodings

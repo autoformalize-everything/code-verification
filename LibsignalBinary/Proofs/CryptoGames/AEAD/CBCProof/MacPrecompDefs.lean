@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.EtMDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs
 
 /-!
 # Precomposing a MAC / PRF with an encoding
@@ -17,22 +18,5 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.EtMDefs
 **Checked by Lean.** No theorem of `Computational/Theorems/` unfolds a definition of this file, and
 Lean's kernel checks every proof in it: you do not need to read it to trust those theorems.
 
-Defines `MACScheme.precomp` for evaluating a MAC after an input encoding `g : Y → X`, together with
-the PRF reduction `MACScheme.precompRed` used in `Computational/Proofs/CryptoGames/AEAD/MacPrecomp.lean`.
+Re-exports `CryptoGames.MACScheme.precomp` from `LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs`.
 -/
-
-public section
-
-open OracleComp OracleSpec
-
-namespace CryptoGames
-namespace MACScheme
-
-variable {K X Y T : Type}
-
-/-- `mac.precomp g`: the MAC / PRF `y ↦ mac.tag k (g y)` on `Y`. -/
-@[expose] def precomp (mac : MACScheme K X T) (g : Y → X) : MACScheme K Y T :=
-  ⟨fun k y => mac.tag k (g y)⟩
-
-end MACScheme
-end CryptoGames

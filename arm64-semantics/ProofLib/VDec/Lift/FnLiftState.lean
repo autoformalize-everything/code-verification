@@ -11,7 +11,6 @@ module
 
 public import ProofLib.BV.Regs
 public import ProofLib.VDec.Lift.FnCFG
-public import ProofLib.VDec.Lift.LeafLift
 
 /-!
 # Function Lifter Frame Layout, Symbolic Values, & Abstract State (`VDec.Lift.FnLiftState`)
@@ -34,6 +33,104 @@ set_option autoImplicit false
 namespace VDec.Lift
 
 open Arm64 AtomSep AtomSep.ObjLink VDec.IR
+
+/-! ## 0. Balanced Depth-5 Register Tree (`RegTree`) & SSA Index Helpers -/
+
+/-- Balanced binary tree for O(5) kernel-whnf lookup/update over GPR indices `0..31`. -/
+inductive RegTree (α : Type) where
+  | leaf (v : α)
+  | node (l r : RegTree α)
+  deriving DecidableEq, BEq, Repr
+
+/-- Constant 32-entry register tree. -/
+@[expose] def RegTree.mk32 {α : Type} (v : α) : RegTree α :=
+  let t1 := RegTree.node (.leaf v) (.leaf v)
+  let t2 := RegTree.node t1 t1
+  let t3 := RegTree.node t2 t2
+  let t4 := RegTree.node t3 t3
+  RegTree.node t4 t4
+
+/-- Structural-recursion lookup indexed by `idx : Nat` (lowest 5 bits). -/
+@[expose] def RegTree.get {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      if idx % 2 == 0 then l.get (idx / 2) else r.get (idx / 2)
+
+/-- Structural-recursion update indexed by `idx : Nat` (lowest 5 bits). -/
+@[expose] def RegTree.set {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      if idx % 2 == 0 then .node (l.set v (idx / 2)) r
+      else .node l (r.set v (idx / 2))
+
+theorem RegTree.get_mk32 {α : Type} (v : α) (idx : Nat) : (RegTree.mk32 v).get idx = v := by
+  unfold RegTree.mk32 RegTree.get
+  split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> rfl))))
+
+theorem RegTree.get_set_same_aux {α : Type} :
+    ∀ (t : RegTree α) (v : α) (idx : Nat), (t.set v idx).get idx = v
+  | .leaf _, _, _ => rfl
+  | .node l r, v, idx => by
+      unfold RegTree.set
+      by_cases h : (idx % 2 == 0) = true
+      · simp [h, RegTree.get, RegTree.get_set_same_aux l v (idx / 2)]
+      · have hf : (idx % 2 == 0) = false := Bool.eq_false_iff.mpr h
+        simp [hf, RegTree.get, RegTree.get_set_same_aux r v (idx / 2)]
+
+/-- Height predicate for `RegTree`: a tree of exact uniform depth `d` distinguishes all `i, j < 2 ^ d`. -/
+@[expose] def RegTree.HasDepth {α : Type} : Nat → RegTree α → Prop
+  | 0, .leaf _ => True
+  | d + 1, .node l r => l.HasDepth d ∧ r.HasDepth d
+  | _, _ => False
+
+theorem RegTree.hasDepth_mk32 {α : Type} (v : α) : (RegTree.mk32 v).HasDepth 5 := by
+  simp [RegTree.mk32, RegTree.HasDepth]
+
+theorem RegTree.hasDepth_set {α : Type} :
+    ∀ {d : Nat} {t : RegTree α} (v : α) (idx : Nat),
+      t.HasDepth d → (t.set v idx).HasDepth d
+  | 0, .leaf _, _, _, _ => trivial
+  | d + 1, .node l r, v, idx, ⟨hl, hr⟩ => by
+      unfold RegTree.set
+      by_cases h : (idx % 2 == 0) = true
+      · simp only [h, ↓reduceIte]; exact ⟨hasDepth_set v (idx / 2) hl, hr⟩
+      · have hf : (idx % 2 == 0) = false := Bool.eq_false_iff.mpr h
+        simp only [hf, Bool.false_eq_true, ↓reduceIte]; exact ⟨hl, hasDepth_set v (idx / 2) hr⟩
+
+theorem RegTree.get_set_ne {α : Type} :
+    ∀ {d : Nat} {t : RegTree α} (v : α) {i j : Nat},
+      t.HasDepth d → i < 2 ^ d → j < 2 ^ d → i ≠ j →
+      (t.set v i).get j = t.get j
+  | 0, .leaf _, _, i, j, _, hi, hj, hne => by omega
+  | d + 1, .node l r, v, i, j, ⟨hl, hr⟩, hi, hj, hne => by
+      unfold RegTree.set
+      by_cases hi2 : (i % 2 == 0) = true
+      · simp only [hi2, ↓reduceIte, RegTree.get]
+        by_cases hj2 : (j % 2 == 0) = true
+        · simp only [hj2, ↓reduceIte]
+          have him : i % 2 = 0 := beq_iff_eq.mp hi2
+          have hjm : j % 2 = 0 := beq_iff_eq.mp hj2
+          exact get_set_ne v hl (by omega) (by omega) (by omega)
+        · have hjf : (j % 2 == 0) = false := Bool.eq_false_iff.mpr hj2
+          simp only [hjf, Bool.false_eq_true, ↓reduceIte]
+      · have hif : (i % 2 == 0) = false := Bool.eq_false_iff.mpr hi2
+        simp only [hif, Bool.false_eq_true, ↓reduceIte, RegTree.get]
+        by_cases hj2 : (j % 2 == 0) = true
+        · simp only [hj2, ↓reduceIte]
+        · have hjf : (j % 2 == 0) = false := Bool.eq_false_iff.mpr hj2
+          simp only [hjf, Bool.false_eq_true, ↓reduceIte]
+          have him : i % 2 ≠ 0 := fun h => hi2 (beq_iff_eq.mpr h)
+          have hjm : j % 2 ≠ 0 := fun h => hj2 (beq_iff_eq.mpr h)
+          exact get_set_ne v hr (by omega) (by omega) (by omega)
+
+/-- Convert a forward SSA id `id` (`< nextId`) to a De Bruijn index at `nextId`. -/
+@[expose, inline] def toDeBruijn (nextId id : Nat) : Nat :=
+  nextId - 1 - id
+
+/-- Convert `RegWidth` to `LowIR.Ty`. -/
+@[expose, inline] def tyOfWidth : RegWidth → Ty
+  | .W32 => .i32
+  | .W64 => .i64
 
 /-! ## 1. Total Stack Frame Partition (`FrameLayout`) -/
 

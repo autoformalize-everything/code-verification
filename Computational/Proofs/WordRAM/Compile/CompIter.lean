@@ -15,7 +15,7 @@ public import Computational.Proofs.WordRAM.Compile.CompCompile  -- proof-setup: 
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscCore
 
 /-!
-# DSL → word-RAM compiler: the `iter` template (`CompOKG_iter`, `genC_iter`)
+# DSL → word-RAM compiler: the `iter` template (`CompOKG_iter`, `genC_iter`) and shared loop helpers
 -/
 
 public section
@@ -46,16 +46,12 @@ open Computational.Proofs.WordRAM.Compile.CompLoop (loopJ loopT LoopExit JSpec_l
 open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK)
 open Computational.Proofs.WordRAM.Compile.CompCompile (GenOKC)
 
-/-! ## 1. `iterM` algebra and its guarded run -/
-
 section Alg
 
 theorem iterM_succ' {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type} (f : α → m α) :
     ∀ (j : Nat) (x : α), iterM f (j + 1) x = iterM f j x >>= f
   | 0, x => by simp [iterM]
-  | j + 1, x => by
-    rw [iterM, iterM, bind_assoc]
-    exact bind_congr (fun y => iterM_succ' f j y)
+  | j + 1, x => by rw [iterM, iterM, bind_assoc]; exact bind_congr fun y => iterM_succ' f j y
 
 variable {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
@@ -67,42 +63,31 @@ theorem gsupp_bind' (A : AnsPred I) {α β : Type} {oa : OracleComp (unifSpec + 
 
 theorem gsupp_iterM_succ (A : AnsPred I) {α : Type} (f : α → OracleComp (unifSpec + wireSpec I) α)
     {j : Nat} {x a b : α} (ha : a ∈ gsupp I A (iterM f j x)) (hb : b ∈ gsupp I A (f a)) :
-    b ∈ gsupp I A (iterM f (j + 1) x) := by
-  rw [iterM_succ']; exact gsupp_bind' A ha hb
+    b ∈ gsupp I A (iterM f (j + 1) x) := by rw [iterM_succ']; exact gsupp_bind' A ha hb
 
-/-- Guarded run of `iterM`, one round peeled off the front. -/
-theorem guard_iterM_succ (A : AnsPred I) {α : Type} (f : α → OracleComp (unifSpec + wireSpec I) α)
-    (k : Nat) (s : α) :
+private theorem guard_iterM_succ (A : AnsPred I) {α : Type}
+    (f : α → OracleComp (unifSpec + wireSpec I) α) (k : Nat) (s : α) :
     (simulateQ (ansGuard I A) (iterM f (k + 1) s)).run =
       obind (simulateQ (ansGuard I A) (f s)).run
         (fun a => (simulateQ (ansGuard I A) (iterM f k a)).run) := by
   simp only [iterM, simulateQ_bind, OptionT.run_bind, Option.elimM, obind]
-  refine bind_congr (fun o => ?_)
-  rcases o with _ | a <;> rfl
-
-theorem guard_iterM_zero (A : AnsPred I) {α : Type} (f : α → OracleComp (unifSpec + wireSpec I) α)
-    (s : α) : (simulateQ (ansGuard I A) (iterM f 0 s)).run = pure (some s) := by
-  simp [iterM]
+  exact bind_congr fun o => by rcases o with _ | a <;> rfl
 
 end Alg
-
-/-! ## 2. Fuel-only loop model -/
 
 section LoopN
 
 variable {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
   [BitCodec (Σ q : spec.Domain, spec.Range q)] {r : Nat}
 
-/-- Fuel-only loop model (no test of the branch condition): `k` rounds of the body model, each
-followed by the back jump, then the exit branch. Agrees with `loopJ` under an invariant that makes
-the condition hold exactly at fuel `0` (`JSpec_loopN`). -/
+/-- Fuel-only loop model (`k` rounds of `FB` + back jump, then exit branch). -/
 @[expose] def loopN {σ : Type} (o lb : Nat)
     (FB : σ → RAMCfg r → OracleComp (unifSpec + spec) (Option (σ × RAMCfg r))) :
     Nat → σ → RAMCfg r → OracleComp (unifSpec + spec) (Option (σ × RAMCfg r))
   | 0, s, c => pure (some (s, goto c (o + lb + 2)))
   | k + 1, s, c => obind (FB s (goto c (o + 1))) (fun sc => loopN o lb FB k sc.1 (goto sc.2 o))
 
-theorem loopJ_eq_loopN {σ : Type} {w : Nat} {M : RAMMacros} {p : RAMProgram r} {o lb : Nat}
+private theorem loopJ_eq_loopN {σ : Type} {w : Nat} {M : RAMMacros} {p : RAMProgram r} {o lb : Nat}
     {cnd : RAMCond r} {Inv : Nat → σ → RAMCfg r → Prop} {tB : Nat → Nat}
     {FB : σ → RAMCfg r → OracleComp (unifSpec + spec) (Option (σ × RAMCfg r))}
     (hInvData : ∀ k s c c', c.data = c'.data → Inv k s c → Inv k s c')
@@ -111,15 +96,15 @@ theorem loopJ_eq_loopN {σ : Type} {w : Nat} {M : RAMMacros} {p : RAMProgram r} 
       (fun c => Inv (k + 1) s c ∧ condHolds c cnd = false)
       (fun _ s' c' => Inv k s' c') (tB k) (FB s)) :
     ∀ K s c, Inv K s c → loopJ o lb cnd FB K s c = loopN o lb FB K s c
-  | 0, s, c, _ => rfl
+  | 0, _, _, _ => rfl
   | K + 1, s, c, hI => by
     have hc := hcnd K s c hI
     simp only [loopJ, loopN, hc, Bool.false_eq_true, ↓reduceIte]
-    refine obind_congr _ (fun sc hsc => ?_)
+    refine obind_congr _ fun sc hsc => ?_
     have hpre : Inv (K + 1) s (goto c (o + 1)) ∧ condHolds (goto c (o + 1)) cnd = false :=
       ⟨hInvData _ _ c _ rfl hI, by rw [condHolds_goto]; exact hc⟩
-    have h3 := ((hB K s).post _ rfl hpre sc.1 sc.2 hsc).2.2
-    exact loopJ_eq_loopN hInvData hcnd hB K sc.1 (goto sc.2 o) (hInvData _ _ sc.2 _ rfl h3)
+    exact loopJ_eq_loopN hInvData hcnd hB K sc.1 (goto sc.2 o)
+      (hInvData _ _ sc.2 _ rfl ((hB K s).post _ rfl hpre sc.1 sc.2 hsc).2.2)
 
 /-- `JSpec_loop` with the fuel-only model. -/
 theorem JSpec_loopN {σ : Type} {w : Nat} {M : RAMMacros} {p : RAMProgram r} {o lb K : Nat}
@@ -145,14 +130,95 @@ theorem loopT_const (a : Nat) : ∀ K, loopT (fun _ => a) K = 1 + K * (a + 2)
 
 end LoopN
 
-/-! ## 3. Straight-line pieces -/
+section SharedHelpers
+
+variable {S : Sig} {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
+
+/-- A window run is not disturbed by writes strictly inside `[fp + dst, fp + dst + room)`. -/
+theorem mid_frame {dst room s : Nat} {c₀ c c' : RAMCfg numRegs} (h : Mid dst room s c₀ c)
+    (hfp : c'.data.regs regFp = c.data.regs regFp) (hhp : c'.data.regs regHp = c.data.regs regHp)
+    (hm : ∀ a, a < c.data.regs regFp + dst ∨ c.data.regs regFp + dst + room ≤ a →
+      c'.data.mem a = c.data.mem a) : Mid dst room s c₀ c' := by
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  exact ⟨hfp.trans h1, by omega, by omega, fun a ha hw => by rw [hm a (by rw [h1]; exact hw), h4 a ha hw]⟩
+
+/-- A window run is not disturbed by a write to slot `j` inside the window. -/
+theorem mid_upd {dst room s j v : Nat} {c₀ c c' : RAMCfg numRegs} (h : Mid dst room s c₀ c)
+    (hj1 : dst ≤ j) (hj2 : j < dst + room)
+    (hfp : c'.data.regs regFp = c.data.regs regFp) (hhp : c'.data.regs regHp = c.data.regs regHp)
+    (hm : c'.data.mem = Function.update c.data.mem (c.data.regs regFp + j) v) :
+    Mid dst room s c₀ c' :=
+  mid_frame h hfp hhp fun a hw => by rw [hm, Function.update_of_ne (by omega)]
+
+/-- `FinPost.mid` for a finisher writing a slot `dst'` inside the window. -/
+theorem finPost_mid_in {t : Ty S} {hb dst room s k dst' : Nat} {c₀ c c' : RAMCfg numRegs}
+    {v : t.denote} (h : Mid dst room s c₀ c) (h1 : dst ≤ dst') (h2 : dst' < dst + room)
+    (hf : FinPost w enc t hb dst' k v c c') : Mid dst room (s + k) c₀ c' := by
+  obtain ⟨g1, g2, g3, g4⟩ := h; obtain ⟨f1, f2, f3, f4, -⟩ := hf
+  exact ⟨f1.trans g1, by omega, by omega,
+    fun a ha hw => by rw [f4 a (by omega) (by rw [g1]; omega), g4 a ha hw]⟩
+
+theorem mul_sub_succ (n k X : Nat) (hk : k + 1 ≤ n) : (n - (k + 1)) * X + X = (n - k) * X := by
+  rw [show n - k = n - (k + 1) + 1 by omega, Nat.add_one_mul]
+
+theorem mul_sub_le (n k X : Nat) : (n - k) * X ≤ n * X := Nat.mul_le_mul_right _ (by omega)
+
+/-- Extend `FramePre` across a `Mid` run with one new variable slot `slot < dst'`. -/
+theorem framePre_push1 {Γ : List (Ty S)} {t : Ty S} {ρ : Env Γ} {offs : Slots}
+    {hb dst room s dst' room' head T slot : Nat} {v : t.denote} {c₀ c : RAMCfg numRegs}
+    (hP : FramePre w enc ρ offs hb dst room T c₀) (hm : Mid dst room s c₀ c)
+    (hd : dst ≤ dst') (hrm : dst' + room' ≤ dst + room) (hT : s + head ≤ T)
+    (hsl : slot < dst')
+    (hr : Repr w enc hb (c.data.regs regHp) c.data.mem t v (c.data.mem (c.data.regs regFp + slot)))
+    (hv : ValFitsW w enc t v) :
+    FramePre w enc (.cons v ρ) (slot :: offs) hb dst' room' head c := by
+  have hP' := FramePre.mono_head
+    (pre_of_mid (dst' := dst') (room' := room') hP hm (by omega) hd hrm) (by omega : head ≤ T - s)
+  obtain ⟨-, ho, -⟩ := hP; obtain ⟨hF1, -, hb1, hw1, hbh1, hfit1, henv1⟩ := hP'
+  exact ⟨⟨hr, hF1⟩, fun o' ho' => by
+    rcases List.mem_cons.mp ho' with rfl | ho'; · exact hsl
+    · have := ho o' ho'; omega, hb1, hw1, hbh1, hfit1, ⟨hv, henv1⟩⟩
+
+/-- Extend `FramePre` across a `Mid` run with two new variable slots `s1, s2 < dst'`. -/
+theorem framePre_push2 {Γ : List (Ty S)} {t u : Ty S} {ρ : Env Γ} {offs : Slots}
+    {hb dst room s dst' room' head T s1 s2 : Nat} {x : t.denote} {y : u.denote}
+    {c₀ c : RAMCfg numRegs} (hP : FramePre w enc ρ offs hb dst room T c₀)
+    (hm : Mid dst room s c₀ c) (hd : dst ≤ dst') (hrm : dst' + room' ≤ dst + room)
+    (hT : s + head ≤ T) (hs1 : s1 < dst') (hs2 : s2 < dst')
+    (hr1 : Repr w enc hb (c.data.regs regHp) c.data.mem t x (c.data.mem (c.data.regs regFp + s1)))
+    (hr2 : Repr w enc hb (c.data.regs regHp) c.data.mem u y (c.data.mem (c.data.regs regFp + s2)))
+    (hvx : ValFitsW w enc t x) (hvy : ValFitsW w enc u y) :
+    FramePre w enc (.cons x (.cons y ρ)) (s1 :: s2 :: offs) hb dst' room' head c := by
+  have hP' := FramePre.mono_head
+    (pre_of_mid (dst' := dst') (room' := room') hP hm (by omega) hd hrm) (by omega : head ≤ T - s)
+  obtain ⟨-, ho, -⟩ := hP; obtain ⟨hF1, -, hb1, hw1, hbh1, hfit1, henv1⟩ := hP'
+  exact ⟨⟨hr1, ⟨hr2, hF1⟩⟩, fun o' ho' => by
+    rcases List.mem_cons.mp ho' with rfl | ho'; · exact hs1
+    · rcases List.mem_cons.mp ho' with rfl | ho'; · exact hs2
+      · have := ho o' ho'; omega, hb1, hw1, hbh1, hfit1, ⟨hvx, ⟨hvy, henv1⟩⟩⟩
+
+/-- Shared `copyFin (dst + k) dst` exit closure from `Mid` + `Repr`. -/
+theorem copyFin_exit {Γ : List (Ty S)} {t : Ty S} {ρ : Env Γ} {offs : Slots}
+    {hb dst room s T k : Nat} {v : t.denote} {c₀ c : RAMCfg numRegs}
+    (hk : k < room) (hT : s + 6 ≤ T) (hP : FramePre w enc ρ offs hb dst room T c₀)
+    (hm : Mid dst room s c₀ c)
+    (hr : Repr w enc hb (c.data.regs regHp) c.data.mem t v (c.data.mem (c.data.regs regFp + (dst + k)))) :
+    SafeAll w (copyFin (dst + k) dst) c ∧
+      FrameDiscipline w enc t hb dst room T c₀ v (execs (copyFin (dst + k) dst) c) := by
+  obtain ⟨hf, -, -, hw1, -⟩ := pre_fits (pre_of_mid hP hm (by omega) le_rfl le_rfl)
+  have hC := copyFin_spec (enc := enc) (dst + k) hb dst v c (hf k hk).1 (hf k hk).2
+    (by simpa using (hf 0 (by omega)).1) (by simpa using (hf 0 (by omega)).2) (by omega) hr
+  exact ⟨hC.1, FinPost.discipline hm (by omega) hC.2 (by rw [copyFin_length]; omega)⟩
+
+end SharedHelpers
 
 section Straight
 
 /-- Counter setup: `mem[fp + dst + 2] := n` (via `r2`), `r3 := 0`. -/
 @[expose] def iterInit (n dst : Nat) : List (RAMInstr numRegs) := constFin n (dst + 2) ++ constR r3 0
 
-@[simp] theorem iterInit_length (n dst : Nat) : (iterInit n dst).length = 5 := by simp [iterInit, constFin]
+@[simp] theorem iterInit_length (n dst : Nat) : (iterInit n dst).length = 5 := by
+  simp [iterInit, constFin]
 
 /-- Counter step: `r2 := mem[fp + dst + 2] - 1`, store it back, `r3 := 0`. -/
 @[expose] def iterDec (dst : Nat) : List (RAMInstr numRegs) :=
@@ -166,8 +232,7 @@ theorem iterInit_facts (n dst : Nat) (c : RAMCfg numRegs) :
       Function.update c.data.mem (c.data.regs regFp + (dst + 2)) n ∧
     (execs (iterInit n dst) c).data.regs regFp = c.data.regs regFp ∧
     (execs (iterInit n dst) c).data.regs regHp = c.data.regs regHp ∧
-    (execs (iterInit n dst) c).data.regs r2 = n ∧
-    (execs (iterInit n dst) c).data.regs r3 = 0 := by
+    (execs (iterInit n dst) c).data.regs r2 = n ∧ (execs (iterInit n dst) c).data.regs r3 = 0 := by
   simp [iterInit, constFin, storeSlot, constR, exec, RAMData.set, RAMBinOp.eval, r2, r3, r4,
     regFp, regHp]
 
@@ -195,12 +260,9 @@ theorem iterDec_safe {w : Nat} (dst : Nat) (c : RAMCfg numRegs) (hk : Fits w (ds
     SafeAll w (iterDec dst) c := by
   simp only [regFp] at ha hv
   simp [iterDec, loadSlot, storeSlot, constR, SafeAll, Safe, exec, RAMData.set, RAMBinOp.eval,
-    r2, r3, r4, regFp, hk, ha, h0, h1]
-  unfold Fits at hv ⊢; omega
+    r2, r3, r4, regFp, hk, ha, h0, h1]; unfold Fits at hv ⊢; omega
 
 end Straight
-
-/-! ## 4. The `iter` template -/
 
 section Template
 
@@ -212,15 +274,12 @@ theorem fits_iter {Γ : List (Ty S)} {t : Ty S} {n : Nat} {e : Expr O Γ t}
     {body : Comp O I (t :: Γ) t} {ρ : Env Γ} :
     compFitsW w enc A (Comp.iter n e body) ρ ↔ Fits w n ∧ exprFitsW w enc e ρ ∧
       ∀ j < n, ∀ a ∈ gsupp I A (iterM (fun a => wireEval body (.cons a ρ)) j (e.eval ρ)),
-        ValFitsW w enc _ a ∧ compFitsW w enc A body (.cons a ρ) :=
-  Iff.rfl
+        ValFitsW w enc _ a ∧ compFitsW w enc A body (.cons a ρ) := Iff.rfl
 
 theorem wireEval_iter {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (body : Comp O I (t :: Γ) t) (ρ : Env Γ) :
-    wireEval (Comp.iter n e body) ρ = iterM (fun a => wireEval body (.cons a ρ)) n (e.eval ρ) := by
-  simp only [wireEval]
+    wireEval (Comp.iter n e body) ρ = iterM (fun a => wireEval body (.cons a ρ)) n (e.eval ρ) := rfl
 
-/-- The guarded run of the fuel-only loop model is the guarded `iterM`. -/
 theorem guard_loopN {σ α : Type} (o lb : Nat) (f : α → OracleComp (unifSpec + wireSpec I) α)
     (FB : α → RAMCfg numRegs → OracleComp (unifSpec + wireSpec I) (Option (α × σ)))
     (G : σ → RAMCfg numRegs)
@@ -230,25 +289,14 @@ theorem guard_loopN {σ α : Type} (o lb : Nat) (f : α → OracleComp (unifSpec
         (loopN (spec := wireSpec I) o lb (fun s c => obind (FB s c)
           (fun sc => pure (some (sc.1, G sc.2)))) k s c) =
       (simulateQ (ansGuard I A) (iterM f k s)).run
-  | 0, s, c => by simp [loopN, guard_iterM_zero]
+  | 0, s, _ => by simp [loopN, iterM]
   | k + 1, s, c => by
-    simp only [loopN]
-    rw [guardRun_obind, guard_iterM_succ]
-    have hB : ∀ s c, Option.map Prod.fst <$> guardRun I A (obind (FB s c)
-        (fun sc => pure (some (sc.1, G sc.2)))) = (simulateQ (ansGuard I A) (f s)).run := by
-      intro s c
-      rw [guardRun_obind]
-      simp only [guardRun_pure, obind_pure_comp, Functor.map_map, Option.map_map]
-      exact hFB s c
-    refine (map_fst_obind _ (fun a c' => guardRun I A (loopN (spec := wireSpec I) o lb
-      (fun s c => obind (FB s c) (fun sc => pure (some (sc.1, G sc.2)))) k a (goto c' o))) _
-      (fun a c' => guard_loopN o lb f FB G hFB k a (goto c' o))).trans ?_
-    rw [← hB s (goto c (o + 1))]
+    simp only [loopN]; rw [guardRun_obind, guard_iterM_succ]
+    refine (map_fst_obind _ _ _ fun a c' => guard_loopN o lb f FB G hFB k a (goto c' o)).trans ?_
+    congr 1; rw [guardRun_obind]
+    simp only [guardRun_pure, obind_pure_comp, Functor.map_map, Option.map_map]; exact hFB s _
 
-/-- Loop invariant of the `iter` template, at counter `k` (`k` rounds left), accumulator `s`:
-`r2 = k`, `r3 = 0`, the counter slot `dst + 2` holds `k`, `s` (reachable after `n - k` rounds) is
-represented in slot `dst + 1`, and the run from the template entry `c₀` stays in the window with
-allocation `m + (n - k) * X`. -/
+/-- Loop invariant of `iter` at counter `k` (`k` rounds left), accumulator `s`. -/
 @[expose] def IterInv {t : Ty S} (w : Nat) (enc : (b : S.Base) → S.den b → List Bool)
     (A : AnsPred I) (f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote) (x0 : t.denote)
     (n hb dst room m X : Nat) (c₀ : RAMCfg numRegs) (k : Nat) (s : t.denote)
@@ -265,33 +313,8 @@ theorem IterInv.data {t : Ty S} {f : t.denote → OracleComp (unifSpec + wireSpe
     IterInv w enc A f x0 n hb dst room m X c₀ k s c' := by
   unfold IterInv Mid at h ⊢; rw [← hc]; exact h
 
-/-- A window run is not disturbed by a write to slot `j` inside the window. -/
-theorem mid_upd {dst room s j v : Nat} {c₀ c c' : RAMCfg numRegs} (h : Mid dst room s c₀ c)
-    (hj1 : dst ≤ j) (hj2 : j < dst + room)
-    (hfp : c'.data.regs regFp = c.data.regs regFp) (hhp : c'.data.regs regHp = c.data.regs regHp)
-    (hm : c'.data.mem = Function.update c.data.mem (c.data.regs regFp + j) v) :
-    Mid dst room s c₀ c' := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  refine ⟨hfp.trans h1, by omega, by omega, fun a ha hw => ?_⟩
-  rw [hm, Function.update_of_ne (by rw [h1]; omega), h4 a ha hw]
-
-/-- `FinPost.mid` for a finisher writing a slot `dst'` inside the window. -/
-theorem finPost_mid_in {t : Ty S} {hb dst room s k dst' : Nat} {c₀ c c' : RAMCfg numRegs}
-    {v : t.denote} (h : Mid dst room s c₀ c) (h1 : dst ≤ dst') (h2 : dst' < dst + room)
-    (hf : FinPost w enc t hb dst' k v c c') : Mid dst room (s + k) c₀ c' := by
-  obtain ⟨g1, g2, g3, g4⟩ := h
-  obtain ⟨f1, f2, f3, f4, -⟩ := hf
-  refine ⟨f1.trans g1, by omega, by omega, fun a ha hw => ?_⟩
-  rw [f4 a (by omega) (by rw [g1]; omega), g4 a ha hw]
-
-theorem mul_sub_succ (n k X : Nat) (hk : k + 1 ≤ n) : (n - (k + 1)) * X + X = (n - k) * X := by
-  rw [show n - k = n - (k + 1) + 1 by omega, Nat.add_one_mul]
-
-theorem mul_sub_le (n k X : Nat) : (n - k) * X ≤ n * X := Nat.mul_le_mul_right _ (by omega)
-
-/-- Entry of the loop: after the accumulator block and `iterInit`, the invariant holds with
-`k = n`, allocation `m = tE`. -/
-theorem iter_init {Γ : List (Ty S)} {t : Ty S} (f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote)
+theorem iter_init {Γ : List (Ty S)} {t : Ty S}
+    (f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote)
     {ρ : Env Γ} {offs : Slots} {x0 : t.denote} {n hb dst room tE T X : Nat}
     {c₀ c₁ : RAMCfg numRegs} (hroom : 3 ≤ room) (hT : tE + n * X ≤ T) (hn : Fits w n)
     (hP : FramePre w enc ρ offs hb dst room T c₀)
@@ -299,22 +322,17 @@ theorem iter_init {Γ : List (Ty S)} {t : Ty S} (f : t.denote → OracleComp (un
     SafeAll w (iterInit n dst) c₁ ∧
       IterInv w enc A f x0 n hb dst room tE X c₀ n x0 (execs (iterInit n dst) c₁) := by
   have hm := (Mid.ofDisc hd).widen (dst := dst) (room := room) (by omega) (by omega)
-  have hP1 := pre_of_mid hP hm (by omega) le_rfl le_rfl
-  obtain ⟨hf, -, -, -, -⟩ := pre_fits hP1
-  have hbw := (pre_fits hP1).2.2.2.1
+  obtain ⟨hf, -, -, hbw, -⟩ := pre_fits (pre_of_mid hP hm (by omega) le_rfl le_rfl)
   have h0 : Fits w 0 := by have := (hf 0 (by omega)).1; unfold Fits at this ⊢; omega
   obtain ⟨i1, i2, i3, i4, i5⟩ := iterInit_facts n dst c₁
-  refine ⟨iterInit_safe n dst c₁ hn (hf 2 (by omega)).1 (hf 2 (by omega)).2 h0, ?_⟩
-  refine ⟨le_rfl, by simp [gsupp, iterM], i4, i5, by rw [i1, i2]; simp, ?_, ?_⟩
+  refine ⟨iterInit_safe n dst c₁ hn (hf 2 (by omega)).1 (hf 2 (by omega)).2 h0,
+    le_rfl, by simp [gsupp, iterM], i4, i5, by rw [i1, i2]; simp, ?_, ?_⟩
   · rw [i1, i2, i3, Function.update_of_ne (by omega)]
-    refine Repr_transfer w enc (hp := c₁.data.regs regHp) ?_ le_rfl _ _ _ (disc_repr hd)
-    intro a ha1 ha2
-    exact Function.update_of_ne (by have := hm.1; have := i2; omega) _ _
+    exact Repr_transfer w enc (fun a _ _ => Function.update_of_ne (by omega) _ _) le_rfl _ _ _
+      (disc_repr hd)
   · simp only [Nat.sub_self, Nat.zero_mul, Nat.add_zero]
     exact mid_upd (j := dst + 2) hm (by omega) (by omega) i2 i3 (by rw [i1, hm.1])
 
-/-- The body's precondition from the invariant at `k + 1` (window `[dst + 3, dst + room)`, frame
-`(dst + 1) :: offs`). -/
 theorem iter_bodyPre {Γ : List (Ty S)} {t : Ty S}
     {f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote} {ρ : Env Γ} {offs : Slots}
     {x0 s : t.denote} {n hb dst room m X T tb k : Nat} {c₀ c : RAMCfg numRegs}
@@ -323,22 +341,9 @@ theorem iter_bodyPre {Γ : List (Ty S)} {t : Ty S}
     (hI : IterInv w enc A f x0 n hb dst room m X c₀ (k + 1) s c) (hv : ValFitsW w enc t s) :
     FramePre w enc (.cons s ρ) ((dst + 1) :: offs) hb (dst + 3) (room - 3) tb c := by
   obtain ⟨hk, -, -, -, -, hr, hm⟩ := hI
-  have h1 := mul_sub_succ n k X hk
-  have h2 := mul_sub_le n k X
-  have hP' := pre_of_mid (dst' := dst + 3) (room' := room - 3) hP hm (by omega) (by omega)
-    (by omega)
-  obtain ⟨-, ho, -⟩ := hP
-  obtain ⟨hF1, -, hb1, hw1, hbh1, hfit1, henv1⟩ := hP'
-  refine ⟨⟨hr, hF1⟩, ?_, hb1, hw1, hbh1, ?_, ⟨hv, henv1⟩⟩
-  · intro o' ho'
-    rcases List.mem_cons.mp ho' with h | h
-    · omega
-    · have := ho o' h; omega
-  · unfold Fits at hfit1 ⊢
-    exact Nat.lt_of_le_of_lt (by omega) hfit1
+  have := mul_sub_succ n k X hk; have := mul_sub_le n k X
+  exact framePre_push1 hP hm (by omega) (by omega) (by omega) (by omega) hr hv
 
-/-- One round's tail: after the body (result in slot `dst + 3`), `copyFin (dst + 3) (dst + 1)`
-then `iterDec` re-establish the invariant at `k`. -/
 theorem iter_step {Γ : List (Ty S)} {t : Ty S}
     (f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote) {ρ : Env Γ} {offs : Slots}
     {x0 s s' : t.denote} {n hb dst room m X T tb k : Nat} {c₀ c c' : RAMCfg numRegs}
@@ -352,85 +357,37 @@ theorem iter_step {Γ : List (Ty S)} {t : Ty S}
       IterInv w enc A f x0 n hb dst room m X c₀ k s'
         (execs (copyFin (dst + 3) (dst + 1) ++ iterDec dst) c') := by
   obtain ⟨hk, hsupp, -, -, hcnt, -, hm⟩ := hI
-  have e1 := mul_sub_succ n k X hk
-  have e2 := mul_sub_le n k X
-  have hmb := Mid.ofDisc hd
+  have := mul_sub_succ n k X hk; have := mul_sub_le n k X
+  have hmb := Mid.ofDisc hd; have hfp' : c'.data.regs regFp = c.data.regs regFp := hmb.1
   obtain ⟨-, -, -, hwb, hbhb, hfitb, -⟩ := hPb
-  have hP1 := pre_of_mid hP hm (by omega) le_rfl le_rfl
-  obtain ⟨hf, -, -, hw1, hbh1⟩ := pre_fits hP1
-  have hfp' : c'.data.regs regFp = c.data.regs regFp := hmb.1
-  have hfx : ∀ j, j ≤ dst + 3 → Fits w j ∧ Fits w (c'.data.regs regFp + j) := by
-    intro j hj
-    rw [hfp']
-    unfold Fits at hfitb ⊢; constructor <;> omega
-  have hC := copyFin_spec (enc := enc) (dst + 3) hb (dst + 1) s' c' (hfx _ le_rfl).1
-    (hfx _ le_rfl).2 (hfx _ (by omega)).1 (hfx _ (by omega)).2 (by rw [hfp']; omega)
-    (disc_repr hd)
-  obtain ⟨hsC, hfC⟩ := hC
-  set c₂ := execs (copyFin (dst + 3) (dst + 1)) c' with hc₂
-  obtain ⟨f1, f2, f3, f4, f5⟩ := hfC
+  obtain ⟨-, -, -, hw1, hbh1⟩ := pre_fits (pre_of_mid hP hm (by omega) le_rfl le_rfl)
+  have hfx : ∀ j, j ≤ dst + 3 → Fits w j ∧ Fits w (c'.data.regs regFp + j) := fun j hj => by
+    rw [hfp']; unfold Fits at hfitb ⊢; constructor <;> omega
+  obtain ⟨hsC, f1, f2, f3, f4, f5⟩ := copyFin_spec (enc := enc) (dst + 3) hb (dst + 1) s' c'
+    (hfx _ le_rfl).1 (hfx _ le_rfl).2 (hfx _ (by omega)).1 (hfx _ (by omega)).2
+    (by rw [hfp']; omega) (disc_repr hd)
+  set c₂ := execs (copyFin (dst + 3) (dst + 1)) c'
   have hcnt2 : c₂.data.mem (c₂.data.regs regFp + (dst + 2)) = k + 1 := by
     rw [f1, f4 _ (by have := hmb.2.1; omega) (by omega), hfp',
       hmb.2.2.2 _ (by omega) (Or.inl (by omega)), hcnt]
   obtain ⟨d1, d2, d3, d4, d5⟩ := iterDec_facts dst c₂
-  have hsD : SafeAll w (iterDec dst) c₂ := by
-    refine iterDec_safe dst c₂ (hfx (dst + 2) (by omega)).1
-      (by rw [f1]; exact (hfx (dst + 2) (by omega)).2)
-      (by have := (hfx 0 (by omega)).1; unfold Fits at this ⊢; omega)
-      (by have := (hfx 1 (by omega)).1; unfold Fits at this ⊢; omega) ?_
-    rw [hcnt2]; unfold Fits at hn ⊢; omega
-  refine ⟨(safeAll_append w _ _ c').2 ⟨hsC, hsD⟩, ?_⟩
-  rw [execs_append]
-  refine ⟨by omega, ?_, by rw [d4, hcnt2]; simp, d5, by rw [d1, d2, hcnt2]; simp, ?_, ?_⟩
-  · rw [show n - k = n - (k + 1) + 1 by omega]
-    exact gsupp_iterM_succ A f hsupp hs'
+  have hsD : SafeAll w (iterDec dst) c₂ := iterDec_safe dst c₂ (hfx (dst + 2) (by omega)).1
+    (by rw [f1]; exact (hfx (dst + 2) (by omega)).2)
+    (by have := (hfx 0 (by omega)).1; unfold Fits at this ⊢; omega)
+    (by have := (hfx 1 (by omega)).1; unfold Fits at this ⊢; omega)
+    (by rw [hcnt2]; unfold Fits at hn ⊢; omega)
+  refine ⟨(safeAll_append w _ _ c').2 ⟨hsC, hsD⟩, ?_⟩; rw [execs_append]
+  refine ⟨by omega, by rw [show n - k = n - (k + 1) + 1 by omega]; exact gsupp_iterM_succ A f hsupp hs',
+    by rw [d4, hcnt2]; simp, d5, by rw [d1, d2, hcnt2]; simp, ?_, ?_⟩
   · rw [d1, d2, d3, Function.update_of_ne (by omega), f1]
-    refine Repr_transfer w enc (hp := c₂.data.regs regHp) ?_ le_rfl _ _ _ f5
-    intro a ha1 ha2
-    exact Function.update_of_ne (by have := f1; omega) _ _
-  · have hm1 := hmb.widen (dst := dst) (room := room) (by omega) (by omega)
-    have hm2 := finPost_mid_in (hm.trans hm1) (dst' := dst + 1) (by omega) (by omega)
-      ⟨f1, f2, f3, f4, f5⟩
-    have hm3 := mid_upd (j := dst + 2) hm2 (by omega) (by omega) d2 d3
-      (by rw [d1, hcnt2])
-    refine hm3.mono ?_
-    rw [copyFin_length]; omega
-
-/-- Loop exit: the counter is `0`, so the accumulator is a guarded result of the `n` rounds; the
-exit copy closes the parent's frame discipline. -/
-theorem iter_exit {Γ : List (Ty S)} {t : Ty S}
-    {f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote} {ρ : Env Γ} {offs : Slots}
-    {x0 s : t.denote} {n hb dst room m X T k : Nat} {c₀ c : RAMCfg numRegs}
-    (hroom : 3 ≤ room) (hT : m + n * X + 6 ≤ T)
-    (hP : FramePre w enc ρ offs hb dst room T c₀)
-    (hI : IterInv w enc A f x0 n hb dst room m X c₀ k s c) (hk0 : k = 0) :
-    s ∈ gsupp I A (iterM f n x0) ∧ SafeAll w (copyFin (dst + 1) dst) c ∧
-      FrameDiscipline w enc t hb dst room T c₀ s (execs (copyFin (dst + 1) dst) c) := by
-  subst hk0
-  obtain ⟨-, hsupp, -, -, -, hr, hm⟩ := hI
-  simp only [Nat.sub_zero] at hsupp hm
-  have hP1 := pre_of_mid hP hm (by omega) le_rfl le_rfl
-  obtain ⟨hf, -, -, hw1, -⟩ := pre_fits hP1
-  have hC := copyFin_spec (enc := enc) (dst + 1) hb dst s c (hf 1 (by omega)).1
-    (hf 1 (by omega)).2 (by simpa using (hf 0 (by omega)).1)
-    (by simpa using (hf 0 (by omega)).2) (by omega) hr
-  refine ⟨hsupp, hC.1, FinPost.discipline hm (by omega) hC.2 ?_⟩
-  rw [copyFin_length]; omega
-
-theorem iterInv_k0 {t : Ty S} {f : t.denote → OracleComp (unifSpec + wireSpec I) t.denote}
-    {x0 s : t.denote} {n hb dst room m X k : Nat} {c₀ c : RAMCfg numRegs}
-    (hI : IterInv w enc A f x0 n hb dst room m X c₀ k s c)
-    (h : k = 0 ∨ condHolds c (.eq r2 r3) = true) : k = 0 := by
-  obtain ⟨-, -, h2, h3, -⟩ := hI
-  rcases h with h | h
-  · exact h
-  · simp only [condHolds, decide_eq_true_eq, h2, h3] at h; exact h
+    exact Repr_transfer w enc (fun a _ _ => Function.update_of_ne (by have := f1; omega) _ _) le_rfl _ _ _ f5
+  · exact (mid_upd (j := dst + 2) (finPost_mid_in (hm.trans (hmb.widen (by omega) (by omega)))
+      (dst' := dst + 1) (by omega) (by omega) ⟨f1, f2, f3, f4, f5⟩) (by omega) (by omega)
+      d2 d3 (by rw [d1, hcnt2])).mono (by rw [copyFin_length]; omega)
 
 variable [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
 
-/-- A joint spec proved separately for every entry configuration `c₀` (with `c = c₀` in the
-precondition). -/
 theorem JSpec_ofPointwise {o len t : Nat} {α : Type} {Pre : RAMCfg numRegs → Prop}
     {D : RAMCfg numRegs → α → RAMCfg numRegs → Prop}
     {F : RAMCfg numRegs → OracleComp (unifSpec + wireSpec I) (Option (α × RAMCfg numRegs))}
@@ -439,8 +396,36 @@ theorem JSpec_ofPointwise {o len t : Nat} {α : Type} {Pre : RAMCfg numRegs → 
   run c hpc hc T hT := (h c).run c hpc ⟨rfl, hc⟩ T hT
   post c hpc hc v c' hv := (h c).post c hpc ⟨rfl, hc⟩ v c' hv
 
-/-- One round of the `iter` template: the body model, then the step code
-`copyFin (dst + 3) (dst + 1) ++ iterDec dst`. -/
+/-- Pointwise `JSpec` with vacuous branch eliminated automatically. -/
+theorem JSpec_ofPointwise_guarded {o len t : Nat} {α : Type} {Pre : RAMCfg numRegs → Prop}
+    {D : RAMCfg numRegs → α → RAMCfg numRegs → Prop}
+    {F : RAMCfg numRegs → OracleComp (unifSpec + wireSpec I) (Option (α × RAMCfg numRegs))}
+    (h : ∀ c₀, Pre c₀ → JSpec (spec := wireSpec I) w M p o len (fun c => c = c₀ ∧ Pre c) D t F) :
+    JSpec (spec := wireSpec I) w M p o len Pre D t F :=
+  JSpec_ofPointwise fun c₀ => by
+    by_cases hP : Pre c₀
+    · exact h c₀ hP
+    · exact JSpec.vacuous fun _ hc => hP (hc.1 ▸ hc.2)
+
+/-- Restrict a deterministic `ExprOK` spec to a pointwise loop entry `c = c₀ ∧ FramePre ...`. -/
+theorem exprOK_entry {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {offs : Slots}
+    {o le dst room k Tb tE : Nat} {ρ : Env Γ} {hb : Nat} {c₀ : RAMCfg numRegs}
+    {gE : RAMCfg numRegs → RAMCfg numRegs} {Pfit : Prop}
+    (hk : k ≤ room) (htE : tE ≤ Tb) (hfe : exprFitsW w enc e ρ)
+    (hgE : BlockSpec (spec := wireSpec I) w M p o le
+      (fun c => FramePre w enc ρ offs hb (dst + k) (room - k) tE c ∧ exprFitsW w enc e ρ)
+      (fun c c' => c' = gE c ∧ c'.queries = c.queries ∧
+        FrameDiscipline w enc t hb (dst + k) (room - k) tE c (e.eval ρ) c')
+      tE (fun c => pure (some (gE c)))) :
+    BlockSpec (spec := wireSpec I) w M p o le
+      (fun c => c = c₀ ∧ FramePre w enc ρ offs hb dst room Tb c ∧ Pfit)
+      (fun c c' => c' = gE c ∧ c'.queries = c.queries ∧
+        FrameDiscipline w enc t hb (dst + k) (room - k) tE c (e.eval ρ) c')
+      tE (fun c => pure (some (gE c))) :=
+  hgE.mono (fun c h => ⟨h.1, FramePre.mono_head (pre_of_mid (dst' := dst + k) (room' := room - k)
+    h.2.2.1 (Mid.refl dst room c) (Nat.zero_le _) (by omega) (by omega)) (by omega), hfe⟩)
+    (fun _ _ _ h => h) le_rfl
+
 @[expose] def iterRound {t : Ty S} (dst : Nat)
     (Fb : t.denote → RAMCfg numRegs →
       OracleComp (unifSpec + wireSpec I) (Option (t.denote × RAMCfg numRegs)))
@@ -449,8 +434,6 @@ theorem JSpec_ofPointwise {o len t : Nat} {α : Type} {Pre : RAMCfg numRegs → 
   obind (Fb s c)
     (fun vc => pure (some (vc.1, execs (copyFin (dst + 3) (dst + 1) ++ iterDec dst) vc.2)))
 
-/-- The block model of the `iter n e body` template, from the accumulator code `gE` and the body
-sub-witness `Fb`: `n` rounds of `loopN` from the initialised counter, then the exit copy. -/
 @[expose] def iterModel {t : Ty S} (n : Nat) (x0 : t.denote) (dst o le lb : Nat)
     (gE : RAMCfg numRegs → RAMCfg numRegs)
     (Fb : t.denote → RAMCfg numRegs →
@@ -461,8 +444,6 @@ sub-witness `Fb`: `n` rounds of `loopN` from the initialised counter, then the e
       (execs (iterInit n dst) (gE c)))
     (fun ac => pure (some (ac.1, execs (copyFin (dst + 1) dst) ac.2)))
 
-/-- **One round of `iter` (joint spec).** Under the loop invariant at `k + 1` (and the loop
-condition false), `iterRound` re-establishes it at `k`. -/
 theorem iterRound_JSpec {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (body : Comp O I (t :: Γ) t) (offs : Slots) (dst room o le lb : Nat) (tE : Env Γ → Nat)
     (tb : Env (t :: Γ) → Nat) (tK : Env Γ → Nat) (hroom : 3 ≤ room)
@@ -483,32 +464,24 @@ theorem iterRound_JSpec {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t
       (fun _ s' c' => IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst
         room (tE ρ) (tK ρ + 17) c₀ k s' c')
       (tK ρ + 15) (iterRound dst Fb s) := by
-  obtain ⟨hn, hfe, hfb⟩ := fits_iter.1 hfit
-  have hJb := fun s => (hB s).2
+  obtain ⟨hn, -, hfb⟩ := fits_iter.1 hfit
   let stp := copyFin (dst + 3) (dst + 1) ++ iterDec dst
   have hS := straight_det (spec := wireSpec I) (w := w) (M := M) stp hstp
-  have hlen : stp.length = 15 := by simp [stp]
-  rw [hlen] at hS
+  rw [show stp.length = 15 by simp [stp]] at hS
   have hsI : ∀ c, IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst
       room (tE ρ) (tK ρ + 17) c₀ (k + 1) s c →
-      ValFitsW w enc t s ∧ compFitsW w enc A body (.cons s ρ) ∧ tb (.cons s ρ) ≤ tK ρ := by
-    intro c hI
-    obtain ⟨hk, hs, -⟩ := hI
-    have := hfb (n - (k + 1)) (by omega) s hs
-    exact ⟨this.1, this.2, htk ρ _ (by omega) s hs⟩
+      ValFitsW w enc t s ∧ compFitsW w enc A body (.cons s ρ) ∧ tb (.cons s ρ) ≤ tK ρ :=
+    fun _ ⟨hk, hs, _⟩ => let h := hfb (n - (k + 1)) (by omega) s hs; ⟨h.1, h.2, htk ρ _ (by omega) s hs⟩
   have hpre : ∀ c, IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst
       room (tE ρ) (tK ρ + 17) c₀ (k + 1) s c ∧ condHolds c (.eq r2 r3) = false →
-      FramePre w enc (.cons s ρ) ((dst + 1) :: offs) hb (dst + 3) (room - 3)
-        (tb (.cons s ρ)) c ∧ compFitsW w enc A body (.cons s ρ) := by
-    intro c h
-    obtain ⟨hv, hc, ht⟩ := hsI c h.1
-    exact ⟨iter_bodyPre (X := tK ρ + 17) hroom (by omega) (by omega) hP h.1 hv, hc⟩
-  have hAll := JSpec.bind ((hJb s).mono' hpre (fun _ _ _ _ h => h)
-      (fun c h => (hsI c h.1).2.2))
-    (fun v => JSpec.ofDet v (execs stp) hS)
-    (fun c₁ v c₂ _ h _ hd => by
-      obtain ⟨-, -, ht⟩ := hsI c₁ h.1
-      exact (iter_step (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
+      FramePre w enc (.cons s ρ) ((dst + 1) :: offs) hb (dst + 3) (room - 3) (tb (.cons s ρ)) c ∧
+      compFitsW w enc A body (.cons s ρ) := fun c h =>
+    let ⟨hv, hc, ht⟩ := hsI c h.1
+    ⟨iter_bodyPre (X := tK ρ + 17) hroom (by omega) (by omega) hP h.1 hv, hc⟩
+  have hAll := JSpec.bind ((hB s).2.mono' hpre (fun _ _ _ _ h => h) (fun c h => (hsI c h.1).2.2))
+    (fun v => JSpec.ofDet v (execs stp) hS) (fun c₁ _ _ _ h _ hd =>
+      let ⟨_, _, ht⟩ := hsI c₁ h.1
+      (iter_step (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
         (by omega) (by omega) hn hP h.1 (hpre c₁ h).1 hd.1 hd.2).1)
   refine hAll.mono (fun _ h => h) ?_ le_rfl
   rintro c v c' h ⟨a, c₁, -, ⟨hd, hg⟩, -, rfl, rfl, -⟩
@@ -516,9 +489,6 @@ theorem iterRound_JSpec {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t
   exact (iter_step (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
     (by omega) (by omega) hn hP h.1 (hpre c h).1 hd hg).2
 
-/-- **`iter n e body` template, exposing form.** As `CompOKG_iter` at a fixed `ρ`/`hb`, with
-the accumulator code `gE` and body sub-witness `Fb` named; the witness is `iterModel`, and the
-loop-head invariant holds after the counter setup. -/
 theorem CompOKG_iter_of {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (body : Comp O I (t :: Γ) t) (offs : Slots) (dst room o le lb : Nat) (tE : Env Γ → Nat)
     (tb : Env (t :: Γ) → Nat) (tK : Env Γ → Nat) (hroom : 3 ≤ room)
@@ -545,99 +515,64 @@ theorem CompOKG_iter_of {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t
       compFitsW w enc A (Comp.iter n e body) ρ →
       IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst room (tE ρ)
         (tK ρ + 17) c₀ n (e.eval ρ) (execs (iterInit n dst) (gE c₀)) := by
-  unfold CompOKGAt iterModel
-  beta_reduce
-  have hFb := fun s => (hB s).1
-  have hJb := fun s => (hB s).2
+  unfold CompOKGAt iterModel; beta_reduce
   let stp := copyFin (dst + 3) (dst + 1) ++ iterDec dst
-  let fin := copyFin (dst + 1) dst
-  let G := iterRound dst Fb
-  refine ⟨⟨fun c => ?_, ?_⟩, ?_⟩
-  · -- the guard equation
+  refine ⟨⟨fun c => by
     rw [guardRun_obind]
     simp only [guardRun_pure, obind_pure_comp, Functor.map_map, Option.map_map]
-    unfold wireEvalA
-    rw [wireEval_iter]
     exact guard_loopN (o + (le + 5)) (lb + 15) (fun a => wireEval body (.cons a ρ)) Fb
-      (execs stp) (fun s c => hFb s c) n (e.eval ρ) _
-  · -- the joint spec, for each entry configuration
-    refine JSpec_ofPointwise (fun c₀ => ?_)
-    by_cases hP0 : FramePre w enc ρ offs hb dst room (tE ρ + n * (tK ρ + 17) + 12) c₀ ∧
-        compFitsW w enc A (Comp.iter n e body) ρ
-    swap
-    · exact JSpec.vacuous (fun c h => hP0 (h.1 ▸ h.2))
-    obtain ⟨hP, hfit⟩ := hP0
-    obtain ⟨hn, hfe, hfb⟩ := fits_iter.1 hfit
-    -- accumulator, then counter setup
-    have hX' := hgE.mono
-      (Pre' := fun c => c.pc = o ∧ (c = c₀ ∧
-        FramePre w enc ρ offs hb dst room (tE ρ + n * (tK ρ + 17) + 12) c ∧
-        compFitsW w enc A (Comp.iter n e body) ρ))
-      (fun c h => ⟨h.1, FramePre.mono_head (pre_of_mid (dst' := dst + 1) (room' := room - 1)
-        h.2.2.1 (Mid.refl dst room c) (Nat.zero_le _) (by omega) (by omega)) (by omega), hfe⟩)
-      (fun _ _ _ h => h) le_rfl
+      (execs stp) (fun s c => (hB s).1 c) n (e.eval ρ) _, ?_⟩, fun c₀ hpc hP hfit => ?_⟩
+  · refine JSpec_ofPointwise_guarded fun c₀ ⟨hP, hfit⟩ => ?_
+    obtain ⟨hn, hfe, -⟩ := fits_iter.1 hfit
     have hIn := straight_det (spec := wireSpec I) (w := w) (M := M) (iterInit n dst) hinit
     rw [iterInit_length] at hIn
-    have hXI := seq_det hX' hIn (fun c _ h hq => by
-      obtain ⟨rfl, hP', -⟩ := h
-      exact (iter_init (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
-        (by omega) hn hP' hq.2).1)
-    -- one round
-    have hBody := iterRound_JSpec n e body offs dst room o le lb tE tb tK hroom htk hstp ρ hb c₀
-      hP hfit hB
-    -- the loop
+    have hXI := seq_det (exprOK_entry (c₀ := c₀) (k := 1) (Tb := tE ρ + n * (tK ρ + 17) + 12)
+        (Pfit := compFitsW w enc A (Comp.iter n e body) ρ) (by omega) (by omega) hfe hgE) hIn
+      fun _ _ ⟨rfl, hP', _⟩ hq =>
+        (iter_init (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
+          (by omega) hn hP' hq.2).1
     have hLoop := JSpec_loopN (spec := wireSpec I) (w := w) (M := M) (p := p) (o := o + (le + 5))
       (lb := lb + 15) (K := n) (cnd := .eq r2 r3)
       (Inv := IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst room (tE ρ)
         (tK ρ + 17) c₀)
-      (s0 := fun _ => e.eval ρ) (tB := fun _ => tK ρ + 15) (FB := G)
-      hbr hjmp (fun k s c c' hc h => IterInv.data hc h)
-      (fun s c h => by obtain ⟨-, -, h2, h3, -⟩ := h; simp [condHolds, h2, h3])
-      (fun k s c h => by obtain ⟨-, -, h2, h3, -⟩ := h; simp [condHolds, h2, h3])
-      hBody
-    -- the exit copy
+      (s0 := fun _ => e.eval ρ) (tB := fun _ => tK ρ + 15) (FB := iterRound dst Fb)
+      hbr hjmp (fun _ _ _ _ hc h => IterInv.data hc h)
+      (fun _ _ ⟨_, _, h2, h3, _⟩ => by simp [condHolds, h2, h3])
+      (fun _ _ _ ⟨_, _, h2, h3, _⟩ => by simp [condHolds, h2, h3])
+      (iterRound_JSpec n e body offs dst room o le lb tE tb tK hroom htk hstp ρ hb c₀ hP hfit hB)
     have hF := straight_det (spec := wireSpec I) (w := w) (M := M) (copyFin (dst + 1) dst) hfin
     rw [copyFin_length] at hF
-    have hmid : ∀ (c : RAMCfg numRegs) (a : t.denote) (c₁ : RAMCfg numRegs),
-        LoopExit (o + (le + 5)) (lb + 15) (.eq r2 r3)
-          (IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst room (tE ρ)
-            (tK ρ + 17) c₀) a c₁ →
-        SafeAll w (copyFin (dst + 1) dst) c₁ := by
-      intro c a c₁ hx
-      obtain ⟨k, c', hI, hk, rfl⟩ := hx
-      exact (iter_exit (X := tK ρ + 17) hroom (by omega) hP
-        (IterInv.data (goto_data c' (o + (le + 5) + (lb + 15) + 2)).symm hI)
-        (iterInv_k0 hI hk)).2.1
-    have hLF := JSpec.bind hLoop (fun v => JSpec.ofDet v (execs (copyFin (dst + 1) dst)) hF)
-      (fun c a c₁ _ _ _ hx => hmid c a c₁ hx)
-    have hAll := JSpec_pre hXI hLF (fun c _ h hq => by
-      obtain ⟨rfl, hP', -⟩ := h
-      exact (iter_init (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
-        (by omega) hn hP' hq.1.2).2)
+    have hexit : ∀ {s c₁}, LoopExit (o + (le + 5)) (lb + 15) (.eq r2 r3)
+        (IterInv w enc A (fun a => wireEval body (.cons a ρ)) (e.eval ρ) n hb dst room (tE ρ)
+          (tK ρ + 17) c₀) s c₁ →
+        s ∈ gsupp I A (iterM (fun a => wireEval body (.cons a ρ)) n (e.eval ρ)) ∧
+        SafeAll w (copyFin (dst + 1) dst) c₁ ∧
+        FrameDiscipline w enc t hb dst room (tE ρ + n * (tK ρ + 17) + 12) c₀ s
+          (execs (copyFin (dst + 1) dst) c₁) := by
+      rintro s _ ⟨k, c₂, hI, hk, rfl⟩
+      obtain ⟨-, hsupp, h2, h3, -, hr, hm⟩ := IterInv.data (goto_data c₂ _).symm hI
+      have hk0 : k = 0 := hk.elim id fun h => by
+        simp only [condHolds, decide_eq_true_eq] at h
+        simp only [goto_data] at h2 h3; rw [h2, h3] at h; exact h
+      subst hk0; simp only [Nat.sub_zero] at hsupp hm
+      exact ⟨hsupp, copyFin_exit (k := 1) (by omega) (by omega) hP hm hr⟩
+    have hAll := JSpec_pre hXI (JSpec.bind hLoop
+        (fun v => JSpec.ofDet v (execs (copyFin (dst + 1) dst)) hF) fun _ _ _ _ _ _ hx => (hexit hx).2.1)
+      fun _ _ ⟨rfl, hP', _⟩ hq =>
+        (iter_init (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
+          (by omega) hn hP' hq.1.2).2
     rw [show le + 5 + (lb + 15 + 2 + 6) = le + lb + 28 by omega, loopT_const,
       show tK ρ + 15 + 2 = tK ρ + 17 by omega] at hAll
-    refine hAll.mono (fun c h => h) ?_ (by omega)
-    rintro c v c' ⟨rfl, hP', -⟩ ⟨-, a, c₁, -, ⟨k, c₂, hI, hk, rfl⟩, -, rfl, rfl, -⟩
-    obtain ⟨hs, -, hd⟩ := iter_exit (X := tK ρ + 17) hroom
-      (by omega) hP' (IterInv.data (goto_data c₂ (o + (le + 5) + (lb + 15) + 2)).symm hI)
-      (iterInv_k0 hI hk)
-    exact ⟨hd, by rw [wireEval_iter]; exact hs⟩
-  · -- the loop-head invariant certificate
-    intro c₀ hpc hP hfit
-    obtain ⟨hn, hfe, -⟩ := fits_iter.1 hfit
+    refine hAll.mono (fun _ h => h) ?_ (by omega)
+    rintro _ _ _ ⟨rfl, -, -⟩ ⟨-, _, _, -, hx, -, rfl, rfl, -⟩
+    exact ⟨(hexit hx).2.2, (hexit hx).1⟩
+  · obtain ⟨hn, hfe, -⟩ := fits_iter.1 hfit
     have hPe : FramePre w enc ρ offs hb (dst + 1) (room - 1) (tE ρ) c₀ :=
       FramePre.mono_head (pre_of_mid (dst' := dst + 1) (room' := room - 1) hP
         (Mid.refl dst room c₀) (Nat.zero_le _) (by omega) (by omega)) (by omega)
-    have hd := (hgE.post c₀ ⟨hpc, hPe, hfe⟩ (gE c₀) (by simp)).1.2.2.2
     exact (iter_init (A := A) (fun a => wireEval body (.cons a ρ)) (X := tK ρ + 17) hroom
-      (by omega) hn hP hd).2
+      (by omega) hn hP (hgE.post c₀ ⟨hpc, hPe, hfe⟩ (gE c₀) (by simp)).1.2.2.2).2
 
-/-- **`iter n e body` template.** Layout (offsets relative to `o`): `e` into slot `dst + 1` (`le`);
-`iterInit` (5); loop head `branch (r2 = r3) exit` at `le + 5`; `body` in frame `(dst + 1) :: offs`
-into slot `dst + 3` (`lb`); `copyFin (dst + 3) (dst + 1) ++ iterDec dst` (15); `jump` back; exit
-`copyFin (dst + 1) dst` (6). Total length `le + lb + 28`. Time `tE ρ + n * (tK ρ + 17) + 12`,
-where `tK ρ` bounds the body time at every accumulator reachable in fewer than `n` rounds. The code
-size does not depend on `n` (a real counted loop). -/
 theorem CompOKG_iter {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (body : Comp O I (t :: Γ) t) (offs : Slots) (dst room o le lb : Nat) (tE : Env Γ → Nat)
     (tb : Env (t :: Γ) → Nat) (tK : Env Γ → Nat) (hroom : 3 ≤ room)
@@ -652,16 +587,13 @@ theorem CompOKG_iter {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (hjmp : p[o + (le + 5) + (lb + 15) + 1]? = some (.jump (o + (le + 5))))
     (hfin : BlockAt p (o + (le + 5) + (lb + 15 + 2)) (copyFin (dst + 1) dst)) :
     CompOKG w M enc A p o (le + lb + 28) (Comp.iter n e body) offs dst room
-      (fun ρ => tE ρ + n * (tK ρ + 17) + 12) := by
-  intro ρ hb
+      (fun ρ => tE ρ + n * (tK ρ + 17) + 12) := fun ρ hb => by
   obtain ⟨gE, hgE⟩ := hE ρ hb (spec := wireSpec I)
   choose Fb hB' using fun s : t.denote => hB (.cons s ρ) hb
   exact ⟨_, (CompOKG_iter_of n e body offs dst room o le lb tE tb tK hroom htk ρ hb hgE hinit hbr
     hB' hstp hjmp hfin).1⟩
 
 end Template
-
-/-! ## 5. The `iter` generator (field `CompCompile.ExtOKC.iter_ok`) -/
 
 section Gen
 
@@ -670,7 +602,6 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
   {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {B : Nat}
 
-/-- `iter` code (`EC.iter n ge le gb lb := codeIter n ge le gb lb`), the `CompOKG_iter` layout. -/
 @[expose] def codeIter (n : Nat) (ge : Gen) (le : Nat) (gb : Gen) (lb : Nat) : Gen := fun offs dst o =>
   ge offs (dst + 1) o ++ iterInit n dst ++
     [.branch (.eq r2 r3) (o + (le + 5) + (lb + 15) + 2)] ++
@@ -701,7 +632,8 @@ theorem genC_iter {Γ : List (Ty S)} {t : Ty S} (n : Nat) (e : Expr O Γ t)
     (by omega) (fun ρ j hj a ha => by have := hbB (.cons a ρ); have := hY ρ j hj a ha; omega)
     (okE p offs (dst + 1) (room - 1) o (by omega) (by blk_get hblk))
     (by blk_get hblk) (by blk_get hblk [iterInit_length])
-    (okB p ((dst + 1) :: offs) (dst + 3) (room - 3) (o + (le + 5) + 1) (by omega) (by blk_get hblk [iterInit_length]))
+    (okB p ((dst + 1) :: offs) (dst + 3) (room - 3) (o + (le + 5) + 1) (by omega)
+      (by blk_get hblk [iterInit_length]))
     (by blk_get hblk [iterInit_length])
     (by blk_get hblk [iterInit_length, copyFin_length, iterDec_length])
     (by blk_get hblk [iterInit_length, copyFin_length, iterDec_length])

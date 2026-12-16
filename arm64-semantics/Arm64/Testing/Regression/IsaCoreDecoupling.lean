@@ -44,8 +44,8 @@ theorem default_svc_traps :
     let s0 : CpuState Unit Unit := { os := () }
     (∃ s1, evalSvcRel prog.svc s0 s1 ∧ s1.status = .Exception "unhandled SVC") ∧
     (∀ s1, evalSvcRel prog.svc s0 s1 → s1.status = .Exception "unhandled SVC") := by
-  refine ⟨⟨_, ⟨_, rfl, rfl⟩, rfl⟩, ?_⟩
-  rintro s1 ⟨sRaw, rfl, rfl⟩
+  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl⟩, rfl⟩, ?_⟩
+  rintro s1 ⟨sRaw, sve', rfl, _, rfl⟩
   rfl
 
 /-- Custom `OsExt` and `CpuProgram.svc` handler work without Linux types. -/
@@ -61,9 +61,9 @@ theorem custom_os_svc_handler :
       s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) ∧
     (∀ s1, evalSvcRel prog.svc s0 s1 →
       s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) := by
-  refine ⟨⟨_, ⟨_, rfl, rfl⟩, by decide⟩, ?_⟩
-  rintro s1 ⟨sRaw, rfl, rfl⟩
-  decide
+  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl⟩, by decide⟩, ?_⟩
+  rintro s1 ⟨sRaw, sve', rfl, _, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
 
 /-! ## 2. OS-Free `Specs.Dsl.subroutine_ok_with` Under `AbiPolicy.fixedX18PreserveTpidr` -/
 

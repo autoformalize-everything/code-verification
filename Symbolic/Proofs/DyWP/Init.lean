@@ -14,7 +14,7 @@ public meta import Lean
 /-!
 # Pre-Indexed Opt-In Simp Sets & Lightweight Tactics for DyLean Symbolic Proofs (`DyWP.Init`)
 
-Follows the `formal-rfcs#806` (`CtInit`) / `cslib-frontier` `Init.lean` discipline:
+Follows the `cslib-frontier` `Init.lean` discipline:
 - Declare opt-in domain simp sets in a lightweight root module with zero proof-library imports so
   every downstream module populates them once at attribute-tag time rather than re-indexing huge
   `simp only [...]` lists on every tactic call.

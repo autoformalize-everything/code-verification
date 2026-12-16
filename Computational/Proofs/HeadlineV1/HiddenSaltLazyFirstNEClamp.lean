@@ -44,9 +44,9 @@ import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.SpecLemmas.Reductions.E2E.CostedTables
 import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.FSAEAD.Construction
 import LibsignalBinary.Specifications.CryptoGames.Party

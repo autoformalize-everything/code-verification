@@ -13,14 +13,23 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Auth.Headline  -- p
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyHeadline -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicSizeHonest
-import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigBounds
-import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindGdhBounds
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecvCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaBound
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KIntCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendCost
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotCost
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrBounds
-import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaBounds
-import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfBounds
 import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
+import Computational.Proofs.SignalPqxdh.AtomicLift
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyShCrEval
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimShcr
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindEqBase
+import Computational.Proofs.ReductionDsl.StepSimTwoStage
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq -- proof-setup: allow-public-import
-public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrEq -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfEq -- proof-setup: allow-public-import
 
@@ -38,51 +47,66 @@ public section
 
 set_option autoImplicit false
 
-open _root_.SignalPqxdh (Setup)
-open _root_.SignalPqxdh.Security (Auth1KeyCostedReductionBounds Auth1KeyReductionQueryBounds)
+open _root_.SignalPqxdh (Setup Primitives QueryBudget BoundedAdv AuthAdversary KemShCr KemShCrAdv
+  kemShCrExp sampleKemKeyGen sampleCoins32 primBaseImpl authSpec kyberCtLen kyberPkLen)
+open _root_.SignalPqxdh.Security (Auth1KeyCostedReductionBounds Auth1KeyReductionQueryBounds
+  Auth1KeyCostedReductionFamily shcrReductionAuth1Key primQueryBudget)
 open _root_.Computational.Proofs.ReductionDsl.AtomicSizeHonest
   (pqAtomicOps_sizeHonest pqAtomicSamplers_sizeHonest)
+open _root_.Computational.Proofs.ReductionDsl.StepSimTwoStage
+  (twoStage_simulateQ_eval_bind_eq_of_forgetSim)
+open Computational.Proofs.SignalPqxdh.AtomicLift
+  (kemShCr_eq_of_state_map embedMid liftAuth2Stage_eval1 liftAuth2Stage_eval2 tlAuthPrim)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs
+  (shcrAuth1KeyDslAdv shcrAuth1KeyDslProg shcrAuth1KeyDslAdv_kemShCr_eq)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
+  (shcrOldAtomicProg)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimShcr
+  (shcrAuth1KeyKindProg_twoStageForgetSim)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindEqBase
+  (boundedAdv_isQueryBoundP_auth)
 open _root_.Proofs.SignalPqxdh.Security.PqxdhDelta (Auth1KeyDslFamily)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs
   (pqxdhAuth1KeyKindCostedSims)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigBounds
-  (auth1KeyKindSig_totalCost_le_stepCostBudget auth1KeyKindSig_q_sig
-   auth1KeyKindSig_q_ddh auth1KeyKindSig_q_prim auth1KeyKindSig_blocks
-   auth1KeyKindSig_costByKind)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindGdhBounds
-  (auth1KeyKindGdhSend_totalCost_le_stepCostBudget auth1KeyKindGdhSend_q_sig
-   auth1KeyKindGdhSend_q_ddh auth1KeyKindGdhSend_q_prim auth1KeyKindGdhSend_blocks
-   auth1KeyKindGdhSend_costByKind
-   auth1KeyKindGdhRecv_totalCost_le_stepCostBudget auth1KeyKindGdhRecv_q_sig
-   auth1KeyKindGdhRecv_q_ddh auth1KeyKindGdhRecv_q_prim auth1KeyKindGdhRecv_blocks
-   auth1KeyKindGdhRecv_costByKind)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKCost
+  (a1s2KindProg_costBoundedByKind a1s2KindProg_totalCost_le_stepCostBudget
+   a1s2KindProg_totalSigQueries_le a1s2KindProg_totalDdhQueries_le
+   a1s2KindProg_totalPrimQueries_le a1s2KindProg_blockBounded)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSend
+  (a1g2SendKindProg_totalCost_le_stepCostBudget a1g2SendKindProg_totalSigQueries_le
+   a1g2SendKindProg_totalDdhQueries_le a1g2SendKindProg_totalPrimQueries_le
+   a1g2SendKindProg_blockBounded a1g2SendKindProg_costBoundedByKind)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecvCost
+  (a1g2RecvKindProg_costBoundedByKind a1g2RecvKindProg_totalCost_le_stepCostBudget
+   a1g2RecvKindProg_totalSigQueries_le a1g2RecvKindProg_totalDdhQueries_le
+   a1g2RecvKindProg_totalPrimQueries_le a1g2RecvKindProg_blockBounded)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaCost
+  (aeadCpaM5_1KeyKindProg_totalCost_le_stepCostBudget aeadCpaM5_1KeyKindProg_q_prim
+   aeadCpaM5_1KeyKindProg_blocks aeadCpaM5_1KeyKindProg_costByKind)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaBound
+  (aeadCpaM5_1KeyKindAdv_bounded)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendCost
+  (prfCkSend1KeyKindProg_totalCost_le_stepCostBudget prfCkSend1KeyKindProg_q_prim
+   prfCkSend1KeyKindProg_blocks prfCkSend1KeyKindProg_costByKind
+   prfMkSend1KeyKindProg_totalCost_le_stepCostBudget prfMkSend1KeyKindProg_q_prim
+   prfMkSend1KeyKindProg_blocks prfMkSend1KeyKindProg_costByKind)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSlotCost
+  (prfCkRecv1KeyKindProg_totalCost_le_stepCostBudget prfCkRecv1KeyKindProg_q_prim
+   prfCkRecv1KeyKindProg_blocks prfCkRecv1KeyKindProg_costByKind
+   prfMkRecv1KeyKindProg_totalCost_le_stepCostBudget prfMkRecv1KeyKindProg_q_prim
+   prfMkRecv1KeyKindProg_blocks prfMkRecv1KeyKindProg_costByKind)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KIntCost
+  (prfHmacM5_1KeyKindProg_totalCost_le_stepCostBudget prfHmacM5_1KeyKindProg_q_prim
+   prfHmacM5_1KeyKindProg_blocks prfHmacM5_1KeyKindProg_costByKind)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrBounds
   (shcrAuth1KeyKindProg_totalCost_le_stepCostBudget shcrAuth1KeyKindProg_q_prim
    shcrAuth1KeyKindProg_blocks shcrAuth1KeyKindProg_costByKind
    pqxdhAuth1KeyKind_shcr_bounded)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaBounds
-  (auth1KeyKindCpa_totalCost_le_stepCostBudget auth1KeyKindCpa_q_prim
-   auth1KeyKindCpa_blocks auth1KeyKindCpa_costByKind
-   pqxdhAuth1KeyKind_cpa_bounded)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfBounds
-  (auth1KeyKindCkSend_totalCost_le_stepCostBudget auth1KeyKindCkSend_q_prim
-   auth1KeyKindCkSend_blocks auth1KeyKindCkSend_costByKind
-   auth1KeyKindCkRecv_totalCost_le_stepCostBudget auth1KeyKindCkRecv_q_prim
-   auth1KeyKindCkRecv_blocks auth1KeyKindCkRecv_costByKind
-   auth1KeyKindMkSend_totalCost_le_stepCostBudget auth1KeyKindMkSend_q_prim
-   auth1KeyKindMkSend_blocks auth1KeyKindMkSend_costByKind
-   auth1KeyKindMkRecv_totalCost_le_stepCostBudget auth1KeyKindMkRecv_q_prim
-   auth1KeyKindMkRecv_blocks auth1KeyKindMkRecv_costByKind
-   auth1KeyKindInt_totalCost_le_stepCostBudget auth1KeyKindInt_q_prim
-   auth1KeyKindInt_blocks auth1KeyKindInt_costByKind)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq
   (pqxdhAuth1KeyKind_sig_bounded pqxdhAuth1KeyKind_sig_le
    pqxdhAuth1KeyKind_gdhSend_bounded pqxdhAuth1KeyKind_gdhSend_le
    pqxdhAuth1KeyKind_gdhRecv_bounded pqxdhAuth1KeyKind_gdhRecv_le)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrEq
-  (pqxdhAuth1KeyKind_shcr_le)
-open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq
-  (pqxdhAuth1KeyKind_cpa_le)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindCpaEq (pqxdhAuth1KeyKind_cpa_le)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfEq
   (pqxdhAuth1KeyKind_ckSend_bounded pqxdhAuth1KeyKind_ckSend_le
    pqxdhAuth1KeyKind_ckRecv_bounded pqxdhAuth1KeyKind_ckRecv_le
@@ -97,52 +121,52 @@ theorem pqxdhAuth1KeyKindCostedSims_costedBounds (S : Setup) :
   samp_sizeHonest     := pqAtomicSamplers_sizeHonest
   sig_ioCapSound      := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicSig_ioCapSound
   ops_noTbl           := Computational.Proofs.SignalPqxdh.PqxdhIoFacts.pqAtomicOps_noTbl
-  sig_cost            := auth1KeyKindSig_totalCost_le_stepCostBudget S
+  sig_cost            := a1s2KindProg_totalCost_le_stepCostBudget S
   shcr_cost           := shcrAuth1KeyKindProg_totalCost_le_stepCostBudget S
-  gdhSend_cost        := auth1KeyKindGdhSend_totalCost_le_stepCostBudget S
-  gdhRecv_cost        := auth1KeyKindGdhRecv_totalCost_le_stepCostBudget S
-  ckSend_cost         := auth1KeyKindCkSend_totalCost_le_stepCostBudget S
-  ckRecv_cost         := auth1KeyKindCkRecv_totalCost_le_stepCostBudget S
-  mkSend_cost         := auth1KeyKindMkSend_totalCost_le_stepCostBudget S
-  mkRecv_cost         := auth1KeyKindMkRecv_totalCost_le_stepCostBudget S
-  cpa_cost            := auth1KeyKindCpa_totalCost_le_stepCostBudget S
-  int_cost            := auth1KeyKindInt_totalCost_le_stepCostBudget S
-  sig_q_sig           := auth1KeyKindSig_q_sig S
-  sig_q_ddh           := auth1KeyKindSig_q_ddh S
-  sig_q_prim          := auth1KeyKindSig_q_prim S
+  gdhSend_cost        := a1g2SendKindProg_totalCost_le_stepCostBudget S
+  gdhRecv_cost        := a1g2RecvKindProg_totalCost_le_stepCostBudget S
+  ckSend_cost         := prfCkSend1KeyKindProg_totalCost_le_stepCostBudget S
+  ckRecv_cost         := prfCkRecv1KeyKindProg_totalCost_le_stepCostBudget S
+  mkSend_cost         := prfMkSend1KeyKindProg_totalCost_le_stepCostBudget S
+  mkRecv_cost         := prfMkRecv1KeyKindProg_totalCost_le_stepCostBudget S
+  cpa_cost            := aeadCpaM5_1KeyKindProg_totalCost_le_stepCostBudget S
+  int_cost            := prfHmacM5_1KeyKindProg_totalCost_le_stepCostBudget S
+  sig_q_sig           := a1s2KindProg_totalSigQueries_le S
+  sig_q_ddh           := a1s2KindProg_totalDdhQueries_le S
+  sig_q_prim          := a1s2KindProg_totalPrimQueries_le S
   shcr_q_prim         := shcrAuth1KeyKindProg_q_prim S
-  gdhSend_q_sig       := auth1KeyKindGdhSend_q_sig S
-  gdhSend_q_ddh       := auth1KeyKindGdhSend_q_ddh S
-  gdhSend_q_prim      := auth1KeyKindGdhSend_q_prim S
-  gdhRecv_q_sig       := auth1KeyKindGdhRecv_q_sig S
-  gdhRecv_q_ddh       := auth1KeyKindGdhRecv_q_ddh S
-  gdhRecv_q_prim      := auth1KeyKindGdhRecv_q_prim S
-  ckSend_q_prim       := auth1KeyKindCkSend_q_prim S
-  ckRecv_q_prim       := auth1KeyKindCkRecv_q_prim S
-  mkSend_q_prim       := auth1KeyKindMkSend_q_prim S
-  mkRecv_q_prim       := auth1KeyKindMkRecv_q_prim S
-  cpa_q_prim          := auth1KeyKindCpa_q_prim S
-  int_q_prim          := auth1KeyKindInt_q_prim S
-  sig_blocks          := auth1KeyKindSig_blocks S
+  gdhSend_q_sig       := a1g2SendKindProg_totalSigQueries_le S
+  gdhSend_q_ddh       := a1g2SendKindProg_totalDdhQueries_le S
+  gdhSend_q_prim      := a1g2SendKindProg_totalPrimQueries_le S
+  gdhRecv_q_sig       := a1g2RecvKindProg_totalSigQueries_le S
+  gdhRecv_q_ddh       := a1g2RecvKindProg_totalDdhQueries_le S
+  gdhRecv_q_prim      := a1g2RecvKindProg_totalPrimQueries_le S
+  ckSend_q_prim       := prfCkSend1KeyKindProg_q_prim S
+  ckRecv_q_prim       := prfCkRecv1KeyKindProg_q_prim S
+  mkSend_q_prim       := prfMkSend1KeyKindProg_q_prim S
+  mkRecv_q_prim       := prfMkRecv1KeyKindProg_q_prim S
+  cpa_q_prim          := aeadCpaM5_1KeyKindProg_q_prim S
+  int_q_prim          := prfHmacM5_1KeyKindProg_q_prim S
+  sig_blocks          := a1s2KindProg_blockBounded S
   shcr_blocks         := shcrAuth1KeyKindProg_blocks S
-  gdhSend_blocks      := auth1KeyKindGdhSend_blocks S
-  gdhRecv_blocks      := auth1KeyKindGdhRecv_blocks S
-  ckSend_blocks       := auth1KeyKindCkSend_blocks S
-  ckRecv_blocks       := auth1KeyKindCkRecv_blocks S
-  mkSend_blocks       := auth1KeyKindMkSend_blocks S
-  mkRecv_blocks       := auth1KeyKindMkRecv_blocks S
-  cpa_blocks          := auth1KeyKindCpa_blocks S
-  int_blocks          := auth1KeyKindInt_blocks S
-  sig_costByKind      := auth1KeyKindSig_costByKind S
+  gdhSend_blocks      := a1g2SendKindProg_blockBounded S
+  gdhRecv_blocks      := a1g2RecvKindProg_blockBounded S
+  ckSend_blocks       := prfCkSend1KeyKindProg_blocks S
+  ckRecv_blocks       := prfCkRecv1KeyKindProg_blocks S
+  mkSend_blocks       := prfMkSend1KeyKindProg_blocks S
+  mkRecv_blocks       := prfMkRecv1KeyKindProg_blocks S
+  cpa_blocks          := aeadCpaM5_1KeyKindProg_blocks S
+  int_blocks          := prfHmacM5_1KeyKindProg_blocks S
+  sig_costByKind      := a1s2KindProg_costBoundedByKind S
   shcr_costByKind     := shcrAuth1KeyKindProg_costByKind S
-  gdhSend_costByKind  := auth1KeyKindGdhSend_costByKind S
-  gdhRecv_costByKind  := auth1KeyKindGdhRecv_costByKind S
-  ckSend_costByKind   := auth1KeyKindCkSend_costByKind S
-  ckRecv_costByKind   := auth1KeyKindCkRecv_costByKind S
-  mkSend_costByKind   := auth1KeyKindMkSend_costByKind S
-  mkRecv_costByKind   := auth1KeyKindMkRecv_costByKind S
-  cpa_costByKind      := auth1KeyKindCpa_costByKind S
-  int_costByKind      := auth1KeyKindInt_costByKind S
+  gdhSend_costByKind  := a1g2SendKindProg_costBoundedByKind S
+  gdhRecv_costByKind  := a1g2RecvKindProg_costBoundedByKind S
+  ckSend_costByKind   := prfCkSend1KeyKindProg_costByKind S
+  ckRecv_costByKind   := prfCkRecv1KeyKindProg_costByKind S
+  mkSend_costByKind   := prfMkSend1KeyKindProg_costByKind S
+  mkRecv_costByKind   := prfMkRecv1KeyKindProg_costByKind S
+  cpa_costByKind      := aeadCpaM5_1KeyKindProg_costByKind S
+  int_costByKind      := prfHmacM5_1KeyKindProg_costByKind S
 
 /-- Semantic query bounds for `(pqxdhAuth1KeyKindCostedSims S).eval`. -/
 theorem pqxdhAuth1KeyKindCostedSims_simBounds (S : Setup) :
@@ -155,8 +179,46 @@ theorem pqxdhAuth1KeyKindCostedSims_simBounds (S : Setup) :
   ckRecv_bounded  := pqxdhAuth1KeyKind_ckRecv_bounded S
   mkSend_bounded  := pqxdhAuth1KeyKind_mkSend_bounded S
   mkRecv_bounded  := pqxdhAuth1KeyKind_mkRecv_bounded S
-  cpa_bounded     := pqxdhAuth1KeyKind_cpa_bounded S
+  cpa_bounded     := aeadCpaM5_1KeyKindAdv_bounded S
   int_bounded     := pqxdhAuth1KeyKind_int_bounded S
+
+theorem pqxdhAuth1KeyKind_shcr_le (Prim : Primitives) (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    KemShCr Prim (shcrReductionAuth1Key S b A) ≤
+      KemShCr Prim ((pqxdhAuth1KeyKindCostedSims S).eval.shcr b A) := by
+  let prog := shcrOldAtomicProg S b
+  let oldAdv : KemShCrAdv := {
+    State := _root_.ReductionDsl.Mid (authSpec S) Bool prog.π.denote prog.σ.denote
+      (_root_.SignalPqxdh.Costed.PB 1568).denote
+    choosePk pk sk := prog.eval1 (fun _ => A.1.run) (pk, sk) b.q_total false
+    findCollision st ss ct := prog.eval2 st (ss, ct) b.q_total false
+    q_prim := primQueryBudget S b }
+  have hNew : KemShCr Prim ((pqxdhAuth1KeyKindCostedSims S).eval.shcr b A) = KemShCr Prim oldAdv := by
+    have hExp : kemShCrExp Prim ((pqxdhAuth1KeyKindCostedSims S).eval.shcr b A) =
+        kemShCrExp Prim oldAdv := by
+      unfold kemShCrExp; dsimp only [Auth1KeyCostedReductionFamily.eval, oldAdv]
+      refine congrArg (sampleKemKeyGen Prim >>= ·) (funext fun ⟨pk, sk⟩ => ?_)
+      exact twoStage_simulateQ_eval_bind_eq_of_forgetSim (primBaseImpl Prim)
+        (shcrAuth1KeyKindProg_twoStageForgetSim S b (pk, sk)) (fun _ => A.1.run)
+        (boundedAdv_isQueryBoundP_auth S b A) b.q_total b.q_total false
+        (fun pk' eval2Sim => do
+          let r ← sampleCoins32
+          let some (ss, ct) := Prim.kemEncaps pk' r | return false
+          let ct' ← eval2Sim (ss, ct)
+          return (decide (Prim.kemDecaps sk ct' = some ss) && decide (ct' ≠ ct ∨ pk' ≠ pk) &&
+            decide (ct'.length = kyberCtLen ∧ pk'.length = kyberPkLen)))
+    unfold KemShCr; rw [hExp]
+  have hOld : KemShCr Prim oldAdv = KemShCr Prim (shcrReductionAuth1Key S b A) :=
+    Eq.trans (kemShCr_eq_of_state_map Prim (shcrAuth1KeyDslAdv S b A.1) oldAdv
+      (embedMid (ch := _root_.SignalPqxdh.LegacyCosted.B 1568))
+      (fun pk sk => liftAuth2Stage_eval1 tlAuthPrim S (fun _ => rfl)
+        (shcrAuth1KeyDslProg S b) (fun _ => A.1.run) (pk, sk) b.q_total false)
+      (fun st ss ct => by
+        have h2 := liftAuth2Stage_eval2 tlAuthPrim S (fun _ => rfl)
+          (shcrAuth1KeyDslProg S b) st (ss, ct) b.q_total false
+        change _ = id <$> _ at h2; rwa [id_map] at h2))
+      (shcrAuth1KeyDslAdv_kemShCr_eq Prim S b A)
+  rw [hNew, hOld]
 
 /-- One-key `Auth` `ReductionDsl` family backed by `pqxdhAuth1KeyKindCostedSims S`. -/
 @[expose] def auth1KeyKindDslFamily (S : Setup) : Auth1KeyDslFamily S where

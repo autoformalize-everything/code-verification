@@ -25,6 +25,7 @@ import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink1
 import Computational.Proofs.WordRAM.Link.TransducerLink2
+import ProofLib.Solvers
 
 /-!
 # Flat 2-Stage Bank-`0..3` Catch-C Abort & 6-Cap Coroutine Core (`FlatBank3AbortCore`)
@@ -107,6 +108,11 @@ open Computational.Proofs.WordRAM.Link.BankedChainStages (sBank stagePhaseRouter
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (advHaltSitesAux_len_shift
   advQuerySitesAux_len_shift binTreeAux_instrSum_le_param natFieldBits_of_regSmall
   relocCallUnit2_instrSum_le_sites_immCapC relocPhaseBitsTight relocTransducer1BitsTight)
+
+local notation:max "CReg " rA:arg => Fin (linkRegs rChain rA)
+local notation:max "CProg " rA:arg => RAMProgram (linkRegs rChain rA)
+local notation:max "CCfg " rA:arg => RAMCfg (linkRegs rChain rA)
+local notation:max "WKI " ℓ:arg Pt:arg S:arg => MPrimGA ℓ Pt + keyIndSpec S
 
 /-! ## §1. `DecodeEncodeLenLe (KeyIndQuery S)` & `w ≥ 12` Bit-Mask Classification -/
 
@@ -199,7 +205,7 @@ private theorem and_eq_iff_testBit_lt {w0 M V K : ℕ} (hM : M < 2 ^ K) (hV : V 
     intro j
     by_cases hj : j < K
     · rw [Nat.testBit_and]; exact h ⟨j, hj⟩
-    · have hpow : 2 ^ K ≤ 2 ^ j := Nat.pow_le_pow_right (by decide) (by omega)
+    · have hpow : 2 ^ K ≤ 2 ^ j := by bound_solve
       rw [Nat.testBit_and, Nat.testBit_lt_two_pow (lt_of_lt_of_le hM hpow),
         Nat.testBit_lt_two_pow (lt_of_lt_of_le hV hpow), Bool.and_false]
 
@@ -249,8 +255,7 @@ theorem canon_ki_masks_ok {S : Setup} {w : ℕ} {mem : ℕ → ℕ} {addr len : 
     (hbs : unpackWords w mem addr len = true :: BitCodec.encode kq) :
     mem addr &&& 682 ≠ 682 ∧ mem addr &&& 426 ≠ 170 := by
   have hOne : ∀ (pfx rest : List Bool), pfx.length ≤ 11 →
-      unpackWords w mem addr len = pfx ++ rest →
-      ((List.range pfx.length).any fun i =>
+      unpackWords w mem addr len = pfx ++ rest → ((List.range pfx.length).any fun i =>
         decide (i < 10) && ((pfx[i]?.getD false && (682 : ℕ).testBit i) != (682 : ℕ).testBit i)) = true →
       ((List.range pfx.length).any fun i =>
         decide (i < 9) && ((pfx[i]?.getD false && (426 : ℕ).testBit i) != (170 : ℕ).testBit i)) = true →
@@ -274,8 +279,7 @@ theorem canon_ki_masks_ok {S : Setup} {w : ℕ} {mem : ℕ → ℕ} {addr len : 
   | revealSpkSk _ _ => exact hOne [true, true, true, true, false, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
 
 private theorem decodeFramedBits_shape :
-    ∀ {rest tail bits : List Bool},
-      instBitCodecNat.decodeFramedBits rest = some (bits, tail) →
+    ∀ {rest tail bits : List Bool}, instBitCodecNat.decodeFramedBits rest = some (bits, tail) →
       rest = (bits.flatMap fun b => [true, b]) ++ [false, false] ++ tail
   | [], _, _, h => by simp [instBitCodecNat.decodeFramedBits] at h
   | [b], _, _, h => by cases b <;> simp [instBitCodecNat.decodeFramedBits] at h
@@ -292,8 +296,7 @@ private theorem decodeFramedBits_shape :
 
 private theorem ki_decode_tag_eq {S : Setup} {rest rem : List Bool} {kq : KeyIndQuery S}
     (hDec : BitCodec.decode (α := KeyIndQuery S) rest = some (kq, rem)) :
-    ∃ (bits tail : List Bool),
-      instBitCodecNat.decodeFramedBits rest = some (bits, tail) ∧
+    ∃ (bits tail : List Bool), instBitCodecNat.decodeFramedBits rest = some (bits, tail) ∧
       ((bitsToNat bits = 4 ∨ bitsToNat bits = 5) ↔ kiSubCls kq = 0) ∧
       ((bitsToNat bits = 6 ∨ bitsToNat bits = 7) ↔ kiSubCls kq = 1) ∧
       (bitsToNat bits = 9 ↔ kiSubCls kq = 2) := by
@@ -324,8 +327,7 @@ private theorem ki_decode_tag_eq {S : Setup} {rest rem : List Bool} {kq : KeyInd
 private theorem ki_mask_short {addr idx : ℕ} {mem : ℕ → ℕ}
     (h1 : (mem addr).testBit idx = false) (hidx : idx < 9)
     (hRoT : (431 : ℕ).testBit idx = true) (hSeT : (107 : ℕ).testBit idx = true)
-    (hReT : (123 : ℕ).testBit idx = true) {bits : List Bool}
-    (hNoRo : bitsToNat bits ≠ 9)
+    (hReT : (123 : ℕ).testBit idx = true) {bits : List Bool} (hNoRo : bitsToNat bits ≠ 9)
     (hNoSe : ¬ (bitsToNat bits = 4 ∨ bitsToNat bits = 5))
     (hNoRe : ¬ (bitsToNat bits = 6 ∨ bitsToNat bits = 7)) :
     (mem addr &&& 2047 = 431 ↔ bitsToNat bits = 9) ∧
@@ -338,14 +340,12 @@ private theorem ki_mask_short {addr idx : ℕ} {mem : ℕ → ℕ}
 /-- Exact `w ≥ 11` bit-mask classification for any decoded `.inr kq` buffer passing
 `w0 &&& 682 ≠ 682` and `w0 &&& 426 ≠ 170`. -/
 theorem ki_mask_classify {α : Type} [BitCodec α] {S : Setup} {w : ℕ} {mem : ℕ → ℕ}
-    {addr len : ℕ} {kq : KeyIndQuery S} {rem : List Bool}
-    (hw : 11 ≤ w)
+    {addr len : ℕ} {kq : KeyIndQuery S} {rem : List Bool} (hw : 11 ≤ w)
     (hDec : BitCodec.decode (α := α ⊕ KeyIndQuery S) (unpackWords w mem addr len) =
       some (.inr kq, rem))
     (h682 : mem addr &&& 682 ≠ 682)
     (h426 : mem addr &&& 426 ≠ 170) :
-    (mem addr &&& 2047 = 431 ↔ kiSubCls kq = 2) ∧
-    (mem addr &&& 507 = 107 ↔ kiSubCls kq = 0) ∧
+    (mem addr &&& 2047 = 431 ↔ kiSubCls kq = 2) ∧ (mem addr &&& 507 = 107 ↔ kiSubCls kq = 0) ∧
     (mem addr &&& 507 = 123 ↔ kiSubCls kq = 1) := by
   rcases hbs : unpackWords w mem addr len with _ | ⟨b0, rest⟩
   · rw [hbs] at hDec; simp [BitCodec.decode] at hDec
@@ -359,8 +359,7 @@ theorem ki_mask_classify {α : Type} [BitCodec α] {S : Setup} {w : ℕ} {mem : 
   obtain ⟨bits, tail, hfr, hSend, hRecv, hRo⟩ := ki_decode_tag_eq hSub
   have hshape := decodeFramedBits_shape hfr; subst hshape
   rw [← hRo, ← hSend, ← hRecv]
-  have bitAt : ∀ (pfx : List Bool), pfx.length ≤ 11 →
-      unpackWords w mem addr len = pfx ++ tail →
+  have bitAt : ∀ (pfx : List Bool), pfx.length ≤ 11 → unpackWords w mem addr len = pfx ++ tail →
       ∀ (i : ℕ) (hi : i < pfx.length), (mem addr).testBit i = pfx[i]'hi := by
     intro pfx hL hU i hi
     have h := testBit_mem_of_unpackWords_eq hU (i := i) (by omega) (by simp; omega)
@@ -458,34 +457,34 @@ abbrev fb3aJ1 : Fin 8 := 1
 
 /-- Dedicated Bank-`0..3` 6-cap and per-kind guard registers (`fR ⟨40..50⟩`, unused stage-2 control
 slot, disjoint from `sysReg`, `capReg`, `fA`, `fR 0..39`, and `embStage` `128..2175`). -/
-@[expose] def fbMaxKiLen {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨40, by decide⟩
-@[expose] def fbCapR1Mp  {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨41, by decide⟩
-@[expose] def fbCapR2Mp  {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨42, by decide⟩
-@[expose] def fbCapRo    {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨43, by decide⟩
-@[expose] def fbCapSend  {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨44, by decide⟩
-@[expose] def fbCapRecv  {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨45, by decide⟩
-@[expose] def fbCapOn    {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨46, by decide⟩
-@[expose] def fbCapTot   {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨47, by decide⟩
-@[expose] def fbBhTot    {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨48, by decide⟩
-@[expose] def fbKindCnt0 {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨49, by decide⟩
-@[expose] def fbKindCnt1 {r_A : ℕ} : Fin (linkRegs rChain r_A) := fR ⟨50, by decide⟩
+@[expose] def fbMaxKiLen {r_A : ℕ} : CReg r_A := fR ⟨40, by decide⟩
+@[expose] def fbCapR1Mp  {r_A : ℕ} : CReg r_A := fR ⟨41, by decide⟩
+@[expose] def fbCapR2Mp  {r_A : ℕ} : CReg r_A := fR ⟨42, by decide⟩
+@[expose] def fbCapRo    {r_A : ℕ} : CReg r_A := fR ⟨43, by decide⟩
+@[expose] def fbCapSend  {r_A : ℕ} : CReg r_A := fR ⟨44, by decide⟩
+@[expose] def fbCapRecv  {r_A : ℕ} : CReg r_A := fR ⟨45, by decide⟩
+@[expose] def fbCapOn    {r_A : ℕ} : CReg r_A := fR ⟨46, by decide⟩
+@[expose] def fbCapTot   {r_A : ℕ} : CReg r_A := fR ⟨47, by decide⟩
+@[expose] def fbBhTot    {r_A : ℕ} : CReg r_A := fR ⟨48, by decide⟩
+@[expose] def fbKindCnt0 {r_A : ℕ} : CReg r_A := fR ⟨49, by decide⟩
+@[expose] def fbKindCnt1 {r_A : ℕ} : CReg r_A := fR ⟨50, by decide⟩
 
 /-- Registers protected against writes outside boot and the designated cap-decrement sites. -/
-@[expose] def isGuardConstReg {r_A : ℕ} (rg : Fin (linkRegs rChain r_A)) : Bool :=
+@[expose] def isGuardConstReg {r_A : ℕ} (rg : CReg r_A) : Bool :=
   decide (rg = regZero ∨ rg = regOne ∨ rg = regW ∨ rg = fbMaxKiLen)
 
-@[expose] def isCapGuardReg {r_A : ℕ} (rg : Fin (linkRegs rChain r_A)) : Bool :=
+@[expose] def isCapGuardReg {r_A : ℕ} (rg : CReg r_A) : Bool :=
   decide (rg = fbCapR1Mp ∨ rg = fbCapR2Mp ∨ rg = fbCapRo ∨ rg = fbCapSend ∨
     rg = fbCapRecv ∨ rg = fbCapOn ∨ rg = fbCapTot)
 
-@[expose] def isAnyProtectedReg {r_A : ℕ} (rg : Fin (linkRegs rChain r_A)) : Bool :=
+@[expose] def isAnyProtectedReg {r_A : ℕ} (rg : CReg r_A) : Bool :=
   isGuardConstReg rg || isCapGuardReg rg
 
-theorem isAnyProtectedReg_false_of_val {r_A : ℕ} (rg : Fin (linkRegs rChain r_A))
+theorem isAnyProtectedReg_false_of_val {r_A : ℕ} (rg : CReg r_A)
     (h : 3 ≤ rg.val ∧ (rg.val < 62 ∨ 70 ≤ rg.val)) : isAnyProtectedReg rg = false := by
   simp only [isAnyProtectedReg, isGuardConstReg, isCapGuardReg, Bool.or_eq_false_iff,
     decide_eq_false_iff_not, not_or]
-  have hne : ∀ (x : Fin (linkRegs rChain r_A)), x.val ≠ rg.val → rg ≠ x :=
+  have hne : ∀ (x : CReg r_A), x.val ≠ rg.val → rg ≠ x :=
     fun x hx hEq => hx (congrArg Fin.val hEq).symm
   refine ⟨⟨hne _ (by simp [regZero, sysReg]; omega), hne _ (by simp [regOne, sysReg]; omega),
     hne _ (by simp [regW, sysReg]; omega), hne _ (by simp [fbMaxKiLen, fR]; omega)⟩,
@@ -509,9 +508,8 @@ theorem isAnyProtectedReg_sys_of_ge3 {r_A : ℕ} (k : ℕ) (hk : k < 22) (h3 : 3
 
 /-- Contiguous 7-instruction MPrimGA-only query guard + `.query` block (shared verbatim by
 `r1MPrimHubSeg` with `capR = fbCapR1Mp` and `relocR2QueryCode` with `capR = fbCapR2Mp`). -/
-@[expose] def mprimGuardQueryCode {r_A : ℕ}
-    (rPtr rLen rOut rOutLen capR : Fin (linkRegs rChain r_A))
-    (abortPC elsePC : ℕ) : RAMProgram (linkRegs rChain r_A) :=
+@[expose] def mprimGuardQueryCode {r_A : ℕ} (rPtr rLen rOut rOutLen capR : CReg r_A)
+    (abortPC elsePC : ℕ) : CProg r_A :=
   [ .branch (.eq rLen regZero) abortPC,          -- +0: empty → abort
     .load regCur rPtr,                           -- +1: w0 := mem[rPtr]
     .bin .and regTmp3 regCur regOne,             -- +2: bit0 := w0 &&& 1
@@ -521,15 +519,14 @@ theorem isAnyProtectedReg_sys_of_ge3 {r_A : ℕ} (k : ℕ) (hk : k < 22) (h3 : 3
     .query rPtr rLen rOut rOutLen ]              -- +6: MPrimGA-only `.query`!
 
 @[simp] theorem mprimGuardQueryCode_length {r_A : ℕ}
-    (rPtr rLen rOut rOutLen capR : Fin (linkRegs rChain r_A)) (abortPC elsePC : ℕ) :
+    (rPtr rLen rOut rOutLen capR : CReg r_A) (abortPC elsePC : ℕ) :
     (mprimGuardQueryCode rPtr rLen rOut rOutLen capR abortPC elsePC).length = 7 := rfl
 
 /-- Hybrid 21-instruction relocated `.query` block for `R₂` (Bank `2`):
 * `MPrimGA` (`bit0 = 0`): inline fast path (`+13` steps over `2 * 1`, zero `binTreeAux` dispatch!).
 * `KeyIndQuery S` (`bit0 = 1`): jumps to ONE shared 44-instruction `kiCapHubSeg` at `kiCapHubPC`. -/
-@[expose] def relocR2QueryCode {r_A : ℕ}
-    (rPtr rLen rOutR rOutLen : Fin (linkRegs rChain r_A))
-    (qIdx phIdx kiCapHubPC abortPC curPC : ℕ) : RAMProgram (linkRegs rChain r_A) :=
+@[expose] def relocR2QueryCode {r_A : ℕ} (rPtr rLen rOutR rOutLen : CReg r_A)
+    (qIdx phIdx kiCapHubPC abortPC curPC : ℕ) : CProg r_A :=
   let dPC := curPC + 7
   queryAddrPre rPtr rLen rOutR curPC ++
   mprimGuardQueryCode regTmp1 rLen regTmp2 rOutLen fbCapR2Mp abortPC (dPC + 8) ++
@@ -541,8 +538,7 @@ theorem isAnyProtectedReg_sys_of_ge3 {r_A : ℕ} (k : ℕ) (hk : k < 22) (h3 : 3
     .const (regHubCaller hrChain) phIdx,         -- dPC + 12
     .jump kiCapHubPC ]                           -- dPC + 13
 
-@[simp] theorem relocR2QueryCode_length {r_A : ℕ}
-    (rPtr rLen rOutR rOutLen : Fin (linkRegs rChain r_A))
+@[simp] theorem relocR2QueryCode_length {r_A : ℕ} (rPtr rLen rOutR rOutLen : CReg r_A)
     (qIdx phIdx kiCapHubPC abortPC curPC : ℕ) :
     (relocR2QueryCode rPtr rLen rOutR rOutLen qIdx phIdx kiCapHubPC abortPC curPC).length = 21 := rfl
 
@@ -563,8 +559,7 @@ theorem relocR2InstrLen_le {r₂ : ℕ} (instr : RAMInstr r₂) : relocR2InstrLe
 @[expose] def relocR2Off {r₂ : ℕ} (p₂ : RAMProgram r₂) (pc : ℕ) : ℕ :=
   ((p₂.take pc).map relocR2InstrLen).sum
 
-@[expose] def relocR2BodyLen {r₂ : ℕ} (p₂ : RAMProgram r₂) : ℕ :=
-  (p₂.map relocR2InstrLen).sum
+@[expose] def relocR2BodyLen {r₂ : ℕ} (p₂ : RAMProgram r₂) : ℕ := (p₂.map relocR2InstrLen).sum
 
 @[simp] theorem relocR2Off_zero {r₂ : ℕ} (p₂ : RAMProgram r₂) : relocR2Off p₂ 0 = 0 := rfl
 
@@ -586,7 +581,7 @@ theorem relocR2Off_le_bodyLen {r₂ : ℕ} (p₂ : RAMProgram r₂) (pc : ℕ) :
 
 @[expose] def relocR2Instr {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RAMProgram r₂)
     (phIdx basePC exitPC kiCapHubPC abortPC curPC qIdx : ℕ) :
-    RAMInstr r₂ → RAMProgram (linkRegs rChain r_A)
+    RAMInstr r₂ → CProg r_A
   | .const d v => [.const (fR (embStage fb3aJ1 hr₂ d)) v]
   | .copy d s => [.copy (fR (embStage fb3aJ1 hr₂ d)) (fR (embStage fb3aJ1 hr₂ s))]
   | .bin op d i j =>
@@ -619,7 +614,7 @@ theorem relocR2Off_le_bodyLen {r₂ : ℕ} (p₂ : RAMProgram r₂) (pc : ℕ) :
 
 @[expose] def relocR2BodyAux {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RAMProgram r₂)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) :
-    ℕ → ℕ → RAMProgram r₂ → RAMProgram (linkRegs rChain r_A)
+    ℕ → ℕ → RAMProgram r₂ → CProg r_A
   | _, _, [] => []
   | curPC, qIdx, instr :: rest =>
       let seg := relocR2Instr (r_A := r_A) hr₂ p₂ phIdx basePC exitPC kiCapHubPC abortPC curPC qIdx instr
@@ -638,7 +633,7 @@ theorem relocR2BodyAux_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RA
 
 @[expose] def relocR2Body {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) :
-    RAMProgram (linkRegs rChain r_A) :=
+    CProg r_A :=
   relocR2BodyAux hr₂ p₂ phIdx basePC exitPC kiCapHubPC abortPC basePC 0 p₂
 
 @[simp] theorem relocR2Body_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
@@ -649,7 +644,7 @@ theorem relocR2BodyAux_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RA
 
 /-- KeyInd return-dispatcher leaves for `R₂`: `(emb outLen, relocR2Target (pc + 1))`. -/
 @[expose] def relocR2DispLeaves {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RAMProgram r₂)
-    (basePC abortPC : ℕ) : List (Fin (linkRegs rChain r_A) × ℕ) :=
+    (basePC abortPC : ℕ) : List (CReg r_A × ℕ) :=
   (advQuerySitesAux 0 p₂).map fun site =>
     (fR (embStage fb3aJ1 hr₂ site.2.2.2.2), relocR2Target p₂ basePC abortPC (site.1 + 1))
 
@@ -663,14 +658,14 @@ theorem relocR2BodyAux_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RA
   basePC + relocR2BodyLen p₂
 
 @[expose] def relocR2Disp {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (basePC abortPC : ℕ) (p₂ : RAMProgram r₂) :
-    RAMProgram (linkRegs rChain r_A) :=
+    CProg r_A :=
   binTreeAux regRetIdx regTmp1 regOutLen (advDispFuel (advQuerySitesAux 0 p₂).length) 0
     (relocR2DispPC basePC p₂) (relocR2DispLeaves hr₂ p₂ basePC abortPC)
 
 /-- Complete hybrid relocated `R₂` phase unit (`relocR2Body ++ relocR2Disp`). -/
 @[expose] def relocR2Unit {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) :
-    RAMProgram (linkRegs rChain r_A) :=
+    CProg r_A :=
   relocR2Body hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂ ++
   relocR2Disp hr₂ basePC abortPC p₂
 
@@ -680,8 +675,7 @@ theorem relocR2BodyAux_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RA
 private theorem binTreeAux_length_cross {r₁ r₂ : ℕ}
     (ret₁ tmp₁ val₁ : Fin r₁) (ret₂ tmp₂ val₂ : Fin r₂) :
     ∀ (fuel i₁ i₂ b₁ b₂ : ℕ) (l₁ : List (Fin r₁ × ℕ)) (l₂ : List (Fin r₂ × ℕ)),
-      l₁.length = l₂.length →
-      (binTreeAux ret₁ tmp₁ val₁ fuel i₁ b₁ l₁).length =
+      l₁.length = l₂.length → (binTreeAux ret₁ tmp₁ val₁ fuel i₁ b₁ l₁).length =
         (binTreeAux ret₂ tmp₂ val₂ fuel i₂ b₂ l₂).length
   | 0, _, _, _, _, [], [], _ | _ + 1, _, _, _, _, [], [], _
   | 0, _, _, _, _, [_], [_], _ | _ + 1, _, _, _, _, [_], [_], _
@@ -720,51 +714,34 @@ theorem relocR2Unit_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) :
     (relocR2Unit (r_A := r_A) hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂).length =
       relocR2UnitLen hr₂ p₂ := by
-  unfold relocR2UnitLen
-  unfold relocR2Unit relocR2Disp
-  simp only [List.length_append, relocR2Body_length]
-  congr 1
-  exact binTreeAux_length_cross
-    (regRetIdx (r_R := rChain) (r_A := r_A))
-    (regTmp1 (r_R := rChain) (r_A := r_A))
-    (regOutLen (r_R := rChain) (r_A := r_A))
-    (regRetIdx (r_R := rChain) (r_A := 0))
-    (regTmp1 (r_R := rChain) (r_A := 0))
-    (regOutLen (r_R := rChain) (r_A := 0))
+  unfold relocR2UnitLen relocR2Unit relocR2Disp
+  simp only [List.length_append, relocR2Body_length]; congr 1
+  exact binTreeAux_length_cross (regRetIdx (r_R := rChain) (r_A := r_A)) regTmp1 regOutLen
+    (regRetIdx (r_R := rChain) (r_A := 0)) regTmp1 regOutLen
     (advDispFuel (advQuerySitesAux 0 p₂).length) 0 0
     (relocR2DispPC basePC p₂) (relocR2DispPC 0 p₂)
-    (relocR2DispLeaves (r_A := r_A) hr₂ p₂ basePC abortPC)
-    (relocR2DispLeaves (r_A := 0) hr₂ p₂ 0 0)
+    (relocR2DispLeaves hr₂ p₂ basePC abortPC) (relocR2DispLeaves hr₂ p₂ 0 0)
     (by rw [relocR2DispLeaves_length, relocR2DispLeaves_length])
 
 theorem relocR2Unit_length_le {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) :
     (relocR2Unit (r_A := r_A) hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂).length ≤
       27 * p₂.length + 1 := by
-  unfold relocR2Unit
-  rw [List.length_append, relocR2Body_length]
+  unfold relocR2Unit; rw [List.length_append, relocR2Body_length]
   have hBody : relocR2BodyLen p₂ ≤ 21 * p₂.length := by
-    unfold relocR2BodyLen
-    induction p₂ with
+    unfold relocR2BodyLen; induction p₂ with
     | nil => simp
-    | cons x xs ih =>
-        have hx := relocR2InstrLen_le x
-        simp only [List.map_cons, List.sum_cons, List.length_cons]
-        omega
+    | cons x xs ih => have := relocR2InstrLen_le x; simp; omega
   have hDisp : (relocR2Disp (r_A := r_A) hr₂ basePC abortPC p₂).length ≤
       6 * (advQuerySitesAux 0 p₂).length + 1 := by
-    unfold relocR2Disp
     have hB := binTreeAux_length_le (regRetIdx (r_R := rChain) (r_A := r_A)) regTmp1 regOutLen
       (advDispFuel (advQuerySitesAux 0 p₂).length) 0 (relocR2DispPC basePC p₂)
       (relocR2DispLeaves hr₂ p₂ basePC abortPC)
-    rw [relocR2DispLeaves_length] at hB
-    exact hB
-  have := advSites_sum_le 0 p₂
-  omega
+    rwa [relocR2DispLeaves_length] at hB
+  have := advSites_sum_le 0 p₂; omega
 
 private theorem advQuerySitesAux_append {r : ℕ} :
-    ∀ (pc₀ : ℕ) (ys zs : RAMProgram r),
-      advQuerySitesAux pc₀ (ys ++ zs) =
+    ∀ (pc₀ : ℕ) (ys zs : RAMProgram r), advQuerySitesAux pc₀ (ys ++ zs) =
         advQuerySitesAux pc₀ ys ++ advQuerySitesAux (pc₀ + ys.length) zs
   | _, [], _ => by simp [advQuerySitesAux]
   | pc₀, y :: ys', zs => by
@@ -773,8 +750,7 @@ private theorem advQuerySitesAux_append {r : ℕ} :
 
 /-- Extract `ProgAt` for every relocated instruction `pc < p₂.length` in `relocR2Body`. -/
 theorem relocR2Body_progAt_instr {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
-    (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂)
-    {p : RAMProgram (linkRegs rChain r_A)}
+    (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) {p : CProg r_A}
     (hBody : ProgAt p basePC (relocR2Body hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂))
     (pc : ℕ) (hpc : pc < p₂.length) :
     ProgAt p (basePC + relocR2Off p₂ pc)
@@ -827,8 +803,7 @@ theorem advQuerySitesAux_getElem_of_query {r₂ : ℕ} (p₂ : RAMProgram r₂) 
         (pc, ptr, len, outR, outLen) := by
   have hSplit : p₂ = p₂.take pc ++ (p₂[pc]'hpc :: p₂.drop (pc + 1)) := by
     rw [← List.drop_eq_getElem_cons hpc, List.take_append_drop]
-  have hSitesEq : advQuerySitesAux 0 p₂ =
-      advQuerySitesAux 0 (p₂.take pc) ++
+  have hSitesEq : advQuerySitesAux 0 p₂ = advQuerySitesAux 0 (p₂.take pc) ++
         ((pc, ptr, len, outR, outLen) :: advQuerySitesAux (pc + 1) (p₂.drop (pc + 1))) := by
     conv_lhs => rw [hSplit, advQuerySitesAux_append, List.length_take_of_le (Nat.le_of_lt hpc), Nat.zero_add, hQ]
     rfl
@@ -925,13 +900,13 @@ private theorem relocR2Instr_bits_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 25
           .copy regAPtr regTmp1, .copy regALen (fR (embStage fb3aJ1 hr₂ len)),
           .copy regAOut regTmp2, .const regRetIdx qIdx,
           .const (regHubCaller (r_A := r_A) hrChain) phIdx,
-          .jump kiCapHubPC] : RAMProgram (linkRegs rChain r_A)).map ramInstrBits).sum ≤ 2 * pcB + 350 := by
+          .jump kiCapHubPC] : CProg r_A).map ramInstrBits).sum ≤ 2 * pcB + 350 := by
         have := hS 10 (by decide); have := hS 11 (by decide); have := hS 12 (by decide)
         have := hS 13 (by decide); have := hS 17 (by decide)
         simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits,
           regAPtr, regALen, regAOut, regRetIdx, regTmp2]; omega
       dsimp only [relocR2Instr, r2ExtraBits, relocR2QueryCode]
-      simp only [List.map_append, List.sum_append]; omega
+      list_sum_solve
 
 /-- **Parametric description-bit bound for `relocR2Unit`**: instantiates cleanly to both
 `< immCapC` (`perInstr = 443`, `relocPhaseBitsTight`) and `< 2 ^ 25` (`perInstr = 90`,
@@ -1018,8 +993,7 @@ theorem relocR2Unit_instrSum_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
 `RelocTight.relocPhaseBitsTight p₂` for ALL `p₂`! -/
 theorem relocR2Unit_instrSum_le_tight {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂)
-    (hPh : phIdx < 4) (hKi : kiCapHubPC < 64) (hAb : abortPC < 64)
-    (hEx : exitPC < immCapC)
+    (hPh : phIdx < 4) (hKi : kiCapHubPC < 64) (hAb : abortPC < 64) (hEx : exitPC < immCapC)
     (hEnd : basePC + (relocR2Unit (r_A := r_A) hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂).length <
       immCapC) :
     ((relocR2Unit (r_A := r_A) hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂).map
@@ -1038,7 +1012,7 @@ theorem relocR2BodyLen_le_unitLen {r : ℕ} (hr : r ≤ 256) (p : RAMProgram r) 
 /-! ### 2B. Glue Gadgets, `FB3AParams`, `FB3AParams.prog`, & `ProgAt` Segments -/
 
 /-- Self-contained 37-instruction `KeyIndQuery` 5-cap + `n_ki` + frame-mask Hub core at `hPC`. -/
-@[expose] def kiCapHubCore {r_A : ℕ} (abortPC hPC : ℕ) : RAMProgram (linkRegs rChain r_A) :=
+@[expose] def kiCapHubCore {r_A : ℕ} (abortPC hPC : ℕ) : CProg r_A :=
   [ .branch (.eq regALen regZero) abortPC,          -- +0: non-empty
     .load regCur regAPtr,                           -- +1: w0 := mem[regAPtr]
     .bin .and regTmp3 regCur regOne,                -- +2: bit0 := w0 &&& 1
@@ -1081,19 +1055,13 @@ theorem relocR2BodyLen_le_unitLen {r : ℕ} (hr : r ≤ 256) (p : RAMProgram r) 
     (kiCapHubCore (r_A := r_A) abortPC hPC).length = 37 := rfl
 
 /-- 12-instruction `BhG` total + per-kind (`bhQueryKind`, `4095/860`) guard at `kgPC`. -/
-@[expose] def fbKindGuardCode {r_A : ℕ} (abortPC kgPC : ℕ) : RAMProgram (linkRegs rChain r_A) :=
-  [ .branch (.eq fbBhTot regZero) abortPC,
-    .bin .sub fbBhTot fbBhTot regOne,
-    .load regCur regStage,
-    .const regTmp3 4095,
-    .bin .and regTmp1 regCur regTmp3,
-    .const regTmp3 860,
-    .branch (.eq regTmp1 regTmp3) (kgPC + 10),
-    .branch (.eq fbKindCnt0 regZero) abortPC,
-    .bin .sub fbKindCnt0 fbKindCnt0 regOne,
-    .jump (kgPC + 12),
-    .branch (.eq fbKindCnt1 regZero) abortPC,
-    .bin .sub fbKindCnt1 fbKindCnt1 regOne ]
+@[expose] def fbKindGuardCode {r_A : ℕ} (abortPC kgPC : ℕ) : CProg r_A :=
+  [ .branch (.eq fbBhTot regZero) abortPC, .bin .sub fbBhTot fbBhTot regOne,
+    .load regCur regStage, .const regTmp3 4095,
+    .bin .and regTmp1 regCur regTmp3, .const regTmp3 860,
+    .branch (.eq regTmp1 regTmp3) (kgPC + 10), .branch (.eq fbKindCnt0 regZero) abortPC,
+    .bin .sub fbKindCnt0 fbKindCnt0 regOne, .jump (kgPC + 12),
+    .branch (.eq fbKindCnt1 regZero) abortPC, .bin .sub fbKindCnt1 fbKindCnt1 regOne ]
 
 @[simp] theorem fbKindGuardCode_length {r_A : ℕ} (abortPC kgPC : ℕ) :
     (fbKindGuardCode (r_A := r_A) abortPC kgPC).length = 12 := rfl
@@ -1103,12 +1071,12 @@ theorem relocR2BodyLen_le_unitLen {r : ℕ} (hr : r ≤ 256) (p : RAMProgram r) 
 theorem fb3aSlot_lt_immCapC {w slotWords s : ℕ} (G : FB3AGeom w slotWords) (hs : s ≤ 5) :
     fb3aSlot w slotWords s < immCapC := by
   unfold fb3aSlot
-  have hPow192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) G.hw_hi
-  have hMul : s * slotWords ≤ 5 * slotWords := Nat.mul_le_mul_right slotWords hs
+  have hPow192 : 2 ^ w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
+  have hMul : s * slotWords ≤ 5 * slotWords := by bound_solve
   have := G.hSlot_fit; have := G.pow_eq; unfold immCapC; omega
 
 theorem mprimGuardQueryCode_progSmallC {r_A : ℕ}
-    (rPtr rLen rOut rOutLen capR : Fin (linkRegs rChain r_A)) (abortPC elsePC : ℕ)
+    (rPtr rLen rOut rOutLen capR : CReg r_A) (abortPC elsePC : ℕ)
     (h1 : RegSmall rPtr = true) (h2 : RegSmall rLen = true) (h3 : RegSmall rOut = true)
     (h4 : RegSmall rOutLen = true) (h5 : RegSmall capR = true)
     (hAb : abortPC < immCapC) (hEl : elsePC < immCapC) :
@@ -1141,7 +1109,7 @@ theorem fbKindGuardCode_progSmallC {r_A : ℕ} {abortPC kgPC : ℕ}
   repeat' apply And.intro
   all_goals (unfold immCapC at hEnd ⊢; omega)
 
-theorem haltBridge_progSmallC {r_A : ℕ} (rBit : Fin (linkRegs rChain r_A))
+theorem haltBridge_progSmallC {r_A : ℕ} (rBit : CReg r_A)
     (basePC bk tgt : ℕ) (hR : RegSmall rBit = true) (hB : basePC + 6 < immCapC)
     (hBk : bk < immCapC) (hT : tgt < immCapC) :
     ProgSmallC (extractBoolBitCode rBit basePC ++ [.const regBank bk] ++
@@ -1152,7 +1120,7 @@ theorem haltBridge_progSmallC {r_A : ℕ} (rBit : Fin (linkRegs rChain r_A))
     (loadBoolAtBankCode_progSmallC _ hR))
     (by simp [ProgSmallC, InstrSmallC, hT])
 
-theorem bootSeg_progSmallC {r_A : ℕ} (consts : List (Fin (linkRegs rChain r_A) × ℕ)) (jumpPC : ℕ)
+theorem bootSeg_progSmallC {r_A : ℕ} (consts : List (CReg r_A × ℕ)) (jumpPC : ℕ)
     (hConsts : ∀ kv ∈ consts, RegSmall kv.1 = true ∧ kv.2 < immCapC)
     (hJump : jumpPC < immCapC) :
     ProgSmallC ((consts.map fun kv => RAMInstr.const kv.1 kv.2) ++ [.jump jumpPC]) := by
@@ -1163,15 +1131,15 @@ theorem bootSeg_progSmallC {r_A : ℕ} (consts : List (Fin (linkRegs rChain r_A)
 
 theorem abortSeg_progSmallC {r_A : ℕ} {slot : ℕ} (hSlot : slot < immCapC) :
     ProgSmallC ([.const (regAPtr (r_R := rChain) (r_A := r_A)) slot,
-      .store regAPtr regZero, .halt regAPtr regOne] : RAMProgram (linkRegs rChain r_A)) := by
+      .store regAPtr regZero, .halt regAPtr regOne] : CProg r_A) := by
   simp [ProgSmallC, InstrSmallC, regSmall_sys, hSlot]
 
 theorem finalHaltSeg_progSmallC {r_A : ℕ} {abortPC : ℕ} (hAb : abortPC < immCapC) :
     ProgSmallC ([.branch (.eq (regOutLen (r_R := rChain) (r_A := r_A)) regZero) abortPC,
-      .halt regOutPtr regOne] : RAMProgram (linkRegs rChain r_A)) := by
+      .halt regOutPtr regOne] : CProg r_A) := by
   simp [ProgSmallC, InstrSmallC, regSmall_sys, hAb]
 
-theorem idxTable3_progSmallC {r_A : ℕ} (rg : Fin (linkRegs rChain r_A)) (ts : List ℕ)
+theorem idxTable3_progSmallC {r_A : ℕ} (rg : CReg r_A) (ts : List ℕ)
     (abortPC : ℕ) (hR : RegSmall rg = true) (hL : ts.length = 3) (hAb : abortPC < immCapC)
     (hT : ∀ t ∈ ts, t < immCapC) :
     ProgSmallC (idxTableCode rg regTmp1 0 ts abortPC) :=
@@ -1253,8 +1221,7 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 /-- 18-entry boot constant table (reused verbatim by `bootSeg`, `fb3aCapLayout`, and `bootSeg_det`). -/
 @[expose] def bootConsts (P : FB3AParams) : List (Fin P.regs × ℕ) :=
   let m := 2 ^ P.w - 1
-  [ (regZero, 0), (regOne, 1), (regW, P.w),
-    (regBank, 2 * bankSz P.w), (regBankSz, bankSz P.w),
+  [ (regZero, 0), (regOne, 1), (regW, P.w), (regBank, 2 * bankSz P.w), (regBankSz, bankSz P.w),
     (sBank fb3aJ0, bankSz P.w), (sFuel1 fb3aJ0, min P.qFuel1 m),
     (fbMaxKiLen, min (P.n_ki + 1) m),
     (fbCapR1Mp, min P.c_R1_cap m), (fbCapR2Mp, min P.c_R2_cap m),
@@ -1269,8 +1236,7 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 
 /-- 3-instruction abort segment (`PC 19..21`), outputting `[false]`. -/
 @[expose] def abortSeg (P : FB3AParams) : RAMProgram P.regs :=
-  [ .const regAPtr (fb3aAbortSlot P.w P.slotWords),
-    .store regAPtr regZero,
+  [ .const regAPtr (fb3aAbortSlot P.w P.slotWords), .store regAPtr regZero,
     .halt regAPtr regOne ]
 
 /-- 14-instruction `R₁` MPrimGA-only Hub (`PC 22..35`, `.query` at `PC 28`). -/
@@ -1309,12 +1275,9 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 /-- 56-instruction `A → R₁.handleP` query bridge at `advQPC`. -/
 @[expose] def advQSeg (P : FB3AParams) : RAMProgram P.regs :=
   [ .branch (.eq (sFuel1 fb3aJ0) regZero) P.abortPC,
-    .bin .sub (sFuel1 fb3aJ0) (sFuel1 fb3aJ0) regOne,
-    .copy regAdvSaveOut regAOut,
-    .copy regAdvSaveRet regRetIdx,
-    .copy regAdvSaveQLen regALen,
-    .const regOutPtr (fb3aAdvQSlot P.w P.slotWords),
-    .const regSrcB 0 ] ++
+    .bin .sub (sFuel1 fb3aJ0) (sFuel1 fb3aJ0) regOne, .copy regAdvSaveOut regAOut,
+    .copy regAdvSaveRet regRetIdx, .copy regAdvSaveQLen regALen,
+    .const regOutPtr (fb3aAdvQSlot P.w P.slotWords), .const regSrcB 0 ] ++
   streamAppendCode regAPtr regALen regOutPtr regSrcB regZero regOne regW
     regCur regTmp1 regTmp2 regTmp3 (P.advQPC + 7) ++
   [ .const regBank (bankSz P.w) ] ++
@@ -1323,16 +1286,12 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 
 /-- 54-instruction `R₁.handleP → A` answer bridge with `nAns0` length guard at `advQRetPC`. -/
 @[expose] def advQRetSeg (P : FB3AParams) : RAMProgram P.regs :=
-  [ .const regTmp1 (min P.nAns0 (2 ^ P.w - 1)),
-    .branch (.lt regTmp1 regALen) P.abortPC,
-    .copy regOutPtr regAPtr,
-    .copy regOutLen regALen,
-    .const regStage (fb3aAdvQSlot P.w P.slotWords),
-    .copy regALen regAdvSaveQLen,
+  [ .const regTmp1 (min P.nAns0 (2 ^ P.w - 1)), .branch (.lt regTmp1 regALen) P.abortPC,
+    .copy regOutPtr regAPtr, .copy regOutLen regALen,
+    .const regStage (fb3aAdvQSlot P.w P.slotWords), .copy regALen regAdvSaveQLen,
     .copy regAOut regAdvSaveOut ] ++
   concatPackToACode (P.advQRetPC + 7) ++
-  [ .copy regRetIdx regAdvSaveRet,
-    .jump P.advDispPC ]
+  [ .copy regRetIdx regAdvSaveRet, .jump P.advDispPC ]
 
 /-- 10-instruction `A → R₁.finishP` halt bridge at `advHaltPC`. -/
 @[expose] def advHaltSeg (P : FB3AParams) : RAMProgram P.regs :=
@@ -1356,14 +1315,10 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 
 /-- 71-instruction `R₁ → R₂.handleP` `BhGA` query bridge with `nIO` + `fbKindGuardCode` at `r1GameQPC`. -/
 @[expose] def r1GameQSeg (P : FB3AParams) : RAMProgram P.regs :=
-  [ .copy (sSaveOut fb3aJ0) regAOut,
-    .copy (sSaveRet fb3aJ0) regRetIdx,
-    .copy regOutPtr regAPtr,
-    .copy regOutLen regALen,
-    .const regStage (fb3aR1QSlot P.w P.slotWords) ] ++
+  [ .copy (sSaveOut fb3aJ0) regAOut, .copy (sSaveRet fb3aJ0) regRetIdx, .copy regOutPtr regAPtr,
+    .copy regOutLen regALen, .const regStage (fb3aR1QSlot P.w P.slotWords) ] ++
   wordShiftRight1PackCode (P.r1GameQPC + 5) ++
-  [ .copy (sSaveQLen fb3aJ0) regSrcB,
-    .const regTmp1 (min P.nIO (2 ^ P.w - 1)),
+  [ .copy (sSaveQLen fb3aJ0) regSrcB, .const regTmp1 (min P.nIO (2 ^ P.w - 1)),
     .branch (.lt regTmp1 regSrcB) P.abortPC ] ++
   fbKindGuardCode P.abortPC (P.r1GameQPC + 32) ++
   [ .const regBank (2 * bankSz P.w) ] ++
@@ -1373,27 +1328,19 @@ abbrev advDispPC (P : FB3AParams) : ℕ := advDispBasePC P.advBasePC P.p_A
 /-- 90-instruction `R₂.handleP → R₁` answer bridge with Catch-C `outBits = []` early-abort and
 `nAns1` length guard at `r1GameRetPC`. -/
 @[expose] def r1GameRetSeg (P : FB3AParams) : RAMProgram P.regs :=
-  [ .branch (.eq regOutLen regZero) P.abortPC,
-    .const regTmp1 (min P.nAns1 (2 ^ P.w - 1)),
-    .branch (.lt regTmp1 regOutLen) P.abortPC,
-    .const regStage (fb3aR1QSlot P.w P.slotWords),
-    .copy regALen (sSaveQLen fb3aJ0),
-    .const regAOut (fb3aR1AnsSlot P.w P.slotWords) ] ++
+  [ .branch (.eq regOutLen regZero) P.abortPC, .const regTmp1 (min P.nAns1 (2 ^ P.w - 1)),
+    .branch (.lt regTmp1 regOutLen) P.abortPC, .const regStage (fb3aR1QSlot P.w P.slotWords),
+    .copy regALen (sSaveQLen fb3aJ0), .const regAOut (fb3aR1AnsSlot P.w P.slotWords) ] ++
   concatPackToACode (P.r1GameRetPC + 6) ++
-  [ .const regOutPtr (fb3aR1AnsSlot P.w P.slotWords),
-    .copy regOutLen regSrcB,
-    .copy regStage (sSaveOut fb3aJ0),
-    .const regPaused 1 ] ++
+  [ .const regOutPtr (fb3aR1AnsSlot P.w P.slotWords), .copy regOutLen regSrcB,
+    .copy regStage (sSaveOut fb3aJ0), .const regPaused 1 ] ++
   wordShiftLeft1Code (P.r1GameRetPC + 55) ++
-  [ .copy regOutLen regSrcB,
-    .copy regRetIdx (sSaveRet fb3aJ0) ] ++
-  idxTableCode (sSavePh fb3aJ0) regTmp1 0
-    [P.r1InitDisp, P.r1HandleDisp, P.r1FinDisp] P.abortPC
+  [ .copy regOutLen regSrcB, .copy regRetIdx (sSaveRet fb3aJ0) ] ++
+  idxTableCode (sSavePh fb3aJ0) regTmp1 0 [P.r1InitDisp, P.r1HandleDisp, P.r1FinDisp] P.abortPC
 
 /-- 2-instruction `R₂.finishP` canonical `Bool` exit at `finalHaltPC`. -/
 @[expose] def finalHaltSeg (P : FB3AParams) : RAMProgram P.regs :=
-  [ .branch (.eq regOutLen regZero) P.abortPC,
-    .halt regOutPtr regOne ]
+  [ .branch (.eq regOutLen regZero) P.abortPC, .halt regOutPtr regOne ]
 
 /-- Compiled Bank-`0` adversary `p_A` placed LAST at `advBasePC`. -/
 @[expose] def advSeg (P : FB3AParams) : RAMProgram P.regs :=
@@ -1495,14 +1442,13 @@ theorem prog_length_eq (P : FB3AParams) : P.prog.length = P.advBasePC + P.advSeg
     finalHaltSeg_length]
   omega
 
-private theorem glueSegs_progSmallC (P : FB3AParams)
-    (G : FB3AGeom P.w P.slotWords)
+private theorem glueSegs_progSmallC (P : FB3AParams) (G : FB3AGeom P.w P.slotWords)
     (hTotLt : P.prog.length < immCapC) (hAdvDispLt : P.advDispPC < immCapC) :
     ProgSmallC (P.bootSeg ++ P.abortSeg ++ P.r1MPrimHubSeg ++ P.kiCapHubSeg ++
       P.advQSeg ++ P.advQRetSeg ++ P.advHaltSeg ++ P.r1HaltSeg ++ P.r1QSeg ++
       P.r1GameQSeg ++ P.r1GameRetSeg ++ P.finalHaltSeg) := by
   have hPC := P.pcEqs; have hLenProg := P.prog_length_eq
-  have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) G.hw_hi
+  have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
   have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; omega
   have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; omega
   have h2BkLt : 2 * bankSz P.w < immCapC := by have := G.pow_eq; omega
@@ -1514,8 +1460,7 @@ private theorem glueSegs_progSmallC (P : FB3AParams)
   have hCAb : P.abortPC < immCapC := by unfold immCapC; omega
   have hWLt : P.w < immCapC := by have := G.hw_hi; unfold immCapC; omega
   have hR1DispsLt : ∀ t ∈ [P.r1InitDisp, P.r1HandleDisp, P.r1FinDisp], t < immCapC := by
-    have hDispLe : ∀ (basePC qPC exPC : ℕ) (p : RAMProgram P.R₁.r),
-        relocCallDispPC2 basePC p ≤
+    have hDispLe : ∀ (basePC qPC exPC : ℕ) (p : RAMProgram P.R₁.r), relocCallDispPC2 basePC p ≤
           basePC + (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
             (bankSz P.w) (bankSz P.w) basePC qPC exPC P.abortPC p).length := fun _ _ _ _ => by
       dsimp only [relocCallUnit2, relocCallDispPC2]
@@ -1583,8 +1528,7 @@ private theorem glueSegs_progSmallC (P : FB3AParams)
       (wordShiftLeft1Code_progSmallC (by omega)))
       (by simp [ProgSmallC, InstrSmallC, sSaveRet, hRS, hRF]))
       (idxTable3_progSmallC (sSavePh fb3aJ0) _ _ (hRF _) rfl hCAb hR1DispsLt)
-  exact hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp
-    hBoot
+  exact hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp hBoot
     (abortSeg_progSmallC (fb3aSlot_lt_immCapC G (s := 4) (by decide))))
     (hApp (mprimGuardQueryCode_progSmallC _ _ _ _ _ _ _ (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRF _) hCAb hCAb)
       (idxTable3_progSmallC (regHubCaller hrChain) _ _ (hRF _) rfl hCAb hR1DispsLt)))
@@ -1597,15 +1541,14 @@ private theorem glueSegs_progSmallC (P : FB3AParams)
 
 /-- **Tight flat 2-stage description-bit bound:**
 `ramProgramBits P.prog + 1 ≤ 512 * D_A + relocTransducer1BitsTight R₁ + relocTransducer1BitsTight R₂ + 200000`. -/
-theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ}
-    (G : FB3AGeom P.w P.slotWords)
+theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ} (G : FB3AGeom P.w P.slotWords)
     (hpA : ramProgramBits P.p_A ≤ D_A)
     (hPCImm : 28 * (P.R₁.initP.length + P.R₁.handleP.length + P.R₁.finishP.length +
         P.R₂.initP.length + P.R₂.handleP.length + P.R₂.finishP.length) + 12 * D_A + 2000 < immCapC) :
     ramProgramBits P.prog + (BitCodec.encode false).length ≤
       512 * D_A + relocTransducer1BitsTight P.R₁ + relocTransducer1BitsTight P.R₂ + 200000 := by
   have hPC := P.pcEqs
-  have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) G.hw_hi
+  have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
   have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; omega
   have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; omega
   have hpALen : P.p_A.length ≤ D_A := by have := ramInstrBits_len_le P.p_A; unfold ramProgramBits at hpA; omega
@@ -1673,10 +1616,10 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ}
         relocTransducer1BitsTight P.R₂ + 195956 := by
     have hR1 : (P.r1InitSeg.map ramInstrBits).sum + (P.r1HandleSeg.map ramInstrBits).sum +
         (P.r1FinSeg.map ramInstrBits).sum ≤ relocTransducer1BitsTight P.R₁ := by
-      unfold relocTransducer1BitsTight; exact Nat.add_le_add (Nat.add_le_add hR1I hR1H) hR1F
+      unfold relocTransducer1BitsTight; bound_solve
     have hR2 : (P.r2InitSeg.map ramInstrBits).sum + (P.r2HandleSeg.map ramInstrBits).sum +
         (P.r2FinSeg.map ramInstrBits).sum ≤ relocTransducer1BitsTight P.R₂ := by
-      unfold relocTransducer1BitsTight; exact Nat.add_le_add (Nat.add_le_add hR2I hR2H) hR2F
+      unfold relocTransducer1BitsTight; bound_solve
     have hG : ((P.bootSeg.map ramInstrBits).sum + (P.abortSeg.map ramInstrBits).sum +
         (P.r1MPrimHubSeg.map ramInstrBits).sum + (P.kiCapHubSeg.map ramInstrBits).sum) +
         ((P.advQSeg.map ramInstrBits).sum + (P.advQRetSeg.map ramInstrBits).sum +
@@ -1687,8 +1630,7 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ}
     simp only [prog, List.map_append, List.sum_append]
     have h1 : ∀ a b c d x : ℕ, a + (b + (c + (d + x))) = (a + b + c + d) + x := by intros; omega
     have h2 : ∀ a b c x : ℕ, a + (b + (c + x)) = (a + b + c) + x := by intros; omega
-    have h3 : ∀ a b c d e f g h x : ℕ,
-        a + (b + (c + (d + (e + (f + (g + (h + x))))))) =
+    have h3 : ∀ a b c d e f g h x : ℕ, a + (b + (c + (d + (e + (f + (g + (h + x))))))) =
           (a + b + c + d + e + f + g + h) + x := by intros; omega
     rw [h1, h2, h2, h3]
     clear * - hG hR1 hR2 hAdvBits
@@ -1711,9 +1653,9 @@ inductive FB3ACapCls where
   | mp | tot | ro | send | recv | on
   deriving DecidableEq
 
-/-- Oracle-query predicate on `(MPrimGA ℓ Pt + keyIndSpec S).Domain` for each cap class. -/
+/-- Oracle-query predicate on `(WKI ℓ Pt S).Domain` for each cap class. -/
 @[expose] def fb3aCapPred (S : Setup) (ℓ : ℕ) (Pt : Type) (cls : FB3ACapCls) :
-    (MPrimGA ℓ Pt + keyIndSpec S).Domain → Bool
+    (WKI ℓ Pt S).Domain → Bool
   | .inl _ => cls == .mp
   | .inr kq =>
       match cls with
@@ -1791,8 +1733,7 @@ theorem r2MPrimBlocksAux_gap {r₂ : ℕ} :
 
 theorem r2MPrimBlocksAux_ne_off {r₂ : ℕ} :
     ∀ (curPC : ℕ) (rem : RAMProgram r₂) (b : ℕ × Fin r₂ × Fin r₂) (k : ℕ),
-      b ∈ r2MPrimBlocksAux curPC rem →
-      k < rem.length →
+      b ∈ r2MPrimBlocksAux curPC rem → k < rem.length →
       ¬ (b.1 + 1 ≤ curPC + ((rem.take k).map relocR2InstrLen).sum ∧
          curPC + ((rem.take k).map relocR2InstrLen).sum ≤ b.1 + 6) := by
   intro curPC rem b k hb hk
@@ -1819,11 +1760,10 @@ theorem r2MPrimBlocksAux_ne_off {r₂ : ℕ} :
 
 theorem relocR2Body_mprimBlock_progAt {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RAMProgram r₂)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ)
-    {prog : RAMProgram (linkRegs rChain r_A)} :
+    {prog : CProg r_A} :
     ∀ (curPC qIdx : ℕ) (rem : RAMProgram r₂),
       ProgAt prog curPC (relocR2BodyAux hr₂ p₂ phIdx basePC exitPC kiCapHubPC abortPC curPC qIdx rem) →
-      ∀ b ∈ r2MPrimBlocksAux curPC rem,
-        ProgAt prog b.1
+      ∀ b ∈ r2MPrimBlocksAux curPC rem, ProgAt prog b.1
           (mprimGuardQueryCode regTmp1 (fR (embStage fb3aJ1 hr₂ b.2.1)) regTmp2
             (fR (embStage fb3aJ1 hr₂ b.2.2)) fbCapR2Mp abortPC (b.1 + 8)) := by
   intro curPC qIdx rem hAt b hb
@@ -1842,19 +1782,18 @@ theorem relocR2Body_mprimBlock_progAt {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p
             obtain ⟨_, hM⟩ := ProgAt.split_append h12
             simpa only [queryAddrPre_length] using hM
           · exact ih (curPC + 21) (qIdx + 1) hTail htl
-      | _ =>
-          exact ih (curPC + relocR2InstrLen _) qIdx hTail hb
+      | _ => exact ih (curPC + relocR2InstrLen _) qIdx hTail hb
 
 /-- Unified descriptor for EVERY MPrimGA 7-instruction block in `P.prog`:
 `r1MPrimHubSeg` (at `PC 22`, `capR = fbCapR1Mp`) plus all `R₂` inline MPrim blocks
 (at `dPC`, `capR = fbCapR2Mp`). -/
 structure MPrimBlock (r_A : ℕ) where
   startPC : ℕ
-  rPtr : Fin (linkRegs rChain r_A)
-  rLen : Fin (linkRegs rChain r_A)
-  rOut : Fin (linkRegs rChain r_A)
-  rOutLen : Fin (linkRegs rChain r_A)
-  capR : Fin (linkRegs rChain r_A)
+  rPtr : CReg r_A
+  rLen : CReg r_A
+  rOut : CReg r_A
+  rOutLen : CReg r_A
+  capR : CReg r_A
   elsePC : ℕ
 
 /-- Shared constructor for an inline `R₂` MPrimGA 7-instruction block (used by both
@@ -1873,8 +1812,7 @@ structure MPrimBlock (r_A : ℕ) where
 
 /-- Register distinctness and `ProgAt` certificate shared by EVERY `r2MPrimBlock` across
 both `FB3AParams` and `FlatModel1Params`. -/
-theorem r2MPrimBlock_core_ok {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
-    {prog : RAMProgram (linkRegs rChain r_A)}
+theorem r2MPrimBlock_core_ok {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) {prog : CProg r_A}
     {phIdx basePC exitPC kiCapHubPC abortPC : ℕ} {p₂ : RAMProgram r₂}
     (hUnit : ProgAt prog basePC
       (relocR2Unit (r_A := r_A) hr₂ phIdx basePC exitPC kiCapHubPC abortPC p₂))
@@ -1896,8 +1834,7 @@ theorem r2MPrimBlock_core_ok {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     have := congrArg Fin.val (fR_injective h); simp [embStage, fb3aJ1] at this; omega
   exact ⟨relocR2Body_mprimBlock_progAt hr₂ p₂ phIdx basePC exitPC kiCapHubPC abortPC
       basePC 0 p₂ hBody x hx,
-    Or.inr rfl,
-    sysReg_ne (ha := by decide) (hb := by decide) (by decide),
+    Or.inr rfl, sysReg_ne (ha := by decide) (hb := by decide) (by decide),
     sysReg_ne (ha := by decide) (hb := by decide) (by decide),
     sysReg_ne (ha := by decide) (hb := by decide) (by decide),
     sysReg_ne (ha := by decide) (hb := by decide) (by decide),
@@ -1924,8 +1861,7 @@ theorem r2ThreeBlocks_mem_cases {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
 theorem r2ThreeBlocks_gap_eq {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     {b0 b1 b2 : ℕ} {p0 p1 p2 : RAMProgram r₂}
     (h01 : b0 + relocR2BodyLen p0 ≤ b1) (h12 : b1 + relocR2BodyLen p1 ≤ b2)
-    {blk₁ blk₂ : MPrimBlock r_A}
-    (h1 : blk₁ ∈ r2ThreeBlocks hr₂ b0 b1 b2 p0 p1 p2)
+    {blk₁ blk₂ : MPrimBlock r_A} (h1 : blk₁ ∈ r2ThreeBlocks hr₂ b0 b1 b2 p0 p1 p2)
     (h2 : blk₂ ∈ r2ThreeBlocks hr₂ b0 b1 b2 p0 p1 p2) :
     blk₁ = blk₂ ∨ blk₁.startPC + 14 ≤ blk₂.startPC ∨ blk₂.startPC + 14 ≤ blk₁.startPC := by
   have hSame : ∀ (base : ℕ) (p : RAMProgram r₂) (x1 x2 : ℕ × Fin r₂ × Fin r₂),

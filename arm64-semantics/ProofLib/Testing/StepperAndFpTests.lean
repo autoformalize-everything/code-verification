@@ -220,6 +220,14 @@ example :
     Arm64.decode 0x1e22c066#32 = some (.fpDataProc1 0b00#2 0b000101#6 3#5 6#5) := rfl
 example :
     Arm64.decode 0x1e6240c7#32 = some (.fpDataProc1 0b01#2 0b000100#6 6#5 7#5) := rfl
+example :
+    Arm64.decode 0x1ee24000#32 = some (.fpDataProc1 0b11#2 0b000100#6 0#5 0#5) := rfl
+example :
+    Arm64.decode 0x1ee2c043#32 = some (.fpDataProc1 0b11#2 0b000101#6 2#5 3#5) := rfl
+example :
+    Arm64.decode 0x1e23c085#32 = some (.fpDataProc1 0b00#2 0b000111#6 4#5 5#5) := rfl
+example :
+    Arm64.decode 0x1e63c0c7#32 = some (.fpDataProc1 0b01#2 0b000111#6 6#5 7#5) := rfl
 
 -- Decode checks for `.fpDataProc2` and `.fpDataProc3`
 example :
@@ -313,6 +321,60 @@ theorem test_fp_data_proc1_sym_steps
   · rw [hv0]; decide +kernel
   · rw [hv0]; decide +kernel
   · rw [hv0, hv5, hfpsr]; decide +kernel
+
+@[expose] def widgetFp1HalfCvtAtom : CodeAtom :=
+  { id := { unit := "widget_stepper_fp_test.o", idx := 15 }
+    align := 4
+    bytes := wordsToBytes [
+      0x1ee24001#32, -- 0x00: fcvt s1, h0 (subnormal 2^-24 -> 0x33800000)
+      0x1ee2c042#32, -- 0x04: fcvt d2, h2 (-qNaN 0xfeab -> 0xfffaac0000000000)
+      0x1e23c063#32, -- 0x08: fcvt h3, s3 (tininess before rounding 0x387fe000 -> 0x0400, UFC|IXC)
+      0x1e63c084#32, -- 0x0c: fcvt h4, d4 (overflow 65520.0 -> 0x7c00, OFC|IXC)
+      0x1ee240a5#32, -- 0x10: fcvt s5, h5 (sNaN 0x7c01 -> 0x7fc02000, IOC)
+      0x1e63c0c6#32, -- 0x14: fcvt h6, d6 (direct D->H single rounding -> 0x3c01, IXC)
+      0xd65f03c0#32  -- 0x18: ret
+    ]
+    relocs := [] }
+
+/-- Positive test: `.fpDataProc1` half-precision conversions (`FCVT Sd, Hn`, `FCVT Dd, Hn`,
+    `FCVT Hd, Sn`, `FCVT Hd, Dn`) step via `sym_steps`, zeroing upper `V[d]` bits and
+    accumulating `FPSR` (`IOC`, `OFC`, `UFC`, `IXC`). -/
+theorem test_fp_data_proc1_half_cvt_sym_steps
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
+    AbiCallOk onExit (pl.atomAddr widgetFp1HalfCvtAtom.id)
+      (CodeAtomLoaded widgetFp1HalfCvtAtom pl)
+      { stackNeed := 0
+        pre := fun rb0 =>
+          ⌜rb0.simd.v0 = 0xdeadbeef_cafebabe_12345678_9abc0001#128 ∧
+            rb0.simd.v1 = 0xffffffff_ffffffff_ffffffff_ffffffff#128 ∧
+            rb0.simd.v2 = 0xdeadbeef_cafebabe_12345678_9abcfeab#128 ∧
+            rb0.simd.v3 = 0xdeadbeef_cafebabe_12345678_387fe000#128 ∧
+            rb0.simd.v4 = 0xdeadbeef_cafebabe_40effe00_00000000#128 ∧
+            rb0.simd.v5 = 0xdeadbeef_cafebabe_12345678_9abc7c01#128 ∧
+            rb0.simd.v6 = 0xdeadbeef_cafebabe_3ff005ff_fffff000#128 ∧
+            rb0.fpsr = 0#32⌝
+        post := fun _ rb' =>
+          ⌜rb'.simd.v1 = 0x00000000_00000000_00000000_33800000#128 ∧
+            rb'.simd.v2 = 0x00000000_00000000_fffaac00_00000000#128 ∧
+            rb'.simd.v3 = 0x00000000_00000000_00000000_00000400#128 ∧
+            rb'.simd.v4 = 0x00000000_00000000_00000000_00007c00#128 ∧
+            rb'.simd.v5 = 0x00000000_00000000_00000000_7fc02000#128 ∧
+            rb'.simd.v6 = 0x00000000_00000000_00000000_00003c01#128 ∧
+            rb'.fpsr = 0x1d#32⌝ } := by
+  apply AbiCallOk.of_exact_stack
+  intro rb0 _
+  dsimp only
+  sym_open_inv as ⟨hv0, _, hv2, hv3, hv4, hv5, hv6, hfpsr⟩
+  sym_steps
+  sym_ret
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hv0]; decide +kernel
+  · rw [hv2]; decide +kernel
+  · rw [hv3]; decide +kernel
+  · rw [hv4]; decide +kernel
+  · rw [hv5]; decide +kernel
+  · rw [hv6]; decide +kernel
+  · rw [hv0, hv2, hv3, hv4, hv5, hv6, hfpsr]; decide +kernel
 
 @[expose] def widgetFp2And3Atom : CodeAtom :=
   { id := { unit := "widget_stepper_fp_test.o", idx := 11 }

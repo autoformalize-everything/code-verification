@@ -33,7 +33,7 @@ namespace Computational.Proofs.WordRAM.Form1.KindDispatchKeyInd
 open OracleSpec OracleComp
 open _root_.SignalPqxdh (Setup KeyIndQuery)
 open _root_.SignalPqxdh.Security (keyIndQueryKind)
-open _root_.ReductionDsl (Ty Comp Iface pqAtomicSig pqAtomicOps pqKeyIndCodec PB bundleT hdrT
+open _root_.ReductionDsl (Sig Ops Env Ty Comp Iface pqAtomicSig pqAtomicOps pqKeyIndCodec PB bundleT hdrT
   sidT)
 open Computational.Proofs.SignalPqxdh.AtomicLift (compRename_cost)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (dispatchKeyIndQ)
@@ -99,6 +99,13 @@ theorem dispatchKeyIndQ_ro_costAtS_le {ι : Type} {T : OracleSpec ι} {I : Iface
   have hLe := costAtS_le_arm_cost_of_dispatchesToS hDisp (Nat.le_refl 20)
   simpa only [compRename_cost] using hLe
 
+private theorem costAtS_le_B_of_dispatchesToS {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ Δ : List (Ty S)} {R : Ty S} {p : Comp O I Γ R} {ρ : Env Γ}
+    {d D B : Nat} {arm : Comp O I Δ R} {ρ' : Env Δ}
+    (h : DispatchesToS p ρ d arm ρ') (hd : d ≤ D) (hc : arm.cost ≤ B) :
+    costAtS p ρ ≤ B + D :=
+  (costAtS_le_arm_cost_of_dispatchesToS h hd).trans (Nat.add_le_add_right hc D)
+
 theorem dispatchKeyIndQ_online_costAtS_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (S : Setup) {A R : Ty pqAtomicSig} (B : ℕ)
     (st : A.denote) (q : KeyIndQuery S)
@@ -154,138 +161,15 @@ theorem dispatchKeyIndQ_online_costAtS_le {ι : Type} {T : OracleSpec ι} {I : I
       onAccOpk onAccNoOpk onTest onRo onRevDh onRevSess onRegKey onRevSpk)
         (.cons st (.cons ((pqKeyIndCodec S).qenc q) .nil)) ≤
       B + 26 := by
-  let prog := dispatchKeyIndQ S .v1 onInitPrin onCorrupt onGenSpk onGenOpk onInitOpk onInitNoOpk
-    onAccOpk onAccNoOpk onTest onRo onRevDh onRevSess onRegKey onRevSpk
   cases q with
-  | initPrin u =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.initPrin u)) .nil)) 2 _ _ :=
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 2 ≤ 26)
-    exact Nat.le_trans hL (Nat.add_le_add_right h1 26)
-  | corruptIK u =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.corruptIK u)) .nil)) 4 _ _ :=
-      DispatchesToS.caseSum_inr rfl (DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _))
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 4 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h2 26)
-  | genSPK u j =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.genSPK u j)) .nil)) 6 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 6 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h3 26)
-  | genOPK u j o =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.genOPK u j o)) .nil)) 8 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 8 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h4 26)
-  | initiateOPK u i b =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.initiateOPK u i b)) .nil)) 10 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 10 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h5 26)
-  | initiateNoOPK u i b =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.initiateNoOPK u i b)) .nil)) 12 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 12 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h6 26)
-  | acceptOPK k j o h =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.acceptOPK k j o h)) .nil)) 14 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 14 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h7 26)
-  | acceptNoOPK k j l h =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.acceptNoOPK k j l h)) .nil)) 16 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 16 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h8 26)
-  | testSession sid =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.testSession sid)) .nil)) 18 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 18 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h9 26)
-  | roQuery sec =>
-    simp [keyIndQueryKind] at hq
-  | revealDhSecrets =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc .revealDhSecrets) .nil)) 22 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 22 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h11 26)
-  | revealSessionKey sid =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.revealSessionKey sid)) .nil)) 24 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 24 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h12 26)
-  | registerKey sk =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.registerKey sk)) .nil)) 26 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 26 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h13 26)
-  | revealSpkSk u j =>
-    have hD : DispatchesToS prog
-        (.cons st (.cons ((pqKeyIndCodec S).qenc (.revealSpkSk u j)) .nil)) 26 _ _ :=
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl <| DispatchesToS.caseSum_inr rfl <|
-      DispatchesToS.caseSum_inr rfl (DispatchesToS.refl _ _)
-    have hL := costAtS_le_arm_cost_of_dispatchesToS hD (by omega : 26 ≤ 26)
-    simp only [compRename_cost] at hL
-    exact Nat.le_trans hL (Nat.add_le_add_right h14 26)
+  | roQuery _ => simp [keyIndQueryKind] at hq
+  | _ =>
+    apply costAtS_le_B_of_dispatchesToS
+    · repeat' (first | exact DispatchesToS.caseSum_inl rfl (DispatchesToS.refl _ _)
+                     | apply DispatchesToS.caseSum_inr rfl)
+      try exact DispatchesToS.refl _ _
+    · simp [ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.cost]
+    · try simp only [compRename_cost]
+      assumption
 
 end Computational.Proofs.WordRAM.Form1.KindDispatchKeyInd

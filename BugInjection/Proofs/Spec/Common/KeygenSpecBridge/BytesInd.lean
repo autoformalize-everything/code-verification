@@ -13,16 +13,15 @@ public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 import DyLeanLemmas.DY.Bytes.Basic
 
 /-!
-# Composed `DY.Bytes` Structural Induction, Depth, and Injective Zero-Byte Tagging
+# Composed `DY.Bytes` Recursion, Induction, Constructor Index, Depth, and Zero-Byte Tagging
 
-Shared structural machinery used by both `TermProj` (Block 1–3 forward/backward projection) and
-`CleanLift` (Block 4 `+Δ` order-preserving embedding):
-1. `composedBytes_ind`: exhaustive 23-constructor structural induction principle over the 12-theory
-   `DY.Libsignal.Composed` term algebra;
-2. `termDepth`: positive structural depth (`≥ 1`) on `DY.Bytes` with exact constructor equations;
-3. `zeroPad`, `zeroList`, `zeroTree`, and `tagTerm`: injective zero-length `Concat`/`Literal`
-   encodings with `gamma = []` (or `v` for `tagTerm`), `Bytes.length = 0` (or `v.length`),
-   unconditional `AttackerKnows`, and guaranteed disjointness from every term of depth `≤ M`.
+Shared structural machinery used across `KeygenSpecBridge`:
+1. `composedBytes_ind`: exhaustive 23-constructor structural induction over `DY.Libsignal.Composed`;
+2. `ComposedRecSpec` / `composedRec` (+ `ComposedPredSpec` / `ComposedHomSpec`): single reusable
+   23-constructor recursion builder eliminating per-function `SubFunction` / `combine` boilerplate;
+3. `ctorIdx` & `ctorIdx_inv`: constructor-tag classifier and `view?` inversion across all 23 forms;
+4. `termDepth`: positive structural depth (`≥ 1`) on `DY.Bytes`;
+5. `zeroPad`, `zeroList`, `zeroTree`, and `tagTerm`: injective zero-byte encodings.
 -/
 
 public section
@@ -36,16 +35,15 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY (ExecTrace)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.Composed.Refinement
-  (Ghost OpaqueSymbolSemantics gamma gamma' litOf ofByteArray spqrHeaded)
-open DY.Libsignal.TripleRatchet (parseTrSignalMsg)
+  (Ghost OpaqueSymbolSemantics gamma gamma' litOf ofByteArray)
 
 /-! ## 1. Exhaustive 23-Constructor Structural Induction on `DY.Bytes` -/
 
 section IndProof
 unseal DY.Bytes
 
-private theorem container_pack_eq_top {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
-    (v : F DY.Bytes) :
+private theorem container_pack_eq_top {F : Type → Type} [DY.SubBytesFunctor F]
+    [DY.BytesFunctor.Has F] (v : F DY.Bytes) :
     DY.ALaCarte.Container.pack DY.BytesF
       (DY.ALaCarte.SubFunctorTC.inj (f := F) (g := DY.BytesF) v) =
       DY.ALaCarte.Container.pack F v := by
@@ -54,167 +52,7 @@ private theorem container_pack_eq_top {F : Type → Type} [DY.SubBytesFunctor F]
   rw [h1] at h2
   exact h2
 
-private theorem composedBytes_ind_aux {P : DY.Bytes → Prop}
-    (hRand : ∀ x : DY.Random.Random DY.Bytes, P x.pack)
-    (hLit : ∀ x : DY.Literal.Literal.SubF DY.Bytes, P x.pack)
-    (hConcat : ∀ x : DY.Concat.Concat.SubF DY.Bytes, P x.lhs → P x.rhs → P x.pack)
-    (hDhPk : ∀ x : DY.DiffieHellman.DhPk.SubF DY.Bytes, P x.sk → P x.pack)
-    (hDh : ∀ x : DY.DiffieHellman.Dh.SubF DY.Bytes, P x.pk → P x.sk → P x.pack)
-    (hKdf : ∀ x : DY.KdfExtract.KdfExtract.SubF DY.Bytes, P x.salt → P x.ikm → P x.pack)
-    (hSym : ∀ x : DY.SymEnc.Enc.SubF DY.Bytes, P x.key → P x.iv → P x.msg → P x.pack)
-    (hTrunc : ∀ x : DY.Trunc.Trunc8.SubF DY.Bytes, P x.input → P x.pack)
-    (hVar : ∀ x : DY.X25519.Variant.SubF DY.Bytes, P x.key → P x.pack)
-    (hKemPk : ∀ x : DY.PQKem.Pk.SubF DY.Bytes, P x.sk → P x.pack)
-    (hKemEncap : ∀ x : DY.PQKem.Encap.SubF DY.Bytes, P x.pk → P x.entropy → P x.pack)
-    (hKemSS : ∀ x : DY.PQKem.SharedSecret.SubF DY.Bytes, P x.pk → P x.entropy → P x.pack)
-    (hKemRej : ∀ x : DY.PQKem.RejKey.SubF DY.Bytes, P x.sk → P x.cipher → P x.pack)
-    (hVk : ∀ x : DY.Signature.Vk.SubF DY.Bytes, P x.sk → P x.pack)
-    (hSign : ∀ x : DY.Signature.Sign.SubF DY.Bytes, P x.sk → P x.nonce → P x.msg → P x.pack)
-    (hSpqrInit : ∀ x : DY.Spqr.InitState.SubF DY.Bytes, P x.authKey → P x.params → P x.pack)
-    (hSpqrSendSt : ∀ x : DY.Spqr.SendState.SubF DY.Bytes, P x.st → P x.coins → P x.pack)
-    (hSpqrSendKey : ∀ x : DY.Spqr.SendKey.SubF DY.Bytes, P x.st → P x.coins → P x.pack)
-    (hSpqrSendMsg : ∀ x : DY.Spqr.SendMsg.SubF DY.Bytes, P x.st → P x.coins → P x.pack)
-    (hSpqrRecvSt : ∀ x : DY.Spqr.RecvState.SubF DY.Bytes, P x.st → P x.msg → P x.pack)
-    (hSpqrRecvKey : ∀ x : DY.Spqr.RecvKey.SubF DY.Bytes, P x.st → P x.msg → P x.pack)
-    (hSpqrChainKey : ∀ x : DY.Spqr.ChainKey.SubF DY.Bytes,
-      P x.authKey → P x.params → P x.idx → P x.pack)
-    (hTrWire : ∀ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
-      P x.senderRatchetKey → P x.ciphertext → P x.pqRatchet → P x.pack)
-    (t : DY.Bytes) : P t := by
-  let pRand : DY.ALaCarte.Container.PartialFunDep DY.Random.Random P :=
-    fun x _ => DY.BytesView.pack_eq_container_pack x ▸ hRand x
-  let pLit0 : DY.ALaCarte.Container.PartialFunDep DY.Literal.Literal.SubF P :=
-    fun x _ => DY.BytesView.pack_eq_container_pack x ▸ hLit x
-  let pConcat0 : DY.ALaCarte.Container.PartialFunDep DY.Concat.Concat.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hConcat x
-        (ih x.lhs (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.rhs (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pDh0 : DY.ALaCarte.Container.PartialFunDep DY.DiffieHellman.DhPk.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hDhPk x (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pDh1 : DY.ALaCarte.Container.PartialFunDep DY.DiffieHellman.Dh.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hDh x
-        (ih x.pk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pKdf0 : DY.ALaCarte.Container.PartialFunDep DY.KdfExtract.KdfExtract.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hKdf x
-        (ih x.salt (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.ikm (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSym0 : DY.ALaCarte.Container.PartialFunDep DY.SymEnc.Enc.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSym x
-        (ih x.key (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.iv (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.msg (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pTrunc0 : DY.ALaCarte.Container.PartialFunDep DY.Trunc.Trunc8.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hTrunc x (ih x.input (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pVar0 : DY.ALaCarte.Container.PartialFunDep DY.X25519.Variant.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hVar x (ih x.key (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pKem0 : DY.ALaCarte.Container.PartialFunDep DY.PQKem.Pk.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hKemPk x (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pKem1 : DY.ALaCarte.Container.PartialFunDep DY.PQKem.Encap.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hKemEncap x
-        (ih x.pk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.entropy (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pKem2 : DY.ALaCarte.Container.PartialFunDep DY.PQKem.SharedSecret.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hKemSS x
-        (ih x.pk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.entropy (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pKem3 : DY.ALaCarte.Container.PartialFunDep DY.PQKem.RejKey.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hKemRej x
-        (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.cipher (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSig0 : DY.ALaCarte.Container.PartialFunDep DY.Signature.Vk.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hVk x (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSig1 : DY.ALaCarte.Container.PartialFunDep DY.Signature.Sign.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSign x
-        (ih x.sk (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.nonce (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.msg (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr0 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.InitState.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrInit x
-        (ih x.authKey (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.params (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr1 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.SendState.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrSendSt x
-        (ih x.st (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.coins (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr2 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.SendKey.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrSendKey x
-        (ih x.st (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.coins (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr3 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.SendMsg.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrSendMsg x
-        (ih x.st (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.coins (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr4 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.RecvState.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrRecvSt x
-        (ih x.st (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.msg (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr5 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.RecvKey.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrRecvKey x
-        (ih x.st (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-        (ih x.msg (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pSpqr6 : DY.ALaCarte.Container.PartialFunDep DY.Spqr.ChainKey.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hSpqrChainKey x
-        (ih x.authKey (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.params (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.idx (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pTrWire0 : DY.ALaCarte.Container.PartialFunDep DY.TrWire.TrWireMsg.SubF P :=
-    fun x ih => DY.BytesView.pack_eq_container_pack x ▸
-      hTrWire x
-        (ih x.senderRatchetKey (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.ciphertext (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega))
-        (ih x.pqRatchet (by simp [DY.ALaCarte.FunctorSizeOf.sizeOf]))
-  let pAll : DY.ALaCarte.Container.PartialFunDep DY.BytesF P := fun x ih =>
-    match x with
-    | ⟨⟨0, _⟩, val⟩ => (container_pack_eq_top (F := DY.Random.Random) val).symm ▸ pRand val ih
-    | ⟨⟨1, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Literal.Literal.SubF) v).symm ▸ pLit0 v ih
-    | ⟨⟨2, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Concat.Concat.SubF) v).symm ▸ pConcat0 v ih
-    | ⟨⟨3, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.DiffieHellman.DhPk.SubF) v).symm ▸ pDh0 v ih
-    | ⟨⟨3, _⟩, ⟨⟨1, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.DiffieHellman.Dh.SubF) v).symm ▸ pDh1 v ih
-    | ⟨⟨4, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.KdfExtract.KdfExtract.SubF) v).symm ▸ pKdf0 v ih
-    | ⟨⟨5, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.SymEnc.Enc.SubF) v).symm ▸ pSym0 v ih
-    | ⟨⟨6, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Trunc.Trunc8.SubF) v).symm ▸ pTrunc0 v ih
-    | ⟨⟨7, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.X25519.Variant.SubF) v).symm ▸ pVar0 v ih
-    | ⟨⟨8, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.PQKem.Pk.SubF) v).symm ▸ pKem0 v ih
-    | ⟨⟨8, _⟩, ⟨⟨1, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.PQKem.Encap.SubF) v).symm ▸ pKem1 v ih
-    | ⟨⟨8, _⟩, ⟨⟨2, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.PQKem.SharedSecret.SubF) v).symm ▸ pKem2 v ih
-    | ⟨⟨8, _⟩, ⟨⟨3, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.PQKem.RejKey.SubF) v).symm ▸ pKem3 v ih
-    | ⟨⟨9, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Signature.Vk.SubF) v).symm ▸ pSig0 v ih
-    | ⟨⟨9, _⟩, ⟨⟨1, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Signature.Sign.SubF) v).symm ▸ pSig1 v ih
-    | ⟨⟨10, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.InitState.SubF) v).symm ▸ pSpqr0 v ih
-    | ⟨⟨10, _⟩, ⟨⟨1, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.SendState.SubF) v).symm ▸ pSpqr1 v ih
-    | ⟨⟨10, _⟩, ⟨⟨2, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.SendKey.SubF) v).symm ▸ pSpqr2 v ih
-    | ⟨⟨10, _⟩, ⟨⟨3, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.SendMsg.SubF) v).symm ▸ pSpqr3 v ih
-    | ⟨⟨10, _⟩, ⟨⟨4, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.RecvState.SubF) v).symm ▸ pSpqr4 v ih
-    | ⟨⟨10, _⟩, ⟨⟨5, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.RecvKey.SubF) v).symm ▸ pSpqr5 v ih
-    | ⟨⟨10, _⟩, ⟨⟨6, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.Spqr.ChainKey.SubF) v).symm ▸ pSpqr6 v ih
-    | ⟨⟨11, _⟩, ⟨⟨0, _⟩, v⟩⟩ => (container_pack_eq_top (F := DY.TrWire.TrWireMsg.SubF) v).symm ▸ pTrWire0 v ih
-  exact DY.ALaCarte.Container.rec (motive := P) pAll t
-
-end IndProof
-
-/-- Exhaustive 23-constructor structural induction principle over the 12-theory
-`DY.Libsignal.Composed` term algebra. -/
+/-- Exhaustive 23-constructor structural induction over composed `DY.Bytes`. -/
 theorem composedBytes_ind {P : DY.Bytes → Prop}
     (hRand : ∀ x : DY.Random.Random DY.Bytes, P x.pack)
     (hLit : ∀ x : DY.Literal.Literal.SubF DY.Bytes, P x.pack)
@@ -241,246 +79,581 @@ theorem composedBytes_ind {P : DY.Bytes → Prop}
       P x.authKey → P x.params → P x.idx → P x.pack)
     (hTrWire : ∀ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
       P x.senderRatchetKey → P x.ciphertext → P x.pqRatchet → P x.pack)
-    (t : DY.Bytes) : P t :=
-  composedBytes_ind_aux hRand hLit hConcat hDhPk hDh hKdf hSym hTrunc hVar hKemPk hKemEncap
-    hKemSS hKemRej hVk hSign hSpqrInit hSpqrSendSt hSpqrSendKey hSpqrSendMsg hSpqrRecvSt
-    hSpqrRecvKey hSpqrChainKey hTrWire t
+    (t : DY.Bytes) : P t := by
+  let wrap (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+      (f : DY.ALaCarte.Container.PartialFunDep F P) (v : F DY.Bytes)
+      (ih : ∀ y, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf v → P y) :
+      P (DY.ALaCarte.Container.pack DY.BytesF
+        (DY.ALaCarte.SubFunctorTC.inj (f := F) (g := DY.BytesF) v)) :=
+    (container_pack_eq_top (F := F) v).symm ▸ f v ih
+  let w0 (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+      (h : ∀ x : F DY.Bytes, P (DY.BytesView.pack x)) (v : F DY.Bytes)
+      (ih : ∀ y, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf v → P y) :=
+    wrap F (fun x _ => DY.BytesView.pack_eq_container_pack x ▸ h x) v ih
+  let w1 (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+      (f1 : F DY.Bytes → DY.Bytes) (h : ∀ x : F DY.Bytes, P (f1 x) → P (DY.BytesView.pack x))
+      (v : F DY.Bytes) (ih : ∀ y, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf v → P y)
+      (h1 : ∀ x : F DY.Bytes, sizeOf (f1 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf]) :=
+    wrap F (fun x ih => DY.BytesView.pack_eq_container_pack x ▸ h x (ih (f1 x) (h1 x))) v ih
+  let w2 (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+      (f1 f2 : F DY.Bytes → DY.Bytes)
+      (h : ∀ x : F DY.Bytes, P (f1 x) → P (f2 x) → P (DY.BytesView.pack x))
+      (v : F DY.Bytes) (ih : ∀ y, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf v → P y)
+      (h1 : ∀ x : F DY.Bytes, sizeOf (f1 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf])
+      (h2 : ∀ x : F DY.Bytes, sizeOf (f2 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf]) :=
+    wrap F (fun x ih => DY.BytesView.pack_eq_container_pack x ▸
+      h x (ih (f1 x) (h1 x)) (ih (f2 x) (h2 x))) v ih
+  let w3 (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+      (f1 f2 f3 : F DY.Bytes → DY.Bytes)
+      (h : ∀ x : F DY.Bytes, P (f1 x) → P (f2 x) → P (f3 x) → P (DY.BytesView.pack x))
+      (v : F DY.Bytes) (ih : ∀ y, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf v → P y)
+      (h1 : ∀ x : F DY.Bytes, sizeOf (f1 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega)
+      (h2 : ∀ x : F DY.Bytes, sizeOf (f2 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf]; omega)
+      (h3 : ∀ x : F DY.Bytes, sizeOf (f3 x) ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x := by
+        intro x; simp [DY.ALaCarte.FunctorSizeOf.sizeOf]) :=
+    wrap F (fun x ih => DY.BytesView.pack_eq_container_pack x ▸
+      h x (ih (f1 x) (h1 x)) (ih (f2 x) (h2 x)) (ih (f3 x) (h3 x))) v ih
+  let pAll : DY.ALaCarte.Container.PartialFunDep DY.BytesF P := fun x ih =>
+    match x with
+    | ⟨⟨0, _⟩, v⟩ => w0 DY.Random.Random hRand v ih
+    | ⟨⟨1, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w0 DY.Literal.Literal.SubF hLit v ih
+    | ⟨⟨2, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w2 DY.Concat.Concat.SubF (·.lhs) (·.rhs) hConcat v ih
+    | ⟨⟨3, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w1 DY.DiffieHellman.DhPk.SubF (·.sk) hDhPk v ih
+    | ⟨⟨3, _⟩, ⟨⟨1, _⟩, v⟩⟩ => w2 DY.DiffieHellman.Dh.SubF (·.pk) (·.sk) hDh v ih
+    | ⟨⟨4, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w2 DY.KdfExtract.KdfExtract.SubF (·.salt) (·.ikm) hKdf v ih
+    | ⟨⟨5, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w3 DY.SymEnc.Enc.SubF (·.key) (·.iv) (·.msg) hSym v ih
+    | ⟨⟨6, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w1 DY.Trunc.Trunc8.SubF (·.input) hTrunc v ih
+    | ⟨⟨7, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w1 DY.X25519.Variant.SubF (·.key) hVar v ih
+    | ⟨⟨8, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w1 DY.PQKem.Pk.SubF (·.sk) hKemPk v ih
+    | ⟨⟨8, _⟩, ⟨⟨1, _⟩, v⟩⟩ => w2 DY.PQKem.Encap.SubF (·.pk) (·.entropy) hKemEncap v ih
+    | ⟨⟨8, _⟩, ⟨⟨2, _⟩, v⟩⟩ => w2 DY.PQKem.SharedSecret.SubF (·.pk) (·.entropy) hKemSS v ih
+    | ⟨⟨8, _⟩, ⟨⟨3, _⟩, v⟩⟩ => w2 DY.PQKem.RejKey.SubF (·.sk) (·.cipher) hKemRej v ih
+    | ⟨⟨9, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w1 DY.Signature.Vk.SubF (·.sk) hVk v ih
+    | ⟨⟨9, _⟩, ⟨⟨1, _⟩, v⟩⟩ => w3 DY.Signature.Sign.SubF (·.sk) (·.nonce) (·.msg) hSign v ih
+    | ⟨⟨10, _⟩, ⟨⟨0, _⟩, v⟩⟩ => w2 DY.Spqr.InitState.SubF (·.authKey) (·.params) hSpqrInit v ih
+    | ⟨⟨10, _⟩, ⟨⟨1, _⟩, v⟩⟩ => w2 DY.Spqr.SendState.SubF (·.st) (·.coins) hSpqrSendSt v ih
+    | ⟨⟨10, _⟩, ⟨⟨2, _⟩, v⟩⟩ => w2 DY.Spqr.SendKey.SubF (·.st) (·.coins) hSpqrSendKey v ih
+    | ⟨⟨10, _⟩, ⟨⟨3, _⟩, v⟩⟩ => w2 DY.Spqr.SendMsg.SubF (·.st) (·.coins) hSpqrSendMsg v ih
+    | ⟨⟨10, _⟩, ⟨⟨4, _⟩, v⟩⟩ => w2 DY.Spqr.RecvState.SubF (·.st) (·.msg) hSpqrRecvSt v ih
+    | ⟨⟨10, _⟩, ⟨⟨5, _⟩, v⟩⟩ => w2 DY.Spqr.RecvKey.SubF (·.st) (·.msg) hSpqrRecvKey v ih
+    | ⟨⟨10, _⟩, ⟨⟨6, _⟩, v⟩⟩ =>
+      w3 DY.Spqr.ChainKey.SubF (·.authKey) (·.params) (·.idx) hSpqrChainKey v ih
+    | ⟨⟨11, _⟩, ⟨⟨0, _⟩, v⟩⟩ =>
+      w3 DY.TrWire.TrWireMsg.SubF (·.senderRatchetKey) (·.ciphertext) (·.pqRatchet) hTrWire v ih
+  exact DY.ALaCarte.Container.rec (motive := P) pAll t
 
-/-! ## 2. Structural Depth (`termDepth : DY.Bytes → Nat`) -/
+end IndProof
 
-private def depthRand : DY.Bytes.PartialFunction DY.Random.Random Nat := fun _ _ => 1
-private def depthLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF Nat := fun _ _ => 1
-private def depthConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF Nat :=
-  fun x rec => 1 + max (rec x.lhs) (rec x.rhs)
-private def depthDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF Nat :=
-  fun x rec => 1 + rec x.sk
-private def depthDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF Nat :=
-  fun x rec => 1 + max (rec x.pk) (rec x.sk)
-private def depthKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF Nat :=
-  fun x rec => 1 + max (rec x.salt) (rec x.ikm)
-private def depthSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF Nat :=
-  fun x rec => 1 + max (rec x.key) (max (rec x.iv) (rec x.msg))
-private def depthTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF Nat :=
-  fun x rec => 1 + rec x.input
-private def depthVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF Nat :=
-  fun x rec => 1 + rec x.key
-private def depthKemPk : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF Nat :=
-  fun x rec => 1 + rec x.sk
-private def depthKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF Nat :=
-  fun x rec => 1 + max (rec x.pk) (rec x.entropy)
-private def depthKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF Nat :=
-  fun x rec => 1 + max (rec x.pk) (rec x.entropy)
-private def depthKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF Nat :=
-  fun x rec => 1 + max (rec x.sk) (rec x.cipher)
-private def depthVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF Nat :=
-  fun x rec => 1 + rec x.sk
-private def depthSign : DY.Bytes.PartialFunction DY.Signature.Sign.SubF Nat :=
-  fun x rec => 1 + max (rec x.sk) (max (rec x.nonce) (rec x.msg))
-private def depthSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF Nat :=
-  fun x rec => 1 + max (rec x.authKey) (rec x.params)
-private def depthSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF Nat :=
-  fun x rec => 1 + max (rec x.st) (rec x.coins)
-private def depthSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF Nat :=
-  fun x rec => 1 + max (rec x.st) (rec x.coins)
-private def depthSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF Nat :=
-  fun x rec => 1 + max (rec x.st) (rec x.coins)
-private def depthSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF Nat :=
-  fun x rec => 1 + max (rec x.st) (rec x.msg)
-private def depthSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF Nat :=
-  fun x rec => 1 + max (rec x.st) (rec x.msg)
-private def depthSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF Nat :=
-  fun x rec => 1 + max (rec x.authKey) (max (rec x.params) (rec x.idx))
-private def depthTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF Nat :=
-  fun x rec => 1 + max (rec x.senderRatchetKey) (max (rec x.ciphertext) (rec x.pqRatchet))
+/-! ## 2. Generic 23-Constructor Recursion Builder (`ComposedRecSpec`, `ComposedPredSpec`, `ComposedHomSpec`) -/
 
-private abbrev depthLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) Nat
-  | 0 => depthLit
-private abbrev depthConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) Nat
-  | 0 => depthConcat
-private abbrev depthDhFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) Nat
-  | 0 => depthDhPk
-  | 1 => depthDh
-private abbrev depthKdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) Nat
-  | 0 => depthKdf
-private abbrev depthSymFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) Nat
-  | 0 => depthSym
-private abbrev depthTruncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) Nat
-  | 0 => depthTrunc
-private abbrev depthVarFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) Nat
-  | 0 => depthVar
-private abbrev depthKemFuns : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) Nat
-  | 0 => depthKemPk
-  | 1 => depthKemEncap
-  | 2 => depthKemSS
-  | 3 => depthKemRej
-private abbrev depthSigFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) Nat
-  | 0 => depthVk
-  | 1 => depthSign
-private abbrev depthSpqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) Nat
-  | 0 => depthSpqrInit
-  | 1 => depthSpqrSendSt
-  | 2 => depthSpqrSendKey
-  | 3 => depthSpqrSendMsg
-  | 4 => depthSpqrRecvSt
-  | 5 => depthSpqrRecvKey
-  | 6 => depthSpqrChainKey
-private abbrev depthTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) Nat
-  | 0 => depthTrWire
+/-- Specification of a 23-constructor structural recursion over composed `DY.Bytes`. -/
+structure ComposedRecSpec (α : Type) where
+  onRand : DY.Bytes.PartialFunction DY.Random.Random α
+  onLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF α
+  onConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF α
+  onDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF α
+  onDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF α
+  onKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF α
+  onSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF α
+  onTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF α
+  onVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF α
+  onKemPk : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF α
+  onKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF α
+  onKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF α
+  onKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF α
+  onVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF α
+  onSign : DY.Bytes.PartialFunction DY.Signature.Sign.SubF α
+  onSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF α
+  onSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF α
+  onSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF α
+  onSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF α
+  onSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF α
+  onSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF α
+  onSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF α
+  onTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF α
 
-private abbrev depthAllFuns :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) Nat
-  | 0 => depthRand
-  | 1 => DY.Bytes.PartialFunction.combine depthLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine depthConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine depthDhFuns
-  | 4 => DY.Bytes.PartialFunction.combine depthKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine depthSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine depthTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine depthVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine depthKemFuns
-  | 9 => DY.Bytes.PartialFunction.combine depthSigFuns
-  | 10 => DY.Bytes.PartialFunction.combine depthSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine depthTrWireFuns
+private abbrev crLit {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) α
+  | 0 => s.onLit
+private abbrev crConcat {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) α
+  | 0 => s.onConcat
+private abbrev crDh {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) α
+  | 0 => s.onDhPk | 1 => s.onDh
+private abbrev crKdf {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) α
+  | 0 => s.onKdf
+private abbrev crSym {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) α
+  | 0 => s.onSym
+private abbrev crTrunc {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) α
+  | 0 => s.onTrunc
+private abbrev crVar {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) α
+  | 0 => s.onVar
+private abbrev crKem {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) α
+  | 0 => s.onKemPk | 1 => s.onKemEncap | 2 => s.onKemSS | 3 => s.onKemRej
+private abbrev crSig {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) α
+  | 0 => s.onVk | 1 => s.onSign
+private abbrev crSpqr {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) α
+  | 0 => s.onSpqrInit | 1 => s.onSpqrSendSt | 2 => s.onSpqrSendKey
+  | 3 => s.onSpqrSendMsg | 4 => s.onSpqrRecvSt | 5 => s.onSpqrRecvKey
+  | 6 => s.onSpqrChainKey
+private abbrev crTrWire {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) α
+  | 0 => s.onTrWire
 
-private abbrev depthFn : DY.Bytes.Function Nat := DY.Bytes.PartialFunction.combine depthAllFuns
+private abbrev crAll {α : Type} (s : ComposedRecSpec α) :
+    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) α
+  | 0 => s.onRand
+  | 1 => DY.Bytes.PartialFunction.combine (crLit s)
+  | 2 => DY.Bytes.PartialFunction.combine (crConcat s)
+  | 3 => DY.Bytes.PartialFunction.combine (crDh s)
+  | 4 => DY.Bytes.PartialFunction.combine (crKdf s)
+  | 5 => DY.Bytes.PartialFunction.combine (crSym s)
+  | 6 => DY.Bytes.PartialFunction.combine (crTrunc s)
+  | 7 => DY.Bytes.PartialFunction.combine (crVar s)
+  | 8 => DY.Bytes.PartialFunction.combine (crKem s)
+  | 9 => DY.Bytes.PartialFunction.combine (crSig s)
+  | 10 => DY.Bytes.PartialFunction.combine (crSpqr s)
+  | 11 => DY.Bytes.PartialFunction.combine (crTrWire s)
 
-/-- Positive structural depth (`≥ 1`) of a composed `DY.Bytes` term. -/
-def termDepth (t : DY.Bytes) : Nat := t.rec depthFn
+private abbrev composedRecFn {α : Type} (s : ComposedRecSpec α) : DY.Bytes.Function α :=
+  DY.Bytes.PartialFunction.combine (crAll s)
 
-section DepthUnfold
+/-- Evaluates a `ComposedRecSpec` on a composed `DY.Bytes` term. -/
+def composedRec {α : Type} (s : ComposedRecSpec α) (t : DY.Bytes) : α :=
+  t.rec (composedRecFn s)
+
+section ComposedRecUnfold
 unseal DY.Bytes
 
-private theorem rec_eq_depthFn {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
-    (pf : DY.Bytes.PartialFunction F Nat) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf depthFn := by
+private theorem rec_eq_composedRec {α : Type} (s : ComposedRecSpec α)
+    {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+    (pf : DY.Bytes.PartialFunction F α) (x : F DY.Bytes)
+    (hsub : DY.Bytes.SubFunction pf (composedRecFn s) := by
       refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [depthFn, depthAllFuns, depthLitFuns, depthConcatFuns,
-        depthDhFuns, depthKdfFuns, depthSymFuns, depthTruncFuns, depthVarFuns, depthKemFuns,
-        depthSigFuns, depthSpqrFuns, depthTrWireFuns, DY.Bytes.PartialFunction.combine_eq]
+      simp -failIfUnchanged only [composedRecFn, crAll, crLit, crConcat, crDh, crKdf,
+        crSym, crTrunc, crVar, crKem, crSig, crSpqr, crTrWire,
+        DY.Bytes.PartialFunction.combine_eq]
       rfl) :
-    termDepth (DY.BytesView.pack x) = pf x (fun y _ => termDepth y) :=
-  @DY.Bytes.rec_eq _ F _ _ Nat pf depthFn hsub x
+    composedRec s (DY.BytesView.pack x) = pf x (fun y _ => composedRec s y) :=
+  @DY.Bytes.rec_eq _ F _ _ α pf (composedRecFn s) hsub x
 
-theorem termDepth_rand (x : DY.Random.Random DY.Bytes) : termDepth x.pack = 1 :=
-  rec_eq_depthFn depthRand x
+theorem pack_concat (x : DY.Concat.Concat.SubF DY.Bytes) :
+    x.pack = DY.Concat.concat x.lhs x.rhs := rfl
+theorem pack_dhPk (x : DY.DiffieHellman.DhPk.SubF DY.Bytes) :
+    x.pack = DY.DiffieHellman.dhPk x.sk := rfl
+theorem pack_kdf (x : DY.KdfExtract.KdfExtract.SubF DY.Bytes) :
+    x.pack = DY.KdfExtract.kdfExtract x.salt x.ikm := rfl
+theorem pack_sym (x : DY.SymEnc.Enc.SubF DY.Bytes) :
+    x.pack = DY.SymEnc.symEnc x.key x.iv x.msg := rfl
+theorem pack_trunc (x : DY.Trunc.Trunc8.SubF DY.Bytes) :
+    x.pack = DY.Trunc.trunc8 x.input := rfl
+theorem pack_kemPk (x : DY.PQKem.Pk.SubF DY.Bytes) :
+    x.pack = DY.PQKem.kemPk x.sk := rfl
+theorem pack_vk (x : DY.Signature.Vk.SubF DY.Bytes) :
+    x.pack = DY.Signature.vk x.sk := rfl
 
-theorem termDepth_lit (x : DY.Literal.Literal.SubF DY.Bytes) : termDepth x.pack = 1 :=
-  rec_eq_depthFn depthLit x
+local macro "def_crec_pack " n:ident "(" ty:term ")" f:ident : command => `(
+  theorem $n {α : Type} (s : ComposedRecSpec α) (x : $ty) :
+      composedRec s x.pack = s.$f x (fun y _ => composedRec s y) :=
+    rec_eq_composedRec s s.$f x)
 
+def_crec_pack composedRec_rand (DY.Random.Random DY.Bytes) onRand
+def_crec_pack composedRec_lit (DY.Literal.Literal.SubF DY.Bytes) onLit
+theorem composedRec_concat {α : Type} (s : ComposedRecSpec α) (l r : DY.Bytes) :
+    composedRec s (DY.Concat.concat l r) =
+      s.onConcat { lhs := l, rhs := r } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onConcat { lhs := l, rhs := r }
+theorem composedRec_dhPk {α : Type} (s : ComposedRecSpec α) (k : DY.Bytes) :
+    composedRec s (DY.DiffieHellman.dhPk k) =
+      s.onDhPk { sk := k } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onDhPk { sk := k }
+def_crec_pack composedRec_dh_pack (DY.DiffieHellman.Dh.SubF DY.Bytes) onDh
+theorem composedRec_kdf {α : Type} (s : ComposedRecSpec α) (a b : DY.Bytes) :
+    composedRec s (DY.KdfExtract.kdfExtract a b) =
+      s.onKdf { salt := a, ikm := b } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onKdf { salt := a, ikm := b }
+theorem composedRec_sym {α : Type} (s : ComposedRecSpec α) (k i m : DY.Bytes) :
+    composedRec s (DY.SymEnc.symEnc k i m) =
+      s.onSym { key := k, iv := i, msg := m } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onSym { key := k, iv := i, msg := m }
+theorem composedRec_trunc {α : Type} (s : ComposedRecSpec α) (a : DY.Bytes) :
+    composedRec s (DY.Trunc.trunc8 a) =
+      s.onTrunc { input := a } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onTrunc { input := a }
+def_crec_pack composedRec_var (DY.X25519.Variant.SubF DY.Bytes) onVar
+theorem composedRec_kemPk {α : Type} (s : ComposedRecSpec α) (k : DY.Bytes) :
+    composedRec s (DY.PQKem.kemPk k) =
+      s.onKemPk { sk := k } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onKemPk { sk := k }
+def_crec_pack composedRec_kemEncap (DY.PQKem.Encap.SubF DY.Bytes) onKemEncap
+def_crec_pack composedRec_kemSS (DY.PQKem.SharedSecret.SubF DY.Bytes) onKemSS
+def_crec_pack composedRec_kemRej (DY.PQKem.RejKey.SubF DY.Bytes) onKemRej
+theorem composedRec_vk {α : Type} (s : ComposedRecSpec α) (k : DY.Bytes) :
+    composedRec s (DY.Signature.vk k) =
+      s.onVk { sk := k } (fun y _ => composedRec s y) :=
+  rec_eq_composedRec s s.onVk { sk := k }
+def_crec_pack composedRec_sign (DY.Signature.Sign.SubF DY.Bytes) onSign
+def_crec_pack composedRec_spqrInit (DY.Spqr.InitState.SubF DY.Bytes) onSpqrInit
+def_crec_pack composedRec_spqrSendSt (DY.Spqr.SendState.SubF DY.Bytes) onSpqrSendSt
+def_crec_pack composedRec_spqrSendKey (DY.Spqr.SendKey.SubF DY.Bytes) onSpqrSendKey
+def_crec_pack composedRec_spqrSendMsg (DY.Spqr.SendMsg.SubF DY.Bytes) onSpqrSendMsg
+def_crec_pack composedRec_spqrRecvSt (DY.Spqr.RecvState.SubF DY.Bytes) onSpqrRecvSt
+def_crec_pack composedRec_spqrRecvKey (DY.Spqr.RecvKey.SubF DY.Bytes) onSpqrRecvKey
+def_crec_pack composedRec_spqrChainKey (DY.Spqr.ChainKey.SubF DY.Bytes) onSpqrChainKey
+def_crec_pack composedRec_trWire (DY.TrWire.TrWireMsg.SubF DY.Bytes) onTrWire
+
+end ComposedRecUnfold
+
+/-- Predicate specification defaulting every constructor to structural conjunction of children. -/
+structure ComposedPredSpec extends ComposedRecSpec Prop where
+  onRand := fun _ _ => True
+  onLit := fun _ _ => True
+  onConcat := fun x rec => rec x.lhs ∧ rec x.rhs
+  onDhPk := fun x rec => rec x.sk
+  onDh := fun x rec => rec x.pk ∧ rec x.sk
+  onKdf := fun x rec => rec x.salt ∧ rec x.ikm
+  onSym := fun x rec => rec x.key ∧ rec x.iv ∧ rec x.msg
+  onTrunc := fun x rec => rec x.input
+  onVar := fun x rec => rec x.key
+  onKemPk := fun x rec => rec x.sk
+  onKemEncap := fun x rec => rec x.pk ∧ rec x.entropy
+  onKemSS := fun x rec => rec x.pk ∧ rec x.entropy
+  onKemRej := fun x rec => rec x.sk ∧ rec x.cipher
+  onVk := fun x rec => rec x.sk
+  onSign := fun x rec => rec x.sk ∧ rec x.nonce ∧ rec x.msg
+  onSpqrInit := fun x rec => rec x.authKey ∧ rec x.params
+  onSpqrSendSt := fun x rec => rec x.st ∧ rec x.coins
+  onSpqrSendKey := fun x rec => rec x.st ∧ rec x.coins
+  onSpqrSendMsg := fun x rec => rec x.st ∧ rec x.coins
+  onSpqrRecvSt := fun x rec => rec x.st ∧ rec x.msg
+  onSpqrRecvKey := fun x rec => rec x.st ∧ rec x.msg
+  onSpqrChainKey := fun x rec => rec x.authKey ∧ rec x.params ∧ rec x.idx
+  onTrWire := fun x rec => rec x.senderRatchetKey ∧ rec x.ciphertext ∧ rec x.pqRatchet
+
+@[expose] def composedPred (s : ComposedPredSpec) (t : DY.Bytes) : Prop :=
+  composedRec s.toComposedRecSpec t
+
+/-- Homomorphism specification defaulting every constructor to structural reconstruction. -/
+structure ComposedHomSpec extends ComposedRecSpec DY.Bytes where
+  onRand := fun x _ => x.pack
+  onLit := fun x _ => x.pack
+  onConcat := fun x rec => DY.Concat.concat (rec x.lhs) (rec x.rhs)
+  onDhPk := fun x rec => DY.DiffieHellman.dhPk (rec x.sk)
+  onDh := fun x rec => DY.DiffieHellman.dh (rec x.pk) (rec x.sk)
+  onKdf := fun x rec => DY.KdfExtract.kdfExtract (rec x.salt) (rec x.ikm)
+  onSym := fun x rec => DY.SymEnc.symEnc (rec x.key) (rec x.iv) (rec x.msg)
+  onTrunc := fun x rec => DY.Trunc.trunc8 (rec x.input)
+  onVar := fun x rec => ({ x with key := rec x.key } : DY.X25519.Variant.SubF DY.Bytes).pack
+  onKemPk := fun x rec => DY.PQKem.kemPk (rec x.sk)
+  onKemEncap := fun x rec =>
+    ({ pk := rec x.pk, entropy := rec x.entropy } : DY.PQKem.Encap.SubF DY.Bytes).pack
+  onKemSS := fun x rec =>
+    ({ pk := rec x.pk, entropy := rec x.entropy } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack
+  onKemRej := fun x rec =>
+    ({ sk := rec x.sk, cipher := rec x.cipher } : DY.PQKem.RejKey.SubF DY.Bytes).pack
+  onVk := fun x rec => DY.Signature.vk (rec x.sk)
+  onSign := fun x rec => DY.Signature.sign (rec x.sk) (rec x.nonce) (rec x.msg)
+  onSpqrInit := fun x rec =>
+    ({ authKey := rec x.authKey, params := rec x.params } : DY.Spqr.InitState.SubF DY.Bytes).pack
+  onSpqrSendSt := fun x rec =>
+    ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendState.SubF DY.Bytes).pack
+  onSpqrSendKey := fun x rec =>
+    ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendKey.SubF DY.Bytes).pack
+  onSpqrSendMsg := fun x rec =>
+    ({ st := rec x.st, coins := rec x.coins } : DY.Spqr.SendMsg.SubF DY.Bytes).pack
+  onSpqrRecvSt := fun x rec =>
+    ({ st := rec x.st, msg := rec x.msg } : DY.Spqr.RecvState.SubF DY.Bytes).pack
+  onSpqrRecvKey := fun x rec =>
+    ({ st := rec x.st, msg := rec x.msg } : DY.Spqr.RecvKey.SubF DY.Bytes).pack
+  onSpqrChainKey := fun x rec =>
+    ({ authKey := rec x.authKey, params := rec x.params, idx := rec x.idx } :
+      DY.Spqr.ChainKey.SubF DY.Bytes).pack
+  onTrWire := fun x rec =>
+    ({ x with
+        senderRatchetKey := rec x.senderRatchetKey,
+        ciphertext := rec x.ciphertext,
+        pqRatchet := rec x.pqRatchet } : DY.TrWire.TrWireMsg.SubF DY.Bytes).pack
+
+@[expose] def composedHom (s : ComposedHomSpec) (t : DY.Bytes) : DY.Bytes :=
+  composedRec s.toComposedRecSpec t
+
+/-! ## 3. Shared Constructor Index (`ctorIdx`) & `view?` Inversion -/
+
+private def ctorIdxSpec : ComposedRecSpec Nat where
+  onRand _ _ := 0
+  onLit _ _ := 1
+  onConcat _ _ := 2
+  onDhPk _ _ := 3
+  onDh _ _ := 4
+  onKdf _ _ := 5
+  onSym _ _ := 6
+  onTrunc _ _ := 7
+  onVar _ _ := 8
+  onKemPk _ _ := 9
+  onKemEncap _ _ := 10
+  onKemSS _ _ := 11
+  onKemRej _ _ := 12
+  onVk _ _ := 13
+  onSign _ _ := 14
+  onSpqrInit _ _ := 15
+  onSpqrSendSt _ _ := 16
+  onSpqrSendKey _ _ := 17
+  onSpqrSendMsg _ _ := 18
+  onSpqrRecvSt _ _ := 19
+  onSpqrRecvKey _ _ := 20
+  onSpqrChainKey _ _ := 21
+  onTrWire _ _ := 22
+
+/-- Top-level constructor index (`0..22`) of a composed `DY.Bytes` term. -/
+def ctorIdx (t : DY.Bytes) : Nat := composedRec ctorIdxSpec t
+
+local macro "def_cidx " n:ident "(" ty:term ")" k:num f:ident : command => `(
+  theorem $n (x : $ty) : ctorIdx x.pack = $k := $f ctorIdxSpec x)
+local macro "def_cidx1 " n:ident "(" ty:term ")" k:num a:ident f:ident : command => `(
+  theorem $n (x : $ty) : ctorIdx x.pack = $k := $f ctorIdxSpec x.$a)
+local macro "def_cidx2 " n:ident "(" ty:term ")" k:num a:ident b:ident f:ident : command => `(
+  theorem $n (x : $ty) : ctorIdx x.pack = $k := $f ctorIdxSpec x.$a x.$b)
+local macro "def_cidx3 " n:ident "(" ty:term ")" k:num a:ident b:ident c:ident f:ident : command => `(
+  theorem $n (x : $ty) : ctorIdx x.pack = $k := $f ctorIdxSpec x.$a x.$b x.$c)
+
+def_cidx ctorIdx_rand (DY.Random.Random DY.Bytes) 0 composedRec_rand
+def_cidx ctorIdx_lit (DY.Literal.Literal.SubF DY.Bytes) 1 composedRec_lit
+def_cidx2 ctorIdx_concat (DY.Concat.Concat.SubF DY.Bytes) 2 lhs rhs composedRec_concat
+def_cidx1 ctorIdx_dhPk (DY.DiffieHellman.DhPk.SubF DY.Bytes) 3 sk composedRec_dhPk
+def_cidx ctorIdx_dh (DY.DiffieHellman.Dh.SubF DY.Bytes) 4 composedRec_dh_pack
+def_cidx2 ctorIdx_kdf (DY.KdfExtract.KdfExtract.SubF DY.Bytes) 5 salt ikm composedRec_kdf
+def_cidx3 ctorIdx_sym (DY.SymEnc.Enc.SubF DY.Bytes) 6 key iv msg composedRec_sym
+def_cidx1 ctorIdx_trunc (DY.Trunc.Trunc8.SubF DY.Bytes) 7 input composedRec_trunc
+def_cidx ctorIdx_var (DY.X25519.Variant.SubF DY.Bytes) 8 composedRec_var
+def_cidx1 ctorIdx_kemPk (DY.PQKem.Pk.SubF DY.Bytes) 9 sk composedRec_kemPk
+def_cidx ctorIdx_kemEncap (DY.PQKem.Encap.SubF DY.Bytes) 10 composedRec_kemEncap
+def_cidx ctorIdx_kemSS (DY.PQKem.SharedSecret.SubF DY.Bytes) 11 composedRec_kemSS
+def_cidx ctorIdx_kemRej (DY.PQKem.RejKey.SubF DY.Bytes) 12 composedRec_kemRej
+def_cidx1 ctorIdx_vk (DY.Signature.Vk.SubF DY.Bytes) 13 sk composedRec_vk
+def_cidx ctorIdx_sign (DY.Signature.Sign.SubF DY.Bytes) 14 composedRec_sign
+def_cidx ctorIdx_spqrInit (DY.Spqr.InitState.SubF DY.Bytes) 15 composedRec_spqrInit
+def_cidx ctorIdx_spqrSendSt (DY.Spqr.SendState.SubF DY.Bytes) 16 composedRec_spqrSendSt
+def_cidx ctorIdx_spqrSendKey (DY.Spqr.SendKey.SubF DY.Bytes) 17 composedRec_spqrSendKey
+def_cidx ctorIdx_spqrSendMsg (DY.Spqr.SendMsg.SubF DY.Bytes) 18 composedRec_spqrSendMsg
+def_cidx ctorIdx_spqrRecvSt (DY.Spqr.RecvState.SubF DY.Bytes) 19 composedRec_spqrRecvSt
+def_cidx ctorIdx_spqrRecvKey (DY.Spqr.RecvKey.SubF DY.Bytes) 20 composedRec_spqrRecvKey
+def_cidx ctorIdx_spqrChainKey (DY.Spqr.ChainKey.SubF DY.Bytes) 21 composedRec_spqrChainKey
+def_cidx ctorIdx_trWire (DY.TrWire.TrWireMsg.SubF DY.Bytes) 22 composedRec_trWire
+
+theorem ctorIdx_dh_fun (p s : DY.Bytes) : ctorIdx (DY.DiffieHellman.dh p s) = 4 := by
+  simp only [DY.DiffieHellman.dh]
+  cases p.view? DY.DiffieHellman.DhPk.SubF with
+  | none => exact ctorIdx_dh _
+  | some _ => dsimp only; split <;> exact ctorIdx_dh _
+
+/-- Named `ctorIdx → (t.view? F).isSome = true` witnesses for all 23 constructors. -/
+structure CtorIdxInv (t : DY.Bytes) : Prop where
+  rand : ctorIdx t = 0 → (t.view? DY.Random.Random).isSome = true
+  lit : ctorIdx t = 1 → (t.view? DY.Literal.Literal.SubF).isSome = true
+  concat : ctorIdx t = 2 → (t.view? DY.Concat.Concat.SubF).isSome = true
+  dhPk : ctorIdx t = 3 → (t.view? DY.DiffieHellman.DhPk.SubF).isSome = true
+  dh : ctorIdx t = 4 → (t.view? DY.DiffieHellman.Dh.SubF).isSome = true
+  kdf : ctorIdx t = 5 → (t.view? DY.KdfExtract.KdfExtract.SubF).isSome = true
+  sym : ctorIdx t = 6 → (t.view? DY.SymEnc.Enc.SubF).isSome = true
+  trunc : ctorIdx t = 7 → (t.view? DY.Trunc.Trunc8.SubF).isSome = true
+  var : ctorIdx t = 8 → (t.view? DY.X25519.Variant.SubF).isSome = true
+  kemPk : ctorIdx t = 9 → (t.view? DY.PQKem.Pk.SubF).isSome = true
+  kemEncap : ctorIdx t = 10 → (t.view? DY.PQKem.Encap.SubF).isSome = true
+  kemSS : ctorIdx t = 11 → (t.view? DY.PQKem.SharedSecret.SubF).isSome = true
+  kemRej : ctorIdx t = 12 → (t.view? DY.PQKem.RejKey.SubF).isSome = true
+  vk : ctorIdx t = 13 → (t.view? DY.Signature.Vk.SubF).isSome = true
+  sign : ctorIdx t = 14 → (t.view? DY.Signature.Sign.SubF).isSome = true
+  spqrInit : ctorIdx t = 15 → (t.view? DY.Spqr.InitState.SubF).isSome = true
+  spqrSendSt : ctorIdx t = 16 → (t.view? DY.Spqr.SendState.SubF).isSome = true
+  spqrSendKey : ctorIdx t = 17 → (t.view? DY.Spqr.SendKey.SubF).isSome = true
+  spqrSendMsg : ctorIdx t = 18 → (t.view? DY.Spqr.SendMsg.SubF).isSome = true
+  spqrRecvSt : ctorIdx t = 19 → (t.view? DY.Spqr.RecvState.SubF).isSome = true
+  spqrRecvKey : ctorIdx t = 20 → (t.view? DY.Spqr.RecvKey.SubF).isSome = true
+  spqrChainKey : ctorIdx t = 21 → (t.view? DY.Spqr.ChainKey.SubF).isSome = true
+  trWire : ctorIdx t = 22 → (t.view? DY.TrWire.TrWireMsg.SubF).isSome = true
+
+theorem ctorIdx_inv (t : DY.Bytes) : CtorIdxInv t := by
+  refine composedBytes_ind (P := CtorIdxInv)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  all_goals
+    intros x
+    try intros _
+    try intros _
+    try intros _
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    all_goals
+      intro h
+      first
+      | (rw [DY.BytesView.view_pack]; rfl)
+      | (simp only [ctorIdx_rand, ctorIdx_lit, ctorIdx_concat, ctorIdx_dhPk, ctorIdx_dh,
+          ctorIdx_kdf, ctorIdx_sym, ctorIdx_trunc, ctorIdx_var, ctorIdx_kemPk,
+          ctorIdx_kemEncap, ctorIdx_kemSS, ctorIdx_kemRej, ctorIdx_vk, ctorIdx_sign,
+          ctorIdx_spqrInit, ctorIdx_spqrSendSt, ctorIdx_spqrSendKey, ctorIdx_spqrSendMsg,
+          ctorIdx_spqrRecvSt, ctorIdx_spqrRecvKey, ctorIdx_spqrChainKey,
+          ctorIdx_trWire] at h; cases h)
+
+theorem exists_pack_of_view?_isSome {F : Type → Type} [DY.SubBytesFunctor F]
+    [DY.BytesFunctor.Has F] {t : DY.Bytes} (h : (t.view? F).isSome = true) :
+    ∃ x : F DY.Bytes, t = DY.BytesView.pack x := by
+  cases hv : t.view? F with
+  | none => rw [hv] at h; cases h
+  | some x =>
+    have hp := DY.Bytes.pack_view? F t
+    rw [hv] at hp
+    exact ⟨x, hp.symm⟩
+
+theorem view?_eq_map_of_ctorIdx {F : Type → Type} [DY.SubBytesFunctor F]
+    [DY.BytesFunctor.Has F] (k : Nat)
+    (hCtor : ∀ x : F DY.Bytes, ctorIdx (DY.BytesView.pack x) = k)
+    (hInv : ∀ t : DY.Bytes, ctorIdx t = k → (t.view? F).isSome = true)
+    (fn : DY.Bytes → DY.Bytes) (hPres : ∀ t, ctorIdx (fn t) = ctorIdx t)
+    (g : F DY.Bytes → F DY.Bytes)
+    (hPack : ∀ x : F DY.Bytes, fn (DY.BytesView.pack x) = DY.BytesView.pack (g x))
+    (t : DY.Bytes) :
+    (fn t).view? F = (t.view? F).map g := by
+  cases hv : t.view? F with
+  | some x =>
+    have hp := DY.Bytes.pack_view? F t
+    rw [hv] at hp
+    rw [← hp, hPack, DY.BytesView.view_pack]
+    rfl
+  | none =>
+    cases hv' : (fn t).view? F with
+    | none => rfl
+    | some y =>
+      have hp := DY.Bytes.pack_view? F (fn t)
+      rw [hv'] at hp
+      have hc : ctorIdx t = k := by rw [← hPres t, ← hp, hCtor]
+      have hs := hInv t hc
+      rw [hv] at hs
+      cases hs
+
+theorem isSome_view?_of_ctorIdx {F : Type → Type} [DY.SubBytesFunctor F]
+    [DY.BytesFunctor.Has F] (k : Nat)
+    (hCtor : ∀ x : F DY.Bytes, ctorIdx (DY.BytesView.pack x) = k)
+    (hInv : ∀ t : DY.Bytes, ctorIdx t = k → (t.view? F).isSome = true)
+    (fn : DY.Bytes → DY.Bytes) (hPres : ∀ t, ctorIdx (fn t) = ctorIdx t) (t : DY.Bytes) :
+    ((fn t).view? F).isSome = (t.view? F).isSome := by
+  have hiff : ∀ u : DY.Bytes, (u.view? F).isSome = true ↔ ctorIdx u = k := by
+    intro u
+    constructor
+    · intro hs
+      obtain ⟨x, rfl⟩ := exists_pack_of_view?_isSome hs
+      exact hCtor x
+    · exact hInv u
+  apply Bool.eq_iff_iff.mpr
+  rw [hiff, hiff, hPres]
+
+/-! ## 4. Structural Depth (`termDepth : DY.Bytes → Nat`) -/
+
+private def depthSpec : ComposedRecSpec Nat where
+  onRand _ _ := 1
+  onLit _ _ := 1
+  onConcat x rec := 1 + max (rec x.lhs) (rec x.rhs)
+  onDhPk x rec := 1 + rec x.sk
+  onDh x rec := 1 + max (rec x.pk) (rec x.sk)
+  onKdf x rec := 1 + max (rec x.salt) (rec x.ikm)
+  onSym x rec := 1 + max (rec x.key) (max (rec x.iv) (rec x.msg))
+  onTrunc x rec := 1 + rec x.input
+  onVar x rec := 1 + rec x.key
+  onKemPk x rec := 1 + rec x.sk
+  onKemEncap x rec := 1 + max (rec x.pk) (rec x.entropy)
+  onKemSS x rec := 1 + max (rec x.pk) (rec x.entropy)
+  onKemRej x rec := 1 + max (rec x.sk) (rec x.cipher)
+  onVk x rec := 1 + rec x.sk
+  onSign x rec := 1 + max (rec x.sk) (max (rec x.nonce) (rec x.msg))
+  onSpqrInit x rec := 1 + max (rec x.authKey) (rec x.params)
+  onSpqrSendSt x rec := 1 + max (rec x.st) (rec x.coins)
+  onSpqrSendKey x rec := 1 + max (rec x.st) (rec x.coins)
+  onSpqrSendMsg x rec := 1 + max (rec x.st) (rec x.coins)
+  onSpqrRecvSt x rec := 1 + max (rec x.st) (rec x.msg)
+  onSpqrRecvKey x rec := 1 + max (rec x.st) (rec x.msg)
+  onSpqrChainKey x rec := 1 + max (rec x.authKey) (max (rec x.params) (rec x.idx))
+  onTrWire x rec := 1 + max (rec x.senderRatchetKey) (max (rec x.ciphertext) (rec x.pqRatchet))
+
+/-- Positive structural depth (`≥ 1`) of a composed `DY.Bytes` term. -/
+def termDepth (t : DY.Bytes) : Nat := composedRec depthSpec t
+
+local macro "def_td0 " n:ident "(" ty:term ")" f:ident : command => `(
+  theorem $n (x : $ty) : termDepth x.pack = 1 := $f depthSpec x)
+local macro "def_td1 " n:ident "(" ty:term ")" a:ident f:ident : command => `(
+  theorem $n (x : $ty) : termDepth x.pack = 1 + termDepth x.$a := $f depthSpec x)
+local macro "def_td2 " n:ident "(" ty:term ")" a:ident b:ident f:ident : command => `(
+  theorem $n (x : $ty) : termDepth x.pack = 1 + max (termDepth x.$a) (termDepth x.$b) :=
+    $f depthSpec x)
+local macro "def_td3 " n:ident "(" ty:term ")" a:ident b:ident c:ident f:ident : command => `(
+  theorem $n (x : $ty) :
+      termDepth x.pack = 1 + max (termDepth x.$a) (max (termDepth x.$b) (termDepth x.$c)) :=
+    $f depthSpec x)
+
+def_td0 termDepth_rand (DY.Random.Random DY.Bytes) composedRec_rand
+def_td0 termDepth_lit (DY.Literal.Literal.SubF DY.Bytes) composedRec_lit
 theorem termDepth_concat (l r : DY.Bytes) :
     termDepth (DY.Concat.concat l r) = 1 + max (termDepth l) (termDepth r) :=
-  rec_eq_depthFn depthConcat { lhs := l, rhs := r }
-
+  composedRec_concat depthSpec l r
 theorem termDepth_dhPk (s : DY.Bytes) :
     termDepth (DY.DiffieHellman.dhPk s) = 1 + termDepth s :=
-  rec_eq_depthFn depthDhPk { sk := s }
-
-theorem termDepth_dh_pack (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.pk) (termDepth x.sk) :=
-  rec_eq_depthFn depthDh x
-
+  composedRec_dhPk depthSpec s
+def_td2 termDepth_dh_pack (DY.DiffieHellman.Dh.SubF DY.Bytes) pk sk composedRec_dh_pack
 theorem termDepth_kdf (s i : DY.Bytes) :
     termDepth (DY.KdfExtract.kdfExtract s i) = 1 + max (termDepth s) (termDepth i) :=
-  rec_eq_depthFn depthKdf { salt := s, ikm := i }
-
+  composedRec_kdf depthSpec s i
 theorem termDepth_sym (k i m : DY.Bytes) :
-    termDepth (DY.SymEnc.symEnc k i m) = 1 + max (termDepth k) (max (termDepth i) (termDepth m)) :=
-  rec_eq_depthFn depthSym { key := k, iv := i, msg := m }
-
+    termDepth (DY.SymEnc.symEnc k i m) =
+      1 + max (termDepth k) (max (termDepth i) (termDepth m)) :=
+  composedRec_sym depthSpec k i m
 theorem termDepth_trunc (a : DY.Bytes) :
     termDepth (DY.Trunc.trunc8 a) = 1 + termDepth a :=
-  rec_eq_depthFn depthTrunc { input := a }
-
-theorem termDepth_var (x : DY.X25519.Variant.SubF DY.Bytes) :
-    termDepth x.pack = 1 + termDepth x.key :=
-  rec_eq_depthFn depthVar x
-
+  composedRec_trunc depthSpec a
+def_td1 termDepth_var (DY.X25519.Variant.SubF DY.Bytes) key composedRec_var
 theorem termDepth_kemPk (s : DY.Bytes) :
     termDepth (DY.PQKem.kemPk s) = 1 + termDepth s :=
-  rec_eq_depthFn depthKemPk { sk := s }
-
-theorem termDepth_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.pk) (termDepth x.entropy) :=
-  rec_eq_depthFn depthKemEncap x
-
-theorem termDepth_kemSS (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.pk) (termDepth x.entropy) :=
-  rec_eq_depthFn depthKemSS x
-
-theorem termDepth_kemRej (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.sk) (termDepth x.cipher) :=
-  rec_eq_depthFn depthKemRej x
-
+  composedRec_kemPk depthSpec s
+def_td2 termDepth_kemEncap (DY.PQKem.Encap.SubF DY.Bytes) pk entropy composedRec_kemEncap
+def_td2 termDepth_kemSS (DY.PQKem.SharedSecret.SubF DY.Bytes) pk entropy composedRec_kemSS
+def_td2 termDepth_kemRej (DY.PQKem.RejKey.SubF DY.Bytes) sk cipher composedRec_kemRej
 theorem termDepth_vk (s : DY.Bytes) :
     termDepth (DY.Signature.vk s) = 1 + termDepth s :=
-  rec_eq_depthFn depthVk { sk := s }
-
-theorem termDepth_sign (x : DY.Signature.Sign.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.sk) (max (termDepth x.nonce) (termDepth x.msg)) :=
-  rec_eq_depthFn depthSign x
-
-theorem termDepth_spqrInit (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.authKey) (termDepth x.params) :=
-  rec_eq_depthFn depthSpqrInit x
-
-theorem termDepth_spqrSendSt (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.st) (termDepth x.coins) :=
-  rec_eq_depthFn depthSpqrSendSt x
-
-theorem termDepth_spqrSendKey (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.st) (termDepth x.coins) :=
-  rec_eq_depthFn depthSpqrSendKey x
-
-theorem termDepth_spqrSendMsg (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.st) (termDepth x.coins) :=
-  rec_eq_depthFn depthSpqrSendMsg x
-
-theorem termDepth_spqrRecvSt (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.st) (termDepth x.msg) :=
-  rec_eq_depthFn depthSpqrRecvSt x
-
-theorem termDepth_spqrRecvKey (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.st) (termDepth x.msg) :=
-  rec_eq_depthFn depthSpqrRecvKey x
-
-theorem termDepth_spqrChainKey (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    termDepth x.pack = 1 + max (termDepth x.authKey) (max (termDepth x.params) (termDepth x.idx)) :=
-  rec_eq_depthFn depthSpqrChainKey x
-
-theorem termDepth_trWire (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    termDepth x.pack =
-      1 + max (termDepth x.senderRatchetKey) (max (termDepth x.ciphertext) (termDepth x.pqRatchet)) :=
-  rec_eq_depthFn depthTrWire x
-
-end DepthUnfold
+  composedRec_vk depthSpec s
+def_td3 termDepth_sign (DY.Signature.Sign.SubF DY.Bytes) sk nonce msg composedRec_sign
+def_td2 termDepth_spqrInit (DY.Spqr.InitState.SubF DY.Bytes) authKey params composedRec_spqrInit
+def_td2 termDepth_spqrSendSt (DY.Spqr.SendState.SubF DY.Bytes) st coins composedRec_spqrSendSt
+def_td2 termDepth_spqrSendKey (DY.Spqr.SendKey.SubF DY.Bytes) st coins composedRec_spqrSendKey
+def_td2 termDepth_spqrSendMsg (DY.Spqr.SendMsg.SubF DY.Bytes) st coins composedRec_spqrSendMsg
+def_td2 termDepth_spqrRecvSt (DY.Spqr.RecvState.SubF DY.Bytes) st msg composedRec_spqrRecvSt
+def_td2 termDepth_spqrRecvKey (DY.Spqr.RecvKey.SubF DY.Bytes) st msg composedRec_spqrRecvKey
+def_td3 termDepth_spqrChainKey (DY.Spqr.ChainKey.SubF DY.Bytes)
+  authKey params idx composedRec_spqrChainKey
+def_td3 termDepth_trWire (DY.TrWire.TrWireMsg.SubF DY.Bytes)
+  senderRatchetKey ciphertext pqRatchet composedRec_trWire
 
 theorem termDepth_pos (t : DY.Bytes) : 1 ≤ termDepth t := by
-  refine composedBytes_ind (P := fun t => 1 ≤ termDepth t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; rw [termDepth_rand]; omega
-  · intro x; rw [termDepth_lit]; omega
-  · intro x _ _; change 1 ≤ termDepth (DY.Concat.concat x.lhs x.rhs); rw [termDepth_concat]; omega
-  · intro x _; change 1 ≤ termDepth (DY.DiffieHellman.dhPk x.sk); rw [termDepth_dhPk]; omega
-  · intro x _ _; rw [termDepth_dh_pack]; omega
-  · intro x _ _; change 1 ≤ termDepth (DY.KdfExtract.kdfExtract x.salt x.ikm); rw [termDepth_kdf]; omega
-  · intro x _ _ _; change 1 ≤ termDepth (DY.SymEnc.symEnc x.key x.iv x.msg); rw [termDepth_sym]; omega
-  · intro x _; change 1 ≤ termDepth (DY.Trunc.trunc8 x.input); rw [termDepth_trunc]; omega
-  · intro x _; rw [termDepth_var]; omega
-  · intro x _; change 1 ≤ termDepth (DY.PQKem.kemPk x.sk); rw [termDepth_kemPk]; omega
-  · intro x _ _; rw [termDepth_kemEncap]; omega
-  · intro x _ _; rw [termDepth_kemSS]; omega
-  · intro x _ _; rw [termDepth_kemRej]; omega
-  · intro x _; change 1 ≤ termDepth (DY.Signature.vk x.sk); rw [termDepth_vk]; omega
-  · intro x _ _ _; rw [termDepth_sign]; omega
-  · intro x _ _; rw [termDepth_spqrInit]; omega
-  · intro x _ _; rw [termDepth_spqrSendSt]; omega
-  · intro x _ _; rw [termDepth_spqrSendKey]; omega
-  · intro x _ _; rw [termDepth_spqrSendMsg]; omega
-  · intro x _ _; rw [termDepth_spqrRecvSt]; omega
-  · intro x _ _; rw [termDepth_spqrRecvKey]; omega
-  · intro x _ _ _; rw [termDepth_spqrChainKey]; omega
-  · intro x _ _ _; rw [termDepth_trWire]; omega
+  refine composedBytes_ind (P := fun t => 1 ≤ termDepth t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  all_goals
+    intros
+    simp only [pack_concat, pack_dhPk, pack_kdf, pack_sym, pack_trunc, pack_kemPk, pack_vk,
+      termDepth_rand, termDepth_lit, termDepth_concat, termDepth_dhPk, termDepth_dh_pack,
+      termDepth_kdf, termDepth_sym, termDepth_trunc, termDepth_var, termDepth_kemPk,
+      termDepth_kemEncap, termDepth_kemSS, termDepth_kemRej, termDepth_vk, termDepth_sign,
+      termDepth_spqrInit, termDepth_spqrSendSt, termDepth_spqrSendKey, termDepth_spqrSendMsg,
+      termDepth_spqrRecvSt, termDepth_spqrRecvKey, termDepth_spqrChainKey, termDepth_trWire]
+    omega
 
-/-! ## 3. Basic `gamma` and `length` Helpers for `litOf` and `concat` -/
+/-! ## 5. Basic `gamma` and `length` Helpers for `litOf` and `concat` -/
 
 section GammaUnfold
 unseal DY.Bytes
@@ -562,22 +735,7 @@ theorem litOf_ne_concat (v : HwBytes) (l r : DY.Bytes) :
   exact DY.BytesView.pack_ne_pack_of_proj_none
     (F1 := DY.Literal.Literal.SubF) (F2 := DY.Concat.Concat.SubF) h
 
-theorem literalToBytes_ne_concat (b : ByteArray) (l r : DY.Bytes) :
-    DY.Literal.literalToBytes b ≠ DY.Concat.concat l r := by
-  intro h
-  exact DY.BytesView.pack_ne_pack_of_proj_none
-    (F1 := DY.Literal.Literal.SubF) (F2 := DY.Concat.Concat.SubF) h
-
-theorem bytesToLiteral_concat (l r : DY.Bytes) :
-    DY.Literal.bytesToLiteral (DY.Concat.concat l r) = none := by
-  have h := DY.Literal.literalToBytes_bytesToLiteral (DY.Concat.concat l r)
-  cases hb : DY.Literal.bytesToLiteral (DY.Concat.concat l r) with
-  | none => rfl
-  | some b =>
-    rw [hb] at h
-    exact absurd h.symm (literalToBytes_ne_concat b l r)
-
-/-! ## 4. Injective Zero-Byte Encodings (`zeroPad`, `zeroList`, `zeroTree`, `tagTerm`) -/
+/-! ## 6. Injective Zero-Byte Encodings (`zeroPad`, `zeroList`, `zeroTree`, `tagTerm`) -/
 
 /-- `n`-deep left-nested empty-literal concatenation (`gamma = []`, `length = 0`,
 `termDepth = n + 1`, `AttackerKnows = True`). -/
@@ -598,7 +756,7 @@ theorem zeroPad_attackerKnows (tr : ExecTrace) : ∀ n, (zeroPad n).AttackerKnow
   | 0 => attackerKnows_litOf tr []
   | n + 1 => attackerKnows_concat (zeroPad_attackerKnows tr n) (attackerKnows_litOf tr [])
 
-theorem zeroPad_termDepth : ∀ n, termDepth (zeroPad n) = n + 1
+private theorem zeroPad_termDepth : ∀ n, termDepth (zeroPad n) = n + 1
   | 0 => termDepth_lit _
   | n + 1 => by
     simp only [zeroPad, termDepth_concat, zeroPad_termDepth n]
@@ -618,28 +776,10 @@ theorem zeroPad_inj : ∀ {m n : Nat}, zeroPad m = zeroPad n → m = n
   | [] => litOf []
   | n :: ns => DY.Concat.concat (DY.Concat.concat (litOf []) (zeroPad n)) (zeroList ns)
 
-theorem zeroList_gamma (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    ∀ ns, gamma interp S g (zeroList ns) = []
-  | [] => gamma_litOf interp S g []
-  | n :: ns => by
-    simp [zeroList, gamma_concat, gamma_litOf, zeroPad_gamma, zeroList_gamma interp S g ns]
-
-theorem zeroList_length : ∀ ns, (zeroList ns).length = 0
-  | [] => by simp [zeroList, length_litOf]
-  | n :: ns => by
-    simp [zeroList, DY.Concat.length_concat, length_litOf, zeroPad_length, zeroList_length ns]
-
-theorem zeroList_attackerKnows (tr : ExecTrace) : ∀ ns, (zeroList ns).AttackerKnows tr
-  | [] => attackerKnows_litOf tr []
-  | n :: ns =>
-    attackerKnows_concat
-      (attackerKnows_concat (attackerKnows_litOf tr []) (zeroPad_attackerKnows tr n))
-      (zeroList_attackerKnows tr ns)
-
-theorem zeroList_inj : ∀ {xs ys : List Nat}, zeroList xs = zeroList ys → xs = ys
+private theorem zeroList_inj : ∀ {xs ys : List Nat}, zeroList xs = zeroList ys → xs = ys
   | [], [], _ => rfl
-  | [], y :: ys, h => nomatch litOf_ne_concat [] _ _ h
-  | x :: xs, [], h => nomatch litOf_ne_concat [] _ _ h.symm
+  | [], _ :: _, h => nomatch litOf_ne_concat [] _ _ h
+  | _ :: _, [], h => nomatch litOf_ne_concat [] _ _ h.symm
   | x :: xs, y :: ys, h => by
     obtain ⟨hl, hr⟩ := concat_inj h
     obtain ⟨_, hxy⟩ := concat_inj hl
@@ -650,31 +790,11 @@ theorem zeroList_inj : ∀ {xs ys : List Nat}, zeroList xs = zeroList ys → xs 
   | [] => litOf []
   | xs :: xss => DY.Concat.concat (DY.Concat.concat (litOf []) (zeroList xs)) (zeroListList xss)
 
-theorem zeroListList_gamma (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    ∀ xss, gamma interp S g (zeroListList xss) = []
-  | [] => gamma_litOf interp S g []
-  | xs :: xss => by
-    simp [zeroListList, gamma_concat, gamma_litOf, zeroList_gamma,
-      zeroListList_gamma interp S g xss]
-
-theorem zeroListList_length : ∀ xss, (zeroListList xss).length = 0
-  | [] => by simp [zeroListList, length_litOf]
-  | xs :: xss => by
-    simp [zeroListList, DY.Concat.length_concat, length_litOf, zeroList_length,
-      zeroListList_length xss]
-
-theorem zeroListList_attackerKnows (tr : ExecTrace) :
-    ∀ xss, (zeroListList xss).AttackerKnows tr
-  | [] => attackerKnows_litOf tr []
-  | xs :: xss =>
-    attackerKnows_concat
-      (attackerKnows_concat (attackerKnows_litOf tr []) (zeroList_attackerKnows tr xs))
-      (zeroListList_attackerKnows tr xss)
-
-theorem zeroListList_inj : ∀ {xs ys : List (List Nat)}, zeroListList xs = zeroListList ys → xs = ys
+private theorem zeroListList_inj :
+    ∀ {xs ys : List (List Nat)}, zeroListList xs = zeroListList ys → xs = ys
   | [], [], _ => rfl
-  | [], y :: ys, h => nomatch litOf_ne_concat [] _ _ h
-  | x :: xs, [], h => nomatch litOf_ne_concat [] _ _ h.symm
+  | [], _ :: _, h => nomatch litOf_ne_concat [] _ _ h
+  | _ :: _, [], h => nomatch litOf_ne_concat [] _ _ h.symm
   | x :: xs, y :: ys, h => by
     obtain ⟨hl, hr⟩ := concat_inj h
     obtain ⟨_, hxy⟩ := concat_inj hl
@@ -682,237 +802,109 @@ theorem zeroListList_inj : ∀ {xs ys : List (List Nat)}, zeroListList xs = zero
 
 private def zeroNode0 (tag : Nat) (hdr : DY.Bytes) : DY.Bytes :=
   DY.Concat.concat (zeroPad tag) hdr
-
 private def zeroNode1 (tag : Nat) (hdr a : DY.Bytes) : DY.Bytes :=
   DY.Concat.concat (zeroPad tag) (DY.Concat.concat hdr a)
-
 private def zeroNode2 (tag : Nat) (hdr a b : DY.Bytes) : DY.Bytes :=
   DY.Concat.concat (zeroPad tag) (DY.Concat.concat hdr (DY.Concat.concat a b))
-
 private def zeroNode3 (tag : Nat) (hdr a b c : DY.Bytes) : DY.Bytes :=
   DY.Concat.concat (zeroPad tag)
     (DY.Concat.concat hdr (DY.Concat.concat a (DY.Concat.concat b c)))
 
-private def ztRand : DY.Bytes.PartialFunction DY.Random.Random DY.Bytes :=
-  fun x _ => zeroNode0 0 (zeroList [x.timestamp, x.size])
-private def ztLit : DY.Bytes.PartialFunction DY.Literal.Literal.SubF DY.Bytes :=
-  fun x _ => zeroNode0 1 (zeroList (x.lit.data.toList.map UInt8.toNat))
-private def ztConcat : DY.Bytes.PartialFunction DY.Concat.Concat.SubF DY.Bytes :=
-  fun x rec => zeroNode2 2 (litOf []) (rec x.lhs) (rec x.rhs)
-private def ztDhPk : DY.Bytes.PartialFunction DY.DiffieHellman.DhPk.SubF DY.Bytes :=
-  fun x rec => zeroNode1 3 (litOf []) (rec x.sk)
-private def ztDh : DY.Bytes.PartialFunction DY.DiffieHellman.Dh.SubF DY.Bytes :=
-  fun x rec => zeroNode2 4 (litOf []) (rec x.pk) (rec x.sk)
-private def ztKdf : DY.Bytes.PartialFunction DY.KdfExtract.KdfExtract.SubF DY.Bytes :=
-  fun x rec => zeroNode2 5 (litOf []) (rec x.salt) (rec x.ikm)
-private def ztSym : DY.Bytes.PartialFunction DY.SymEnc.Enc.SubF DY.Bytes :=
-  fun x rec => zeroNode3 6 (litOf []) (rec x.key) (rec x.iv) (rec x.msg)
-private def ztTrunc : DY.Bytes.PartialFunction DY.Trunc.Trunc8.SubF DY.Bytes :=
-  fun x rec => zeroNode1 7 (litOf []) (rec x.input)
-private def ztVar : DY.Bytes.PartialFunction DY.X25519.Variant.SubF DY.Bytes :=
-  fun x rec => zeroNode1 8 (zeroList [x.variation.val, x.torsion.val]) (rec x.key)
-private def ztKemPk : DY.Bytes.PartialFunction DY.PQKem.Pk.SubF DY.Bytes :=
-  fun x rec => zeroNode1 9 (litOf []) (rec x.sk)
-private def ztKemEncap : DY.Bytes.PartialFunction DY.PQKem.Encap.SubF DY.Bytes :=
-  fun x rec => zeroNode2 10 (litOf []) (rec x.pk) (rec x.entropy)
-private def ztKemSS : DY.Bytes.PartialFunction DY.PQKem.SharedSecret.SubF DY.Bytes :=
-  fun x rec => zeroNode2 11 (litOf []) (rec x.pk) (rec x.entropy)
-private def ztKemRej : DY.Bytes.PartialFunction DY.PQKem.RejKey.SubF DY.Bytes :=
-  fun x rec => zeroNode2 12 (litOf []) (rec x.sk) (rec x.cipher)
-private def ztVk : DY.Bytes.PartialFunction DY.Signature.Vk.SubF DY.Bytes :=
-  fun x rec => zeroNode1 13 (litOf []) (rec x.sk)
-private def ztSign : DY.Bytes.PartialFunction DY.Signature.Sign.SubF DY.Bytes :=
-  fun x rec => zeroNode3 14 (litOf []) (rec x.sk) (rec x.nonce) (rec x.msg)
-private def ztSpqrInit : DY.Bytes.PartialFunction DY.Spqr.InitState.SubF DY.Bytes :=
-  fun x rec => zeroNode2 15 (litOf []) (rec x.authKey) (rec x.params)
-private def ztSpqrSendSt : DY.Bytes.PartialFunction DY.Spqr.SendState.SubF DY.Bytes :=
-  fun x rec => zeroNode2 16 (litOf []) (rec x.st) (rec x.coins)
-private def ztSpqrSendKey : DY.Bytes.PartialFunction DY.Spqr.SendKey.SubF DY.Bytes :=
-  fun x rec => zeroNode2 17 (litOf []) (rec x.st) (rec x.coins)
-private def ztSpqrSendMsg : DY.Bytes.PartialFunction DY.Spqr.SendMsg.SubF DY.Bytes :=
-  fun x rec => zeroNode2 18 (litOf []) (rec x.st) (rec x.coins)
-private def ztSpqrRecvSt : DY.Bytes.PartialFunction DY.Spqr.RecvState.SubF DY.Bytes :=
-  fun x rec => zeroNode2 19 (litOf []) (rec x.st) (rec x.msg)
-private def ztSpqrRecvKey : DY.Bytes.PartialFunction DY.Spqr.RecvKey.SubF DY.Bytes :=
-  fun x rec => zeroNode2 20 (litOf []) (rec x.st) (rec x.msg)
-private def ztSpqrChainKey : DY.Bytes.PartialFunction DY.Spqr.ChainKey.SubF DY.Bytes :=
-  fun x rec => zeroNode3 21 (litOf []) (rec x.authKey) (rec x.params) (rec x.idx)
-private def ztTrWire : DY.Bytes.PartialFunction DY.TrWire.TrWireMsg.SubF DY.Bytes :=
-  fun x rec =>
+private abbrev zeroTreeSpec : ComposedRecSpec DY.Bytes where
+  onRand x _ := zeroNode0 0 (zeroList [x.timestamp, x.size])
+  onLit x _ := zeroNode0 1 (zeroList (x.lit.data.toList.map UInt8.toNat))
+  onConcat x rec := zeroNode2 2 (litOf []) (rec x.lhs) (rec x.rhs)
+  onDhPk x rec := zeroNode1 3 (litOf []) (rec x.sk)
+  onDh x rec := zeroNode2 4 (litOf []) (rec x.pk) (rec x.sk)
+  onKdf x rec := zeroNode2 5 (litOf []) (rec x.salt) (rec x.ikm)
+  onSym x rec := zeroNode3 6 (litOf []) (rec x.key) (rec x.iv) (rec x.msg)
+  onTrunc x rec := zeroNode1 7 (litOf []) (rec x.input)
+  onVar x rec := zeroNode1 8 (zeroList [x.variation.val, x.torsion.val]) (rec x.key)
+  onKemPk x rec := zeroNode1 9 (litOf []) (rec x.sk)
+  onKemEncap x rec := zeroNode2 10 (litOf []) (rec x.pk) (rec x.entropy)
+  onKemSS x rec := zeroNode2 11 (litOf []) (rec x.pk) (rec x.entropy)
+  onKemRej x rec := zeroNode2 12 (litOf []) (rec x.sk) (rec x.cipher)
+  onVk x rec := zeroNode1 13 (litOf []) (rec x.sk)
+  onSign x rec := zeroNode3 14 (litOf []) (rec x.sk) (rec x.nonce) (rec x.msg)
+  onSpqrInit x rec := zeroNode2 15 (litOf []) (rec x.authKey) (rec x.params)
+  onSpqrSendSt x rec := zeroNode2 16 (litOf []) (rec x.st) (rec x.coins)
+  onSpqrSendKey x rec := zeroNode2 17 (litOf []) (rec x.st) (rec x.coins)
+  onSpqrSendMsg x rec := zeroNode2 18 (litOf []) (rec x.st) (rec x.coins)
+  onSpqrRecvSt x rec := zeroNode2 19 (litOf []) (rec x.st) (rec x.msg)
+  onSpqrRecvKey x rec := zeroNode2 20 (litOf []) (rec x.st) (rec x.msg)
+  onSpqrChainKey x rec := zeroNode3 21 (litOf []) (rec x.authKey) (rec x.params) (rec x.idx)
+  onTrWire x rec :=
     zeroNode3 22
       (zeroListList (DY.TrWire.TrWireMsg.TrWireHeaderData.code
         (x.version, x.counter, x.previousCounter, x.encodingVariation)))
       (rec x.senderRatchetKey) (rec x.ciphertext) (rec x.pqRatchet)
 
-private abbrev zeroTreeLitFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Literal.SubF.internal id) DY.Bytes
-  | 0 => ztLit
-private abbrev zeroTreeConcatFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Concat.SubF.internal id) DY.Bytes
-  | 0 => ztConcat
-private abbrev zeroTreeDhFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.DiffieHellman.SubF.internal id) DY.Bytes
-  | 0 => ztDhPk
-  | 1 => ztDh
-private abbrev zeroTreeKdfFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.KdfExtract.SubF.internal id) DY.Bytes
-  | 0 => ztKdf
-private abbrev zeroTreeSymFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.SymEnc.SubF.internal id) DY.Bytes
-  | 0 => ztSym
-private abbrev zeroTreeTruncFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.Trunc.SubF.internal id) DY.Bytes
-  | 0 => ztTrunc
-private abbrev zeroTreeVarFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.X25519.SubF.internal id) DY.Bytes
-  | 0 => ztVar
-private abbrev zeroTreeKemFuns : (id : Fin 4) → DY.Bytes.PartialFunction (DY.PQKem.SubF.internal id) DY.Bytes
-  | 0 => ztKemPk
-  | 1 => ztKemEncap
-  | 2 => ztKemSS
-  | 3 => ztKemRej
-private abbrev zeroTreeSigFuns : (id : Fin 2) → DY.Bytes.PartialFunction (DY.Signature.SubF.internal id) DY.Bytes
-  | 0 => ztVk
-  | 1 => ztSign
-private abbrev zeroTreeSpqrFuns : (id : Fin 7) → DY.Bytes.PartialFunction (DY.Spqr.SubF.internal id) DY.Bytes
-  | 0 => ztSpqrInit
-  | 1 => ztSpqrSendSt
-  | 2 => ztSpqrSendKey
-  | 3 => ztSpqrSendMsg
-  | 4 => ztSpqrRecvSt
-  | 5 => ztSpqrRecvKey
-  | 6 => ztSpqrChainKey
-private abbrev zeroTreeTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.internal id) DY.Bytes
-  | 0 => ztTrWire
-
-private abbrev zeroTreeAllFuns :
-    (id : Fin 12) → DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) DY.Bytes
-  | 0 => ztRand
-  | 1 => DY.Bytes.PartialFunction.combine zeroTreeLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine zeroTreeConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine zeroTreeDhFuns
-  | 4 => DY.Bytes.PartialFunction.combine zeroTreeKdfFuns
-  | 5 => DY.Bytes.PartialFunction.combine zeroTreeSymFuns
-  | 6 => DY.Bytes.PartialFunction.combine zeroTreeTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine zeroTreeVarFuns
-  | 8 => DY.Bytes.PartialFunction.combine zeroTreeKemFuns
-  | 9 => DY.Bytes.PartialFunction.combine zeroTreeSigFuns
-  | 10 => DY.Bytes.PartialFunction.combine zeroTreeSpqrFuns
-  | 11 => DY.Bytes.PartialFunction.combine zeroTreeTrWireFuns
-
-private abbrev zeroTreeFn : DY.Bytes.Function DY.Bytes :=
-  DY.Bytes.PartialFunction.combine zeroTreeAllFuns
-
 /-- Globally injective zero-byte encoding of any `DY.Bytes` term (`gamma = []`, `length = 0`,
 unconditionally `AttackerKnows`). -/
-def zeroTree (t : DY.Bytes) : DY.Bytes := t.rec zeroTreeFn
+def zeroTree (t : DY.Bytes) : DY.Bytes := composedRec zeroTreeSpec t
 
-section ZeroTreeUnfold
-unseal DY.Bytes
+private theorem zeroTree_closed_nil {P : DY.Bytes → Prop}
+    (hnil : P (litOf []))
+    (hcat : ∀ l r, P l → P r → P (DY.Concat.concat l r))
+    (t : DY.Bytes) : P (zeroTree t) := by
+  have hpad : ∀ n, P (zeroPad n) := by
+    intro n; induction n with
+    | zero => exact hnil
+    | succ n ih => exact hcat _ _ ih hnil
+  have hlist : ∀ ns, P (zeroList ns) := by
+    intro ns; induction ns with
+    | nil => exact hnil
+    | cons n ns ih => exact hcat _ _ (hcat _ _ hnil (hpad n)) ih
+  have hll : ∀ xss, P (zeroListList xss) := by
+    intro xss; induction xss with
+    | nil => exact hnil
+    | cons xs xss ih => exact hcat _ _ (hcat _ _ hnil (hlist xs)) ih
+  have h0 : ∀ tag hdr, P hdr → P (zeroNode0 tag hdr) := fun tag _ h => hcat _ _ (hpad tag) h
+  have h1 : ∀ tag hdr a, P hdr → P a → P (zeroNode1 tag hdr a) :=
+    fun tag _ _ hh ha => hcat _ _ (hpad tag) (hcat _ _ hh ha)
+  have h2 : ∀ tag hdr a b, P hdr → P a → P b → P (zeroNode2 tag hdr a b) :=
+    fun tag _ _ _ hh ha hb => hcat _ _ (hpad tag) (hcat _ _ hh (hcat _ _ ha hb))
+  have h3 : ∀ tag hdr a b c, P hdr → P a → P b → P c → P (zeroNode3 tag hdr a b c) :=
+    fun tag _ _ _ _ hh ha hb hc => hcat _ _ (hpad tag) (hcat _ _ hh (hcat _ _ ha (hcat _ _ hb hc)))
+  refine composedBytes_ind (P := fun u => P (zeroTree u))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  all_goals
+    intros
+    simp only [zeroTree, pack_concat, pack_dhPk, pack_kdf, pack_sym, pack_trunc, pack_kemPk,
+      pack_vk, composedRec_rand, composedRec_lit, composedRec_concat, composedRec_dhPk,
+      composedRec_dh_pack, composedRec_kdf, composedRec_sym, composedRec_trunc, composedRec_var,
+      composedRec_kemPk, composedRec_kemEncap, composedRec_kemSS, composedRec_kemRej,
+      composedRec_vk, composedRec_sign, composedRec_spqrInit, composedRec_spqrSendSt,
+      composedRec_spqrSendKey, composedRec_spqrSendMsg, composedRec_spqrRecvSt,
+      composedRec_spqrRecvKey, composedRec_spqrChainKey, composedRec_trWire]
+    first
+    | exact h0 _ _ (hlist _)
+    | exact h1 _ _ _ (hlist _) ‹_›
+    | exact h1 _ _ _ hnil ‹_›
+    | exact h2 _ _ _ _ hnil ‹_› ‹_›
+    | exact h3 _ _ _ _ _ (hll _) ‹_› ‹_› ‹_›
+    | exact h3 _ _ _ _ _ hnil ‹_› ‹_› ‹_›
 
-private theorem rec_eq_zeroTreeFn {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
-    (pf : DY.Bytes.PartialFunction F DY.Bytes) (x : F DY.Bytes)
-    (hsub : DY.Bytes.SubFunction pf zeroTreeFn := by
-      refine @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => ?_⟩
-      simp -failIfUnchanged only [zeroTreeFn, zeroTreeAllFuns, zeroTreeLitFuns, zeroTreeConcatFuns,
-        zeroTreeDhFuns, zeroTreeKdfFuns, zeroTreeSymFuns, zeroTreeTruncFuns, zeroTreeVarFuns,
-        zeroTreeKemFuns, zeroTreeSigFuns, zeroTreeSpqrFuns, zeroTreeTrWireFuns,
-        DY.Bytes.PartialFunction.combine_eq]
-      rfl) :
-    zeroTree (DY.BytesView.pack x) = pf x (fun y _ => zeroTree y) :=
-  @DY.Bytes.rec_eq _ F _ _ DY.Bytes pf zeroTreeFn hsub x
+/-- Any property closed under `literalToBytes` and `DY.Concat.concat` holds for `zeroTree t`. -/
+theorem zeroTree_closed {P : DY.Bytes → Prop}
+    (hlit : ∀ b : ByteArray, P (DY.Literal.literalToBytes b))
+    (hcat : ∀ l r, P l → P r → P (DY.Concat.concat l r))
+    (t : DY.Bytes) : P (zeroTree t) :=
+  zeroTree_closed_nil (hlit _) hcat t
 
-private theorem zeroTree_rand (x : DY.Random.Random DY.Bytes) :
-    zeroTree x.pack = zeroNode0 0 (zeroList [x.timestamp, x.size]) :=
-  rec_eq_zeroTreeFn ztRand x
+theorem zeroTree_gamma (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (t : DY.Bytes) : gamma interp S g (zeroTree t) = [] :=
+  zeroTree_closed_nil (P := fun u => gamma interp S g u = [])
+    (gamma_litOf interp S g []) (fun l r hl hr => by rw [gamma_concat, hl, hr]; rfl) t
 
-private theorem zeroTree_lit (x : DY.Literal.Literal.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode0 1 (zeroList (x.lit.data.toList.map UInt8.toNat)) :=
-  rec_eq_zeroTreeFn ztLit x
+theorem zeroTree_length (t : DY.Bytes) : (zeroTree t).length = 0 :=
+  zeroTree_closed_nil (P := fun u => u.length = 0)
+    (length_litOf []) (fun l r hl hr => by rw [DY.Concat.length_concat, hl, hr]) t
 
-private theorem zeroTree_concat (x : DY.Concat.Concat.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 2 (litOf []) (zeroTree x.lhs) (zeroTree x.rhs) :=
-  rec_eq_zeroTreeFn ztConcat x
-
-private theorem zeroTree_dhPk (x : DY.DiffieHellman.DhPk.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode1 3 (litOf []) (zeroTree x.sk) :=
-  rec_eq_zeroTreeFn ztDhPk x
-
-private theorem zeroTree_dh (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 4 (litOf []) (zeroTree x.pk) (zeroTree x.sk) :=
-  rec_eq_zeroTreeFn ztDh x
-
-private theorem zeroTree_kdf (x : DY.KdfExtract.KdfExtract.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 5 (litOf []) (zeroTree x.salt) (zeroTree x.ikm) :=
-  rec_eq_zeroTreeFn ztKdf x
-
-private theorem zeroTree_sym (x : DY.SymEnc.Enc.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode3 6 (litOf []) (zeroTree x.key) (zeroTree x.iv) (zeroTree x.msg) :=
-  rec_eq_zeroTreeFn ztSym x
-
-private theorem zeroTree_trunc (x : DY.Trunc.Trunc8.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode1 7 (litOf []) (zeroTree x.input) :=
-  rec_eq_zeroTreeFn ztTrunc x
-
-private theorem zeroTree_var (x : DY.X25519.Variant.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode1 8 (zeroList [x.variation.val, x.torsion.val]) (zeroTree x.key) :=
-  rec_eq_zeroTreeFn ztVar x
-
-private theorem zeroTree_kemPk (x : DY.PQKem.Pk.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode1 9 (litOf []) (zeroTree x.sk) :=
-  rec_eq_zeroTreeFn ztKemPk x
-
-private theorem zeroTree_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 10 (litOf []) (zeroTree x.pk) (zeroTree x.entropy) :=
-  rec_eq_zeroTreeFn ztKemEncap x
-
-private theorem zeroTree_kemSS (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 11 (litOf []) (zeroTree x.pk) (zeroTree x.entropy) :=
-  rec_eq_zeroTreeFn ztKemSS x
-
-private theorem zeroTree_kemRej (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 12 (litOf []) (zeroTree x.sk) (zeroTree x.cipher) :=
-  rec_eq_zeroTreeFn ztKemRej x
-
-private theorem zeroTree_vk (x : DY.Signature.Vk.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode1 13 (litOf []) (zeroTree x.sk) :=
-  rec_eq_zeroTreeFn ztVk x
-
-private theorem zeroTree_sign (x : DY.Signature.Sign.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode3 14 (litOf []) (zeroTree x.sk) (zeroTree x.nonce) (zeroTree x.msg) :=
-  rec_eq_zeroTreeFn ztSign x
-
-private theorem zeroTree_spqrInit (x : DY.Spqr.InitState.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 15 (litOf []) (zeroTree x.authKey) (zeroTree x.params) :=
-  rec_eq_zeroTreeFn ztSpqrInit x
-
-private theorem zeroTree_spqrSendSt (x : DY.Spqr.SendState.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 16 (litOf []) (zeroTree x.st) (zeroTree x.coins) :=
-  rec_eq_zeroTreeFn ztSpqrSendSt x
-
-private theorem zeroTree_spqrSendKey (x : DY.Spqr.SendKey.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 17 (litOf []) (zeroTree x.st) (zeroTree x.coins) :=
-  rec_eq_zeroTreeFn ztSpqrSendKey x
-
-private theorem zeroTree_spqrSendMsg (x : DY.Spqr.SendMsg.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 18 (litOf []) (zeroTree x.st) (zeroTree x.coins) :=
-  rec_eq_zeroTreeFn ztSpqrSendMsg x
-
-private theorem zeroTree_spqrRecvSt (x : DY.Spqr.RecvState.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 19 (litOf []) (zeroTree x.st) (zeroTree x.msg) :=
-  rec_eq_zeroTreeFn ztSpqrRecvSt x
-
-private theorem zeroTree_spqrRecvKey (x : DY.Spqr.RecvKey.SubF DY.Bytes) :
-    zeroTree x.pack = zeroNode2 20 (litOf []) (zeroTree x.st) (zeroTree x.msg) :=
-  rec_eq_zeroTreeFn ztSpqrRecvKey x
-
-private theorem zeroTree_spqrChainKey (x : DY.Spqr.ChainKey.SubF DY.Bytes) :
-    zeroTree x.pack =
-      zeroNode3 21 (litOf []) (zeroTree x.authKey) (zeroTree x.params) (zeroTree x.idx) :=
-  rec_eq_zeroTreeFn ztSpqrChainKey x
-
-private theorem zeroTree_trWire (x : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    zeroTree x.pack =
-      zeroNode3 22
-        (zeroListList (DY.TrWire.TrWireMsg.TrWireHeaderData.code
-          (x.version, x.counter, x.previousCounter, x.encodingVariation)))
-        (zeroTree x.senderRatchetKey) (zeroTree x.ciphertext) (zeroTree x.pqRatchet) :=
-  rec_eq_zeroTreeFn ztTrWire x
-
-end ZeroTreeUnfold
+theorem zeroTree_attackerKnows (tr : ExecTrace) (t : DY.Bytes) :
+    (zeroTree t).AttackerKnows tr :=
+  zeroTree_closed_nil (P := fun u => u.AttackerKnows tr)
+    (attackerKnows_litOf tr []) (fun _ _ => attackerKnows_concat) t
 
 private theorem trWireHeaderData_code_inj
     {x y : DY.TrWire.TrWireMsg.TrWireHeaderData}
@@ -961,8 +953,7 @@ private theorem byteArray_ext_toNat {a b : ByteArray}
     (h : a.data.toList.map UInt8.toNat = b.data.toList.map UInt8.toNat) : a = b := by
   have hlist : a.data.toList = b.data.toList := by
     induction ha : a.data.toList generalizing a b with
-    | nil =>
-      rw [ha] at h; cases hb : b.data.toList <;> simp_all
+    | nil => rw [ha] at h; cases hb : b.data.toList <;> simp_all
     | cons x xs ih =>
       rw [ha] at h
       cases hb : b.data.toList with
@@ -974,375 +965,133 @@ private theorem byteArray_ext_toNat {a b : ByteArray}
         subst hxy
         have htl := @ih ⟨xs.toArray⟩ ⟨ys.toArray⟩ (by simpa using h.2) (by simp)
         simpa using htl
-  cases a; cases b
-  congr 1
-  exact Array.ext' hlist
+  cases a; cases b; congr 1; exact Array.ext' hlist
 
-theorem zeroTree_gamma (interp : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (t : DY.Bytes) : gamma interp S g (zeroTree t) = [] := by
-  refine composedBytes_ind (P := fun t => gamma interp S g (zeroTree t) = []) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; rw [zeroTree_rand]; simp [zeroNode0, gamma_concat, zeroPad_gamma, zeroList_gamma]
-  · intro x; rw [zeroTree_lit]; simp [zeroNode0, gamma_concat, zeroPad_gamma, zeroList_gamma]
-  · intro x h1 h2; rw [zeroTree_concat]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1; rw [zeroTree_dhPk]; simp [zeroNode1, gamma_concat, zeroPad_gamma, gamma_litOf, h1]
-  · intro x h1 h2; rw [zeroTree_dh]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kdf]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2 h3; rw [zeroTree_sym]; simp [zeroNode3, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2, h3]
-  · intro x h1; rw [zeroTree_trunc]; simp [zeroNode1, gamma_concat, zeroPad_gamma, gamma_litOf, h1]
-  · intro x h1; rw [zeroTree_var]; simp [zeroNode1, gamma_concat, zeroPad_gamma, zeroList_gamma, h1]
-  · intro x h1; rw [zeroTree_kemPk]; simp [zeroNode1, gamma_concat, zeroPad_gamma, gamma_litOf, h1]
-  · intro x h1 h2; rw [zeroTree_kemEncap]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kemSS]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kemRej]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1; rw [zeroTree_vk]; simp [zeroNode1, gamma_concat, zeroPad_gamma, gamma_litOf, h1]
-  · intro x h1 h2 h3; rw [zeroTree_sign]; simp [zeroNode3, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2, h3]
-  · intro x h1 h2; rw [zeroTree_spqrInit]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendSt]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendKey]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendMsg]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrRecvSt]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrRecvKey]; simp [zeroNode2, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2]
-  · intro x h1 h2 h3; rw [zeroTree_spqrChainKey]; simp [zeroNode3, gamma_concat, zeroPad_gamma, gamma_litOf, h1, h2, h3]
-  · intro x h1 h2 h3; rw [zeroTree_trWire]; simp [zeroNode3, gamma_concat, zeroPad_gamma, zeroListList_gamma, h1, h2, h3]
-
-theorem zeroTree_length (t : DY.Bytes) : (zeroTree t).length = 0 := by
-  refine composedBytes_ind (P := fun t => (zeroTree t).length = 0) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; rw [zeroTree_rand]; simp [zeroNode0, DY.Concat.length_concat, zeroPad_length, zeroList_length]
-  · intro x; rw [zeroTree_lit]; simp [zeroNode0, DY.Concat.length_concat, zeroPad_length, zeroList_length]
-  · intro x h1 h2; rw [zeroTree_concat]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1; rw [zeroTree_dhPk]; simp [zeroNode1, DY.Concat.length_concat, zeroPad_length, length_litOf, h1]
-  · intro x h1 h2; rw [zeroTree_dh]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kdf]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2 h3; rw [zeroTree_sym]; simp [zeroNode3, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2, h3]
-  · intro x h1; rw [zeroTree_trunc]; simp [zeroNode1, DY.Concat.length_concat, zeroPad_length, length_litOf, h1]
-  · intro x h1; rw [zeroTree_var]; simp [zeroNode1, DY.Concat.length_concat, zeroPad_length, zeroList_length, h1]
-  · intro x h1; rw [zeroTree_kemPk]; simp [zeroNode1, DY.Concat.length_concat, zeroPad_length, length_litOf, h1]
-  · intro x h1 h2; rw [zeroTree_kemEncap]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kemSS]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_kemRej]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1; rw [zeroTree_vk]; simp [zeroNode1, DY.Concat.length_concat, zeroPad_length, length_litOf, h1]
-  · intro x h1 h2 h3; rw [zeroTree_sign]; simp [zeroNode3, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2, h3]
-  · intro x h1 h2; rw [zeroTree_spqrInit]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendSt]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendKey]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrSendMsg]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrRecvSt]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2; rw [zeroTree_spqrRecvKey]; simp [zeroNode2, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2]
-  · intro x h1 h2 h3; rw [zeroTree_spqrChainKey]; simp [zeroNode3, DY.Concat.length_concat, zeroPad_length, length_litOf, h1, h2, h3]
-  · intro x h1 h2 h3; rw [zeroTree_trWire]; simp [zeroNode3, DY.Concat.length_concat, zeroPad_length, zeroListList_length, h1, h2, h3]
-
-theorem zeroTree_attackerKnows (tr : ExecTrace) (t : DY.Bytes) : (zeroTree t).AttackerKnows tr := by
-  have h0 : ∀ tag hdr, hdr.AttackerKnows tr → (zeroNode0 tag hdr).AttackerKnows tr := fun tag hdr h =>
-    attackerKnows_concat (zeroPad_attackerKnows tr tag) h
-  have h1 : ∀ tag hdr a, hdr.AttackerKnows tr → a.AttackerKnows tr →
-      (zeroNode1 tag hdr a).AttackerKnows tr := fun tag hdr a hh ha =>
-    attackerKnows_concat (zeroPad_attackerKnows tr tag) (attackerKnows_concat hh ha)
-  have h2 : ∀ tag hdr a b, hdr.AttackerKnows tr → a.AttackerKnows tr → b.AttackerKnows tr →
-      (zeroNode2 tag hdr a b).AttackerKnows tr := fun tag hdr a b hh ha hb =>
-    attackerKnows_concat (zeroPad_attackerKnows tr tag)
-      (attackerKnows_concat hh (attackerKnows_concat ha hb))
-  have h3 : ∀ tag hdr a b c, hdr.AttackerKnows tr → a.AttackerKnows tr → b.AttackerKnows tr →
-      c.AttackerKnows tr → (zeroNode3 tag hdr a b c).AttackerKnows tr := fun tag hdr a b c hh ha hb hc =>
-    attackerKnows_concat (zeroPad_attackerKnows tr tag)
-      (attackerKnows_concat hh (attackerKnows_concat ha (attackerKnows_concat hb hc)))
-  have hnil := attackerKnows_litOf tr []
-  refine composedBytes_ind (P := fun t => (zeroTree t).AttackerKnows tr) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; rw [zeroTree_rand]; exact h0 _ _ (zeroList_attackerKnows tr _)
-  · intro x; rw [zeroTree_lit]; exact h0 _ _ (zeroList_attackerKnows tr _)
-  · intro x ha hb; rw [zeroTree_concat]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha; rw [zeroTree_dhPk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb; rw [zeroTree_dh]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kdf]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb hc; rw [zeroTree_sym]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha; rw [zeroTree_trunc]; exact h1 _ _ _ hnil ha
-  · intro x ha; rw [zeroTree_var]; exact h1 _ _ _ (zeroList_attackerKnows tr _) ha
-  · intro x ha; rw [zeroTree_kemPk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb; rw [zeroTree_kemEncap]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kemSS]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kemRej]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha; rw [zeroTree_vk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb hc; rw [zeroTree_sign]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha hb; rw [zeroTree_spqrInit]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendSt]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendKey]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendMsg]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrRecvSt]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrRecvKey]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb hc; rw [zeroTree_spqrChainKey]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha hb hc; rw [zeroTree_trWire]; exact h3 _ _ _ _ _ (zeroListList_attackerKnows tr _) ha hb hc
-
-/-- Any property closed under `literalToBytes` and `DY.Concat.concat` holds for `zeroTree t`. -/
-theorem zeroTree_closed {P : DY.Bytes → Prop}
-    (hlit : ∀ b : ByteArray, P (DY.Literal.literalToBytes b))
-    (hcat : ∀ l r, P l → P r → P (DY.Concat.concat l r))
-    (t : DY.Bytes) : P (zeroTree t) := by
-  have hnil : P (litOf []) := hlit _
-  have hpad : ∀ n, P (zeroPad n) := by
-    intro n; induction n with
-    | zero => exact hnil
-    | succ n ih => exact hcat _ _ ih hnil
-  have hlist : ∀ ns, P (zeroList ns) := by
-    intro ns; induction ns with
-    | nil => exact hnil
-    | cons n ns ih => exact hcat _ _ (hcat _ _ hnil (hpad n)) ih
-  have hll : ∀ xss, P (zeroListList xss) := by
-    intro xss; induction xss with
-    | nil => exact hnil
-    | cons xs xss ih => exact hcat _ _ (hcat _ _ hnil (hlist xs)) ih
-  have h0 : ∀ tag hdr, P hdr → P (zeroNode0 tag hdr) := fun tag _ h => hcat _ _ (hpad tag) h
-  have h1 : ∀ tag hdr a, P hdr → P a → P (zeroNode1 tag hdr a) :=
-    fun tag _ _ hh ha => hcat _ _ (hpad tag) (hcat _ _ hh ha)
-  have h2 : ∀ tag hdr a b, P hdr → P a → P b → P (zeroNode2 tag hdr a b) :=
-    fun tag _ _ _ hh ha hb => hcat _ _ (hpad tag) (hcat _ _ hh (hcat _ _ ha hb))
-  have h3 : ∀ tag hdr a b c, P hdr → P a → P b → P c → P (zeroNode3 tag hdr a b c) :=
-    fun tag _ _ _ _ hh ha hb hc => hcat _ _ (hpad tag) (hcat _ _ hh (hcat _ _ ha (hcat _ _ hb hc)))
-  refine composedBytes_ind (P := fun u => P (zeroTree u))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; rw [zeroTree_rand]; exact h0 _ _ (hlist _)
-  · intro x; rw [zeroTree_lit]; exact h0 _ _ (hlist _)
-  · intro x ha hb; rw [zeroTree_concat]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha; rw [zeroTree_dhPk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb; rw [zeroTree_dh]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kdf]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb hc; rw [zeroTree_sym]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha; rw [zeroTree_trunc]; exact h1 _ _ _ hnil ha
-  · intro x ha; rw [zeroTree_var]; exact h1 _ _ _ (hlist _) ha
-  · intro x ha; rw [zeroTree_kemPk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb; rw [zeroTree_kemEncap]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kemSS]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_kemRej]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha; rw [zeroTree_vk]; exact h1 _ _ _ hnil ha
-  · intro x ha hb hc; rw [zeroTree_sign]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha hb; rw [zeroTree_spqrInit]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendSt]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendKey]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrSendMsg]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrRecvSt]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb; rw [zeroTree_spqrRecvKey]; exact h2 _ _ _ _ hnil ha hb
-  · intro x ha hb hc; rw [zeroTree_spqrChainKey]; exact h3 _ _ _ _ _ hnil ha hb hc
-  · intro x ha hb hc; rw [zeroTree_trWire]; exact h3 _ _ _ _ _ (hll _) ha hb hc
-
-private def zeroTreeTag (b : DY.Bytes) : Nat × DY.Bytes :=
+private def zeroTreeTag (b : DY.Bytes) : Nat :=
   match b.view? DY.Concat.Concat.SubF with
-  | some { lhs, rhs } => (termDepth lhs - 1, rhs)
-  | none => (99, b)
+  | some { lhs, .. } => termDepth lhs - 1
+  | none => 99
 
-private theorem zeroTreeTag_node0 (k : Nat) (h : DY.Bytes) :
-    zeroTreeTag (zeroNode0 k h) = (k, h) := by
-  simp [zeroTreeTag, zeroNode0, DY.Concat.concat, DY.BytesView.view_pack, zeroPad_termDepth]
+private theorem zeroTreeTag_concat (k : Nat) (rhs : DY.Bytes) :
+    zeroTreeTag (DY.Concat.concat (zeroPad k) rhs) = k := by
+  simp [zeroTreeTag, DY.Concat.concat, DY.BytesView.view_pack, zeroPad_termDepth]
 
-private theorem zeroTreeTag_node1 (k : Nat) (h a : DY.Bytes) :
-    zeroTreeTag (zeroNode1 k h a) = (k, DY.Concat.concat h a) := by
-  simp [zeroTreeTag, zeroNode1, DY.Concat.concat, DY.BytesView.view_pack, zeroPad_termDepth]
+private theorem zeroTreeTag_eq_ctorIdx (t : DY.Bytes) :
+    zeroTreeTag (zeroTree t) = ctorIdx t := by
+  refine composedBytes_ind (P := fun u => zeroTreeTag (zeroTree u) = ctorIdx u)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  all_goals
+    intros
+    simp only [ctorIdx_rand, ctorIdx_lit, ctorIdx_concat, ctorIdx_dhPk, ctorIdx_dh,
+      ctorIdx_kdf, ctorIdx_sym, ctorIdx_trunc, ctorIdx_var, ctorIdx_kemPk, ctorIdx_kemEncap,
+      ctorIdx_kemSS, ctorIdx_kemRej, ctorIdx_vk, ctorIdx_sign, ctorIdx_spqrInit,
+      ctorIdx_spqrSendSt, ctorIdx_spqrSendKey, ctorIdx_spqrSendMsg, ctorIdx_spqrRecvSt,
+      ctorIdx_spqrRecvKey, ctorIdx_spqrChainKey, ctorIdx_trWire]
+    simp only [zeroTree, pack_concat, pack_dhPk, pack_kdf, pack_sym, pack_trunc, pack_kemPk,
+      pack_vk, composedRec_rand, composedRec_lit, composedRec_concat, composedRec_dhPk,
+      composedRec_dh_pack, composedRec_kdf, composedRec_sym, composedRec_trunc, composedRec_var,
+      composedRec_kemPk, composedRec_kemEncap, composedRec_kemSS, composedRec_kemRej,
+      composedRec_vk, composedRec_sign, composedRec_spqrInit, composedRec_spqrSendSt,
+      composedRec_spqrSendKey, composedRec_spqrSendMsg, composedRec_spqrRecvSt,
+      composedRec_spqrRecvKey, composedRec_spqrChainKey, composedRec_trWire]
+    exact zeroTreeTag_concat _ _
 
-private theorem zeroTreeTag_node2 (k : Nat) (h a b : DY.Bytes) :
-    zeroTreeTag (zeroNode2 k h a b) = (k, DY.Concat.concat h (DY.Concat.concat a b)) := by
-  simp [zeroTreeTag, zeroNode2, DY.Concat.concat, DY.BytesView.view_pack, zeroPad_termDepth]
+private theorem zeroNode1_inj {k : Nat} {h₁ h₂ a₁ a₂ : DY.Bytes}
+    (h : zeroNode1 k h₁ a₁ = zeroNode1 k h₂ a₂) : h₁ = h₂ ∧ a₁ = a₂ :=
+  concat_inj (concat_inj h).2
 
-private theorem zeroTreeTag_node3 (k : Nat) (h a b c : DY.Bytes) :
-    zeroTreeTag (zeroNode3 k h a b c) =
-      (k, DY.Concat.concat h (DY.Concat.concat a (DY.Concat.concat b c))) := by
-  simp [zeroTreeTag, zeroNode3, DY.Concat.concat, DY.BytesView.view_pack, zeroPad_termDepth]
+private theorem zeroNode2_inj {k : Nat} {h₁ h₂ a₁ a₂ b₁ b₂ : DY.Bytes}
+    (h : zeroNode2 k h₁ a₁ b₁ = zeroNode2 k h₂ a₂ b₂) : h₁ = h₂ ∧ a₁ = a₂ ∧ b₁ = b₂ := by
+  obtain ⟨hh, hr⟩ := concat_inj (concat_inj h).2
+  exact ⟨hh, concat_inj hr⟩
 
-private def ZeroTreeCase (t : DY.Bytes) : Prop :=
-    (∃ x : DY.Random.Random DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (0, zeroList [x.timestamp, x.size])) ∨
-    (∃ x : DY.Literal.Literal.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (1, zeroList (x.lit.data.toList.map UInt8.toNat))) ∨
-    (∃ x : DY.Concat.Concat.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (2, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.lhs) (zeroTree x.rhs)))) ∨
-    (∃ x : DY.DiffieHellman.DhPk.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (3, DY.Concat.concat (litOf []) (zeroTree x.sk))) ∨
-    (∃ x : DY.DiffieHellman.Dh.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (4, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.pk) (zeroTree x.sk)))) ∨
-    (∃ x : DY.KdfExtract.KdfExtract.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (5, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.salt) (zeroTree x.ikm)))) ∨
-    (∃ x : DY.SymEnc.Enc.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (6, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.key) (DY.Concat.concat (zeroTree x.iv) (zeroTree x.msg))))) ∨
-    (∃ x : DY.Trunc.Trunc8.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (7, DY.Concat.concat (litOf []) (zeroTree x.input))) ∨
-    (∃ x : DY.X25519.Variant.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (8, DY.Concat.concat (zeroList [x.variation.val, x.torsion.val]) (zeroTree x.key))) ∨
-    (∃ x : DY.PQKem.Pk.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (9, DY.Concat.concat (litOf []) (zeroTree x.sk))) ∨
-    (∃ x : DY.PQKem.Encap.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (10, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.pk) (zeroTree x.entropy)))) ∨
-    (∃ x : DY.PQKem.SharedSecret.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (11, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.pk) (zeroTree x.entropy)))) ∨
-    (∃ x : DY.PQKem.RejKey.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (12, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.sk) (zeroTree x.cipher)))) ∨
-    (∃ x : DY.Signature.Vk.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (13, DY.Concat.concat (litOf []) (zeroTree x.sk))) ∨
-    (∃ x : DY.Signature.Sign.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (14, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.sk) (DY.Concat.concat (zeroTree x.nonce) (zeroTree x.msg))))) ∨
-    (∃ x : DY.Spqr.InitState.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (15, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.authKey) (zeroTree x.params)))) ∨
-    (∃ x : DY.Spqr.SendState.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (16, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.st) (zeroTree x.coins)))) ∨
-    (∃ x : DY.Spqr.SendKey.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (17, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.st) (zeroTree x.coins)))) ∨
-    (∃ x : DY.Spqr.SendMsg.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (18, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.st) (zeroTree x.coins)))) ∨
-    (∃ x : DY.Spqr.RecvState.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (19, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.st) (zeroTree x.msg)))) ∨
-    (∃ x : DY.Spqr.RecvKey.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (20, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.st) (zeroTree x.msg)))) ∨
-    (∃ x : DY.Spqr.ChainKey.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (21, DY.Concat.concat (litOf []) (DY.Concat.concat (zeroTree x.authKey) (DY.Concat.concat (zeroTree x.params) (zeroTree x.idx))))) ∨
-    (∃ x : DY.TrWire.TrWireMsg.SubF DY.Bytes, t = x.pack ∧ zeroTreeTag (zeroTree t) = (22, DY.Concat.concat (zeroListList (DY.TrWire.TrWireMsg.TrWireHeaderData.code (x.version, x.counter, x.previousCounter, x.encodingVariation))) (DY.Concat.concat (zeroTree x.senderRatchetKey) (DY.Concat.concat (zeroTree x.ciphertext) (zeroTree x.pqRatchet)))))
+private theorem zeroNode3_inj {k : Nat} {h₁ h₂ a₁ a₂ b₁ b₂ c₁ c₂ : DY.Bytes}
+    (h : zeroNode3 k h₁ a₁ b₁ c₁ = zeroNode3 k h₂ a₂ b₂ c₂) :
+    h₁ = h₂ ∧ a₁ = a₂ ∧ b₁ = b₂ ∧ c₁ = c₂ := by
+  obtain ⟨hh, hr1⟩ := concat_inj (concat_inj h).2
+  obtain ⟨ha, hr2⟩ := concat_inj hr1
+  exact ⟨hh, ha, concat_inj hr2⟩
 
-private theorem zeroTree_cases (t : DY.Bytes) : ZeroTreeCase t := by
-  refine composedBytes_ind (P := ZeroTreeCase) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
-  · intro x; exact Or.inl ⟨x, rfl, by rw [zeroTree_rand, zeroTreeTag_node0]⟩
-  · intro x; exact Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_lit, zeroTreeTag_node0]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_concat, zeroTreeTag_node2]⟩
-  · intro x _; exact Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_dhPk, zeroTreeTag_node1]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_dh, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_kdf, zeroTreeTag_node2]⟩
-  · intro x _ _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_sym, zeroTreeTag_node3]⟩
-  · intro x _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_trunc, zeroTreeTag_node1]⟩
-  · intro x _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_var, zeroTreeTag_node1]⟩
-  · intro x _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_kemPk, zeroTreeTag_node1]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_kemEncap, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_kemSS, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_kemRej, zeroTreeTag_node2]⟩
-  · intro x _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_vk, zeroTreeTag_node1]⟩
-  · intro x _ _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_sign, zeroTreeTag_node3]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrInit, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrSendSt, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrSendKey, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrSendMsg, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrRecvSt, zeroTreeTag_node2]⟩
-  · intro x _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrRecvKey, zeroTreeTag_node2]⟩
-  · intro x _ _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl ⟨x, rfl, by rw [zeroTree_spqrChainKey, zeroTreeTag_node3]⟩
-  · intro x _ _ _; exact Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr ⟨x, rfl, by rw [zeroTree_trWire, zeroTreeTag_node3]⟩
+private theorem zt_eq {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F]
+    {x : F DY.Bytes} {t₂ : DY.Bytes} {k : Nat} (h : zeroTree (DY.BytesView.pack x) = zeroTree t₂)
+    (hc1 : ctorIdx (DY.BytesView.pack x) = k)
+    (hinv : ctorIdx t₂ = k → (t₂.view? F).isSome = true)
+    (pf : DY.Bytes.PartialFunction F DY.Bytes)
+    (hrec : ∀ z : F DY.Bytes, zeroTree (DY.BytesView.pack z) = pf z (fun u _ => zeroTree u)) :
+    ∃ y : F DY.Bytes, t₂ = DY.BytesView.pack y ∧
+      pf x (fun u _ => zeroTree u) = pf y (fun u _ => zeroTree u) := by
+  obtain ⟨y, rfl⟩ := exists_pack_of_view?_isSome
+    (hinv (by rw [← zeroTreeTag_eq_ctorIdx, ← h, zeroTreeTag_eq_ctorIdx, hc1]))
+  exact ⟨y, rfl, by rw [← hrec x, ← hrec y]; exact h⟩
 
-private theorem zeroTree_inj_aux (t₁ : DY.Bytes) : ∀ t₂, zeroTree t₁ = zeroTree t₂ → t₁ = t₂ := by
-  have step : ∀ {t₁ t₂ : DY.Bytes} {k : Nat} {b : DY.Bytes},
-      zeroTreeTag (zeroTree t₁) = (k, b) →
-      zeroTree t₁ = zeroTree t₂ →
-      zeroTreeTag (zeroTree t₂) = (k, b) := fun h1 h => by rw [← h, h1]
-  refine composedBytes_ind (P := fun t₁ => ∀ t₂, zeroTree t₁ = zeroTree t₂ → t₁ = t₂)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t₁
+local macro "zt1 " c:ident f:ident onF:ident r:term : tactic => `(tactic| (
+  intro x ih1 t₂ h
+  obtain ⟨y, hy, h'⟩ := zt_eq h ($c x) (ctorIdx_inv t₂).$f zeroTreeSpec.$onF $r
+  subst hy; obtain ⟨_, ha⟩ := zeroNode1_inj h'
+  cases x; cases y; dsimp only at ha ih1; rw [ih1 _ ha]))
+
+local macro "zt2 " c:ident f:ident onF:ident r:term : tactic => `(tactic| (
+  intro x ih1 ih2 t₂ h
+  obtain ⟨y, hy, h'⟩ := zt_eq h ($c x) (ctorIdx_inv t₂).$f zeroTreeSpec.$onF $r
+  subst hy; obtain ⟨_, ha, hb⟩ := zeroNode2_inj h'
+  cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha, ih2 _ hb]))
+
+local macro "zt3 " c:ident f:ident onF:ident r:term : tactic => `(tactic| (
+  intro x ih1 ih2 ih3 t₂ h
+  obtain ⟨y, hy, h'⟩ := zt_eq h ($c x) (ctorIdx_inv t₂).$f zeroTreeSpec.$onF $r
+  subst hy; obtain ⟨_, ha, hb, hcc⟩ := zeroNode3_inj h'
+  cases x; cases y; dsimp only at ha hb hcc ih1 ih2 ih3; rw [ih1 _ ha, ih2 _ hb, ih3 _ hcc]))
+
+theorem zeroTree_inj {t₁ t₂ : DY.Bytes} (h : zeroTree t₁ = zeroTree t₂) : t₁ = t₂ := by
+  refine (composedBytes_ind (P := fun t₁ => ∀ t₂, zeroTree t₁ = zeroTree t₂ → t₁ = t₂)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t₁) t₂ h
   · intro x t₂ h
-    have h2 := step (by rw [zeroTree_rand, zeroTreeTag_node0]) h
-    rcases zeroTree_cases t₂ with ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    have hl := zeroList_inj h2.2; cases x; cases y; simp only [List.cons.injEq, and_true] at hl; rw [hl.1, hl.2]
+    obtain ⟨y, rfl, h'⟩ := zt_eq h (ctorIdx_rand x) (ctorIdx_inv t₂).rand zeroTreeSpec.onRand
+      (fun z => composedRec_rand zeroTreeSpec z)
+    have hl := zeroList_inj (concat_inj h').2
+    cases x; cases y; simp only [List.cons.injEq, and_true] at hl; rw [hl.1, hl.2]
   · intro x t₂ h
-    have h2 := step (by rw [zeroTree_lit, zeroTreeTag_node0]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    have hl := zeroList_inj h2.2; cases x; cases y; congr 1; congr 1; exact (byteArray_ext_toNat hl).symm
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_concat, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
+    obtain ⟨y, rfl, h'⟩ := zt_eq h (ctorIdx_lit x) (ctorIdx_inv t₂).lit zeroTreeSpec.onLit
+      (fun z => composedRec_lit zeroTreeSpec z)
+    have hl := zeroList_inj (concat_inj h').2
+    cases x; cases y; congr 1; congr 1; exact byteArray_ext_toNat hl
+  · zt2 ctorIdx_concat concat onConcat (fun z => composedRec_concat zeroTreeSpec z.lhs z.rhs)
+  · zt1 ctorIdx_dhPk dhPk onDhPk (fun z => composedRec_dhPk zeroTreeSpec z.sk)
+  · zt2 ctorIdx_dh dh onDh (fun z => composedRec_dh_pack zeroTreeSpec z)
+  · zt2 ctorIdx_kdf kdf onKdf (fun z => composedRec_kdf zeroTreeSpec z.salt z.ikm)
+  · zt3 ctorIdx_sym sym onSym (fun z => composedRec_sym zeroTreeSpec z.key z.iv z.msg)
+  · zt1 ctorIdx_trunc trunc onTrunc (fun z => composedRec_trunc zeroTreeSpec z.input)
   · intro x ih1 t₂ h
-    have h2 := step (by rw [zeroTree_dhPk, zeroTreeTag_node1]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, ha⟩ := concat_inj h2.2; cases x; cases y; dsimp only at ha ih1; rw [ih1 _ ha.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_dh, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_kdf, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 ih3 t₂ h
-    have h2 := step (by rw [zeroTree_sym, zeroTreeTag_node3]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hr2⟩ := concat_inj hr1; obtain ⟨hb, hc⟩ := concat_inj hr2
-    cases x; cases y; dsimp only at ha hb hc ih1 ih2 ih3; rw [ih1 _ ha.symm, ih2 _ hb.symm, ih3 _ hc.symm]
-  · intro x ih1 t₂ h
-    have h2 := step (by rw [zeroTree_trunc, zeroTreeTag_node1]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, ha⟩ := concat_inj h2.2; cases x; cases y; dsimp only at ha ih1; rw [ih1 _ ha.symm]
-  · intro x ih1 t₂ h
-    have h2 := step (by rw [zeroTree_var, zeroTreeTag_node1]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨hl1, ha⟩ := concat_inj h2.2; have hl := zeroList_inj hl1
+    obtain ⟨y, rfl, h'⟩ := zt_eq h (ctorIdx_var x) (ctorIdx_inv t₂).var zeroTreeSpec.onVar
+      (fun z => composedRec_var zeroTreeSpec z)
+    obtain ⟨hl1, ha⟩ := zeroNode1_inj h'
+    have hl := zeroList_inj hl1
     cases x; cases y; simp only [List.cons.injEq, and_true] at hl
-    dsimp only at ha ih1; rw [ih1 _ ha.symm, Fin.ext hl.1.symm, Fin.ext hl.2.symm]
-  · intro x ih1 t₂ h
-    have h2 := step (by rw [zeroTree_kemPk, zeroTreeTag_node1]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, ha⟩ := concat_inj h2.2; cases x; cases y; dsimp only at ha ih1; rw [ih1 _ ha.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_kemEncap, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_kemSS, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_kemRej, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 t₂ h
-    have h2 := step (by rw [zeroTree_vk, zeroTreeTag_node1]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, ha⟩ := concat_inj h2.2; cases x; cases y; dsimp only at ha ih1; rw [ih1 _ ha.symm]
+    dsimp only at ha ih1; rw [ih1 _ ha, Fin.ext hl.1, Fin.ext hl.2]
+  · zt1 ctorIdx_kemPk kemPk onKemPk (fun z => composedRec_kemPk zeroTreeSpec z.sk)
+  · zt2 ctorIdx_kemEncap kemEncap onKemEncap (fun z => composedRec_kemEncap zeroTreeSpec z)
+  · zt2 ctorIdx_kemSS kemSS onKemSS (fun z => composedRec_kemSS zeroTreeSpec z)
+  · zt2 ctorIdx_kemRej kemRej onKemRej (fun z => composedRec_kemRej zeroTreeSpec z)
+  · zt1 ctorIdx_vk vk onVk (fun z => composedRec_vk zeroTreeSpec z.sk)
+  · zt3 ctorIdx_sign sign onSign (fun z => composedRec_sign zeroTreeSpec z)
+  · zt2 ctorIdx_spqrInit spqrInit onSpqrInit (fun z => composedRec_spqrInit zeroTreeSpec z)
+  · zt2 ctorIdx_spqrSendSt spqrSendSt onSpqrSendSt (fun z => composedRec_spqrSendSt zeroTreeSpec z)
+  · zt2 ctorIdx_spqrSendKey spqrSendKey onSpqrSendKey (fun z => composedRec_spqrSendKey zeroTreeSpec z)
+  · zt2 ctorIdx_spqrSendMsg spqrSendMsg onSpqrSendMsg (fun z => composedRec_spqrSendMsg zeroTreeSpec z)
+  · zt2 ctorIdx_spqrRecvSt spqrRecvSt onSpqrRecvSt (fun z => composedRec_spqrRecvSt zeroTreeSpec z)
+  · zt2 ctorIdx_spqrRecvKey spqrRecvKey onSpqrRecvKey (fun z => composedRec_spqrRecvKey zeroTreeSpec z)
+  · zt3 ctorIdx_spqrChainKey spqrChainKey onSpqrChainKey
+      (fun z => composedRec_spqrChainKey zeroTreeSpec z)
   · intro x ih1 ih2 ih3 t₂ h
-    have h2 := step (by rw [zeroTree_sign, zeroTreeTag_node3]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hr2⟩ := concat_inj hr1; obtain ⟨hb, hc⟩ := concat_inj hr2
-    cases x; cases y; dsimp only at ha hb hc ih1 ih2 ih3; rw [ih1 _ ha.symm, ih2 _ hb.symm, ih3 _ hc.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrInit, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrSendSt, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrSendKey, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrSendMsg, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrRecvSt, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 t₂ h
-    have h2 := step (by rw [zeroTree_spqrRecvKey, zeroTreeTag_node2]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hb⟩ := concat_inj hr1
-    cases x; cases y; dsimp only at ha hb ih1 ih2; rw [ih1 _ ha.symm, ih2 _ hb.symm]
-  · intro x ih1 ih2 ih3 t₂ h
-    have h2 := step (by rw [zeroTree_spqrChainKey, zeroTreeTag_node3]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ | ⟨_, _, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨_, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hr2⟩ := concat_inj hr1; obtain ⟨hb, hc⟩ := concat_inj hr2
-    cases x; cases y; dsimp only at ha hb hc ih1 ih2 ih3; rw [ih1 _ ha.symm, ih2 _ hb.symm, ih3 _ hc.symm]
-  · intro x ih1 ih2 ih3 t₂ h
-    have h2 := step (by rw [zeroTree_trWire, zeroTreeTag_node3]) h
-    rcases zeroTree_cases t₂ with ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨_, _, hy⟩ | ⟨y, rfl, hy⟩ <;>
-      (rw [hy] at h2; simp only [Prod.mk.injEq] at h2) <;> try (exfalso; exact absurd h2.1 (by decide))
-    obtain ⟨hl1, hr1⟩ := concat_inj h2.2; obtain ⟨ha, hr2⟩ := concat_inj hr1; obtain ⟨hb, hc⟩ := concat_inj hr2
-    have hdeq := trWireHeaderData_code_inj (zeroListList_inj hl1).symm
-    cases x; cases y; dsimp only at hdeq ha hb hc ih1 ih2 ih3
+    obtain ⟨y, rfl, h'⟩ := zt_eq h (ctorIdx_trWire x) (ctorIdx_inv t₂).trWire zeroTreeSpec.onTrWire
+      (fun z => composedRec_trWire zeroTreeSpec z)
+    obtain ⟨hl1, ha, hb, hcc⟩ := zeroNode3_inj h'
+    have hdeq := trWireHeaderData_code_inj (zeroListList_inj hl1)
+    cases x; cases y; dsimp only at hdeq ha hb hcc ih1 ih2 ih3
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hdeq
-    rw [ih1 _ ha.symm, ih2 _ hb.symm, ih3 _ hc.symm]
+    rw [ih1 _ ha, ih2 _ hb, ih3 _ hcc]
 
-theorem zeroTree_inj {t₁ t₂ : DY.Bytes} (h : zeroTree t₁ = zeroTree t₂) : t₁ = t₂ :=
-  zeroTree_inj_aux t₁ t₂ h
-
-/-! ## 5. `tagTerm` and All Algebraic / Concretization Properties -/
+/-! ## 7. `tagTerm` and Basic Properties -/
 
 /-- Tagged `Concat`-headed term carrying concrete bytes `v` and an injective zero-byte payload
 guarded by `zeroPad M` (disjoint from every term of depth `≤ M` when `M ≥ 1`). -/
@@ -1374,54 +1123,5 @@ theorem tagTerm_view?_none (F : Type → Type) [DY.SubBytesFunctor F] [DY.BytesF
   change (({ lhs := litOf v, rhs := DY.Concat.concat (zeroPad M) payload } :
     DY.Concat.Concat.SubF DY.Bytes).pack).view? F = none
   exact DY.BytesView.view?_pack_eq_none F _ h
-
-theorem tagTerm_x25519LowOrder (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    DY.X25519.x25519LowOrder (tagTerm M payload v) = false := by
-  unfold DY.X25519.x25519LowOrder DY.X25519.normalizeX25519Key
-  have hv : (tagTerm M payload v).view? DY.X25519.Variant.SubF = none :=
-    tagTerm_view?_none DY.X25519.Variant.SubF M payload v
-  rw [hv]
-  dsimp only
-  rw [tagTerm, bytesToLiteral_concat]
-
-theorem tagTerm_isCanonicalKey (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    DY.X25519.isCanonicalKey (tagTerm M payload v) = true := by
-  unfold DY.X25519.isCanonicalKey
-  have hv : (tagTerm M payload v).view? DY.X25519.Variant.SubF = none :=
-    tagTerm_view?_none DY.X25519.Variant.SubF M payload v
-  simp [hv, tagTerm_x25519LowOrder]
-
-theorem tagTerm_spqrHeaded (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    spqrHeaded (tagTerm M payload v) = false := by
-  unfold spqrHeaded
-  simp [tagTerm_view?_none DY.Spqr.InitState.SubF,
-    tagTerm_view?_none DY.Spqr.SendState.SubF,
-    tagTerm_view?_none DY.Spqr.SendKey.SubF,
-    tagTerm_view?_none DY.Spqr.SendMsg.SubF,
-    tagTerm_view?_none DY.Spqr.RecvState.SubF,
-    tagTerm_view?_none DY.Spqr.RecvKey.SubF,
-    tagTerm_view?_none DY.Spqr.ChainKey.SubF]
-
-theorem tagTerm_spqrEmptyMsg (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    DY.Spqr.spqrEmptyMsg (tagTerm M payload v) = false := by
-  unfold DY.Spqr.spqrEmptyMsg
-  rw [tagTerm, bytesToLiteral_concat]
-
-theorem tagTerm_spqrParamsDir? (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    DY.Spqr.spqrParamsDir? (tagTerm M payload v) = none := by
-  unfold DY.Spqr.spqrParamsDir?
-  rw [tagTerm, bytesToLiteral_concat]
-
-theorem tagTerm_parseTrSignalMsg (M : Nat) (payload : DY.Bytes) (v : HwBytes) :
-    parseTrSignalMsg (tagTerm M payload v) = none := by
-  unfold parseTrSignalMsg DY.TrWire.trWireMsgFields?
-  rcases hsp : DY.Concat.split (tagTerm M payload v)
-      ((tagTerm M payload v).length - DY.Trunc.trunc8Length) with _ | ⟨w, m⟩
-  · simp
-  · have hcat := DY.Concat.concat_split (tagTerm M payload v) _ w m hsp
-    obtain ⟨rfl, _⟩ := concat_inj hcat
-    have htw : (litOf v).view? DY.TrWire.TrWireMsg.SubF = none :=
-      DY.BytesView.view?_pack_eq_none DY.TrWire.TrWireMsg.SubF _
-    simp [htw]
 
 end BugInjection.Proofs.Spec.Common.KeygenSpecBridge.BytesInd

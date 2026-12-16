@@ -9,14 +9,15 @@ limitations under the License.
 
 module
 
+public import AsmCore.Spec.AsciiNum
 public import Arm64.Trusted.Pure.Ascii
 
 /-!
 # ASCII Decimal Integer Formatting and Parsing Compatibility Barrel (`Arm64.Trusted.Spec.AsciiNum`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, compatibility barrel, 0 theorems).
-- **Purpose**: Re-exports `Arm64.Trusted.Pure.Ascii` so frozen whole-binary specifications in
-  `CaseStudies/` remain byte-identical (`D10.A`).
+- **Purpose**: Re-exports `AsmCore.Spec.AsciiNum` and `Arm64.Trusted.Pure.Ascii` so frozen
+  whole-binary specifications remain byte-identical.
 -/
 
 @[expose] public section

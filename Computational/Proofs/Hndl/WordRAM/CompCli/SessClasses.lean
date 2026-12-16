@@ -31,7 +31,6 @@ import Computational.Proofs.E2E.SignedFig8
 import Computational.Proofs.Fig8SchemeBridge
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8HaltedEval
 import Computational.Proofs.Hndl.CompCli.ZeroDdhSession
-import Computational.Proofs.Hndl.WordRAM.CompCli.HndlSessMwPriv
 import Computational.Proofs.SessionCostedDF
 import Computational.Proofs.SessionCostedDFStage2Auth
 import Computational.Proofs.SessionCostedDFStage2Priv
@@ -131,8 +130,8 @@ open Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted (libsignalToModu
 open Computational.Proofs.Hndl.CompCli.Defs (SmFsGuarded)
 open Computational.Proofs.Hndl.CompCli.ZeroDdhSession (bucketAuthGame_some_eq_zero_of_smFsGuarded
   cka_branch_zero_eq hiddenSaltGameTrackHalted_eq_zero_of_smFsGuarded smFsGuarded_challSim
-  smFsGuarded_privRedB smFsGuarded_refuseCorrB0 smFsGuarded_simFig8RedProgHalted_eval)
-open Computational.Proofs.Hndl.WordRAM.CompCli.HndlSessMwPriv (theorem12_stage2_mix_fsGuarded)
+  smFsGuarded_privRedB smFsGuarded_refuseCorrB0 smFsGuarded_simFig8RedProgHalted_eval
+  theorem12_stage2_mix_fsGuarded)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (atomicShortPubB)
 open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds clampSessionCostedReductionFamily
   clampSessionCostedReductionFamily_of_gt clampSessionCostedReductionFamily_of_le

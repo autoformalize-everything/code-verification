@@ -13,10 +13,9 @@ public import Computational.Specifications.LibsignalCli.ReadableCommon
 public import Computational.Specifications.Session.SpkHop2Red
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
+import LibsignalBinary.UntrustedSpecs.Crypto.X25519
 import Mathlib.Tactic.GCongr
-import ToMathlib.MeasureTheory.DiscreteInstances
+import ToCslib.MeasureTheory.MeasurableSpace.Instances
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -53,34 +52,14 @@ open Computational.Proofs.LibsignalCli.ConcreteX25519Group (
 )
 open VerifiedLibraries.Common (EdPoint clampScalar edAdd edBasepoint edNeg edOnCurve edOrderL
   edSmul edZero fpNeg leBytesToNat natToLeBytes p25519)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref (isCanonicalX25519
-  x25519Ref_toList)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
-  clampScalar_eight_mul clampScalar_lt_two_pow_255 x25519Ladder_edToMontU x25519Ladder_mod
-  x25519Pubkey_eq_edNatSmul
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field (
-  fpNeg_mod_two_of_ne_zero
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards (
-  edAdd_assoc edAdd_comm edAdd_edNeg_self edAdd_edZero edNatSmul edNatSmul_add
-  edNatSmul_edOrderL_edBasepoint edNatSmul_edZero edNatSmul_mul edNatSmul_one edOnCurve_edBasepoint
-  edOnCurve_edNatSmul edOnCurve_edNeg edOnCurve_x_lt edOrderL_lt_two_pow_256 edSmul_eq_edNatSmul
-  edZero_edAdd
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec (
-  leBytesToNat_natToLeBytes_of_lt
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.OrderPrimality (
-  edOrderL_odd edOrderL_prime gcd_sixteen_mul_odd_prime two_pow_252_lt_edOrderL
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational (
-  edToMontU edToMontU_edNeg edToMontU_lt montToEdwards_some_edToMontU montToEdwards_some_ne_edZero
-  montToEdwards_some_onCurve
-)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist (
-  edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff edOnCurve_eq_of_edToMontU_eq
-)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (isCanonicalX25519 x25519Ref_toList)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (clampScalar_eight_mul clampScalar_lt_two_pow_255 x25519Ladder_edToMontU x25519Ladder_mod x25519Pubkey_eq_edNatSmul)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (fpNeg_mod_two_of_ne_zero)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edAdd_assoc edAdd_comm edAdd_edNeg_self edAdd_edZero edNatSmul edNatSmul_add edNatSmul_edOrderL_edBasepoint edNatSmul_edZero edNatSmul_mul edNatSmul_one edOnCurve_edBasepoint edOnCurve_edNatSmul edOnCurve_edNeg edOnCurve_x_lt edOrderL_lt_two_pow_256 edSmul_eq_edNatSmul edZero_edAdd)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (leBytesToNat_natToLeBytes_of_lt)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOrderL_odd edOrderL_prime gcd_sixteen_mul_odd_prime two_pow_252_lt_edOrderL)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edToMontU edToMontU_edNeg edToMontU_lt montToEdwards_some_edToMontU montToEdwards_some_ne_edZero montToEdwards_some_onCurve)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff edOnCurve_eq_of_edToMontU_eq)
 
 /-! ## 1. Spurious-step factorization and base-point hop-2 bounds -/
 
@@ -164,7 +143,7 @@ private theorem isX25519SubgroupKey_eq_bool (pk : PublicKey) :
   unfold isX25519SubgroupKey isCanonicalX25519
   have hlen : pk.bytes.toList.length = 32 := pk.bytes.2
   rw [hlen, beq_self_eq_true, Bool.true_and, montLiftEd_eq_x25519MontToEdwards]
-  cases LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards
+  cases LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards
     pk.bytes.toList 0 <;> rfl
 
 attribute [local irreducible] isX25519SubgroupKey x25519BasePt
@@ -203,7 +182,7 @@ private theorem x25519Dh_base_eq_of_dh_eq {T : X25519Pt} (hT : T ≠ 0) {r1 r2 :
   have hcan := isCanonicalX25519_of_ne_zero hT
   have hcan_unfold :
       ((T.val.bytes.toList.length == 32 && decide (leBytesToNat T.val.bytes.toList < p25519)) &&
-        match LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.montToEdwards
+        match LibsignalBinary.UntrustedSpecs.Crypto.X25519.montToEdwards
             T.val.bytes.toList 0 with
         | none => false | some P => edSmul edOrderL P == edZero) = true := hcan
   obtain ⟨_, htail⟩ := (Bool.and_eq_true _ _).mp hcan_unfold

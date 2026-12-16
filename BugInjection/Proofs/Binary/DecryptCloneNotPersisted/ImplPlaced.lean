@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug12.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -42,8 +41,7 @@ open Symbolic.BugInjection.Synthetic.Witnesses.DecryptCloneNotPersistedCli (keyg
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   TraceStepKg bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_steps
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.Files (
   dcpFastKgInpA dcpKgFilesA dcpFastKgInpB dcpKgFilesB
   dcpFastInp0 dcpFiles0 dcpFastInp1 dcpFiles1 dcpFastOut1

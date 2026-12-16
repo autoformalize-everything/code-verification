@@ -19,14 +19,12 @@ public import LibsignalBinary.Proofs.Crypto.Sha2.HaclPure -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Sha2.HaclApi -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
-import ProofLib.IPM
 
 /-!
 # Placement, Specifications, & Pure Helpers for `libcrux_hmac::hmac` (`Crypto.Hmac.HmacHelpers`)
 
-Defines `LibcruxHmacPlacement`, `LibcruxHmacCtx` (`SepPersistent`), `EncodeTagOpt`,
-`libcruxHmacSha256Spec`, and `libcruxHmacSha256VecSpec` for `_RNvCshkD2QSGMpml_12libcrux_hmac4hmac`
-(`Algorithm::Sha256`, `LibsignalBinary`).
+Defines `LibcruxHmacPlacement`, `LibcruxHmacCtx`, `EncodeTagOpt`, `libcruxHmacSha256Spec`, and
+`libcruxHmacSha256VecSpec` for `_RNvCshkD2QSGMpml_12libcrux_hmac4hmac` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -36,9 +34,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Hmac.HmacHelpers
 
 open Arm64
-open AtomSep (
-  SepProp SepPersistent Dfrac AbiSpec ptsTo ptsToU64 ptsToUninit Entails
-)
+open AtomSep (SepProp SepPersistent Dfrac AbiSpec ptsTo ptsToU64 ptsToUninit)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.HMAC (hmacWith)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost freePhysRefund)
@@ -46,29 +42,19 @@ open LibsignalBinary.Generated.Crypto (
   rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom
   libcrux_hmac_cst16_off80Atom
   libcrux_hmac_cst16_off90Atom
-  libcrux_sha2_cst16_offe0Atom
-  libcrux_sha2_cst16_offf0Atom
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math (sha256CompressState)
-open LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase (
-  HaclSha256Placement HaclSha256LoadedCtx roDataAtomLoaded_of_eq_addr
-)
+open LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase (HaclSha256Placement HaclSha256LoadedCtx)
 
 /-! ## 1. Symbol, Static Placement Invariants, & Persistent Context -/
 
-/-- Mangled symbol name for `libcrux_hmac::hmac`. -/
-@[expose] def libcruxHmacSym : String :=
-  "_RNvCshkD2QSGMpml_12libcrux_hmac4hmac"
+@[expose] def libcruxHmacSym : String := "_RNvCshkD2QSGMpml_12libcrux_hmac4hmac"
 
-/-- Static symbol-to-atom and veneer-absence placement facts for `libcrux_hmac::hmac`
-(`Algorithm::Sha256` execution path) and its `libcrux_sha2::hacl` callees. -/
 structure LibcruxHmacPlacement (pl : LinkPlacement) : Prop where
   hacl : HaclSha256Placement pl := by exact {}
   sym_libcrux_hmac : pl.symAddr libcruxHmacSym = pl.atomAddr rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom.id := by decide
   no_veneer : ∀ off, pl.veneerAt rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom.id off = none := by intro _; rfl
 
-/-- Persistent loaded code and `.rodata.cst16` IV atoms for `libcrux_hmac::hmac` (`Algorithm::Sha256`)
-and its `libcrux_sha2::hacl` SHA-256 callees. -/
 @[expose] def LibcruxHmacCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom pl ∗
   RODataAtomLoaded libcrux_hmac_cst16_off80Atom pl ∗
@@ -78,34 +64,13 @@ and its `libcrux_sha2::hacl` SHA-256 callees. -/
 instance (pl : LinkPlacement) : SepPersistent (LibcruxHmacCtx pl) := by
   unfold LibcruxHmacCtx; infer_instance
 
-/-- Derive `LibcruxHmacCtx pl` from `CodeAtomLoaded rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom pl ∗
-HaclSha256LoadedCtx pl` whenever the linker merges the identical 16-byte SHA-256 IV constants
-(`SHF_MERGE`). -/
-theorem libcruxHmacCtx_of_merged_cst16 {pl : LinkPlacement}
-    (h80 : pl.atomAddr libcrux_hmac_cst16_off80Atom.id = pl.atomAddr libcrux_sha2_cst16_offe0Atom.id)
-    (h90 : pl.atomAddr libcrux_hmac_cst16_off90Atom.id = pl.atomAddr libcrux_sha2_cst16_offf0Atom.id) :
-    (CodeAtomLoaded rNvCshkD2QSGMpml_12libcrux_hmac4hmacAtom pl ∗ HaclSha256LoadedCtx pl) ⊢
-      LibcruxHmacCtx pl := by
-  iStart as [#hcode #hhacl]
-  have he0 : HaclSha256LoadedCtx pl ⊢ RODataAtomLoaded libcrux_hmac_cst16_off80Atom pl :=
-    Entails.trans (by unfold HaclSha256LoadedCtx; sep_cancel) (roDataAtomLoaded_of_eq_addr h80)
-  have hf0 : HaclSha256LoadedCtx pl ⊢ RODataAtomLoaded libcrux_hmac_cst16_off90Atom pl :=
-    Entails.trans (by unfold HaclSha256LoadedCtx; sep_cancel) (roDataAtomLoaded_of_eq_addr h90)
-  iDestruct (he0) with [#hhacl] as #hro80
-  iDestruct (hf0) with [#hhacl] as #hro90
-  unfold LibcruxHmacCtx
-  iFrame!
-
 /-! ## 2. `Option<usize>` ABI Encoding, Resource Budgets, & `AbiSpec`s -/
 
-/-- Rust AArch64 register ABI for `tag_len: Option<usize>` in `(rb.x5, rb.x6)`:
-`tst w5, #0x1; mov w8, #32; csel x27, x6, x8, ne`. -/
 @[expose] def EncodeTagOpt (tagOpt : Option (BitVec 64)) (x5 x6 : BitVec 64) : Prop :=
   match tagOpt with
   | none => x5.truncate 32 &&& 1#32 = 0#32
   | some n => x5.truncate 32 &&& 1#32 = 1#32 ∧ x6 = n
 
-/-- Returned `Vec<u8>` length (`min(tag_len.unwrap_or(32), 32)`) stored at `[sret + 16]`. -/
 @[expose] def hmacTagOutLen : Option (BitVec 64) → Nat
   | none => 32
   | some n => Nat.min n.toNat 32
@@ -115,17 +80,8 @@ theorem libcruxHmacCtx_of_merged_cst16 {pl : LinkPlacement}
 theorem hmacTagOutLen_le_32 (tagOpt : Option (BitVec 64)) : hmacTagOutLen tagOpt ≤ 32 := by
   cases tagOpt <;> simp [hmacTagOutLen]
 
-/-- Peak physical-memory budget consumed across `key_buf` (64 B), `ipad` (64 B), `opad` (64 B),
-and the returned 32-byte tag `Vec<u8>` allocation. -/
-@[expose] def hmacPhysCost : Nat :=
-  3 * mallocPhysCost 64 + mallocPhysCost 32
-
-/-- Peak `mallocng` VMA-slot budget consumed across the four allocations in `libcrux_hmac::hmac`. -/
-@[expose] def hmacSlotsCost : Nat :=
-  3 * mallocSlotsCost 64 + mallocSlotsCost 32
-
-/-- Stack frame requirement (`224` B local frame + maximum callee stack across HACL SHA-256 and
-allocator shims). -/
+@[expose] def hmacPhysCost : Nat := 3 * mallocPhysCost 64 + mallocPhysCost 32
+@[expose] def hmacSlotsCost : Nat := 3 * mallocSlotsCost 64 + mallocSlotsCost 32
 @[expose] def hmacStackNeed (callocStack mallocStack freeStack : Nat) : Nat :=
   224 + Nat.max 480 (Nat.max (Nat.max 48 callocStack) (Nat.max mallocStack freeStack))
 

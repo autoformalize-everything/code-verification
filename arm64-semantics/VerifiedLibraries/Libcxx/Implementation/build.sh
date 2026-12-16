@@ -30,7 +30,7 @@ if [ ! -d "$SYSROOT/src/libcxx" ]; then
   exit 1
 fi
 
-# Inherit deterministic base codegen flags from `rust-obj2lean`'s `CFLAGS`, with an identical
+# Inherit deterministic base codegen flags from `elf2lean`'s `CFLAGS`, with an identical
 # standalone fallback.
 base_cflags="${CFLAGS:--target aarch64-linux-musl -mcpu=generic -O2 -g0 -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-vectorize -fno-slp-vectorize -fno-jump-tables -fno-common -ffunction-sections -fdata-sections -fno-ident}"
 

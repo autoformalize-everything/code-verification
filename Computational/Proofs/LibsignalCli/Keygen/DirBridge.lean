@@ -29,7 +29,7 @@ import Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound
 import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
 import Computational.Proofs.LibsignalCli.Oom.Faithful
 import Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
 import VCVio.EvalDist.EvalDistEq
 import VCVio.OracleComp.EvalDist.Measure
 
@@ -105,7 +105,7 @@ open Computational.Proofs.LibsignalCli.Keygen.Hop1FixA (
 open Computational.Proofs.LibsignalCli.Keygen.DirBridgeBase (
   wkgAdv wkgAdv_perInstanceBounded
 )
-open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip (aes256Dec_aes256Enc)
+open LibsignalBinary.UntrustedSpecs.Crypto.Aes256 (aes256Dec_aes256Enc)
 
 /-! ## 1. Total `FsReadEquiv` specification and honest-send-coin advantage coupling seam -/
 

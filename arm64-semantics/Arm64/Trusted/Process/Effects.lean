@@ -32,7 +32,13 @@ open Arm64
 
 /-- Whole-binary constant-time noninterference: every valid input terminates safely, and any two
     valid inputs with equal public view (`pub i₁ = pub i₂`) emit constant-time-equivalent traces
-    (`ctTraceEquiv tr₁ tr₂`: zero `.varTime` events and identical known `ctTrace?` projections). -/
+    (`ctTraceEquiv tr₁ tr₂`: zero `.varTime` events and identical known `ctTrace?` projections).
+
+    Because `pub i₁ = pub i₂` is information-theoretic, `pub` must expose only genuinely public
+    inputs (such as lengths or flags) — never a hash, public key, or other one-way function of a
+    secret, which collapses each `pub`-fiber to a singleton and makes the statement vacuous.
+    When an algorithm derives a value that is later treated as public, specify the two phases as
+    separate subroutine contracts (see `Specs.Dsl.Ct`). -/
 def ElfConstantTime {Pub : Type}
     (elfBytes : List (BitVec 8))
     (pre : ProcessInputs → Prop)

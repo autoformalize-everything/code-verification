@@ -1480,9 +1480,9 @@ private partial def matchAddWithCarryPair? (e : Expr) : MetaM (Option (Nat × Ex
   if e.isAppOfArity ``AtomSep.AddWithCarry 4 then
     if let some w ← evalConstNat? (e.getArg! 0) then
       return some (w, e.getArg! 1, e.getArg! 2, e.getArg! 3)
-  if e.isAppOfArity ``Arm64.AddWithCarry64 3 then
+  if e.isAppOfArity ``AsmCore.AddWithCarry64 3 then
     return some (64, e.getArg! 0, e.getArg! 1, e.getArg! 2)
-  if e.isAppOfArity ``Arm64.AddWithCarry32 3 then
+  if e.isAppOfArity ``AsmCore.AddWithCarry32 3 then
     return some (32, e.getArg! 0, e.getArg! 1, e.getArg! 2)
   return none
 
@@ -1510,9 +1510,9 @@ private def matchCarryBool? (c : Expr) : MetaM (Option (Nat × Expr × Expr × E
   -- Returns `(w, x, y, cin, isAddPState)` where `isAddPState` means `AtomSep.addPState x y`.
   let c ← unfoldLetFVars c
   let ps? : Option Expr :=
-    if c.isAppOfArity ``Arm64.PState.c 1 then some (c.getArg! 0)
+    if c.isAppOfArity ``AsmCore.PState.c 1 then some (c.getArg! 0)
     else match c with
-      | .proj ``Arm64.PState 2 s => some s
+      | .proj ``AsmCore.PState 2 s => some s
       | _ => none
   let some ps := ps? | return none
   let ps ← unfoldLetFVars ps
@@ -1706,8 +1706,8 @@ private partial def lowerBoolIndicator (c : Expr) : LowerM LowerRes := do
   if let some (w, x, y, cin, isAddPS) ← matchCarryBool? cNorm then
     let wExpr := mkNatLit w
     let awcPair := mkApp4 (mkConst ``AtomSep.AddWithCarry) wExpr x y cin
-    let canonCarry := mkApp (mkConst ``Arm64.PState.c)
-      (mkApp3 (mkConst ``Prod.snd [0, 0]) (mkApp (mkConst ``BitVec) wExpr) (mkConst ``Arm64.PState) awcPair)
+    let canonCarry := mkApp (mkConst ``AsmCore.PState.c)
+      (mkApp3 (mkConst ``Prod.snd [0, 0]) (mkApp (mkConst ``BitVec) wExpr) (mkConst ``AsmCore.PState) awcPair)
     let canonInd := mkBoolIteInt canonCarry
     let useCanon ← isDefEq canonInd indExpr
     let (atomCarry, atomInd) := if useCanon then (canonCarry, canonInd) else (cNorm, indExpr)
@@ -1769,9 +1769,9 @@ private partial def lowerBoolIndicator (c : Expr) : LowerM LowerRes := do
     else
       -- Also bridge `subPState` carry flag to `y.toNat ≤ x.toNat` if `cNorm` came from `AtomSep.subPState`.
       let psOpt? : Option Expr :=
-        if cNorm.isAppOfArity ``Arm64.PState.c 1 then some (cNorm.getArg! 0)
+        if cNorm.isAppOfArity ``AsmCore.PState.c 1 then some (cNorm.getArg! 0)
         else match cNorm with
-          | .proj ``Arm64.PState 2 s => some s
+          | .proj ``AsmCore.PState 2 s => some s
           | _ => none
       if let some psRaw := psOpt? then
         let psUnf ← unfoldLetFVars psRaw
@@ -2223,15 +2223,15 @@ private partial def lowerBvToNat (bv : Expr) : LowerM LowerRes := do
     if wAc == w then
       let canonPair := mkApp4 (mkConst ``AtomSep.AddWithCarry) wExpr x y cin
       let canonRes := mkApp3 (mkConst ``Prod.fst [0, 0]) (mkApp (mkConst ``BitVec) wExpr)
-        (mkConst ``Arm64.PState) canonPair
+        (mkConst ``AsmCore.PState) canonPair
       let canonResInt := mkBvToNatInt wExpr canonRes
       let (_, lRes) ← internAtom canonResInt
       let lx ← lowerBvToNat x
       let ly ← lowerBvToNat y
       let lCin ← lowerBoolIndicator cin
-      let cOutBool := mkApp (mkConst ``Arm64.PState.c)
+      let cOutBool := mkApp (mkConst ``AsmCore.PState.c)
         (mkApp3 (mkConst ``Prod.snd [0, 0]) (mkApp (mkConst ``BitVec) wExpr)
-          (mkConst ``Arm64.PState) canonPair)
+          (mkConst ``AsmCore.PState) canonPair)
       let lCout ← lowerBoolIndicator cOutBool
       let powW : Int := (2 : Int) ^ w
       let powWInt := mkNatCastInt (← mkAppM ``HPow.hPow #[mkNatLit 2, wExpr])

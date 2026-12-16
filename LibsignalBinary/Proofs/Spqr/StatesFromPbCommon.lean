@@ -199,43 +199,7 @@ open LibsignalBinary.Proofs.Spqr.StatesFromPbBase (
     (deps : SpqrStatesFromPbDeps F onExit pl ctx m) : Nat :=
   0x980 + statesSubStackNeed deps
 
-/-! ## 2. `States::from_pb` Stack Frame (`0x980` B) & Shared Error Epilogues -/
-
-/-- Inside `States::from_pb`, `x19..x30, d8` are saved on the stack and restored at `0x2870..0x288c`,
-so only `d9..d15` must be preserved across the body. -/
-@[expose] def CsStatesFrame (rb0 rb : MachineRegs) : Prop :=
-  rb.simd.v9.truncate 64 = rb0.simd.v9.truncate 64 ∧
-  rb.simd.v10.truncate 64 = rb0.simd.v10.truncate 64 ∧
-  rb.simd.v11.truncate 64 = rb0.simd.v11.truncate 64 ∧
-  rb.simd.v12.truncate 64 = rb0.simd.v12.truncate 64 ∧
-  rb.simd.v13.truncate 64 = rb0.simd.v13.truncate 64 ∧
-  rb.simd.v14.truncate 64 = rb0.simd.v14.truncate 64 ∧
-  rb.simd.v15.truncate 64 = rb0.simd.v15.truncate 64
-
-theorem csStatesFrame_step {rb0 rb : MachineRegs} (h : CsStatesFrame rb0 rb) (rb' : MachineRegs)
-    (hd9 : rb'.simd.v9.truncate 64 = rb.simd.v9.truncate 64 := by rfl)
-    (hd10 : rb'.simd.v10.truncate 64 = rb.simd.v10.truncate 64 := by rfl)
-    (hd11 : rb'.simd.v11.truncate 64 = rb.simd.v11.truncate 64 := by rfl)
-    (hd12 : rb'.simd.v12.truncate 64 = rb.simd.v12.truncate 64 := by rfl)
-    (hd13 : rb'.simd.v13.truncate 64 = rb.simd.v13.truncate 64 := by rfl)
-    (hd14 : rb'.simd.v14.truncate 64 = rb.simd.v14.truncate 64 := by rfl)
-    (hd15 : rb'.simd.v15.truncate 64 = rb.simd.v15.truncate 64 := by rfl) :
-    CsStatesFrame rb0 rb' :=
-  ⟨hd9.trans h.1, hd10.trans h.2.1, hd11.trans h.2.2.1, hd12.trans h.2.2.2.1,
-   hd13.trans h.2.2.2.2.1, hd14.trans h.2.2.2.2.2.1, hd15.trans h.2.2.2.2.2.2⟩
-
-theorem csStatesFrame_call {rb0 rb rb_pre rb_ret : MachineRegs}
-    (h : CsStatesFrame rb0 rb) (hcs : CalleeSavedPreserved rb_pre rb_ret)
-    (hp9 : rb_pre.simd.v9.truncate 64 = rb.simd.v9.truncate 64 := by rfl)
-    (hp10 : rb_pre.simd.v10.truncate 64 = rb.simd.v10.truncate 64 := by rfl)
-    (hp11 : rb_pre.simd.v11.truncate 64 = rb.simd.v11.truncate 64 := by rfl)
-    (hp12 : rb_pre.simd.v12.truncate 64 = rb.simd.v12.truncate 64 := by rfl)
-    (hp13 : rb_pre.simd.v13.truncate 64 = rb.simd.v13.truncate 64 := by rfl)
-    (hp14 : rb_pre.simd.v14.truncate 64 = rb.simd.v14.truncate 64 := by rfl)
-    (hp15 : rb_pre.simd.v15.truncate 64 = rb.simd.v15.truncate 64 := by rfl) :
-    CsStatesFrame rb0 rb_ret :=
-  csStatesFrame_step (csStatesFrame_step h rb_pre hp9 hp10 hp11 hp12 hp13 hp14 hp15) rb_ret
-    hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
+/-! ## 2. Shared Error Witness & Packing Helpers -/
 
 /-- Pointer-independent witness that `3` 64-bit words `[w0, w1, w2]` form a valid `24`-byte
 `SpqrErrorOwn` payload for `err` (carrying the discarded `&'static str` slice when
@@ -350,16 +314,5 @@ theorem pack_spqrErr_3u64 (errPtr w0 w1 w2 : BitVec 64) (err : Error)
   unfold SpqrErrorOwn
   refine Entails.trans ?_ (sepExists_intro _ (leBytes64 w0 ++ (leBytes64 w1 ++ leBytes64 w2)))
   exact pure_sepConj_intro_left ⟨hbnd, hbm⟩ Entails.rfl
-
-/-! ## 3. Nested `Vec<Vec<u8>>` (`SpqrByteVecSliceOwn`) Drop-Loop Arithmetic -/
-
-/-- `add x8, xCap, xCap, lsl #1; lsl x1, x8, #3` computes `BitVec.ofNat 64 (cap * 24)` when
-`cap * 24 < 2 ^ 63`. -/
-theorem mul24_shift_eq {cap : Nat} (hcap24 : cap * 24 < 2 ^ 63) :
-    ((BitVec.ofNat 64 cap + (BitVec.ofNat 64 cap <<< 1)) <<< 3) = BitVec.ofNat 64 (cap * 24) := by
-  have _ := hcap24
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  omega
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbCommon

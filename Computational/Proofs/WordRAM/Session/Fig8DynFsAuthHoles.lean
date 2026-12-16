@@ -583,7 +583,7 @@ private theorem gsupp_tagFwd_eq (f : SampFn (withBaseSmp (withOpQ (withAtomicSmp
     (Ans : AnsPred (DstIf (O := O) (Emb := Emb) (tbl := tbl) (stbl := stbl) f)) {α : Type}
     (oa : OracleComp (unifSpec + wireSpec (SrcIf (O := O) (Emb := Emb) (tbl := tbl) (stbl := stbl) f)) α) :
     gsupp (DstIf f) Ans (simulateQ (tagFwd (O := O) f) oa) = gsupp _ (ansLiftF f Ans) oa := by
-  ext x; dsimp only [gsupp]; rw [Set.mem_ofPred, Set.mem_ofPred, ansGuard_tagFwd_run, support_tagFwd_eq]
+  dsimp only [gsupp]; rw [ansGuard_tagFwd_run, support_tagFwd_eq]
 
 private theorem ansLiftF_finiteAll (f : SampFn (withBaseSmp (withOpQ (withAtomicSmp I₀) Emb tbl stbl)))
     {Ans : AnsPred (DstIf (O := O) (Emb := Emb) (tbl := tbl) (stbl := stbl) f)}
@@ -1411,10 +1411,25 @@ private theorem elimDynRed_to_natCodecHolesRB_of_R_dyn {ℓ w : ℕ} {Pt : Type}
         ∀ k s b, k ≤ qFuel → Reach_dyn k s → XF (.cons s (.cons b .nil)) ≤ xF) ∧
       (∀ k tq s, k < qFuel → Q_in tq → Reach_dyn (k + 1) s → compFitsW w (aEnc ℓ Pt) Ans R_re.handle (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc tq) .nil))) ∧
       (∀ k s b, k ≤ qFuel → Reach_dyn k s → compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))) := by
-  subst hR_dyn
+  rcases R_dyn with ⟨σ_d, i_d, h_d, f_d⟩
+  have hσ : σ_d = Ty.prod R_ext.σ (IdsT ℓ Pt) := congrArg CostedReduction.σ hR_dyn
+  subst hσ
+  have hmk : i_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).init ∧
+      h_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).handle ∧
+      f_d = (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext).finish := by
+    injection hR_dyn with _ h1 h2 h3
+    exact ⟨h1, h2, h3⟩
+  have hPh : let hw0 := pos_of_ramWordWindow hWin
+      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
+      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
+        (fig8ToSessOps K decT (CostedReduction.mk (Ty.prod R_ext.σ (IdsT ℓ Pt)) i_d h_d f_d)))
+      R_re.init = wrapInit (liftReC C K Dh encPt encT decT lam I hw0 (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.init)) ∧
+      R_re.handle = wrapHdl (liftReC C K Dh encPt encT decT lam I hw0 (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.handle)) ∧
+      R_re.finish = wrapFin (liftReC C K Dh encPt encT decT lam I hw0 (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) R_ext.finish)) := by
+    rcases hmk with ⟨rfl, rfl, rfl⟩
+    exact elimDynRed_liftReC_phases_gen (K := K) (decT := decT) (pos_of_ramWordWindow hWin) R_ext
   exact elimDynRed_to_natCodecHolesRB_with_outMatch (Δ := Δ) hWin hLawfulPt hPt hI hfin qc idA idB R_ext _ _ _
-    (elimDynRed_liftReC_phases_gen (K := K) (decT := decT) (pos_of_ramWordWindow hWin) R_ext)
-    hNo pkg hGen hQin hQMaxFit htD htS_min htS hLay hWidth hΔOfCosts
+    hPh hNo pkg hGen hQin hQMaxFit htD htS_min htS hLay hWidth hΔOfCosts
 
 private theorem fsAuth_hLay_closed {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) (hLaw : LawfulBitCodec Pt)
@@ -1495,17 +1510,61 @@ theorem dynRedFSAuth_natCodecHolesRB {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec
   have hInstDef := dynFig8RedFSAuthExt_inst (Pt := Pt) ℓ C Dh encPt encT lam K defaultIdKey defaultIdKey decT qep q stage la j tL t
   have hSrcDef0 := compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
     ((v1SessionRedsHaltedClamped_bounded (Pt := Pt) ℓ C K defaultIdKey defaultIdKey Dh encPt encT decT lam qep q).2.1.2.2.2.2.1 tL htL t ht j hj stage la)
-  have hNo := noLIdsRed_dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t
-  exact elimDynRed_to_natCodecHolesRB_of_R_dyn (Δ := fig8Delta ℓ w n q) hWin hLaw hPt (fsaeadHeaderWireBij ℓ Pt)
-    (@fsCertAns_gsuppFiniteAll ℓ w n q Pt _ _ _ _ (pos_of_ramWordWindow hWin) hLaw C K Dh encPt encT decT lam)
-    (fsQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n q) idA idB
-    (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t)
-    (dynFig8RedFSAuth (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t) rfl hNo
-    (by rwa [hInstEq]) (dynFig8RedFSAuth_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j tL t)
-    fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) (fig8_htD ℓ w n) (fig8TS_ge_142 ℓ w n q) (fig8_htS ℓ w n q q)
-    (fsAuth_hLay_closed hWin hLaw hW C K Dh encPt encT decT lam _ hNo
-      (by change compNodes (instDynRed _ _ _ _).init ≤ _ ∧ compNodes (instDynRed _ _ _ _).handle ≤ _ ∧ compNodes (instDynRed _ _ _ _).finish ≤ _; rwa [hInstDef]))
-    (fig8_hWidth hWin hℓ hW)
-    (fun hcI hcH hcF => let ⟨hC1, hC2, hC3⟩ := fsAuth_dyn_cost_le_cap hWin hW C K idA idB Dh encPt encT decT lam stage la j tL t htL hcI hcH hcF; fig8_hΔ (ℓ := ℓ) (w := w) (n := n) hC1 hC2 hC3)
+  have hNo : noLIdsC (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).init = true ∧
+      noLIdsC (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).handle = true ∧
+      noLIdsC (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).finish = true :=
+    noLIdsRed_dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t
+  have hPkg : Fig8SimPkg C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w (pos_of_ramWordWindow hWin) n q
+      (fsCertAns C K Dh encPt encT decT lam w n q)
+      (fsQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n q)
+      (fig8QinOf Pt ℓ w n) q (dynFig8XI ℓ q) (dynFig8XS ℓ n q) fig8XF
+      (instDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB
+        (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t)) := by
+    rwa [hInstEq]
+  have hGen := dynFig8RedFSAuth_gen_session hWin hLaw hPtF hℓ hq32 hW C K Dh encPt encT decT lam stage la j tL t
+  have hLay := fsAuth_hLay_closed hWin hLaw hW C K Dh encPt encT decT lam _ hNo
+    (by change compNodes (instDynRed _ _ _ _).init ≤ _ ∧ compNodes (instDynRed _ _ _ _).handle ≤ _ ∧ compNodes (instDynRed _ _ _ _).finish ≤ _; rwa [hInstDef])
+  have hΔ :
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).init)).cost ≤
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).init)).cost →
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).handle)).cost ≤
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).handle)).cost →
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).finish)).cost ≤
+      (liftReC C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (instDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) idA idB
+          (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t).finish)).cost →
+      let hw0 := pos_of_ramWordWindow hWin
+      let f := sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0
+      let R_re := reSampR f (liftSessBaseRed ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)
+        (fig8ToSessOps K decT (dynFig8RedFSAuth (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t)))
+      fig8StepTD ℓ w n + (35 * R_re.init.cost + dynFig8XI ℓ q) ≤ fig8Delta ℓ w n q ∧
+      fig8StepTD ℓ w n + (35 * R_re.handle.cost + dynFig8XS ℓ n q) ≤ fig8Delta ℓ w n q ∧
+      fig8StepTD ℓ w n + (35 * R_re.finish.cost + fig8XF) ≤ fig8Delta ℓ w n q :=
+    fun hcI hcH hcF =>
+      let ⟨hC1, hC2, hC3⟩ := fsAuth_dyn_cost_le_cap hWin hW C K idA idB Dh encPt encT decT lam stage la j tL t htL hcI hcH hcF
+      fig8_hΔ (ℓ := ℓ) (w := w) (n := n) hC1 hC2 hC3
+  have htS_min : 142 ≤ fig8StepTS ℓ w n q := fig8TS_ge_142 ℓ w n q
+  have hWidth : Fits w (Hmax (dynFig8HB ℓ n) (fig8Delta ℓ w n q) q + fig8StepTS ℓ w n q) := fig8_hWidth hWin hℓ hW
+  with_reducible
+    exact elimDynRed_to_natCodecHolesRB_of_R_dyn
+      (tD := fig8StepTD ℓ w n) (tS := fig8StepTS ℓ w n q) (xI := dynFig8XI ℓ q) (xS := dynFig8XS ℓ n q)
+      (Δ := fig8Delta ℓ w n q) hWin hLaw hPt (fsaeadHeaderWireBij ℓ Pt)
+      (@fsCertAns_gsuppFiniteAll ℓ w n q Pt _ _ _ _ (pos_of_ramWordWindow hWin) hLaw C K Dh encPt encT decT lam)
+      (fsQC C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n q) idA idB
+      (dynFig8RedFSAuthExt (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t)
+      (dynFig8RedFSAuth (Pt := Pt) ℓ C Dh encPt encT lam qep q stage la j tL t) rfl hNo
+      hPkg hGen
+      fig8QinOf_hQin (fig8_hQMaxFit hWin hℓ hW) le_rfl htS_min (fun _ => le_rfl)
+      hLay hWidth hΔ
 
 end Computational.Proofs.WordRAM.Session.Fig8DynFsAuthHoles

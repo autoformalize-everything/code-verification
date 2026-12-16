@@ -109,7 +109,7 @@ private theorem a1g2RecvKindHandleH_eval_nonSess (S : Setup) (b : QueryBudget)
   rw [dispatchAuthQ_eval_qenc .v1 _ t rfl, dispatchAuthQ_eval_qenc .v1 _ t rfl]
   dsimp only [dispatchAuthQEval]
   rw [authQenc_eq t]
-  cases t <;> try (simp [isAuthSessionQ] at ht)
+  cases t <;> simp [isAuthSessionQ] at ht
   all_goals exact a1gRecvLiftA1gArm_eval _ _ s e _
 
 private theorem mem_support_bind_ret_local {Sg : _root_.ReductionDsl.Sig} {O : _root_.ReductionDsl.Ops Sg}
@@ -190,6 +190,22 @@ private theorem a1gRecvArm_sendH_sigPot (S : Setup) (b : QueryBudget) (opk : Boo
     rw [mem_support_pure_iff] at hr
     subst hr; exact le_rfl
 
+private theorem mem_support_ite_ret_bind_ret_le {Sg : _root_.ReductionDsl.Sig}
+    {O : _root_.ReductionDsl.Ops Sg} {ι : Type} {Sp : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface Sg Sp} {Γ : List (Ty Sg)} {α β : Ty Sg}
+    (cond : Expr O Γ .bool) (e1 : Expr O Γ β) (c : Comp O I Γ α) (e2 : Expr O (α :: Γ) β)
+    (ρ : Env Γ) (f : β.denote → ℕ) (k : ℕ)
+    (h1 : f (e1.eval ρ) ≤ k) (h2 : ∀ r, f (e2.eval (.cons r ρ)) ≤ k)
+    {p : β.denote} (hp : p ∈ support ((Comp.ite cond (.ret e1) (.bind c (.ret e2))).eval ρ)) :
+    f p ≤ k := by
+  change p ∈ support (if cond.eval ρ then pure (e1.eval ρ)
+    else c.eval ρ >>= fun r => pure (e2.eval (.cons r ρ))) at hp
+  split at hp
+  · rw [mem_support_pure_iff] at hp; subst hp; exact h1
+  · rw [mem_support_bind_iff] at hp
+    rcases hp with ⟨r, _, hr⟩
+    rw [mem_support_pure_iff] at hr; subst hr; exact h2 r
+
 private theorem a1gRecvArm_recvH_sigPot (S : Setup) (b : QueryBudget) (opk : Bool)
     (qv : _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authRecvQAtomicTy.denote)
     (s : a1g2ShadowStTy.denote) (e : (embedTy m5RecvExtraTy).denote) (q : authQueryAtomicTy.denote) :
@@ -197,22 +213,16 @@ private theorem a1gRecvArm_recvH_sigPot (S : Setup) (b : QueryBudget) (opk : Boo
       ((a1gRecvArm_recvH S (AuthKindFuels.ofBudget S b) opk).eval
         (.cons qv (.cons (s, e) (.cons q .nil))))
       (2 * s.1.2) := by
-  refine stepSigPot_of_qPost ?_
-  refine ⟨atomicComp_sigZero _ (a1gRecvArm_recvH_bounds S b opk).2.2.1 _, fun p hp => ?_⟩
+  refine stepSigPot_of_qPost
+    ⟨atomicComp_sigZero _ (a1gRecvArm_recvH_bounds S b opk).2.2.1 _, fun p hp => ?_⟩
   unfold a1gRecvArm_recvH at hp
-  dsimp only [Comp.eval] at hp
-  split at hp
-  · change p ∈ support (pure (f := OracleComp (PrimBaseSpec + sigAndDdhSpec)) _) at hp
-    rw [mem_support_pure_iff] at hp
-    subst hp; exact le_rfl
-  · change p ∈ support (Bind.bind
-      (m := OracleComp (PrimBaseSpec + _root_.SignalPqxdh.Costed.sigAndDdhOracle.spec)) _ _) at hp
-    rw [mem_support_bind_iff] at hp
-    rcases hp with ⟨_, _, hr⟩
-    change p ∈ support (pure
-      (f := OracleComp (PrimBaseSpec + _root_.SignalPqxdh.Costed.sigAndDdhOracle.spec)) _) at hr
-    rw [mem_support_pure_iff] at hr
-    subst hr; exact le_rfl
+  generalize liftGdh1 (fgM5RecvShadowBH S (AuthKindFuels.ofBudget S b) opk)
+    (.pair (.snd (.fst (.fst (.fst .v1))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) = c at hp
+  exact mem_support_ite_ret_bind_ret_le _ _ c _ _
+    (β := .prod authRespAtomicTy a1g2RecvShadowStTy)
+    (fun p => 2 * p.2.1.1.2) (2 * s.1.2)
+    le_rfl (fun _ => le_rfl) hp
 
 /-- Direct `H.eval` signing query cap (`2 * min S.N_spk_tot S.N_recv`) for `a1g2RecvKindProgH`. -/
 theorem a1g2RecvKindProgH_sigBounded (S : Setup) (b : QueryBudget)
@@ -232,7 +242,7 @@ theorem a1g2RecvKindProgH_sigBounded (S : Setup) (b : QueryBudget)
       rw [dispatchAuthQ_eval_qenc .v1 _ t rfl]
       dsimp only [dispatchAuthQEval]
       rw [authQenc_eq t]
-      cases t <;> try (simp [isAuthSessionQ] at ht)
+      cases t <;> simp [isAuthSessionQ] at ht
       · exact a1gRecvArm_sendH_sigPot S b true _ s e _
       · exact a1gRecvArm_sendH_sigPot S b false _ s e _
       · exact a1gRecvArm_recvH_sigPot S b true _ s e _
@@ -577,7 +587,7 @@ theorem a1g2RecvKindProgH_ddhBounded (S : Setup) (b : QueryBudget)
       rw [dispatchAuthQ_eval_qenc .v1 _ t rfl]
       dsimp only [dispatchAuthQEval]
       rw [authQenc_eq t]
-      cases t <;> try (simp [isAuthSessionQ] at ht)
+      cases t <;> simp [isAuthSessionQ] at ht
       · exact a1gRecvArm_sendH_ddh_post S (AuthKindFuels.ofBudget S b) true _ s e _
       · exact a1gRecvArm_sendH_ddh_post S (AuthKindFuels.ofBudget S b) false _ s e _
       · exact a1gRecvArm_recvH_ddh_post S (AuthKindFuels.ofBudget S b) true _ s e _

@@ -22,47 +22,25 @@ public section
 
 namespace DY.Spqr
 
-section Literals
+section
 
 variable [BytesFunctor] [BytesFunctor.Has Literal.SubF]
 
 @[simp]
-theorem spqrParamsDir?_spqrParams (d: Direction) : spqrParamsDir? (encodeSpqrDirectionParams d: Bytes) = some d := by
+theorem spqrParamsDir?_spqrParams (d : Direction) :
+    spqrParamsDir? (encodeSpqrDirectionParams d : Bytes) = some d := by
   cases d <;>
-    simp [spqrParamsDir?, encodeSpqrDirectionParams, Direction.toByte, Literal.bytesToLiteral_literalToBytes]
-
-end Literals
-
-section Functions
-
-variable [BytesFunctor] [BytesFunctor.Has SubF] [BytesFunctor.Has Literal.SubF]
+    simp [spqrParamsDir?, encodeSpqrDirectionParams, Direction.toByte,
+      Literal.bytesToLiteral_literalToBytes]
 
 /-- Every accepting `spqrRecv` transition produces `RecvState{st, msg}` as its updated state. -/
-theorem spqrRecv_state (st msg: Bytes) (idx: UInt32) (r: Bytes × Bytes) (h: spqrRecv st msg idx = some r) :
-    r.1 = ({st, msg}: RecvState.SubF Bytes).pack := by
+theorem spqrRecv_state [BytesFunctor.Has SubF] (st msg : Bytes) (idx : UInt32) (r : Bytes × Bytes)
+    (h : spqrRecv st msg idx = some r) :
+    r.1 = ({ st, msg } : RecvState.SubF Bytes).pack := by
   unfold spqrRecv at h
-  split at h
-  · simp at h
-  · split at h
-    · split at h
-      · cases h; rfl
-      · simp at h
-    · cases h; rfl
+  repeat (split at h <;> try simp at h)
+  all_goals cases h; rfl
 
-end Functions
-
-section AttackerKnowledgeBuild
-
-variable [BytesFunctor] [BytesFunctor.Has SubF]
-variable [ExecTraceTypes] [BaseAttackerKnowledge] [AttackerKnowledge]
-
-end AttackerKnowledgeBuild
-
-section AttackerKnowledgeRun
-
-variable [BytesFunctor] [BytesFunctor.Has SubF] [BytesFunctor.Has Literal.SubF]
-variable [ExecTraceTypes] [BaseAttackerKnowledge] [AttackerKnowledge]
-
-end AttackerKnowledgeRun
+end
 
 end DY.Spqr

@@ -143,15 +143,6 @@ local macro "ir_blk" b:term : tactic => `(tactic| (
 
 private theorem hq_idem (w : BitVec 128) : word128OfBytesLE (leBytes128 w) 0 = w := by simp
 
-private theorem ptsTo_to_uninit {p : BitVec 64} {bs : List (BitVec 8)} {n : Nat}
-    (hlen : bs.length = n) : ptsTo p .full bs ⊢ |==> ptsToUninit p n := by
-  subst hlen; exact ptsTo_uninit_of_full p bs
-
-private theorem ptsToUninit_merge2 {p q : BitVec 64} {m n : Nat}
-    (hq : q = p + BitVec.ofNat 64 m) (hmn : m + n ≤ 2 ^ 64) :
-    (ptsToUninit p m ∗ ptsToUninit q n) ⊢ ptsToUninit p (m + n) := by
-  subst hq; exact Entails.of_eq (ptsToUninit_add (addr := p) (m := m) (n := n) hmn).symm
-
 private theorem split32_16 {p : BitVec 64} {bs : List (BitVec 8)} (h : bs.length = 32) :
     ptsTo p .full bs =
       (ptsTo p .full (leBytes128 (word128OfBytesLE bs 0)) ∗
@@ -182,11 +173,6 @@ private theorem split48_16 {p : BitVec 64} {bs : List (BitVec 8)} (h : bs.length
       ptsTo_append (by simp), show (leBytes128 (word128OfBytesLE bs 16)).length = 16 by simp]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-private theorem pairQ_join32 {p : BitVec 64} {bs : List (BitVec 8)} (h : bs.length = 32) :
-    ptsTo p .full (leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16)) =
-      ptsTo p .full bs := by
-  rw [leBytes128_pair_of_len32 h]
-
 private theorem pack_spqr_params (p authPtr : BitVec 64) (pqrKey pad4 : List (BitVec 8))
     (maxJump : BitVec 32) (hp : p.toNat + 0x28 ≤ 2 ^ 64) (hpad4 : pad4.length = 4)
     (haNe : authPtr ≠ 0#64) (haBnd : authPtr.toNat + 32 ≤ 2 ^ 64) (hpqr32 : pqrKey.length = 32) :
@@ -209,36 +195,6 @@ private theorem pack_spqr_params (p authPtr : BitVec 64) (pqrKey pad4 : List (Bi
   refine Entails.trans ?_ (sepExists_intro _ pad4)
   rw [pure_eq_emp ⟨hp, hpad4, haNe, by omega, by omega⟩, emp_sepConj]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm
-
-private theorem forget_spqr_params (p authPtr : BitVec 64) (pqrKey : List (BitVec 8))
-    (maxJump : BitVec 32) (hpqr32 : pqrKey.length = 32) :
-    SpqrRawParamsOwn p authPtr .full .full pqrKey maxJump 2000#32 1#32 1#32 1#32 ⊢
-      |==> (ptsToUninit p 40 ∗ ptsToUninit authPtr 32) := by
-  dsimp only [SpqrRawParamsOwn, ptsToU64, ptsToU32]
-  apply AtomSep.sepExists_elim; intro pad4
-  apply AtomSep.pure_sepConj_elim_left; intro ⟨_, hpad4, _, _, _⟩
-  sep_rw [ptsTo_uninit_of_full p (leBytes64 authPtr),
-          ptsTo_uninit_of_full (p + 8#64) (leBytes64 (BitVec.ofNat 64 pqrKey.length)),
-          ptsTo_uninit_of_full (p + 0x10#64) (leBytes32 maxJump),
-          ptsTo_uninit_of_full (p + 0x14#64) (leBytes32 2000#32),
-          ptsTo_uninit_of_full (p + 0x18#64) (leBytes32 1#32),
-          ptsTo_uninit_of_full (p + 0x1c#64) (leBytes32 1#32),
-          ptsTo_uninit_of_full (p + 0x20#64) (leBytes32 1#32),
-          ptsTo_to_uninit (p := p + 0x24#64) (n := 4) hpad4,
-          ptsTo_to_uninit (p := authPtr) (n := 32) hpqr32]
-  simp only [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes32_length]
-  have hm : (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 0x10#64) 4 ∗
-      ptsToUninit (p + 0x14#64) 4 ∗ ptsToUninit (p + 0x18#64) 4 ∗ ptsToUninit (p + 0x1c#64) 4 ∗
-      ptsToUninit (p + 0x20#64) 4 ∗ ptsToUninit (p + 0x24#64) 4) ⊢ ptsToUninit p 40 := by
-    rw [show (40 : Nat) = 36 + 4 from rfl, ptsToUninit_add (by decide),
-        show (36 : Nat) = 32 + 4 from rfl, ptsToUninit_add (by decide),
-        show (32 : Nat) = 28 + 4 from rfl, ptsToUninit_add (by decide),
-        show (28 : Nat) = 24 + 4 from rfl, ptsToUninit_add (by decide),
-        show (24 : Nat) = 20 + 4 from rfl, ptsToUninit_add (by decide),
-        show (20 : Nat) = 16 + 4 from rfl, ptsToUninit_add (by decide),
-        show (16 : Nat) = 8 + 8 from rfl, ptsToUninit_add (by decide)]
-    sep_cancel
-  refine Entails.trans ?_ (bupd_intro _); sep_rw [hm]; sep_cancel
 
 private theorem pack_rustVecU8_fixed {block : BitVec 64 → Nat → SepProp}
     {hdrPtr bufPtr : BitVec 64} {bs : List (BitVec 8)} {n : Nat}
@@ -325,17 +281,17 @@ private theorem pack_sd0 {block : BitVec 64 → Nat → SepProp}
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
     rw [pure_eq_emp ⟨by bv_omega, hpqLe, hpq63, hpqNe, hpqBnd⟩, emp_sepConj]; sep_perm
   have hsc : (ptsToU64 (base + 0x90#64) .full vecNoneNicheWord ∗ ptsTo (base + 0x98#64) .full scTail) ⊢
-      OptProtoChainOwn block (base + 0x90#64) .full none := by
-    dsimp only [OptProtoChainOwn]; refine Entails.trans ?_ (sepExists_intro _ scTail)
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hscTail⟩, emp_sepConj]; sep_perm
+      OptProtoChainOwn block (base + 0x90#64) .full none :=
+    Entails.trans (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hscTail⟩, emp_sepConj]; sep_perm)
+      (sepExists_intro _ scTail)
   have hppk : (ptsToU64 (base + 0xf8#64) .full vecNoneNicheWord ∗ ptsTo (base + 0x100#64) .full ppkTail) ⊢
-      OptPendingPreKeyOwn block (base + 0xf8#64) .full none := by
-    dsimp only [OptPendingPreKeyOwn]; refine Entails.trans ?_ (sepExists_intro _ ppkTail)
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hppkTail⟩, emp_sepConj]; sep_perm
+      OptPendingPreKeyOwn block (base + 0xf8#64) .full none :=
+    Entails.trans (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hppkTail⟩, emp_sepConj]; sep_perm)
+      (sepExists_intro _ ppkTail)
   have hpkb : (ptsToU64 (base + 0x128#64) .full vecNoneNicheWord ∗ ptsTo (base + 0x130#64) .full pkbTail) ⊢
-      OptPendingKyberOwn block (base + 0x128#64) .full none := by
-    dsimp only [OptPendingKyberOwn]; refine Entails.trans ?_ (sepExists_intro _ pkbTail)
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hpkbTail⟩, emp_sepConj]; sep_perm
+      OptPendingKyberOwn block (base + 0x128#64) .full none :=
+    Entails.trans (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [pure_eq_emp ⟨by bv_omega, hpkbTail⟩, emp_sepConj]; sep_perm)
+      (sepExists_intro _ pkbTail)
   simp only [BitVec.add_assoc, BitVec.reduceAdd] at hoik htik hrk hek
   dsimp only [SessionStructureOwn, protoSessionNew]
   rw [show (4#8 : BitVec 8).zeroExtend 32 = 4#32 from rfl, pure_eq_emp hbase344, emp_sepConj]
@@ -381,6 +337,17 @@ private theorem csinv_maxJump (selfSess : Bool) :
     (if ConditionHolds .EQ (AtomSep.subPState (BitVec.zeroExtend 32 (if selfSess then 1#8 else 0#8)) 0#32) then
       25000#32 else ~~~0#32) = (if selfSess then 0xffffffff#32 else 25000#32) := by
   cases selfSess <;> decide
+
+set_option hygiene false in
+local macro "ir_call_pk_ser" ptr:term:max pk:term:max pa:term:max sa:term:max
+    buf:ident len:ident h33:ident hne:ident hbnd:ident hlen:ident : tactic => `(tactic| (
+  ir_call (publicKeySerializeSpec m $ptr dqP $pk $pa $sa) with $buf $len
+  rotate_left 1; · exact ⟨$ptr, $pk, $pa, $sa, rfl⟩
+  · exact ⟨rfl, by omega, by omega⟩
+  dsimp only [BoxSliceRegsOwn]
+  have $h33 : ($pk).serialize.length = 33 := by simp [PublicKey.serialize, ($pk).bytes.toList_length]
+  ir_pure_left ⟨_, $hne, $hbnd, $hlen⟩
+  rw [$h33:term] at $hbnd $hlen ⊢; simp only [show ¬(33 = 0) by decide, ↓reduceIte]; subst $len))
 
 set_option maxHeartbeats 800000 in
 /-- Terminating `AbiCallOk` contract for `P123` `libsignal_protocol::ratchet::initialize_bob_session`
@@ -535,12 +502,7 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
   dsimp only [specC, spec, initializeBobSessionSpec, roCtx]
   ir_pure_left ⟨hsret_eq, ha0_eq, ha1_eq, hsretAl, hsret344, hterm, _, hphys, hslots⟩
   subst sretA a0 a1
-  have hab_sp0 : ptsToUninit (ab 0) 672 =
-      (ptsToUninit (ab 0) 280 ∗ ptsToUninit (ab 0 + 280#64) 104 ∗ ptsToUninit (ab 0 + 384#64) 288) := by
-    rw [show (672 : Nat) = 384 + 288 from rfl, ptsToUninit_add (by decide),
-        show (384 : Nat) = 280 + 104 from rfl, ptsToUninit_add (by decide)]
-    simp only [sepConj_assoc]
-  ir_sep_rw [hab_sp0]
+  ir_alloca_split (ab 0) [280, 104, 288]
   ir_blk protoInitBobSession_ir_0
   ir_call (abiCallSpecSret 1 0 (pqxdhAcceptSpec F kyberDecaps m.Heap m.Block (ab 0 + 280#64) paramsPtr ctBoxPtr dqP dqCt
     ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
@@ -559,69 +521,15 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     ir_sep_apply (reloc_speVal_and_ne_neg2 m.Block rv (ab 0 + 280#64 + 8#64) (sretPtr + 8#64) (by bv_omega))
     ir_exists errBs; ir_pure_left ⟨herrBsLen, _⟩
     ir_sep_rw [split48_16 herrBsLen]
-    have hab_err_sp : ptsToUninit (ab 0) 280 = (ptsToUninit (ab 0) 4 ∗ ptsToUninit (ab 0 + 4#64) 16 ∗
-        ptsToUninit (ab 0 + 20#64) 16 ∗ ptsToUninit (ab 0 + 36#64) 16 ∗ ptsToUninit (ab 0 + 52#64) 228) := by
-      rw [show (280 : Nat) = 52 + 228 from rfl, ptsToUninit_add (by decide),
-          show (52 : Nat) = 36 + 16 from rfl, ptsToUninit_add (by decide),
-          show (36 : Nat) = 20 + 16 from rfl, ptsToUninit_add (by decide),
-          show (20 : Nat) = 4 + 16 from rfl, ptsToUninit_add (by decide)]
-      simp only [sepConj_assoc]
-    ir_sep_rw [hab_err_sp]
-    have hsret_sp : ptsToUninit sretPtr 344 = (ptsToUninit sretPtr 8 ∗ ptsToUninit (sretPtr + 8#64) 16 ∗
-        ptsToUninit (sretPtr + 24#64) 16 ∗ ptsToUninit (sretPtr + 40#64) 16 ∗ ptsToUninit (sretPtr + 56#64) 288) := by
-      rw [show (344 : Nat) = 8 + 336 from rfl, ptsToUninit_add (by decide),
-          show (336 : Nat) = 16 + 320 from rfl, ptsToUninit_add (by decide),
-          show (320 : Nat) = 16 + 304 from rfl, ptsToUninit_add (by decide),
-          show (304 : Nat) = 16 + 288 from rfl, ptsToUninit_add (by decide)]
-      simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    ir_sep_rw [hsret_sp]
+    ir_alloca_split (ab 0) [4, 16, 16, 16, 228]
+    ir_alloca_split sretPtr [8, 16, 16, 16, 288]
     ir_blk protoInitBobSession_ir_1
     simp only [hq_idem, BitVec.add_assoc]
-    have hre48 : (ptsTo (sretPtr + 8#64) .full (leBytes128 (word128OfBytesLE errBs 0)) ∗
-        ptsTo (sretPtr + 24#64) .full (leBytes128 (word128OfBytesLE errBs 16)) ∗
-        ptsTo (sretPtr + 40#64) .full (leBytes128 (word128OfBytesLE errBs 32))) =
-        ptsTo (sretPtr + 8#64) .full errBs := by
-      rw [split48_16 herrBsLen]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    have hf_ab : (ptsToUninit (ab 0) 4 ∗
-        ptsTo (ab 0 + 4#64) .full (leBytes128 (word128OfBytesLE errBs 0)) ∗
-        ptsTo (ab 0 + 20#64) .full (leBytes128 (word128OfBytesLE errBs 16)) ∗
-        ptsTo (ab 0 + 36#64) .full (leBytes128 (word128OfBytesLE errBs 32)) ∗
-        ptsToUninit (ab 0 + 52#64) 228 ∗
-        ptsToU32 (ab 0 + 280#64) .full 1#32 ∗ ptsTo (ab 0 + 284#64) .full pad4 ∗
-        ptsTo (ab 0 + 288#64) .full (leBytes128 (word128OfBytesLE errBs 0)) ∗
-        ptsTo (ab 0 + 304#64) .full (leBytes128 (word128OfBytesLE errBs 16)) ∗
-        ptsTo (ab 0 + 320#64) .full (leBytes128 (word128OfBytesLE errBs 32)) ∗
-        ptsTo (ab 0 + 336#64) .full pad48 ∗ ptsToUninit (ab 0 + 384#64) 288) ⊢
-        |==> ptsToUninit (ab 0) 672 := by
-      dsimp only [ptsToU32]
-      sep_rw [ptsTo_to_uninit (p := ab 0 + 4#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 0)),
-              ptsTo_to_uninit (p := ab 0 + 20#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 16)),
-              ptsTo_to_uninit (p := ab 0 + 36#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 32)),
-              ptsTo_to_uninit (p := ab 0 + 280#64) (n := 4) (AtomSep.Pure.leBytes32_length 1#32),
-              ptsTo_to_uninit (p := ab 0 + 284#64) (n := 4) hpad4,
-              ptsTo_to_uninit (p := ab 0 + 288#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 0)),
-              ptsTo_to_uninit (p := ab 0 + 304#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 16)),
-              ptsTo_to_uninit (p := ab 0 + 320#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE errBs 32)),
-              ptsTo_to_uninit (p := ab 0 + 336#64) (n := 48) hpad48]
-      refine Entails.trans ?_ (bupd_intro _)
-      conv_rhs =>
-        rw [show (672 : Nat) = 384 + 288 from rfl, ptsToUninit_add (by decide),
-            show (384 : Nat) = 336 + 48 from rfl, ptsToUninit_add (by decide),
-            show (336 : Nat) = 320 + 16 from rfl, ptsToUninit_add (by decide),
-            show (320 : Nat) = 304 + 16 from rfl, ptsToUninit_add (by decide),
-            show (304 : Nat) = 288 + 16 from rfl, ptsToUninit_add (by decide),
-            show (288 : Nat) = 284 + 4 from rfl, ptsToUninit_add (by decide),
-            show (284 : Nat) = 280 + 4 from rfl, ptsToUninit_add (by decide),
-            show (280 : Nat) = 52 + 228 from rfl, ptsToUninit_add (by decide),
-            show (52 : Nat) = 36 + 16 from rfl, ptsToUninit_add (by decide),
-            show (36 : Nat) = 20 + 16 from rfl, ptsToUninit_add (by decide),
-            show (20 : Nat) = 4 + 16 from rfl, ptsToUninit_add (by decide)]
-      sep_cancel
-    ir_sep_rw [hre48]
+    ir_sep_rw [(split48_16 (p := sretPtr + 8#64) herrBsLen).symm]
     ir_sep_apply (AtomSep.sepImp_mp (ptsTo (sretPtr + 8#64) .full errBs)
       (SignalProtocolErrorValOwn m.Block (sretPtr + 8#64) .full rv))
     ir_materialize_uninit (sretPtr + 56#64), tail288, htail288
-    ir_sep_apply hf_ab
+    ir_alloca_reclaim (ab 0) 672 [4, 16, 16, 16, 228, 4, 4, 16, 16, 16, 48, 288]
     ir_blk protoInitBobSession_ir_6
     dsimp only [VDec.Lift.abiCallPostSret, specC, spec, initializeBobSessionSpec,
       SessionStructureResultOwn, SignalProtocolErrorOwn]
@@ -656,78 +564,21 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     simp only [BitVec.add_assoc]
     ir_sep_rw [split32_16 hrk32, split32_16 hpqr32, split32_16 hck32]
     simp only [BitVec.add_assoc]
-    have hab_ok_sp : ptsToUninit (ab 0) 280 = (ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 0 + 32#64) 32 ∗
-        ptsToUninit (ab 0 + 64#64) 32 ∗ ptsToUninit (ab 0 + 96#64) 4 ∗ ptsToUninit (ab 0 + 100#64) 12 ∗
-        ptsToUninit (ab 0 + 112#64) 32 ∗ ptsToUninit (ab 0 + 144#64) 32 ∗ ptsToUninit (ab 0 + 176#64) 4 ∗
-        ptsToUninit (ab 0 + 180#64) 12 ∗ ptsToUninit (ab 0 + 192#64) 32 ∗ ptsToUninit (ab 0 + 224#64) 56) := by
-      have h64 : ptsToUninit (ab 0) 64 = (ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 0 + 32#64) 32) :=
-        ptsToUninit_add (addr := ab 0) (m := 32) (n := 32) (by decide)
-      rw [show (280 : Nat) = 224 + 56 from rfl, ptsToUninit_add (by decide),
-          show (224 : Nat) = 192 + 32 from rfl, ptsToUninit_add (by decide),
-          show (192 : Nat) = 180 + 12 from rfl, ptsToUninit_add (by decide),
-          show (180 : Nat) = 176 + 4 from rfl, ptsToUninit_add (by decide),
-          show (176 : Nat) = 144 + 32 from rfl, ptsToUninit_add (by decide),
-          show (144 : Nat) = 112 + 32 from rfl, ptsToUninit_add (by decide),
-          show (112 : Nat) = 100 + 12 from rfl, ptsToUninit_add (by decide),
-          show (100 : Nat) = 96 + 4 from rfl, ptsToUninit_add (by decide),
-          show (96 : Nat) = 64 + 32 from rfl, ptsToUninit_add (by decide), h64]
-      simp only [sepConj_assoc]
-    ir_sep_rw [hab_ok_sp]
+    ir_alloca_split (ab 0) [32, 32, 32, 4, 12, 32, 32, 4, 12, 32, 56]
     dsimp only [RecipientParamsOwn, IdentityKeyPairAt]
     ir_exists pad6; ir_pure_left ⟨hp304, hpad6⟩; ir_pure_left hpair64
     ir_blk protoInitBobSession_ir_2
-    simp only [hq_idem, BitVec.add_assoc]
-    have hf_acc_all : (ptsToU32 (ab 0 + 280#64) .full 0#32 ∗
-        ptsTo (ab 0 + 284#64) .full (leBytes128 (word128OfBytesLE rk 0)) ∗
-        ptsTo (ab 0 + 300#64) .full (leBytes128 (word128OfBytesLE rk 16)) ∗
-        ptsTo (ab 0 + 316#64) .full (leBytes128 (word128OfBytesLE pqrKey 0)) ∗
-        ptsTo (ab 0 + 332#64) .full (leBytes128 (word128OfBytesLE pqrKey 16)) ∗
-        ptsTo (ab 0 + 348#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 ck.key) 0)) ∗
-        ptsTo (ab 0 + 364#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 ck.key) 16)) ∗
-        ptsToU32 (ab 0 + 380#64) .full ck.index) ⊢
-        |==> (ptsToUninit (ab 0 + 280#64) 16 ∗ ptsToUninit (ab 0 + 296#64) 4 ∗
-              ptsToUninit (ab 0 + 300#64) 16 ∗ ptsToUninit (ab 0 + 316#64) 4 ∗
-              ptsToUninit (ab 0 + 320#64) 64) := by
-      dsimp only [ptsToU32]
-      sep_rw [ptsTo_to_uninit (p := ab 0 + 280#64) (n := 4) (AtomSep.Pure.leBytes32_length 0#32),
-              ptsTo_to_uninit (p := ab 0 + 284#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE rk 0)),
-              ptsTo_to_uninit (p := ab 0 + 300#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE rk 16)),
-              ptsTo_to_uninit (p := ab 0 + 316#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE pqrKey 0)),
-              ptsTo_to_uninit (p := ab 0 + 332#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE pqrKey 16)),
-              ptsTo_to_uninit (p := ab 0 + 348#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE (keyToBytes32 ck.key) 0)),
-              ptsTo_to_uninit (p := ab 0 + 364#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE (keyToBytes32 ck.key) 16)),
-              ptsTo_to_uninit (p := ab 0 + 380#64) (n := 4) (AtomSep.Pure.leBytes32_length ck.index)]
-      refine Entails.trans ?_ (bupd_intro _)
-      have ha : (ptsToUninit (ab 0 + 280#64) 4 ∗ ptsToUninit (ab 0 + 284#64) 16 ∗
-          ptsToUninit (ab 0 + 300#64) 16 ∗ ptsToUninit (ab 0 + 316#64) 16 ∗
-          ptsToUninit (ab 0 + 332#64) 16 ∗ ptsToUninit (ab 0 + 348#64) 16 ∗
-          ptsToUninit (ab 0 + 364#64) 16 ∗ ptsToUninit (ab 0 + 380#64) 4) ⊢
-          ptsToUninit (ab 0 + 280#64) 104 := by
-        rw [show (104 : Nat) = 100 + 4 from rfl, ptsToUninit_add (by decide),
-            show (100 : Nat) = 84 + 16 from rfl, ptsToUninit_add (by decide),
-            show (84 : Nat) = 68 + 16 from rfl, ptsToUninit_add (by decide),
-            show (68 : Nat) = 52 + 16 from rfl, ptsToUninit_add (by decide),
-            show (52 : Nat) = 36 + 16 from rfl, ptsToUninit_add (by decide),
-            show (36 : Nat) = 20 + 16 from rfl, ptsToUninit_add (by decide),
-            show (20 : Nat) = 4 + 16 from rfl, ptsToUninit_add (by decide)]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel
-      have hb : ptsToUninit (ab 0 + 280#64) 104 ⊢
-          (ptsToUninit (ab 0 + 280#64) 16 ∗ ptsToUninit (ab 0 + 296#64) 4 ∗
-           ptsToUninit (ab 0 + 300#64) 16 ∗ ptsToUninit (ab 0 + 316#64) 4 ∗
-           ptsToUninit (ab 0 + 320#64) 64) := by
-        rw [show (104 : Nat) = 40 + 64 from rfl, ptsToUninit_add (by decide),
-            show (40 : Nat) = 36 + 4 from rfl, ptsToUninit_add (by decide),
-            show (36 : Nat) = 20 + 16 from rfl, ptsToUninit_add (by decide),
-            show (20 : Nat) = 16 + 4 from rfl, ptsToUninit_add (by decide)]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel
-      exact Entails.trans (by sep_perm) (Entails.trans ha hb)
-    ir_sep_apply hf_acc_all
+    simp only [hq_idem, BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
+    ir_alloca_reclaim (ab 0 + 280#64) 104 [4, 16, 16, 16, 16, 16, 16, 4]
+    ir_alloca_split (ab 0 + 280#64) [16, 4, 16, 4, 64]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
     ir_steps
     rw [hsym7]
-    simp only [hq_idem, BitVec.add_assoc]
-    ir_sep_rw [(split32_16 (p := ab 0) hrk32).symm, (split32_16 (p := ab 0 + 112#64) hrk32).symm,
-               (split32_16 (p := ab 0 + 144#64) hck32).symm, (split32_16 (p := ab 0 + 192#64) hpqr32).symm]
-    ir_sep_apply (ptsTo_to_uninit (p := ab 0) (n := 32) hrk32)
+    simp only [hq_idem, BitVec.add_assoc, BitVec.reduceAdd]
+    ir_sep_rw [(split32_16 (p := ab 0 + 112#64) hrk32).symm,
+               (split32_16 (p := ab 0 + 144#64) hck32).symm,
+               (split32_16 (p := ab 0 + 192#64) hpqr32).symm]
+    ir_alloca_reclaim (ab 0) 32 [16, 16]
     ir_materialize_uninit (ab 0 + 316#64), pad4_spqr, hpad4_spqr
     rw [csinv_maxJump selfSess, show BitVec.ofInt 64 192 = 192#64 from rfl]
     have hpack_spqr := pack_spqr_params (ab 0 + 280#64) (ab 0 + 192#64) pqrKey pad4_spqr
@@ -756,7 +607,7 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     ir_sep_rw [hpq_pair]
     ir_blk protoInitBobSession_ir_4
     simp only [hq_idem]
-    ir_sep_apply (ptsTo_to_uninit (p := ab 0 + 24#64) (n := 8) (AtomSep.Pure.leBytes64_length (BitVec.ofNat 64 pqState.length)))
+    ir_alloca_reclaim (ab 0 + 24#64) 8 [8]
     dsimp only [IdentityKeyAt]
     have hpa2_bd : sessionStateNewPhysNeed + sessionStateWithSenderChainPhysNeed ≤ pa2 := by
       dsimp only [initBobPostAcceptPhysNeed] at hpn; omega
@@ -764,24 +615,10 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
       dsimp only [initBobPostAcceptSlotsNeed] at hsln; omega
     have hssn_p : sessionStateNewPhysNeed = 3 * mallocPhysCost 33 + mallocPhysCost 32 := rfl
     have hssn_s : sessionStateNewSlotsNeed = 3 * mallocSlotsCost 33 + mallocSlotsCost 32 := rfl
-    ir_call (publicKeySerializeSpec m paramsPtr dqP ourIk.publicKey pa2 sa2) with oikBuf oikLen
-    rotate_left 1; · exact ⟨paramsPtr, ourIk.publicKey, pa2, sa2, rfl⟩
-    · exact ⟨rfl, by omega, by omega⟩
-    dsimp only [BoxSliceRegsOwn]
-    have hoik33 : ourIk.publicKey.serialize.length = 33 := by
-      simp [PublicKey.serialize, ourIk.publicKey.bytes.toList_length]
-    ir_pure_left ⟨_, hoikNe, hoikBnd, hoikLen⟩
-    rw [hoik33] at hoikBnd hoikLen ⊢; simp only [show ¬(33 = 0) by decide, ↓reduceIte]; subst oikLen
+    ir_call_pk_ser paramsPtr ourIk.publicKey pa2 sa2 oikBuf oikLen hoik33 hoikNe hoikBnd hoikLen
     ir_steps
-    ir_call (publicKeySerializeSpec m (paramsPtr + 128#64) dqP theirIk.publicKey
-      (pa2 - mallocPhysCost 33) (sa2 - mallocSlotsCost 33)) with tikBuf tikLen
-    rotate_left 1; · exact ⟨paramsPtr + 128#64, theirIk.publicKey, pa2 - mallocPhysCost 33, sa2 - mallocSlotsCost 33, rfl⟩
-    · exact ⟨rfl, by omega, by omega⟩
-    dsimp only [BoxSliceRegsOwn]
-    have htik33 : theirIk.publicKey.serialize.length = 33 := by
-      simp [PublicKey.serialize, theirIk.publicKey.bytes.toList_length]
-    ir_pure_left ⟨_, htikNe, htikBnd, htikLen⟩
-    rw [htik33] at htikBnd htikLen ⊢; simp only [show ¬(33 = 0) by decide, ↓reduceIte]; subst tikLen
+    ir_call_pk_ser (paramsPtr + 128#64) theirIk.publicKey (pa2 - mallocPhysCost 33) (sa2 - mallocSlotsCost 33)
+      tikBuf tikLen htik33 htikNe htikBnd htikLen
     ir_steps; ir_call rustNoAllocShimSpec; rotate_left 1; · rfl
     ir_steps
     set pa4 := pa2 - mallocPhysCost 33 - mallocPhysCost 33
@@ -794,61 +631,21 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     ir_pure_left ⟨hrkNe, _, _, hrkBnd⟩
     rw [show (BitVec.zeroExtend 64 (32#32 : BitVec 32)).toNat = 32 from rfl] at hrkBnd ⊢
     ir_steps; ir_branch hoom; · exfalso; simp [hrkNe] at hoom
-    ir_sep_apply (forget_spqr_params (ab 0 + 280#64) (ab 0 + 192#64) pqrKey
-      (if selfSess then 0xffffffff#32 else 25000#32) hpqr32)
-    have hsp392 : (ptsToUninit (ab 0 + 280#64) 40 ∗ ptsToUninit (ab 0 + 320#64) 64 ∗
-        ptsToUninit (ab 0 + 384#64) 288) ⊢
-        (ptsToUninit (ab 0 + 280#64) 16 ∗ ptsToUninit (ab 0 + 296#64) 16 ∗
-         ptsToUninit (ab 0 + 312#64) 16 ∗ ptsToUninit (ab 0 + 328#64) 16 ∗
-         ptsToUninit (ab 0 + 344#64) 16 ∗ ptsToUninit (ab 0 + 360#64) 16 ∗
-         ptsToUninit (ab 0 + 376#64) 16 ∗ ptsToUninit (ab 0 + 392#64) 8 ∗
-         ptsToUninit (ab 0 + 400#64) 16 ∗ ptsToUninit (ab 0 + 416#64) 16 ∗
-         ptsToUninit (ab 0 + 432#64) 96 ∗ ptsToUninit (ab 0 + 528#64) 8 ∗
-         ptsToUninit (ab 0 + 536#64) 40 ∗ ptsToUninit (ab 0 + 576#64) 8 ∗
-         ptsToUninit (ab 0 + 584#64) 24 ∗ ptsToUninit (ab 0 + 608#64) 16 ∗
-         ptsToUninit (ab 0 + 624#64) 48) := by
-      have hm : (ptsToUninit (ab 0 + 280#64) 40 ∗ ptsToUninit (ab 0 + 320#64) 64 ∗
-          ptsToUninit (ab 0 + 384#64) 288) = ptsToUninit (ab 0 + 280#64) 392 := by
-        rw [show (392 : Nat) = 104 + 288 from rfl, ptsToUninit_add (by decide),
-            show (104 : Nat) = 40 + 64 from rfl, ptsToUninit_add (by decide)]
-        simp only [BitVec.add_assoc, show BitVec.ofNat 64 (40 + 64) = 104#64 from rfl,
-          BitVec.reduceAdd, sepConj_assoc]
-      have h64 : ptsToUninit (ab 0 + 280#64) 64 = (ptsToUninit (ab 0 + 280#64) 48 ∗ ptsToUninit (ab 0 + 280#64 + 48#64) 16) :=
-        ptsToUninit_add (addr := ab 0 + 280#64) (m := 48) (n := 16) (by decide)
-      rw [hm]
-      conv_lhs =>
-        rw [show (392 : Nat) = 344 + 48 from rfl, ptsToUninit_add (by decide),
-            show (344 : Nat) = 328 + 16 from rfl, ptsToUninit_add (by decide),
-            show (328 : Nat) = 304 + 24 from rfl, ptsToUninit_add (by decide),
-            show (304 : Nat) = 296 + 8 from rfl, ptsToUninit_add (by decide),
-            show (296 : Nat) = 256 + 40 from rfl, ptsToUninit_add (by decide),
-            show (256 : Nat) = 248 + 8 from rfl, ptsToUninit_add (by decide),
-            show (248 : Nat) = 152 + 96 from rfl, ptsToUninit_add (by decide),
-            show (152 : Nat) = 136 + 16 from rfl, ptsToUninit_add (by decide),
-            show (136 : Nat) = 120 + 16 from rfl, ptsToUninit_add (by decide),
-            show (120 : Nat) = 112 + 8 from rfl, ptsToUninit_add (by decide),
-            show (112 : Nat) = 96 + 16 from rfl, ptsToUninit_add (by decide),
-            show (96 : Nat) = 80 + 16 from rfl, ptsToUninit_add (by decide),
-            show (80 : Nat) = 64 + 16 from rfl, ptsToUninit_add (by decide), h64,
-            show (48 : Nat) = 32 + 16 from rfl, ptsToUninit_add (by decide),
-            show (32 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by decide)]
-      simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel
-    ir_sep_apply hsp392
+    dsimp only [SpqrRawParamsOwn]
+    ir_exists spqrPad4; ir_pure_left ⟨_, hspqrPad4, _, _, _⟩
+    simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
+    ir_alloca_reclaim (ab 0 + 192#64) 32 [32]
+    ir_alloca_reclaim (ab 0 + 280#64) 392 [8, 8, 4, 4, 4, 4, 4, 4, 64, 288]
+    ir_alloca_split (ab 0 + 280#64) [16, 16, 16, 16, 16, 16, 16, 8, 16, 16, 96, 8, 40, 8, 24, 16, 48]
     ir_sep_rw [split32_16 (p := ab 0 + 112#64) hrk32]
-    simp only [BitVec.add_assoc]
+    simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
     ir_blk protoInitBobSession_ir_5
     set pa5 := pa4 - mallocPhysCost 32
     set sa5 := sa4 - mallocSlotsCost 32
-    ir_call (publicKeySerializeSpec m (paramsPtr + 160#64) dqP theirEk pa5 sa5) with ekBuf ekLen
-    rotate_left 1; · exact ⟨paramsPtr + 160#64, theirEk, pa5, sa5, rfl⟩
-    · exact ⟨rfl, by dsimp only [pa5, pa4]; omega, by dsimp only [sa5, sa4]; omega⟩
-    dsimp only [BoxSliceRegsOwn]
-    have hek33 : theirEk.serialize.length = 33 := by simp [PublicKey.serialize, theirEk.bytes.toList_length]
-    ir_pure_left ⟨_, hekNe, hekBnd, hekLen⟩
-    rw [hek33] at hekBnd hekLen ⊢; simp only [show ¬(33 = 0) by decide, ↓reduceIte]; subst ekLen
+    ir_call_pk_ser (paramsPtr + 160#64) theirEk pa5 sa5 ekBuf ekLen hek33 hekNe hekBnd hekLen
     ir_steps; rw [hsym11, hsym12]
     have hw64_idem : ∀ w : BitVec 64, word64OfBytesLE (leBytes64 w) 0 = w := fun w => by simp
-    simp only [hq_idem, hw64_idem, BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
+    simp only [hq_idem, hw64_idem, BitVec.add_assoc, BitVec.reduceAdd]
     ir_sep_rw [(split32_16 (p := rkBuf) hrk32).symm]
     ir_materialize_uninit (ab 0 + 432#64), scTail, hscTail
     ir_materialize_uninit (ab 0 + 536#64), ppkTail, hppkTail
@@ -882,59 +679,8 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     ir_exists pa7; ir_exists sa7; ir_pure_left ⟨hpa7_lo, hsa7_lo⟩
     ir_steps
     dsimp only [ChainKeyAt]; ir_pure_left _
-    have hf_ok_ab : (ptsTo (ab 0) .full (leBytes128 (pqBuf ++ BitVec.ofNat 64 pqCap)) ∗
-        ptsToU64 (ab 0 + 16#64) .full (BitVec.ofNat 64 pqState.length) ∗
-        ptsToUninit (ab 0 + 24#64) 8 ∗
-        ptsTo (ab 0 + 32#64) .full (leBytes128 (word128OfBytesLE pqrKey 0)) ∗
-        ptsTo (ab 0 + 48#64) .full (leBytes128 (word128OfBytesLE pqrKey 16)) ∗
-        ptsTo (ab 0 + 64#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 ck.key) 0)) ∗
-        ptsTo (ab 0 + 80#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 ck.key) 16)) ∗
-        ptsToU32 (ab 0 + 96#64) .full ck.index ∗ ptsToUninit (ab 0 + 100#64) 12 ∗
-        ptsTo (ab 0 + 112#64) .full (leBytes128 (word128OfBytesLE rk 0)) ∗
-        ptsTo (ab 0 + 128#64) .full (leBytes128 (word128OfBytesLE rk 16)) ∗
-        ptsTo (ab 0 + 144#64) .full (keyToBytes32 ck.key) ∗
-        ptsToU32 (ab 0 + 176#64) .full ck.index ∗ ptsToUninit (ab 0 + 180#64) 12 ∗
-        ptsToUninit (ab 0 + 192#64) 32 ∗ ptsToUninit (ab 0 + 224#64) 56 ∗
-        ptsToUninit (ab 0 + 280#64) 344 ∗ ptsToUninit (ab 0 + 624#64) 48) ⊢
-        |==> ptsToUninit (ab 0) 672 := by
-      dsimp only [ptsToU64, ptsToU32]
-      sep_rw [ptsTo_to_uninit (p := ab 0) (n := 16) (AtomSep.Pure.leBytes128_length (pqBuf ++ BitVec.ofNat 64 pqCap)),
-              ptsTo_to_uninit (p := ab 0 + 16#64) (n := 8) (AtomSep.Pure.leBytes64_length (BitVec.ofNat 64 pqState.length)),
-              ptsTo_to_uninit (p := ab 0 + 32#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE pqrKey 0)),
-              ptsTo_to_uninit (p := ab 0 + 48#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE pqrKey 16)),
-              ptsTo_to_uninit (p := ab 0 + 64#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE (keyToBytes32 ck.key) 0)),
-              ptsTo_to_uninit (p := ab 0 + 80#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE (keyToBytes32 ck.key) 16)),
-              ptsTo_to_uninit (p := ab 0 + 96#64) (n := 4) (AtomSep.Pure.leBytes32_length ck.index),
-              ptsTo_to_uninit (p := ab 0 + 112#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE rk 0)),
-              ptsTo_to_uninit (p := ab 0 + 128#64) (n := 16) (AtomSep.Pure.leBytes128_length (word128OfBytesLE rk 16)),
-              ptsTo_to_uninit (p := ab 0 + 144#64) (n := 32) hck32,
-              ptsTo_to_uninit (p := ab 0 + 176#64) (n := 4) (AtomSep.Pure.leBytes32_length ck.index)]
-      refine Entails.trans ?_ (bupd_intro _)
-      have h64 : ptsToUninit (ab 0) 64 = (ptsToUninit (ab 0) 32 ∗ ptsToUninit (ab 0 + 32#64) 16 ∗ ptsToUninit (ab 0 + 48#64) 16) := by
-        rw [ptsToUninit_add (addr := ab 0) (m := 32) (n := 32) (by decide),
-            ptsToUninit_add (addr := ab 0 + 32#64) (m := 16) (n := 16) (by decide)]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      have h32_64 : ptsToUninit (ab 0 + 64#64) 32 = (ptsToUninit (ab 0 + 64#64) 16 ∗ ptsToUninit (ab 0 + 80#64) 16) := by
-        rw [ptsToUninit_add (addr := ab 0 + 64#64) (m := 16) (n := 16) (by decide)]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      conv_rhs =>
-        rw [show (672 : Nat) = 624 + 48 from rfl, ptsToUninit_add (by decide),
-            show (624 : Nat) = 280 + 344 from rfl, ptsToUninit_add (by decide),
-            show (280 : Nat) = 224 + 56 from rfl, ptsToUninit_add (by decide),
-            show (224 : Nat) = 192 + 32 from rfl, ptsToUninit_add (by decide),
-            show (192 : Nat) = 180 + 12 from rfl, ptsToUninit_add (by decide),
-            show (180 : Nat) = 176 + 4 from rfl, ptsToUninit_add (by decide),
-            show (176 : Nat) = 144 + 32 from rfl, ptsToUninit_add (by decide),
-            show (144 : Nat) = 128 + 16 from rfl, ptsToUninit_add (by decide),
-            show (128 : Nat) = 112 + 16 from rfl, ptsToUninit_add (by decide),
-            show (112 : Nat) = 100 + 12 from rfl, ptsToUninit_add (by decide),
-            show (100 : Nat) = 96 + 4 from rfl, ptsToUninit_add (by decide),
-            show (96 : Nat) = 64 + 32 from rfl, ptsToUninit_add (by decide), h32_64, h64,
-            show (32 : Nat) = 24 + 8 from rfl, ptsToUninit_add (by decide),
-            show (24 : Nat) = 16 + 8 from rfl, ptsToUninit_add (by decide)]
-      sep_cancel
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    ir_sep_apply hf_ok_ab
+    ir_alloca_reclaim (ab 0) 672 [16, 8, 8, 16, 16, 16, 16, 4, 12, 16, 16, 32, 4, 12, 32, 56, 344, 48]
     ir_blk protoInitBobSession_ir_6
     dsimp only [VDec.Lift.abiCallPostSret, specC, spec, initializeBobSessionSpec,
       SessionStructureResultOwn]
@@ -964,149 +710,37 @@ theorem initialize_bob_session_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl 
     refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_mono_left _ (pure_sepConj_intro_left hpair64 Entails.rfl))))
     sep_cancel
 
-theorem initialize_bob_session_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (F : ShaCompress)
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (m : MallocngIface onExit pl)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (acceptPhysNeed acceptSlotsNeed acceptStackNeed : Nat)
-    (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
-    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hspqr : ProtocolExtSpqr onExit pl ctx m spqrInitB2A)
-    (haccept_ok : ∀ sretAccPtr : BitVec 64,
-      AbiCallOk onExit (pl.symAddr pqxdhAcceptSym) ctx
-        (pqxdhAcceptSpec F kyberDecaps m.Heap m.Block sretAccPtr paramsPtr ctBoxPtr dqP dqCt
-          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-          physAvail slotsAvail acceptPhysNeed acceptSlotsNeed acceptStackNeed))
-    (hpn : acceptPhysNeed + initBobPostAcceptPhysNeed ≤ physNeed := by omega)
-    (hsln : acceptSlotsNeed + initBobPostAcceptSlotsNeed ≤ slotsNeed := by omega)
-    (hsn : 768 + Nat.max acceptStackNeed (initBobPostAcceptSubStack m) ≤ stackNeed := by omega)
-    (bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
-      List (BitVec 8) → Option KeyPair → Prop := fun _ _ _ _ _ _ _ => True) :
-    AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
-      (initializeBobSessionSpec m.Heap m.Block pqxdhBobPreDecapsOk
-        (pqxdhBobEval F kyberDecaps spqrInitB2A)
-        sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-        ourOpkKp selfSess ourRatchetKp
-        physAvail slotsAvail physNeed slotsNeed stackNeed bobPre) :=
-  initialize_bob_session_of_ctx_ok F kyberDecaps spqrInitB2A m
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-    ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail physNeed slotsNeed stackNeed
-    acceptPhysNeed acceptSlotsNeed acceptStackNeed
-    hpl rt hcore hsess (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
-    hdrop hrt hm hspqr haccept_ok hpn hsln hsn bobPre
+abbrev initialize_bob_session_ok :=
+  fun {onExit} {pl} {ctx} [SepPersistent ctx] F kyberDecaps spqrInitB2A m
+      sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
+      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
+      ourOpkKp selfSess ourRatchetKp
+      physAvail slotsAvail physNeed slotsNeed stackNeed
+      acceptPhysNeed acceptSlotsNeed acceptStackNeed
+      hpl rt hcore hsess (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) =>
+    @initialize_bob_session_of_ctx_ok onExit pl ctx _ F kyberDecaps spqrInitB2A m
+      sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
+      ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
+      ourOpkKp selfSess ourRatchetKp
+      physAvail slotsAvail physNeed slotsNeed stackNeed
+      acceptPhysNeed acceptSlotsNeed acceptStackNeed
+      hpl rt hcore hsess (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
 
 /-- Alias following the `*_sym_of_ctx_ok` naming convention across `Protocol/*`. -/
-theorem initialize_bob_session_sym_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (F : ShaCompress)
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (m : MallocngIface onExit pl)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (acceptPhysNeed acceptSlotsNeed acceptStackNeed : Nat)
-    (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
-    (hbob : ctx ⊢ ProtocolInitBobSessionCtx pl)
-    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hspqr : ProtocolExtSpqr onExit pl ctx m spqrInitB2A)
-    (haccept_ok : ∀ sretAccPtr : BitVec 64,
-      AbiCallOk onExit (pl.symAddr pqxdhAcceptSym) ctx
-        (pqxdhAcceptSpec F kyberDecaps m.Heap m.Block sretAccPtr paramsPtr ctBoxPtr dqP dqCt
-          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-          physAvail slotsAvail acceptPhysNeed acceptSlotsNeed acceptStackNeed))
-    (hpn : acceptPhysNeed + initBobPostAcceptPhysNeed ≤ physNeed := by omega)
-    (hsln : acceptSlotsNeed + initBobPostAcceptSlotsNeed ≤ slotsNeed := by omega)
-    (hsn : 768 + Nat.max acceptStackNeed (initBobPostAcceptSubStack m) ≤ stackNeed := by omega)
-    (bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
-      List (BitVec 8) → Option KeyPair → Prop := fun _ _ _ _ _ _ _ => True) :
-    AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
-      (initializeBobSessionSpec m.Heap m.Block pqxdhBobPreDecapsOk
-        (pqxdhBobEval F kyberDecaps spqrInitB2A)
-        sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-        ourOpkKp selfSess ourRatchetKp
-        physAvail slotsAvail physNeed slotsNeed stackNeed bobPre) :=
-  initialize_bob_session_of_ctx_ok F kyberDecaps spqrInitB2A m
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-    ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail physNeed slotsNeed stackNeed
-    acceptPhysNeed acceptSlotsNeed acceptStackNeed
-    hpl rt hcore hsess hbob hdrop hrt hm hspqr haccept_ok hpn hsln hsn bobPre
+abbrev initialize_bob_session_sym_of_ctx_ok := @initialize_bob_session_of_ctx_ok
 
 /-- Alias following the `*_sym_ok` naming convention across `Protocol/*`. -/
-theorem initialize_bob_session_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (F : ShaCompress)
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8))
-    (m : MallocngIface onExit pl)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (acceptPhysNeed acceptSlotsNeed acceptStackNeed : Nat)
-    (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
-    (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hspqr : ProtocolExtSpqr onExit pl ctx m spqrInitB2A)
-    (haccept_ok : ∀ sretAccPtr : BitVec 64,
-      AbiCallOk onExit (pl.symAddr pqxdhAcceptSym) ctx
-        (pqxdhAcceptSpec F kyberDecaps m.Heap m.Block sretAccPtr paramsPtr ctBoxPtr dqP dqCt
-          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess
-          physAvail slotsAvail acceptPhysNeed acceptSlotsNeed acceptStackNeed))
-    (hpn : acceptPhysNeed + initBobPostAcceptPhysNeed ≤ physNeed := by omega)
-    (hsln : acceptSlotsNeed + initBobPostAcceptSlotsNeed ≤ slotsNeed := by omega)
-    (hsn : 768 + Nat.max acceptStackNeed (initBobPostAcceptSubStack m) ≤ stackNeed := by omega)
-    (bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
-      List (BitVec 8) → Option KeyPair → Prop := fun _ _ _ _ _ _ _ => True) :
-    AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
-      (initializeBobSessionSpec m.Heap m.Block pqxdhBobPreDecapsOk
-        (pqxdhBobEval F kyberDecaps spqrInitB2A)
-        sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-        ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-        ourOpkKp selfSess ourRatchetKp
-        physAvail slotsAvail physNeed slotsNeed stackNeed bobPre) :=
-  initialize_bob_session_ok F kyberDecaps spqrInitB2A m
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
-    ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail physNeed slotsNeed stackNeed
-    acceptPhysNeed acceptSlotsNeed acceptStackNeed
-    hpl rt hcore hsess hrat hdrop hrt hm hspqr haccept_ok hpn hsln hsn bobPre
+abbrev initialize_bob_session_sym_ok := @initialize_bob_session_ok
 
-/-- Symbol-addressed `SampleNttStuckPost` divergence propagation from `ProtocolInitBobSessionCtx`. -/
-theorem initialize_bob_session_stuck_of_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl)
-    (hpl : ProtocolPlacementCore pl)
+section InitBobStuck
+
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+  (m : MallocngIface onExit pl) (hpl : ProtocolPlacementCore pl)
+include hpl
+
+/-- Generic `stuckPost`-parametric divergence propagation for `initialize_bob_session`. -/
+theorem initialize_bob_session_stuck_gen (stuckPost : BitVec 64 → SepProp)
+    (habsorb : ∀ (Frame : SepProp) (pc' : BitVec 64), stuckPost pc' ∗ Frame ⊢ stuckPost pc')
     (hbob : ctx ⊢ ProtocolInitBobSessionCtx pl)
     (acceptPhysNeed acceptSlotsNeed acceptStackNeed : Nat)
     (callPhys callSlots callStack : Nat)
@@ -1135,7 +769,7 @@ theorem initialize_bob_session_stuck_of_ctx {onExit : ProcessOutcome → Prop} {
               ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
             RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗
             m.Heap physAvail slotsAvail)
-          (SampleNttStuckPost pl))
+          stuckPost)
     (hsp : rb.sp.toNat % 16 = 0) (hcap : callStack ≤ cap)
     (hx8 : rb.x8 = sretPtr) (hx0 : rb.x0 = paramsPtr) (hx1 : rb.x1 = ourRatchetKpPtr)
     (hsretAl : sretPtr.toNat % 8 = 0) (hsret344 : sretPtr.toNat + 344 ≤ 2 ^ 64)
@@ -1150,7 +784,7 @@ theorem initialize_bob_session_stuck_of_ctx {onExit : ProcessOutcome → Prop} {
         RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗
         KeyPairAt ourRatchetKpPtr dqRkp ourRatchetKp ∗
         m.Heap physAvail slotsAvail)
-      (SampleNttStuckPost pl) := by
+      stuckPost := by
   unfold initializeBobSessionSym
   rw [hpl.sym_50]
   have hcode : ctx ⊢ CodeAtomLoaded initializeBobSessionAtom pl :=
@@ -1210,68 +844,19 @@ theorem initialize_bob_session_stuck_of_ctx {onExit : ProcessOutcome → Prop} {
     hspAcc_al (by omega) hx8Acc hx0Acc hsretAcc_al hsretAcc_104
     hpre_ok hdiv (by omega) (by omega)
   refine Reaches.mono_pre ?_
-    (Reaches.mono_post (sampleNttStuckPost_absorb_frame pl FrameStuck)
-      (Reaches.frame FrameStuck hstuck))
+    (Reaches.mono_post (habsorb FrameStuck) (Reaches.frame FrameStuck hstuck))
   dsimp only [rbAcc, CallRest]
   sep_perm
+
+end InitBobStuck
 
 /-- Symbol-addressed `SampleNttStuckPost` divergence propagation for `initialize_bob_session`
 matching `Cli.ExtDepsProtocol.initialize_bob_session_stuck` when
 `pqxdhBobPreDecapsOk ... = true` and `¬ Kyber1024DecapsTerminates kpkSec`. -/
-theorem initialize_bob_session_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl)
-    (hpl : ProtocolPlacementCore pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
-    (acceptPhysNeed acceptSlotsNeed acceptStackNeed : Nat)
-    (callPhys callSlots callStack : Nat)
-    (hpn : acceptPhysNeed ≤ callPhys := by omega)
-    (hsln : acceptSlotsNeed ≤ callSlots := by omega)
-    (hsn : 768 + acceptStackNeed ≤ callStack := by omega)
-    (rb : MachineRegs)
-    (sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr : BitVec 64) (dqP dqCt dqRkp : Dfrac)
-    (ourIk : IdentityKey) (ourIdSk : PrivateKey) (ourSpkKp : KeyPair)
-    (theirIk : IdentityKey) (theirEk : PublicKey)
-    (kpkPub kpkSec ctBs : List (BitVec 8))
-    (ourOpkKp : Option KeyPair) (selfSess : Bool) (ourRatchetKp : KeyPair)
-    (physAvail slotsAvail cap : Nat)
-    (haccept_stuck :
-      ∀ (rbAcc : MachineRegs) (sretAccPtr : BitVec 64) (capAcc : Nat),
-        rbAcc.sp.toNat % 16 = 0 → acceptStackNeed ≤ capAcc →
-        rbAcc.x8 = sretAccPtr → rbAcc.x0 = paramsPtr →
-        sretAccPtr.toNat % 8 = 0 → sretAccPtr.toNat + 104 ≤ 2 ^ 64 →
-        pqxdhBobPreDecapsOk ourIk ourIdSk ourSpkKp theirIk theirEk ctBs ourOpkKp = true →
-        ¬ Kyber1024DecapsTerminates kpkSec →
-        acceptPhysNeed ≤ physAvail → acceptSlotsNeed ≤ slotsAvail →
-        Reaches onExit (pl.symAddr pqxdhAcceptSym)
-          (ctx ∗ regsOwn rbAcc ∗ StackBelow rbAcc.sp capAcc ∗
-            ptsToUninit sretAccPtr 104 ∗
-            RecipientParamsOwn m.Block paramsPtr ctBoxPtr dqP
-              ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
-            RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗
-            m.Heap physAvail slotsAvail)
-          (SampleNttStuckPost pl))
-    (hsp : rb.sp.toNat % 16 = 0) (hcap : callStack ≤ cap)
-    (hx8 : rb.x8 = sretPtr) (hx0 : rb.x0 = paramsPtr) (hx1 : rb.x1 = ourRatchetKpPtr)
-    (hsretAl : sretPtr.toNat % 8 = 0) (hsret344 : sretPtr.toNat + 344 ≤ 2 ^ 64)
-    (hpre_ok : pqxdhBobPreDecapsOk ourIk ourIdSk ourSpkKp theirIk theirEk ctBs ourOpkKp = true)
-    (hdiv : ¬ Kyber1024DecapsTerminates kpkSec)
-    (hpa : callPhys ≤ physAvail) (hsa : callSlots ≤ slotsAvail) :
-    Reaches onExit (pl.symAddr initializeBobSessionSym)
-      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
-        ptsToUninit sretPtr 344 ∗
-        RecipientParamsOwn m.Block paramsPtr ctBoxPtr dqP
-          ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ourOpkKp selfSess ∗
-        RustBoxSliceOwn m.Block ctBoxPtr dqCt ctBs ∗
-        KeyPairAt ourRatchetKpPtr dqRkp ourRatchetKp ∗
-        m.Heap physAvail slotsAvail)
-      (SampleNttStuckPost pl) :=
-  initialize_bob_session_stuck_of_ctx m hpl
-    (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
-    acceptPhysNeed acceptSlotsNeed acceptStackNeed callPhys callSlots callStack hpn hsln hsn rb
-    sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
-    ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp
-    physAvail slotsAvail cap haccept_stuck
-    hsp hcap hx8 hx0 hx1 hsretAl hsret344 hpre_ok hdiv hpa hsa
+abbrev initialize_bob_session_stuck :=
+  fun {onExit} {pl} {ctx} [SepPersistent ctx] m hpl (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl) =>
+    @initialize_bob_session_stuck_gen onExit pl ctx _ m hpl
+      (SampleNttStuckPost pl) (sampleNttStuckPost_absorb_frame pl)
+      (Entails.trans hrat protocolRatchetPqxdhCtx_to_initBobSession)
 
 end LibsignalBinary.Proofs.Protocol.Pqxdh4

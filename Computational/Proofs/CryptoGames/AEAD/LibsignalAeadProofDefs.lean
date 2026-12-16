@@ -12,7 +12,7 @@ module
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.LibsignalAead
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.MacPrecompDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs
 
 /-!
 # Libsignal Per-Message AEAD Definitions

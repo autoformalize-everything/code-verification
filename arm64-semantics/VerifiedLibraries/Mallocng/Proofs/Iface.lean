@@ -13,6 +13,7 @@ public import ProofLib
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.Mallocng.Proofs.Pure.Constants
 public import VerifiedLibraries.Mallocng.Proofs.Pure.Model
+import ProofLib.IPM.Arm64
 
 /-!
 # Existential Non-OOM `mallocng` Allocator Interface (`VerifiedLibraries.Mallocng.Proofs.Iface`)
@@ -38,17 +39,18 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Budget-Aware Non-OOM AAPCS64 Allocator `AbiSpec`s -/
 
-/-- Non-OOM AAPCS64 `malloc(req)` / `__libc_malloc_impl(req)` contract (`oom := False` under
-    `Pure.mallocPhysCost req ≤ physAvail` and `Pure.mallocSlotsCost req ≤ slotsAvail`):
-    returns a non-null 16-byte-aligned pointer `ptr` with fresh `ptsToUninit ptr req` separated
-    from `block ptr req`. -/
+/-- Non-OOM AAPCS64 `malloc(req)` / `__libc_malloc_impl(req)` contract parameterized by a
+    single-request ceiling `maxReq` (defaulting to `Pure.MAX_MALLOC_REQ = 20 GiB`, decoupled from
+    aggregate `physAvail`): returns a non-null 16-byte-aligned pointer `ptr` with fresh
+    `ptsToUninit ptr req` separated from `block ptr req`. -/
 def mallocNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
+    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0)
+    (maxReq : Nat := Pure.MAX_MALLOC_REQ) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let req := rb.x0.toNat
     ⌜1 ≤ req ∧
-      req ≤ Pure.MAX_MALLOC_REQ ∧
+      req ≤ maxReq ∧
       Pure.mallocPhysCost req ≤ physAvail ∧
       Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
     heap physAvail slotsAvail
@@ -65,15 +67,17 @@ def mallocNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat
 
 #derive_abi_frames mallocNonOomSpec
 
-/-- Non-OOM AAPCS64 `realloc(NULL, req)` contract (`rb.x0 = 0#64`), delegating to `malloc(req)`. -/
+/-- Non-OOM AAPCS64 `realloc(NULL, req)` contract (`rb.x0 = 0#64`) with optional single-request
+    ceiling `maxReq` (defaulting to `Pure.MAX_MALLOC_REQ`), delegating to `malloc(req)`. -/
 def reallocNullNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
+    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0)
+    (maxReq : Nat := Pure.MAX_MALLOC_REQ) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let req := rb.x1.toNat
     ⌜rb.x0 = 0#64 ∧
       1 ≤ req ∧
-      req ≤ Pure.MAX_MALLOC_REQ ∧
+      req ≤ maxReq ∧
       Pure.mallocPhysCost req ≤ physAvail ∧
       Pure.mallocSlotsCost req ≤ slotsAvail⌝ ∗
     heap physAvail slotsAvail
@@ -90,13 +94,14 @@ def reallocNullNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 �
 
 #derive_abi_frames reallocNullNonOomSpec
 
-/-- Non-OOM AAPCS64 `realloc(ptr, newReq)` growth contract (`oldReq ≤ newReq`, `ptr ≠ 0#64`) over
-    a `Vec`-shaped buffer (`bs.length ≤ oldReq` initialized prefix + `oldReq - bs.length` uninit
+/-- Non-OOM AAPCS64 `realloc(ptr, newReq)` growth contract (`oldReq ≤ newReq ≤ maxReq`, `ptr ≠ 0#64`)
+    over a `Vec`-shaped buffer (`bs.length ≤ oldReq` initialized prefix + `oldReq - bs.length` uninit
     tail), preserving `bs` across in-place growth, `mremap(MREMAP_MAYMOVE)`, and `malloc+memcpy+free`
-    while crediting `Pure.freePhysRefund oldReq` back to the physical budget! -/
+    while crediting `Pure.freePhysRefund oldReq` back to the physical budget. -/
 def reallocGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq : Nat)
-    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
+    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0)
+    (maxReq : Nat := Pure.MAX_MALLOC_REQ) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let newReq := rb.x1.toNat
@@ -105,7 +110,7 @@ def reallocGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat 
       bs.length ≤ oldReq ∧
       oldReq ≤ newReq ∧
       1 ≤ newReq ∧
-      newReq ≤ Pure.MAX_MALLOC_REQ ∧
+      newReq ≤ maxReq ∧
       Pure.reallocPhysCost newReq ≤ physAvail ∧
       Pure.reallocSlotsCost newReq ≤ slotsAvail⌝ ∗
     ptsTo ptr .full bs ∗
@@ -127,10 +132,12 @@ def reallocGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat 
 
 #derive_abi_frames reallocGrowSpec
 
-/-- Specialized `realloc(ptr, newReq)` contract for a fully initialized buffer (`bs.length = oldReq`). -/
+/-- Specialized `realloc(ptr, newReq)` contract for a fully initialized buffer (`bs.length = oldReq`)
+    with optional single-request ceiling `maxReq` (defaulting to `Pure.MAX_MALLOC_REQ`). -/
 def reallocFullSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (ptr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0) : AbiSpec where
+    (physAvail slotsAvail : Nat) (stackNeed : Nat := 0)
+    (maxReq : Nat := Pure.MAX_MALLOC_REQ) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let newReq := rb.x1.toNat
@@ -138,7 +145,7 @@ def reallocFullSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat 
       ptr ≠ 0#64 ∧
       bs.length ≤ newReq ∧
       1 ≤ newReq ∧
-      newReq ≤ Pure.MAX_MALLOC_REQ ∧
+      newReq ≤ maxReq ∧
       Pure.reallocPhysCost newReq ≤ physAvail ∧
       Pure.reallocSlotsCost newReq ≤ slotsAvail⌝ ∗
     ptsTo ptr .full bs ∗
@@ -202,8 +209,12 @@ def freeBudgetSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat �
 /-! ## 2. Existential `MallocngIface` Bundle -/
 
 /-- Existential `mallocng` allocator interface hiding all internal `mallocng` state, code/data
-    atoms, and ghost allocation table behind `Ctx`, `Heap`, and `Block`. -/
-structure MallocngIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) where
+    atoms, and ghost allocation table behind `Ctx`, `Heap`, and `Block`. Parameterized by
+    `maxSingleReq` (defaulting to `Pure.MAX_MALLOC_REQ = 20 GiB`) so per-call request size is
+    decoupled from aggregate `physAvail` (allowing multi-GiB heaps up to `120 GiB` over finer
+    VA granularities such as `.gib2`, `.gib1`, `.mib512`, `.mib256`, and `.mib64`). -/
+structure MallocngIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (maxSingleReq : Nat := Pure.MAX_MALLOC_REQ) where
   Ctx : SepProp
   [isPers : SepPersistent Ctx]
   Heap : Nat → Nat → SepProp
@@ -223,22 +234,22 @@ structure MallocngIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) 
   freeStackNeed_le : freeStackNeed ≤ 4096
   malloc_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "malloc") Ctx
-      (mallocNonOomSpec Heap Block physAvail slotsAvail mallocStackNeed)
+      (mallocNonOomSpec Heap Block physAvail slotsAvail mallocStackNeed maxSingleReq)
   libc_malloc_impl_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "__libc_malloc_impl") Ctx
-      (mallocNonOomSpec Heap Block physAvail slotsAvail mallocStackNeed)
+      (mallocNonOomSpec Heap Block physAvail slotsAvail mallocStackNeed maxSingleReq)
   realloc_null_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "realloc") Ctx
-      (reallocNullNonOomSpec Heap Block physAvail slotsAvail reallocStackNeed)
+      (reallocNullNonOomSpec Heap Block physAvail slotsAvail reallocStackNeed maxSingleReq)
   libc_realloc_null_ok : ∀ physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "__libc_realloc") Ctx
-      (reallocNullNonOomSpec Heap Block physAvail slotsAvail reallocStackNeed)
+      (reallocNullNonOomSpec Heap Block physAvail slotsAvail reallocStackNeed maxSingleReq)
   realloc_ok : ∀ (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail : Nat),
     AbiCallOk onExit (pl.symAddr "realloc") Ctx
-      (reallocGrowSpec Heap Block ptr bs oldReq physAvail slotsAvail reallocStackNeed)
+      (reallocGrowSpec Heap Block ptr bs oldReq physAvail slotsAvail reallocStackNeed maxSingleReq)
   libc_realloc_ok : ∀ (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail : Nat),
     AbiCallOk onExit (pl.symAddr "__libc_realloc") Ctx
-      (reallocGrowSpec Heap Block ptr bs oldReq physAvail slotsAvail reallocStackNeed)
+      (reallocGrowSpec Heap Block ptr bs oldReq physAvail slotsAvail reallocStackNeed maxSingleReq)
   free_ok : ∀ refund physAvail slotsAvail : Nat,
     AbiCallOk onExit (pl.symAddr "free") Ctx
       (freeBudgetSpec Heap Block refund physAvail slotsAvail freeStackNeed)
@@ -250,41 +261,47 @@ attribute [instance] MallocngIface.isPers
 
 namespace MallocngIface
 
-theorem malloc_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
+theorem malloc_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
     (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "malloc") ctx
-      (mallocNonOomSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed) :=
+      (mallocNonOomSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed maxSingleReq) :=
   AbiCallOk.mono_ctx hctx (m.malloc_ok physAvail slotsAvail)
 
 theorem libc_malloc_impl_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "__libc_malloc_impl") ctx
-      (mallocNonOomSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed) :=
+      (mallocNonOomSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed maxSingleReq) :=
   AbiCallOk.mono_ctx hctx (m.libc_malloc_impl_ok physAvail slotsAvail)
 
 theorem realloc_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (ptr : BitVec 64) (bs : List (BitVec 8))
+    (oldReq physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
-      (reallocGrowSpec m.Heap m.Block ptr bs oldReq physAvail slotsAvail m.reallocStackNeed) :=
+      (reallocGrowSpec m.Heap m.Block ptr bs oldReq physAvail slotsAvail
+        m.reallocStackNeed maxSingleReq) :=
   AbiCallOk.mono_ctx hctx (m.realloc_ok ptr bs oldReq physAvail slotsAvail)
 
 theorem realloc_null_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
-      (reallocNullNonOomSpec m.Heap m.Block physAvail slotsAvail m.reallocStackNeed) :=
+      (reallocNullNonOomSpec m.Heap m.Block physAvail slotsAvail
+        m.reallocStackNeed maxSingleReq) :=
   AbiCallOk.mono_ctx hctx (m.realloc_null_ok physAvail slotsAvail)
 
 theorem realloc_full_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (ptr : BitVec 64) (bs : List (BitVec 8))
+    (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "realloc") ctx
-      (reallocFullSpec m.Heap m.Block ptr bs physAvail slotsAvail m.reallocStackNeed) := by
+      (reallocFullSpec m.Heap m.Block ptr bs physAvail slotsAvail
+        m.reallocStackNeed maxSingleReq) := by
   refine AbiCallOk.conseq
-    (spec := reallocGrowSpec m.Heap m.Block ptr bs bs.length physAvail slotsAvail m.reallocStackNeed)
+    (spec := reallocGrowSpec m.Heap m.Block ptr bs bs.length physAvail slotsAvail
+      m.reallocStackNeed maxSingleReq)
     (Nat.le_refl _) ?_ (fun _ _ => Entails.rfl)
     (m.realloc_ok_in_ctx hctx ptr bs bs.length physAvail slotsAvail)
   intro rb
@@ -294,16 +311,92 @@ theorem realloc_full_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   rintro ⟨h0, hne, hle, h1, hmax, hp, hs⟩
   exact pure_sepConj_intro_left ⟨h0, hne, Nat.le_refl _, hle, h1, hmax, hp, hs⟩ Entails.rfl
 
-theorem free_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
+/-- Narrow a `MallocngIface`'s single-request ceiling `max1` down to any `max2 ≤ max1` while
+    leaving `Ctx`, `Heap`, `HeapCore`, and `Block` definitionally unchanged. -/
+def weakenMaxSingleReq {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {max1 max2 : Nat} (hle : max2 ≤ max1) (m : MallocngIface onExit pl max1) :
+    MallocngIface onExit pl max2 where
+  Ctx := m.Ctx
+  isPers := m.isPers
+  Heap := m.Heap
+  HeapCore := m.HeapCore
+  Block := m.Block
+  heap_eq_errno_sep := m.heap_eq_errno_sep
+  Heap_mono := m.Heap_mono
+  HeapCore_mono := m.HeapCore_mono
+  mallocStackNeed := m.mallocStackNeed
+  reallocStackNeed := m.reallocStackNeed
+  freeStackNeed := m.freeStackNeed
+  mallocStackNeed_le := m.mallocStackNeed_le
+  reallocStackNeed_le := m.reallocStackNeed_le
+  freeStackNeed_le := m.freeStackNeed_le
+  malloc_ok := fun pa sa =>
+    AbiCallOk.conseq
+      (spec := mallocNonOomSpec m.Heap m.Block pa sa m.mallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [mallocNonOomSpec]
+        exact pure_sepConj_elim_left fun ⟨h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.malloc_ok pa sa)
+  libc_malloc_impl_ok := fun pa sa =>
+    AbiCallOk.conseq
+      (spec := mallocNonOomSpec m.Heap m.Block pa sa m.mallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [mallocNonOomSpec]
+        exact pure_sepConj_elim_left fun ⟨h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.libc_malloc_impl_ok pa sa)
+  realloc_null_ok := fun pa sa =>
+    AbiCallOk.conseq
+      (spec := reallocNullNonOomSpec m.Heap m.Block pa sa m.reallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [reallocNullNonOomSpec]
+        exact pure_sepConj_elim_left fun ⟨h0, h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h0, h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.realloc_null_ok pa sa)
+  libc_realloc_null_ok := fun pa sa =>
+    AbiCallOk.conseq
+      (spec := reallocNullNonOomSpec m.Heap m.Block pa sa m.reallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [reallocNullNonOomSpec]
+        exact pure_sepConj_elim_left fun ⟨h0, h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h0, h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.libc_realloc_null_ok pa sa)
+  realloc_ok := fun ptr bs oldReq pa sa =>
+    AbiCallOk.conseq
+      (spec := reallocGrowSpec m.Heap m.Block ptr bs oldReq pa sa m.reallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [reallocGrowSpec]
+        exact pure_sepConj_elim_left fun ⟨h0, hne, hb, ho, h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h0, hne, hb, ho, h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.realloc_ok ptr bs oldReq pa sa)
+  libc_realloc_ok := fun ptr bs oldReq pa sa =>
+    AbiCallOk.conseq
+      (spec := reallocGrowSpec m.Heap m.Block ptr bs oldReq pa sa m.reallocStackNeed max1)
+      (Nat.le_refl _)
+      (fun _ => by
+        dsimp only [reallocGrowSpec]
+        exact pure_sepConj_elim_left fun ⟨h0, hne, hb, ho, h1, hm, hp, hs⟩ =>
+          pure_sepConj_intro_left ⟨h0, hne, hb, ho, h1, Nat.le_trans hm hle, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl) (m.libc_realloc_ok ptr bs oldReq pa sa)
+  free_ok := m.free_ok
+  libc_free_ok := m.libc_free_ok
+
+theorem free_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
     (refund physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "free") ctx
       (freeBudgetSpec m.Heap m.Block refund physAvail slotsAvail m.freeStackNeed) :=
   AbiCallOk.mono_ctx hctx (m.free_ok refund physAvail slotsAvail)
 
 theorem free_null_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "free") ctx
       (freeNullBudgetSpec m.Heap physAvail slotsAvail m.freeStackNeed) := by
   refine AbiCallOk.conseq
@@ -319,8 +412,8 @@ theorem free_null_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   exact Entails.trans (pure_intro ⟨hnull, rfl⟩) (sepOr_intro_left _ _)
 
 theorem free_block_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ctx : SepProp} (hctx : ctx ⊢ m.Ctx)
-    (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ctx : SepProp}
+    (hctx : ctx ⊢ m.Ctx) (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.symAddr "free") ctx
       (freeBlockBudgetSpec m.Heap m.Block ptr req physAvail slotsAvail m.freeStackNeed) := by
   refine AbiCallOk.conseq
@@ -344,8 +437,8 @@ theorem free_block_ok_in_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         ptsToUninit rb.x0 r ∗ m.Block rb.x0 r) req)
   exact pure_sepConj_intro_left ⟨hne, rfl⟩ Entails.rfl
 
-theorem reclaim_ptsTo {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ptr : BitVec 64} {bs : List (BitVec 8)} {req : Nat}
+theorem reclaim_ptsTo {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) {ptr : BitVec 64} {bs : List (BitVec 8)} {req : Nat}
     (hlen : bs.length = req) :
     (ptsTo ptr .full bs ∗ m.Block ptr req) ⊢
       |==> (ptsToUninit ptr req ∗ m.Block ptr req) := by
@@ -355,37 +448,25 @@ theorem reclaim_ptsTo {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (bupd_frame_r (ptsToUninit ptr bs.length) (m.Block ptr bs.length))
 
 theorem reclaim_vec_prefix {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ptr : BitVec 64} {bs : List (BitVec 8)} {req : Nat}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {ptr : BitVec 64}
+    {bs : List (BitVec 8)} {req : Nat}
     (hle : bs.length ≤ req) (hbound : req ≤ 2 ^ 64) :
     (ptsTo ptr .full bs ∗
       ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (req - bs.length) ∗
       m.Block ptr req) ⊢
       |==> (ptsToUninit ptr req ∗ m.Block ptr req) := by
-  have h1 :
-      (ptsTo ptr .full bs ∗
-        (ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (req - bs.length) ∗
-          m.Block ptr req)) ⊢
-      |==> (ptsToUninit ptr bs.length ∗
-        (ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (req - bs.length) ∗
-          m.Block ptr req)) :=
-    Entails.trans
-      (sepConj_mono_left _ (ptsTo_uninit_of_full ptr bs))
-      (bupd_frame_r (ptsToUninit ptr bs.length) _)
-  refine Entails.trans h1 (bupd_mono ?_)
   rw [← sepConj_assoc]
-  have hadd_le : bs.length + (req - bs.length) ≤ 2 ^ 64 := by omega
-  rw [← ptsToUninit_add hadd_le]
-  have heq : bs.length + (req - bs.length) = req := by omega
-  rw [heq]
-  exact Entails.rfl
+  exact Entails.trans
+    (sepConj_mono_left _ (AtomSep.IPM.ptsTo_reclaim_vec_prefix (L := AtomSep.IPM.instIpmLogicAtomSep) hle hbound))
+    (bupd_frame_r _ _)
 
-theorem split_errno {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat) :
+theorem split_errno {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) (physAvail slotsAvail : Nat) :
     m.Heap physAvail slotsAvail ⊢ (ErrnoOwn ∗ m.HeapCore physAvail slotsAvail) :=
   Entails.of_eq (m.heap_eq_errno_sep physAvail slotsAvail)
 
-theorem join_errno {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat) :
+theorem join_errno {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) (physAvail slotsAvail : Nat) :
     (ErrnoOwn ∗ m.HeapCore physAvail slotsAvail) ⊢ m.Heap physAvail slotsAvail :=
   Entails.of_eq (m.heap_eq_errno_sep physAvail slotsAvail).symm
 
@@ -399,29 +480,31 @@ structure AllocBlock where
   deriving DecidableEq, Repr
 
 /-- Spatial ownership of one `AllocBlock` (`ptsTo` prefix + `ptsToUninit` suffix + `m.Block`). -/
-def BlockRegion {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (b : AllocBlock) : SepProp :=
+def BlockRegion {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) (b : AllocBlock) : SepProp :=
   ⌜b.ptr ≠ 0#64 ∧ b.bytes.length ≤ b.cap ∧ b.cap ≤ 2 ^ 64⌝ ∗
   ptsTo b.ptr .full b.bytes ∗
   ptsToUninit (b.ptr + BitVec.ofNat 64 b.bytes.length) (b.cap - b.bytes.length) ∗
   m.Block b.ptr b.cap
 
 /-- Spatial ownership of a list of disjoint live heap blocks. -/
-def LiveBlocks {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) : List AllocBlock → SepProp
+def LiveBlocks {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) : List AllocBlock → SepProp
   | [] => emp
   | b :: bs => m.BlockRegion b ∗ m.LiveBlocks bs
 
 @[simp] theorem LiveBlocks_nil {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) : m.LiveBlocks [] = emp := rfl
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) : m.LiveBlocks [] = emp := rfl
 
 @[simp] theorem LiveBlocks_cons {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (b : AllocBlock) (bs : List AllocBlock) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) (b : AllocBlock)
+    (bs : List AllocBlock) :
     m.LiveBlocks (b :: bs) = (m.BlockRegion b ∗ m.LiveBlocks bs) := rfl
 
 /-- Extract the `i`-th live block from `m.LiveBlocks bs`, leaving `m.LiveBlocks (bs.eraseIdx i)`. -/
 theorem LiveBlocks_extract_eraseIdx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {bs : List AllocBlock} {i : Nat} (hi : i < bs.length) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {bs : List AllocBlock}
+    {i : Nat} (hi : i < bs.length) :
     m.LiveBlocks bs = (m.BlockRegion (bs[i]'hi) ∗ m.LiveBlocks (bs.eraseIdx i)) := by
   induction bs generalizing i with
   | nil => nomatch hi
@@ -436,8 +519,8 @@ theorem LiveBlocks_extract_eraseIdx {onExit : ProcessOutcome → Prop} {pl : Lin
 
 /-- Focus on the `i`-th live block and replace it with `b'` (`bs.set i b'`). -/
 theorem LiveBlocks_set_eq {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {bs : List AllocBlock} {i : Nat} (hi : i < bs.length)
-    (b' : AllocBlock) :
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {bs : List AllocBlock}
+    {i : Nat} (hi : i < bs.length) (b' : AllocBlock) :
     (m.BlockRegion b' ∗ m.LiveBlocks (bs.eraseIdx i)) = m.LiveBlocks (bs.set i b') := by
   induction bs generalizing i with
   | nil => nomatch hi
@@ -451,8 +534,8 @@ theorem LiveBlocks_set_eq {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       ac_rfl
 
 /-- Push a freshly allocated uninitialized block `(ptr, cap)` onto `m.LiveBlocks bs` as `⟨ptr, [], cap⟩`. -/
-theorem alloc_push {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {ptr : BitVec 64} {cap : Nat} (bs : List AllocBlock)
+theorem alloc_push {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) {ptr : BitVec 64} {cap : Nat} (bs : List AllocBlock)
     (hne : ptr ≠ 0#64) (hbound : cap ≤ 2 ^ 64) :
     ((ptsToUninit ptr cap ∗ m.Block ptr cap) ∗ m.LiveBlocks bs) ⊢
       m.LiveBlocks (⟨ptr, [], cap⟩ :: bs) := by
@@ -466,8 +549,8 @@ theorem alloc_push {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 
 /-- Re-insert a `realloc`-grown block `(ptr', oldBytes, newCap)` at index `i` of `bs`. -/
 theorem realloc_grow_focus {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {bs : List AllocBlock} {i : Nat} (hi : i < bs.length)
-    {ptr' : BitVec 64} {oldBytes : List (BitVec 8)} {newCap : Nat}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq) {bs : List AllocBlock}
+    {i : Nat} (hi : i < bs.length) {ptr' : BitVec 64} {oldBytes : List (BitVec 8)} {newCap : Nat}
     (hne : ptr' ≠ 0#64) (hlen : oldBytes.length ≤ newCap) (hbound : newCap ≤ 2 ^ 64) :
     ((ptsTo ptr' .full oldBytes ∗
         ptsToUninit (ptr' + BitVec.ofNat 64 oldBytes.length) (newCap - oldBytes.length) ∗
@@ -481,8 +564,9 @@ theorem realloc_grow_focus {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
 
 /-- Pop the `i`-th live block for `free`, reclaiming its initialized prefix via `|==>` into
     `ptsToUninit b.ptr b.cap ∗ m.Block b.ptr b.cap` alongside `m.LiveBlocks (bs.eraseIdx i)`. -/
-theorem free_pop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) {bs : List AllocBlock} {i : Nat} (hi : i < bs.length) :
+theorem free_pop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) {bs : List AllocBlock} {i : Nat}
+    (hi : i < bs.length) :
     let b := bs[i]'hi
     m.LiveBlocks bs ⊢
       |==> (⌜b.ptr ≠ 0#64⌝ ∗ (ptsToUninit b.ptr b.cap ∗ m.Block b.ptr b.cap) ∗
@@ -519,8 +603,8 @@ theorem free_pop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 end MallocngIface
 
 /-- Any non-null live block `(ptr, req)` paired with `m.Heap` lies below `USER_VA_LIMIT` (`2 ^ 48`). -/
-def HasBlockVaLimit {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) : Prop :=
+def HasBlockVaLimit {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
+    (m : MallocngIface onExit pl maxSingleReq) : Prop :=
   ∀ (ptr : BitVec 64) (req physAvail slotsAvail : Nat),
     ptr ≠ 0#64 →
     (m.Block ptr req ∗ m.Heap physAvail slotsAvail) ⊢ ⌜ptr.toNat + req ≤ USER_VA_LIMIT⌝

@@ -38,15 +38,18 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrfHmac
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security
-open SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf SignalPqxdh.Security.ReductionDsl.AuthAead
+open SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf
+open SignalPqxdh.Security.ReductionDsl.AuthAead
 open FgGapDh
 open OracleSpec OracleComp
 
 @[simp] theorem sampleChal_prfHmac_bool_eval {Γ : List PT} (env : Env Γ) :
-    (sampleChal (C := hmacPrfOracle) .bool).eval env = prfHmacUnif ($ᵗ Bool) := by
-  simp only [sampleChal, Comp.eval, prfHmacUnif]; rfl
+    (sampleChal (C := hmacPrfOracle) .bool).eval env = prfHmacUnif ($ᵗ Bool) := rfl
 
 @[simp] theorem sampleChal_prfHmac_index_eval {Γ : List PT} (N : ℕ) (env : Env Γ) :
     (sampleChal (C := hmacPrfOracle) (.index N)).eval env =
@@ -67,9 +70,12 @@ theorem hmOther_eval_v2 {Γ₁ Δ : List PT} (mst : Var Γ₁ muStTy) [h₁ : Ex
         OracleComp PrimBaseSpec (HmRes S ⊕ HmSendCont S)) := by
   simp only [hmOther, bindV, v, Comp.eval, Expr.eval, Ext.step_wk, Env.get_succ, hm,
     hmx, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
-  refine bind_congr fun x => ?_
-  rcases x with ⟨r, h⟩
-  rfl
+  exact bind_congr fun ⟨_, _⟩ => rfl
+
+set_option hygiene false in
+local macro "hm_other_arm" ev:term "," qTerm:term : tactic => `(tactic| (
+  refine (hmOther_eval_v2 S _ _ ms rfl _ _ $ev).trans ?_
+  rw [← stepAuthOtherPrim_cpa_eq S $qTerm hst hw rfl]; rfl))
 
 set_option maxHeartbeats 4000000 in
 theorem hmPreC_eval (jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixed S)
@@ -80,41 +86,19 @@ theorem hmPreC_eval (jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixed S)
   cases q <;>
     simp only [hmPreC, hmDispatchC, letV_eval, caseSumV, v, Comp.eval, Expr.eval,
       Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, authQueryToVal, authQenc, hmStToVal]
-  case initPrin u =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _ (initPrinFixedB_eval S K _ _ _ hst u rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.initPrin u) hst hw rfl]; rfl
-  case corruptIK u =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _ (corruptFixedB_eval S K _ _ _ hst u rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.corruptIK u) hst hw rfl]; rfl
-  case genSPK u j =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _
-      (genSpkFixedB_eval S K _ _ _ hst u j rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.genSPK u j) hst hw rfl]; rfl
-  case genOPK u j o =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _
-      (genOpkFixedB_eval S K _ _ _ hst u j o rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.genOPK u j o) hst hw rfl]; rfl
-  case roQuery sec =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _ (roFixedB_eval S K _ _ _ hst sec rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.roQuery sec) hst hw rfl]; rfl
-  case roRootQuery rk dh =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _
-      (roRootFixedB_eval S K _ _ _ hst rk dh rfl rfl hB)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.roRootQuery rk dh) hst hw rfl]; rfl
-  case registerKey sk =>
-    refine (hmOther_eval_v2 S _ _ ms rfl _ _ (registerFixedB_eval S _ _ _ hst sk rfl rfl)).trans ?_
-    rw [← stepAuthOtherPrim_cpa_eq S (.registerKey sk) hst hw rfl]; rfl
+  case initPrin u => hm_other_arm (initPrinFixedB_eval S K _ _ _ hst u rfl rfl hB), (.initPrin u)
+  case corruptIK u => hm_other_arm (corruptFixedB_eval S K _ _ _ hst u rfl rfl hB), (.corruptIK u)
+  case genSPK u j => hm_other_arm (genSpkFixedB_eval S K _ _ _ hst u j rfl rfl hB), (.genSPK u j)
+  case genOPK u j o => hm_other_arm (genOpkFixedB_eval S K _ _ _ hst u j o rfl rfl hB), (.genOPK u j o)
+  case roQuery sec => hm_other_arm (roFixedB_eval S K _ _ _ hst sec rfl rfl hB), (.roQuery sec)
+  case roRootQuery rk dh => hm_other_arm (roRootFixedB_eval S K _ _ _ hst rk dh rfl rfl hB), (.roRootQuery rk dh)
+  case registerKey sk => hm_other_arm (registerFixedB_eval S _ _ _ hst sk rfl rfl), (.registerKey sk)
   case revealDhSecrets =>
-    simp [hmPre, stepAuthOtherPrim, hmPreToVal, hmResToVal, aNone, authRespToVal, authRenc,
-      Expr.eval]
-  case sendOPK u i b m0 m1 =>
-    exact hmSendC_eval_opk_v2 S K _ _ _ _ _ jt hst ms u i b m0 m1 rfl rfl rfl rfl hB hM
-  case sendNoOPK u i b m0 m1 =>
-    exact hmSendC_eval_noopk_v2 S K _ _ _ _ _ jt hst ms u i b m0 m1 rfl rfl rfl rfl hB hM
-  case recvOPK k j o msg =>
-    exact hmRecvC_eval_opk_v2 S K _ _ _ _ _ jt hst ms k j o msg rfl rfl rfl rfl hB hM
-  case recvNoOPK k j l msg =>
-    exact hmRecvC_eval_noopk_v2 S K _ _ _ _ _ jt hst ms k j l msg rfl rfl rfl rfl hB hM
+    simp [hmPre, stepAuthOtherPrim, hmPreToVal, hmResToVal, aNone, authRespToVal, authRenc, Expr.eval]
+  case sendOPK u i b m0 m1 => exact hmSendC_eval_opk_v2 S K _ _ _ _ _ jt hst ms u i b m0 m1 rfl rfl rfl rfl hB hM
+  case sendNoOPK u i b m0 m1 => exact hmSendC_eval_noopk_v2 S K _ _ _ _ _ jt hst ms u i b m0 m1 rfl rfl rfl rfl hB hM
+  case recvOPK k j o msg => exact hmRecvC_eval_opk_v2 S K _ _ _ _ _ jt hst ms k j o msg rfl rfl rfl rfl hB hM
+  case recvNoOPK k j l msg => exact hmRecvC_eval_noopk_v2 S K _ _ _ _ _ jt hst ms k j l msg rfl rfl rfl rfl hB hM
 
 end Dispatch
 
@@ -128,10 +112,9 @@ theorem hmPostC_eval {Δ : List PT} (a : Expr pqxdhOps Δ (.prod hmSendContTy (B
     (hmPostC K a).eval env = pure (hmResToVal (c.post t)) := by
   simp only [hmPostC, letV_eval, bindV_eval, v, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
     Env.get_succ, Env.get_zero, ha, hmSendContToVal]
-  rw [encPostIdC_eval S K _ _ c.enc t rfl hP, pure_bind]
-  rw [finishIntC_eval S _ _ c.hst c.sid c.bundle c.m0 c.m1 c.p default ((c.enc.post t).1.getD [])
-    (by
-      rcases h : (c.enc.post t).1 with _ | ct <;>
+  rw [encPostIdC_eval S K _ _ c.enc t rfl hP, pure_bind,
+    finishIntC_eval S _ _ c.hst c.sid c.bundle c.m0 c.m1 c.p default ((c.enc.post t).1.getD [])
+      (by rcases h : (c.enc.post t).1 with _ | ct <;>
         simp [Expr.eval, h, defaultMsgKeysE, msgKeysToVal, msgKeysV, getDBytes_eval])]
   simp only [pure_bind]
   rfl
@@ -151,27 +134,25 @@ theorem hmHandleC_eval (n jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixe
   rw [hmPreC_eval S K jt q hst ms hI'.bnd hI'.won hI'.mu, embedPrim_map]
   erw [bind_map_left]
   rw [map_eq_bind_pure_comp, bind_assoc]
-  refine hm_bind_congr_leaves (AllLeaves.embedPrim (hmPre_leaves S n jt q hst ms hI))
-    fun p hp => ?_
+  refine hm_bind_congr_leaves (AllLeaves.embedPrim (hmPre_leaves S n jt q hst ms hI)) fun p hp => ?_
   rcases p with r | c
   · rfl
-  · have hcB : c.Bounded n := hp
-    rcases hT : c.enc.tag with _ | t
-    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
-        HmEncCont.tagQ_of_none _ hT, queryHmacEval_eval]
-      rw [hmContX0E_eval _ _ c rfl]
-      simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
-      refine bind_congr fun t => ?_
-      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
-      simp only [embedPrim_pure]
-      erw [pure_bind]
-      rfl
-    · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
-        HmEncCont.tagQ_of_some _ _ hT, map_pure, pure_bind]
-      rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hcB.pending_le hn)]
-      simp only [embedPrim_pure]
-      erw [pure_bind]
-      rfl
+  rcases hT : c.enc.tag with _ | t
+  · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+      HmEncCont.tagQ_of_none _ hT, queryHmacEval_eval]
+    rw [hmContX0E_eval _ _ c rfl]
+    simp only [prfHmacEvalQ, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+    refine bind_congr fun t => ?_
+    rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hp.pending_le hn)]
+    simp only [embedPrim_pure]
+    erw [pure_bind]
+    rfl
+  · simp only [hmPreToVal, hmResume, caseOptV, Comp.eval, Expr.eval, Env.get_zero, hT,
+      HmEncCont.tagQ_of_some _ _ hT, map_pure, pure_bind]
+    rw [hmPostC_eval S K _ _ c t rfl (Nat.le_trans hp.pending_le hn)]
+    simp only [embedPrim_pure]
+    erw [pure_bind]
+    rfl
 
 end Handle
 
@@ -186,24 +167,21 @@ theorem foldr_dedup_eq (xs : List (ℕ × Bytes)) (hK : xs.length ≤ K) :
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    have hl : xs.length ≤ K := by simp only [List.length_cons] at hK; omega
-    rw [List.foldr_cons, ih hl,
-      List.take_of_length_le ((List.dedup_sublist xs).length_le.trans hl)]
+    have hl : xs.length ≤ K := by
+      simp only [List.length_cons] at hK
+      omega
+    rw [List.foldr_cons, ih hl, List.take_of_length_le ((List.dedup_sublist xs).length_le.trans hl)]
     by_cases hm : x ∈ xs
-    · have h : (xs.dedup.any fun y => (x.1 == y.1) && (x.2 == y.2)) = true :=
-        List.any_eq_true.mpr ⟨x, List.mem_dedup.mpr hm, by simp⟩
-      rw [List.dedup_cons_of_mem hm]
-      simp only [h, ↓reduceIte]
+    · rw [List.dedup_cons_of_mem hm, List.any_eq_true.mpr ⟨x, List.mem_dedup.mpr hm, by simp⟩]
+      rfl
     · have h : (xs.dedup.any fun y => (x.1 == y.1) && (x.2 == y.2)) = false := by
         rw [← Bool.not_eq_true]
         intro h
         obtain ⟨y, hy, hxy⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true, beq_iff_eq] at hxy
-        have hxy' : x = y := Prod.ext hxy.1 hxy.2
-        subst hxy'
-        exact hm (List.mem_dedup.mp hy)
-      rw [List.dedup_cons_of_notMem hm]
-      simp only [h, Bool.false_eq_true, ↓reduceIte]
+        exact hm (Prod.ext hxy.1 hxy.2 ▸ List.mem_dedup.mp hy)
+      rw [List.dedup_cons_of_notMem hm, h]
+      rfl
 
 theorem mapML_finish (jt : Nat) (pending : List (ℕ × Bytes × Bytes))
     (f : ℕ × Bytes → OracleComp PrfHmacSimSpec Bool)
@@ -218,9 +196,7 @@ theorem mapML_finish (jt : Nat) (pending : List (ℕ × Bytes × Bytes))
     obtain ⟨K'', rfl⟩ : ∃ K'', K' = K'' + 1 := ⟨K' - 1, by simp at hK; omega⟩
     simp only [_root_.ReductionDsl.mapML, prfHmacFinish, hf, map_eq_bind_pure_comp, bind_assoc,
       pure_bind, Function.comp_apply, List.take_succ_cons, List.any_cons]
-    refine bind_congr fun t => ?_
-    have := ih (fun b => g (prfHmacPendingHit pending x.1 x.2 t || b)) K'' (by simp at hK; omega)
-    exact this
+    exact bind_congr fun t => ih (fun b => g (prfHmacPendingHit pending x.1 x.2 t || b)) K'' (by simp at hK; omega)
 
 theorem hmFinishC_eval {S : Setup} (jt : Nat) (hst : AuthHybridStateFixed S) (ms : PrfHmacMuState)
     (b' : Bool) (hP : ms.pending.length ≤ K) :
@@ -229,24 +205,21 @@ theorem hmFinishC_eval {S : Setup} (jt : Nat) (hst : AuthHybridStateFixed S) (ms
         pure (ms.bad || hit)) := by
   have hT : ms.pending.take K = ms.pending := List.take_of_length_le hP
   have hL : (ms.pending.map fun e => (e.1, e.2.1)).length ≤ K := by simpa using hP
-  have hT2 :
-      (ms.pending.map fun e => (e.1, e.2.1)).take K = ms.pending.map fun e => (e.1, e.2.1) :=
-    List.take_of_length_le hL
-  have hDL : (ms.pending.map fun e => (e.1, e.2.1)).dedup.length ≤ K :=
-    (List.dedup_sublist _).length_le.trans hL
+  have hT2 := List.take_of_length_le hL
+  have hDL := (List.dedup_sublist (ms.pending.map fun e => (e.1, e.2.1))).length_le.trans hL
   simp only [hmFinishC, letV_eval, bindV_eval, mapMV, dedupE, eMap, eAny, muPend, muBad, v,
     natEq_eval, natLt_expr_eval, bytesBeq_eval, boolOr_eval, Comp.eval, Expr.eval,
-    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero,
-    hmStToVal, muStToValS, hT, hT2]
+    Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hmStToVal, muStToValS, hT, hT2]
   rw [foldr_dedup_eq K _ hL, List.take_of_length_le hDL]
   refine mapML_finish jt ms.pending _ (fun p => ?_) _ (fun hit => pure (ms.bad || hit)) K hDL
   by_cases hlt : p.1 < jt
-  · simp [hlt, prfHmacTagQ, prfHmacUnif, prfHmacPendingHit, pendHitE, eAny, natEq_eval,
-      bytesBeq_eval, bytesTake_eval, hT, v, Expr.eval]
+  · simp [hlt, prfHmacTagQ, prfHmacUnif, prfHmacPendingHit, pendHitE, eAny, natEq_eval, bytesBeq_eval, bytesTake_eval,
+      hT, v, Expr.eval]
     rfl
-  · simp [hlt, prfHmacTagQ, prfHmacEvalQ, prfHmacPendingHit, pendHitE, eAny, natEq_eval,
-      bytesBeq_eval, bytesTake_eval, queryHmacEval_eval, hT, v, Expr.eval]
-    rw [map_eq_bind_pure_comp]; rfl
+  · simp [hlt, prfHmacTagQ, prfHmacEvalQ, prfHmacPendingHit, pendHitE, eAny, natEq_eval, bytesBeq_eval,
+      bytesTake_eval, queryHmacEval_eval, hT, v, Expr.eval]
+    rw [map_eq_bind_pure_comp]
+    rfl
 
 end Finish
 
@@ -259,11 +232,10 @@ theorem hmStep_leaves (n jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixed
     AllLeaves (fun r : HmRes S => HmInv (n + 1) r.1.2 r.2)
       (embedPrim (spec := prfHmacSpec) (hmPre S jt q hst ms) >>= hmResume) := by
   refine AllLeaves.bind (AllLeaves.embedPrim (hmPre_leaves S n jt q hst ms hI)) fun p hp => ?_
-  rcases p with r | c
+  rcases p with _ | c
   · exact AllLeaves.pure hp
-  · have hcB : c.Bounded n := hp
-    simp only [hmResume, map_eq_bind_pure_comp]
-    exact AllLeaves.bind_const _ fun t => AllLeaves.pure (hcB.post_inv t)
+  · simp only [hmResume, map_eq_bind_pure_comp]
+    exact AllLeaves.bind_const _ fun t => AllLeaves.pure (hp.post_inv t)
 
 /-- The DSL step function of `CostedReduction.eval` for `prfHmacRedProg`. -/
 @[expose] def hmDslStep :
@@ -275,10 +247,9 @@ theorem hmStep_leaves (n jt : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixed
 
 theorem simulateQ_prfHmacRedProg_impl_eq {α : Type}
     (mx : OracleComp (unifSpec + authSpec S) α) (st : (prfHmacRedProg S K).σ.denote) :
-    (simulateQ (prfHmacRedProg S K).impl mx).run st =
-      runWithPrfHmacStep (hmDslStep S K) mx st := by
+    (simulateQ (prfHmacRedProg S K).impl mx).run st = runWithPrfHmacStep (hmDslStep S K) mx st := by
   induction mx using OracleComp.inductionOn generalizing st with
-  | pure a => rfl
+  | pure _ => rfl
   | query_bind q k ih =>
     rw [simulateQ_query_bind, StateT.run_bind]
     rcases q with uq | gq
@@ -287,13 +258,13 @@ theorem simulateQ_prfHmacRedProg_impl_eq {α : Type}
         (liftM (OracleSpec.query (spec := PrfHmacSimSpec) (Sum.inl (Sum.inl uq))) >>=
           fun u => runWithPrfHmacStep (hmDslStep S K) (k u) st)
       rw [bind_assoc]
-      congr 1; funext u
+      congr 1
+      funext u
       rw [pure_bind, ih u st]
-    · change (hmDslStep S K gq st >>=
-          fun x => (simulateQ (prfHmacRedProg S K).impl (k x.1)).run x.2) =
-        (hmDslStep S K gq st >>=
-          fun x => runWithPrfHmacStep (hmDslStep S K) (k x.1) x.2)
-      congr 1; funext x
+    · change (hmDslStep S K gq st >>= fun x => (simulateQ (prfHmacRedProg S K).impl (k x.1)).run x.2) =
+        (hmDslStep S K gq st >>= fun x => runWithPrfHmacStep (hmDslStep S K) (k x.1) x.2)
+      congr 1
+      funext x
       exact ih x.1 x.2
 
 /-- Running `hmDslStep` and the fused shallow step agree for any computation making at most `n`
@@ -318,17 +289,12 @@ theorem hm_runBridge (jt : Nat) {α β : Type}
     intro n m hst ms hG hI hmK
     rw [isQueryBoundP_query_bind_iff] at hG
     rcases q with uq | gq
-    · obtain ⟨_, hG⟩ := hG
-      simp only [SignalPqxdh.isGameQuery, Bool.false_eq_true, ↓reduceIte] at hG
+    · simp only [SignalPqxdh.isGameQuery, Bool.false_eq_true, ↓reduceIte] at hG
       rw [runWithPrfHmacStep_query_inl, runWithPrfHmacStep_query_inl, bind_assoc, bind_assoc]
-      refine bind_congr fun u => ?_
-      exact ih u n m hst ms (hG u) hI hmK
+      exact bind_congr fun u => ih u n m hst ms (hG.2 u) hI hmK
     · obtain ⟨hG0, hG⟩ := hG
       simp only [SignalPqxdh.isGameQuery, ↓reduceIte] at hG hG0
-      have hn : 0 < n := by
-        rcases hG0 with h | h
-        · exact absurd trivial h
-        · exact h
+      have hn : 0 < n := hG0.resolve_left fun h => h trivial
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
       simp only [Nat.add_sub_cancel] at hG
       rw [runWithPrfHmacStep_query_inr, runWithPrfHmacStep_query_inr, bind_assoc, bind_assoc]
@@ -346,8 +312,7 @@ theorem hmInitC_eval (u : (Ty.unit : PT).denote) :
       (prfHmacUnif (RoKem.sampleIndexRange (S.N_send_tot + S.N_recv_tot)) >>= fun jt =>
         prfHmacUnif ($ᵗ Bool) >>= fun secb =>
           pure ((), hmStToVal jt (AuthHybridStateFixed.empty S secb) {})) := by
-  simp only [hmInitC, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval,
-    Comp.eval, Expr.eval]
+  simp only [hmInitC, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval, Comp.eval, Expr.eval]
   rfl
 
 theorem hmInitCK_eval (u : (Ty.unit : PT).denote) :
@@ -355,8 +320,7 @@ theorem hmInitCK_eval (u : (Ty.unit : PT).denote) :
       (prfHmacUnif (RoKem.sampleIndexRange (min K S.N_send_tot + min K S.N_recv_tot)) >>= fun jt =>
         prfHmacUnif ($ᵗ Bool) >>= fun secb =>
           pure ((), hmStToVal jt (AuthHybridStateFixed.empty S secb) {})) := by
-  simp only [hmInitCK, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval,
-    Comp.eval, Expr.eval]
+  simp only [hmInitCK, bindV_eval, sampleChal_prfHmac_index_eval, sampleChal_prfHmac_bool_eval, Comp.eval, Expr.eval]
   rfl
 
 theorem hmInv_empty (secb : Bool) : HmInv 0 (AuthHybridStateFixed.empty S secb) {} :=
@@ -406,8 +370,7 @@ theorem prfHmacRedProg_eval_eq (b : QueryBudget) (A : BoundedAdv (AuthAdversary 
   rw [prfHmacRedProg_eval_eq_of_isQueryBoundP S b.q_total (fun _ => A.1.run)
     (SignalPqxdh.QueryBounded.auth_total A.2)]
   simp only [prfHmacReductionAuthRun, prfHmacReductionAuth, prfHmacOfMu, prfHmacOfMuRun,
-    prfHmacOfMuRunAt_eq, aeadMuIntReductionAuth]
-  rfl
+    prfHmacOfMuRunAt_eq, aeadMuIntReductionAuth]; rfl
 
 end Run
 
@@ -435,9 +398,7 @@ theorem prfHmacDslAdv_bounded (b : QueryBudget) (A : BoundedAdv (AuthAdversary S
       primQueryBudget Setup.N_sess_tot
     dsimp only
     nlinarith
-  refine ⟨?_, ?_⟩
-  · rw [prfHmacDslAdv_run]; exact h1
-  · rw [prfHmacDslAdv_run]; exact h2.mono hq
+  exact ⟨by rw [prfHmacDslAdv_run]; exact h1, by rw [prfHmacDslAdv_run]; exact h2.mono hq⟩
 
 end Adv
 

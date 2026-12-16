@@ -13,26 +13,23 @@ public import ProofLib
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs
 public import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath -- proof-setup: allow-public-import
+public import VerifiedLibraries.MuslRust.Proofs.Contracts -- proof-setup: allow-public-import
 public import ProofLib.VDec.IR.WP
 public import ProofLib.VDec.IR.Focus
 public import ProofLib.VDec.IR.Tactics
 public import ProofLib.VDec.Lift.AbiBridge
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd
-import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesDataCore
-public meta import Lean
-public meta import ProofLib.Sep.Tactics
-public meta import ProofLib.VDec.IR.WP
-public meta import ProofLib.VDec.IR.Focus
-public meta import ProofLib.VDec.IR.Tactics
+import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 
 /-!
-# Shared Algebra, Memory, & VDec Q-Register Helpers for Window-Table Construction (`EdwardsTablesFromBase`)
+# Shared Algebra, Memory, & VDec Call Helpers (`EdwardsTablesFromBase`)
 
 Provides `.rodata` `edD2` materialization, Twisted Edwards scalar-multiple table soundness lemmas,
-`ptsTo` / `ptsToUninit` / `bupd` layout combinators, and the `ir_steps_q` VDec `LowIR` stepper
-(extending `ir_step_mem` with `loadQ`, `loadPairQ`, `storeQ`, `storePairQ`, and `store .X64` into
-`ptsToUninit 8`) shared by `EdwardsTablesFromLookup` and `EdwardsTablesFromNaf`.
+`ptsTo` / `ptsToUninit` layout combinators, and shared VDec `LowIR` call wrappers
+(`wpOps_call_fe51Mul`, `wpOps_call_edAddProjNiels`, `wpOps_call_projDouble`,
+`wpOps_call_memcpy1280`, `wpOps_completed_to_ed51`) for `EdwardsTablesFromLookup`,
+`EdwardsTablesFromNaf`, `EdwardsMulScalar`, and `EdwardsMulVartime`.
 -/
 
 set_option autoImplicit false
@@ -43,43 +40,39 @@ namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac Entails emp
-  ptsTo ptsToUninit ptsToU64 ptsToU128
-  sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
-  ptsTo_append ptsToUninit_add ptsTo_uninit_of_full bupd_sepConj bupd_intro
+  SepProp SepPersistent Dfrac Entails emp ptsTo ptsToUninit ptsToU64 ptsToU128
+  sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
+  ptsTo_append ptsToUninit_add bupd_sepConj bupd_intro
 )
 open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.Common (EdPoint edOnCurve edAdd edSmul fpMul)
+open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open LibsignalBinary.Generated.Crypto (lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (
   edNatSmul_one edNatSmul_two edNatSmul_add edSmul_eq_edNatSmul
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
-  Fe51 fe51Bytes length_fe51Bytes fe51PtsTo ptsTo_fe51Bytes_eq fe51ToFp Fe51Tight Fe51Wide
-  fe51Add fe51Sub
+  Fe51 fe51Bytes length_fe51Bytes ptsTo_fe51Bytes_eq fe51ToFp Fe51Tight Fe51Wide fe51Add fe51Sub
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (
-  Ed51Point ed51Bytes length_ed51Bytes Ed51Valid
-  Proj51Point proj51Bytes Proj51Valid
+  Ed51Point ed51Bytes Ed51Valid Proj51Point proj51Bytes Proj51Valid
   Completed51Point completed51Bytes Completed51Valid
   ProjNiels51 projNiels51Bytes length_projNiels51Bytes ProjNiels51Valid
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
-  ProjNielsTable8 ProjNielsNafTable8 projNielsTableBytes
+  fe51MulSpec projDoubleSpec edAddProjNielsSpec projNielsTableBytes
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsMath (
-  fe51EdD2 fe51ToFp_edD2 edAsProjNiels_valid
+  fe51EdD2 fe51ToFp_edD2 edAsProjNiels_valid completedAsExtended_valid
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsAdd (fe51Add_comm)
-open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesDataCore (
-  roDataAtomLoaded_ptsTo_bounds
+open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath (
+  roDataAtomLoaded_ptsTo_bounds ed51Valid_to_proj51Valid slot_bnd_of_userVa bupd_uninit
+  ptsTo_4x40 ptsTo_ed51_fields ptsTo_completed51_fields ptsTo_proj51_fields
+  bv128_extract_lo bv128_extract_hi fe51Bytes_ptsToU128_eq
 )
 
 /-! ## 1. `.rodata` `edD2` & Pure Curve-Model Lemmas -/
-
-theorem lanon_22_eq :
-    lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom.bytes = fe51Bytes fe51EdD2 := by
-  decide
 
 theorem roData_edD2_ent (pl : LinkPlacement) :
     RODataAtomLoaded lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom pl ⊢
@@ -88,7 +81,7 @@ theorem roData_edD2_ent (pl : LinkPlacement) :
         (fe51Bytes fe51EdD2) := by
   have hb := roDataAtomLoaded_ptsTo_bounds
     (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom) (pl := pl) rfl (by decide)
-  rw [lanon_22_eq] at hb
+  rw [show lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom.bytes = fe51Bytes fe51EdD2 by decide] at hb
   refine Entails.trans hb (AtomSep.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
   have hsz : lanon_77ec82538d828664b8f09b792e1c0ea0_22Atom.size = 40 := rfl
   have h64 : (2 ^ 48 : Nat) ≤ 2 ^ 64 := by decide
@@ -103,11 +96,6 @@ theorem ed51Valid_T_wide {pt : Ed51Point} {P : EdPoint} (h : Ed51Valid pt P) :
 theorem completed51Valid_wide {c : Completed51Point} {Q : EdPoint} (h : Completed51Valid c Q) :
     Fe51Wide c.X ∧ Fe51Wide c.Y ∧ Fe51Wide c.Z ∧ Fe51Wide c.T :=
   ⟨h.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2⟩
-
-theorem edAsProj_valid {pt : Ed51Point} {P : EdPoint} (hpt : Ed51Valid pt P) :
-    Proj51Valid ⟨pt.X, pt.Y, pt.Z⟩ P := by
-  rcases hpt with ⟨⟨hX, hY, hZ, _⟩, hcurve, hZ0, hxZ, hyZ, _⟩
-  exact ⟨⟨hX, hY, hZ⟩, hcurve, hZ0, hxZ, hyZ⟩
 
 theorem edAsProjNiels_addXY_valid {pt : Ed51Point} {P : EdPoint}
     (hpt : Ed51Valid pt P) {T2d : Fe51} (hT2d : Fe51Tight T2d)
@@ -132,28 +120,40 @@ theorem edAdd_two_edSmul_naf {P : EdPoint} (hP : edOnCurve P = true) (k : Nat) (
 
 theorem ab_slot_bnd {base : BitVec 64} {total off sz : Nat}
     (hb : base.toNat + total ≤ 2 ^ 48) (ho : off + sz ≤ total) :
-    (base + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
-  have h48 : (2 ^ 48 : Nat) < 2 ^ 64 := by decide
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  omega
+    (base + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 :=
+  slot_bnd_of_userVa hb ho
 
-/-! ## 2. `ptsTo` / `ptsToUninit` / `bupd` Layout Helpers -/
+theorem bv64_mul160_succ (k : Nat) :
+    BitVec.ofNat 64 (160 * k) + 160#64 = BitVec.ofNat 64 (160 * (k + 1)) := by
+  apply BitVec.eq_of_toNat_eq; simp [Nat.mul_add, Nat.add_mod]
 
-theorem extractLsb_lo64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb' 0 64 = lo := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi64
-  change (BitVec.extractLsb' 0 64 (hi ++ lo)).getLsbD i = lo.getLsbD i
-  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; simp [hi64]
+private theorem mul160_ne_1120_iff {k : Nat} (hk : k ≤ 6) :
+    Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 (160 * k) + 160#64) 1120#64) =
+      decide (k < 6) :=
+  (by decide : ∀ j : Fin 7,
+    Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 (160 * j.val) + 160#64) 1120#64) =
+      decide (j.val < 6)) ⟨k, by omega⟩
 
-theorem extractLsb_hi64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb' 64 64 = hi := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi64
-  change (BitVec.extractLsb' 64 64 (hi ++ lo)).getLsbD i = hi.getLsbD i
-  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-  simp [hi64, show ¬ (64 + i < 64) by omega]
+theorem mul160_ne_1120_true {k : Nat} (hk : k ≤ 6)
+    (h : Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 (160 * k) + 160#64) 1120#64) = true) :
+    k < 6 := by rw [mul160_ne_1120_iff hk] at h; exact of_decide_eq_true h
 
-theorem ptsToU128_eq_pair64 (p : BitVec 64) (dq : Dfrac) (hi lo : BitVec 64) :
+theorem mul160_ne_1120_false {k : Nat} (hk : k ≤ 6)
+    (h : Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 (160 * k) + 160#64) 1120#64) = false) :
+    k = 6 := by rw [mul160_ne_1120_iff hk] at h; have := of_decide_eq_false h; omega
+
+theorem bias16_0_lit_eq :
+    ((18446744073709551312#64 &&& 281474976710655#64 ||| 35747322042253312#64) : BitVec 64) =
+      Field51Base.bias16_0 := rfl
+
+theorem mod64_51_eq : 51 % 64 = 51 := rfl
+theorem zext64_19_eq : BitVec.zeroExtend 64 (19#32 : BitVec 32) = 19#64 := by decide
+
+/-! ## 2. `ptsTo` / `ptsToUninit` Layout Helpers -/
+
+private theorem ptsToU128_eq_pair64 (p : BitVec 64) (dq : Dfrac) (hi lo : BitVec 64) :
     ptsToU128 p dq (hi ++ lo) = (ptsToU64 p dq lo ∗ ptsToU64 (p + 8#64) dq hi) := by
-  rw [AtomSep.ptsToU128_split64, extractLsb_lo64, extractLsb_hi64]
+  rw [AtomSep.ptsToU128_split64, bv128_extract_lo, bv128_extract_hi]
 
 theorem ptsTo_fe51_u64x5 (p : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     ptsTo p dq (fe51Bytes fe) =
@@ -161,46 +161,6 @@ theorem ptsTo_fe51_u64x5 (p : BitVec 64) (dq : Dfrac) (fe : Fe51) :
        ptsToU64 (p + 16#64) dq fe.l2 ∗ ptsToU64 (p + 24#64) dq fe.l3 ∗
        ptsToU64 (p + 32#64) dq fe.l4) := by
   rw [ptsTo_fe51Bytes_eq]; rfl
-
-theorem ptsTo_fe51_u128x2_u64 (p : BitVec 64) (dq : Dfrac) (fe : Fe51) :
-    ptsTo p dq (fe51Bytes fe) =
-      (ptsToU128 p dq (fe.l1 ++ fe.l0) ∗
-       ptsToU128 (p + 16#64) dq (fe.l3 ++ fe.l2) ∗
-       ptsToU64 (p + 32#64) dq fe.l4) := by
-  rw [ptsTo_fe51_u64x5, ptsToU128_eq_pair64, ptsToU128_eq_pair64]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
-
-theorem ptsTo_ed51Bytes_4 (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
-    ptsTo p dq (ed51Bytes pt) =
-      (ptsTo p dq (fe51Bytes pt.X) ∗
-       ptsTo (p + 40#64) dq (fe51Bytes pt.Y) ∗
-       ptsTo (p + 80#64) dq (fe51Bytes pt.Z) ∗
-       ptsTo (p + 120#64) dq (fe51Bytes pt.T)) := by
-  unfold ed51Bytes
-  have hlen : ∀ f : Fe51, (fe51Bytes f).length = 40 := length_fe51Bytes
-  rw [ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen])]
-  simp only [List.length_append, hlen, sepConj_assoc]
-
-theorem ptsTo_completed51Bytes_4 (p : BitVec 64) (dq : Dfrac) (c : Completed51Point) :
-    ptsTo p dq (completed51Bytes c) =
-      (ptsTo p dq (fe51Bytes c.X) ∗
-       ptsTo (p + 40#64) dq (fe51Bytes c.Y) ∗
-       ptsTo (p + 80#64) dq (fe51Bytes c.Z) ∗
-       ptsTo (p + 120#64) dq (fe51Bytes c.T)) := by
-  unfold completed51Bytes
-  have hlen : ∀ f : Fe51, (fe51Bytes f).length = 40 := length_fe51Bytes
-  rw [ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen])]
-  simp only [List.length_append, hlen, sepConj_assoc]
-
-theorem ptsTo_proj51Bytes_3 (p : BitVec 64) (dq : Dfrac) (q : Proj51Point) :
-    ptsTo p dq (proj51Bytes q) =
-      (ptsTo p dq (fe51Bytes q.X) ∗
-       ptsTo (p + 40#64) dq (fe51Bytes q.Y) ∗
-       ptsTo (p + 80#64) dq (fe51Bytes q.Z)) := by
-  unfold proj51Bytes
-  have hlen : ∀ f : Fe51, (fe51Bytes f).length = 40 := length_fe51Bytes
-  rw [ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen])]
-  simp only [List.length_append, hlen, sepConj_assoc]
 
 theorem ptsTo_projNiels51_10u128 (p : BitVec 64) (dq : Dfrac) (n : ProjNiels51) :
     ptsTo p dq (projNiels51Bytes n) =
@@ -214,23 +174,48 @@ theorem ptsTo_projNiels51_10u128 (p : BitVec 64) (dq : Dfrac) (n : ProjNiels51) 
        ptsToU128 (p + 112#64) dq (n.T2d.l0 ++ n.Z.l4) ∗
        ptsToU128 (p + 128#64) dq (n.T2d.l2 ++ n.T2d.l1) ∗
        ptsToU128 (p + 144#64) dq (n.T2d.l4 ++ n.T2d.l3)) := by
-  unfold projNiels51Bytes
-  have hlen : ∀ f : Fe51, (fe51Bytes f).length = 40 := length_fe51Bytes
-  rw [ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen]), ptsTo_append (by simp [hlen])]
-  simp only [List.length_append, hlen]
-  rw [ptsTo_fe51_u64x5, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5]
+  rw [show projNiels51Bytes n =
+        fe51Bytes n.Y_plus_X ++ fe51Bytes n.Y_minus_X ++ fe51Bytes n.Z ++ fe51Bytes n.T2d from rfl,
+      ptsTo_4x40, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5]
   simp only [ptsToU128_eq_pair64, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
-  rfl
 
-theorem ptsTo_zt80_5u128 (p : BitVec 64) (dq : Dfrac) (Z T2d : Fe51) :
-    (ptsTo p dq (fe51Bytes Z) ∗ ptsTo (p + 40#64) dq (fe51Bytes T2d)) =
-      (ptsToU128 p dq (Z.l1 ++ Z.l0) ∗
-       ptsToU128 (p + 16#64) dq (Z.l3 ++ Z.l2) ∗
-       ptsToU128 (p + 32#64) dq (T2d.l0 ++ Z.l4) ∗
-       ptsToU128 (p + 48#64) dq (T2d.l2 ++ T2d.l1) ∗
-       ptsToU128 (p + 64#64) dq (T2d.l4 ++ T2d.l3)) := by
-  rw [ptsTo_fe51_u64x5, ptsTo_fe51_u64x5]
+theorem ptsTo_z4_fe51_3le128 (p : BitVec 64) (z4 : BitVec 64) (t : Fe51) :
+    (ptsToU64 p .full z4 ∗ ptsTo (p + 8#64) .full (fe51Bytes t)) =
+      (ptsTo p .full (Arm64.leBytes128 (t.l0 ++ z4)) ∗
+       ptsTo (p + 16#64) .full (Arm64.leBytes128 (t.l2 ++ t.l1)) ∗
+       ptsTo (p + 32#64) .full (Arm64.leBytes128 (t.l4 ++ t.l3))) := by
+  rw [ptsTo_fe51_u64x5 (p + 8#64) .full t]
+  change _ = (ptsToU128 p .full _ ∗ ptsToU128 (p + 16#64) .full _ ∗ ptsToU128 (p + 32#64) .full _)
   simp only [ptsToU128_eq_pair64, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
+
+theorem ptsTo_2u64_le128 (p : BitVec 64) (dq : Dfrac) (lo hi : BitVec 64) :
+    (ptsToU64 p dq lo ∗ ptsToU64 (p + 8#64) dq hi) = ptsTo p dq (Arm64.leBytes128 (hi ++ lo)) :=
+  (ptsToU128_eq_pair64 p dq hi lo).symm
+
+theorem ptsTo_ed51_init_view (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
+    ptsTo p dq (ed51Bytes pt) =
+      (ptsToU64 p dq pt.X.l0 ∗ ptsToU64 (p + 8#64) dq pt.X.l1 ∗
+       ptsToU64 (p + 16#64) dq pt.X.l2 ∗ ptsToU64 (p + 24#64) dq pt.X.l3 ∗
+       ptsToU64 (p + 32#64) dq pt.X.l4 ∗
+       ptsToU64 (p + 40#64) dq pt.Y.l0 ∗ ptsToU64 (p + 48#64) dq pt.Y.l1 ∗
+       ptsToU64 (p + 56#64) dq pt.Y.l2 ∗ ptsToU64 (p + 64#64) dq pt.Y.l3 ∗
+       ptsToU64 (p + 72#64) dq pt.Y.l4 ∗
+       ptsToU128 (p + 80#64) dq (pt.Z.l1 ++ pt.Z.l0) ∗
+       ptsToU128 (p + 96#64) dq (pt.Z.l3 ++ pt.Z.l2) ∗
+       ptsToU64 (p + 112#64) dq pt.Z.l4 ∗ ptsTo (p + 120#64) dq (fe51Bytes pt.T)) := by
+  rw [ptsTo_ed51_fields, ptsTo_fe51_u64x5, ptsTo_fe51_u64x5, fe51Bytes_ptsToU128_eq]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
+
+theorem ptsTo_ed51_u128_view (p : BitVec 64) (dq : Dfrac) (pt : Ed51Point) :
+    ptsTo p dq (ed51Bytes pt) =
+      (ptsToU128 p dq (pt.X.l1 ++ pt.X.l0) ∗ ptsToU128 (p + 16#64) dq (pt.X.l3 ++ pt.X.l2) ∗
+       ptsToU64 (p + 32#64) dq pt.X.l4 ∗
+       ptsToU128 (p + 40#64) dq (pt.Y.l1 ++ pt.Y.l0) ∗ ptsToU128 (p + 56#64) dq (pt.Y.l3 ++ pt.Y.l2) ∗
+       ptsToU64 (p + 72#64) dq pt.Y.l4 ∗
+       ptsToU128 (p + 80#64) dq (pt.Z.l1 ++ pt.Z.l0) ∗ ptsToU128 (p + 96#64) dq (pt.Z.l3 ++ pt.Z.l2) ∗
+       ptsToU64 (p + 112#64) dq pt.Z.l4 ∗ ptsTo (p + 120#64) dq (fe51Bytes pt.T)) := by
+  rw [ptsTo_ed51_fields, fe51Bytes_ptsToU128_eq, fe51Bytes_ptsToU128_eq, fe51Bytes_ptsToU128_eq]
+  simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
 
 theorem length_projNielsTableBytes (xs : List ProjNiels51) :
     (projNielsTableBytes xs).length = 160 * xs.length := by
@@ -238,253 +223,105 @@ theorem length_projNielsTableBytes (xs : List ProjNiels51) :
   | nil => rfl
   | cons x xs ih =>
     simp only [projNielsTableBytes, List.flatMap_cons, List.length_append, length_projNiels51Bytes,
-      List.length_cons] at ih ⊢
-    omega
-
-theorem projNielsTableBytes_append (xs ys : List ProjNiels51) :
-    projNielsTableBytes (xs ++ ys) = projNielsTableBytes xs ++ projNielsTableBytes ys := by
-  unfold projNielsTableBytes; simp [List.flatMap_append]
+      List.length_cons] at ih ⊢; omega
 
 theorem projNielsTableBytes_singleton (n : ProjNiels51) :
-    projNielsTableBytes [n] = projNiels51Bytes n := by
-  unfold projNielsTableBytes; simp
+    projNielsTableBytes [n] = projNiels51Bytes n := by unfold projNielsTableBytes; simp
 
-theorem ptsTo_projNielsTable_append (p : BitVec 64) (dq : Dfrac) (xs ys : List ProjNiels51)
-    (hlen : 160 * xs.length + 160 * ys.length ≤ 2 ^ 64) :
+private theorem ptsTo_projNielsTable_append (p : BitVec 64) (dq : Dfrac)
+    (xs ys : List ProjNiels51) (hlen : 160 * xs.length + 160 * ys.length ≤ 2 ^ 64) :
     ptsTo p dq (projNielsTableBytes (xs ++ ys)) =
       (ptsTo p dq (projNielsTableBytes xs) ∗
        ptsTo (p + BitVec.ofNat 64 (160 * xs.length)) dq (projNielsTableBytes ys)) := by
-  rw [projNielsTableBytes_append,
+  rw [show projNielsTableBytes (xs ++ ys) = projNielsTableBytes xs ++ projNielsTableBytes ys by
+        unfold projNielsTableBytes; simp [List.flatMap_append],
       ptsTo_append (by rw [length_projNielsTableBytes, length_projNielsTableBytes]; exact hlen),
       length_projNielsTableBytes]
 
-theorem ptsToUninit_160_5x32 (p : BitVec 64) :
-    ptsToUninit p 160 =
-      (ptsToUninit p 32 ∗ ptsToUninit (p + 32#64) 32 ∗ ptsToUninit (p + 64#64) 32 ∗
-       ptsToUninit (p + 96#64) 32 ∗ ptsToUninit (p + 128#64) 32) := by
-  rw [show (160 : Nat) = 32 + (32 + (32 + (32 + 32))) from rfl]
-  iterate 4 (rw [ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+theorem projNielsTable_split_last {p : BitVec 64} {ns : List ProjNiels51}
+    (h1 : 1 ≤ ns.length) (h7 : ns.length ≤ 7) :
+    let k := ns.length - 1
+    let prev := ns[k]'(by omega)
+    ptsTo p .full (projNielsTableBytes ns) =
+      (ptsTo p .full (projNielsTableBytes ns.dropLast) ∗
+       ptsTo (p + BitVec.ofNat 64 (160 * k)) .full (projNiels51Bytes prev)) := by
+  intro k prev
+  have hsplit : ns = ns.dropLast ++ [prev] := by
+    rw [List.dropLast_eq_take]
+    have htake := List.take_add_one (l := ns) (i := k)
+    rw [List.take_of_length_le (by omega), List.getElem?_eq_getElem (by omega)] at htake
+    simpa [k, prev] using htake
+  have hdl : ns.dropLast.length = k := by simp [List.length_dropLast, k]
+  conv => lhs; rw [hsplit]
+  rw [ptsTo_projNielsTable_append p .full ns.dropLast [prev] (by simp [hdl]; omega),
+      hdl, projNielsTableBytes_singleton]
 
-theorem ptsToUninit_160_10x16 (p : BitVec 64) :
-    ptsToUninit p 160 =
-      (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 16 ∗ ptsToUninit (p + 32#64) 16 ∗
-       ptsToUninit (p + 48#64) 16 ∗ ptsToUninit (p + 64#64) 16 ∗ ptsToUninit (p + 80#64) 16 ∗
-       ptsToUninit (p + 96#64) 16 ∗ ptsToUninit (p + 112#64) 16 ∗ ptsToUninit (p + 128#64) 16 ∗
-       ptsToUninit (p + 144#64) 16) := by
-  rw [show (160 : Nat) = 16 + (16 + (16 + (16 + (16 + (16 + (16 + (16 + (16 + 16)))))))) from rfl]
-  iterate 9 (rw [ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+theorem projNielsTable_rem_split {p : BitVec 64} {ns : List ProjNiels51}
+    (h1 : 1 ≤ ns.length) (h7 : ns.length ≤ 7) :
+    let k := ns.length - 1
+    ptsToUninit (p + BitVec.ofNat 64 (160 * ns.length)) (160 * (8 - ns.length)) =
+      (ptsToUninit (p + BitVec.ofNat 64 (160 * k) + 160#64) 160 ∗
+       ptsToUninit (p + BitVec.ofNat 64 (160 * (ns.length + 1))) (160 * (8 - (ns.length + 1)))) := by
+  intro k
+  have hk : ns.length = k + 1 := by omega
+  have ha : p + BitVec.ofNat 64 (160 * ns.length) = p + BitVec.ofNat 64 (160 * k) + 160#64 := by
+    rw [hk, BitVec.add_assoc, bv64_mul160_succ]
+  rw [show 160 * (8 - ns.length) = 160 + 160 * (8 - (ns.length + 1)) by omega,
+      ptsToUninit_add (by omega), ha, BitVec.add_assoc, BitVec.add_assoc,
+      bv64_mul160_succ, bv64_mul160_succ, ← hk]
+
+theorem projNielsTable_join_10u128 {p : BitVec 64} {ns : List ProjNiels51}
+    (h1 : 1 ≤ ns.length) (h7 : ns.length ≤ 7) (nNext : ProjNiels51) :
+    let k := ns.length - 1
+    let prev := ns[k]'(by omega)
+    (ptsTo p .full (projNielsTableBytes ns.dropLast) ∗
+     ptsTo (p + BitVec.ofNat 64 (160 * k)) .full (projNiels51Bytes prev) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 160#64) .full (nNext.Y_plus_X.l1 ++ nNext.Y_plus_X.l0) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 176#64) .full (nNext.Y_plus_X.l3 ++ nNext.Y_plus_X.l2) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 192#64) .full (nNext.Y_minus_X.l0 ++ nNext.Y_plus_X.l4) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 208#64) .full (nNext.Y_minus_X.l2 ++ nNext.Y_minus_X.l1) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 224#64) .full (nNext.Y_minus_X.l4 ++ nNext.Y_minus_X.l3) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 240#64) .full (nNext.Z.l1 ++ nNext.Z.l0) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 256#64) .full (nNext.Z.l3 ++ nNext.Z.l2) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 272#64) .full (nNext.T2d.l0 ++ nNext.Z.l4) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 288#64) .full (nNext.T2d.l2 ++ nNext.T2d.l1) ∗
+     ptsToU128 (p + BitVec.ofNat 64 (160 * k) + 304#64) .full (nNext.T2d.l4 ++ nNext.T2d.l3)) =
+    ptsTo p .full (projNielsTableBytes (ns ++ [nNext])) := by
+  intro k prev
+  have h10 := ptsTo_projNiels51_10u128 (p + BitVec.ofNat 64 (160 * k) + 160#64) .full nNext
+  simp only [BitVec.add_assoc, BitVec.reduceAdd] at h10
+  rw [ptsTo_projNielsTable_append p .full ns [nNext] (by simp; omega),
+      projNielsTable_split_last h1 h7, projNielsTableBytes_singleton,
+      show p + BitVec.ofNat 64 (160 * ns.length) = p + BitVec.ofNat 64 (160 * k) + 160#64 by
+        rw [show ns.length = k + 1 by omega, BitVec.add_assoc, bv64_mul160_succ]]
+  simp only [BitVec.add_assoc]; rw [h10]; simp only [sepConj_assoc]; rfl
 
 theorem ptsToUninit_160_4x40 (p : BitVec 64) :
-    ptsToUninit p 160 =
-      (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗
-       ptsToUninit (p + 80#64) 40 ∗ ptsToUninit (p + 120#64) 40) := by
+    ptsToUninit p 160 = (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗
+      ptsToUninit (p + 80#64) 40 ∗ ptsToUninit (p + 120#64) 40) := by
   rw [show (160 : Nat) = 40 + (40 + (40 + 40)) from rfl]
   iterate 3 (rw [ptsToUninit_add (by omega)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-theorem ptsToUninit_80_10x8 (p : BitVec 64) :
-    ptsToUninit p 80 =
-      (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8 ∗
-       ptsToUninit (p + 24#64) 8 ∗ ptsToUninit (p + 32#64) 8 ∗ ptsToUninit (p + 40#64) 8 ∗
-       ptsToUninit (p + 48#64) 8 ∗ ptsToUninit (p + 56#64) 8 ∗ ptsToUninit (p + 64#64) 8 ∗
-       ptsToUninit (p + 72#64) 8) := by
-  rw [show (80 : Nat) = 8 + (8 + (8 + (8 + (8 + (8 + (8 + (8 + (8 + 8)))))))) from rfl]
-  iterate 9 (rw [ptsToUninit_add (by omega)])
+theorem ptsToUninit_120_3x40 (p : BitVec 64) :
+    ptsToUninit p 120 = (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗ ptsToUninit (p + 80#64) 40) := by
+  rw [show (120 : Nat) = 40 + (40 + 40) from rfl]
+  iterate 2 (rw [ptsToUninit_add (by omega)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
-theorem bupd_ptsTo_uninit {p : BitVec 64} {bs : List (BitVec 8)} {n : Nat} (hlen : bs.length = n) :
-    ptsTo p .full bs ⊢ |==> ptsToUninit p n := by
-  simpa [hlen] using ptsTo_uninit_of_full p bs
+/-! ## 3. Shared VDec `LowIR` Call & Control-Flow Combinators -/
 
-theorem bupd_u128_uninit (p : BitVec 64) (v : BitVec 128) :
-    ptsToU128 p .full v ⊢ |==> ptsToUninit p 16 :=
-  bupd_ptsTo_uninit (AtomSep.Pure.leBytes128_length v)
-
-theorem bupd_u64_uninit (p : BitVec 64) (v : BitVec 64) :
-    ptsToU64 p .full v ⊢ |==> ptsToUninit p 8 :=
-  bupd_ptsTo_uninit (AtomSep.length_leBytes64 v)
-
-theorem bupd_cons {P1 P2 Q1 Q2 : SepProp} (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
-    P1 ∗ P2 ⊢ |==> (Q1 ∗ Q2) :=
-  Entails.trans (sepConj_mono h1 h2) (bupd_sepConj _ _)
-
-theorem bupd_10u128_uninit160 (p : BitVec 64) (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 : BitVec 128) :
-    (ptsToU128 p .full v0 ∗ ptsToU128 (p + 16#64) .full v1 ∗
-     ptsToU128 (p + 32#64) .full v2 ∗ ptsToU128 (p + 48#64) .full v3 ∗
-     ptsToU128 (p + 64#64) .full v4 ∗ ptsToU128 (p + 80#64) .full v5 ∗
-     ptsToU128 (p + 96#64) .full v6 ∗ ptsToU128 (p + 112#64) .full v7 ∗
-     ptsToU128 (p + 128#64) .full v8 ∗ ptsToU128 (p + 144#64) .full v9) ⊢
-      |==> ptsToUninit p 160 := by
-  rw [ptsToUninit_160_10x16]
-  iterate 9 (apply bupd_cons (bupd_u128_uninit _ _))
-  exact bupd_u128_uninit _ _
-
-/-! ## 3. VDec `LowIR` Q-Register & Uninit-64 Step Rules -/
-
-theorem wpOps_store64_uninit_at {callees ab addrIdx valIdx rest env P R addr newV k}
-    (haddr : (VDec.IR.envGet env addrIdx).as64 = addr)
-    (hval : (VDec.IR.envGet env valIdx).as64 = newV)
-    (hent : P ⊢ ptsToUninit addr 8 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (ptsToU64 addr .full newV ∗ R) k) :
-    VDec.IR.wpOps callees ab (.store .X64 addrIdx valIdx :: rest) env P k := by
-  refine VDec.IR.wpOps_store64_uninit (R := R) (by rw [haddr]; exact hent) ?_
-  rw [haddr, hval]; exact hnext
-
-theorem wpOps_loadQ_u128_at {callees ab addrIdx rest env P R addr dq v k}
-    (haddr : (VDec.IR.envGet env addrIdx).as64 = addr)
-    (hent : P ⊢ ptsToU128 addr dq v ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 v :: env) (ptsToU128 addr dq v ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadQ addrIdx :: rest) env P k := by
-  have h := VDec.IR.wpOps_loadQ_at (callees := callees) (allocaBase := ab) (addrIdx := addrIdx)
-    (rest := rest) (env := env) (P := P) (R := R) (addr := addr) (dq := dq)
-    (bs := Arm64.leBytes128 v) (k := k) haddr (AtomSep.Pure.leBytes128_length v) hent
-  rw [AtomSep.Pure.word128OfBytesLE_leBytes128] at h
-  exact h hnext
-
-theorem wpOps_loadQ_u64pair_at {callees ab addrIdx rest env P R addr1 addr2 dq lo hi k}
-    (haddr1 : (VDec.IR.envGet env addrIdx).as64 = addr1)
-    (haddr2 : addr1 + 8#64 = addr2)
-    (hent : P ⊢ ptsToU64 addr1 dq lo ∗ ptsToU64 addr2 dq hi ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 (hi ++ lo) :: env)
-      (ptsToU64 addr1 dq lo ∗ ptsToU64 addr2 dq hi ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadQ addrIdx :: rest) env P k := by
-  subst haddr2
-  have hpair : (ptsToU64 addr1 dq lo ∗ ptsToU64 (addr1 + 8#64) dq hi) =
-      ptsToU128 addr1 dq (hi ++ lo) := (ptsToU128_eq_pair64 addr1 dq hi lo).symm
-  refine wpOps_loadQ_u128_at (dq := dq) haddr1 (P := P) (R := R) (v := hi ++ lo) ?_ ?_
-  · rw [← hpair, sepConj_assoc]; exact hent
-  · rw [← hpair, sepConj_assoc]; exact hnext
-
-theorem wpOps_loadPairQ_u128_at {callees ab addrIdx rest env P R addr1 addr2 dq v1 v2 k}
-    (haddr1 : (VDec.IR.envGet env addrIdx).as64 = addr1)
-    (haddr2 : addr1 + 16#64 = addr2)
-    (hent : P ⊢ ptsToU128 addr1 dq v1 ∗ ptsToU128 addr2 dq v2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 v2 :: .v128 v1 :: env)
-      (ptsToU128 addr1 dq v1 ∗ ptsToU128 addr2 dq v2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
-  subst haddr2
-  refine VDec.IR.wpOps_step ⟨dq, Arm64.leBytes128 v1, Arm64.leBytes128 v2, R,
-    AtomSep.Pure.leBytes128_length v1, AtomSep.Pure.leBytes128_length v2,
-    by rw [haddr1]; exact hent, ?_⟩
-  rw [haddr1, AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128]
-  exact hnext
-
-theorem wpOps_loadPairQ_4u64_at {callees ab addrIdx rest env P R a1 a2 a3 a4 dq lo1 hi1 lo2 hi2 k}
-    (h1 : (VDec.IR.envGet env addrIdx).as64 = a1)
-    (h2 : a1 + 8#64 = a2) (h3 : a1 + 16#64 = a3) (h4 : a3 + 8#64 = a4)
-    (hent : P ⊢ ptsToU64 a1 dq lo1 ∗ ptsToU64 a2 dq hi1 ∗ ptsToU64 a3 dq lo2 ∗ ptsToU64 a4 dq hi2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 (hi2 ++ lo2) :: .v128 (hi1 ++ lo1) :: env)
-      (ptsToU64 a1 dq lo1 ∗ ptsToU64 a2 dq hi1 ∗ ptsToU64 a3 dq lo2 ∗ ptsToU64 a4 dq hi2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
-  subst h2; subst h3; subst h4
-  have hp1 := (ptsToU128_eq_pair64 a1 dq hi1 lo1).symm
-  have hp2 := (ptsToU128_eq_pair64 (a1 + 16#64) dq hi2 lo2).symm
-  refine wpOps_loadPairQ_u128_at (dq := dq) h1 rfl (P := P) (R := R) (v1 := hi1 ++ lo1) (v2 := hi2 ++ lo2) ?_ ?_
-  · rw [← hp1, ← hp2]; simpa only [sepConj_assoc] using hent
-  · rw [← hp1, ← hp2]; simpa only [sepConj_assoc] using hnext
-
-theorem wpOps_loadPairQ_2u64_u128_at {callees ab addrIdx rest env P R a1 a2 a3 dq lo1 hi1 v2 k}
-    (h1 : (VDec.IR.envGet env addrIdx).as64 = a1)
-    (h2 : a1 + 8#64 = a2) (h3 : a1 + 16#64 = a3)
-    (hent : P ⊢ ptsToU64 a1 dq lo1 ∗ ptsToU64 a2 dq hi1 ∗ ptsToU128 a3 dq v2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 v2 :: .v128 (hi1 ++ lo1) :: env)
-      (ptsToU64 a1 dq lo1 ∗ ptsToU64 a2 dq hi1 ∗ ptsToU128 a3 dq v2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
-  subst h2; subst h3
-  have hp1 := (ptsToU128_eq_pair64 a1 dq hi1 lo1).symm
-  refine wpOps_loadPairQ_u128_at (dq := dq) h1 rfl (P := P) (R := R) (v1 := hi1 ++ lo1) (v2 := v2) ?_ ?_
-  · rw [← hp1]; simpa only [sepConj_assoc] using hent
-  · rw [← hp1]; simpa only [sepConj_assoc] using hnext
-
-theorem wpOps_loadPairQ_u128_2u64_at {callees ab addrIdx rest env P R a1 a2 a3 dq v1 lo2 hi2 k}
-    (h1 : (VDec.IR.envGet env addrIdx).as64 = a1)
-    (h2 : a1 + 16#64 = a2) (h3 : a2 + 8#64 = a3)
-    (hent : P ⊢ ptsToU128 a1 dq v1 ∗ ptsToU64 a2 dq lo2 ∗ ptsToU64 a3 dq hi2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest (.v128 (hi2 ++ lo2) :: .v128 v1 :: env)
-      (ptsToU128 a1 dq v1 ∗ ptsToU64 a2 dq lo2 ∗ ptsToU64 a3 dq hi2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.loadPairQ addrIdx :: rest) env P k := by
-  subst h2; subst h3
-  have hp2 := (ptsToU128_eq_pair64 (a1 + 16#64) dq hi2 lo2).symm
-  refine wpOps_loadPairQ_u128_at (dq := dq) h1 rfl (P := P) (R := R) (v1 := v1) (v2 := hi2 ++ lo2) ?_ ?_
-  · rw [← hp2]; simpa only [sepConj_assoc] using hent
-  · rw [← hp2]; simpa only [sepConj_assoc] using hnext
-
-theorem irReaches_condBr_bupd {P Q : SepProp} {b : Bool} {fn cal ab post tailPost blk1 args1 blk2 args2}
-    (hb : P ⊢ |==> Q)
-    (h1 : b = true → VDec.IR.IRReaches fn cal ab post blk1 args1 Q tailPost)
-    (h2 : b = false → VDec.IR.IRReaches fn cal ab post blk2 args2 Q tailPost) :
-    (b = true → VDec.IR.IRReaches fn cal ab post blk1 args1 P tailPost) ∧
-    (b = false → VDec.IR.IRReaches fn cal ab post blk2 args2 P tailPost) :=
-  ⟨fun h => VDec.IR.IRReaches.bupd hb (h1 h), fun h => VDec.IR.IRReaches.bupd hb (h2 h)⟩
-
-theorem wpOps_storeQ_u128_uninit_at {callees ab addrIdx valIdx rest env P R addr newV k}
-    (haddr : (VDec.IR.envGet env addrIdx).as64 = addr)
-    (hval : (VDec.IR.envGet env valIdx).as128 = newV)
-    (hent : P ⊢ ptsToUninit addr 16 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (ptsToU128 addr .full newV ∗ R) k) :
-    VDec.IR.wpOps callees ab (.storeQ addrIdx valIdx :: rest) env P k :=
-  VDec.IR.wpOps_storeQ_uninit_at haddr hval hent hnext
-
-theorem wpOps_storeQ_u128_at {callees ab addrIdx valIdx rest env P R addr oldV newV k}
-    (haddr : (VDec.IR.envGet env addrIdx).as64 = addr)
-    (hval : (VDec.IR.envGet env valIdx).as128 = newV)
-    (hent : P ⊢ ptsToU128 addr .full oldV ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env (ptsToU128 addr .full newV ∗ R) k) :
-    VDec.IR.wpOps callees ab (.storeQ addrIdx valIdx :: rest) env P k :=
-  VDec.IR.wpOps_bupd
-    (Entails.trans hent (Entails.trans (sepConj_mono_left R (bupd_u128_uninit addr oldV))
-      (AtomSep.bupd_frame_r _ _)))
-    (wpOps_storeQ_u128_uninit_at haddr hval Entails.rfl hnext)
-
-theorem wpOps_storePairQ_u128_uninit32_at {callees ab addrIdx v1Idx v2Idx rest env P R addr new1 new2 k}
-    (haddr : (VDec.IR.envGet env addrIdx).as64 = addr)
-    (hv1 : (VDec.IR.envGet env v1Idx).as128 = new1)
-    (hv2 : (VDec.IR.envGet env v2Idx).as128 = new2)
-    (hent : P ⊢ ptsToUninit addr 32 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env
-      (ptsToU128 addr .full new1 ∗ ptsToU128 (addr + 16#64) .full new2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.storePairQ addrIdx v1Idx v2Idx :: rest) env P k :=
-  VDec.IR.wpOps_storePairQ_uninit_at haddr hv1 hv2 hent hnext
-
-theorem wpOps_storePairQ_u128_uninit16_at {callees ab addrIdx v1Idx v2Idx rest env P R addr1 addr2 new1 new2 k}
-    (haddr1 : (VDec.IR.envGet env addrIdx).as64 = addr1)
-    (haddr2 : addr1 + 16#64 = addr2)
-    (hv1 : (VDec.IR.envGet env v1Idx).as128 = new1)
-    (hv2 : (VDec.IR.envGet env v2Idx).as128 = new2)
-    (hent : P ⊢ ptsToUninit addr1 16 ∗ ptsToUninit addr2 16 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env
-      (ptsToU128 addr1 .full new1 ∗ ptsToU128 addr2 .full new2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.storePairQ addrIdx v1Idx v2Idx :: rest) env P k := by
-  subst haddr2
-  have hu : ptsToUninit addr1 32 = (ptsToUninit addr1 16 ∗ ptsToUninit (addr1 + 16#64) 16) := by
-    rw [show (32 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by omega)]
-  refine wpOps_storePairQ_u128_uninit32_at haddr1 hv1 hv2 ?_ hnext
-  rw [hu, sepConj_assoc]; exact hent
-
-theorem wpOps_storePairQ_u128_at {callees ab addrIdx v1Idx v2Idx rest env P R addr1 addr2 old1 old2 new1 new2 k}
-    (haddr1 : (VDec.IR.envGet env addrIdx).as64 = addr1)
-    (haddr2 : addr1 + 16#64 = addr2)
-    (hv1 : (VDec.IR.envGet env v1Idx).as128 = new1)
-    (hv2 : (VDec.IR.envGet env v2Idx).as128 = new2)
-    (hent : P ⊢ ptsToU128 addr1 .full old1 ∗ ptsToU128 addr2 .full old2 ∗ R)
-    (hnext : VDec.IR.wpOps callees ab rest env
-      (ptsToU128 addr1 .full new1 ∗ ptsToU128 addr2 .full new2 ∗ R) k) :
-    VDec.IR.wpOps callees ab (.storePairQ addrIdx v1Idx v2Idx :: rest) env P k := by
-  have hb : (ptsToU128 addr1 .full old1 ∗ ptsToU128 addr2 .full old2 ∗ R) ⊢
-      |==> (ptsToUninit addr1 16 ∗ ptsToUninit addr2 16 ∗ R) :=
-    bupd_cons (bupd_u128_uninit addr1 old1) (bupd_cons (bupd_u128_uninit addr2 old2) (bupd_intro R))
-  exact VDec.IR.wpOps_bupd (Entails.trans hent hb)
-    (wpOps_storePairQ_u128_uninit16_at haddr1 haddr2 hv1 hv2 Entails.rfl hnext)
-
-theorem irFnOk_abiSret1 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv} {s : AtomSep.AbiSpec} {retCount : Nat}
+theorem irFnOk_abiSret1 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv}
+    {s : AtomSep.AbiSpec} {retCount : Nat}
     (h : ∀ ab sret a0,
       VDec.IR.IRReaches fn callees ab
-        (fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount rv ∗ VDec.IR.allocasUninit ab fn.allocas 0)
-        fn.entry [.i64 sret, .i64 a0] (s.pre { x8 := sret, x0 := a0 } ∗ VDec.IR.allocasUninit ab fn.allocas 0)
+        (fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount rv ∗
+          VDec.IR.allocasUninit ab fn.allocas 0)
+        fn.entry [.i64 sret, .i64 a0]
+        (s.pre { x8 := sret, x0 := a0 } ∗ VDec.IR.allocasUninit ab fn.allocas 0)
         (tailPost := match fn.allocas with
-          | [] => fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount rv ∗ VDec.IR.allocasUninit ab [] 0
+          | [] => fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount rv ∗
+              VDec.IR.allocasUninit ab [] 0
           | _ => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0] retCount)) :
     VDec.IR.IRFnOk fn callees (VDec.Lift.abiCallSpecSret 1 retCount s) := by
   intro ab args
@@ -507,410 +344,198 @@ theorem irReaches_nat_loop_tail {α : Type} (measure : α → Nat)
     VDec.IR.IRReaches fn callees ab post bid (argsOf s0) (invOf s0) tailPost :=
   (InvImage.wf measure Nat.lt_wfRel.wf).induction s0 hstep
 
-theorem bias16_0_lit_eq :
-    ((18446744073709551312#64 &&& 281474976710655#64 ||| 35747322042253312#64) : BitVec 64) =
-      Field51Base.bias16_0 := rfl
+theorem irReaches_condBr_bupd {P Q : SepProp} {b : Bool} {fn cal ab post tailPost blk1 args1 blk2 args2}
+    (hb : P ⊢ |==> Q)
+    (h1 : b = true → VDec.IR.IRReaches fn cal ab post blk1 args1 Q tailPost)
+    (h2 : b = false → VDec.IR.IRReaches fn cal ab post blk2 args2 Q tailPost) :
+    (b = true → VDec.IR.IRReaches fn cal ab post blk1 args1 P tailPost) ∧
+    (b = false → VDec.IR.IRReaches fn cal ab post blk2 args2 P tailPost) :=
+  ⟨fun h => VDec.IR.IRReaches.bupd hb (h1 h), fun h => VDec.IR.IRReaches.bupd hb (h2 h)⟩
 
-theorem mod64_51_eq : 51 % 64 = 51 := rfl
+private theorem wpOps_call_sret_ex {α : Type} {Qpred : α → Prop}
+    {callees ab symId argIdxs rest env P R kCont}
+    {arity : Nat} {spec : AtomSep.AbiSpec} {argVals : List VDec.IR.Val}
+    {PreSep OutSep : SepProp} {OutBody : α → SepProp}
+    (hsym : callees.hasCall symId (VDec.Lift.abiCallSpecSret arity 0 spec))
+    (hargs : VDec.IR.envGetList env argIdxs = argVals)
+    (hpre_spec : PreSep ⊢ (VDec.Lift.abiCallSpecSret arity 0 spec).pre argVals)
+    (hpost_spec : (VDec.Lift.abiCallSpecSret arity 0 spec).post argVals [] ⊢
+      (AtomSep.sepExists fun x : α => ⌜Qpred x⌝ ∗ OutBody x) ∗ OutSep)
+    (hent : P ⊢ PreSep ∗ R)
+    (hnext : ∀ x : α, Qpred x →
+      VDec.IR.wpOps callees ab rest env (OutBody x ∗ OutSep ∗ R) kCont) :
+    VDec.IR.wpOps callees ab (.call symId argIdxs 0 :: rest) env P kCont := by
+  refine VDec.IR.wpOps_call0 (spec := VDec.Lift.abiCallSpecSret arity 0 spec) (R := R) hsym ?_ ?_
+  · rw [hargs]; exact Entails.trans hent (sepConj_mono_left R hpre_spec)
+  · rw [hargs]
+    refine VDec.IR.wpOps.conseq (Entails.trans (sepConj_mono_left R hpost_spec) (by sep_perm)) ?_
+    rw [AtomSep.sepExists_sepConj_left]; apply VDec.IR.wpOps_exists_left; intro x
+    rw [sepConj_assoc]; apply VDec.IR.wpOps_pure_left; intro hx
+    exact VDec.IR.wpOps.conseq (by sep_perm) (hnext x hx)
 
-theorem ptsToUninit_40_16_16_8 (p : BitVec 64) :
-    ptsToUninit p 40 = (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 16 ∗ ptsToUninit (p + 32#64) 8) := by
-  rw [show (40 : Nat) = 16 + (16 + 8) from rfl, ptsToUninit_add (by omega), ptsToUninit_add (by omega)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+theorem wpOps_call_fe51Mul {callees ab symId argIdxs rest env P R dst pA pB dqA dqB a b kCont}
+    (ha : Fe51Wide a) (hb : Fe51Wide b)
+    (hdst : dst.toNat + 40 ≤ 2 ^ 64) (hpA : pA.toNat + 40 ≤ 2 ^ 64) (hpB : pB.toNat + 40 ≤ 2 ^ 64)
+    (hsym : callees.hasCall symId (VDec.Lift.abiCallSpecSret 2 0 (fe51MulSpec dst pA pB dqA dqB a b)) := by
+      exact ⟨_, _, _, _, _, _, _, rfl⟩)
+    (hargs : VDec.IR.envGetList env argIdxs = [.i64 dst, .i64 pA, .i64 pB] := by
+      simp [VDec.IR.envGetList, VDec.IR.envGet, BitVec.zero_or, BitVec.add_zero])
+    (hent : P ⊢ ptsToUninit dst 40 ∗ ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b) ∗ R)
+    (hnext : ∀ t : Fe51, Fe51Tight t → fe51ToFp t = fpMul (fe51ToFp a) (fe51ToFp b) →
+      VDec.IR.wpOps callees ab rest env
+        (ptsTo dst .full (fe51Bytes t) ∗ ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b) ∗ R) kCont) :
+    VDec.IR.wpOps callees ab (.call symId argIdxs 0 :: rest) env P kCont :=
+  wpOps_call_sret_ex (α := Fe51) (R := R)
+    (Qpred := fun t => Fe51Tight t ∧ fe51ToFp t = fpMul (fe51ToFp a) (fe51ToFp b))
+    (PreSep := ptsToUninit dst 40 ∗ ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b))
+    (OutBody := fun t => ptsTo dst .full (fe51Bytes t))
+    (OutSep := ptsTo pA dqA (fe51Bytes a) ∗ ptsTo pB dqB (fe51Bytes b))
+    hsym hargs
+    (by ir_abi_simp; dsimp only [fe51MulSpec]
+        exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩ Entails.rfl)
+    (by ir_abi_simp; dsimp only [fe51MulSpec]; exact Entails.rfl)
+    (Entails.trans hent (by sep_perm))
+    (fun t ⟨ht, hfp⟩ => VDec.IR.wpOps.conseq (by sep_perm) (hnext t ht hfp))
 
-theorem ptsToUninit_40_5x8 (p : BitVec 64) :
-    ptsToUninit p 40 =
-      (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8 ∗
-       ptsToUninit (p + 24#64) 8 ∗ ptsToUninit (p + 32#64) 8) := by
-  rw [show (40 : Nat) = 8 + (8 + (8 + (8 + 8))) from rfl]
-  iterate 4 (rw [ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+theorem wpOps_call_edAddProjNiels {callees ab symId argIdxs rest env P R dst sPtr oPtr dqS dqO p n Q Rpt kCont}
+    (hp : Ed51Valid p Q) (hn : ProjNiels51Valid n Rpt)
+    (hdst : dst.toNat + 160 ≤ 2 ^ 64) (hs : sPtr.toNat + 160 ≤ 2 ^ 64) (ho : oPtr.toNat + 160 ≤ 2 ^ 64)
+    (hsym : callees.hasCall symId (VDec.Lift.abiCallSpecSret 2 0 (edAddProjNielsSpec dst sPtr oPtr dqS dqO p n Q Rpt)) := by
+      exact ⟨_, _, _, _, _, _, _, _, _, rfl⟩)
+    (hargs : VDec.IR.envGetList env argIdxs = [.i64 dst, .i64 sPtr, .i64 oPtr] := by
+      simp [VDec.IR.envGetList, VDec.IR.envGet, BitVec.zero_or, BitVec.add_zero])
+    (hent : P ⊢ ptsToUninit dst 160 ∗ ptsTo sPtr dqS (ed51Bytes p) ∗ ptsTo oPtr dqO (projNiels51Bytes n) ∗ R)
+    (hnext : ∀ c : Completed51Point, Completed51Valid c (edAdd Q Rpt) →
+      VDec.IR.wpOps callees ab rest env
+        (ptsTo dst .full (completed51Bytes c) ∗ ptsTo sPtr dqS (ed51Bytes p) ∗ ptsTo oPtr dqO (projNiels51Bytes n) ∗ R) kCont) :
+    VDec.IR.wpOps callees ab (.call symId argIdxs 0 :: rest) env P kCont :=
+  wpOps_call_sret_ex (α := Completed51Point) (R := R)
+    (Qpred := fun c => Completed51Valid c (edAdd Q Rpt))
+    (PreSep := ptsToUninit dst 160 ∗ ptsTo sPtr dqS (ed51Bytes p) ∗ ptsTo oPtr dqO (projNiels51Bytes n))
+    (OutBody := fun c => ptsTo dst .full (completed51Bytes c))
+    (OutSep := ptsTo sPtr dqS (ed51Bytes p) ∗ ptsTo oPtr dqO (projNiels51Bytes n))
+    hsym hargs
+    (by ir_abi_simp; dsimp only [edAddProjNielsSpec]
+        exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, hp, hn, hdst, hs, ho⟩ Entails.rfl)
+    (by ir_abi_simp; dsimp only [edAddProjNielsSpec]; exact Entails.rfl)
+    (Entails.trans hent (by sep_perm))
+    (fun c hc => VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc))
 
-theorem ptsToUninit_32_2x16 (p : BitVec 64) :
-    ptsToUninit p 32 = (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 16) := by
-  rw [show (32 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by omega)]
+theorem wpOps_call_projDouble {callees ab symId argIdxs rest env P R dst src dqIn p Q kCont}
+    (hp : Proj51Valid p Q) (hdst : dst.toNat + 160 ≤ 2 ^ 64) (hsrc : src.toNat + 120 ≤ 2 ^ 64)
+    (hsym : callees.hasCall symId (VDec.Lift.abiCallSpecSret 1 0 (projDoubleSpec dst src dqIn p Q)) := by
+      exact ⟨_, _, _, _, _, rfl⟩)
+    (hargs : VDec.IR.envGetList env argIdxs = [.i64 dst, .i64 src] := by
+      simp [VDec.IR.envGetList, VDec.IR.envGet, BitVec.zero_or, BitVec.add_zero])
+    (hent : P ⊢ ptsToUninit dst 160 ∗ ptsTo src dqIn (proj51Bytes p) ∗ R)
+    (hnext : ∀ c : Completed51Point, Completed51Valid c (edAdd Q Q) →
+      VDec.IR.wpOps callees ab rest env
+        (ptsTo dst .full (completed51Bytes c) ∗ ptsTo src dqIn (proj51Bytes p) ∗ R) kCont) :
+    VDec.IR.wpOps callees ab (.call symId argIdxs 0 :: rest) env P kCont :=
+  wpOps_call_sret_ex (α := Completed51Point) (R := R)
+    (Qpred := fun c => Completed51Valid c (edAdd Q Q))
+    (PreSep := ptsToUninit dst 160 ∗ ptsTo src dqIn (proj51Bytes p))
+    (OutBody := fun c => ptsTo dst .full (completed51Bytes c))
+    (OutSep := ptsTo src dqIn (proj51Bytes p))
+    hsym hargs
+    (by ir_abi_simp; dsimp only [projDoubleSpec]
+        exact AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hp, hdst, hsrc⟩ Entails.rfl)
+    (by ir_abi_simp; dsimp only [projDoubleSpec]; exact Entails.rfl)
+    (Entails.trans hent (by sep_perm))
+    (fun c hc => VDec.IR.wpOps.conseq (by sep_perm) (hnext c hc))
 
-theorem ptsToUninit_120_3x40 (p : BitVec 64) :
-    ptsToUninit p 120 =
-      (ptsToUninit p 40 ∗ ptsToUninit (p + 40#64) 40 ∗ ptsToUninit (p + 80#64) 40) := by
-  rw [show (120 : Nat) = 40 + (40 + 40) from rfl, ptsToUninit_add (by omega), ptsToUninit_add (by omega)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+theorem wpOps_call_memcpy1280 {callees ab symId argIdxs rest env P R dst src ns8 kCont}
+    (h8 : ns8.length = 8) (hdst : dst.toNat + 1280 ≤ 2 ^ 64) (hsrc : src.toNat + 1280 ≤ 2 ^ 64)
+    (hargs : VDec.IR.envGetList env argIdxs =
+      [.i64 dst, .i64 src, .i64 (BitVec.zeroExtend 64 (0x500#32 : BitVec 32))])
+    (hsym : callees.hasCall symId
+      (VDec.Lift.abiCallSpec 3 1 (memcpyUninitSpec .full (projNielsTableBytes ns8))) := by
+      exact ⟨_, _, rfl⟩)
+    (hent : P ⊢ ptsToUninit dst 1280 ∗ ptsTo src .full (projNielsTableBytes ns8) ∗ R)
+    (hnext : ∀ r0 : BitVec 64, VDec.IR.wpOps callees ab rest (.i64 r0 :: env)
+      (ptsTo dst .full (projNielsTableBytes ns8) ∗ ptsTo src .full (projNielsTableBytes ns8) ∗ R) kCont) :
+    VDec.IR.wpOps callees ab (.call symId argIdxs 1 :: rest) env P kCont := by
+  refine VDec.IR.wpOps_call1 (spec := VDec.Lift.abiCallSpec 3 1 (memcpyUninitSpec .full (projNielsTableBytes ns8)))
+    (R := R) hsym ?_ ?_
+  · rw [hargs]; ir_abi_simp; dsimp only [memcpyUninitSpec]
+    rw [show (BitVec.zeroExtend 64 (0x500#32 : BitVec 32)).toNat = 1280 by decide]
+    have hpre : (projNielsTableBytes ns8).length = 1280 ∧ dst.toNat + 1280 ≤ 2 ^ 64 ∧ src.toNat + 1280 ≤ 2 ^ 64 :=
+      ⟨by rw [length_projNielsTableBytes, h8], hdst, hsrc⟩
+    exact Entails.trans (AtomSep.pure_sepConj_intro_left hpre hent) (by sep_perm)
+  · intro r0; rw [hargs]; ir_abi_simp; dsimp only [memcpyUninitSpec]
+    exact VDec.IR.wpOps.conseq (by sep_perm) (hnext r0)
 
-theorem ptsToUninit_80_5x16 (p : BitVec 64) :
-    ptsToUninit p 80 =
-      (ptsToUninit p 16 ∗ ptsToUninit (p + 16#64) 16 ∗ ptsToUninit (p + 32#64) 16 ∗
-       ptsToUninit (p + 48#64) 16 ∗ ptsToUninit (p + 64#64) 16) := by
-  rw [show (80 : Nat) = 16 + (16 + (16 + (16 + 16))) from rfl]
-  iterate 4 (rw [ptsToUninit_add (by omega)])
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-
-/-! ## 4. Automated `ir_step_q` / `ir_steps_q` Tactic -/
-
-open Lean Meta Elab Tactic
-
-private meta def bv64Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
-private meta def bv128Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 128)
-private meta def valTy : Expr := mkConst ``VDec.IR.Val
-private meta def sepPropTy : Expr := mkConst ``AtomSep.SepProp
-
-private meta def mkBv64OfNat (n : Nat) : Expr := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit n)
-private meta def mkSepConj (a b : Expr) : Expr := mkApp2 (mkConst ``AtomSep.sepConj) a b
-private meta def mkEqRefl (ty e : Expr) : Expr := mkApp2 (mkConst ``Eq.refl [Level.one]) ty e
-private meta def mkEqTrans (ty a b c hab hbc : Expr) : Expr := mkApp6 (mkConst ``Eq.trans [Level.one]) ty a b c hab hbc
-private meta def mkEqSymm (ty a b hab : Expr) : Expr := mkApp4 (mkConst ``Eq.symm [Level.one]) ty a b hab
-private meta def mkEnvCons (v env : Expr) : Expr := mkApp3 (mkConst ``List.cons [Level.zero]) valTy v env
-
-private meta partial def getNatLit? (e : Expr) : Option Nat :=
-  match e.cleanupAnnotations with
-  | .lit (.natVal n) => some n
-  | e => if e.isConstOf ``Nat.zero then some 0
-    else if e.isAppOfArity ``Nat.succ 1 then (getNatLit? e.appArg!).map (· + 1)
-    else if e.isAppOfArity ``OfNat.ofNat 3 then getNatLit? (e.getArg! 1) else none
-
-private meta def getBv64Lit? (e : Expr) : Option UInt64 :=
-  let e := e.cleanupAnnotations
-  if e.isAppOfArity ``BitVec.ofNat 2 || e.isAppOfArity ``OfNat.ofNat 3 then
-    (getNatLit? (e.getArg! 1)).map UInt64.ofNat
-  else if e.isAppOfArity ``BitVec.ofInt 2 then
-    let i := (e.getArg! 1).cleanupAnnotations
-    if i.isAppOfArity ``Int.ofNat 1 then (getNatLit? i.appArg!).map UInt64.ofNat
-    else if i.isAppOfArity ``OfNat.ofNat 3 then (getNatLit? (i.getArg! 1)).map UInt64.ofNat
-    else if i.isAppOfArity ``Int.negSucc 1 then (getNatLit? i.appArg!).map fun n => (0 : UInt64) - UInt64.ofNat (n + 1)
-    else none
-  else none
-
-private meta partial def canonBv64 (e : Expr) (fuel : Nat := 16) : MetaM (Expr × UInt64 × Bool × Expr) := do
-  let e := e.cleanupAnnotations
-  if fuel == 0 then return (e, 0, true, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
-  if e.isAppOfArity ``HAdd.hAdd 6 then
-    let lhs := e.getArg! 4; let rhs := e.getArg! 5
-    if let some k := getBv64Lit? rhs then
-      let (root, k0, isC, h1) ← canonBv64 lhs (fuel - 1)
-      let kSum := k0 + k
-      let hsum := mkApp (mkConst ``AtomSep.bv64_rfl) (mkBv64OfNat kSum.toNat)
-      return (root, kSum, isC, mkApp7 (mkConst ``AtomSep.bv64_canon_add) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kSum.toNat) h1 hsum)
-    else return (e, 0, false, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
-  if e.isAppOfArity ``HSub.hSub 6 then
-    let lhs := e.getArg! 4; let rhs := e.getArg! 5
-    if let some k := getBv64Lit? rhs then
-      let (root, k0, isC, h1) ← canonBv64 lhs (fuel - 1)
-      let kDiff := k0 - k
-      let hdiff := mkApp (mkConst ``AtomSep.bv64_rfl) (mkBv64OfNat kDiff.toNat)
-      return (root, kDiff, isC, mkApp7 (mkConst ``AtomSep.bv64_canon_sub) lhs root (mkNatLit k0.toNat) rhs (mkNatLit kDiff.toNat) h1 hdiff)
-    else return (e, 0, false, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
-  return (e, 0, true, mkApp (mkConst ``AtomSep.bv64_canon_zero) e)
-
-private meta partial def collectSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
-  let e := e.cleanupAnnotations
-  if e.isAppOfArity ``AtomSep.sepConj 2 then
-    collectSepAtoms (e.getArg! 1) (collectSepAtoms (e.getArg! 0) acc)
-  else if e.isConstOf ``AtomSep.emp then acc else acc.push e
-
-private meta partial def getEnvElem? (env : Expr) (idx : Nat) : Option Expr :=
-  let env := env.cleanupAnnotations
-  if env.isAppOfArity ``List.cons 3 then
-    if idx == 0 then some (env.getArg! 1) else getEnvElem? (env.getArg! 2) (idx - 1)
-  else none
-
-private meta def extractEnvVal (env valIdxExpr : Expr) (projName : Name) : MetaM Expr := do
-  let raw := match getNatLit? valIdxExpr with
-    | some idx => (getEnvElem? env idx).getD (mkApp2 (mkConst ``VDec.IR.envGet) env valIdxExpr)
-    | none => mkApp2 (mkConst ``VDec.IR.envGet) env valIdxExpr
-  let mut thms : SimpTheorems := {}
-  for decl in #[``VDec.IR.envGet, ``VDec.IR.Val.as64, ``VDec.IR.Val.as128] do
-    thms ← thms.addDeclToUnfold decl
-  let ctx ← Simp.mkContext { dsimp := true, beta := true, iota := true, proj := true, zeta := false, zetaDelta := false, decide := false }
-    (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
-  return (← Meta.dsimp (mkApp (mkConst projName) raw) ctx).1
-
-private meta def matchAddr? (targetAddr cellAddr : Expr) : TacticM (Option Expr) := do
-  let targetAddr := targetAddr.cleanupAnnotations; let cellAddr := cellAddr.cleanupAnnotations
-  if targetAddr == cellAddr || (← withReducible (isDefEq targetAddr cellAddr)) then
-    return some (mkEqRefl bv64Ty targetAddr)
-  let (rootT, offT, constT, hT) ← canonBv64 targetAddr
-  let (rootC, offC, constC, hC) ← canonBv64 cellAddr
-  if ← withReducible (isDefEq rootT rootC) then
-    if offT == offC then
-      return some (mkApp8 (mkConst ``AtomSep.bv64_canon_eq) targetAddr cellAddr rootT rootC (mkNatLit offT.toNat) hT hC (mkEqRefl bv64Ty rootT))
-    else if constT && constC then return none
-  let lctx ← getLCtx
-  for decl in lctx do
-    if decl.isImplementationDetail then continue
-    let ty := decl.type.cleanupAnnotations
-    if ty.isAppOfArity ``Eq 3 then
-      if (← withReducible (isDefEq (ty.getArg! 1) targetAddr)) && (← withReducible (isDefEq (ty.getArg! 2) cellAddr)) then
-        return some decl.toExpr
-      if (← withReducible (isDefEq (ty.getArg! 1) cellAddr)) && (← withReducible (isDefEq (ty.getArg! 2) targetAddr)) then
-        return some (mkEqSymm bv64Ty (ty.getArg! 1) (ty.getArg! 2) decl.toExpr)
-  return none
-
-private meta def findCell {α : Type} (targetAddr : Expr) (cands : Array (Nat × Expr × α)) :
-    TacticM (Option (Nat × Expr × α × Expr)) := do
-  for (idx, cellAddr, payload) in cands do
-    if let some prf ← matchAddr? targetAddr cellAddr then
-      return some (idx, cellAddr, payload, prf)
-  return none
-
-private meta def pullSingle (P atom : Expr) : MetaM (Expr × Expr) := do
-  let res ← AtomSep.pullAtomsToFront P atom (dupPersistent := false)
-  return (res.frameExpr, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj atom res.frameExpr) res.eqProof)
-
-private meta def pullPair (P atom1 atom2 : Expr) : MetaM (Expr × Expr) := do
-  let pair := mkSepConj atom1 atom2
-  let res ← AtomSep.pullAtomsToFront P pair (dupPersistent := false)
-  let r := res.frameExpr
-  let eqFull := mkEqTrans sepPropTy P (mkSepConj pair r) (mkSepConj atom1 (mkSepConj atom2 r))
-    res.eqProof (mkApp3 (mkConst ``AtomSep.sepConj_assoc) atom1 atom2 r)
-  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj atom1 (mkSepConj atom2 r)) eqFull)
-
-private meta def pullTriple (P a1 a2 a3 : Expr) : MetaM (Expr × Expr) := do
-  let tri := mkSepConj a1 (mkSepConj a2 a3)
-  let res ← AtomSep.pullAtomsToFront P tri (dupPersistent := false)
-  let r := res.frameExpr
-  let rhs1 := mkSepConj a1 (mkSepConj (mkSepConj a2 a3) r)
-  let rhs2 := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 r))
-  let eq1 := mkEqTrans sepPropTy P (mkSepConj tri r) rhs1 res.eqProof
-    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 (mkSepConj a2 a3) r)
-  let eq2 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
-    (mkSepConj (mkSepConj a2 a3) r) (mkSepConj a2 (mkSepConj a3 r))
-    (mkApp (mkConst ``AtomSep.sepConj) a1) (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a2 a3 r)
-  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhs2 (mkEqTrans sepPropTy P rhs1 rhs2 eq1 eq2))
-
-private meta def pullQuad (P a1 a2 a3 a4 : Expr) : MetaM (Expr × Expr) := do
-  let quad := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 a4))
-  let res ← AtomSep.pullAtomsToFront P quad (dupPersistent := false)
-  let r := res.frameExpr
-  let t234 := mkSepConj a2 (mkSepConj a3 a4)
-  let t34 := mkSepConj a3 a4
-  let rhs1 := mkSepConj a1 (mkSepConj t234 r)
-  let rhs2 := mkSepConj a1 (mkSepConj a2 (mkSepConj t34 r))
-  let rhs3 := mkSepConj a1 (mkSepConj a2 (mkSepConj a3 (mkSepConj a4 r)))
-  let eq1 := mkEqTrans sepPropTy P (mkSepConj quad r) rhs1 res.eqProof
-    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 t234 r)
-  let eq2 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
-    (mkSepConj t234 r) (mkSepConj a2 (mkSepConj t34 r))
-    (mkApp (mkConst ``AtomSep.sepConj) a1) (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a2 t34 r)
-  let eq3 := mkApp6 (mkConst ``congrArg [Level.one, Level.one]) sepPropTy sepPropTy
-    (mkSepConj t34 r) (mkSepConj a3 (mkSepConj a4 r))
-    (mkLambda `x .default sepPropTy (mkSepConj a1 (mkSepConj a2 (.bvar 0))))
-    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a3 a4 r)
-  let eq12 := mkEqTrans sepPropTy P rhs1 rhs2 eq1 eq2
-  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhs3 (mkEqTrans sepPropTy P rhs2 rhs3 eq12 eq3))
-
-private meta def collectCells (atoms : Array Expr) (head : Name) (requireFull : Bool) :
-    MetaM (Array (Nat × Expr × (Expr × Expr × Expr))) := do
-  let mut out := #[]
-  for i in [0 : atoms.size] do
-    let a := atoms[i]!.cleanupAnnotations
-    if a.isAppOfArity head 3 then
-      let dq := a.getArg! 1
-      if !requireFull || (← withReducible (isDefEq dq (mkConst ``AtomSep.Dfrac.full))) then
-        out := out.push (i, a.getArg! 0, (a, dq, a.getArg! 2))
-  return out
-
-private meta def collectUninit (atoms : Array Expr) (wantLen : Nat) : Array (Nat × Expr × Expr) := Id.run do
-  let mut out := #[]
-  for i in [0 : atoms.size] do
-    let a := atoms[i]!.cleanupAnnotations
-    if a.isAppOfArity ``AtomSep.ptsToUninit 2 && getNatLit? (a.getArg! 1) == some wantLen then
-      out := out.push (i, a.getArg! 0, a)
-  return out
-
-private meta def stepQCore : TacticM Unit := do
-  let mvarId ← getMainGoal
-  let tgt ← instantiateMVars (← mvarId.getType)
-  if !tgt.isAppOfArity ``VDec.IR.wpOps 6 then throwError "ir_step_q: not wpOps"
-  let callees := tgt.getArg! 0; let ab := tgt.getArg! 1
-  let ops := (tgt.getArg! 2).cleanupAnnotations; let env := tgt.getArg! 3
-  let P := tgt.getArg! 4; let k := tgt.getArg! 5
-  if !ops.isAppOfArity ``List.cons 3 then throwError "ir_step_q: empty ops"
-  let op := (ops.getArg! 1).cleanupAnnotations; let rest := ops.getArg! 2
-  let atoms := collectSepAtoms P
-  let fullConst := mkConst ``AtomSep.Dfrac.full
-  let commit (newEnv newP : Expr) (mkPrf : Expr → Expr) : TacticM Unit := do
-    let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv newP k)
-    mvarId.assign (mkPrf next); setGoals [next.mvarId!]
-  -- 1. `.store .X64` into `ptsToUninit _ 8`
-  if op.isAppOfArity ``VDec.IR.Op.store 3 && (op.getArg! 0).cleanupAnnotations.isConstOf ``Arm64.MemWidth.X64 then
-    let addrIdx := op.getArg! 1; let valIdx := op.getArg! 2
-    let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 8) then
-      let newV ← extractEnvVal env valIdx ``VDec.IR.Val.as64
-      let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) cellAddr fullConst newV) frameR
-      commit env newP fun next => mkAppN (mkConst ``wpOps_store64_uninit_at)
-        #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, newV, k, haddr, mkEqRefl bv64Ty newV, hent, next]
-      return
-  -- 2. `.loadQ` from `ptsToU128` OR adjacent `ptsToU64` pair
-  if op.isAppOfArity ``VDec.IR.Op.loadQ 1 then
-    let addrIdx := op.getArg! 0
-    let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    if let some (_, cellAddr, (atom, dq, v), haddr) ← findCell targetAddr (← collectCells atoms ``AtomSep.ptsToU128 false) then
-      let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr dq v) frameR
-      commit (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v) env) newP fun next =>
-        mkAppN (mkConst ``wpOps_loadQ_u128_at)
-          #[callees, ab, addrIdx, rest, env, P, frameR, cellAddr, dq, v, k, haddr, hent, next]
-      return
-    let u64s ← collectCells atoms ``AtomSep.ptsToU64 false
-    if let some (i1, a1, (atom1, dq1, lo), h1) ← findCell targetAddr u64s then
-      let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 8]
-      let c2 := u64s.filter fun c => c.1 != i1
-      if let some (_, a2, (atom2, dq2, hi), h2) ← findCell t2 c2 then
-        if ← withReducible (isDefEq dq1 dq2) then
-          let (frameR, hent) ← pullPair P atom1 atom2
-          let packed ← mkAppM ``HAppend.hAppend #[hi, lo]
-          let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo)
-            (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi) frameR)
-          commit (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) packed) env) newP fun next =>
-            mkAppN (mkConst ``wpOps_loadQ_u64pair_at)
-              #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, dq1, lo, hi, k, h1, h2, hent, next]
-          return
-  -- 3. `.loadPairQ` from two adjacent `ptsToU128`, `ptsToU128 + 2×u64`, `2×u64 + ptsToU128`, or `4×u64`
-  if op.isAppOfArity ``VDec.IR.Op.loadPairQ 1 then
-    let addrIdx := op.getArg! 0
-    let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    let u128s ← collectCells atoms ``AtomSep.ptsToU128 false
-    let u64s ← collectCells atoms ``AtomSep.ptsToU64 false
-    if let some (i1, a1, (atom1, dq1, v1), h1) ← findCell targetAddr u128s then
-      let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
-      if let some (_, a2, (atom2, dq2, v2), h2) ← findCell t2 (u128s.filter fun c => c.1 != i1) then
-        if ← withReducible (isDefEq dq1 dq2) then
-          let (frameR, hent) ← pullPair P atom1 atom2
-          let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
-            (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-          let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 dq1 v1)
-            (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 dq1 v2) frameR)
-          commit newEnv newP fun next =>
-            mkAppN (mkConst ``wpOps_loadPairQ_u128_at)
-              #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, dq1, v1, v2, k, h1, h2, hent, next]
-          return
-      if let some (j2, a2, (atom2, dq2, lo2), h2) ← findCell t2 u64s then
-        let t3 ← mkAppM ``HAdd.hAdd #[a2, mkBv64OfNat 8]
-        if let some (_, a3, (atom3, dq3, hi2), h3) ← findCell t3 (u64s.filter fun c => c.1 != j2) then
-          if (← withReducible (isDefEq dq1 dq2)) && (← withReducible (isDefEq dq1 dq3)) then
-            let (frameR, hent) ← pullTriple P atom1 atom2 atom3
-            let v2 ← mkAppM ``HAppend.hAppend #[hi2, lo2]
-            let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
-              (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-            let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 dq1 v1)
-              (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 lo2)
-                (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a3 dq1 hi2) frameR))
-            commit newEnv newP fun next =>
-              mkAppN (mkConst ``wpOps_loadPairQ_u128_2u64_at)
-                #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, dq1, v1, lo2, hi2, k, h1, h2, h3, hent, next]
-            return
-    if let some (j1, a1, (atom1, dq1, lo1), h1) ← findCell targetAddr u64s then
-      let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 8]
-      if let some (j2, a2, (atom2, dq2, hi1), h2) ← findCell t2 (u64s.filter fun c => c.1 != j1) then
-        if ← withReducible (isDefEq dq1 dq2) then
-          let t3 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
-          let v1 ← mkAppM ``HAppend.hAppend #[hi1, lo1]
-          if let some (_, a3, (atom3, dq3, v2), h3) ← findCell t3 u128s then
-            if ← withReducible (isDefEq dq1 dq3) then
-              let (frameR, hent) ← pullTriple P atom1 atom2 atom3
-              let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
-                (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-              let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo1)
-                (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi1)
-                  (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a3 dq1 v2) frameR))
-              commit newEnv newP fun next =>
-                mkAppN (mkConst ``wpOps_loadPairQ_2u64_u128_at)
-                  #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, dq1, lo1, hi1, v2, k, h1, h2, h3, hent, next]
-              return
-          let u64s' := u64s.filter fun c => c.1 != j1 && c.1 != j2
-          if let some (j3, a3, (atom3, dq3, lo2), h3) ← findCell t3 u64s' then
-            let t4 ← mkAppM ``HAdd.hAdd #[a3, mkBv64OfNat 8]
-            if let some (_, a4, (atom4, dq4, hi2), h4) ← findCell t4 (u64s'.filter fun c => c.1 != j3) then
-              if (← withReducible (isDefEq dq1 dq3)) && (← withReducible (isDefEq dq1 dq4)) then
-                let (frameR, hent) ← pullQuad P atom1 atom2 atom3 atom4
-                let v2 ← mkAppM ``HAppend.hAppend #[hi2, lo2]
-                let newEnv := mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v2)
-                  (mkEnvCons (mkApp (mkConst ``VDec.IR.Val.v128) v1) env)
-                let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 dq1 lo1)
-                  (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 dq1 hi1)
-                    (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a3 dq1 lo2)
-                      (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU64) a4 dq1 hi2) frameR)))
-                commit newEnv newP fun next =>
-                  mkAppN (mkConst ``wpOps_loadPairQ_4u64_at)
-                    #[callees, ab, addrIdx, rest, env, P, frameR, a1, a2, a3, a4, dq1, lo1, hi1, lo2, hi2, k,
-                      h1, h2, h3, h4, hent, next]
-                return
-  -- 4. `.storeQ` into `ptsToUninit _ 16` or `ptsToU128 _ .full`
-  if op.isAppOfArity ``VDec.IR.Op.storeQ 2 then
-    let addrIdx := op.getArg! 0; let valIdx := op.getArg! 1
-    let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    let newV ← extractEnvVal env valIdx ``VDec.IR.Val.as128
-    if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 16) then
-      let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst newV) frameR
-      commit env newP fun next => mkAppN (mkConst ``wpOps_storeQ_u128_uninit_at)
-        #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, newV, k, haddr, mkEqRefl bv128Ty newV, hent, next]
-      return
-    if let some (_, cellAddr, (atom, _, oldV), haddr) ← findCell targetAddr (← collectCells atoms ``AtomSep.ptsToU128 true) then
-      let (frameR, hent) ← pullSingle P atom
-      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst newV) frameR
-      commit env newP fun next => mkAppN (mkConst ``wpOps_storeQ_u128_at)
-        #[callees, ab, addrIdx, valIdx, rest, env, P, frameR, cellAddr, oldV, newV, k, haddr, mkEqRefl bv128Ty newV, hent, next]
-      return
-  -- 5. `.storePairQ` into `ptsToUninit _ 32`, pair of `ptsToUninit _ 16`, or pair of `ptsToU128 _ .full`
-  if op.isAppOfArity ``VDec.IR.Op.storePairQ 3 then
-    let addrIdx := op.getArg! 0; let v1Idx := op.getArg! 1; let v2Idx := op.getArg! 2
-    let targetAddr ← extractEnvVal env addrIdx ``VDec.IR.Val.as64
-    let new1 ← extractEnvVal env v1Idx ``VDec.IR.Val.as128
-    let new2 ← extractEnvVal env v2Idx ``VDec.IR.Val.as128
-    if let some (_, cellAddr, atom, haddr) ← findCell targetAddr (collectUninit atoms 32) then
-      let (frameR, hent) ← pullSingle P atom
-      let cellAddr2 ← mkAppM ``HAdd.hAdd #[cellAddr, mkBv64OfNat 16]
-      let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr fullConst new1)
-        (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) cellAddr2 fullConst new2) frameR)
-      commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_uninit32_at)
-        #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, cellAddr, new1, new2, k,
-          haddr, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]
-      return
-    let u16s := collectUninit atoms 16
-    if let some (i1, a1, atom1, h1) ← findCell targetAddr u16s then
-      let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
-      if let some (_, a2, atom2, h2) ← findCell t2 (u16s.filter fun c => c.1 != i1) then
-        let (frameR, hent) ← pullPair P atom1 atom2
-        let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullConst new1)
-          (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullConst new2) frameR)
-        commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_uninit16_at)
-          #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, a1, a2, new1, new2, k,
-            h1, h2, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]
-        return
-    let u128s ← collectCells atoms ``AtomSep.ptsToU128 true
-    if let some (i1, a1, (atom1, _, old1), h1) ← findCell targetAddr u128s then
-      let t2 ← mkAppM ``HAdd.hAdd #[a1, mkBv64OfNat 16]
-      if let some (_, a2, (atom2, _, old2), h2) ← findCell t2 (u128s.filter fun c => c.1 != i1) then
-        let (frameR, hent) ← pullPair P atom1 atom2
-        let newP := mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullConst new1)
-          (mkSepConj (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullConst new2) frameR)
-        commit env newP fun next => mkAppN (mkConst ``wpOps_storePairQ_u128_at)
-          #[callees, ab, addrIdx, v1Idx, v2Idx, rest, env, P, frameR, a1, a2, old1, old2, new1, new2, k,
-            h1, h2, mkEqRefl bv128Ty new1, mkEqRefl bv128Ty new2, hent, next]
-        return
-  throwError "ir_step_q: stopping at {op}"
-
-syntax (name := irStepQTac) "ir_step_q" : tactic
-
-@[tactic irStepQTac]
-meta def evalIrStepQ : Tactic := fun _ => withMainContext stepQCore
-
-/-- Repeatedly step pure, scalar, Q-register (`loadQ`/`loadPairQ`/`storeQ`/`storePairQ`), and
-    uninit-64 ops in `wpOps`, reducing an empty trailing `wpOps []` to its terminator. -/
-macro "ir_steps_q" : tactic =>
-  `(tactic| (
-    try dsimp only [VDec.IR.wpBlock, List.reverse, List.reverseAux, List.append]
-    repeat (first | ir_step_q | ir_step_mem)
-    try (
-      (first
-        | apply VDec.IR.wpOps_nil_jump_intro
-        | apply VDec.IR.wpOps_nil_condBr_intro
-        | apply VDec.IR.wpOps_nil_ret_intro
-        | apply VDec.IR.wpOps.nil)
-      try dsimp only [VDec.IR.evalPureOp, VDec.IR.evalCond, VDec.IR.envGet, VDec.IR.envGetList,
-        VDec.IR.Val.as64, VDec.IR.Val.as32, VDec.IR.Val.as128, VDec.IR.Val.asFlags,
-        List.reverse, List.reverseAux, List.append])))
+/-- Shared 4×`fe51Mul` step converting `Completed51Point` at `ab 0 + compOff` to `Ed51Point` at `ab 0 + dstOff`. -/
+theorem wpOps_completed_to_ed51 {callees ab mulSym rest env P R c Q kCont}
+    {total dstOff compOff : Nat}
+    (hab : (ab 0).toNat + total ≤ 2 ^ 48) (hdst : dstOff + 160 ≤ total) (hcomp : compOff + 160 ≤ total)
+    (hc : Completed51Valid c Q)
+    (hsym : ∀ dst pA pB dqA dqB a b,
+      callees.hasCall mulSym (VDec.Lift.abiCallSpecSret 2 0 (fe51MulSpec dst pA pB dqA dqB a b)))
+    (hent : P ⊢ ptsTo (ab 0 + BitVec.ofNat 64 compOff) .full (completed51Bytes c) ∗
+      ptsToUninit (ab 0 + BitVec.ofNat 64 dstOff) 160 ∗ R)
+    (hnext : ∀ ed : Ed51Point, Ed51Valid ed Q →
+      VDec.IR.wpOps callees ab rest
+        (.i64 (ab 0 + BitVec.ofInt 64 (compOff + 40 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (dstOff + 120 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff + 120 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff + 80 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (dstOff + 80 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff + 80 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff + 40 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (dstOff + 40 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff + 120 : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (compOff : Nat)) ::
+         .i64 (ab 0 + BitVec.ofInt 64 (dstOff : Nat)) :: env)
+        (ptsToUninit (ab 0 + BitVec.ofNat 64 compOff) 160 ∗
+         ptsTo (ab 0 + BitVec.ofNat 64 dstOff) .full (ed51Bytes ed) ∗ R) kCont) :
+    VDec.IR.wpOps callees ab
+      (.call mulSym [2, 1, 0] 0 ::
+       .pure (.allocaAddr 0 (dstOff + 40 : Nat)) [] :: .pure (.allocaAddr 0 (compOff + 40 : Nat)) [] ::
+       .pure (.allocaAddr 0 (compOff + 80 : Nat)) [] :: .call mulSym [2, 1, 0] 0 ::
+       .pure (.allocaAddr 0 (dstOff + 80 : Nat)) [] :: .pure (.allocaAddr 0 (compOff + 80 : Nat)) [] ::
+       .pure (.allocaAddr 0 (compOff + 120 : Nat)) [] :: .call mulSym [2, 1, 0] 0 ::
+       .pure (.allocaAddr 0 (dstOff + 120 : Nat)) [] :: .pure (.allocaAddr 0 (compOff : Nat)) [] ::
+       .pure (.allocaAddr 0 (compOff + 40 : Nat)) [] :: .call mulSym [2, 1, 0] 0 :: rest)
+      (.i64 (ab 0 + BitVec.ofInt 64 (compOff + 120 : Nat)) ::
+       .i64 (ab 0 + BitVec.ofInt 64 (compOff : Nat)) ::
+       .i64 (ab 0 + BitVec.ofInt 64 (dstOff : Nat)) :: env) P kCont := by
+  obtain ⟨hcX, hcY, hcZ, hcT⟩ := completed51Valid_wide hc
+  have hof0 : ∀ a : Nat, BitVec.ofInt 64 (a : Int) = BitVec.ofNat 64 a := fun _ => rfl
+  have hadd : ∀ a b : Nat, ab 0 + BitVec.ofNat 64 a + BitVec.ofNat 64 b = ab 0 + BitVec.ofNat 64 (a + b) := by
+    intro a b; rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp [Nat.add_mod]
+  refine VDec.IR.wpOps.conseq (Entails.trans hent (by
+    rw [ptsTo_completed51_fields (ab 0 + BitVec.ofNat 64 compOff) .full c,
+        ptsToUninit_160_4x40 (ab 0 + BitVec.ofNat 64 dstOff)]
+    simp only [hadd]; sep_perm)) ?_
+  apply wpOps_call_fe51Mul hcX hcT (ab_slot_bnd hab (off := dstOff) (by omega))
+    (ab_slot_bnd hab (off := compOff) (by omega)) (ab_slot_bnd hab (off := compOff + 120) (by omega))
+    (hsym _ _ _ _ _ _ _) (by simp only [VDec.IR.envGetList, VDec.IR.envGet, hof0]) (by sep_frame; exact Entails.rfl)
+  intro X' hXt hXfp; iterate 3 (apply VDec.IR.wpOps_pure_intro)
+  apply wpOps_call_fe51Mul hcY hcZ (ab_slot_bnd hab (off := dstOff + 40) (by omega))
+    (ab_slot_bnd hab (off := compOff + 40) (by omega)) (ab_slot_bnd hab (off := compOff + 80) (by omega))
+    (hsym _ _ _ _ _ _ _) (by simp only [VDec.IR.envGetList, VDec.IR.envGet, VDec.IR.evalPureOp, hof0])
+    (by sep_frame; exact Entails.rfl)
+  intro Y' hYt hYfp; iterate 3 (apply VDec.IR.wpOps_pure_intro)
+  apply wpOps_call_fe51Mul hcZ hcT (ab_slot_bnd hab (off := dstOff + 80) (by omega))
+    (ab_slot_bnd hab (off := compOff + 80) (by omega)) (ab_slot_bnd hab (off := compOff + 120) (by omega))
+    (hsym _ _ _ _ _ _ _) (by simp only [VDec.IR.envGetList, VDec.IR.envGet, VDec.IR.evalPureOp, hof0])
+    (by sep_frame; exact Entails.rfl)
+  intro Z' hZt hZfp; iterate 3 (apply VDec.IR.wpOps_pure_intro)
+  apply wpOps_call_fe51Mul hcX hcY (ab_slot_bnd hab (off := dstOff + 120) (by omega))
+    (ab_slot_bnd hab (off := compOff) (by omega)) (ab_slot_bnd hab (off := compOff + 40) (by omega))
+    (hsym _ _ _ _ _ _ _) (by simp only [VDec.IR.envGetList, VDec.IR.envGet, VDec.IR.evalPureOp, hof0])
+    (by sep_frame; exact Entails.rfl)
+  intro T' hTt hTfp
+  let ed : Ed51Point := ⟨X', Y', Z', T'⟩
+  have hed : Ed51Valid ed Q := completedAsExtended_valid hc hXt hYt hZt hTt hXfp hYfp hZfp hTfp
+  refine VDec.IR.wpOps_bupd (Q :=
+    ptsToUninit (ab 0 + BitVec.ofNat 64 compOff) 160 ∗
+    ptsTo (ab 0 + BitVec.ofNat 64 dstOff) .full (ed51Bytes ed) ∗ R)
+    (by rw [ptsTo_ed51_fields (ab 0 + BitVec.ofNat 64 dstOff) .full ed,
+            ptsToUninit_160_4x40 (ab 0 + BitVec.ofNat 64 compOff)]
+        simp only [hadd, ed]; sep_frame <;> simp [length_fe51Bytes]) ?_
+  simpa only [VDec.IR.evalPureOp] using hnext ed hed
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase

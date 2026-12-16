@@ -17,7 +17,7 @@ import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs
 import Computational.Proofs.CryptoGames.SM.PartyProofDefs
 import Computational.Proofs.CryptoGames.SM.Theorem1.Lemma17Aux
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Party
@@ -767,6 +767,5 @@ theorem send_fresh_record_origin_or_pre_corr
         refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨ht2, hcorr_tm2, ?_⟩))))
         rw [hs_b1_eq]
         exact record_comp_contains_false_of_healedBy hwf_b1 hep_b1 ht_b1 hr_ep hheal_b1
-
 
 end CryptoVerification.LibsignalSession.HeadlineV1

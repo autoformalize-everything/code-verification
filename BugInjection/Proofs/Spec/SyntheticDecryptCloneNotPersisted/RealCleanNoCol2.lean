@@ -83,8 +83,7 @@ open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval (gamma_randTerm_nz)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PrefixPins7003 (SemPinned2)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data hiding
-  dagDepth dagSize bytesTree bytesOf dagAllNodesOk dagPairwiseNoCollideM1
-  dagPairwiseNoCollideM2 dagPairwiseNoCollide
+  dagDepth dagSize bytesOf
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
   (gClean7003 o1Pure stA0Pure key0Pure pqMsg1Pure stA1Pure encMsg1Pure encSig1Pure)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003States (symDec_symEnc_mem_eq)

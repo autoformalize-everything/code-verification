@@ -32,7 +32,9 @@ open DY DY.Comparse DY.Libsignal
 open DY.Libsignal.Composed.Refinement DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal.Refinement (sha256CompressFunction sha256CompressSymbol x25519AgreementSymbol
   x25519PublicKeySymbol x25519TorsionSymbol aesCbcEncryptSymbol aesCbcDecryptSymbol torsionShift)
-open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol kyberDecapsSymbol mlkem768FromSeedSymbol mlkem768ValidatePkSymbol mlkem768Encaps1Symbol mlkem768Encaps2Symbol mlkem768DecapsSymbol libcruxHmacSymbol)
+open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol kyberDecapsSymbol mlkem768FromSeedSymbol
+  mlkem768ValidatePkSymbol mlkem768Encaps1Symbol mlkem768Encaps2Symbol mlkem768DecapsSymbol
+  libcruxHmacSymbol)
 open CryptoProofLib.Refinement (ByteString ExternInterpretation)
 open CryptoGames CryptoGames.LibsignalSession CryptoVerification.LibsignalSpqrV1
 open CryptoVerification.E2E (PEParams UnreachedPqxdhPrimitives pqxdhSpqrModel)
@@ -40,7 +42,6 @@ open Proofs.libsignal.Hooks2 (cryptoOf')
 open Proofs.libsignal.SR (interpW cbcW)
 open Symbolic.Swarm.TRREF.SpqrSemOf (mlkemOf hmacFnOf hmacFnOfSha bytesToVec spqrModelOf
   spqrV1WithMac_hmacFnOfSha)
-
 open CryptoGames.CBC (blockToBytesLE)
 open CryptoGames.HMAC (hmacWith keyToBytes32 toBEBytes)
 
@@ -108,157 +109,124 @@ theorem interpOfParams_other (interp : ExternInterpretation) (P : PEParams)
 @[simp] theorem torsionShift_interpOfParams (interp : ExternInterpretation) (P : PEParams)
     (pt : ByteString) (t : Fin 8) :
     torsionShift (interpOfParams interp P) pt t = torsionShift interp pt t := by
-  unfold torsionShift; split <;> [rfl; rw [interpOfParams_other interp P x25519TorsionSymbol _ (by decide)]]
+  unfold torsionShift
+  split <;> [rfl; rw [interpOfParams_other interp P x25519TorsionSymbol _ (by decide)]]
 
 /-! ## `mlkemOf`, `hmacFnOf`, and `spqrModelOf` on `interpOfParams` -/
 
-private theorem bytesToVec_toList {n : Nat} (v : List.Vector (BitVec 8) n) : bytesToVec n v.toList = v := by
+private theorem bytesToVec_toList {n : Nat} (v : List.Vector (BitVec 8) n) :
+    bytesToVec n v.toList = v := by
   rcases v with ⟨l, hl⟩; apply Subtype.ext
   change (l ++ List.replicate n 0#8).take n = l
   rw [List.take_append_of_le_length (Nat.le_of_eq hl.symm), List.take_of_length_le (Nat.le_of_eq hl)]
 
-@[simp]
-theorem mlkemOf_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
+private theorem list_take_vec_append {n : Nat} (v : List.Vector (BitVec 8) n) (r : List (BitVec 8)) :
+    (v.toList ++ r).take n = v.toList := by
+  rw [List.take_append_of_le_length (by rw [List.Vector.toList_length]),
+    List.take_of_length_le (by rw [List.Vector.toList_length])]
+
+private theorem list_drop_vec_append {n : Nat} (v : List.Vector (BitVec 8) n) (r : List (BitVec 8)) :
+    (v.toList ++ r).drop n = r := by
+  rw [List.drop_append_of_le_length (by rw [List.Vector.toList_length]),
+    List.drop_of_length_le (by rw [List.Vector.toList_length]), List.nil_append]
+
+@[simp] theorem mlkemOf_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
     mlkemOf (interpOfParams interp P) = P.Q.K := by
   unfold mlkemOf
-  have hs : ∀ seed : List.Vector (BitVec 8) 64, interpOfParams interp P mlkem768FromSeedSymbol [seed.toList] =
-        some (P.Q.K.keyPair seed).toList := fun seed => by
-    unfold interpOfParams
-    simp only [beq_self_eq_true, List.Vector.toList_length, bytesToVec_toList, ↓reduceIte]
-  have he1 : ∀ (hdr : HwBytes) (rand : List.Vector (BitVec 8) 32),
-      interpOfParams interp P mlkem768Encaps1Symbol [hdr, rand.toList] =
-        (P.Q.K.encaps1 hdr rand).map fun (es, ek, ss) =>
-          es.toList ++ ek.toList ++ ss.toList := fun hdr rand => by
-    unfold interpOfParams
-    simp only [show (mlkem768Encaps1Symbol == mlkem768FromSeedSymbol) = false by decide,
-      show (mlkem768Encaps1Symbol == mlkem768ValidatePkSymbol) = false by decide,
-      Bool.false_eq_true, beq_self_eq_true, List.Vector.toList_length, bytesToVec_toList, ↓reduceIte]
-  have he2 : ∀ (es : List.Vector (BitVec 8) 2080) (ek : List.Vector (BitVec 8) 1152),
-      interpOfParams interp P mlkem768Encaps2Symbol [es.toList, ek.toList] =
-        some (P.Q.K.encaps2 es ek).toList := fun es ek => by
-    unfold interpOfParams
-    simp only [show (mlkem768Encaps2Symbol == mlkem768FromSeedSymbol) = false by decide,
-      show (mlkem768Encaps2Symbol == mlkem768ValidatePkSymbol) = false by decide,
-      show (mlkem768Encaps2Symbol == mlkem768Encaps1Symbol) = false by decide,
-      Bool.false_eq_true, beq_self_eq_true, List.Vector.toList_length, and_self, bytesToVec_toList, ↓reduceIte]
-  have hdc : ∀ (dk : List.Vector (BitVec 8) 2400) (ct1 : List.Vector (BitVec 8) 960)
-      (ct2 : List.Vector (BitVec 8) 128),
-      interpOfParams interp P mlkem768DecapsSymbol [dk.toList, ct1.toList, ct2.toList] =
-        some (P.Q.K.decaps dk ct1 ct2).toList := fun dk ct1 ct2 => by
-    unfold interpOfParams
-    simp only [show (mlkem768DecapsSymbol == mlkem768FromSeedSymbol) = false by decide,
-      show (mlkem768DecapsSymbol == mlkem768ValidatePkSymbol) = false by decide,
-      show (mlkem768DecapsSymbol == mlkem768Encaps1Symbol) = false by decide,
-      show (mlkem768DecapsSymbol == mlkem768Encaps2Symbol) = false by decide,
-      Bool.false_eq_true, beq_self_eq_true, List.Vector.toList_length, and_self, bytesToVec_toList, ↓reduceIte]
-  have hv : ∀ hdr ek : HwBytes, interpOfParams interp P mlkem768ValidatePkSymbol [hdr, ek] =
-        if P.Q.K.validPk hdr ek then some [] else none := fun hdr ek => by
-    unfold interpOfParams
-    simp only [show (mlkem768ValidatePkSymbol == mlkem768FromSeedSymbol) = false by decide,
-      Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
   cases hK : P.Q.K with | mk kp e1 e2 dc vp =>
   congr 1
-  · funext seed; rw [hs, Option.getD_some, bytesToVec_toList, hK]
-  · funext hdr rand; rw [he1, hK]; dsimp only
+  · funext seed
+    simp [interpOfParams, hK, bytesToVec_toList]
+  · funext hdr rand
+    have he1 : interpOfParams interp P mlkem768Encaps1Symbol [hdr, rand.toList] =
+        (e1 hdr rand).map fun (es, ek, ss) => es.toList ++ ek.toList ++ ss.toList := by
+      simp [interpOfParams, mlkem768Encaps1Symbol, mlkem768FromSeedSymbol,
+        mlkem768ValidatePkSymbol, hK, bytesToVec_toList]
+    rw [he1]; dsimp only
     rcases e1 hdr rand with _ | ⟨es, ek, ss⟩
     · rfl
-    · dsimp only [Option.map_some]; congr 1; apply Prod.ext
-      · dsimp only
-        rw [List.append_assoc, List.take_append_of_le_length (by rw [List.Vector.toList_length]),
-            List.take_of_length_le (by rw [List.Vector.toList_length]), bytesToVec_toList]
-      · apply Prod.ext
-        · dsimp only
-          rw [List.append_assoc, List.drop_append_of_le_length (by rw [List.Vector.toList_length]),
-              List.drop_of_length_le (by rw [List.Vector.toList_length]), List.nil_append,
-              List.take_append_of_le_length (by rw [List.Vector.toList_length]),
-              List.take_of_length_le (by rw [List.Vector.toList_length]), bytesToVec_toList]
-        · dsimp only
-          have hdrop : (es.toList ++ ek.toList ++ ss.toList).drop 3040 = ss.toList := by
-            rw [show (3040 : Nat) = (es.toList ++ ek.toList).length by
-                  rw [List.length_append, List.Vector.toList_length, List.Vector.toList_length],
-                List.drop_append_of_le_length (Nat.le_refl _), List.drop_length, List.nil_append]
-          rw [hdrop, bytesToVec_toList]
-  · funext es ek; rw [he2, Option.getD_some, bytesToVec_toList, hK]
-  · funext dk ct1 ct2; rw [hdc, Option.getD_some, bytesToVec_toList, hK]
-  · funext hdr ek; rw [hv, hK]; dsimp only; by_cases hvp : vp hdr ek = true <;> simp [hvp]
+    · simp only [Option.map_some]
+      refine congrArg some (Prod.ext ?_ (Prod.ext ?_ ?_)) <;> dsimp only
+      · rw [List.append_assoc, list_take_vec_append, bytesToVec_toList]
+      · rw [List.append_assoc, list_drop_vec_append, list_take_vec_append, bytesToVec_toList]
+      · have hdrop : (es.toList ++ ek.toList ++ ss.toList).drop 3040 = ss.toList := by
+          rw [show (3040 : Nat) = (es.toList ++ ek.toList).length by
+              rw [List.length_append, List.Vector.toList_length, List.Vector.toList_length],
+            List.drop_append_of_le_length (Nat.le_refl _), List.drop_length, List.nil_append]
+        rw [hdrop, bytesToVec_toList]
+  · funext es ek
+    simp [interpOfParams, mlkem768Encaps2Symbol, mlkem768FromSeedSymbol,
+      mlkem768ValidatePkSymbol, mlkem768Encaps1Symbol, hK, bytesToVec_toList]
+  · funext dk ct1 ct2
+    simp [interpOfParams, mlkem768DecapsSymbol, mlkem768FromSeedSymbol,
+      mlkem768ValidatePkSymbol, mlkem768Encaps1Symbol, mlkem768Encaps2Symbol, hK, bytesToVec_toList]
+  · funext hdr ek
+    have hv : interpOfParams interp P mlkem768ValidatePkSymbol [hdr, ek] =
+        if vp hdr ek then some [] else none := by
+      simp [interpOfParams, mlkem768ValidatePkSymbol, mlkem768FromSeedSymbol, hK]
+    rw [hv]; by_cases hvp : vp hdr ek = true <;> simp [hvp]
 
-@[simp]
-theorem hmacFnOf_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
+@[simp] theorem hmacFnOf_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
     hmacFnOf (interpOfParams interp P) = hmacFnOfSha P.C.F := by
-  funext key data; unfold hmacFnOf interpOfParams
-  simp only [show (libcruxHmacSymbol == mlkem768FromSeedSymbol) = false by decide,
-    show (libcruxHmacSymbol == mlkem768ValidatePkSymbol) = false by decide,
-    show (libcruxHmacSymbol == mlkem768Encaps1Symbol) = false by decide,
-    show (libcruxHmacSymbol == mlkem768Encaps2Symbol) = false by decide,
-    show (libcruxHmacSymbol == mlkem768DecapsSymbol) = false by decide,
-    Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+  funext key data
+  simp [hmacFnOf, interpOfParams, libcruxHmacSymbol, mlkem768FromSeedSymbol,
+    mlkem768ValidatePkSymbol, mlkem768Encaps1Symbol, mlkem768Encaps2Symbol, mlkem768DecapsSymbol]
 
 theorem spqrModelOf_interpOfParams_of_sha (interp : ExternInterpretation) (P : PEParams)
     (hF : P.C.F = sha256CompressFunction interp) :
     spqrModelOf (interpOfParams interp P) = pqxdhSpqrModel P := by
   unfold spqrModelOf pqxdhSpqrModel
   rw [sha256CompressFunction_interpOfParams, mlkemOf_interpOfParams, hmacFnOf_interpOfParams,
-      ← hF, spqrV1WithMac_hmacFnOfSha]
+    ← hF, spqrV1WithMac_hmacFnOfSha]
 
-theorem spqrModelOf_interpOfParams {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P) :
+theorem spqrModelOf_interpOfParams {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) :
     spqrModelOf (interpOfParams interp P) = pqxdhSpqrModel P :=
   spqrModelOf_interpOfParams_of_sha interp P hagree.1
 
 /-! ## Invariance of contracts, `ModelAgree`, `initDirs`, and `gamma` -/
 
-private theorem length_flatMap_toBEBytes4 : ∀ l : List (BitVec 32), (l.flatMap (toBEBytes 4)).length = 4 * l.length
+private theorem length_flatMap_toBEBytes4 :
+    ∀ l : List (BitVec 32), (l.flatMap (toBEBytes 4)).length = 4 * l.length
   | [] => rfl
   | w :: ws => by
     simp only [List.flatMap_cons, List.length_append, length_flatMap_toBEBytes4 ws, List.length_cons]
-    have h4 : (toBEBytes 4 w).length = 4 := by simp [toBEBytes]
+    have : (toBEBytes 4 w).length = 4 := by simp [toBEBytes]
     omega
-
-private theorem length_hmacWith_eq_32 (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
-    (key data : ByteString) :
-    (hmacWith F key data).length = 32 := by
-  unfold hmacWith CryptoGames.HMAC.sha256With
-  rw [length_flatMap_toBEBytes4, List.Vector.toList_length]
 
 private theorem externContractsHoldCli_congr_nonSpqr {i₁ i₂ : ExternInterpretation}
     (ho : ∀ sym args, isSpqrOrHmacSymbol sym = false → i₁ sym args = i₂ sym args)
-    (hhmac : ∀ key data tag : ByteString, i₂ "libcrux_hmac::hmac" [key, data] = some tag → tag.length = 32)
+    (hhmac : ∀ key data tag : ByteString,
+      i₂ "libcrux_hmac::hmac" [key, data] = some tag → tag.length = 32)
     (h : ExternContractsHoldCli i₁) : ExternContractsHoldCli i₂ := by
   rcases h with ⟨hce, hcan, htor⟩
   have hts : ∀ pt t, torsionShift i₁ pt t = torsionShift i₂ pt t := fun pt t => by
     unfold torsionShift; split <;> [rfl; rw [ho x25519TorsionSymbol _ (by decide)]]
-  refine ⟨?_, fun s => by rw [← ho x25519PublicKeySymbol _ (by decide)]; exact hcan s,
-          fun s t k hk hu1 hu2 => ?_⟩
-  · refine
-      { x25519_agreement_commutes := fun a b => by
-          simpa only [← ho x25519AgreementSymbol _ (by decide),
-            ← ho x25519PublicKeySymbol _ (by decide)] using hce.x25519_agreement_commutes a b
-        x25519_agreement_length := fun s p => by
-          simpa only [← ho x25519AgreementSymbol _ (by decide)] using hce.x25519_agreement_length s p
-        x25519_public_key_length := fun s => by
-          simpa only [← ho x25519PublicKeySymbol _ (by decide)] using hce.x25519_public_key_length s
-        x25519_agreement_reads_u_coordinate := fun s p p' hp hp' hu => by
-          simpa only [← ho x25519AgreementSymbol _ (by decide)] using
-            hce.x25519_agreement_reads_u_coordinate s p p' hp hp' hu
-        x25519_agreement_torsion_invariant := fun s p t => by
-          simpa only [← hts, ← ho x25519AgreementSymbol _ (by decide)] using
-            hce.x25519_agreement_torsion_invariant s p t
-        x25519_agreement_zero_iff_low_order := fun s p hs hp => by
-          simpa only [← ho x25519AgreementSymbol _ (by decide)] using
-            hce.x25519_agreement_zero_iff_low_order s p hs hp
-        x25519_public_key_not_low_order := fun s hs => by
-          simpa only [← ho x25519PublicKeySymbol _ (by decide)] using
-            hce.x25519_public_key_not_low_order s hs
-        aes_cbc_decrypt_inverts_encrypt := fun pt k iv => by
-          simpa only [← ho aesCbcEncryptSymbol _ (by decide),
-            ← ho aesCbcDecryptSymbol _ (by decide)] using hce.aes_cbc_decrypt_inverts_encrypt pt k iv
-        aes_cbc_encrypt_of_decrypt := fun c k iv p hk hiv hdec => by
-          rw [← ho aesCbcDecryptSymbol _ (by decide)] at hdec
-          simpa only [← ho aesCbcEncryptSymbol _ (by decide)] using
-            hce.aes_cbc_encrypt_of_decrypt c k iv p hk hiv hdec
-        hmac_tag_length := hhmac }
-  · rw [← ho x25519PublicKeySymbol _ (by decide), ← hts] at hu1
-    rw [← ho x25519PublicKeySymbol _ (by decide)] at hu2
-    exact htor s t k hk hu1 hu2
+  have hAgr := fun args => ho x25519AgreementSymbol args (by decide)
+  have hPub := fun args => ho x25519PublicKeySymbol args (by decide)
+  have hEnc := fun args => ho aesCbcEncryptSymbol args (by decide)
+  have hDec := fun args => ho aesCbcDecryptSymbol args (by decide)
+  refine ⟨{
+    x25519_agreement_commutes := fun a b => by
+      simpa only [← hAgr, ← hPub] using hce.x25519_agreement_commutes a b
+    x25519_agreement_length := fun s p => by simpa only [← hAgr] using hce.x25519_agreement_length s p
+    x25519_public_key_length := fun s => by simpa only [← hPub] using hce.x25519_public_key_length s
+    x25519_agreement_reads_u_coordinate := fun s p p' hp hp' hu => by
+      simpa only [← hAgr] using hce.x25519_agreement_reads_u_coordinate s p p' hp hp' hu
+    x25519_agreement_torsion_invariant := fun s p t => by
+      simpa only [← hts, ← hAgr] using hce.x25519_agreement_torsion_invariant s p t
+    x25519_agreement_zero_iff_low_order := fun s p hs hp => by
+      simpa only [← hAgr] using hce.x25519_agreement_zero_iff_low_order s p hs hp
+    x25519_public_key_not_low_order := fun s hs => by
+      simpa only [← hPub] using hce.x25519_public_key_not_low_order s hs
+    aes_cbc_decrypt_inverts_encrypt := fun pt k iv => by
+      simpa only [← hEnc, ← hDec] using hce.aes_cbc_decrypt_inverts_encrypt pt k iv
+    aes_cbc_encrypt_of_decrypt := fun c k iv p hk hiv hdec => by
+      rw [← hDec] at hdec
+      simpa only [← hEnc] using hce.aes_cbc_encrypt_of_decrypt c k iv p hk hiv hdec
+    hmac_tag_length := hhmac },
+    fun s => by rw [← hPub]; exact hcan s,
+    fun s t k hk hu1 hu2 => by rw [← hPub, ← hts] at hu1; rw [← hPub] at hu2; exact htor s t k hk hu1 hu2⟩
 
 theorem externContractsHoldCli_interpOfParams {interp : ExternInterpretation} (P : PEParams)
     (h : ExternContractsHoldCli interp) :
@@ -269,13 +237,15 @@ theorem externContractsHoldCli_interpOfParams {interp : ExternInterpretation} (P
   have hh : interpOfParams interp P "libcrux_hmac::hmac" [key, data] =
       some (hmacWith P.C.F key data) :=
     congrFun (congrFun (hmacFnOf_interpOfParams interp P) key) data
-  rw [hh] at htag; injection htag with htag'; rw [← htag', length_hmacWith_eq_32]
+  rw [hh] at htag; injection htag with htag'; subst htag'
+  unfold hmacWith CryptoGames.HMAC.sha256With
+  rw [length_flatMap_toBEBytes4, List.Vector.toList_length]
 
-@[simp]
-theorem modelAgree_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
+@[simp] theorem modelAgree_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
     ModelAgree (interpOfParams interp P) P ↔ ModelAgree interp P := by
   unfold ModelAgree
-  simp only [sha256CompressFunction_interpOfParams, interpOfParams_other interp P aesCbcEncryptSymbol _ (by decide),
+  simp only [sha256CompressFunction_interpOfParams,
+    interpOfParams_other interp P aesCbcEncryptSymbol _ (by decide),
     interpOfParams_other interp P aesCbcDecryptSymbol _ (by decide),
     interpOfParams_other interp P x25519AgreementSymbol _ (by decide),
     interpOfParams_other interp P x25519PublicKeySymbol _ (by decide),
@@ -293,35 +263,37 @@ theorem modelAgree_interpOfParams (interp : ExternInterpretation) (P : PEParams)
 private theorem gAll_interpOfParams (interp : ExternInterpretation) (P : PEParams)
     (S : OpaqueSymbolSemantics) (g : Ghost) :
     concretizeAll (interpOfParams interp P) S g = concretizeAll interp S g := by
-  have hdh : dhFuns (interpOfParams interp P) = dhFuns interp := by
-    funext id; match id with
-    | ⟨0, _⟩ => funext x rec; simp only [dhFuns, concretizeDhPk,
-        interpOfParams_other interp P x25519PublicKeySymbol _ (by decide)]
-    | ⟨1, _⟩ => funext x rec; simp only [dhFuns, concretizeDh,
-        interpOfParams_other interp P x25519AgreementSymbol _ (by decide)]
-  have hkdf : kdfFuns (interpOfParams interp P) = kdfFuns interp := by
-    funext ⟨0, _⟩ x rec; simp only [kdfFuns, concretizeKdf, sha256CompressFunction_interpOfParams]
-  have hsym : symFuns (interpOfParams interp P) = symFuns interp := by
-    funext ⟨0, _⟩ x rec
-    simp only [symFuns, concretizeSym, interpOfParams_other interp P aesCbcEncryptSymbol _ (by decide)]
-  have hx255 : x25519Funs (interpOfParams interp P) = x25519Funs interp := by
-    funext ⟨0, _⟩ x rec; simp only [x25519Funs, concretizeVariant, torsionShift_interpOfParams]
-  have hkem : kemFuns (interpOfParams interp P) S = kemFuns interp S := by
-    funext id; match id with
-    | ⟨0, _⟩ => rfl
-    | ⟨1, _⟩ => funext x rec; simp only [kemFuns, concretizeKemEncap,
-        interpOfParams_other interp P kyberEncapsSymbol _ (by decide)]
-    | ⟨2, _⟩ => funext x rec; simp only [kemFuns, concretizeKemSS,
-        interpOfParams_other interp P kyberEncapsSymbol _ (by decide)]
-    | ⟨3, _⟩ => rfl
   have hall : allFuns (interpOfParams interp P) S g = allFuns interp S g := by
-    funext id; match id with
+    funext id
+    match id with
     | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨6, _⟩ | ⟨9, _⟩ | ⟨10, _⟩ | ⟨11, _⟩ => rfl
-    | ⟨3, _⟩ => unfold allFuns; rw [hdh]
-    | ⟨4, _⟩ => unfold allFuns; rw [hkdf]
-    | ⟨5, _⟩ => unfold allFuns; rw [hsym]
-    | ⟨7, _⟩ => unfold allFuns; rw [hx255]
-    | ⟨8, _⟩ => unfold allFuns; rw [hkem]
+    | ⟨3, _⟩ =>
+      dsimp only [allFuns]; apply congrArg DY.Bytes.PartialFunction.combine
+      funext id' x rec; match id' with
+      | ⟨0, _⟩ => simp only [dhFuns, concretizeDhPk,
+          interpOfParams_other interp P x25519PublicKeySymbol _ (by decide)]
+      | ⟨1, _⟩ => simp only [dhFuns, concretizeDh,
+          interpOfParams_other interp P x25519AgreementSymbol _ (by decide)]
+    | ⟨4, _⟩ =>
+      dsimp only [allFuns]; apply congrArg DY.Bytes.PartialFunction.combine
+      funext ⟨0, _⟩ x rec
+      simp only [kdfFuns, concretizeKdf, sha256CompressFunction_interpOfParams]
+    | ⟨5, _⟩ =>
+      dsimp only [allFuns]; apply congrArg DY.Bytes.PartialFunction.combine
+      funext ⟨0, _⟩ x rec
+      simp only [symFuns, concretizeSym, interpOfParams_other interp P aesCbcEncryptSymbol _ (by decide)]
+    | ⟨7, _⟩ =>
+      dsimp only [allFuns]; apply congrArg DY.Bytes.PartialFunction.combine
+      funext ⟨0, _⟩ x rec
+      simp only [x25519Funs, concretizeVariant, torsionShift_interpOfParams]
+    | ⟨8, _⟩ =>
+      dsimp only [allFuns]; apply congrArg DY.Bytes.PartialFunction.combine
+      funext id' x rec; match id' with
+      | ⟨0, _⟩ | ⟨3, _⟩ => rfl
+      | ⟨1, _⟩ => simp only [kemFuns, concretizeKemEncap,
+          interpOfParams_other interp P kyberEncapsSymbol _ (by decide)]
+      | ⟨2, _⟩ => simp only [kemFuns, concretizeKemSS,
+          interpOfParams_other interp P kyberEncapsSymbol _ (by decide)]
   simp only [concretizeAll, hall]
 
 @[simp] theorem gamma'_interpOfParams (interp : ExternInterpretation) (P : PEParams) :
@@ -363,24 +335,9 @@ private theorem foldr_extractLsb'_getLsbD {w : Nat} (x : BitVec w) : ∀ (k offs
       BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and]
     by_cases h8 : i < 8
     · simp [h8, decide_eq_true (show i < 8 * (k + 1) by omega)]
-    · rw [foldr_extractLsb'_getLsbD x k (offset + 1) (i - 8) (by omega)]
-      have hidx : 8 * (offset + 1) + (i - 8) = 8 * offset + i := by omega
-      have hlt : decide (i - 8 < 8 * k) = decide (i < 8 * (k + 1)) := by
-        by_cases h : i < 8 * (k + 1) <;> [simp [h, show i - 8 < 8 * k by omega];
-          simp [h, show ¬ (i - 8 < 8 * k) by omega]]
-      simp [h8, hidx, hlt]
-
-private theorem bytesToBlock_blockToBytesLE (iv : CryptoGames.CBC.Block) :
-    CryptoGames.CBC.bytesToBlock (blockToBytesLE iv) = iv := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simpa [blockToBytesLE, CryptoGames.CBC.bytesToBlock, show i < 8 * 16 from hi]
-    using foldr_extractLsb'_getLsbD iv 16 0 i hi
-
-private theorem bytesToKey32_keyToBytes32 (k : CryptoGames.CBC.AesKey) :
-    CryptoGames.HKDF.bytesToKey32 (keyToBytes32 k) = k := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simpa [keyToBytes32, CryptoGames.HKDF.bytesToKey32, show i < 8 * 32 from hi]
-    using foldr_extractLsb'_getLsbD k 32 0 i hi
+    · rw [foldr_extractLsb'_getLsbD x k (offset + 1) (i - 8) (by omega),
+        show 8 * (offset + 1) + (i - 8) = 8 * offset + i by omega]
+      by_cases h : i < 8 * (k + 1) <;> simp [h8, h, show (i - 8 < 8 * k ↔ i < 8 * (k + 1)) by omega]
 
 theorem crypto_eq_cryptoOf'_of_modelAgree {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) :
@@ -394,22 +351,29 @@ theorem crypto_eq_cryptoOf'_of_modelAgree {interp : ExternInterpretation} {P : P
     funext sec; rw [hpub sec, Option.getD_some]; exact (bytesToVec_toList _).symm
   rw [hX', hpub']
 
-theorem interpW_eq_cbcW_of_modelAgree {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P) :
+theorem interpW_eq_cbcW_of_modelAgree {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) :
     interpW interp = cbcW P.C := by
   obtain ⟨_, henc, hdec, _⟩ := hagree
+  have hb : ∀ iv : CryptoGames.CBC.Block, CryptoGames.CBC.bytesToBlock (blockToBytesLE iv) = iv :=
+    fun iv => BitVec.eq_of_getLsbD_eq fun i hi => by
+      simpa [blockToBytesLE, CryptoGames.CBC.bytesToBlock, show i < 8 * 16 from hi]
+        using foldr_extractLsb'_getLsbD iv 16 0 i hi
+  have hk : ∀ k : CryptoGames.CBC.AesKey, CryptoGames.HKDF.bytesToKey32 (keyToBytes32 k) = k :=
+    fun k => BitVec.eq_of_getLsbD_eq fun i hi => by
+      simpa [keyToBytes32, CryptoGames.HKDF.bytesToKey32, show i < 8 * 32 from hi]
+        using foldr_extractLsb'_getLsbD k 32 0 i hi
   unfold interpW cbcW; congr 1
   · funext k iv pt
-    rw [henc pt _ _ (by simp [keyToBytes32]) (by simp [blockToBytesLE]),
-        Option.getD_some, bytesToKey32_keyToBytes32, bytesToBlock_blockToBytesLE]
+    rw [henc pt _ _ (by simp [keyToBytes32]) (by simp [blockToBytesLE]), Option.getD_some, hk, hb]
   · funext k iv ct
-    rw [hdec ct _ _ (by simp [keyToBytes32]) (by simp [blockToBytesLE]),
-        bytesToKey32_keyToBytes32, bytesToBlock_blockToBytesLE]
+    rw [hdec ct _ _ (by simp [keyToBytes32]) (by simp [blockToBytesLE]), hk, hb]
 
-theorem modelHookBridge_interpOfParams {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P) :
+theorem modelHookBridge_interpOfParams {interp : ExternInterpretation} {P : PEParams}
+    (hagree : ModelAgree interp P) :
     ModelHookBridge (interpOfParams interp P) P := by
-  have hagree' : ModelAgree (interpOfParams interp P) P := (modelAgree_interpOfParams interp P).mpr hagree
-  exact { crypto := crypto_eq_cryptoOf'_of_modelAgree hagree',
-          aesCbc := interpW_eq_cbcW_of_modelAgree hagree',
-          spqrModel := (spqrModelOf_interpOfParams hagree).symm }
+  have hagree' := (modelAgree_interpOfParams interp P).mpr hagree
+  exact ⟨crypto_eq_cryptoOf'_of_modelAgree hagree', interpW_eq_cbcW_of_modelAgree hagree',
+    (spqrModelOf_interpOfParams hagree).symm⟩
 
 end Symbolic.Swarm.CREF.Cli

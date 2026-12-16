@@ -526,13 +526,6 @@ theorem get_backtrace_style_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   sym_block
   dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice,
     leBytes64, List.take, List.drop, List.cons_append, List.nil_append]
-  sym_step
-  dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice, leBytes64,
-    List.take, List.drop, List.cons_append, List.nil_append]
-  sym_step
-  dsimp only [AtomSep.Pure.writeSlice, AtomSep.Pure.readSlice, leBytes64,
-    List.take, List.drop, List.cons_append, List.nil_append]
-  sym_block
   have hcstr := AbiCallOk.mono_ctx hsub_ctx (cstr_from_bytes_with_nul_15_sym_ok (onExit := onExit)
     ((rb.sp - 464#64) + 24#64) ((rb.sp - 464#64) + 408#64) .full hplPh hctx)
   have h408_eq : (rb.sp - 464#64) + 432#64 - 24#64 = (rb.sp - 464#64) + 408#64 := by

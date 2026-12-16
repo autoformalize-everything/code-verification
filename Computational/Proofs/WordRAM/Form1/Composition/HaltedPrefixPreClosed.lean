@@ -9,80 +9,56 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.E2E.Dsl.M4ReductionsIface  -- proof-setup: allow-public-import
+public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds  -- proof-setup: allow-public-import
+public import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.PqxdhSimTypes  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.PrefixRedHalted  -- proof-setup: allow-public-import
+public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind  -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixSuppBase
+public import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimePrefixSupp  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSem  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixStartSem  -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
-import Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch
-import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs
-import Computational.Proofs.E2E.Dsl.LocalSessionStepAux
+public import Computational.Proofs.WordRAM.Form1.Composition.Inst1  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Composition.Inst2  -- proof-setup: allow-public-import
+import Computational.Proofs.E2E.Dsl.HaltedDrSessionSim
+import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux
+import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim
 import Computational.Proofs.E2E.Dsl.M3Interfaces
-import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind
+import Computational.Proofs.E2E.Dsl.StartAndExtSm
+import Computational.Proofs.E2E.Dsl.StartAndExtSmAux
 import Computational.Proofs.ReductionDsl.OpQuery
 import Computational.Proofs.ReductionDsl.OpQueryE2EBij
 import Computational.Proofs.ReductionDsl.OpQueryModelSim
 import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
-import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
 import Computational.Proofs.WordRAM.Compile.CompFitsVal
 import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Compile.Interface
+import Computational.Proofs.WordRAM.Compile.NatRange
 import Computational.Proofs.WordRAM.Compile.ReSamp
 import Computational.Proofs.WordRAM.Form1.Cli.AdapterKinds
 import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase
 import Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSem
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD
-import Computational.Proofs.WordRAM.Form1.Composition.Inst1
-import Computational.Proofs.WordRAM.Form1.Composition.Inst2
-import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
+import Computational.Proofs.WordRAM.Session.FsSim2Base
+import Computational.Proofs.WordRAM.Session.SpkSessOKLib
 
 /-!
-# Closed Stage-1 Semantic & Answer Package (`init`, `resume`, `handlePre`) for `#67` (`HaltedPrefixPreClosed`)
+# Unified Stage-1 & Stage-2 Closed Semantic/Answer Package (`HaltedPrefixPreClosed`)
 
-Untrusted, proofs only (`Computational/Proofs/`, standard Lean kernel foundations, zero option
-raises). Instantiates `HaltedPrefixPreSem` at `R_st := PrefixKiRespLenInv` using
-`HaltedPrefixKiSem` (`prefixKiStepHaltedC_prefixSem_anyA`, `localStartHaltedClampedC_pres_kiRespLen`,
-`prefixKiRespLenInv_emptyDrvStateHaltedE_eval`) and `HaltedPrefixStartSem`
-(`handlePre_ctl_prefixSem`, `promoteSlotKC_clamped_prefixSem`) to close Stage-1 of
-`Rp' := haltedPurePrefixRed2Guarded` with zero arm hypotheses:
-
-1. **Closed `Rp'.init` & `Rp'.resume` (§1):**
-   * `init_closed_full_sem`: establishes `PrefixInitFullOK ... PrefixKiRespLenInv` unconditionally
-     in `A : AnsPred`.
-   * `resume_closed_full_sem` & `resume_closed_bhAns` (plus `_qTot` corollaries discharging
-     `qStart ≤ 2 ^ 32 + (prefixQTot b qStart qs + 1)` automatically): establishes
-     `PrefixResumeFullOK ... PrefixKiRespLenInv` and `PrefixResumeBhAnsOK`.
-2. **Closed `.ki` & `.ctl` Arm Dischargers (§2):**
-   * `prefixKiPreHyp_kiRespLen`: discharges `PrefixKiPreHyp ... PrefixKiRespLenInv` unconditionally
-     for every `A : AnsPred`.
-   * `prefixCtlPreSubtreeC_pres_kiRespLen` & `prefixCtlPreHyp_kiRespLen`: proves `PSuppNF`
-     preservation of `PrefixKiRespLenInv` across `prefixCtlPreSubtreeC` and combines it with
-     `HaltedPrefixStartSem.handlePre_ctl_prefixSem` under `MPrimGuardOn A`.
-3. **Closed `Rp'.handlePre` & Stage-1 `ShortAnsAt ∧ BhAnsWordWFSat` (§3):**
-   * `handlePre_closed_sem_and_ansPost`: proves `PrefixHandlePreSemOK ... PrefixKiRespLenInv` with
-     zero arm hypotheses under `MPrimGuardOn A` and `qTot ≤ 2 ^ 144`.
-   * `handlePre_inl_and_resume_closed_bhAns` (and `_qTot`): proves
-     `PrefixHandlePreAndResumeBhAnsOK ... PrefixKiRespLenInv` with zero arm hypotheses.
-4. **Bundled Closed Stage-1 Package & Four Zero-Hypothesis `X25519Pt` Witnesses (§4):**
-   * `PrefixPreClosedBundle` / `prefixPreClosedBundle`, plus
-     `haltedPrefixPreClosed_witness_regimeA_w64` (`w = 64, n = 2 ^ 20, ℓ = 1024`),
-     `haltedPrefixPreClosed_witness_regimeA_lmax` (`w = 64, n = 2 ^ 20, ℓ = 999999`),
-     `haltedPrefixPreClosed_witness_regimeB_w192_n130` (`w = 192, n = 2 ^ 130, ℓ = 2 ^ 20`),
-     `haltedPrefixPreClosed_witness_regimeB_lmax` (`w = 192, n = 2 ^ 130, ℓ = 999999`).
+Consolidates session-start / slot-promotion `PSuppNF` triples (`localStartHaltedClampedC`,
+`promoteSlotKC`), closed Stage-1 `handlePre` (`handlePre_closed_sem_and_ansPost`), and closed
+Stage-2 `handlePost` (`prefixKiPostArm_kiRespLen`, `prefixStartPostArm_kiRespLen`,
+`handlePost_closed_reach2Sem`, `handlePost_closed_honest_ans`) at `R_st := PrefixKiRespLenInv`.
 -/
 
 public section
@@ -91,302 +67,212 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPreClosed
 
-section PreSemPart
-
 open scoped BigOperators
-open _root_ (OracleSpec)
 open _root_.MainSecurity (BitCodec RAMWordWindow ShortAnsAt)
-open _root_.SignalPqxdh (KeyIndQuery Primitives QueryBudget SessionId Setup)
+open _root_.SignalPqxdh (KeyIndQuery QueryBudget Setup keyIndSpec)
 open _root_.CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (BHDRCtlQuery bhTargetGameSpec e2eTargetGameCodec)
-open CryptoVerification.E2E.Costed (e2eOps e2eSig)
+open CryptoVerification.E2E.Costed (BV256 FinT e2eOps e2eSig keyIndRT)
+open CryptoVerification.E2E.Costed renaming sidT → e2eSidT, e2eSessionTargetIface → e2eSessIface
 open CryptoVerification.E2E.RAM (BhG ModelPrimArgs SessG)
-open _root_.ReductionDsl (Comp Env Expr Ops Sig TwoStageCostedReduction Ty Var atomicE2EOps
-  atomicPureOps atomicSig e2eSessionTargetIface keyIndQT keyIndQenc prefixCtxT sidT sidV smQT smQenc
-  smRT)
+open _root_.ReductionDsl (Comp Env Expr TwoStageCostedReduction Ty Var atomicE2EOps atomicPureOps
+  atomicSig e2eSessionTargetIface keyIndQT keyIndQenc liftRen prefixCtxT sidT sidV smQenc smQT smRT)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (prefixSubprogramsHalted redsHalted)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSim (HaltedDrStepOps haltedStepLocalSmGenC)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch (atomicSmQT finishLocalSmE2EE
-  finishLocalSmInTy prepLocalSmE2EE prepLocalSmInTy)
-open Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs (drvTy localStartHaltedClampedC sessHTy)
-open Computational.Proofs.E2E.Dsl.LocalSessionStepAux (listSetE)
-open Computational.Proofs.E2E.Dsl.M3Interfaces (e2eDrvStateTy)
-open Computational.Proofs.E2E.Dsl.M4ReductionsIface (bhCtlUnStart)
-open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (e2eKeyIndStateTy)
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSim (haltedStepLocalSmGenC)
+open Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs (drvTy extSmStepHaltedC
+  localStartBodyClampedC localStartHaltedClampedC sessHTy)
+open Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux (lift1Comp liftSessionComp)
+open Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux renaming liftE2EExpr → liftE2EAux
+open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (liftE2EExpr)
+open Computational.Proofs.E2E.Dsl.M3Interfaces (drvSetStE e2eDrvStateTy)
+open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (e2eKeyIndStateTy stepAIface)
 open Computational.Proofs.E2E.Dsl.PrefixRedHalted (prefixKiStepHaltedC)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
-open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftTy liftVal renExpr)
-open Computational.Proofs.ReductionDsl.OpQuery (liftC qFree withOpQ)
-open Computational.Proofs.ReductionDsl.OpQueryE2EBij (e2eRawTbl modelRawTbl)
+open Computational.Proofs.E2E.Dsl.StartAndExtSm (finishStartSpkC)
+open Computational.Proofs.E2E.Dsl.StartAndExtSmAux (finishStartSpkGenE)
+open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftTy renComp
+  renExpr wk1Comp)
+open Computational.Proofs.ReductionDsl.OpQuery (guardQ liftC liftE qFree withOpQ)
+open Computational.Proofs.ReductionDsl.OpQueryE2EBij (modelRawTbl)
 open Computational.Proofs.ReductionDsl.OpQueryModelSim (modelE)
 open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps)
-open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (ExprOps.mono exprOpsB
-  exprOps_of_exprOpsB)
 open Computational.Proofs.WordRAM.Compile.CompFitsVal (eq_of_mem_gsupp_retW)
 open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp wireEval)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI reSampR2)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat)
+open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
+open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampI reSampR2)
+open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat bhAnsBudgetTight)
+open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase
+  (mem_gsupp_caseOpt_none mem_gsupp_caseOpt_some mem_gsupp_of_comp_eq)
+open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindCore (GsTransWF KindGsInv)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindFsSem (FinishSpkBodyPostShp
+  finishStartSpkGen_sem mem_take_snoc snocTrack_sem)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF KSuppNF)
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimePrefixSupp (PrefixKiRespLenInv
+  PrefixListClamps PromoteSlotKPost haltedStepLocalSmGenC_insts_len_le
+  localStartHaltedClampedC_pres_keyLen_and_clamps localStartHaltedClampedC_pres_kiRespLen
+  prefixKiStepHaltedC_prefixSem_anyA promoteSlotKHaltedC_prefixSem)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat
   haltedPurePrefixRed2Sat withCodec2Sat)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD (IsInlE2EOp isPure_liftE2E)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsInvDef (KindGsInv)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk (KO stOps)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK (prefixHandleAnsPost_guard_dflt)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK (bhAns_of_prefixHandleAnsPost
+  prefixHandleAnsPost_guard_dflt prefixQTot)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim (Bundle32OkProp
   haltedPurePrefixRed2Guarded qEncBundle32OkPureE qEncBundle32OkPureE_eval)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSem (CSuppNF PSuppNF
-  gsupp_liftPureRed2_handlePre lowerPrefixOpC lowerPrefixOpC_caseSum_of_qFree
+  gsupp_liftPureRed2_handlePre gsupp_liftPureRed2_phases lowerPrefixOpC lowerPrefixOpC_bind
+  lowerPrefixOpC_caseOpt_of_qFree lowerPrefixOpC_caseSum_of_qFree lowerPrefixOpC_ite_of_qFree
   lowerPrefixOpC_ret_of_qFree prefixOpIface)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit (PrefixHandleAnsPost
-  PrefixReach1 PrefixReach1Sem PrefixReachPSem prefixReach1_iff)
+  PrefixKeyLenInv PrefixReach1 PrefixReach1Sem PrefixReach2 PrefixReach2Sem PrefixReachPSem
+  PrefixStateSem ghostSnapWFW_mono prefixAnsShpFs prefixReach1_iff prefixReach2_iff
+  prefixStateSem_mono)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD (PrefixExecSigmaTy)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixDynXCoreBase (caseOpt_inv
-  env_get_succ env_get_zero ite_inv)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem (liftVal_unliftVal unliftVal
-  MPrimGuardOn haltedStepLocalSm_prefixSmSem)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem (ExtSmDrvPost MPrimGuardOn
+  PESuppNF PrefixSessHonestAns eval_mem_pesupp_of_qFree extSmDrvPost_preserves
+  extSmStepHaltedC_drvPost extSmStepHaltedC_honest_resp haltedStepLocalSm_prefixSmSem
+  pSuppNF_of_kSuppNF_sameKeySessNoQ pesupp_of_qFree pesupp_pair psupp_bind psupp_caseOpt_any)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn prefixLiftIface)
-open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (IsPureE2EOp)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envHd_cons envTl envTl_cons)
 open Computational.Proofs.WordRAM.Session.FsSim2Base (AnsPred.inl)
+open Computational.Proofs.WordRAM.Session.SpkSessOKLib (GhostSnapWFW)
 
-/-! ## §1. `PrefixPreInstLen` & Local DR Step `insts.length` Monotonicity -/
+private abbrev PfxSig (S : Setup) (ℓ : ℕ) (Pt : Type) := PrefixExecSigmaTy S ℓ Pt
+private abbrev Cd0 (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] := e2eTargetGameCodec S ℓ Pt
+private abbrev CdS (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ) :=
+  e2eTargetGameCodecSat S ℓ Pt w
+private abbrev RTbl (ℓ : ℕ) (Pt : Type) (MP : ModelPrimArgs ℓ Pt) := modelRawTbl ℓ Pt (SessG ℓ) MP
+private abbrev ev0 {S₀ : _root_.ReductionDsl.Sig} {Γ : List (Ty S₀)} {a : Ty S₀}
+    (ρ : Env (a :: Γ)) : a.denote := ρ.get .zero
+private abbrev ev1 {S₀ : _root_.ReductionDsl.Sig} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    (ρ : Env (a :: b :: Γ)) : b.denote := ρ.get (.succ .zero)
+private abbrev ev2 {S₀ : _root_.ReductionDsl.Sig} {Γ : List (Ty S₀)} {a b c : Ty S₀}
+    (ρ : Env (a :: b :: c :: Γ)) : c.denote := ρ.get (.succ (.succ .zero))
 
-section PreInstLen
+/-! ## §1. Start/Promote Helpers & `pSuppNF_renComp_liftRet_of_kESuppNF` -/
 
-/-- **Stage-1 pre-pause `insts` length invariant**: while `k < nInst`, at most `k` session
-instances have been allocated (`s.1.2.2.2.1.length ≤ k`). -/
-@[expose] def PrefixPreInstLen {S : Setup} {ℓ : ℕ} {Pt : Type} (k nInst : ℕ)
-    (s : (PrefixExecSigmaTy S ℓ Pt).denote) : Prop :=
-  k < nInst → s.1.2.2.2.1.length ≤ k
+section StartHelpers
 
-private theorem foldr_set_len {α : Type} (p : ℕ → Bool) (val : α) :
-    ∀ (xs : List α),
-      (xs.foldr (fun x (acc : ℕ × List α) => (acc.1 + 1, (if p acc.1 then val else x) :: acc.2))
-        (0, [])).2.length = xs.length
-  | [] => rfl
-  | _ :: xs => by simp only [List.foldr_cons, List.length_cons, foldr_set_len p val xs]
+private theorem liftE2EExpr_eq {ℓ : ℕ} {Pt : Type} {P : _root_.SignalPqxdh.Primitives}
+    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+      (e : Expr (e2eOps ℓ P C K decT encT) Γ t),
+      liftE2EAux (Pt := Pt) e = liftE2EExpr (Pt := Pt) e
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
+  | _, _, .some a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .len a
+  | _, _, .not a | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .tconst a => by
+      simp only [liftE2EAux, liftE2EExpr, liftE2EExpr_eq a]
+  | _, _, .pair a b | _, _, .cons a b | _, _, .appendL _ a b | _, _, .take a b | _, _, .and a b
+  | _, _, .eqN a b | _, _, .lt a b | _, _, .add a b | _, _, .sub a b | _, _, .letE a b
+  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b => by
+      simp only [liftE2EAux, liftE2EExpr, liftE2EExpr_eq a, liftE2EExpr_eq b]
+  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
+  | _, _, .tset a b c => by
+      simp only [liftE2EAux, liftE2EExpr, liftE2EExpr_eq a, liftE2EExpr_eq b, liftE2EExpr_eq c]
+  | _, _, .op o a => by
+      dsimp only [liftE2EAux, liftE2EExpr]; rw [liftE2EExpr_eq a]
+      rcases o with o | cc | c <;> [cases o <;> rfl; cases cc <;> rfl; cases c <;> rfl]
 
-private theorem localListSetE_eval_len_eq {ℓ : ℕ} {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {t : Ty (e2eSig ℓ)} (K : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat)
-    (valE : Expr O Γ t) (ρ : Env Γ) :
-    ((listSetE K lE iE valE).eval ρ).length = ((lE.eval ρ).take K).length := by
-  dsimp only [listSetE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, env_get_zero, env_get_succ]
-  exact foldr_set_len (fun n => decide (n + 1 + iE.eval ρ = (lE.eval ρ).length)) (valE.eval ρ)
-    ((lE.eval ρ).take K)
+private theorem finishStartSpkGenIdxFull_sem {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
+    {MP : ModelPrimArgs ℓ Pt} (hWin : RAMWordWindow w) (qS nP nB nO nS : ℕ)
+    {Γ : List (Ty (e2eSig ℓ))} {P : Env (liftCtx (Pt := Pt) Γ) → Prop}
+    (bModeE : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt .bool))
+    (σE : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (e2eDrvStateTy S ℓ))
+    (argsE : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
+      (.prod (e2eSidT S) (.prod keyIndRT (.prod keyIndRT BV256))))
+    (hq : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP)
+      (liftE2EExpr (Pt := Pt) (.pair (.pair bModeE σE) argsE)) = true) :
+    KESuppNF S ℓ MP w (hwPos hWin) (compKindAnsPred S ℓ Pt MP w (hwPos hWin) cap) P
+      (liftE2EExpr (Pt := Pt) (finishStartSpkGenE qS nP nB nO nS bModeE σE argsE))
+      (fun ρ y =>
+        (y.1 = none → y.2 = (liftE2EExpr (Pt := Pt) σE).eval ρ) ∧
+        (∀ i : ℕ, y.1 = some i →
+          i = ((liftE2EExpr (Pt := Pt) σE).eval ρ).2.2.2.1.length ∧
+          y.2.2.2.2.1.length ≤ ((liftE2EExpr (Pt := Pt) σE).eval ρ).2.2.2.1.length + 1)) := by
+  let argE := liftE2EExpr (Pt := Pt) (Expr.pair (Expr.pair bModeE σE) argsE)
+  refine KESuppNF.letE (Ra := fun ρ p => p = argE.eval ρ)
+    (KESuppNF.of_qFree hq fun _ _ => rfl) ?_
+  refine KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
+  · refine KESuppNF.of_qFree rfl fun ρ hP => ?_
+    match ρ, hP with
+    | .cons p ρ', ⟨⟨_, hRa⟩, _⟩ =>
+      change p = argE.eval ρ' at hRa; subst hRa
+      exact ⟨fun _ => rfl, fun i hi => nomatch (show (none : Option ℕ) = some i from hi)⟩
+  · refine KESuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
+    · refine KESuppNF.of_qFree rfl fun ρ hP => ?_
+      match ρ, hP with
+      | .cons _ (.cons p ρ'), ⟨⟨⟨_, hRa⟩, _⟩, _⟩ =>
+        change p = argE.eval ρ' at hRa; subst hRa
+        exact ⟨fun _ => rfl, fun i hi => nomatch (show (none : Option ℕ) = some i from hi)⟩
+    · refine KESuppNF.of_qFree rfl fun ρ hP => ?_
+      match ρ, hP with
+      | .cons s (.cons _ (.cons p ρ')), ⟨⟨⟨_, hRa⟩, _⟩, _⟩ =>
+        change p = argE.eval ρ' at hRa; subst hRa
+        refine ⟨fun hn => (nomatch (show (some _ : Option ℕ) = none from hn)), fun i hi => ?_⟩
+        cases hi; refine ⟨rfl, ?_⟩
+        change (List.take (qS + 1)
+            (((liftE2EExpr (Pt := Pt) σE).eval ρ').2.2.2.1 ++ [s.1])).length ≤ _
+        simpa only [List.length_append, List.length_singleton, envTl_cons] using
+          List.length_take_le' (qS + 1)
+            (((liftE2EExpr (Pt := Pt) σE).eval ρ').2.2.2.1 ++ [s.1])
 
-private theorem prepLocalSmE2EE_eval_inl_insts {S : Setup} {ℓ : ℕ}
-    {P : Primitives} {C : Crypto} {K : MlKem} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (qStart nCorr nPrins : ℕ) (x : (prepLocalSmInTy S ℓ).denote)
-    (p : (Ty.prod
-      (CryptoVerification.E2E.Costed.smRT CryptoVerification.E2E.Costed.GhostStT)
-      (e2eDrvStateTy S ℓ)).denote)
-    (h : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
-      (encT := encT) qStart nCorr nPrins).eval (.cons x .nil) = .inl p) :
-    p.2.2.2.2.1 = x.1.2.2.2.1 := by
-  unfold prepLocalSmE2EE at h
-  rcases ite_inv h with h | h
-  · obtain rfl := Sum.inl.inj h; rfl
-  rcases caseOpt_inv h with h | ⟨_, -, h⟩
-  · obtain rfl := Sum.inl.inj h; rfl
-  rcases caseOpt_inv h with h | ⟨_, -, h⟩
-  · obtain rfl := Sum.inl.inj h; rfl
-  rcases ite_inv h with h | h
-  · obtain rfl := Sum.inl.inj h; rfl
-  rcases caseOpt_inv h with h | ⟨_, -, h⟩
-  · obtain rfl := Sum.inl.inj h; rfl
-  rcases caseOpt_inv h with h | ⟨_, -, h⟩
-  · obtain rfl := Sum.inl.inj h; rfl
-  exact (Sum.inr_ne_inl h).elim
-
-private theorem appLiftPrep_inl_insts_eq {S : Setup} {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (ops : HaltedDrStepOps ℓ Pt P C K decT encT)
-    {Γ : List (Ty (atomicSig ℓ Pt))} (qStart nCorr nPrins : ℕ)
-    (argE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (liftTy (Pt := Pt) (prepLocalSmInTy S ℓ)))
-    (ρ : Env Γ)
-    (pa : (liftTy (Pt := Pt)
-      (Ty.prod
-        (CryptoVerification.E2E.Costed.smRT CryptoVerification.E2E.Costed.GhostStT)
-        (e2eDrvStateTy S ℓ))).denote)
-    (h : (ops.appLiftE (prepLocalSmE2EE (S := S) qStart nCorr nPrins) argE).eval ρ = .inl pa) :
-    pa.2.2.2.2.1 = (argE.eval ρ).1.2.2.2.1 := by
-  have hx := liftVal_unliftVal (Pt := Pt) (argE.eval ρ)
-  rw [ops.appLiftE_eval _ argE ρ (unliftVal (argE.eval ρ)) hx.symm] at h
-  rw [← hx]
-  generalize unliftVal (Pt := Pt) (argE.eval ρ) = x at h ⊢
-  cases hr : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
-      (encT := encT) qStart nCorr nPrins).eval (.cons x .nil) with
-  | inr p => rw [hr] at h; cases h
-  | inl p =>
-    rw [hr] at h
-    have hp : liftVal (Pt := Pt) p = pa := Sum.inl.inj h
-    subst hp
-    have hinsts := prepLocalSmE2EE_eval_inl_insts qStart nCorr nPrins x p hr
-    obtain ⟨a, b0, cp, adv, insts, metas, rest⟩ := p
-    obtain ⟨⟨b0', cp', adv', insts', metas', rest'⟩, ix⟩ := x
-    dsimp only at hinsts
-    exact congrArg (List.map (liftVal (Pt := Pt))) hinsts
-
-private theorem finishLocalSmE2EE_eval_insts_len_le {S : Setup} {ℓ : ℕ}
-    {P : Primitives} {C : Crypto} {K : MlKem} {Pt : Type}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (qStart : ℕ) (x : (finishLocalSmInTy S ℓ).denote) :
-    ((finishLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT)
-        (encT := encT) qStart).eval (.cons x .nil)).2.2.2.1.length ≤
-      x.1.2.2.2.1.length := by
-  unfold finishLocalSmE2EE
-  dsimp only [Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ]
-  exact (localListSetE_eval_len_eq qStart _ _ _ _).trans_le (List.length_take_le' qStart _)
-
-private theorem appLiftFinish_insts_len_le {S : Setup} {ℓ : ℕ} {Pt : Type}
-    {P : Primitives} {C : Crypto} {K : MlKem}
-    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    (ops : HaltedDrStepOps ℓ Pt P C K decT encT)
-    {Γ : List (Ty (atomicSig ℓ Pt))} (qStart : ℕ)
-    (argE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (liftTy (Pt := Pt) (finishLocalSmInTy S ℓ)))
-    (ρ : Env Γ) :
-    ((ops.appLiftE (finishLocalSmE2EE (S := S) qStart) argE).eval ρ).2.2.2.1.length ≤
-      (argE.eval ρ).1.2.2.2.1.length := by
-  have hx : argE.eval ρ = liftVal (Pt := Pt) (unliftVal (Pt := Pt) (argE.eval ρ)) :=
-    (liftVal_unliftVal (Pt := Pt) (argE.eval ρ)).symm
-  generalize unliftVal (Pt := Pt) (argE.eval ρ) = x at hx
-  rw [ops.appLiftE_eval (finishLocalSmE2EE (S := S) qStart) argE ρ x hx, hx]
-  have hf := finishLocalSmE2EE_eval_insts_len_le (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart x
-  generalize (finishLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart).eval (.cons x .nil) = s' at hf ⊢
-  obtain ⟨b0, cp, adv, insts, metas, rest⟩ := s'
-  obtain ⟨⟨b0', cp', adv', insts', metas', rest'⟩, ix0, ctx0, qf0, r0, gs'0⟩ := x
-  dsimp only at hf
-  change (List.map (liftVal (Pt := Pt)) insts).length ≤
-    (List.map (liftVal (Pt := Pt)) insts').length
-  simp only [List.length_map]
-  exact hf
-
-private theorem qFree_of_isPure {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
-    {ιW : Type} (W : OracleSpec ιW) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (KO ℓ MP) Γ t),
-      ExprOps IsPureE2EOp e → qFree (modelRawTbl ℓ Pt W MP) e = true := by
-  intro Γ t e
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => intro _; rfl
-  | op o a iha =>
-      intro h
-      rcases o with (opPure | _) | _
-      · dsimp only [qFree, modelRawTbl, e2eRawTbl]
-        exact iha h.2
-      all_goals exact nomatch h.1
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-      intro h; exact iha h
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb
-  | tget _ _ iha ihb | letE _ _ iha ihb =>
-      intro h; dsimp only [qFree]; rw [iha h.1, ihb h.2]; rfl
-  | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
-  | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-      intro h; dsimp only [qFree]; rw [iha h.1, ihb h.2.1, ihc h.2.2]; rfl
-
-private theorem exprOps_renExpr {S₀ : Sig} {O : Ops S₀} {P : O.Op → Prop}
-    {Γ₁ Γ₂ : List (Ty S₀)} {t : Ty S₀}
-    (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (e : Expr O Γ₁ t) :
-    ExprOps P (renExpr f e) ↔ ExprOps P e := by
-  induction e generalizing Γ₂ with
-  | var _ | unit | bool _ | nat _ | none | nil => exact Iff.rfl
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih | inl _ ih
-  | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih f
-  | op _ _ ih => exact and_congr Iff.rfl (ih f)
-  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
-  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
-  | tget _ _ ih1 ih2 => exact and_congr (ih1 f) (ih2 f)
-  | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
-    exact and_congr (ih1 f) (ih2 _)
-  | ite _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
-    exact and_congr (ih1 f) (and_congr (ih2 f) (ih3 f))
-  | caseOpt _ _ _ ih1 ih2 ih3 =>
-    exact and_congr (ih1 f) (and_congr (ih2 f) (ih3 _))
-  | caseSum _ _ _ ih1 ih2 ih3 =>
-    exact and_congr (ih1 f) (and_congr (ih2 _) (ih3 _))
-  | foldrB _ _ _ _ ih1 ih2 ih3 =>
-    exact and_congr (ih1 f) (and_congr (ih2 f) (ih3 _))
-
-private def inlB {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt} :
-    (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).Op → Bool
-  | .inl _ => true
-  | .inr _ => false
-
-private theorem isInl_of_inlB {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
-    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
-    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t)
-    (h : exprOpsB (inlB (MP := MP)) e = true) : ExprOps IsInlE2EOp e :=
-  ExprOps.mono (fun o ho => by rcases o with o | o <;> simp_all [inlB, IsInlE2EOp]) e
-    (exprOps_of_exprOpsB _ e h)
-
-private theorem isInl_prepLocalSmE2EE {S : Setup} {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
-    (nInst q1 q2 : ℕ) :
-    ExprOps IsInlE2EOp
-      (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
-        (decT := MP.sp.decT) (encT := MP.sp.encT) nInst q1 q2) :=
-  isInl_of_inlB _ rfl
-
-private theorem isPure_appLiftE {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
-    {a b' : Ty (e2eSig ℓ)} {Γ : List (Ty (atomicSig ℓ Pt))}
-    (f : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) [a] b')
-    (argE : Expr (KO ℓ MP) Γ (liftTy (Pt := Pt) a))
-    (hf : ExprOps IsInlE2EOp f) (ha : ExprOps IsPureE2EOp argE) :
-    ExprOps IsPureE2EOp ((stOps ℓ MP).appLiftE f argE) :=
-  ⟨ha, (exprOps_renExpr _ _).2 (isPure_liftE2E _ hf)⟩
-
-private theorem psuppNF_true {Pt : Type} [BitCodec Pt]
-    {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
+private theorem pesupp_caseOpt {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
     {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (P : Env Γ → Prop)
-    (c : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ t) :
-    PSuppNF ℓ Pt MP w hw0 A P c (fun _ _ => True) :=
-  fun _ _ _ _ => trivial
-
-theorem psuppNF_ret {Pt : Type} [BitCodec Pt]
-    {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
-    {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop}
-    (e : Expr (KO ℓ MP) Γ t)
-    (hq : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true)
-    {R : Env Γ → t.denote → Prop}
-    (h : ∀ ρ, P ρ → R ρ (e.eval ρ)) :
-    PSuppNF ℓ Pt MP w hw0 A P (.ret e) R := by
-  unfold PSuppNF
-  rw [lowerPrefixOpC_ret_of_qFree ℓ Pt MP w hw0 e hq]
-  exact CSuppNF.ret e h
-
-theorem psuppNF_bind {Pt : Type} [BitCodec Pt]
-    {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
-    {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} {Ra : Env Γ → a.denote → Prop} {R : Env Γ → b.denote → Prop}
-    {c : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ a}
-    {k : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) (a :: Γ) b}
-    (hc : PSuppNF ℓ Pt MP w hw0 A P c Ra)
-    (hk : PSuppNF ℓ Pt MP w hw0 A (fun ρ' => P (envTl ρ') ∧ Ra (envTl ρ') (envHd ρ')) k
+    {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (e : Expr (KO ℓ MP) Γ (.opt a))
+    {en : Expr (KO ℓ MP) Γ t} {es : Expr (KO ℓ MP) (a :: Γ) t}
+    {Re : Env Γ → Option a.denote → Prop} {R : Env Γ → t.denote → Prop}
+    (he : PESuppNF ℓ Pt MP w hw0 A P e Re)
+    (hn : PESuppNF ℓ Pt MP w hw0 A (fun ρ => P ρ ∧ Re ρ none) en R)
+    (hs : PESuppNF ℓ Pt MP w hw0 A (fun ρ' => P (envTl ρ') ∧ Re (envTl ρ') (some (envHd ρ'))) es
       (fun ρ' y => R (envTl ρ') y)) :
-    PSuppNF ℓ Pt MP w hw0 A P (.bind c k) R :=
-  CSuppNF.bind hc hk
+    PESuppNF ℓ Pt MP w hw0 A P (.caseOpt e en es) R := by
+  by_cases hq : qFree (RTbl ℓ Pt MP) (.caseOpt e en es) = true
+  · obtain ⟨hqe_n, hqs⟩ := Bool.and_eq_true_iff.1 hq
+    obtain ⟨hqe, hqn⟩ := Bool.and_eq_true_iff.1 hqe_n
+    refine pesupp_of_qFree hq fun ρ hP => ?_
+    have hRe := he ρ hP _ (eval_mem_pesupp_of_qFree A e hqe ρ); dsimp only [Expr.eval]
+    rcases hEv : e.eval ρ with _ | x <;> rw [hEv] at hRe
+    · exact hn ρ ⟨hP, hRe⟩ _ (eval_mem_pesupp_of_qFree A en hqn ρ)
+    · exact hs (.cons x ρ) ⟨hP, hRe⟩ _ (eval_mem_pesupp_of_qFree A es hqs (.cons x ρ))
+  · intro ρ hP y hy
+    have hlow : lowerPrefixOpC ℓ Pt MP w hw0 (.ret (.caseOpt e en es)) =
+        .bind (lowerPrefixOpC ℓ Pt MP w hw0 (.ret e))
+          (.caseOpt (.var .zero) (lowerPrefixOpC ℓ Pt MP w hw0 (.ret en)).wk1
+            ((lowerPrefixOpC ℓ Pt MP w hw0 (.ret es)).renameM
+              (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      dsimp only [lowerPrefixOpC, reSampC, liftC, liftE, guardQ]
+      simp only [Bool.eq_false_iff.2 hq, Bool.false_eq_true, ↓reduceIte]
+    obtain ⟨optVal, hopt, hy1⟩ := mem_gsupp_bind (mem_gsupp_of_comp_eq hlow hy)
+    have hRe := he ρ hP optVal hopt
+    rcases optVal with _ | x
+    · exact hn ρ ⟨hP, hRe⟩ y (mem_gsupp_caseOpt_none hy1)
+    · exact hs (.cons x ρ) ⟨hP, hRe⟩ y (mem_gsupp_caseOpt_some hy1)
 
-theorem psuppNF_caseSum {Pt : Type} [BitCodec Pt]
-    {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
+private theorem psupp_ite_of_qFree {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (b : Expr (KO ℓ MP) Γ .bool)
+    {c d : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ t}
+    {R : Env Γ → t.denote → Prop}
+    (hq : qFree (RTbl ℓ Pt MP) b = true)
+    (hc : PSuppNF ℓ Pt MP w hw0 A (fun ρ => P ρ ∧ b.eval ρ = true) c R)
+    (hd : PSuppNF ℓ Pt MP w hw0 A (fun ρ => P ρ ∧ b.eval ρ = false) d R) :
+    PSuppNF ℓ Pt MP w hw0 A P (.ite b c d) R := fun ρ hP y hy =>
+  CSuppNF.ite hc hd ρ hP y
+    (mem_gsupp_of_comp_eq (lowerPrefixOpC_ite_of_qFree ℓ Pt MP w hw0 b c d hq) hy)
+
+private theorem psupp_caseSum_of_qFree {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
     {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
     {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
     {P : Env Γ → Prop} {R : Env Γ → t.denote → Prop}
-    (e : Expr (KO ℓ MP) Γ (.sum a b))
-    (hq : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true)
+    (e : Expr (KO ℓ MP) Γ (.sum a b)) (hq : qFree (RTbl ℓ Pt MP) e = true)
     {l : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) (a :: Γ) t}
     {r : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) (b :: Γ) t}
     (hl : PSuppNF ℓ Pt MP w hw0 A (fun ρ' => P (envTl ρ') ∧ e.eval (envTl ρ') = .inl (envHd ρ')) l
@@ -394,759 +280,967 @@ theorem psuppNF_caseSum {Pt : Type} [BitCodec Pt]
     (hr : PSuppNF ℓ Pt MP w hw0 A (fun ρ' => P (envTl ρ') ∧ e.eval (envTl ρ') = .inr (envHd ρ')) r
       (fun ρ' y => R (envTl ρ') y)) :
     PSuppNF ℓ Pt MP w hw0 A P (.caseSum e l r) R := by
-  unfold PSuppNF
-  rw [lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w hw0 e l r hq]
+  unfold PSuppNF; rw [lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w hw0 e l r hq]
   exact CSuppNF.caseSum hl hr
 
-/-- **`haltedStepLocalSmGenC` never increases `insts.length`**: for any `A : AnsPred`, every output
-`y` in `PSuppNF` satisfies `y.2.1.2.2.2.1.length ≤ (σHE.eval ρ).1.2.2.2.1.length`. -/
-theorem haltedStepLocalSmGenC_insts_len_le {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart qInst qep : ℕ)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))))
-    (idxE : Expr (KO ℓ MP) Γ .nat)
-    (sqE : Expr (KO ℓ MP) Γ (atomicSmQT ℓ Pt))
-    (hqfS : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true)
-    (hqfI : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) idxE = true)
-    (hqfQ : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sqE = true)
-    (P : Env Γ → Prop) :
-    PSuppNF ℓ Pt MP w hw0 A P
-      (haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
-        b qStart qInst qep σHE idxE sqE)
-      (fun ρ y => y.2.1.2.2.2.1.length ≤ (σHE.eval ρ).1.2.2.2.1.length) := by
-  unfold haltedStepLocalSmGenC
-  set nInst := min qStart (min b.q_total S.N_send_tot)
-  have hqTop : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) (.pair σHE (.pair idxE sqE)) = true := by
-    simp only [qFree, hqfS, hqfI, hqfQ, Bool.and_self]
-  refine psuppNF_bind
-    (psuppNF_ret (.pair σHE (.pair idxE sqE)) hqTop
-      (R := fun ρ top => top.1 = σHE.eval ρ) fun _ _ => rfl) ?_
-  refine psuppNF_bind
-    (psuppNF_ret
-      ((stOps ℓ MP).appLiftE (prepLocalSmE2EE (S := S) nInst b.q_total b.q_total)
-        (.pair (.fst (.fst .v0)) (.snd .v0)))
-      (qFree_of_isPure (SessG ℓ) _
-        (isPure_appLiftE _ _ (isInl_prepLocalSmE2EE nInst b.q_total b.q_total)
-          (by constructor <;> trivial)))
-      (R := fun ρ1 po =>
-        po = ((stOps ℓ MP).appLiftE (prepLocalSmE2EE (S := S) nInst b.q_total b.q_total)
-          (.pair (.fst (.fst .v0)) (.snd .v0))).eval ρ1)
-      fun _ _ => rfl) ?_
-  refine psuppNF_caseSum .v0 rfl ?_ ?_
-  · refine psuppNF_ret _ rfl fun ρ3 h => ?_
-    rcases ρ3 with _ | ⟨ans, _ | ⟨po, _ | ⟨top, ρ⟩⟩⟩
-    obtain ⟨⟨⟨_, htop⟩, hpo⟩, hinl⟩ := h
-    simp only [envHd_cons, envTl_cons] at htop hpo hinl ⊢
-    change po = .inl ans at hinl
-    rw [hinl] at hpo
-    have hinsts := appLiftPrep_inl_insts_eq (stOps ℓ MP) nInst b.q_total b.q_total
-      (.pair (.fst (.fst .v0)) (.snd .v0)) (.cons top ρ) ans hpo.symm
-    have harg : (((Expr.pair (.fst (.fst .v0)) (.snd .v0) :
-        Expr (KO ℓ MP) _ _).eval (.cons top ρ))).1 = (σHE.eval ρ).1 := by
-      change top.1.1 = _; rw [htop]
-    dsimp only [Expr.eval, Expr.v0, Expr.v2, env_get_zero, env_get_succ]
-    rw [hinsts, harg]
-  · refine psuppNF_bind (psuppNF_true _ _) ?_
-    refine psuppNF_bind (psuppNF_true _ _) ?_
-    refine psuppNF_ret _ rfl fun ρ5 h => ?_
-    rcases ρ5 with _ | ⟨y, _ | ⟨sh, _ | ⟨act, _ | ⟨po, _ | ⟨top, ρ⟩⟩⟩⟩⟩
-    have htop : top.1 = σHE.eval ρ := h.1.1.1.1.2
-    simp only [envTl_cons] at htop ⊢
-    have hlen := appLiftFinish_insts_len_le (stOps ℓ MP) nInst
-      (.pair (.fst (.fst .v4))
-        (.pair (.fst (.snd .v4))
-          (.pair (.snd (.snd .v2))
-            (.pair (.fst (.snd .v2))
-              (.pair (.fst .v0) (.fst (.snd .v0)))))))
-      (.cons y (.cons sh (.cons act (.cons po (.cons top ρ)))))
-    have harg : (((Expr.pair (.fst (.fst .v4))
-        (.pair (.fst (.snd .v4))
-          (.pair (.snd (.snd .v2))
-            (.pair (.fst (.snd .v2))
-              (.pair (.fst .v0) (.fst (.snd .v0))))))) :
-        Expr (KO ℓ MP) _ _).eval
-        (.cons y (.cons sh (.cons act (.cons po (.cons top ρ)))))).1 = (σHE.eval ρ).1 := by
-      change top.1.1 = _; rw [htop]
-    rw [harg] at hlen
-    exact hlen
+theorem pSuppNF_renComp_liftRet_of_kESuppNF {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ w capK : ℕ) (hw0 : 0 < w) (MP : ModelPrimArgs ℓ Pt)
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)} (hMPrim : MPrimGuardOn A)
+    {Γ₁ : List (Ty (e2eSig ℓ))} {Γ₂ : List (Ty (atomicSig ℓ Pt))} {t : Ty (e2eSig ℓ)}
+    (f : ∀ {u}, Var (liftCtx (Pt := Pt) Γ₁) u → Var Γ₂ u)
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ₁ t)
+    (P : Env (liftCtx (Pt := Pt) Γ₁) → Prop) {P' : Env Γ₂ → Prop}
+    (R : Env (liftCtx (Pt := Pt) Γ₁) → (liftTy (Pt := Pt) t).denote → Prop)
+    {R' : Env Γ₂ → (liftTy (Pt := Pt) t).denote → Prop}
+    (he : KESuppNF S ℓ MP w hw0 (compKindAnsPred S ℓ Pt MP w hw0 capK) P
+      (liftE2EExpr (Pt := Pt) e) R)
+    (hpull : ∀ ρ', P' ρ' → ∃ ρ, P ρ ∧
+      (∀ ⦃u⦄ (v : Var (liftCtx (Pt := Pt) Γ₁) u), ρ'.get (f v) = ρ.get v) ∧
+      ∀ y, R ρ y → R' ρ' y) :
+    PSuppNF ℓ Pt MP w hw0 A P'
+      (renComp f (liftSessionComp (Pt := Pt) (Comp.ret (I := stepAIface ℓ (e2eSessIface ℓ)) e))) R' := by
+  let eLift := liftE2EAux (Pt := Pt) e
+  have heK : KSuppNF S ℓ MP w hw0 (compKindAnsPred S ℓ Pt MP w hw0 capK) P (.ret eLift) R := by
+    change KESuppNF S ℓ MP w hw0 (compKindAnsPred S ℓ Pt MP w hw0 capK) P eLift R
+    dsimp only [eLift]; rw [liftE2EExpr_eq]; exact he
+  have hRenK := KSuppNF.renComp f (c := .ret eLift) heK hpull
+  exact pSuppNF_of_kSuppNF_sameKeySessNoQ (S := S) capK hMPrim (.ret (renExpr f eLift)) hRenK
 
-/-- Corollary: `haltedStepLocalSmGenC` preserves `PrefixPreInstLen k nInst'`. -/
-theorem haltedStepLocalSmGenC_pres_preInstLen {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart qInst qep k nInst' : ℕ)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))))
-    (idxE : Expr (KO ℓ MP) Γ .nat)
-    (sqE : Expr (KO ℓ MP) Γ (atomicSmQT ℓ Pt))
-    (hqfS : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true)
-    (hqfI : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) idxE = true)
-    (hqfQ : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sqE = true)
-    {P : Env Γ → Prop}
-    (hPre : ∀ ρ, P ρ → PrefixPreInstLen k nInst' (σHE.eval ρ)) :
-    PSuppNF ℓ Pt MP w hw0 A P
-      (haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
-        b qStart qInst qep σHE idxE sqE)
-      (fun _ y => PrefixPreInstLen k nInst' y.2) :=
-  (haltedStepLocalSmGenC_insts_len_le S ℓ MP w hw0 A b qStart qInst qep σHE idxE sqE
-    hqfS hqfI hqfQ P).conseq (fun _ h => h)
-    (fun ρ _ hp hlen hk => hlen.trans (hPre ρ hp hk))
+end StartHelpers
 
-end PreInstLen
+/-! ## §2. `localStartHaltedClampedC` & `promoteSlotKC` Semantic Closers -/
 
-/-! ## §3. `handlePre_sem_and_ansPost_of_arms` & Stage-1 `ShortAnsAt ∧ BhAnsWordWFSat` Corollaries -/
+section LocalStartAndPromote
 
-section HandlePre
+private def LocalStartDrvOutPost (S : Setup) (ℓ : ℕ) {Pt : Type} (nInst_on : ℕ)
+    (d0 : (drvTy S ℓ Pt).denote) (idx? : Option ℕ) (d' : (drvTy S ℓ Pt).denote) : Prop :=
+  (d'.2.2.2.1 = d0.2.2.2.1 ∨
+    ∃ x, d'.2.2.2.1 = List.take (nInst_on + 1) (d0.2.2.2.1 ++ [x]) ∧
+      ∀ gs ∈ x.2.2.2.2.2, GhostSnapWFW 0 gs.1.1 ∧ GhostSnapWFW 0 gs.1.2 ∧ GsTransWF ℓ gs) ∧
+  (idx? = none → d'.2.2.2.1 = d0.2.2.2.1) ∧
+  (∀ idx, idx? = some idx →
+    idx = d0.2.2.2.1.length ∧ d'.2.2.2.1.length ≤ d0.2.2.2.1.length + 1)
 
-/-- Exact `.ctl` `.bind` subtree of `prefixHandlePreHalted` in `(redsHalted ...).prefixRed k`. -/
-@[expose] def prefixCtlPreSubtreeC {Pt : Type}
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt)
-    (b : QueryBudget) (qStart k : ℕ)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
-    (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S)) :
-    Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ
-      (.sum (.prod (e2eTargetGameCodec S ℓ Pt).R (PrefixExecSigmaTy S ℓ Pt))
-        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt)) (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt)))) :=
-  let b_on := onlineClampedBudget b
-  let nInst := min qStart (min b_on.q_total S.N_send_tot)
-  let subs0 := prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart
-  .bind (localStartHaltedClampedC b_on qStart true σHE sidE)
-    (.bind (subs0.promoteSlotKC nInst (.nat (min k nInst)) (.fst .v0) (.fst (.snd .v0)))
-      (.caseSum .v0
-        (.ret (.inl (.pair (.inl (.inr (.fst .v0))) (.pair (.snd .v0) (.snd (.snd .v2))))))
-        (.ret (.inr (.pair (.fst .v0)
-          (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd (.snd .v2)))))))))
+private theorem localStartDrvOutPost_of_gen {S : Setup} {ℓ : ℕ} {Pt : Type} (nInst_on : ℕ)
+    (d0 σ_mid d' : (drvTy S ℓ Pt).denote) (idx? : Option ℕ)
+    (hInstEq : σ_mid.2.2.2.1 = d0.2.2.2.1)
+    (hShp : FinishSpkBodyPostShp S ℓ Pt 0 nInst_on σ_mid d')
+    (hIdx : (idx? = none → d' = σ_mid) ∧
+      (∀ idx, idx? = some idx →
+        idx = σ_mid.2.2.2.1.length ∧ d'.2.2.2.1.length ≤ σ_mid.2.2.2.1.length + 1)) :
+    LocalStartDrvOutPost S ℓ nInst_on d0 idx? d' := by
+  refine ⟨?_, fun hn => (congrArg (fun z => z.2.2.2.1) (hIdx.1 hn)).trans hInstEq, fun idx hi => ?_⟩
+  · rcases hShp with rfl | ⟨x, _, rfl, -, -, hx⟩
+    · exact Or.inl hInstEq
+    · refine Or.inr ⟨x, by rw [hInstEq], fun gs hgs => ?_⟩
+      obtain ⟨hg1, hg2, htail⟩ := hx gs hgs
+      refine ⟨hg1, hg2, fun r hr => ?_⟩
+      have h0 : gs.2.2.2.2.2.2.1 = [] := by change (gs.2.2).2.2.2.2.1 = []; rw [htail]
+      rw [h0] at hr; exact absurd hr List.not_mem_nil
+  · obtain ⟨h1, h2⟩ := hIdx.2 idx hi; rw [hInstEq] at h1 h2; exact ⟨h1, h2⟩
 
-/-- Arm-level `.ki` `PSuppNF` hypothesis for Stage-1 `prefixKiStepHaltedC subs0 b_on`. -/
-@[expose] def PrefixKiPreHyp {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart k qTot : ℕ)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
-  let b_on := onlineClampedBudget b
-  let nInst := min qStart (min b_on.q_total S.N_send_tot)
-  let subs0 := prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart
-  ∀ (m : ℕ), m < qTot → ∀ (kq : KeyIndQuery S)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
-    (kqE : Expr (KO ℓ MP) Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S)),
-    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true →
-    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) kqE = true →
-    Bundle32OkProp (S := S) (ℓ := ℓ) (.inl (.inl kq)) →
-    (BitCodec.encode (Sum.inl (.inl kq) : (BhG S ℓ).Domain)).length ≤ nIO →
-    ∀ {P : Env Γ → Prop},
-      (∀ ρ, P ρ → kqE.eval ρ = keyIndQenc (ℓ := ℓ) (Pt := Pt) kq) →
-      (∀ ρ, P ρ → PrefixReach1 S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ)) →
-      (∀ ρ, P ρ → KindGsInv S ℓ (σHE.eval ρ)) →
-      (∀ ρ, P ρ → PrefixPreInstLen k nInst (σHE.eval ρ)) →
-      (∀ ρ, P ρ → R_st (σHE.eval ρ).1.2.2.2.2.2.1) →
-      PSuppNF ℓ Pt MP w hw0 A P
-        (prefixKiStepHaltedC subs0 b_on σHE kqE)
-        (fun _ rs =>
-          PrefixReach1Sem S ℓ b qStart qTot m rs.2 ∧
-          KindGsInv S ℓ rs.2 ∧
-          PrefixPreInstLen k nInst rs.2 ∧
-          R_st rs.2.1.2.2.2.2.2.1 ∧
-          PrefixHandleAnsPost ℓ (qTot - m) rs.1)
-
-/-- Arm-level `.ctl` `PSuppNF` hypothesis for Stage-1 `prefixCtlPreSubtreeC`. -/
-@[expose] def PrefixCtlPreHyp {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart k qTot : ℕ)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
-  let nInst := min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)
-  ∀ (m : ℕ), m < qTot → ∀ (sid : BHDRCtlQuery S)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
-    (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S)),
-    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true →
-    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sidE = true →
-    (BitCodec.encode (Sum.inl (.inr sid) : (BhG S ℓ).Domain)).length ≤ nIO →
-    ∀ {P : Env Γ → Prop},
-      (∀ ρ, P ρ → sidE.eval ρ = sidV (ℓ := ℓ) (Pt := Pt) (bhCtlUnStart sid)) →
-      (∀ ρ, P ρ → PrefixReach1 S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ)) →
-      (∀ ρ, P ρ → KindGsInv S ℓ (σHE.eval ρ)) →
-      (∀ ρ, P ρ → PrefixPreInstLen k nInst (σHE.eval ρ)) →
-      (∀ ρ, P ρ → R_st (σHE.eval ρ).1.2.2.2.2.2.1) →
-      PSuppNF ℓ Pt MP w hw0 A P
-        (prefixCtlPreSubtreeC S ℓ MP b qStart k σHE sidE)
-        (fun _ res =>
-          match res with
-          | .inl (r, s') =>
-            PrefixReach1Sem S ℓ b qStart qTot m s' ∧
-            KindGsInv S ℓ s' ∧
-            PrefixPreInstLen k nInst s' ∧
-            R_st s'.1.2.2.2.2.2.1 ∧
-            PrefixHandleAnsPost ℓ (qTot - m) r
-          | .inr (_, (pv, s')) =>
-            PrefixReachPSem S ℓ b qStart qTot (.inl (.inr sid)) pv s' ∧
-            KindGsInv S ℓ s' ∧
-            R_st s'.1.2.2.2.2.2.1)
-
-/-- Generic Stage-1 `handlePre` semantic & answer postcondition parameterized over `cPre`. -/
-@[expose] def PrefixHandlePreSemOKFor {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart k qTot : ℕ)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop)
-    (cPre : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w hw0)
-      [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q]
-      (.sum (.prod (e2eTargetGameCodecSat S ℓ Pt w).R (PrefixExecSigmaTy S ℓ Pt))
-        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt))
-          (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt))))) : Prop :=
-  let nInst := min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)
-  let J := prefixLiftIface ℓ Pt MP w hw0
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  ∀ (m : ℕ), m < qTot →
-    ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
-      PrefixReach1 S ℓ nIO b qStart qTot (m + 1) s →
-      KindGsInv S ℓ s →
-      PrefixPreInstLen k nInst s →
-      R_st s.1.2.2.2.2.2.1 →
-      (BitCodec.encode t).length ≤ nIO →
-      ∀ res ∈ gsupp J A (wireEval cPre (.cons s (.cons (Cd.qenc t) .nil))),
-        match res with
-        | .inl (r, s') =>
-          PrefixReach1Sem S ℓ b qStart qTot m s' ∧
-          KindGsInv S ℓ s' ∧
-          PrefixPreInstLen k nInst s' ∧
-          R_st s'.1.2.2.2.2.2.1 ∧
-          PrefixHandleAnsPost ℓ (qTot - m) r
-        | .inr (_, (pv, s')) =>
-          PrefixReachPSem S ℓ b qStart qTot t pv s' ∧
-          KindGsInv S ℓ s' ∧
-          R_st s'.1.2.2.2.2.2.1
-
-/-- Full Stage-1 `Rp'.handlePre` semantic & answer postcondition across `.inl` (continue) and
-`.inr` (pause). -/
-@[expose] def PrefixHandlePreSemOK {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
-  PrefixHandlePreSemOKFor S ℓ MP w nIO hw0 A b qStart k qTot R_st
-    (haltedPurePrefixRed2Guarded S ℓ MP qep w hw0 b qStart qDR qInst k).handlePre
-
-private theorem liftC_withCodec2Sat_reSampR2_handlePre {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w)
-    {rIn aIn aOut ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (R : TwoStageCostedReduction
-      (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-      (bhTargetGameSpec S ℓ (BitVec 512)) (e2eTargetGameCodec S ℓ Pt)
-      rIn aIn aOut ch rIn2 out)
-    (A0 : AnsPred (prefixOpIface ℓ Pt MP w hw0))
-    (ρ : Env [R.σ, (e2eTargetGameCodecSat S ℓ Pt w).Q]) :
-    let I_rs := reSampI (e2eSessionTargetIface ℓ Pt) (e2eSessionReSampFn ℓ Pt w hw0)
-    gsupp (withOpQ I_rs (modelE ℓ Pt (SessG ℓ)) (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl I_rs)) A0
-      (wireEval (liftC I_rs (modelE ℓ Pt (SessG ℓ)) (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl I_rs)
-        (withCodec2Sat w (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R)).handlePre) ρ) =
-    gsupp (prefixOpIface ℓ Pt MP w hw0) A0
-      (wireEval (lowerPrefixOpC ℓ Pt MP w hw0 R.handlePre) ρ) := rfl
-
-theorem handlePre_sem_and_ansPost_of_arms_for {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
-    (b : QueryBudget) (qStart k qTot : ℕ)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop)
-    (gE : Expr (atomicPureOps ℓ Pt)
-      [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q] .bool)
-    (cPre0 : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
-      [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q]
-      (.sum (.prod (e2eTargetGameCodecSat S ℓ Pt w).R (PrefixExecSigmaTy S ℓ Pt))
-        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt))
-          (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt)))))
-    (cKi : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-      [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
-        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-        PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]
-      (.prod (e2eTargetGameCodec S ℓ Pt).R (PrefixExecSigmaTy S ℓ Pt)))
-    (cCtl : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-      [sidT (ℓ := ℓ) (Pt := Pt) S,
-        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-        PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]
-      (.sum (.prod (e2eTargetGameCodec S ℓ Pt).R (PrefixExecSigmaTy S ℓ Pt))
-        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt))
-          (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt)))))
-    (cSm : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-      [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-        PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) _root_.ReductionDsl.GhostStT)
-        (PrefixExecSigmaTy S ℓ Pt)))
-    (hgE : ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
-      gE.eval (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil)) =
-        decide (Bundle32OkProp t))
-    (hgs0 : ∀ (ρ : Env [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q]),
-      gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A (wireEval cPre0 ρ) =
-        gsupp (prefixOpIface ℓ Pt MP w (hwPos hWin)) (AnsPred.inl A)
-          (wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin)
-            (.caseSum .v1
-              (.caseSum .v0 (.bind cKi (.ret (.inl .v0))) cCtl)
-              (.bind cSm (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))))) ρ))
-    (hKiArm : ∀ (m : ℕ), m < qTot →
-      ∀ (kq : KeyIndQuery S) (s : (PrefixExecSigmaTy S ℓ Pt).denote),
-        Bundle32OkProp (S := S) (ℓ := ℓ) (.inl (.inl kq)) →
-        (BitCodec.encode (Sum.inl (.inl kq) : (BhG S ℓ).Domain)).length ≤ nIO →
-        PrefixReach1 S ℓ nIO b qStart qTot (m + 1) s →
-        KindGsInv S ℓ s →
-        PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) s →
-        R_st s.1.2.2.2.2.2.1 →
-        PSuppNF ℓ Pt MP w (hwPos hWin) A
-          (fun ρ =>
-            Env.get ρ .zero = keyIndQenc (ℓ := ℓ) (Pt := Pt) kq ∧
-            Env.get ρ (.succ (.succ .zero)) = s)
-          cKi
-          (fun _ rs0 =>
-            PrefixReach1Sem S ℓ b qStart qTot m rs0.2 ∧
-            KindGsInv S ℓ rs0.2 ∧
-            PrefixPreInstLen k
-              (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) rs0.2 ∧
-            R_st rs0.2.1.2.2.2.2.2.1 ∧
-            PrefixHandleAnsPost ℓ (qTot - m) rs0.1))
-    (hCtlArm : ∀ (m : ℕ), m < qTot →
-      ∀ (sid0 : SessionId S) (s : (PrefixExecSigmaTy S ℓ Pt).denote),
-        (BitCodec.encode (Sum.inl (.inr (.startDR sid0)) : (BhG S ℓ).Domain)).length ≤ nIO →
-        PrefixReach1 S ℓ nIO b qStart qTot (m + 1) s →
-        KindGsInv S ℓ s →
-        PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) s →
-        R_st s.1.2.2.2.2.2.1 →
-        PSuppNF ℓ Pt MP w (hwPos hWin) A
-          (fun ρ =>
-            Env.get ρ .zero = sidV (ℓ := ℓ) (Pt := Pt) sid0 ∧
-            Env.get ρ (.succ (.succ .zero)) = s)
-          cCtl
-          (fun _ res =>
-            match res with
-            | .inl (r, s') =>
-              PrefixReach1Sem S ℓ b qStart qTot m s' ∧
-              KindGsInv S ℓ s' ∧
-              PrefixPreInstLen k
-                (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) s' ∧
-              R_st s'.1.2.2.2.2.2.1 ∧
-              PrefixHandleAnsPost ℓ (qTot - m) r
-            | .inr (_, (pv, s')) =>
-              PrefixReachPSem S ℓ b qStart qTot (.inl (.inr (.startDR sid0))) pv s' ∧
-              KindGsInv S ℓ s' ∧
-              R_st s'.1.2.2.2.2.2.1))
-    (hSmArm : ∀ (m : ℕ), m < qTot →
-      ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote),
-        PrefixReach1Sem S ℓ b qStart qTot (m + 1) s →
-        KindGsInv S ℓ s →
-        PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) s →
-        R_st s.1.2.2.2.2.2.1 →
-        PSuppNF ℓ Pt MP w (hwPos hWin) A
-          (fun ρ => Env.get ρ (.succ .zero) = s)
-          cSm
-          (fun _ y =>
-            PrefixReach1Sem S ℓ b qStart qTot m y.2 ∧
-            KindGsInv S ℓ y.2 ∧
-            PrefixPreInstLen k
-              (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) y.2 ∧
-            R_st y.2.1.2.2.2.2.2.1 ∧
-            PrefixHandleAnsPost ℓ (qTot - m) (.inr y.1))) :
-    PrefixHandlePreSemOKFor S ℓ MP w nIO (hwPos hWin) A b qStart k qTot R_st
-      (.ite gE cPre0 (.ret (.inl (.pair (.inl (.inl (.inl .unit))) (.var .zero))))) := by
-  intro m hm s t hs hGs hPreLen hR ht res hres
-  let Cd := e2eTargetGameCodecSat S ℓ Pt w
-  have hSem1 : PrefixReach1Sem S ℓ b qStart qTot (m + 1) s :=
-    ((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) s).1 hs).2
-  dsimp only [wireEval] at hres
-  rw [hgE s t] at hres
-  by_cases hb : Bundle32OkProp t
-  · simp only [decide_eq_true hb, ↓reduceIte] at hres
-    let ρ0 : Env [PrefixExecSigmaTy S ℓ Pt, Cd.Q] := .cons s (.cons (Cd.qenc t) .nil)
-    have hgs := hgs0 ρ0
-    let outTy : Ty (atomicSig ℓ Pt) :=
-      .sum (.prod (e2eTargetGameCodec S ℓ Pt).R (PrefixExecSigmaTy S ℓ Pt))
-        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt)) (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt)))
-    let lBranch : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-        [.sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-          PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q] outTy :=
-      .caseSum .v0 (.bind cKi (.ret (.inl .v0))) cCtl
-    let rBranch : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-        [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-          PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q] outTy :=
-      .bind cSm (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))
-    have hStep0 :
-        wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) (.caseSum .v1 lBranch rBranch)) ρ0 =
-        wireEval (.caseSum .v1 (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch)
-          (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) rBranch)) ρ0 :=
-      congrArg (fun c => wireEval c ρ0)
-        (lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v1 lBranch rBranch rfl)
-    rcases t with (kq | cq) | ⟨i, sq⟩
-    · let ρ1 : Env [.sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-            PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q] :=
-        .cons (Sum.inl (keyIndQenc kq))
-          (.cons s (.cons (Cd.qenc (.inl (.inl kq))) .nil))
-      let ρ_ki := Env.cons (keyIndQenc (ℓ := ℓ) (Pt := Pt) kq) ρ1
-      have h1 :
-          wireEval (.caseSum .v1 (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch)
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) rBranch)) ρ0 =
-          wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch) ρ1 := rfl
-      have h2 :
-          wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch) ρ1 =
-          wireEval (.caseSum .v0
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) (.bind cKi (.ret (.inl .v0))))
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cCtl)) ρ1 :=
-        congrArg (fun c => wireEval c ρ1)
-          (lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v0 _ _ rfl)
-      have h3 :
-          wireEval (.caseSum .v0
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) (.bind cKi (.ret (.inl .v0))))
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cCtl)) ρ1 =
-          wireEval (.bind (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cKi) (.ret (.inl .v0))) ρ_ki := rfl
-      have hres' := Eq.mp
-        (congrArg (res ∈ ·)
-          (hgs.trans (congrArg (gsupp _ (AnsPred.inl A)) ((hStep0.trans h1).trans (h2.trans h3)))))
-        hres
-      obtain ⟨rs0, hrs0, hret⟩ := mem_gsupp_bind hres'
-      have hresEq : res = .inl rs0 := eq_of_mem_gsupp_retW (AnsPred.inl A) hret
-      rw [hresEq]
-      exact hKiArm m hm kq s hb ht hs hGs hPreLen hR ρ_ki ⟨rfl, rfl⟩ rs0 hrs0
-    · rcases cq with ⟨sid0⟩
-      let ρ1 : Env [.sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-            PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q] :=
-        .cons (Sum.inr (sidV (ℓ := ℓ) (Pt := Pt) sid0))
-          (.cons s (.cons (Cd.qenc (.inl (.inr (.startDR sid0)))) .nil))
-      let ρ_ctl := Env.cons (sidV (ℓ := ℓ) (Pt := Pt) sid0) ρ1
-      have h1 :
-          wireEval (.caseSum .v1 (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch)
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) rBranch)) ρ0 =
-          wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch) ρ1 := rfl
-      have h2 :
-          wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch) ρ1 =
-          wireEval (.caseSum .v0
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) (.bind cKi (.ret (.inl .v0))))
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cCtl)) ρ1 :=
-        congrArg (fun c => wireEval c ρ1)
-          (lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v0 _ _ rfl)
-      have h3 :
-          wireEval (.caseSum .v0
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) (.bind cKi (.ret (.inl .v0))))
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cCtl)) ρ1 =
-          wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cCtl) ρ_ctl := rfl
-      have hres' := Eq.mp
-        (congrArg (res ∈ ·)
-          (hgs.trans (congrArg (gsupp _ (AnsPred.inl A)) ((hStep0.trans h1).trans (h2.trans h3)))))
-        hres
-      have hOut := hCtlArm m hm sid0 s ht hs hGs hPreLen hR ρ_ctl ⟨rfl, rfl⟩ res hres'
-      rcases res with ⟨r, s'⟩ | ⟨_, pv, s'⟩ <;> exact hOut
-    · let ρ_sm : Env [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-          PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q] :=
-        .cons (min i (2 ^ (w - 2)), smQenc (ℓ := ℓ) (Pt := Pt) sq) ρ0
-      have h1 :
-          wireEval (.caseSum .v1 (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) lBranch)
-            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) rBranch)) ρ0 =
-          wireEval (.bind (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cSm)
-            (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))) ρ_sm := by
-        rcases sq with (((_ | _) | _) | _) | _ <;> rfl
-      have hres' := Eq.mp
-        (congrArg (res ∈ ·) (hgs.trans (congrArg (gsupp _ (AnsPred.inl A)) (hStep0.trans h1))))
-        hres
-      obtain ⟨y, hy, hret⟩ := mem_gsupp_bind hres'
-      have hresEq : res = .inl (.inr y.1, y.2) := eq_of_mem_gsupp_retW (AnsPred.inl A) hret
-      rw [hresEq]
-      exact hSmArm m hm s hSem1 hGs hPreLen hR ρ_sm rfl y hy
-  · simp only [decide_eq_false hb, Bool.false_eq_true, ↓reduceIte] at hres
-    rcases res with ⟨r, s'⟩ | p
-    · have hEq := mem_gsupp_pure hres
-      injection hEq with hPair
-      have hr : r = .inl (.inl (.inl ())) := congrArg Prod.fst hPair
-      have hs' : s' = s := congrArg Prod.snd hPair
-      rw [hr, hs']
-      exact ⟨hSem1.mono (Nat.le_succ m), hGs, hPreLen, hR,
-        prefixHandleAnsPost_guard_dflt ℓ (qTot - m)⟩
-    · cases mem_gsupp_pure hres
-
-/-- Full Stage-1 `PSuppNF` step for `haltedStepLocalSmGenC`, packaging `PrefixReach1Sem`,
-`KindGsInv`, `PrefixPreInstLen`, `R_st`, and `PrefixHandleAnsPost` without unfolding any outer
-reduction structure. -/
-theorem haltedStepLocalSm_full_stage1 {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w : ℕ) (hWin : RAMWordWindow w)
+theorem localStartHaltedClampedC_prefixSem {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w)
     {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
-    (b : QueryBudget) (qStart qInst k qTot : ℕ)
-    (hu144 : qTot ≤ 2 ^ 144)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop)
-    (m : ℕ) (hm : m < qTot)
+    {b b_on : QueryBudget} (hbOn : b_on.q_total ≤ min b.q_on b.q_total)
+    (qStart : ℕ) (bm : Bool) {u u' : ℕ} (hu : u ≤ u')
     {Γ : List (Ty (atomicSig ℓ Pt))}
     (σHE : Expr (KO ℓ MP) Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))))
-    (idxE : Expr (KO ℓ MP) Γ .nat)
-    (sqE : Expr (KO ℓ MP) Γ (atomicSmQT ℓ Pt))
+    (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S))
     (hqfS : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true)
-    (hqfI : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) idxE = true)
-    (hqfQ : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sqE = true)
+    (hqfSid : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sidE = true)
     {P : Env Γ → Prop}
-    (hSem1 : ∀ ρ, P ρ → PrefixReach1Sem S ℓ b qStart qTot (m + 1) (σHE.eval ρ))
-    (hGs : ∀ ρ, P ρ → KindGsInv S ℓ (σHE.eval ρ))
-    (hPreLen : ∀ ρ, P ρ →
-      PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot))
-        (σHE.eval ρ))
-    (hR : ∀ ρ, P ρ → R_st (σHE.eval ρ).1.2.2.2.2.2.1) :
-    PSuppNF ℓ Pt MP w (hwPos hWin) A P
-      (haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
-        (onlineClampedBudget b) qStart qInst qep σHE idxE sqE)
-      (fun _ y =>
-        PrefixReach1Sem S ℓ b qStart qTot m y.2 ∧
-        KindGsInv S ℓ y.2 ∧
-        PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) y.2 ∧
-        R_st y.2.1.2.2.2.2.2.1 ∧
-        PrefixHandleAnsPost ℓ (qTot - m) (.inr y.1)) := by
-  intro ρ hp y hy
-  have hu_add : qTot - (m + 1) + 1 = qTot - m := by omega
-  have hu_le : (qTot - (m + 1)) + 1 ≤ 2 ^ 144 := by omega
-  obtain ⟨hStateNext, hGsNext, hAnsNext, hTailEq⟩ :=
-    haltedStepLocalSm_prefixSmSem S ℓ MP qep w hWin hMPrim b qStart qInst (qTot - (m + 1))
-      hu_le σHE idxE sqE hqfS hqfI hqfQ
-      (fun ρ' h' => (hSem1 ρ' h').2) hGs ρ hp y hy
-  have hLenNext :=
-    haltedStepLocalSmGenC_pres_preInstLen S ℓ MP w (hwPos hWin) A (onlineClampedBudget b)
-      qStart qInst qep k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot))
-      σHE idxE sqE hqfS hqfI hqfQ hPreLen ρ hp y hy
-  rw [hu_add] at hStateNext hAnsNext
-  have hStEq : y.2.1.2.2.2.2.2.1 = (σHE.eval ρ).1.2.2.2.2.2.1 := congrArg Prod.fst hTailEq
-  exact ⟨⟨Nat.le_of_lt hm, hStateNext⟩, hGsNext, hLenNext, hStEq ▸ hR ρ hp, hAnsNext⟩
+    (hSem : ∀ ρ, P ρ → PrefixStateSem S ℓ b qStart u (σHE.eval ρ))
+    (hGs : ∀ ρ, P ρ → KindGsInv S ℓ (σHE.eval ρ)) :
+    PSuppNF ℓ Pt MP w (hwPos hWin) A P (localStartHaltedClampedC b_on qStart bm σHE sidE)
+      (fun ρ y =>
+        PrefixStateSem S ℓ b qStart u' y.2 ∧ KindGsInv S ℓ y.2 ∧
+        (y.1 = none → y.2.1.2.2.2.1 = (σHE.eval ρ).1.2.2.2.1) ∧
+        (∀ idx, y.1 = some idx →
+          idx = (σHE.eval ρ).1.2.2.2.1.length ∧
+          y.2.1.2.2.2.1.length ≤ (σHE.eval ρ).1.2.2.2.1.length + 1) ∧
+        ((σHE.eval ρ).1.2.2.2.1.length ≤ 2 ^ 32 + u' →
+          PrefixHandleAnsPost ℓ u' (.inl (.inr y.1)))) := by
+  let hw0 := hwPos hWin
+  let nInst := min qStart (min (min b.q_on b.q_total) S.N_send_tot)
+  let nInst_on := min qStart (min b_on.q_total S.N_send_tot)
+  let nSpk_on := min b_on.q_total S.N_spk_tot
+  have hnInst_le : nInst_on ≤ nInst := min_le_min_left qStart (min_le_min_right S.N_send_tot hbOn)
+  have hCore : PSuppNF ℓ Pt MP w hw0 A P (localStartHaltedClampedC b_on qStart bm σHE sidE)
+      (fun ρ y => LocalStartDrvOutPost S ℓ nInst_on (σHE.eval ρ).1 y.1 y.2.1 ∧
+        (y.2.2 = (σHE.eval ρ).2 ∨
+          ∃ sh : (sessHTy ℓ Pt).denote,
+            y.2.2 = List.take (nInst_on + 1) ((σHE.eval ρ).2 ++ [sh]) ∧
+            (sh.1.2.2.1.1.length ≤ 2 ^ 17 ∧ sh.1.2.2.1.2.length ≤ 2 ^ 17) ∧ sh.2 = [])) := by
+    have hqfPair : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) (.pair σHE sidE) = true := by
+      simp only [qFree, hqfS, hqfSid, Bool.and_self]
+    let τp0 : Ty (atomicSig ℓ Pt) :=
+      .prod (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))) (sidT (ℓ := ℓ) (Pt := Pt) S)
+    let τout : Ty (atomicSig ℓ Pt) :=
+      liftTy (Pt := Pt) (.prod (.prod (.opt .nat) (e2eDrvStateTy S ℓ)) (.opt BV256))
+    unfold localStartHaltedClampedC
+    refine psupp_bind (a := τp0) (Ra := fun ρ p0 => p0.1 = σHE.eval ρ)
+      (pesupp_of_qFree hqfPair fun _ _ => rfl) ?_
+    refine psupp_bind (Γ := τp0 :: Γ) (a := τout)
+      (Ra := fun ρ1 rBody => LocalStartDrvOutPost S ℓ nInst_on (envHd ρ1).1.1 rBody.1.1 rBody.1.2)
+      ?_ ?_
+    · unfold lift1Comp wk1Comp localStartBodyClampedC
+      refine psupp_bind (Γ := τp0 :: Γ)
+        (a := liftTy (Pt := Pt) (.prod (e2eDrvStateTy S ℓ) (e2eSidT S)))
+        (Ra := fun ρ1 argVal => argVal.1 = (envHd ρ1).1.1)
+        (pesupp_of_qFree rfl fun ρ1 _ => by rcases ρ1 with _ | ⟨_, _⟩; rfl) ?_
+      change PSuppNF ℓ Pt MP w hw0 A _ (.caseOpt _ _ _) _
+      refine psupp_caseOpt_any _ (fun _ _ _ _ => trivial) ?_ ?_
+      · change PSuppNF ℓ Pt MP w hw0 A _ (.ret _) _
+        refine pesupp_of_qFree rfl fun ρ2 h => ?_
+        rcases ρ2 with _ | ⟨argVal, ρ1⟩; have harg : argVal.1 = (envHd ρ1).1.1 := h.1.2
+        change LocalStartDrvOutPost S ℓ nInst_on (envHd ρ1).1.1 none argVal.1
+        rw [harg]; exact ⟨Or.inl rfl, fun _ => rfl, fun _ hi => nomatch hi⟩
+      · change PSuppNF ℓ Pt MP w hw0 A _ (.bind _ _) _
+        refine psupp_bind (Ra := fun _ _ => True) (fun _ _ _ _ => trivial) ?_
+        change PSuppNF ℓ Pt MP w hw0 A _ (.ite _ _ _) _
+        refine psupp_ite_of_qFree _ rfl ?_ ?_
+        · change PSuppNF ℓ Pt MP w hw0 A _ (.bind _ _) _
+          refine psupp_bind (Ra := fun _ _ => True) (fun _ _ _ _ => trivial) ?_
+          change PSuppNF ℓ Pt MP w hw0 A _ (.bind _ _) _
+          refine psupp_bind (Ra := fun _ _ => True) (fun _ _ _ _ => trivial) ?_
+          change PSuppNF ℓ Pt MP w hw0 A _ (.bind _ _) _
+          let τ0 : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (e2eSidT S)
+          let τuj : Ty (e2eSig ℓ) :=
+            .prod (FinT S.N_id) (FinT S.N_recv)
+          let τr : Ty (e2eSig ℓ) := .prod keyIndRT (e2eKeyIndStateTy ℓ S)
+          let Γ_fin0 : List (Ty (e2eSig ℓ)) := [BV256, τr, τr, τuj, τ0]
+          let σMidE : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ_fin0
+              (e2eDrvStateTy S ℓ) :=
+            drvSetStE (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.snd (.var (.succ .zero)))
+          let argsFinE : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ_fin0
+              (.prod (e2eSidT S) (.prod keyIndRT (.prod keyIndRT BV256))) :=
+            .pair (.snd (.var (.succ (.succ (.succ (.succ .zero))))))
+              (.pair (.fst (.var (.succ (.succ .zero)))) (.pair (.fst (.var (.succ .zero))) (.var .zero)))
+          refine psupp_bind (Γ := liftCtx (Pt := Pt) Γ_fin0 ++ τp0 :: Γ)
+            (a := liftTy (Pt := Pt) (.prod (.opt .nat) (e2eDrvStateTy S ℓ)))
+            (Ra := fun ρ6 rFin =>
+              LocalStartDrvOutPost S ℓ nInst_on
+                (envHd (envTl (envTl (envTl (envTl (envTl ρ6)))))).1.1 rFin.1 rFin.2) ?_ ?_
+          · unfold finishStartSpkC
+            refine pSuppNF_renComp_liftRet_of_kESuppNF S ℓ w (2 ^ 17) hw0 MP hMPrim
+              (Γ₁ := Γ_fin0) (t := .prod (.opt .nat) (e2eDrvStateTy S ℓ)) _ _ (fun _ => True)
+              (fun ρs rFin =>
+                LocalStartDrvOutPost S ℓ nInst_on (ρs.get (.succ (.succ (.succ (.succ .zero))))).1
+                  rFin.1 rFin.2) ?_ fun ρ6 hp => ?_
+            · refine KESuppNF.conseq
+                (KESuppNF.and
+                  (finishStartSpkGen_sem (S := S) (MP := MP) (cap := 2 ^ 17) (Γ := Γ_fin0) hWin
+                    (epMax := 0) (Nat.zero_le _) nInst_on b_on.q_total nSpk_on b_on.q_total
+                    b_on.q_total (.some (.bool bm)) σMidE argsFinE rfl)
+                  (finishStartSpkGenIdxFull_sem (S := S) (MP := MP) (cap := 2 ^ 17) (Γ := Γ_fin0)
+                    hWin nInst_on b_on.q_total nSpk_on b_on.q_total b_on.q_total
+                    (.some (.bool bm)) σMidE argsFinE rfl))
+                (fun _ _ => trivial) fun ρs rFin _ ⟨hShp, hIdx⟩ =>
+                  localStartDrvOutPost_of_gen nInst_on (ρs.get (.succ (.succ (.succ (.succ .zero))))).1
+                    ((liftE2EExpr (Pt := Pt)
+                      σMidE).eval ρs) rFin.2 rFin.1 rfl hShp hIdx
+            · rcases ρ6 with _ | ⟨ac, _ | ⟨r2, _ | ⟨r1, _ | ⟨uj, _ | ⟨argVal, ρ1⟩⟩⟩⟩⟩
+              simp only [envHd_cons, envTl_cons] at hp ⊢
+              have harg : argVal.1 = (envHd ρ1).1.1 := hp.1.1.1.1.1.2
+              refine ⟨.cons ac (.cons r2 (.cons r1 (.cons uj (.cons argVal .nil)))), trivial,
+                fun _ v => ?_, fun rFin hr => ?_⟩
+              · rcases v with _ | (_ | (_ | (_ | (_ | v)))) <;> first | rfl | exact nomatch v
+              · change LocalStartDrvOutPost S ℓ nInst_on argVal.1 rFin.1 rFin.2 at hr
+                rw [harg] at hr; exact hr
+          · change PSuppNF ℓ Pt MP w hw0 A _ (.ret _) _
+            refine (pesupp_pair
+              (pesupp_of_qFree (R := fun ρ7 x => x = envHd ρ7) rfl
+                fun ρ7 _ => by rcases ρ7 with _ | ⟨_, _⟩; rfl)
+              (fun _ _ _ _ => trivial)).conseq (fun _ h => h) fun ρ7 y hp ⟨hx, _⟩ => ?_
+            rcases ρ7 with _ | ⟨rFin, ρ6⟩; simp only [envHd_cons, envTl_cons] at hp hx ⊢
+            rw [hx]; exact hp.2
+        · change PSuppNF ℓ Pt MP w hw0 A _ (.ret _) _
+          refine pesupp_of_qFree rfl fun ρ4 h => ?_
+          rcases ρ4 with _ | ⟨r1, _ | ⟨uj, _ | ⟨argVal, ρ1⟩⟩⟩
+          have harg : argVal.1 = (envHd ρ1).1.1 := h.1.1.1.2
+          change LocalStartDrvOutPost S ℓ nInst_on (envHd ρ1).1.1 none
+            (argVal.1.1, argVal.1.2.1, argVal.1.2.2.1, argVal.1.2.2.2.1, argVal.1.2.2.2.2.1,
+              r1.2, argVal.1.2.2.2.2.2.2)
+          rw [harg]; exact ⟨Or.inl rfl, fun _ => rfl, fun _ hi => nomatch hi⟩
+    · let Rss : Env (τout :: τp0 :: Γ) → List (sessHTy ℓ Pt).denote → Prop := fun ρ2 ss' =>
+        ss' = (envHd (envTl ρ2)).1.2 ∨ ∃ sh : (sessHTy ℓ Pt).denote,
+          ss' = List.take (nInst_on + 1) ((envHd (envTl ρ2)).1.2 ++ [sh]) ∧
+          (sh.1.2.2.1.1.length ≤ 2 ^ 17 ∧ sh.1.2.2.1.2.length ≤ 2 ^ 17) ∧ sh.2 = []
+      refine (pesupp_pair
+        (pesupp_of_qFree (Γ := τout :: τp0 :: Γ) (R := fun ρ2 i => i = (envHd ρ2).1.1) rfl
+          fun ρ2 _ => by rcases ρ2 with _ | ⟨_, _⟩; rfl)
+        (pesupp_pair
+          (pesupp_of_qFree (Γ := τout :: τp0 :: Γ) (R := fun ρ2 d => d = (envHd ρ2).1.2) rfl
+            fun ρ2 _ => by rcases ρ2 with _ | ⟨_, _⟩; rfl)
+          (pesupp_caseOpt (Γ := τout :: τp0 :: Γ) (R := Rss) _ (fun _ _ _ _ => trivial)
+            (pesupp_of_qFree rfl fun ρ2 _ => by
+              rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; simp only [Rss, envHd_cons, envTl_cons]
+              exact Or.inl rfl)
+            (pesupp_caseOpt (Γ := .nat :: τout :: τp0 :: Γ)
+              (R := fun ρ3 ss' => Rss (envTl ρ3) ss') _ (fun _ _ _ _ => trivial)
+              (pesupp_of_qFree rfl fun ρ3 _ => by
+                rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
+                simp only [Rss, envHd_cons, envTl_cons]; exact Or.inl rfl)
+              (pSuppNF_of_kSuppNF_sameKeySessNoQ (2 ^ 17) hMPrim (.ret _)
+                (KESuppNF.conseq
+                  (snocTrack_sem (S := S) (MP := MP) (cap := 2 ^ 17) hWin nInst_on
+                    (.snd (.fst (.var (.succ (.succ (.succ .zero)))))) rfl (.var .zero))
+                  (fun _ _ => trivial) fun ρ4 l _ hl => by
+                    rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
+                    simp only [Rss, envHd_cons, envTl_cons]; exact Or.inr hl)))))).conseq
+        (fun _ h => h) fun ρ2 y hp ⟨hi, hd, hss⟩ => ?_
+      rcases ρ2 with _ | ⟨rBody, _ | ⟨p0, ρ⟩⟩
+      simp only [Rss, envHd_cons, envTl_cons] at hp hi hd hss ⊢
+      obtain ⟨⟨_, hp0⟩, hrBody⟩ := hp; rw [hi, hd, ← hp0]; exact ⟨hrBody, hss⟩
+  intro ρ hP y hy; obtain ⟨hDrv, hSs⟩ := hCore ρ hP y hy
+  obtain ⟨hKL_pres, hCl_pres⟩ := localStartHaltedClampedC_pres_keyLen_and_clamps S ℓ MP w hw0
+    b_on qStart bm nInst hnInst_le A σHE sidE ρ hqfS y hy
+  have hSem0 := hSem ρ hP; have hGs0 := hGs ρ hP
+  refine ⟨⟨hKL_pres hSem0.1, ?_, hCl_pres hSem0.2.2.1, ?_⟩, ?_, hDrv.2.1, hDrv.2.2, fun hLen => ?_⟩
+  · intro inst hinst gs hgs
+    rcases hDrv.1 with hEq | ⟨x, hTake, hx⟩
+    · rw [hEq] at hinst
+      exact ⟨ghostSnapWFW_mono hu (hSem0.2.1 inst hinst gs hgs).1,
+        ghostSnapWFW_mono hu (hSem0.2.1 inst hinst gs hgs).2⟩
+    · rw [hTake] at hinst; rcases mem_take_snoc hinst with hinst0 | rfl
+      · exact ⟨ghostSnapWFW_mono hu (hSem0.2.1 inst hinst0 gs hgs).1,
+          ghostSnapWFW_mono hu (hSem0.2.1 inst hinst0 gs hgs).2⟩
+      · exact ⟨ghostSnapWFW_mono (Nat.zero_le u') (hx gs hgs).1,
+          ghostSnapWFW_mono (Nat.zero_le u') (hx gs hgs).2.1⟩
+  · intro sh hsh
+    rcases hSs with hEq | ⟨sh0, hTake, hv1, hwires⟩
+    · rw [hEq] at hsh; exact hSem0.2.2.2 sh hsh
+    · rw [hTake] at hsh; rcases mem_take_snoc hsh with hsh0 | rfl
+      · exact hSem0.2.2.2 sh hsh0
+      · exact ⟨hv1, fun e he => by rw [hwires] at he; cases he⟩
+  · intro inst hinst gs hgs
+    rcases hDrv.1 with hEq | ⟨x, hTake, hx⟩
+    · rw [hEq] at hinst; exact hGs0 inst hinst gs hgs
+    · rw [hTake] at hinst; rcases mem_take_snoc hinst with hinst0 | rfl
+      · exact hGs0 inst hinst0 gs hgs
+      · exact (hx gs hgs).2.2
+  · rcases y with ⟨_ | idx, _⟩; trivial
+    dsimp only [PrefixHandleAnsPost, prefixAnsShpFs, Sat]; exact (hDrv.2.2 idx rfl).1 ▸ hLen
 
-/-- **`handlePre_sem_and_ansPost_of_arms`** on `Rp'.handlePre` (requiring only `MPrimGuardOn A`):
-combines the `qEncBundle32OkPureE` guard split, `hKiPre`, `hCtlPre`, and the concrete `.sm` arm
-(`HaltedPrefixSmSem.haltedStepLocalSm_prefixSmSem` + `haltedStepLocalSmGenC_insts_len_le`). -/
-theorem handlePre_sem_and_ansPost_of_arms {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hWin : RAMWordWindow w)
-    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
-    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ)
-    (hu144 : qTot ≤ 2 ^ 144)
-    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop)
-    (hKiPre : PrefixKiPreHyp S ℓ MP w nIO (hwPos hWin) A b qStart k qTot R_st)
-    (hCtlPre : PrefixCtlPreHyp S ℓ MP w nIO (hwPos hWin) A b qStart k qTot R_st) :
-    PrefixHandlePreSemOK S ℓ MP qep w nIO (hwPos hWin) A b qStart qDR qInst k qTot R_st := by
-  let b_on := onlineClampedBudget b
-  let subs0 := prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K
-    MP.sp.decT MP.sp.encT qStart
-  let R_orig := (redsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K qep MP.sp.decT MP.sp.encT
-    b qStart qDR qInst).prefixRed k
-  let R0_sat := withCodec2Sat w (reSampR2 (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) R_orig)
-  let cKi0 := prefixKiStepHaltedC subs0 b_on
-    (Γ := [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
-      .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-      PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]) .v2 .v0
-  let cCtl0 := prefixCtlPreSubtreeC S ℓ MP b qStart k
-    (Γ := [sidT (ℓ := ℓ) (Pt := Pt) S,
-      .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
-      PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]) .v2 .v0
-  let cSm0 : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
-      [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-        PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodec S ℓ Pt).Q]
-      (.prod (smRT (ℓ := ℓ) (Pt := Pt) _root_.ReductionDsl.GhostStT)
-        (PrefixExecSigmaTy S ℓ Pt)) :=
-    haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
-      b_on qStart qInst qep .v1 (.fst .v0) (.snd .v0)
-  have hPreEq : R_orig.handlePre =
-      .caseSum .v1
-        (.caseSum .v0 (.bind cKi0 (.ret (.inl .v0))) cCtl0)
-        (.bind cSm0 (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))) := rfl
-  exact handlePre_sem_and_ansPost_of_arms_for S ℓ MP w nIO hWin A
-    b qStart k qTot R_st
-    (qEncBundle32OkPureE S ℓ Pt)
-    (haltedPurePrefixRed2Sat S ℓ MP qep w (hwPos hWin) b qStart qDR qInst k).handlePre
-    cKi0 cCtl0 cSm0
-    (fun s t => qEncBundle32OkPureE_eval (Pt := Pt) S ℓ w s t)
-    (fun ρ =>
-      ((gsupp_liftPureRed2_handlePre (W := SessG ℓ) MP R0_sat A ρ).trans
-        (liftC_withCodec2Sat_reSampR2_handlePre S ℓ MP w (hwPos hWin) R_orig (AnsPred.inl A) ρ)).trans
-        (congrArg (fun c => gsupp (prefixOpIface ℓ Pt MP w (hwPos hWin)) (AnsPred.inl A)
-          (wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) c) ρ)) hPreEq))
-    (fun m hm kq s hb ht hs hGs hPreLen hR =>
-      hKiPre m hm kq .v2 .v0 rfl rfl hb ht
-        (fun _ h => h.1)
-        (fun _ h => Eq.mp (congrArg (PrefixReach1 S ℓ nIO b qStart qTot (m + 1)) h.2.symm) hs)
-        (fun _ h => Eq.mp (congrArg (KindGsInv S ℓ) h.2.symm) hGs)
-        (fun _ h => Eq.mp (congrArg (PrefixPreInstLen k _) h.2.symm) hPreLen)
-        (fun _ h =>
-          Eq.mp (congrArg (fun x : (PrefixExecSigmaTy S ℓ Pt).denote => R_st x.1.2.2.2.2.2.1)
-            h.2.symm) hR))
-    (fun m hm sid0 s ht hs hGs hPreLen hR =>
-      hCtlPre m hm (.startDR sid0) .v2 .v0 rfl rfl ht
-        (fun _ h => h.1)
-        (fun _ h => Eq.mp (congrArg (PrefixReach1 S ℓ nIO b qStart qTot (m + 1)) h.2.symm) hs)
-        (fun _ h => Eq.mp (congrArg (KindGsInv S ℓ) h.2.symm) hGs)
-        (fun _ h => Eq.mp (congrArg (PrefixPreInstLen k _) h.2.symm) hPreLen)
-        (fun _ h =>
-          Eq.mp (congrArg (fun x : (PrefixExecSigmaTy S ℓ Pt).denote => R_st x.1.2.2.2.2.2.1)
-            h.2.symm) hR))
-    (fun m hm s hSem1 hGs hPreLen hR =>
-      haltedStepLocalSm_full_stage1 S ℓ MP qep w hWin hMPrim b qStart qInst k qTot hu144 R_st m hm
-        .v1 (.fst .v0) (.snd .v0) rfl rfl rfl
-        (fun _ h => Eq.mp (congrArg (PrefixReach1Sem S ℓ b qStart qTot (m + 1)) h.symm) hSem1)
-        (fun _ h => Eq.mp (congrArg (KindGsInv S ℓ) h.symm) hGs)
-        (fun _ h => Eq.mp (congrArg (PrefixPreInstLen k _) h.symm) hPreLen)
-        (fun _ h =>
-          Eq.mp (congrArg (fun x : (PrefixExecSigmaTy S ℓ Pt).denote => R_st x.1.2.2.2.2.2.1)
-            h.symm) hR))
+private theorem promoteSlotKPost_pres_state {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {b : QueryBudget} {qStart u u' : ℕ} (hu : u ≤ u')
+    {k : ℕ} {idx? : Option ℕ} {d d' : (drvTy S ℓ Pt).denote}
+    {ss : List (sessHTy ℓ Pt).denote}
+    {ctx : (prefixCtxT (ℓ := ℓ) (Pt := Pt)).denote} {idx' : Option ℕ}
+    (hSem : PrefixStateSem S ℓ b qStart u (d, ss)) (hGs : KindGsInv S ℓ (d, ss))
+    (hPost : PromoteSlotKPost S ℓ k idx? d (.inr (ctx, (idx', d')))) :
+    PrefixStateSem S ℓ b qStart u' (d', ss) ∧ KindGsInv S ℓ (d', ss) ∧
+      d'.2.2.2.2.2.1 = d.2.2.2.2.2.1 := by
+  obtain ⟨-, -, hStEq, hMetaEq, hInstLen, hInstMem⟩ := hPost
+  refine ⟨⟨hStEq.symm ▸ hSem.1, fun inst hinst gs hgs => ?_,
+      ⟨hInstLen.trans hSem.2.2.1.1, hMetaEq.symm ▸ hSem.2.2.1.2.1, hSem.2.2.1.2.2⟩,
+      hSem.2.2.2⟩,
+    fun inst hinst gs hgs => ?_, hStEq⟩
+  · rcases hInstMem inst hinst with hOld | hNone
+    · exact ⟨ghostSnapWFW_mono hu (hSem.2.1 inst hOld gs hgs).1,
+        ghostSnapWFW_mono hu (hSem.2.1 inst hOld gs hgs).2⟩
+    · rw [hNone] at hgs; cases hgs
+  · rcases hInstMem inst hinst with hOld | hNone
+    · exact hGs inst hOld gs hgs
+    · rw [hNone] at hgs; cases hgs
 
-end HandlePre
+theorem promoteSlotKC_clamped_prefixSem {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ w : ℕ) (hw0 : 0 < w) (MP : ModelPrimArgs ℓ Pt)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
+    (qStart nInst : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
+    (kE : Expr (KO ℓ MP) Γ .nat) (idxOptE : Expr (KO ℓ MP) Γ (.opt .nat))
+    (σE : Expr (KO ℓ MP) Γ (drvTy S ℓ Pt))
+    (hqfK : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) kE = true)
+    (hqfI : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) idxOptE = true)
+    (hqfS : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σE = true)
+    {P : Env Γ → Prop} :
+    PSuppNF ℓ Pt MP w hw0 A P
+      ((prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+        qStart).promoteSlotKC nInst kE idxOptE σE)
+      (fun ρ out =>
+        match out with
+        | .inl (idx', d') =>
+            idx' = idxOptE.eval ρ ∧ d' = σE.eval ρ ∧
+            (kE.eval ρ < nInst → d'.2.2.2.1.length ≤ kE.eval ρ)
+        | .inr (ctx, (idx', d')) =>
+            kE.eval ρ < nInst ∧
+            PromoteSlotKPost S ℓ (kE.eval ρ) (idxOptE.eval ρ) (σE.eval ρ)
+              (.inr (ctx, (idx', d')))) := by
+  have hqfArg : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) (.pair kE (.pair idxOptE σE)) = true := by
+    simp only [qFree, hqfK, hqfI, hqfS, Bool.and_self]
+  dsimp only [prefixSubprogramsHalted]
+  refine psupp_bind (a := .prod .nat (.prod (.opt .nat) (drvTy S ℓ Pt)))
+    (Ra := fun ρ p => p = (kE.eval ρ, (idxOptE.eval ρ, σE.eval ρ)))
+    (pesupp_of_qFree hqfArg fun _ _ => rfl) ?_
+  refine psupp_ite_of_qFree (.lt (.fst .v0) (.nat nInst)) rfl ?_ ?_
+  · refine (promoteSlotKHaltedC_prefixSem S ℓ w hw0 MP A nInst
+      (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)) rfl rfl rfl).conseq
+      (fun _ _ => trivial) fun ρ1 y ⟨⟨_, hpEq⟩, hb⟩ hPost => ?_
+    rcases ρ1 with _ | ⟨⟨k0, idx0, d0⟩, ρ⟩; simp only [envHd_cons, envTl_cons] at hpEq ⊢
+    injection hpEq with hkEq hRest; injection hRest with hIdxEq hdEq; subst hkEq hIdxEq hdEq
+    dsimp only [Expr.eval, Expr.v0, Env.get] at hPost
+    rcases y with ⟨idx', d'⟩ | ⟨ctx, idx', d'⟩
+    · exact ⟨hPost.1, hPost.2.1, fun _ => hPost.2.1 ▸ hPost.2.2⟩
+    · exact ⟨decide_eq_true_eq.mp hb, hPost⟩
+  · refine pesupp_of_qFree rfl fun ρ1 ⟨⟨_, hpEq⟩, hb⟩ => ?_
+    rcases ρ1 with _ | ⟨⟨k0, idx0, d0⟩, ρ⟩; simp only [envHd_cons, envTl_cons] at hpEq ⊢
+    injection hpEq with hkEq hRest; injection hRest with hIdxEq hdEq; subst hkEq hIdxEq hdEq
+    dsimp only [Expr.eval, Expr.v0, Env.get]
+    exact ⟨rfl, rfl, fun h => absurd h (decide_eq_false_iff_not.mp hb)⟩
 
-end PreSemPart
+end LocalStartAndPromote
 
-section PreClosedPart
+/-! ## §3. Stage-1 Closed `handlePre` (`handlePre_closed_sem_and_ansPost`) & `qStart` Bound -/
 
-open scoped BigOperators
-open _root_.MainSecurity (BitCodec RAMWordWindow)
-open _root_.SignalPqxdh (QueryBudget Setup)
-open CryptoVerification.E2E.RAM (ModelPrimArgs SessG)
-open _root_.ReductionDsl (Env Expr Ty atomicSig sidT)
-open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
-open Computational.Proofs.ReductionDsl.OpQuery (qFree)
-open Computational.Proofs.ReductionDsl.OpQueryE2EBij (modelRawTbl)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk (KO)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixAnsOK (prefixQTot)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedPrefixSuppBase (PrefixKiRespLenInv
-  localStartHaltedClampedC_pres_kiRespLen prefixKiStepHaltedC_prefixSem_anyA)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSem (PSuppNF)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSplit (prefixReach1_iff)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD (PrefixExecSigmaTy)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSmSem (MPrimGuardOn)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixStartSem (handlePre_ctl_prefixSem
-  promoteSlotKC_clamped_prefixSem)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (hwPos)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (prefixLiftIface)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd_cons envTl_cons)
+section Stage1Closed
 
-/-! ## §1. Closed Stage-1 `Rp'.init` & `Rp'.resume` (`R_st := PrefixKiRespLenInv`) -/
-
-section ClosedInitAndResume
-
-/-- `qStart ≤ 2 ^ 32 + (prefixQTot b qStart qs + 1)` holds unconditionally from the definition of
-`prefixQTot b qStart qs = b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i`. -/
+/-- `qStart ≤ 2 ^ 32 + (prefixQTot b qStart qs + 1)` unconditionally. -/
 theorem qStart_le_two_pow_32_add_prefixQTot_succ (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) :
     qStart ≤ 2 ^ 32 + (prefixQTot b qStart qs + 1) := by
   change qStart ≤ 2 ^ 32 + ((b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i) + 1)
   omega
 
-end ClosedInitAndResume
+@[expose] def PrefixPreInstLen {S : Setup} {ℓ : ℕ} {Pt : Type} (k nInst : ℕ)
+    (s : (PrefixExecSigmaTy S ℓ Pt).denote) : Prop :=
+  k < nInst → s.1.2.2.2.1.length ≤ k
 
-/-! ## §2. Discharging `PrefixKiPreHyp` & `PrefixCtlPreHyp` at `PrefixKiRespLenInv` -/
-
-section ClosedArms
-
-/-- **Unconditional Stage-1 `.ki` arm discharger (`prefixKiPreHyp_kiRespLen`)**: proves
-`PrefixKiPreHyp ... PrefixKiRespLenInv` for **every** `A : AnsPred` via
-`HaltedPrefixKiSem.prefixKiStepHaltedC_prefixSem_anyA`. -/
-theorem prefixKiPreHyp_kiRespLen {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hw0 : 0 < w)
+@[expose] def PrefixHandlePreSemOK {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hw0 : 0 < w)
     (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart k qTot : ℕ) :
-    PrefixKiPreHyp S ℓ MP w nIO hw0 A b qStart k qTot
-      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) := by
-  intro m hm kq Γ σHE kqE hqfS _hqfKq _hb _ht P _hkqEval hR1 hGs hPreLen hKi ρ hp rs hrs
-  have hu : qTot - (m + 1) ≤ qTot - m := Nat.sub_le_sub_left (Nat.le_succ m) qTot
-  have hStep :=
-    prefixKiStepHaltedC_prefixSem_anyA S ℓ MP w hw0 A
-      (b := b) (qStart := qStart) (u := qTot - (m + 1)) (u' := qTot - m) hu
-      (onlineClampedBudget b) σHE kqE hqfS
-      (fun ρ' hp' =>
-        ⟨((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ')).1 (hR1 ρ' hp')).2.2,
-         hKi ρ' hp',
-         hGs ρ' hp'⟩)
-      ρ hp rs hrs
-  obtain ⟨⟨hInstEq, -⟩, ⟨hStateSem, hKi', hGs'⟩, hAns⟩ := hStep
-  have hPreLen' :
-      PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) rs.2 := by
-    intro hk
-    rw [hInstEq]
-    exact hPreLen ρ hp hk
-  exact ⟨⟨Nat.le_of_lt hm, hStateSem⟩, hGs', hPreLen', hKi', hAns⟩
-
-/-- **Unconditional `PSuppNF` preservation of `PrefixKiRespLenInv` across `prefixCtlPreSubtreeC`**
-(across both `.inl` continue and `.inr` pause outputs, for every `A : AnsPred`). -/
-theorem prefixCtlPreSubtreeC_pres_kiRespLen {Pt : Type} [BitCodec Pt]
-    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w)
-    (A : AnsPred (prefixLiftIface ℓ Pt MP w hw0))
-    (b : QueryBudget) (qStart k : ℕ)
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
-    (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S))
-    (hqfS : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true)
-    {P : Env Γ → Prop}
-    (hKi : ∀ ρ, P ρ → PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt) (σHE.eval ρ).1.2.2.2.2.2.1) :
-    PSuppNF ℓ Pt MP w hw0 A P
-      (prefixCtlPreSubtreeC S ℓ MP b qStart k σHE sidE)
-      (fun _ res =>
+    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ)
+    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
+  let nInst := min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)
+  let J := prefixLiftIface ℓ Pt MP w hw0
+  let Cd := e2eTargetGameCodecSat S ℓ Pt w
+  let cPre : Comp (atomicPureOps ℓ Pt) J [PrefixExecSigmaTy S ℓ Pt, Cd.Q]
+      (.sum (.prod Cd.R (PrefixExecSigmaTy S ℓ Pt))
+        (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt)) (.prod (.opt .nat) (PrefixExecSigmaTy S ℓ Pt)))) :=
+    (haltedPurePrefixRed2Guarded S ℓ MP qep w hw0 b qStart qDR qInst k).handlePre
+  ∀ (m : ℕ), m < qTot →
+    ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
+      PrefixReach1 S ℓ nIO b qStart qTot (m + 1) s → KindGsInv S ℓ s →
+      PrefixPreInstLen k nInst s → R_st s.1.2.2.2.2.2.1 →
+      (BitCodec.encode t).length ≤ nIO →
+      ∀ res ∈ gsupp J A (wireEval cPre (.cons s (.cons (Cd.qenc t) .nil))),
         match res with
-        | .inl (_, s') => PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt) s'.1.2.2.2.2.2.1
-        | .inr (_, (_, s')) => PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt) s'.1.2.2.2.2.2.1) := by
-  unfold prefixCtlPreSubtreeC
+        | .inl (r, s') =>
+          PrefixReach1Sem S ℓ b qStart qTot m s' ∧ KindGsInv S ℓ s' ∧
+          PrefixPreInstLen k nInst s' ∧ R_st s'.1.2.2.2.2.2.1 ∧
+          PrefixHandleAnsPost ℓ (qTot - m) r
+        | .inr (_, (pv, s')) =>
+          PrefixReachPSem S ℓ b qStart qTot t pv s' ∧ KindGsInv S ℓ s' ∧ R_st s'.1.2.2.2.2.2.1
+
+private abbrev PreOutT (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] : Ty (atomicSig ℓ Pt) :=
+  .sum (.prod (Cd0 S ℓ Pt).R (PfxSig S ℓ Pt))
+    (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt)) (.prod (.opt .nat) (PfxSig S ℓ Pt)))
+
+private abbrev PreOutTSat (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ) :
+    Ty (atomicSig ℓ Pt) :=
+  .sum (.prod (CdS S ℓ Pt w).R (PfxSig S ℓ Pt))
+    (.prod (prefixCtxT (ℓ := ℓ) (Pt := Pt)) (.prod (.opt .nat) (PfxSig S ℓ Pt)))
+
+private abbrev PostOutTSat (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ) :
+    Ty (atomicSig ℓ Pt) :=
+  .prod (CdS S ℓ Pt w).R (PfxSig S ℓ Pt)
+
+private theorem qenc_ctl_eq {Pt : Type} [BitCodec Pt] (S : Setup) (ℓ w : ℕ)
+    (cq : BHDRCtlQuery S) : ∃ sv, (CdS S ℓ Pt w).qenc (.inl (.inr cq)) = .inl (.inr sv) :=
+  ⟨_, rfl⟩
+
+private theorem qenc_sm_eq {Pt : Type} [BitCodec Pt] (S : Setup) (ℓ w : ℕ)
+    (i : ℕ) (sq : (SessG ℓ).Domain) :
+    ∃ sm, (CdS S ℓ Pt w).qenc (.inr ⟨i, sq⟩) = .inr sm := by
+  rcases sq with (((_ | _) | _) | _) | _ <;> exact ⟨_, rfl⟩
+
+private abbrev PreResPost {Pt : Type} [BitCodec Pt] (S : Setup) (ℓ : ℕ)
+    (b : QueryBudget) (qStart k qTot m : ℕ) (t : (BhG S ℓ).Domain)
+    (res : (PreOutT S ℓ Pt).denote) : Prop :=
+  let nInst := min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)
+  match res with
+  | .inl (r, s') =>
+    PrefixReach1Sem S ℓ b qStart qTot m s' ∧ KindGsInv S ℓ s' ∧
+    PrefixPreInstLen k nInst s' ∧ PrefixKiRespLenInv s'.1.2.2.2.2.2.1 ∧
+    PrefixHandleAnsPost ℓ (qTot - m) r
+  | .inr (_, (pv, s')) =>
+    PrefixReachPSem S ℓ b qStart qTot t pv s' ∧ KindGsInv S ℓ s' ∧
+    PrefixKiRespLenInv s'.1.2.2.2.2.2.1
+
+private theorem handlePre_ctl_closed {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ nIO w : ℕ) (MP : ModelPrimArgs ℓ Pt) (hWin : RAMWordWindow w)
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
+    (b : QueryBudget) (qStart qTot k m : ℕ) (hm : m < qTot) (ctl : BHDRCtlQuery S)
+    {Γ : List (Ty (atomicSig ℓ Pt))}
+    (σHE : Expr (KO ℓ MP) Γ (PfxSig S ℓ Pt)) (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S))
+    (hqfS : qFree (RTbl ℓ Pt MP) σHE = true) (hqfSid : qFree (RTbl ℓ Pt MP) sidE = true)
+    {P : Env Γ → Prop}
+    (hR1 : ∀ ρ, P ρ → PrefixReach1 S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ))
+    (hGs : ∀ ρ, P ρ → KindGsInv S ℓ (σHE.eval ρ))
+    (hLen : ∀ ρ, P ρ →
+      PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) (σHE.eval ρ))
+    (hKi : ∀ ρ, P ρ → PrefixKiRespLenInv (σHE.eval ρ).1.2.2.2.2.2.1) :
+    PSuppNF ℓ Pt MP w (hwPos hWin) A P
+      (.bind (localStartHaltedClampedC (onlineClampedBudget b) qStart true σHE sidE)
+        (.bind ((prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart).promoteSlotKC
+            (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot))
+            (.nat (min k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot))))
+            (.fst .v0) (.fst (.snd .v0)))
+          (.caseSum .v0
+            (.ret (.inl (.pair (.inl (.inr (.fst .v0))) (.pair (.snd .v0) (.snd (.snd .v2))))))
+            (.ret (.inr (.pair (.fst .v0)
+              (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd (.snd .v2))))))))))
+      (fun _ res => PreResPost S ℓ b qStart k qTot m (.inl (.inr ctl)) res) := by
   let b_on := onlineClampedBudget b
   let nInst := min qStart (min b_on.q_total S.N_send_tot)
-  refine psuppNF_bind
-    (localStartHaltedClampedC_pres_kiRespLen S ℓ MP w hw0 b_on qStart true A σHE sidE hqfS hKi) ?_
-  refine psuppNF_bind
+  let hw0 := hwPos hWin
+  have hu : qTot - (m + 1) ≤ qTot - m := Nat.sub_le_sub_left (Nat.le_succ m) qTot
+  refine psupp_bind (Ra := fun ρ (y : (Ty.prod (.opt .nat) (PfxSig S ℓ Pt)).denote) =>
+      (PrefixStateSem S ℓ b qStart (qTot - m) y.2 ∧ KindGsInv S ℓ y.2 ∧
+        (y.1 = none → y.2.1.2.2.2.1 = (σHE.eval ρ).1.2.2.2.1) ∧
+        (∀ idx, y.1 = some idx →
+          idx = (σHE.eval ρ).1.2.2.2.1.length ∧
+          y.2.1.2.2.2.1.length ≤ (σHE.eval ρ).1.2.2.2.1.length + 1) ∧
+        ((σHE.eval ρ).1.2.2.2.1.length ≤ 2 ^ 32 + (qTot - m) →
+          PrefixHandleAnsPost ℓ (qTot - m) (.inl (.inr y.1)))) ∧
+      PrefixKiRespLenInv y.2.1.2.2.2.2.2.1)
+    (fun ρ hp y hy =>
+      ⟨localStartHaltedClampedC_prefixSem S ℓ w MP hWin hMPrim le_rfl qStart true hu σHE sidE
+          hqfS hqfSid (fun ρ' hp' => ((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) _).1 (hR1 ρ' hp')).2.2)
+          hGs ρ hp y hy,
+       localStartHaltedClampedC_pres_kiRespLen S ℓ MP w hw0 b_on qStart true A σHE sidE hqfS hKi
+          ρ hp y hy⟩) ?_
+  refine psupp_bind
     (promoteSlotKC_clamped_prefixSem S ℓ w hw0 MP A qStart nInst (.nat (min k nInst))
       (.fst .v0) (.fst (.snd .v0)) rfl rfl rfl) ?_
-  refine psuppNF_caseSum .v0 rfl ?_ ?_
-  · refine psuppNF_ret _ rfl fun ρ₃ h => ?_
-    rcases ρ₃ with _ | ⟨⟨idx', d'⟩, _ | ⟨vProm, _ | ⟨yStart, ρ⟩⟩⟩
-    obtain ⟨⟨⟨_, hKiStart⟩, hProm⟩, hEqSum⟩ := h
-    simp only [envHd_cons, envTl_cons] at hKiStart hProm hEqSum ⊢
-    change vProm = .inl (idx', d') at hEqSum
-    subst hEqSum
-    have hd' : d' = yStart.2.1 := hProm.2.1
-    change PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt) d'.2.2.2.2.2.1
-    rw [hd']
-    exact hKiStart
-  · refine psuppNF_ret _ rfl fun ρ₃ h => ?_
-    rcases ρ₃ with _ | ⟨⟨ctx, idx', d'⟩, _ | ⟨vProm, _ | ⟨yStart, ρ⟩⟩⟩
-    obtain ⟨⟨⟨_, hKiStart⟩, hProm⟩, hEqSum⟩ := h
-    simp only [envHd_cons, envTl_cons] at hKiStart hProm hEqSum ⊢
-    change vProm = .inr (ctx, (idx', d')) at hEqSum
-    subst hEqSum
-    have hStEq : d'.2.2.2.2.2.1 = yStart.2.1.2.2.2.2.2.1 := hProm.2.2.2.1
-    change PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt) d'.2.2.2.2.2.1
-    rw [hStEq]
-    exact hKiStart
+  refine psupp_caseSum_of_qFree .v0 rfl ?_ ?_
+  · refine pesupp_of_qFree rfl fun ρ3 h => ?_
+    rcases ρ3 with _ | ⟨⟨idx', d'⟩, _ | ⟨vProm, _ | ⟨yStart, ρ⟩⟩⟩
+    obtain ⟨⟨⟨hP, ⟨hSem1, hGs1, _, _, hAns1⟩, hKi1⟩, hProm⟩, hSum⟩ := h
+    simp only [envHd_cons, envTl_cons] at hP hSem1 hGs1 hAns1 hKi1 hProm hSum ⊢
+    change vProm = .inl (idx', d') at hSum; subst hSum
+    obtain ⟨hIdxEq, hdEq, hPreMin⟩ := hProm; subst hIdxEq hdEq
+    have hInstLen0 : (σHE.eval ρ).1.2.2.2.1.length ≤ qTot - (m + 1) :=
+      ((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) _).1 (hR1 ρ hP)).1.1.2.2.2.1.1
+    refine ⟨⟨Nat.le_of_lt hm, hSem1⟩, hGs1, fun hk => ?_, hKi1, hAns1 (by omega)⟩
+    have hmin : min k nInst = k := Nat.min_eq_left (Nat.le_of_lt hk)
+    have hle := hPreMin (by rw [hmin]; exact hk); rw [hmin] at hle; exact hle
+  · refine pesupp_of_qFree rfl fun ρ3 h => ?_
+    rcases ρ3 with _ | ⟨⟨ctx, idx', d'⟩, _ | ⟨vProm, _ | ⟨yStart, ρ⟩⟩⟩
+    obtain ⟨⟨⟨hP, ⟨hSem1, hGs1, _, hSome1, _⟩, hKi1⟩, hProm⟩, hSum⟩ := h
+    simp only [envHd_cons, envTl_cons] at hP hSem1 hGs1 hSome1 hKi1 hProm hSum ⊢
+    change vProm = .inr (ctx, (idx', d')) at hSum; subst hSum
+    obtain ⟨hltMin, hPost⟩ := hProm
+    have hlt : min k nInst < nInst := hltMin
+    have hk : k < nInst := by omega
+    obtain ⟨hSemP, hGsP, hStEq⟩ := promoteSlotKPost_pres_state (u' := qTot + 1) (by omega) hSem1 hGs1 hPost
+    refine ⟨⟨⟨ctl, rfl⟩, fun idx hidx => ?_, hSemP⟩, hGsP, show PrefixKiRespLenInv _ from hStEq.symm ▸ hKi1⟩
+    rw [hPost.1] at hidx
+    exact (hSome1 idx hidx).1 ▸ Nat.lt_of_le_of_lt (hLen ρ hP hk) hk
 
-/-- **Stage-1 `.ctl` arm discharger (`prefixCtlPreHyp_kiRespLen`)**: combines
-`HaltedPrefixStartSem.handlePre_ctl_prefixSem` with `prefixCtlPreSubtreeC_pres_kiRespLen` under
-`hWin : RAMWordWindow w` and `hMPrim : MPrimGuardOn A`. -/
-theorem prefixCtlPreHyp_kiRespLen {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+private theorem handlePre_closed_for {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
     (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
-    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
-    (b : QueryBudget) (qStart k qTot : ℕ) :
-    PrefixCtlPreHyp S ℓ MP w nIO (hwPos hWin) A b qStart k qTot
-      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) := by
-  intro m hm sid Γ σHE sidE hqfS hqfSid _ht P _hsidEval hR1 hGs hPreLen hKi ρ hp res hres
-  have h1 := handlePre_ctl_prefixSem S ℓ nIO w MP hWin hMPrim b qStart qTot k m hm sid
-    σHE sidE hqfS hqfSid hR1 hGs hPreLen ρ hp res hres
-  have h2 := prefixCtlPreSubtreeC_pres_kiRespLen S ℓ MP w (hwPos hWin) A b qStart k
-    σHE sidE hqfS hKi ρ hp res hres
-  rcases res with ⟨r, s'⟩ | ⟨_, pv, s'⟩
-  · exact ⟨h1.1, h1.2.1, h1.2.2.1, h2, h1.2.2.2⟩
-  · exact ⟨h1.1, h1.2, h2⟩
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (b : QueryBudget) (qStart k qTot : ℕ)
+    (gE : Expr (atomicPureOps ℓ Pt) [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] .bool)
+    (cPre0 : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PreOutTSat S ℓ Pt w))
+    (cKi0 : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
+        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+        PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] (.prod (Cd0 S ℓ Pt).R (PfxSig S ℓ Pt)))
+    (cCtl : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [sidT (ℓ := ℓ) (Pt := Pt) S,
+        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+        PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] (PreOutT S ℓ Pt))
+    (cSm0 : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) ReductionDsl.GhostStT) (PfxSig S ℓ Pt)))
+    (cPre : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PreOutTSat S ℓ Pt w))
+    (hcPre : cPre = .ite gE cPre0 (.ret (.inl (.pair (.inl (.inl (.inl .unit))) (.var .zero)))))
+    (hgEval : ∀ s t, gE.eval (.cons s (.cons ((CdS S ℓ Pt w).qenc t) .nil)) =
+      decide (Bundle32OkProp (S := S) (ℓ := ℓ) t))
+    (hGsupp : ∀ ρ, gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A (wireEval cPre0 ρ) =
+      gsupp (prefixOpIface ℓ Pt MP w (hwPos hWin)) (AnsPred.inl A)
+        (wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin)
+          (.caseSum .v1 (.caseSum .v0 (.bind cKi0 (.ret (.inl .v0))) cCtl)
+            (.bind cSm0 (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))))) ρ))
+    (hKiArm : ∀ m, m < qTot →
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => PrefixStateSem S ℓ b qStart (qTot - (m + 1)) (ev2 ρ) ∧
+          PrefixKiRespLenInv (ev2 ρ).1.2.2.2.2.2.1 ∧ KindGsInv S ℓ (ev2 ρ))
+        cKi0
+        (fun ρ rs =>
+          (rs.2.1.2.2.2.1 = (ev2 ρ).1.2.2.2.1 ∧ rs.2.2 = (ev2 ρ).2) ∧
+          (PrefixStateSem S ℓ b qStart (qTot - m) rs.2 ∧
+            PrefixKiRespLenInv rs.2.1.2.2.2.2.2.1 ∧ KindGsInv S ℓ rs.2) ∧
+          PrefixHandleAnsPost ℓ (qTot - m) rs.1))
+    (hCtlArm : ∀ m, m < qTot → ∀ cq : BHDRCtlQuery S,
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => PrefixReach1 S ℓ nIO b qStart qTot (m + 1) (ev2 ρ) ∧ KindGsInv S ℓ (ev2 ρ) ∧
+          PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) (ev2 ρ) ∧
+          PrefixKiRespLenInv (ev2 ρ).1.2.2.2.2.2.1)
+        cCtl (fun _ res => PreResPost S ℓ b qStart k qTot m (.inl (.inr cq)) res))
+    (hSmSem : ∀ m, m < qTot →
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => PrefixStateSem S ℓ b qStart (qTot - (m + 1)) (ev1 ρ) ∧ KindGsInv S ℓ (ev1 ρ))
+        cSm0
+        (fun ρ y => PrefixStateSem S ℓ b qStart (qTot - m) y.2 ∧ KindGsInv S ℓ y.2 ∧
+          PrefixHandleAnsPost ℓ (qTot - m) (.inr y.1) ∧
+          y.2.1.2.2.2.2.2 = (ev1 ρ).1.2.2.2.2.2))
+    (hSmLen : PSuppNF ℓ Pt MP w (hwPos hWin) A (fun _ => True) cSm0
+        (fun ρ y => y.2.1.2.2.2.1.length ≤ (ev1 ρ).1.2.2.2.1.length)) :
+    ∀ m, m < qTot → ∀ (s : (PfxSig S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
+      PrefixReach1 S ℓ nIO b qStart qTot (m + 1) s → KindGsInv S ℓ s →
+      PrefixPreInstLen k (min qStart (min (onlineClampedBudget b).q_total S.N_send_tot)) s →
+      PrefixKiRespLenInv s.1.2.2.2.2.2.1 → (BitCodec.encode t).length ≤ nIO →
+      ∀ res ∈ gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A
+        (wireEval cPre (.cons s (.cons ((CdS S ℓ Pt w).qenc t) .nil))),
+        PreResPost S ℓ b qStart k qTot m t res := by
+  intro m hm s t hs hGs hPreLen hKi _ res hres; subst hcPre
+  dsimp only [wireEval] at hres; rw [hgEval s t] at hres
+  by_cases hb : Bundle32OkProp t
+  · simp only [decide_eq_true hb, ↓reduceIte] at hres
+    rw [hGsupp, lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v1 _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v0 _ _ rfl] at hres
+    have hSem1 := ((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) s).1 hs).2
+    rcases t with (kq | cq) | ⟨i, sq⟩
+    · let ρk : Env [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
+          .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+          PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] :=
+        .cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+          (.cons s (.cons (.inl (.inl (keyIndQenc kq))) .nil)))
+      obtain ⟨rs0, hrs0, hret⟩ := mem_gsupp_bind
+        (oa := wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cKi0) ρk) hres
+      obtain rfl := eq_of_mem_gsupp_retW (AnsPred.inl A) hret
+      obtain ⟨⟨hInstEq, -⟩, ⟨hStateSem, hKi', hGs'⟩, hAns⟩ :=
+        hKiArm m hm ρk ⟨hSem1.2, hKi, hGs⟩ rs0 hrs0
+      exact ⟨⟨Nat.le_of_lt hm, hStateSem⟩, hGs', fun hk => hInstEq ▸ hPreLen hk, hKi', hAns⟩
+    · obtain ⟨sv, hsv⟩ := qenc_ctl_eq (Pt := Pt) S ℓ w cq; rw [hsv] at hres
+      exact hCtlArm m hm cq
+        (.cons sv (.cons (.inr sv) (.cons s (.cons (.inl (.inr sv)) .nil))))
+        ⟨hs, hGs, hPreLen, hKi⟩ res hres
+    · obtain ⟨sm, hsm⟩ := qenc_sm_eq (Pt := Pt) S ℓ w i sq; rw [hsm] at hres
+      let ρs : Env [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] :=
+        .cons sm (.cons s (.cons (.inr sm) .nil))
+      obtain ⟨y, hy, hret⟩ := mem_gsupp_bind
+        (oa := wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cSm0) ρs) hres
+      obtain rfl := eq_of_mem_gsupp_retW (AnsPred.inl A) hret
+      obtain ⟨hStateNext, hGsNext, hAnsNext, hTailEq⟩ := hSmSem m hm ρs ⟨hSem1.2, hGs⟩ y hy
+      have hLenLe := hSmLen ρs trivial y hy
+      have hStEq : y.2.1.2.2.2.2.2.1 = s.1.2.2.2.2.2.1 := congrArg Prod.fst hTailEq
+      exact ⟨⟨Nat.le_of_lt hm, hStateNext⟩, hGsNext, fun hk => hLenLe.trans (hPreLen hk),
+        show PrefixKiRespLenInv _ from hStEq.symm ▸ hKi, hAnsNext⟩
+  · simp only [decide_eq_false hb, Bool.false_eq_true, ↓reduceIte] at hres
+    obtain rfl := mem_gsupp_pure hres
+    exact ⟨((prefixReach1_iff S ℓ nIO b qStart qTot (m + 1) s).1 hs).2.mono (Nat.le_succ m),
+      hGs, hPreLen, hKi, prefixHandleAnsPost_guard_dflt ℓ (qTot - m)⟩
 
-end ClosedArms
+private theorem liftC_reSamp_eq {Pt : Type} [BitCodec Pt]
+    (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw0 : 0 < w)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ t)
+    (A0 : AnsPred (prefixOpIface ℓ Pt MP w hw0)) (ρ : Env Γ) :
+    let I_rs := reSampI (e2eSessionTargetIface ℓ Pt) (e2eSessionReSampFn ℓ Pt w hw0)
+    gsupp (withOpQ I_rs (modelE ℓ Pt (SessG ℓ)) (RTbl ℓ Pt MP) (noStbl I_rs)) A0
+      (wireEval (liftC I_rs (modelE ℓ Pt (SessG ℓ)) (RTbl ℓ Pt MP) (noStbl I_rs)
+        (reSampC (e2eSessionReSampFn ℓ Pt w hw0) c)) ρ) =
+    gsupp (prefixOpIface ℓ Pt MP w hw0) A0
+      (wireEval (lowerPrefixOpC ℓ Pt MP w hw0 c) ρ) := rfl
 
-/-! ## §3. Closed Stage-1 `Rp'.handlePre` & `ShortAnsAt ∧ BhAnsWordWFSat` Corollaries -/
-
-section ClosedHandlePre
-
-/-- **Closed Stage-1 `Rp'.handlePre` semantic & answer closer (`handlePre_closed_sem_and_ansPost`)**
-with **zero** arm hypotheses (requiring only `MPrimGuardOn A` and `qTot ≤ 2 ^ 144`). -/
+/-- Closed Stage-1 `Rp'.handlePre` semantic & answer closer (zero arm hypotheses). -/
 theorem handlePre_closed_sem_and_ansPost {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
     (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hWin : RAMWordWindow w)
     {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
-    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ)
-    (hu144 : qTot ≤ 2 ^ 144) :
+    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ) (hu144 : qTot ≤ 2 ^ 144) :
     PrefixHandlePreSemOK S ℓ MP qep w nIO (hwPos hWin) A b qStart qDR qInst k qTot
-      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) :=
-  handlePre_sem_and_ansPost_of_arms S ℓ MP qep w nIO hWin hMPrim b qStart qDR qInst k qTot hu144
-    (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt))
-    (prefixKiPreHyp_kiRespLen S ℓ MP w nIO (hwPos hWin) A b qStart k qTot)
-    (prefixCtlPreHyp_kiRespLen S ℓ MP w nIO hWin hMPrim b qStart k qTot)
+      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) := by
+  let hw0 := hwPos hWin; let b_on := onlineClampedBudget b
+  let nInst := min qStart (min b_on.q_total S.N_send_tot)
+  let subs0 := prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart
+  let R_orig := (redsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K qep MP.sp.decT MP.sp.encT
+    b qStart qDR qInst).prefixRed k
+  let R0_sat := withCodec2Sat w (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_orig)
+  let Γ0 := [PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q]
+  let KQ := keyIndQT (ℓ := ℓ) (Pt := Pt) S; let SID := sidT (ℓ := ℓ) (Pt := Pt) S
+  let SMQ : Ty (atomicSig ℓ Pt) := .prod .nat (smQT (ℓ := ℓ) (Pt := Pt))
+  let cKi0 := prefixKiStepHaltedC subs0 b_on (Γ := KQ :: .sum KQ SID :: Γ0) .v2 .v0
+  let cCtl : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) (SID :: .sum KQ SID :: Γ0) (PreOutT S ℓ Pt) :=
+    .bind (localStartHaltedClampedC (S := S) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+      (decT := MP.sp.decT) (encT := MP.sp.encT) b_on qStart true .v2 .v0)
+      (.bind (subs0.promoteSlotKC nInst (.nat (min k nInst)) (.fst .v0) (.fst (.snd .v0)))
+        (.caseSum .v0
+          (.ret (.inl (.pair (.inl (.inr (.fst .v0))) (.pair (.snd .v0) (.snd (.snd .v2))))))
+          (.ret (.inr (.pair (.fst .v0)
+            (.pair (.fst (.snd .v0)) (.pair (.snd (.snd .v0)) (.snd (.snd .v2)))))))))
+  let cSm0 := haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
+    b_on qStart qInst qep (Γ := SMQ :: Γ0) .v1 (.fst .v0) (.snd .v0)
+  have hPreEq : R_orig.handlePre =
+      .caseSum .v1 (.caseSum .v0 (.bind cKi0 (.ret (.inl .v0))) cCtl)
+        (.bind cSm0 (.ret (.inl (.pair (.inr (.fst .v0)) (.snd .v0))))) := rfl
+  let cPre : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w hw0)
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PreOutTSat S ℓ Pt w) :=
+    (haltedPurePrefixRed2Guarded S ℓ MP qep w hw0 b qStart qDR qInst k).handlePre
+  intro m hm s t hR1 hGs hPreLen hKi ht res hres
+  have h := handlePre_closed_for S ℓ MP w nIO hWin b qStart k qTot
+    (qEncBundle32OkPureE S ℓ Pt (σ := PfxSig S ℓ Pt))
+    (haltedPurePrefixRed2Sat S ℓ MP qep w hw0 b qStart qDR qInst k).handlePre
+    cKi0 cCtl cSm0 cPre rfl
+    (fun s t => qEncBundle32OkPureE_eval (Pt := Pt) S ℓ w (σ := PfxSig S ℓ Pt) s t)
+    (fun ρ =>
+      ((gsupp_liftPureRed2_handlePre (W := SessG ℓ) MP R0_sat A ρ).trans
+        (liftC_reSamp_eq ℓ MP w hw0 R_orig.handlePre (AnsPred.inl A) ρ)).trans
+        (congrArg (fun c => gsupp (prefixOpIface ℓ Pt MP w hw0) (AnsPred.inl A)
+          (wireEval (lowerPrefixOpC ℓ Pt MP w hw0 c) ρ)) hPreEq))
+    (fun m hm =>
+      prefixKiStepHaltedC_prefixSem_anyA S ℓ MP w hw0 A (b := b) (qStart := qStart)
+        (u := qTot - (m + 1)) (u' := qTot - m) (Nat.sub_le_sub_left (Nat.le_succ m) qTot)
+        b_on .v2 .v0 rfl (fun _ h => h))
+    (fun m hm cq =>
+      handlePre_ctl_closed S ℓ nIO w MP hWin hMPrim b qStart qTot k m hm cq
+        (Γ := SID :: .sum KQ SID :: Γ0) .v2 .v0 rfl rfl
+        (P := fun ρ => PrefixReach1 S ℓ nIO b qStart qTot (m + 1) (ev2 ρ) ∧ KindGsInv S ℓ (ev2 ρ) ∧
+          PrefixPreInstLen k nInst (ev2 ρ) ∧ PrefixKiRespLenInv (ev2 ρ).1.2.2.2.2.2.1)
+        (fun _ h => h.1) (fun _ h => h.2.1) (fun _ h => h.2.2.1) (fun _ h => h.2.2.2))
+    (fun m hm => by
+      have hu_add : qTot - (m + 1) + 1 = qTot - m := by omega
+      have h1 := haltedStepLocalSm_prefixSmSem S ℓ MP qep w hWin hMPrim b qStart qInst
+        (qTot - (m + 1)) (by omega) (Γ := SMQ :: Γ0) .v1 (.fst .v0) (.snd .v0) rfl rfl rfl
+        (P := fun ρ' => PrefixStateSem S ℓ b qStart (qTot - (m + 1)) (ev1 ρ') ∧ KindGsInv S ℓ (ev1 ρ'))
+        (fun _ h => h.1) (fun _ h => h.2)
+      rwa [hu_add] at h1)
+    (haltedStepLocalSmGenC_insts_len_le S ℓ MP w hw0 A b_on qStart qInst qep
+      (Γ := SMQ :: Γ0) .v1 (.fst .v0) (.snd .v0) rfl rfl rfl (fun _ => True))
+    m hm s t hR1 hGs hPreLen hKi ht res hres
+  rcases res with ⟨r, s'⟩ | ⟨_, pv, s'⟩ <;> exact h
 
-end ClosedHandlePre
+end Stage1Closed
 
-end PreClosedPart
+/-! ## §4. Stage-2 Closed `handlePost` Arms & Reach/Answer Closers -/
+
+section Stage2Closed
+
+@[expose] def PrefixKiPostArm {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
+    (b : QueryBudget) (qStart qTot : ℕ)
+    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
+  MPrimGuardOn A → ∀ m, m < qTot →
+  ∀ {Γ : List (Ty (atomicSig ℓ Pt))}
+    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
+    (kqE : Expr (KO ℓ MP) Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S)),
+    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true →
+    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) kqE = true →
+  ∀ kq : KeyIndQuery S,
+    PSuppNF ℓ Pt MP w (hwPos hWin) A
+      (fun ρ => kqE.eval ρ = keyIndQenc kq ∧ Bundle32OkProp (S := S) (ℓ := ℓ) (.inl (.inl kq)) ∧
+        (BitCodec.encode (Sum.inl (Sum.inl kq) : (BhG S ℓ).Domain)).length ≤ nIO ∧
+        PrefixReach2 S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ) ∧ KindGsInv S ℓ (σHE.eval ρ) ∧
+        R_st (σHE.eval ρ).1.2.2.2.2.2.1)
+      (prefixKiStepHaltedC
+        (prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart)
+        (onlineClampedBudget b) σHE kqE)
+      (fun _ rs => PrefixReach2Sem S ℓ b qStart qTot m rs.2 ∧ KindGsInv S ℓ rs.2 ∧
+        R_st rs.2.1.2.2.2.2.2.1 ∧
+        PrefixHandleAnsPost ℓ (Pt := Pt) (qTot + 1 + (qTot - m)) rs.1)
+
+@[expose] def PrefixStartPostArm {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
+    (b : QueryBudget) (qStart qTot : ℕ)
+    (R_st : (liftTy (Pt := Pt) (e2eKeyIndStateTy ℓ S)).denote → Prop) : Prop :=
+  MPrimGuardOn A → ∀ m, m < qTot →
+  ∀ {Γ : List (Ty (atomicSig ℓ Pt))}
+    (σHE : Expr (KO ℓ MP) Γ (PrefixExecSigmaTy S ℓ Pt))
+    (sidE : Expr (KO ℓ MP) Γ (sidT (ℓ := ℓ) (Pt := Pt) S)),
+    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) σHE = true →
+    qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) sidE = true →
+    PSuppNF ℓ Pt MP w (hwPos hWin) A
+      (fun ρ => PrefixReach2 S ℓ nIO b qStart qTot (m + 1) (σHE.eval ρ) ∧
+        KindGsInv S ℓ (σHE.eval ρ) ∧ R_st (σHE.eval ρ).1.2.2.2.2.2.1)
+      (localStartHaltedClampedC (S := S) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+        (decT := MP.sp.decT) (encT := MP.sp.encT) (onlineClampedBudget b) qStart false σHE sidE)
+      (fun _ y => PrefixReach2Sem S ℓ b qStart qTot m y.2 ∧ KindGsInv S ℓ y.2 ∧
+        R_st y.2.1.2.2.2.2.2.1 ∧
+        PrefixHandleAnsPost ℓ (Pt := Pt) (qTot + 1 + (qTot - m)) (.inl (.inr y.1)))
+
+theorem prefixKiPostArm_kiRespLen {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
+    (b : QueryBudget) (qStart qTot : ℕ) :
+    PrefixKiPostArm S ℓ MP w nIO hWin A b qStart qTot
+      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) := by
+  intro _ m hm Γ σHE kqE hqS _ kq ρ hp y hy
+  have hK := prefixKiStepHaltedC_prefixSem_anyA S ℓ MP w (hwPos hWin) A (b := b) (qStart := qStart)
+    (u := qTot + 1 + (qTot - (m + 1))) (u' := qTot + 1 + (qTot - m)) (by omega) _ σHE kqE hqS
+    (P := fun ρ' => ρ' = ρ) (fun ρ' hρ' => by
+      subst hρ'
+      exact ⟨((prefixReach2_iff S ℓ nIO b qStart qTot (m + 1) _).1 hp.2.2.2.1).2.2,
+        hp.2.2.2.2.2, hp.2.2.2.2.1⟩) ρ rfl y hy
+  exact ⟨⟨Nat.le_of_lt hm, hK.2.1.1⟩, hK.2.1.2.2, hK.2.1.2.1, hK.2.2⟩
+
+theorem prefixStartPostArm_kiRespLen {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
+    (b : QueryBudget) (qStart qTot : ℕ) :
+    PrefixStartPostArm S ℓ MP w nIO hWin A b qStart qTot
+      (PrefixKiRespLenInv (S := S) (ℓ := ℓ) (Pt := Pt)) := by
+  intro hMPrim m hm Γ σHE sidE hqS hqSid ρ hp y hy
+  have hR2 := (prefixReach2_iff S ℓ nIO b qStart qTot (m + 1) _).1 hp.1
+  have hSt := localStartHaltedClampedC_prefixSem S ℓ w MP hWin hMPrim le_rfl qStart false
+    (u := qTot + 1 + (qTot - (m + 1))) (u' := qTot + 1 + (qTot - m)) (by omega)
+    σHE sidE hqS hqSid (P := fun ρ' => ρ' = ρ)
+    (fun ρ' hρ' => by subst hρ'; exact hR2.2.2) (fun ρ' hρ' => by subst hρ'; exact hp.2.1)
+    ρ rfl y hy
+  have hKi := localStartHaltedClampedC_pres_kiRespLen S ℓ MP w (hwPos hWin)
+    (onlineClampedBudget b) qStart false A σHE sidE hqS (P := fun ρ' => ρ' = ρ)
+    (fun ρ' hρ' => by subst hρ'; exact hp.2.2) ρ rfl y hy
+  have hInstLen : (σHE.eval ρ).1.2.2.2.1.length ≤ qTot + 1 + (qTot - (m + 1)) := hR2.1.1.2.2.2.1.1
+  exact ⟨⟨Nat.le_of_lt hm, hSt.1⟩, hSt.2.1, hKi, hSt.2.2.2.2 (by omega)⟩
+
+private abbrev PostLoopOK {Pt : Type} [BitCodec Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (b : QueryBudget) (qStart qTot : ℕ)
+    (A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin)))
+    (cPost : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PostOutTSat S ℓ Pt w)) : Prop :=
+  ∀ m, m < qTot → ∀ (s : (PfxSig S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
+    PrefixReach2 S ℓ nIO b qStart qTot (m + 1) s → KindGsInv S ℓ s →
+    PrefixKiRespLenInv s.1.2.2.2.2.2.1 → (BitCodec.encode t).length ≤ nIO →
+    ∀ rs ∈ gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A
+      (wireEval cPost (.cons s (.cons ((CdS S ℓ Pt w).qenc t) .nil))),
+      PrefixReach2Sem S ℓ b qStart qTot m rs.2 ∧ KindGsInv S ℓ rs.2 ∧
+      PrefixKiRespLenInv rs.2.1.2.2.2.2.2.1 ∧
+      (PrefixSessHonestAns A → 2 * qTot + 4 < 2 ^ (w - 32) →
+        ShortAnsAt (BhG S ℓ) (bhAnsBudgetTight S ℓ) t ((CdS S ℓ Pt w).rdec t rs.1) ∧
+        BhAnsWordWFSat w S ℓ t ((CdS S ℓ Pt w).rdec t rs.1))
+
+private theorem handlePost_closed_for {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w nIO : ℕ) (hWin : RAMWordWindow w)
+    (b : QueryBudget) (qStart qTot kCut : ℕ)
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))}
+    (gE : Expr (atomicPureOps ℓ Pt) [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] .bool)
+    (cPost0 : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PostOutTSat S ℓ Pt w))
+    (cKi : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [keyIndQT (ℓ := ℓ) (Pt := Pt) S,
+        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+        PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] (.prod (Cd0 S ℓ Pt).R (PfxSig S ℓ Pt)))
+    (cStart : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [sidT (ℓ := ℓ) (Pt := Pt) S,
+        .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+        PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] (.prod (.opt .nat) (PfxSig S ℓ Pt)))
+    (cExt : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) ReductionDsl.GhostStT) (drvTy S ℓ Pt)))
+    (cLoc : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt)
+      [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) ReductionDsl.GhostStT) (PfxSig S ℓ Pt)))
+    (cPost : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PostOutTSat S ℓ Pt w))
+    (hcPost : cPost = .ite gE cPost0 (.ret (.pair (.inl (.inl (.inl .unit))) (.var .zero))))
+    (hgEval : ∀ s t, gE.eval (.cons s (.cons ((CdS S ℓ Pt w).qenc t) .nil)) =
+      decide (Bundle32OkProp (S := S) (ℓ := ℓ) t))
+    (hGsupp : ∀ ρ, gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A (wireEval cPost0 ρ) =
+      gsupp (prefixOpIface ℓ Pt MP w (hwPos hWin)) (AnsPred.inl A)
+        (wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin)
+          (.caseSum .v1
+            (.caseSum .v0 cKi (.bind cStart (.ret (.pair (.inl (.inr (.fst .v0))) (.snd .v0)))))
+            (.ite (.eqN (.fst .v0) (.nat kCut))
+              (.bind cExt (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))
+              (.bind cLoc (.ret (.pair (.inr (.fst .v0)) (.snd .v0))))))) ρ))
+    (hKiArm : ∀ m, m < qTot → ∀ kq : KeyIndQuery S,
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => ev0 ρ = keyIndQenc kq ∧ Bundle32OkProp (S := S) (ℓ := ℓ) (.inl (.inl kq)) ∧
+          (BitCodec.encode (Sum.inl (Sum.inl kq) : (BhG S ℓ).Domain)).length ≤ nIO ∧
+          PrefixReach2 S ℓ nIO b qStart qTot (m + 1) (ev2 ρ) ∧ KindGsInv S ℓ (ev2 ρ) ∧
+          PrefixKiRespLenInv (ev2 ρ).1.2.2.2.2.2.1)
+        cKi
+        (fun _ rs => PrefixReach2Sem S ℓ b qStart qTot m rs.2 ∧ KindGsInv S ℓ rs.2 ∧
+          PrefixKiRespLenInv rs.2.1.2.2.2.2.2.1 ∧
+          PrefixHandleAnsPost ℓ (qTot + 1 + (qTot - m)) rs.1))
+    (hStartArm : ∀ m, m < qTot →
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => PrefixReach2 S ℓ nIO b qStart qTot (m + 1) (ev2 ρ) ∧ KindGsInv S ℓ (ev2 ρ) ∧
+          PrefixKiRespLenInv (ev2 ρ).1.2.2.2.2.2.1)
+        cStart
+        (fun _ y => PrefixReach2Sem S ℓ b qStart qTot m y.2 ∧ KindGsInv S ℓ y.2 ∧
+          PrefixKiRespLenInv y.2.1.2.2.2.2.2.1 ∧
+          PrefixHandleAnsPost ℓ (qTot + 1 + (qTot - m)) (.inl (.inr y.1))))
+    (hExtDrv : PSuppNF ℓ Pt MP w (hwPos hWin) A (fun _ => True) cExt
+      (fun ρ y => ExtSmDrvPost (ev1 ρ).1 y.2))
+    (hExtHon : PrefixSessHonestAns A → ∀ (t : (BhG S ℓ).Domain),
+      PSuppNF ℓ Pt MP w (hwPos hWin) A (fun _ => True) cExt
+        (fun _ y => ShortAnsAt (BhG S ℓ) (bhAnsBudgetTight S ℓ) t ((CdS S ℓ Pt w).rdec t (.inr y.1)) ∧
+          BhAnsWordWFSat w S ℓ t ((CdS S ℓ Pt w).rdec t (.inr y.1))))
+    (hLocArm : ∀ m, m < qTot →
+      PSuppNF ℓ Pt MP w (hwPos hWin) A
+        (fun ρ => PrefixStateSem S ℓ b qStart (qTot + 1 + (qTot - (m + 1))) (ev1 ρ) ∧
+          KindGsInv S ℓ (ev1 ρ))
+        cLoc
+        (fun ρ y => PrefixStateSem S ℓ b qStart (qTot + 1 + (qTot - m)) y.2 ∧ KindGsInv S ℓ y.2 ∧
+          PrefixHandleAnsPost ℓ (qTot + 1 + (qTot - m)) (.inr y.1) ∧
+          y.2.1.2.2.2.2.2 = (ev1 ρ).1.2.2.2.2.2)) :
+    PostLoopOK S ℓ MP w nIO hWin b qStart qTot A cPost := by
+  intro m hm s t hR2 hGs hKi hLen rs hrs; subst hcPost
+  have hSem := ((prefixReach2_iff S ℓ nIO b qStart qTot (m + 1) s).1 hR2).2.2
+  have hAns : ∀ r, PrefixHandleAnsPost ℓ (Pt := Pt) (qTot + 1 + (qTot - m)) r →
+      2 * qTot + 4 < 2 ^ (w - 32) →
+      ShortAnsAt (BhG S ℓ) (bhAnsBudgetTight S ℓ) t ((CdS S ℓ Pt w).rdec t r) ∧
+      BhAnsWordWFSat w S ℓ t ((CdS S ℓ Pt w).rdec t r) :=
+    fun r hr hW => bhAns_of_prefixHandleAnsPost S ℓ w _ hWin (by omega) t r hr
+  dsimp only [wireEval] at hrs; rw [hgEval s t] at hrs
+  by_cases hb : Bundle32OkProp t
+  · simp only [decide_eq_true hb, ↓reduceIte] at hrs
+    rw [hGsupp, lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v1 _ _ rfl,
+      lowerPrefixOpC_caseSum_of_qFree ℓ Pt MP w (hwPos hWin) .v0 _ _ rfl,
+      lowerPrefixOpC_ite_of_qFree ℓ Pt MP w (hwPos hWin) (.eqN (.fst .v0) (.nat kCut)) _ _ rfl] at hrs
+    rcases t with (kq | cq) | ⟨i, sq⟩
+    · obtain ⟨h1, h2, h3, h4⟩ := hKiArm m hm kq
+        (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+          (.cons s (.cons (.inl (.inl (keyIndQenc kq))) .nil))))
+        ⟨rfl, hb, hLen, hR2, hGs, hKi⟩ rs hrs
+      exact ⟨h1, h2, h3, fun _ hW => hAns _ h4 hW⟩
+    · obtain ⟨sv, hsv⟩ := qenc_ctl_eq (Pt := Pt) S ℓ w cq; rw [hsv] at hrs
+      let ρc : Env [sidT (ℓ := ℓ) (Pt := Pt) S,
+          .sum (keyIndQT (ℓ := ℓ) (Pt := Pt) S) (sidT (ℓ := ℓ) (Pt := Pt) S),
+          PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] :=
+        .cons sv (.cons (.inr sv) (.cons s (.cons (.inl (.inr sv)) .nil)))
+      obtain ⟨y, hy, hv⟩ := mem_gsupp_bind
+        (oa := wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cStart) ρc) hrs
+      obtain rfl := eq_of_mem_gsupp_retW (AnsPred.inl A) hv
+      obtain ⟨h1, h2, h3, h4⟩ := hStartArm m hm ρc ⟨hR2, hGs, hKi⟩ y hy
+      exact ⟨h1, h2, h3, fun _ hW => hAns _ h4 hW⟩
+    · obtain ⟨sm, hsm⟩ := qenc_sm_eq (Pt := Pt) S ℓ w i sq; rw [hsm] at hrs
+      let ρs : Env [.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q] :=
+        .cons sm (.cons s (.cons (.inr sm) .nil))
+      have hp : rs ∈ gsupp (prefixOpIface ℓ Pt MP w (hwPos hWin)) (AnsPred.inl A)
+          (wireEval (Comp.ite (.eqN (.fst .v0) (.nat kCut))
+            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin)
+              (.bind cExt (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2))))))
+            (lowerPrefixOpC ℓ Pt MP w (hwPos hWin)
+              (.bind cLoc (.ret (.pair (.inr (.fst .v0)) (.snd .v0)))))) ρs) := hrs
+      dsimp only [wireEval] at hp; split at hp
+      · obtain ⟨y, hy, hv⟩ := mem_gsupp_bind
+          (oa := wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cExt) ρs) hp
+        obtain rfl := eq_of_mem_gsupp_retW (AnsPred.inl A) hv
+        have hPost : ExtSmDrvPost s.1 y.2 := hExtDrv ρs trivial y hy
+        have hPres := extSmDrvPost_preserves (nIO := nIO) (b := b) (qStart := qStart)
+          (u := qTot + 1 + (qTot - (m + 1))) (u' := qTot + 1 + (qTot - m)) (by omega) hPost
+        have hdrv : y.2.2.2.2.2.2.1 = s.1.2.2.2.2.2.1 := congrArg Prod.fst hPost.2.2.2.2.1
+        exact ⟨⟨by omega, hPres.1 hSem⟩, hPres.2.1 hGs,
+          show PrefixKiRespLenInv _ from hdrv.symm ▸ hKi, fun hHon _ => hExtHon hHon _ ρs trivial y hy⟩
+      · obtain ⟨y, hy, hv⟩ := mem_gsupp_bind
+          (oa := wireEval (lowerPrefixOpC ℓ Pt MP w (hwPos hWin) cLoc) ρs) hp
+        obtain rfl := eq_of_mem_gsupp_retW (AnsPred.inl A) hv
+        obtain ⟨hL1, hL2, hL3, hL4⟩ := hLocArm m hm ρs ⟨hSem, hGs⟩ y hy
+        have hdrv : y.2.1.2.2.2.2.2.1 = s.1.2.2.2.2.2.1 := congrArg Prod.fst hL4
+        exact ⟨⟨by omega, hL1⟩, hL2, show PrefixKiRespLenInv _ from hdrv.symm ▸ hKi,
+          fun _ hW => hAns _ hL3 hW⟩
+  · simp only [decide_eq_false hb, Bool.false_eq_true, ↓reduceIte] at hrs
+    obtain rfl := mem_gsupp_pure hrs
+    exact ⟨⟨by omega, prefixStateSem_mono (by omega) hSem⟩, hGs, hKi,
+      fun _ hW => hAns _ (prefixHandleAnsPost_guard_dflt ℓ _) hW⟩
+
+private theorem handlePost_closed_core {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hWin : RAMWordWindow w)
+    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ) (hu144 : 2 * qTot + 2 ≤ 2 ^ 144)
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A) :
+    PostLoopOK S ℓ MP w nIO hWin b qStart qTot A
+      (haltedPurePrefixRed2Guarded S ℓ MP qep w (hwPos hWin) b qStart qDR qInst k).handlePost := by
+  let hw0 := hwPos hWin; let b_on := onlineClampedBudget b
+  let nInst := min qStart (min b_on.q_total S.N_send_tot)
+  let subs0 := prefixSubprogramsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart
+  let R_orig := (redsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K qep MP.sp.decT MP.sp.encT
+    b qStart qDR qInst).prefixRed k
+  let R0_sat := withCodec2Sat w (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_orig)
+  let Γ0 := [PfxSig S ℓ Pt, (Cd0 S ℓ Pt).Q]
+  let KQ := keyIndQT (ℓ := ℓ) (Pt := Pt) S; let SID := sidT (ℓ := ℓ) (Pt := Pt) S
+  let SMQ : Ty (atomicSig ℓ Pt) := .prod .nat (smQT (ℓ := ℓ) (Pt := Pt))
+  let cKi := prefixKiStepHaltedC subs0 b_on (Γ := KQ :: .sum KQ SID :: Γ0) .v2 .v0
+  let cStart := localStartHaltedClampedC (S := S) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+    (decT := MP.sp.decT) (encT := MP.sp.encT) b_on qStart false (Γ := SID :: .sum KQ SID :: Γ0) .v2 .v0
+  let cExt := extSmStepHaltedC (S := S) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+    (decT := MP.sp.decT) (encT := MP.sp.encT) b_on nInst (Γ := SMQ :: Γ0)
+    (.nat (min k nInst)) (.fst .v1) (.snd .v0)
+  let cLoc := haltedStepLocalSmGenC (stOps ℓ MP) (e2eSessionTargetIface ℓ Pt) rfl
+    b_on qStart qInst qep (Γ := SMQ :: Γ0) .v1 (.fst .v0) (.snd .v0)
+  have hPostEq : R_orig.handlePost =
+      .caseSum .v1
+        (.caseSum .v0 cKi (.bind cStart (.ret (.pair (.inl (.inr (.fst .v0))) (.snd .v0)))))
+        (.ite (.eqN (.fst .v0) (.nat (min k nInst)))
+          (.bind cExt (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))
+          (.bind cLoc (.ret (.pair (.inr (.fst .v0)) (.snd .v0))))) := rfl
+  let cPost : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w hw0)
+      [PfxSig S ℓ Pt, (CdS S ℓ Pt w).Q] (PostOutTSat S ℓ Pt w) :=
+    (haltedPurePrefixRed2Guarded S ℓ MP qep w hw0 b qStart qDR qInst k).handlePost
+  exact handlePost_closed_for S ℓ MP w nIO hWin b qStart qTot (min k nInst)
+    (qEncBundle32OkPureE S ℓ Pt (σ := PfxSig S ℓ Pt))
+    (haltedPurePrefixRed2Sat S ℓ MP qep w hw0 b qStart qDR qInst k).handlePost
+    cKi cStart cExt cLoc cPost rfl
+    (fun s t => qEncBundle32OkPureE_eval (Pt := Pt) S ℓ w (σ := PfxSig S ℓ Pt) s t)
+    (fun ρ =>
+      (((gsupp_liftPureRed2_phases (W := SessG ℓ) MP R0_sat A).2.2.2.2.1 ρ).trans
+        (liftC_reSamp_eq ℓ MP w hw0 R_orig.handlePost (AnsPred.inl A) ρ)).trans
+        (congrArg (fun c => gsupp (prefixOpIface ℓ Pt MP w hw0) (AnsPred.inl A)
+          (wireEval (lowerPrefixOpC ℓ Pt MP w hw0 c) ρ)) hPostEq))
+    (fun m hm kq => prefixKiPostArm_kiRespLen S ℓ MP w nIO hWin A b qStart qTot hMPrim m hm .v2 .v0 rfl rfl kq)
+    (fun m hm => prefixStartPostArm_kiRespLen S ℓ MP w nIO hWin A b qStart qTot hMPrim m hm .v2 .v0 rfl rfl)
+    (extSmStepHaltedC_drvPost A b_on nInst _ _ _ rfl rfl rfl)
+    (fun hHon t => extSmStepHaltedC_honest_resp S ℓ w MP hWin hHon t b_on nInst _ _ _ rfl rfl rfl)
+    (fun m hm => by
+      have hu_add : qTot + 1 + (qTot - (m + 1)) + 1 = qTot + 1 + (qTot - m) := by omega
+      have hLoc' := haltedStepLocalSm_prefixSmSem S ℓ MP qep w hWin hMPrim b qStart qInst
+        (qTot + 1 + (qTot - (m + 1))) (by omega) (Γ := SMQ :: Γ0)
+        .v1 (.fst .v0) (.snd .v0) rfl rfl rfl
+        (P := fun ρ => PrefixStateSem S ℓ b qStart (qTot + 1 + (qTot - (m + 1))) (ev1 ρ) ∧
+          KindGsInv S ℓ (ev1 ρ))
+        (fun _ h => h.1) (fun _ h => h.2)
+      rwa [hu_add] at hLoc')
+
+theorem handlePost_closed_reach2Sem {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hWin : RAMWordWindow w)
+    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ) (hu144 : 2 * qTot + 2 ≤ 2 ^ 144)
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A) :
+    let cPost : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+        [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q]
+        (.prod (e2eTargetGameCodecSat S ℓ Pt w).R (PrefixExecSigmaTy S ℓ Pt)) :=
+      (haltedPurePrefixRed2Guarded S ℓ MP qep w (hwPos hWin) b qStart qDR qInst k).handlePost
+    ∀ m, m < qTot → ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
+      PrefixReach2 S ℓ nIO b qStart qTot (m + 1) s → KindGsInv S ℓ s →
+      PrefixKiRespLenInv s.1.2.2.2.2.2.1 →
+      (BitCodec.encode t).length ≤ nIO →
+      ∀ rs ∈ gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A
+        (wireEval cPost (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))),
+        PrefixReach2Sem S ℓ b qStart qTot m rs.2 ∧ KindGsInv S ℓ rs.2 ∧
+          PrefixKiRespLenInv rs.2.1.2.2.2.2.2.1 :=
+  fun m hm s t hR2 hGs hKi hLen rs hrs =>
+    let h := handlePost_closed_core S ℓ MP qep w nIO hWin b qStart qDR qInst k qTot hu144 hMPrim
+      m hm s t hR2 hGs hKi hLen rs hrs
+    ⟨h.1, h.2.1, h.2.2.1⟩
+
+theorem handlePost_closed_honest_ans {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
+    (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hWin : RAMWordWindow w)
+    (b : QueryBudget) (qStart qDR qInst k qTot : ℕ)
+    (hu144 : 2 * qTot + 2 ≤ 2 ^ 144) (huW : 2 * qTot + 4 < 2 ^ (w - 32))
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w (hwPos hWin))} (hMPrim : MPrimGuardOn A)
+    (hHon : PrefixSessHonestAns A) :
+    let cPost : Comp (atomicPureOps ℓ Pt) (prefixLiftIface ℓ Pt MP w (hwPos hWin))
+        [PrefixExecSigmaTy S ℓ Pt, (e2eTargetGameCodecSat S ℓ Pt w).Q]
+        (.prod (e2eTargetGameCodecSat S ℓ Pt w).R (PrefixExecSigmaTy S ℓ Pt)) :=
+      (haltedPurePrefixRed2Guarded S ℓ MP qep w (hwPos hWin) b qStart qDR qInst k).handlePost
+    ∀ m, m < qTot → ∀ (s : (PrefixExecSigmaTy S ℓ Pt).denote) (t : (BhG S ℓ).Domain),
+      PrefixReach2 S ℓ nIO b qStart qTot (m + 1) s → KindGsInv S ℓ s →
+      PrefixKiRespLenInv s.1.2.2.2.2.2.1 →
+      (BitCodec.encode t).length ≤ nIO →
+      ∀ rs ∈ gsupp (prefixLiftIface ℓ Pt MP w (hwPos hWin)) A
+        (wireEval cPost (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc t) .nil))),
+        ShortAnsAt (BhG S ℓ) (bhAnsBudgetTight S ℓ) t
+            ((e2eTargetGameCodecSat S ℓ Pt w).rdec t rs.1) ∧
+          BhAnsWordWFSat w S ℓ t ((e2eTargetGameCodecSat S ℓ Pt w).rdec t rs.1) :=
+  fun m hm s t hR2 hGs hKi hLen rs hrs =>
+    (handlePost_closed_core S ℓ MP qep w nIO hWin b qStart qDR qInst k qTot hu144 hMPrim
+      m hm s t hR2 hGs hKi hLen rs hrs).2.2.2 hHon huW
+
+end Stage2Closed
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPreClosed

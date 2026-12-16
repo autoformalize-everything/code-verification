@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.SignalPqxdh.XeddsaRom.Statements -- proof-setup: allow-public-import
 import VCVio.OracleComp.EvalDist.Measure
+import ProofLib.Solvers
 
 /-!
 # Concrete and SHA-512 ROM XEdDSA sign-then-verify roundtrip
@@ -32,7 +33,7 @@ open OracleComp OracleSpec
 open scoped OracleSpec.PrimitiveQuery
 open _root_.SignalPqxdh (
   Bytes Primitives WellFormedPrimitivesδ
-  clampScalar25519 fitBytesRef fitBytesRef_length xeddsaVerifyRef
+  clampScalar25519 fitBytesRef xeddsaVerifyRef
 )
 open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (
   l25519 encodeScalarBytes decodeScalarBytes xeddsaHashPrefix clampedScalarZMod
@@ -45,19 +46,13 @@ open Computational.Proofs.SignalPqxdh.XeddsaRom.Statements (
   XeddsaCurveWitness XeddsaCurveLaws XeddsaSignRoundtrip
 )
 
-private theorem getD_append_right {xs ys : Bytes} {i : ℕ} (hi : xs.length ≤ i) :
-    (xs ++ ys).getD i 0 = ys.getD (i - xs.length) 0 := by
-  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
-
-private theorem uint8_ofNat_toNat_eq (b : UInt8) : UInt8.ofNat b.toNat = b :=
-  UInt8.toNat_inj.mp (UInt8.toNat_ofNat_of_lt' b.toBitVec.isLt)
-
 private theorem packedByte63_props {bS bSign : UInt8} (hbS : bS.toNat < 32) :
     (((bS &&& 0x7F) ||| (bSign &&& 0x80)) &&& 0x60) = 0 ∧
     ((((bS &&& 0x7F) ||| (bSign &&& 0x80)) &&& 0x80) >>> 7) = ((bSign &&& 0x80) >>> 7) ∧
     (((bS &&& 0x7F) ||| (bSign &&& 0x80)) &&& 0x7F) = bS := by
+  have hof (b : UInt8) : UInt8.ofNat b.toNat = b := UInt8.toNat_inj.mp (UInt8.toNat_ofNat_of_lt' b.toBitVec.isLt)
   have hdich : (bSign &&& 0x80) = 0 ∨ (bSign &&& 0x80) = 0x80 := by
-    simpa [uint8_ofNat_toNat_eq bSign] using
+    simpa [hof bSign] using
       (by decide : ∀ i : Fin 256, (UInt8.ofNat i.val &&& 0x80) = 0 ∨ (UInt8.ofNat i.val &&& 0x80) = 0x80)
         ⟨bSign.toNat, bSign.toBitVec.isLt⟩
   have hchk : ∀ (i : Fin 32) (s : Bool),
@@ -67,8 +62,8 @@ private theorem packedByte63_props {bS bSign : UInt8} (hbS : bS.toNat < 32) :
       ((((b &&& 0x7F) ||| hi) &&& 0x80) >>> 7) = (hi >>> 7) ∧
       (((b &&& 0x7F) ||| hi) &&& 0x7F) = b := by decide
   rcases hdich with h | h <;> rw [h]
-  · simpa [uint8_ofNat_toNat_eq bS] using hchk ⟨bS.toNat, hbS⟩ false
-  · simpa [uint8_ofNat_toNat_eq bS] using hchk ⟨bS.toNat, hbS⟩ true
+  · simpa [hof bS] using hchk ⟨bS.toNat, hbS⟩ false
+  · simpa [hof bS] using hchk ⟨bS.toNat, hbS⟩ true
 
 theorem edDummy_represents {P : Primitives} (C : XeddsaCurveWitness P) :
     ∃ y₀ : ZMod l25519, C.RepresentsEd y₀ (edDummy P) := by
@@ -111,8 +106,7 @@ private theorem xeddsaSignFromDigests_verify_parts {P : Primitives} (C : XeddsaC
     (pk.length == 32 && sig.length == 64 && ((sig.getD 63 0 &&& 0x60) == 0)) = true ∧
       ∃ edPk : VerifiedLibraries.Common.EdPoint,
         P.montToEd pk ((sig.getD 63 0 &&& 0x80) >>> 7) = some edPk ∧
-        P.compress edPk = capA ∧
-        sig.take 32 = capR ∧
+        P.compress edPk = capA ∧ sig.take 32 = capR ∧
         (let minusCapA := P.edNeg edPk
          let sRaw := sig.drop 32
          let sClamped := sRaw.take 31 ++ [sRaw.getD 31 0 &&& 0x7F]
@@ -120,62 +114,47 @@ private theorem xeddsaSignFromDigests_verify_parts {P : Primitives} (C : XeddsaC
          let sScalar := P.scalarFromBytesModOrder sClamped
          (P.compress (P.doubleScalarMulBasepoint h minusCapA sScalar) == sig.take 32) = true) := by
   dsimp only
-  set keyData := clampScalar25519 sk
   set aScalar : ZMod l25519 := clampedScalarZMod sk
-  have ha_eq : P.scalarFromBytesModOrder keyData = encodeScalarBytes aScalar := by
-    rw [C.scalarMod_eq, show fitBytesRef 32 keyData = keyData by simp [fitBytesRef, keyData]]; rfl
-  set capA := P.compress (edBaseMul P (P.scalarFromBytesModOrder keyData))
-  have hcapA_eq : capA = C.compressEd aScalar := by
-    dsimp only [capA]
-    rw [ha_eq, compress_edBaseMul C]
+  have ha_eq : P.scalarFromBytesModOrder (clampScalar25519 sk) = encodeScalarBytes aScalar := by
+    rw [C.scalarMod_eq, show fitBytesRef 32 (clampScalar25519 sk) = clampScalar25519 sk by simp [fitBytesRef]]; rfl
+  set capA := P.compress (edBaseMul P (P.scalarFromBytesModOrder (clampScalar25519 sk)))
+  have hcapA_eq : capA = C.compressEd aScalar := by dsimp only [capA]; rw [ha_eq, compress_edBaseMul C]
   set rScalar : ZMod l25519 := decodeScalarBytes (fitBytesRef 64 h1Digest)
   have hr_eq : P.scalarFromWide h1Digest = encodeScalarBytes rScalar := C.scalarWide_eq h1Digest
   set capR := P.compress (edBaseMul P (P.scalarFromWide h1Digest))
-  have hcapR_eq : capR = C.compressEd rScalar := by
-    dsimp only [capR]
-    rw [hr_eq, compress_edBaseMul C]
+  have hcapR_eq : capR = C.compressEd rScalar := by dsimp only [capR]; rw [hr_eq, compress_edBaseMul C]
   have hcapR_len : capR.length = 32 := hcapR_eq ▸ C.compressEd_len rScalar
   set hScalar : ZMod l25519 := decodeScalarBytes (fitBytesRef 64 hDigest)
   have hh_eq : P.scalarFromWide hDigest = encodeScalarBytes hScalar := C.scalarWide_eq hDigest
   set sVal : ZMod l25519 := hScalar * aScalar + rScalar
-  set sBytes := P.scalarAdd (P.scalarMul (P.scalarFromWide hDigest) (P.scalarFromBytesModOrder keyData))
-    (P.scalarFromWide h1Digest)
+  set sBytes := P.scalarAdd (P.scalarMul (P.scalarFromWide hDigest)
+    (P.scalarFromBytesModOrder (clampScalar25519 sk))) (P.scalarFromWide h1Digest)
   have hsBytes_eq : sBytes = encodeScalarBytes sVal := by
-    dsimp only [sBytes, sVal]
-    rw [hh_eq, ha_eq, hr_eq, C.scalarMul_eq, C.scalarAdd_eq]
+    dsimp only [sBytes, sVal]; rw [hh_eq, ha_eq, hr_eq, C.scalarMul_eq, C.scalarAdd_eq]
   have hsBytes_len : sBytes.length = 32 := hsBytes_eq ▸ encodeScalarBytes_length sVal
   obtain ⟨hb63_60, hb63_sign, hb63_7f⟩ :=
-      packedByte63_props (bSign := capA.getD 31 0) (hsBytes_eq ▸ encodeScalarBytes_byte31_lt_32 sVal)
+    packedByte63_props (bSign := capA.getD 31 0) (hsBytes_eq ▸ encodeScalarBytes_byte31_lt_32 sVal)
   set b63 : UInt8 := (sBytes.getD 31 0 &&& 0x7F) ||| (capA.getD 31 0 &&& 0x80)
   set sig := xeddsaSignFromDigests P sk h1Digest hDigest
   have hsig_def : sig = capR ++ sBytes.take 31 ++ [b63] := rfl
-  have htake31_len : (sBytes.take 31).length = 31 := by simp [hsBytes_len]
-  have hsig_len : sig.length = 64 := by
-    rw [hsig_def]
-    simp [hcapR_len, htake31_len]
-  have hsig_getD63 : sig.getD 63 0 = b63 := by
-    rw [hsig_def, List.append_assoc, getD_append_right (by omega), show 63 - capR.length = 31 by omega,
-      getD_append_right (by omega), show 31 - (sBytes.take 31).length = 0 by omega]; rfl
+  have hsig_len : sig.length = 64 := by rw [hsig_def]; list_solve
+  have hsig_getD63 : sig.getD 63 0 = b63 := by rw [hsig_def]; list_solve
   have hsignBit_eq : ((sig.getD 63 0 &&& 0x80) >>> 7) = C.edSign aScalar := by
     rw [hsig_getD63, hb63_sign, hcapA_eq, C.compressEd_signBit]
-  obtain ⟨edPk, hmont, hrep_raw⟩ :=
-    C.montToEd_base sk (C.edSign (clampedScalarZMod sk)) (C.edSign_bool (clampedScalarZMod sk))
-  have hrep_edPk : C.RepresentsEd aScalar edPk := by simpa only [beq_self_eq_true, ↓reduceIte] using hrep_raw
-  have hsig_take32 : sig.take 32 = capR := by rw [hsig_def, List.append_assoc, List.take_left' hcapR_len]
-  have hsig_drop32 : sig.drop 32 = sBytes.take 31 ++ [b63] := by rw [hsig_def, List.append_assoc,
-                                                                 List.drop_left' hcapR_len]
+  obtain ⟨edPk, hmont, hrep_raw⟩ := C.montToEd_base sk (C.edSign aScalar) (C.edSign_bool aScalar)
+  have hrep_edPk : C.RepresentsEd aScalar edPk := by
+    simpa only [aScalar, beq_self_eq_true, ↓reduceIte] using hrep_raw
+  have hsig_take32 : sig.take 32 = capR := by rw [hsig_def]; list_solve
+  have hsig_drop32 : sig.drop 32 = sBytes.take 31 ++ [b63] := by rw [hsig_def]; list_solve
   refine ⟨by rw [C.x25519Base_len sk, hsig_len, hsig_getD63, hb63_60]; rfl,
     edPk, hsignBit_eq ▸ hmont, (C.compress_of_represents hrep_edPk).trans hcapA_eq.symm, hsig_take32, ?_⟩
-  rw [hsig_drop32, List.take_left' htake31_len, getD_append_right (by omega),
-    show 31 - (sBytes.take 31).length = 0 by omega]
-  have htake31_last : sBytes.take 31 ++ [sBytes.getD 31 0] = sBytes := by
-    have hdrop : sBytes.drop 31 = [sBytes.getD 31 0] := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
-        List.drop_eq_getElem_cons (by omega), List.drop_eq_nil_of_le (by omega)]
-    rw [← hdrop, List.take_append_drop]
-  change (P.compress (P.doubleScalarMulBasepoint (P.scalarFromWide hDigest) (P.edNeg edPk)
-    (P.scalarFromBytesModOrder (sBytes.take 31 ++ [b63 &&& 0x7F]))) == sig.take 32) = true
-  rw [hb63_7f, htake31_last, hsBytes_eq, C.scalarMod_eq,
+  have hsClamped_eq : (sig.drop 32).take 31 ++ [(sig.drop 32).getD 31 0 &&& 0x7F] = sBytes := by
+    have hget : (sig.drop 32).getD 31 0 = b63 := by rw [hsig_drop32]; list_solve
+    have htk : (sig.drop 32).take 31 = sBytes.take 31 := by rw [hsig_drop32]; list_solve
+    rw [hget, htk, hb63_7f]
+    have : ∀ l : Bytes, l.length = 32 → l.take 31 ++ [l.getD 31 0] = l := fun l hl => by list_solve
+    exact this sBytes hsBytes_len
+  rw [hsClamped_eq, hsBytes_eq, C.scalarMod_eq,
     show fitBytesRef 32 (encodeScalarBytes sVal) = encodeScalarBytes sVal by simp [fitBytesRef],
     decodeScalarBytes_encodeScalarBytes, hh_eq, hsig_take32, hcapR_eq]
   have hdsmb := C.dsmb_represents hScalar sVal (C.edNeg_represents hrep_edPk)
@@ -191,18 +170,11 @@ theorem xeddsaSignRef_correct {P : Primitives} (hCurve : XeddsaCurveLaws P) (sk 
   set h1Digest := P.sha512 (xeddsaHashPrefix ++ clampScalar25519 sk ++ m ++ fitBytesRef 64 rand)
   set capA := P.compress (edBaseMul P (P.scalarFromBytesModOrder (clampScalar25519 sk)))
   set hDigest := P.sha512 (P.compress (edBaseMul P (P.scalarFromWide h1Digest)) ++ capA ++ m)
-  obtain ⟨hguard, edPk, hmont, hcompA, htakeR, hcheck⟩ :=
-    xeddsaSignFromDigests_verify_parts C sk h1Digest hDigest
+  obtain ⟨hguard, edPk, hmont, hcompA, htakeR, hcheck⟩ := xeddsaSignFromDigests_verify_parts C sk h1Digest hDigest
   change xeddsaVerifyRef P (P.x25519Base sk) m (xeddsaSignFromDigests P sk h1Digest hDigest) = true
   unfold xeddsaVerifyRef
-  rw [hguard]
-  simp only [↓reduceIte]
-  rw [hmont]
-  dsimp only
-  rw [hcompA]
-  have hd : P.sha512 ((xeddsaSignFromDigests P sk h1Digest hDigest).take 32 ++ capA ++ m) = hDigest :=
-      by rw [htakeR]
-  rw [hd]
+  rw [hguard]; simp only [↓reduceIte]; rw [hmont]; dsimp only; rw [hcompA]
+  rw [show P.sha512 ((xeddsaSignFromDigests P sk h1Digest hDigest).take 32 ++ capA ++ m) = hDigest by rw [htakeR]]
   exact hcheck
 
 /-- Overriding `sigSign` with `xeddsaSignRef P` preserves `WellFormedPrimitivesδ` under
@@ -218,14 +190,6 @@ theorem wellFormedPrimitivesδ_with_xeddsaSignRef {P : Primitives}
     by cases h3; constructor <;> assumption, by cases h4; constructor <;> assumption,
     by cases h5; constructor <;> assumption, by cases h6; constructor <;> assumption⟩
 
-private theorem simulateQ_query_bind_run {α : Type}
-    (t : Bytes) (mx : Bytes → OracleComp sha512RoSpec α) (s : sha512RoSpec.QueryCache) :
-    (simulateQ sha512RoImpl (liftM (OracleSpec.query (spec := sha512RoSpec) t) >>= mx)).run s =
-      (sha512RoBaseImpl.withCaching t).run s >>= fun p : Bytes × sha512RoSpec.QueryCache =>
-        (simulateQ sha512RoImpl (mx p.1)).run p.2 := by
-  rw [simulateQ_query_bind, StateT.run_bind]
-  rfl
-
 /-- In the SHA-512 ROM, `xeddsaSignRo` followed by `xeddsaVerifyRo` in the shared cache accepts
 with probability `1`. -/
 theorem xeddsaSignRo_verifyRo_prob_one {P : Primitives} (hCurve : XeddsaCurveLaws P)
@@ -237,24 +201,23 @@ theorem xeddsaSignRo_verifyRo_prob_one {P : Primitives} (hCurve : XeddsaCurveLaw
   show 𝒟[_] {b : Bool | b = true} = 1
   rw [evalDist_apply_setOf_eq_one_iff_forall_mem_support]
   intro b hb
+  have hqrun {α : Type} (t : Bytes) (mx : Bytes → OracleComp sha512RoSpec α) (s : sha512RoSpec.QueryCache) :
+      (simulateQ sha512RoImpl (liftM (OracleSpec.query (spec := sha512RoSpec) t) >>= mx)).run s =
+        (sha512RoBaseImpl.withCaching t).run s >>= fun p : Bytes × sha512RoSpec.QueryCache =>
+          (simulateQ sha512RoImpl (mx p.1)).run p.2 := by rw [simulateQ_query_bind, StateT.run_bind]; rfl
   rw [StateT.run'_eq, support_map] at hb
   obtain ⟨⟨bOut, cacheFinal⟩, hmem, rfl⟩ := hb
   unfold xeddsaSignRo at hmem
-  simp only [bind_assoc, simulateQ_query_bind_run, support_bind, Set.mem_iUnion, pure_bind] at hmem
+  simp only [bind_assoc, hqrun, mem_support_bind_iff, pure_bind] at hmem
   obtain ⟨⟨h1Val, cache1⟩, _, ⟨hVal, cache2⟩, hh2, hmem3⟩ := hmem
   have hcached := QueryImpl.withCaching_run_caches sha512RoBaseImpl _ cache1 (hVal, cache2) hh2
   obtain ⟨hguard, edPk, hmont, hcompA, htakeR, hcheck⟩ := xeddsaSignFromDigests_verify_parts C sk h1Val hVal
   change (bOut, cacheFinal) ∈ support ((simulateQ sha512RoImpl
     (xeddsaVerifyRo P (P.x25519Base sk) m (xeddsaSignFromDigests P sk h1Val hVal))).run cache2) at hmem3
   unfold xeddsaVerifyRo at hmem3
-  rw [hguard] at hmem3
-  simp only [↓reduceIte] at hmem3
-  rw [hmont] at hmem3
-  dsimp only at hmem3
-  rw [simulateQ_query_bind_run, hcompA, htakeR, QueryImpl.withCaching_run_some sha512RoBaseImpl hcached,
-    pure_bind] at hmem3
-  simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem3
-  exact hmem3.1.trans (htakeR ▸ hcheck)
+  rw [hguard] at hmem3; simp only [↓reduceIte] at hmem3; rw [hmont] at hmem3; dsimp only at hmem3
+  rw [hqrun, hcompA, htakeR, QueryImpl.withCaching_run_some sha512RoBaseImpl hcached, pure_bind] at hmem3
+  supp_solve [simulateQ_pure, StateT.run_pure, mem_support_pure_iff, htakeR, hcheck]
 
 theorem xeddsaSignRoundtrip_holds : XeddsaSignRoundtrip :=
   ⟨fun _ hCurve sk m rand => xeddsaSignRef_correct hCurve sk m rand,

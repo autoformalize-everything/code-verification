@@ -575,14 +575,39 @@ def extractConstAtomBytes (atomNm : Name) : MetaM (Expr × Array UInt8) := do
   while bytesExpr.cleanupAnnotations.isConst do
     let some bval := (← getConstInfo bytesExpr.cleanupAnnotations.constName!).value? | break
     bytesExpr := bval
-  let mut cur := bytesExpr
+  let mut work : Array Expr := #[bytesExpr]
   let mut arr : Array UInt8 := #[]
-  while cur.isAppOfArity ``List.cons 3 do
-    let hd := cur.getArg! 1
-    let some (_, bVal) := evalGroundBv? hd
-      | throwError "extractConstAtomBytes: non-literal byte in `{atomNm}`"
-    arr := arr.push bVal.toUInt8
-    cur := cur.getArg! 2
+  while !work.isEmpty do
+    let cur := work.back!.cleanupAnnotations
+    work := work.pop
+    if cur.isConst then
+      if let some bval := (← getConstInfo cur.constName!).value? then
+        work := work.push bval
+        continue
+    if cur.isAppOfArity ``List.nil 1 then
+      continue
+    if cur.isAppOfArity ``List.cons 3 then
+      let hd := cur.getArg! 1
+      let some (_, bVal) := evalGroundBv? hd
+        | throwError "extractConstAtomBytes: non-literal byte in `{atomNm}`"
+      arr := arr.push bVal.toUInt8
+      work := work.push (cur.getArg! 2)
+      continue
+    if cur.isAppOfArity ``List.flatten 2 then
+      let mut outer := cur.getArg! 1
+      let mut chunks : Array Expr := #[]
+      while outer.cleanupAnnotations.isAppOfArity ``List.cons 3 do
+        let c := outer.cleanupAnnotations
+        chunks := chunks.push (c.getArg! 1)
+        outer := c.getArg! 2
+      for i in [:chunks.size] do
+        work := work.push chunks[chunks.size - 1 - i]!
+      continue
+    if cur.isAppOfArity ``HAppend.hAppend 6 || cur.isAppOfArity ``Append.append 4 ||
+       cur.isAppOfArity ``List.append 3 then
+      work := work.push (cur.getArg! (cur.getAppNumArgs - 1))
+      work := work.push (cur.getArg! (cur.getAppNumArgs - 2))
+      continue
   return (mkConst atomNm, arr)
 
 def realignFastGoal (mvarId : MVarId) (atomConst : Expr) : MetaM MVarId := do

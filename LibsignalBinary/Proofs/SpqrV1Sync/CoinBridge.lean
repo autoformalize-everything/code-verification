@@ -103,10 +103,6 @@ theorem card_bitVec (n : ℕ) : Fintype.card (BitVec n) = 2 ^ n := by
       right_inv := fun _ => by simp }
   rw [Fintype.card_congr e, Fintype.card_fin]
 
-@[expose] def fromLEList : (bs : List (BitVec 8)) → BitVec (8 * bs.length)
-  | [] => 0#0
-  | b :: bs => ((fromLEList bs ++ b).cast (by simp; omega))
-
 private theorem getLsbD_fromLEList (bs : List (BitVec 8)) (i : ℕ) (hi : i < 8 * bs.length) :
     (fromLEList bs).getLsbD i =
       (bs[i / 8]'(by omega)).getLsbD (i % 8) := by
@@ -150,8 +146,6 @@ private theorem toLEVec_surjective (n : ℕ) :
   rw [hcast, ← hbs]
   exact toLEBytes_fromLEList bs
 
-@[expose] def coinVec (r : BitVec 512) : Seed := ⟨coinBytes r, coinBytes_length r⟩
-
 theorem coinVec_injective : Function.Injective coinVec := by
   intro x y h
   exact toLEBytes_injective 64 (congrArg List.Vector.toList h)
@@ -160,9 +154,6 @@ theorem coinVec_bijective : Function.Bijective coinVec :=
   ⟨coinVec_injective, fun v => by
     obtain ⟨x, hx⟩ := toLEVec_surjective 64 v
     exact ⟨x, List.Vector.eq _ _ (congrArg List.Vector.toList hx)⟩⟩
-
-@[expose] def coinVecInv (v : Seed) : BitVec 512 :=
-  (fromLEList v.toList).cast (by simp)
 
 theorem coinVec_coinVecInv (v : Seed) : coinVec (coinVecInv v) = v := by
   rcases v with ⟨bs, hbs⟩
@@ -176,13 +167,6 @@ theorem coinVec_coinVecInv (v : Seed) : coinVec (coinVecInv v) = v := by
 theorem coinVecInv_coinVec (r : BitVec 512) : coinVecInv (coinVec r) = r :=
   coinVec_injective (coinVec_coinVecInv (coinVec r))
 
-/-- Bijection `BitVec 512 ≃ Seed` via 64 little-endian bytes (`coinBytes`). -/
-@[expose] def coinEquiv : BitVec 512 ≃ Seed where
-  toFun := coinVec
-  invFun := coinVecInv
-  left_inv := coinVecInv_coinVec
-  right_inv := coinVec_coinVecInv
-
 /-- `coinEquiv` agrees with the `Equiv.ofBijective` bijection. -/
 theorem coinEquiv_eq_classical :
     coinEquiv = Equiv.ofBijective coinVec coinVec_bijective := by
@@ -194,10 +178,6 @@ example : (coinEquiv 0x04030201#512).toList.take 4 = [0x01#8, 0x02#8, 0x03#8, 0x
 
 theorem coinEquiv_apply (r : BitVec 512) : (coinEquiv r).toList = coinBytes r := by
   simp [coinEquiv, coinVec]
-
-/-- Encapsulation randomness drawn from the first 32 bytes of `coinBytes r`. -/
-@[expose] def encRandOf (r : BitVec 512) : EncRand :=
-  ⟨(coinBytes r).take 32, by simp [coinBytes_length]⟩
 
 /-- Splits a 512-bit coin vector into its high and low 256-bit halves. -/
 def splitCoins : BitVec 512 ≃ BitVec 256 × BitVec 256 where

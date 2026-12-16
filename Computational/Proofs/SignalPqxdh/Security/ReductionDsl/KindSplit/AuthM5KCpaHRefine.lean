@@ -359,16 +359,25 @@ theorem roM5ShadowArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A : Atomic
     ∀ p ∈ support ((roM5ShadowArmC A checkAuth cap msE secE).eval ρ),
       m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ) := by
   cases checkAuth
-  · exact supp_let_bind_ret _ _ _ ρ
-      (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
-        m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ))
-      (fun u => m5AtomicIdealS_m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
-        (.cons u (.cons ((msE.pair secE).eval ρ) ρ)))
-  · exact supp_let_ite_ret_bind_ret _ _ _ _ _ ρ
-      (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
-        m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) rfl
-      (fun u => m5AtomicIdealS_m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
-        (.cons u (.cons ((msE.pair secE).eval ρ) ρ)))
+  · dsimp only [roM5ShadowArmC]; simp only [Bool.false_eq_true, ↓reduceIte]
+    with_reducible
+      refine supp_let_bind_ret _ _ _ ρ
+        (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
+          m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) ?_
+    intro u
+    simpa only [m5ShadowIdealS, Expr.eval, Env.get, Expr.v0, Expr.v1] using
+      m5AtomicIdealS_m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
+        (.cons u (.cons ((msE.pair secE).eval ρ) ρ))
+  · dsimp only [roM5ShadowArmC]; simp only [↓reduceIte]
+    with_reducible
+      refine supp_let_ite_ret_bind_ret _ _ _ _ _ ρ
+        (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
+          m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) ?_ ?_
+    · rfl
+    · intro u
+      simpa only [m5ShadowIdealS, Expr.eval, Env.get, Expr.v0, Expr.v1] using
+        m5AtomicIdealS_m5SetRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
+          (.cons u (.cons ((msE.pair secE).eval ρ) ρ))
 
 theorem roRootM5ShadowArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A : AtomicIface T)
     (checkAuth : Bool) (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
@@ -377,27 +386,39 @@ theorem roRootM5ShadowArmC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} (A : At
     ∀ p ∈ support ((roRootM5ShadowArmC A checkAuth cap msE inpE).eval ρ),
       m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ) := by
   cases checkAuth
-  · exact supp_let_bind_ret _ _ _ ρ
-      (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
-        m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ))
-      (fun u => m5AtomicIdealS_m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
-        (.cons u (.cons ((msE.pair inpE).eval ρ) ρ)))
-  · exact supp_let_ite_ret_bind_ret _ _ _ _ _ ρ
-      (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
-        m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) rfl
-      (fun u => m5AtomicIdealS_m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
-        (.cons u (.cons ((msE.pair inpE).eval ρ) ρ)))
+  · dsimp only [roRootM5ShadowArmC]; simp only [Bool.false_eq_true, ↓reduceIte]
+    with_reducible
+      refine supp_let_bind_ret _ _ _ ρ
+        (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
+          m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) ?_
+    intro u
+    simpa only [m5ShadowIdealS, Expr.eval, Env.get, Expr.v0, Expr.v1] using
+      m5AtomicIdealS_m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
+        (.cons u (.cons ((msE.pair inpE).eval ρ) ρ))
+  · dsimp only [roRootM5ShadowArmC]; simp only [↓reduceIte]
+    with_reducible
+      refine supp_let_ite_ret_bind_ret _ _ _ _ _ ρ
+        (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
+          m5ShadowIdealS p.2 = m5ShadowIdealS (msE.eval ρ)) ?_ ?_
+    · rfl
+    · intro u
+      simpa only [m5ShadowIdealS, Expr.eval, Env.get, Expr.v0, Expr.v1] using
+        m5AtomicIdealS_m5SetRootRoCacheE (.fst (.fst .v1)) (.fst (.snd .v0))
+          (.cons u (.cons ((msE.pair inpE).eval ρ) ρ))
 
 theorem syncM5ShadowRespC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
     (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (rsmE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authM5AtomicTy))
     (roBothE : Expr pqAtomicOps Γ roBothAvlTy) (ρ : Env Γ) :
     ∀ p ∈ support ((syncM5ShadowRespC (I := I) cap rsmE roBothE).eval ρ),
-      m5ShadowIdealS p.2 = m5AtomicIdealS (rsmE.eval ρ).2 :=
-  supp_let_bind_ret _ _ _ ρ
-    (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
-      m5ShadowIdealS p.2 = m5AtomicIdealS (rsmE.eval ρ).2)
-    (fun _ => rfl)
+      m5ShadowIdealS p.2 = m5AtomicIdealS (rsmE.eval ρ).2 := by
+  dsimp only [syncM5ShadowRespC]
+  with_reducible
+    refine supp_let_bind_ret _ _ _ ρ
+      (P := fun (p : (Ty.prod authRespAtomicTy authM5ShadowStTy).denote) =>
+        m5ShadowIdealS p.2 = m5AtomicIdealS (rsmE.eval ρ).2) ?_
+  intro _
+  rfl
 
 theorem syncM5ShadowRespC_eval_eq {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
     (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
@@ -1390,6 +1411,57 @@ private theorem cpaM5KindResumeHC_elim_lift (S : Setup) (P : Primitives)
       liftM5Cpa P ((embedVal authM5StateTy r.1.2, sR.1.2), embedVal m5CpaMetaTy r.2))
   simp only [liftM5Cpa, m5CpaIdealS, m5ShadowIdealS, m5AtomicIdealS, projVal_embedVal]
 
+private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {S : Setup} {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (qE : Expr pqAtomicOps Γ AuthCoreK.authQueryAtomicTy) (ρ : Env Γ) (t : AuthQuery S)
+    (hQ : qE.eval ρ = (authCodec S).qenc t)
+    (armInitPrin armCorrupt : Comp pqAtomicOps I (.nat :: Γ) out)
+    (armGenSpk : Comp pqAtomicOps I (.prod .nat .nat :: Γ) out)
+    (armGenOpk : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: Γ) out)
+    (armSendOpk armSendNoOpk : Comp pqAtomicOps I (authSendQAtomicTy :: Γ) out)
+    (armRecvOpk armRecvNoOpk : Comp pqAtomicOps I (authRecvQAtomicTy :: Γ) out)
+    (armRo : Comp pqAtomicOps I (PB 192 :: Γ) out)
+    (armRoRoot : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: Γ) out)
+    (armRevealDh : Comp pqAtomicOps I (.unit :: Γ) out)
+    (armRegister : Comp pqAtomicOps I (PB 32 :: Γ) out) :
+    (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk
+      armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk
+      armRo armRoRoot armRevealDh armRegister).eval ρ =
+    match t with
+    | .initPrin u => armInitPrin.eval (.cons u.val ρ)
+    | .corruptIK u => armCorrupt.eval (.cons u.val ρ)
+    | .genSPK u j => armGenSpk.eval (.cons (u.val, j.val) ρ)
+    | .genOPK k j o => armGenOpk.eval (.cons (k.val, (j.val, o.val)) ρ)
+    | .sendOPK u i bu m0 m1 => armSendOpk.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) ρ)
+    | .sendNoOPK u i bu m0 m1 => armSendNoOpk.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) ρ)
+    | .recvOPK k j o msg => armRecvOpk.eval (.cons (k.val, (j.val, (o.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+    | .recvNoOPK k j l msg => armRecvNoOpk.eval (.cons (k.val, (j.val, (l.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+    | .roQuery sec => armRo.eval (.cons sec ρ)
+    | .roRootQuery rk dh => armRoRoot.eval (.cons (rk, dh) ρ)
+    | .revealDhSecrets => armRevealDh.eval (.cons () ρ)
+    | .registerKey sk => armRegister.eval (.cons sk ρ) := by
+  rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
+  cases t <;> rfl
+
+private theorem cpaM5BaseArmC_shadow_elim_lift (S : Setup) (P : Primitives) {arg : PT}
+    (step : ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5)
+    (hStep : ∀ (mst : authM5StateTy.denote) (x : arg.denote)
+      (p : (authM5StateTy.prod arg).denote) (rsm : RSM5.denote),
+      rsm ∈ support ((step (Γ₁ := [authM5StateTy, .prod authM5StateTy arg])
+          (Γ₂ := [arg, authM5StateTy, .prod authM5StateTy arg]) .zero .zero).eval
+        (.cons x (.cons mst (.cons p .nil)))) →
+        m5IdealS rsm.2 = m5IdealS mst)
+    (xv : (embedTy arg).denote) (sR : m5CpaShadowStTy.denote) (qv : ((authCodec S).Q).denote) :
+    simulateQ (primElim0 P)
+        ((shadowArmC (cpaM5BaseArmC step)).eval (.cons xv (.cons (liftM5Cpa P sR) (.cons qv .nil)))) =
+      Prod.map id (liftM5Cpa P) <$>
+        simulateQ (primElim0 P)
+          ((cpaM5BaseArmC step).eval (.cons xv (.cons sR (.cons qv .nil)))) :=
+  shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS (cpaM5BaseArmC step) xv sR (.cons qv .nil)
+    fun p hp => cpaM5BaseArmC_idealS step hStep xv sR (.cons qv .nil) p
+      (mem_support_simulateQ (primElim0 P) _ hp)
+
 private theorem cpaM5KindHandlePreHC_elim_lift (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : m5CpaShadowStTy.denote) (t : AuthQuery S) :
     let F := AuthKindFuels.ofBudget S b
@@ -1400,83 +1472,80 @@ private theorem cpaM5KindHandlePreHC_elim_lift (S : Setup) (b : QueryBudget) (P 
           ((cpaM5KindHandlePreC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) := by
   intro F
   dsimp only [cpaM5KindHandlePreHC, cpaM5KindHandlePreC]
-  rw [dispatchAuthQ_eval_qenc _ _ t rfl, dispatchAuthQ_eval_qenc _ _ t rfl]
+  rw [dispatchAuthQ_eval_match _ _ t rfl, dispatchAuthQ_eval_match _ _ t rfl]
   cases t with
   | initPrin u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-          simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-            m5InitPrin1KeyB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-              (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-              (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-          _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .nat) _ ?_ _ sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5InitPrin1KeyB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | corruptIK u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-          simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-            m5CorruptB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-              (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-              (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-          _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .nat) _ ?_ _ sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5CorruptB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | genSPK u j =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-          simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-            m5GenSpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-              (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-              (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-          _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .prod .nat .nat) _ ?_ _ sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenSpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | genOPK k j o =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-          simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-            m5GenOpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-              (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-              (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-          _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .prod .nat (.prod .nat .nat)) _ ?_ _ sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenOpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5SendPreArmHC_elim_lift S F P true _ sR _
+    dsimp only
+    with_reducible exact cpaM5SendPreArmHC_elim_lift S F P true _ sR _
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5SendPreArmHC_elim_lift S F P false _ sR _
+    dsimp only
+    with_reducible exact cpaM5SendPreArmHC_elim_lift S F P false _ sR _
   | recvOPK k j o msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _ (cpaM5RecvArmHC_elim_lift S F P true _ sR _)
+    dsimp only
+    with_reducible exact cpaM5WrapInl_elim_lift S P _ _ _ sR _ (cpaM5RecvArmHC_elim_lift S F P true _ sR _)
   | recvNoOPK k j l msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _ (cpaM5RecvArmHC_elim_lift S F P false _ sR _)
+    dsimp only
+    with_reducible exact cpaM5WrapInl_elim_lift S P _ _ _ sR _ (cpaM5RecvArmHC_elim_lift S F P false _ sR _)
   | roQuery sec =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5RoArmC_idealS F.K_cap _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ ?_
+    intro p hp
+    exact cpaM5RoArmC_idealS F.K_cap sec sR _ p (mem_support_simulateQ (primElim0 P) _ (by with_reducible exact hp))
   | roRootQuery rk dh =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5RoRootArmC_idealS F.K_cap _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ ?_
+    intro p hp
+    exact cpaM5RoRootArmC_idealS F.K_cap (rk, dh) sR _ p (mem_support_simulateQ (primElim0 P) _ (by with_reducible exact hp))
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     simp only [Comp.eval, Expr.eval, Env.get, Expr.v1]; rfl
   | registerKey sk =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact cpaM5WrapInl_elim_lift S P _ _ _ sR _
-      (shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-        cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-          simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-            m5RegisterB_idealS false (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-              (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-              (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-          _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp))
+    dsimp only
+    with_reducible refine cpaM5WrapInl_elim_lift S P _ _ _ sR _ ?_
+    with_reducible refine cpaM5BaseArmC_shadow_elim_lift S P (arg := B 32) _ ?_ _ sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5RegisterB_idealS false (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
 
 private theorem cpaM5KindHandlePostHC_elim_lift (S : Setup) (b : QueryBudget) (P : Primitives)
     (sR : m5CpaShadowStTy.denote) (t : AuthQuery S) :
@@ -1488,76 +1557,78 @@ private theorem cpaM5KindHandlePostHC_elim_lift (S : Setup) (b : QueryBudget) (P
           ((cpaM5KindHandlePostC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) := by
   intro F
   dsimp only [cpaM5KindHandlePostHC, cpaM5KindHandlePostC]
-  erw [dispatchAuthQ_eval_qenc _ _ t rfl, dispatchAuthQ_eval_qenc _ _ t rfl]
+  erw [dispatchAuthQ_eval_match _ _ t rfl, dispatchAuthQ_eval_match _ _ t rfl]
   cases t with
   | initPrin u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5InitPrin1KeyB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-            (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-            (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .nat)
+      (fun mst u => m5InitPrin1KeyB false F.K_on mst u) ?_ u.val sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5InitPrin1KeyB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | corruptIK u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5CorruptB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-            (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-            (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .nat)
+      (fun mst u => m5CorruptB false F.K_on mst u) ?_ u.val sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5CorruptB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | genSPK u j =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5GenSpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .prod .nat .nat)
+      (fun mst x => m5GenSpkB false F.K_on mst x) ?_ (u.val, j.val) sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenSpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | genOPK k j o =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5GenOpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine cpaM5BaseArmC_shadow_elim_lift S P (arg := .prod .nat (.prod .nat .nat))
+      (fun mst x => m5GenOpkB false F.K_on mst x) ?_ (k.val, (j.val, o.val)) sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenOpkB_idealS false F.K_on (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     exact cpaM5SendPostArmHC_elim_lift S F P true _ sR _
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     exact cpaM5SendPostArmHC_elim_lift S F P false _ sR _
   | recvOPK k j o msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     exact cpaM5RecvArmHC_elim_lift S F P true _ sR _
   | recvNoOPK k j l msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     exact cpaM5RecvArmHC_elim_lift S F P false _ sR _
   | roQuery sec =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5RoArmC_idealS F.K_cap _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS (cpaM5RoArmC F.K_cap) sec sR _ ?_
+    intro p hp
+    exact cpaM5RoArmC_idealS F.K_cap sec sR _ p (mem_support_simulateQ (primElim0 P) _ (by with_reducible exact hp))
   | roRootQuery rk dh =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5RoRootArmC_idealS F.K_cap _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS (cpaM5RoRootArmC F.K_cap) (rk, dh) sR _ ?_
+    intro p hp
+    exact cpaM5RoRootArmC_idealS F.K_cap (rk, dh) sR _ p (mem_support_simulateQ (primElim0 P) _ (by with_reducible exact hp))
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     simp only [Comp.eval, Expr.eval, Env.get, Expr.v1]; rfl
   | registerKey sk =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElim0 P) P m5CpaIdealS _ _ sR _ fun p hp =>
-      cpaM5BaseArmC_idealS _ (fun mst xv p0 r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5RegisterB_idealS false (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mst (.cons p0 .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElim0 P) _ hp)
+    dsimp only
+    refine cpaM5BaseArmC_shadow_elim_lift S P (arg := B 32)
+      (fun mst sk => m5RegisterB false mst sk) ?_ sk sR _
+    intro mst xv p0 r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5RegisterB_idealS false (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mst (.cons p0 .nil))) r hr
 
 /-- Unhoisted stage-1 outcome (`Mid`) type of `aeadCpaM5_1KeyKindProg S b`. -/
 abbrev AuthM5CpaMid (S : Setup) : Type :=
@@ -1725,26 +1796,26 @@ private theorem cpaM5KindHandlePreC_paused_msgs_pred (S : Setup) (F : AuthKindFu
       | .inl _ => True
       | .inr chp => Q chp.1.2.1 ∧ Q chp.1.2.2 := by
   dsimp only [cpaM5KindHandlePreC]
-  rw [dispatchAuthQ_eval_qenc _ _ t rfl]
+  rw [dispatchAuthQ_eval_match _ _ t rfl]
   have hInl : ∀ {a : Ty pqAtomicSig}
       (m : Comp pqAtomicOps pqAuthPrimIface [a, m5CpaShadowStTy, (authCodec S).Q]
-        (.prod authRespAtomicTy m5CpaShadowStTy)) (xv : a.denote),
-      ∀ out ∈ support ((cpaM5WrapInl m).eval (.cons xv (.cons sR (.cons ((authCodec S).qenc t) .nil)))),
+        (.prod authRespAtomicTy m5CpaShadowStTy)) (xv : a.denote) (qv : ((authCodec S).Q).denote),
+      ∀ out ∈ support ((cpaM5WrapInl m).eval (.cons xv (.cons sR (.cons qv .nil)))),
         match out with
         | .inl _ => True
         | .inr chp => Q chp.1.2.1 ∧ Q chp.1.2.2 := by
-    intro a m xv out hout
+    intro a m xv qv out hout
     simp only [cpaM5WrapInl, Comp.eval, mem_support_bind_iff, mem_support_pure_iff] at hout
     obtain ⟨_, _, rfl⟩ := hout
     trivial
-  have hSend : ∀ (opk : Bool) (xv : authSendQAtomicTy.denote)
+  have hSend : ∀ (opk : Bool) (xv : authSendQAtomicTy.denote) (qv : ((authCodec S).Q).denote)
       (_ : Q xv.2.2.2.1 ∧ Q xv.2.2.2.2),
       ∀ out ∈ support ((cpaM5SendPreArmC S F opk).eval
-          (.cons xv (.cons sR (.cons ((authCodec S).qenc t) .nil)))),
+          (.cons xv (.cons sR (.cons qv .nil)))),
         match out with
         | .inl _ => True
         | .inr chp => Q chp.1.2.1 ∧ Q chp.1.2.2 := by
-    intro opk xv hxv out hout
+    intro opk xv qv hxv out hout
     unfold cpaM5SendPreArmC at hout
     simp only [Comp.eval, mem_support_bind_iff] at hout
     obtain ⟨preA, hpreA, hout⟩ := hout
@@ -1773,26 +1844,28 @@ private theorem cpaM5KindHandlePreC_paused_msgs_pred (S : Setup) (F : AuthKindFu
       · exact ⟨by simpa [h1] using hxv'.1, by simpa [h2] using hxv'.1⟩
       · exact ⟨by simpa [h1] using hxv'.1, by simpa [h2] using hxv'.2⟩
   cases t with
-  | initPrin u => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | corruptIK u => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | genSPK u j => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | genOPK k j o => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
+  | initPrin u => dsimp only; with_reducible exact hInl _ _ _
+  | corruptIK u => dsimp only; with_reducible exact hInl _ _ _
+  | genSPK u j => dsimp only; with_reducible exact hInl _ _ _
+  | genOPK k j o => dsimp only; with_reducible exact hInl _ _ _
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact hSend true _ ht
+    dsimp only
+    with_reducible refine hSend true _ _ ?_
+    exact ht
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact hSend false _ ht
-  | recvOPK k j o msg => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | recvNoOPK k j l msg => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | roQuery sec => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
-  | roRootQuery rk dh => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
+    dsimp only
+    with_reducible refine hSend false _ _ ?_
+    exact ht
+  | recvOPK k j o msg => dsimp only; with_reducible exact hInl _ _ _
+  | recvNoOPK k j l msg => dsimp only; with_reducible exact hInl _ _ _
+  | roQuery sec => dsimp only; with_reducible exact hInl _ _ _
+  | roRootQuery rk dh => dsimp only; with_reducible exact hInl _ _ _
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
+    dsimp only
     intro out hout
     rw [Comp.eval, mem_support_pure_iff] at hout
     subst hout; trivial
-  | registerKey sk => dsimp only [dispatchAuthQEval, authCodec]; exact hInl _ _
+  | registerKey sk => dsimp only; with_reducible exact hInl _ _ _
 
 private theorem cpaM5KindChDoneC_msgs_pred (Q : _root_.SignalPqxdh.Bytes → Prop) (hNil : Q [])
     (sR : m5CpaShadowStTy.denote) (bOut : Bool) :

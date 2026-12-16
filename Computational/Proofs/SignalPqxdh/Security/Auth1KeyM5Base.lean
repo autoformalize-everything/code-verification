@@ -650,97 +650,63 @@ private theorem stateT_bind_liftM {σ α β : Type} (m : ProbComp α) (f : α �
     (s : σ) : ((liftM m >>= f).run s) = (m >>= fun a => (f a).run s) := by
   simp [StateT.run_bind, StateT.run_monadLift]
 
+private theorem map_ite_eq {α β : Type} (f : α → β) (c : Prop) [Decidable c]
+    (a b : ProbComp α) (a' b' : ProbComp β) (h1 : f <$> a = a') (h2 : f <$> b = b') :
+    f <$> (if c then a else b) = if c then a' else b' := by
+  split_ifs <;> assumption
+
+private theorem map_ite_run_eq {σ α β : Type} (f : α → β × σ) (c : Prop) [Decidable c]
+    (a b : ProbComp α) (a' b' : StateT σ ProbComp β) (s : σ)
+    (h1 : f <$> a = a'.run s) (h2 : f <$> b = b'.run s) :
+    f <$> (if c then a else b) = (if c then a' else b').run s := by
+  split_ifs <;> assumption
+
 private theorem map_hyb_authM5SendStep_g3_5_send (S : Setup) (P : Primitives)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (mst : AuthM5State S) :
-    Prod.map id AuthM5State.hyb <$>
-      authM5SendStep .g3_5_send S P sid u bundle m0 m1 mst =
-    (runAuthHybridSendKosk .g3_5 true S P sid u bundle m0 m1).run mst.hyb := by
+    Prod.map id AuthM5State.hyb <$> authM5SendStep .g3_5_send S P sid u bundle m0 m1 mst =
+      (runAuthHybridSendKosk .g3_5 true S P sid u bundle m0 m1).run mst.hyb := by
   unfold authM5SendStep runAuthHybridSendKosk
   rw [StateT.run_bind, StateT.run_get, pure_bind]
   dsimp only [AuthM5Stage.idealFreshAead, AuthM5Stage.idealRkSend, AuthM5Stage.idealCkSend,
     AuthM5Stage.idealMkSend, AuthHybridStage.idealFreshAead, AuthHybridStage.idealDrKey,
     AuthHybridStage.idealRk, AuthHybridStage.idealCk, AuthHybridStage.idealMsgKeys]
-  cases (m0.length != m1.length)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases mst.hyb.base.usedSendSessions.contains sid
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      | some p =>
-        rcases p with ⟨_, uEntry⟩
-        dsimp only
-        cases (!(match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
-            | some (_, pEntry) => !pEntry.corrupted
-            | none => false) && (m0 != m1))
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          cases (!koskBundleOk P mst.hyb.base.principals mst.hyb.base.spkBundles
-              mst.hyb.base.opkEntries mst.hyb.base.advKeys bundle)
-          · simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [stateT_bind_liftM, map_bind]; refine bind_congr fun ekASk => ?_
-            rw [stateT_bind_liftM, map_bind]; refine bind_congr fun kemCoins => ?_
-            rw [stateT_bind_liftM, map_bind]; refine bind_congr fun ephASk => ?_
-            rw [stateT_bind_liftM, map_bind]; refine bind_congr fun spqrCoins => ?_
-            cases (!(P.sigVerify (resolveSigPk P mst.hyb.base.principals bundle.ikB)
-                  (encodeEC bundle.spkB) bundle.spkSig &&
-                P.sigVerify (resolveSigPk P mst.hyb.base.principals bundle.ikB)
-                  (encodeKEM bundle.pqspkB) bundle.pqspkSig))
-            · simp only [Bool.false_eq_true, ↓reduceIte]
-              cases P.kemEncaps bundle.pqspkB kemCoins with
-              | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-              | some km =>
-                rcases km with ⟨ss, kemCt⟩
-                dsimp only
-                simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte]
-                cases hId : ((match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
-                    | some (_, pEntry) => !pEntry.corrupted
-                    | none => false) ||
-                  ((findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome &&
-                    checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
-                    (checkBundleProvenanceExact P mst.hyb.base.principals mst.hyb.base.spkBundles
-                      mst.hyb.base.opkEntries bundle).2.2))
-                · simp only [Bool.false_eq_true, ↓reduceIte]
-                  rw [stateT_bind_liftM, map_bind]
-                  refine bind_congr fun dkp => ?_
-                  rw [stateT_bind_liftM, map_bind]
-                  refine bind_congr fun rkp => ?_
-                  rw [StateT.run_bind, StateT.run_set, pure_bind, pure_bind, StateT.run_bind,
-                    StateT.run_pure, pure_bind]
-                  cases P.spqrInitSend dkp.1.pqrKey spqrCoins with
-                  | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-                  | some sp =>
-                    rcases sp with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                    dsimp only
-                    rw [pure_bind, StateT.run_bind, StateT.run_pure, pure_bind, StateT.run_bind,
-                      StateT.run_set, pure_bind]
-                    unfold finishAuthM5Send; dsimp only
-                    cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
-                      (simp only [StateT.run_pure, map_pure, Prod.map, id_eq, Bool.false_eq_true,
-                        ↓reduceIte]; rfl)
-                · simp only [↓reduceIte]
-                  rw [stateT_bind_liftM, map_bind]
-                  refine bind_congr fun dk => ?_
-                  rw [pure_bind, StateT.run_bind, StateT.run_pure, pure_bind,
-                    stateT_bind_liftM, map_bind]
-                  refine bind_congr fun rkp => ?_
-                  rw [StateT.run_bind, StateT.run_set, pure_bind, pure_bind, StateT.run_bind,
-                    StateT.run_pure, pure_bind]
-                  cases P.spqrInitSend dk.pqrKey spqrCoins with
-                  | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-                  | some sp =>
-                    rcases sp with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                    dsimp only
-                    rw [pure_bind, StateT.run_bind, StateT.run_pure, pure_bind, StateT.run_bind,
-                      StateT.run_set, pure_bind]
-                    unfold finishAuthM5Send; dsimp only
-                    cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
-                      (simp only [StateT.run_pure, map_pure, Prod.map, id_eq, Bool.false_eq_true,
-                        ↓reduceIte]; rfl)
-            · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-          · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-        · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-    · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-  · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
+  have hRet : ∀ (r : AuthResponse) (h : AuthM5State S),
+      Prod.map id AuthM5State.hyb <$> (pure (r, h) : ProbComp _) = (pure r : StateT (AuthHybridState S) ProbComp _).run h.hyb :=
+    fun _ _ => by simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
+  iterate 2 (refine map_ite_run_eq _ _ _ _ _ _ _ (hRet _ _) ?_)
+  cases mst.hyb.base.principals.find? _ with
+  | none => exact hRet _ _
+  | some _ =>
+    dsimp only; iterate 2 (refine map_ite_run_eq _ _ _ _ _ _ _ (hRet _ _) ?_)
+    iterate 4 (rw [stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_)
+    refine map_ite_run_eq _ _ _ _ _ _ _ (hRet _ _) ?_
+    cases P.kemEncaps bundle.pqspkB _ with
+    | none => exact hRet _ _
+    | some _ =>
+      dsimp only; simp only [Bool.and_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte]
+      cases ((match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
+          | some (_, pEntry) => !pEntry.corrupted | none => false) ||
+        ((findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome &&
+          checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
+          (checkBundleProvenanceExact P mst.hyb.base.principals mst.hyb.base.spkBundles mst.hyb.base.opkEntries bundle).2.2))
+      on_goal 1 =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        iterate 2 (rw [stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_)
+      on_goal 2 =>
+        simp only [↓reduceIte]
+        rw [stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_
+        rw [pure_bind, StateT.run_bind, StateT.run_pure, pure_bind, stateT_bind_liftM, map_bind]
+        refine bind_congr fun _ => ?_
+      all_goals (
+        rw [StateT.run_bind, StateT.run_set, pure_bind, pure_bind, StateT.run_bind, StateT.run_pure, pure_bind]
+        cases P.spqrInitSend _ _ with
+        | none => exact hRet _ _
+        | some _ =>
+          dsimp only; rw [pure_bind, StateT.run_bind, StateT.run_pure, pure_bind, StateT.run_bind, StateT.run_set, pure_bind]
+          unfold finishAuthM5Send; dsimp only
+          cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
+            (simp only [StateT.run_pure, map_pure, Prod.map, id_eq, Bool.false_eq_true, ↓reduceIte]; rfl))
 
 private theorem evalAuthM5RecvSchedule_g3_5_send_eq {S : Setup} (P : Primitives)
     (mst : AuthM5State S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
@@ -761,35 +727,14 @@ private theorem evalAuthM5RecvSchedule_g3_5_send_eq {S : Setup} (P : Primitives)
     refine bind_congr fun dkp => bind_congr fun rkp => ?_
     cases P.spqrInitRecv dkp.1.pqrKey msg.pqRatchetMsg with
     | none => simp
-    | some sp =>
-      rcases sp with ⟨_, spqrSalt?⟩
-      dsimp only
-      simp only [ite_self]
-      cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed rkp.1.2) spqrSalt?)
-        (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;> simp
+    | some sp => dsimp only; simp only [ite_self]; cases P.aeadDec _ _ msg.aeadCt <;> simp
   | some s =>
     simp only [Option.isSome_some, ↓reduceIte, pure_bind]
-    split
-    · rw [map_bind]
-      refine bind_congr fun rkp => ?_
+    split <;> (
+      rw [map_bind]; refine bind_congr fun rkp => ?_
       cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
       | none => simp
-      | some sp =>
-        rcases sp with ⟨_, spqrSalt?⟩
-        dsimp only
-        simp only [ite_self]
-        cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed rkp.1.2) spqrSalt?)
-          (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;> simp
-    · rw [map_bind]
-      refine bind_congr fun rkp => ?_
-      cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
-      | none => simp
-      | some sp =>
-        rcases sp with ⟨_, spqrSalt?⟩
-        dsimp only
-        simp only [ite_self]
-        cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed rkp.1.2) spqrSalt?)
-          (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;> simp
+      | some sp => dsimp only; simp only [ite_self]; cases P.aeadDec _ _ msg.aeadCt <;> simp)
 
 private theorem map_hyb_pqxdhAuthM5Impl1Key_g3_5_send (S : Setup) (P : Primitives)
     (q : AuthQuery S) (mst : AuthM5State S) :
@@ -798,134 +743,38 @@ private theorem map_hyb_pqxdhAuthM5Impl1Key_g3_5_send (S : Setup) (P : Primitive
     (pqxdhAuthHybridKoskImpl1Key .g3_5 true true S P q).run mst.hyb := by
   change Prod.map id AuthM5State.hyb <$> authM5Step .g3_5_send true S P q mst = _
   unfold authM5Step pqxdhAuthHybridKoskImpl1Key
-  rw [StateT.run_bind, StateT.run_get, pure_bind]
-  dsimp only
+  rw [StateT.run_bind, StateT.run_get, pure_bind]; dsimp only
   cases hWon : mst.hyb.base.hasWonAuth with
-  | true => simp only [Bool.and_true, ↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
+  | true => simp [Prod.map]
   | false =>
     simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     cases q with
-    | sendOPK u i bundle m0 m1 =>
-      dsimp only
-      cases bundle.opkB?.isNone
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        exact map_hyb_authM5SendStep_g3_5_send S P (.sendOPK u i) u bundle m0 m1 mst
-      · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-    | sendNoOPK u i bundle m0 m1 =>
-      dsimp only
-      cases bundle.opkB?.isSome
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        exact map_hyb_authM5SendStep_g3_5_send S P (.sendNoOPK u i) u bundle m0 m1 mst
-      · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-    | recvOPK k j o msg =>
-      dsimp only
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      cases mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-      | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      | some pk =>
-        cases mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-        | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-        | some pb =>
-          cases mst.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-          | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-          | some po =>
-            dsimp only
-            split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-            split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-            cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-            | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-            | some ss =>
-              dsimp only
-              rw [StateT.run_bind, StateT.run_set, pure_bind, stateT_bind_liftM, map_bind]
-              let rRec : _root_.SignalPqxdh.Security.RecvKemRecord := {
-                k := k.val, j := j.val, pqspkPk := pb.2.pqspkPk,
-                pqspkSk := pb.2.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss
-              }
-              have hSched := evalAuthM5RecvSchedule_g3_5_send_eq P
-                { mst with hyb := { mst.hyb with recvKemRecs := rRec :: mst.hyb.recvKemRecs } }
-                pk.2 pb.2 (some po.2.opkPk)
-                (buildSecrets (P.x25519 pb.2.spkSk msg.hdr.ikAPk)
-                  (P.x25519 pk.2.secIKA0 msg.hdr.ekAPk)
-                  (P.x25519 pb.2.spkSk msg.hdr.ekAPk)
-                  (some (P.x25519 po.2.opkSk msg.hdr.ekAPk)) ss)
-                msg
-              rw [← hSched, bind_map_left]
-              refine bind_congr fun r => ?_
-              rcases r with ⟨res?, roCache', rootRoCache', idealRootCache', mkSaltCache'⟩
-              rw [StateT.run_bind, StateT.run_set, pure_bind]
-              unfold finishAuthM5RecvOPK; dsimp only
-              cases res? with
-              | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq, hWon]
-              | some res =>
-                rcases res with ⟨drKey, rk1, ck1_1, pt⟩
-                dsimp only
-                cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
-                | none =>
-                  simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-                    map_pure, Prod.map, id_eq, hWon]
-                | some ps =>
-                  dsimp only
-                  split <;>
-                    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-                      map_pure, Prod.map, id_eq, hWon]
-    | recvNoOPK k j l msg =>
-      dsimp only
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      cases mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-      | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      | some pk =>
-        cases mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-        | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-        | some pb =>
-          dsimp only
-          split <;> try simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-          cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-          | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-          | some ss =>
-            dsimp only
-            rw [StateT.run_bind, StateT.run_set, pure_bind, stateT_bind_liftM, map_bind]
-            let rRec : _root_.SignalPqxdh.Security.RecvKemRecord := {
-              k := k.val, j := j.val, pqspkPk := pb.2.pqspkPk,
-              pqspkSk := pb.2.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss
-            }
-            have hSched := evalAuthM5RecvSchedule_g3_5_send_eq P
-              { mst with hyb := { mst.hyb with recvKemRecs := rRec :: mst.hyb.recvKemRecs } }
-              pk.2 pb.2 none
-              (buildSecrets (P.x25519 pb.2.spkSk msg.hdr.ikAPk)
-                (P.x25519 pk.2.secIKA0 msg.hdr.ekAPk)
-                (P.x25519 pb.2.spkSk msg.hdr.ekAPk)
-                none ss)
-              msg
-            rw [← hSched, bind_map_left]
-            refine bind_congr fun r => ?_
-            rcases r with ⟨res?, roCache', rootRoCache', idealRootCache', mkSaltCache'⟩
-            rw [StateT.run_bind, StateT.run_set, pure_bind]
-            unfold finishAuthM5RecvNoOPK; dsimp only
-            cases res? with
-            | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq, hWon]
-            | some res =>
-              rcases res with ⟨drKey, rk1, ck1_1, pt⟩
-              dsimp only
-              cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
-              | none =>
-                simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-                  map_pure, Prod.map, id_eq, hWon]
-              | some ps =>
-                dsimp only
-                split <;>
-                  simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-                    map_pure, Prod.map, id_eq, hWon]
+    | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+      dsimp only; split
+      · simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
+      · exact map_hyb_authM5SendStep_g3_5_send S P _ u bundle m0 m1 mst
+    | recvOPK k j o msg | recvNoOPK k j l msg =>
+      dsimp only; iterate 3 (split; · simp [Prod.map])
+      cases mst.hyb.base.principals.find? _ with | none => simp [Prod.map] | some pk =>
+      cases mst.hyb.base.spkBundles.find? _ with | none => simp [Prod.map] | some pb =>
+      try (cases mst.hyb.base.opkEntries.find? _ with | none => simp [Prod.map] | some _ => ?_)
+      dsimp only; repeat (split; · simp [Prod.map])
+      cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with | none => simp [Prod.map] | some ss =>
+      dsimp only; rw [StateT.run_bind, StateT.run_set, pure_bind, stateT_bind_liftM, map_bind,
+        ← evalAuthM5RecvSchedule_g3_5_send_eq P { mst with hyb := _ } pk.2 pb.2 _ _ msg, bind_map_left]
+      refine bind_congr fun ⟨res?, _, _, _, _⟩ => ?_
+      rw [StateT.run_bind, StateT.run_set, pure_bind]; dsimp only [finishAuthM5RecvOPK, finishAuthM5RecvNoOPK]
+      cases res? with
+      | none => simp [Prod.map, hWon]
+      | some _ =>
+        dsimp only; cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
+        | none => simp [StateT.run_set, Prod.map, hWon]
+        | some _ => dsimp only; split <;> simp [StateT.run_set, Prod.map, hWon]
     | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _
     | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
       unfold liftAuthBase
       rw [StateT.run_bind, StateT.run_get, pure_bind, stateT_bind_liftM, map_bind]
-      refine bind_congr fun x => ?_
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        map_pure, Prod.map, id_eq]
+      exact bind_congr fun _ => by simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, map_pure, Prod.map, id_eq]
 
 /-- Exact equality between `authM5Exp .g3_5_send` and `authFixedExpG3_5_1Key`. -/
 theorem authM5Exp_g3_5_send_eq (S : Setup) (P : Primitives) (A : AuthAdversary S) :
@@ -969,282 +818,81 @@ private theorem map_clearSecb_base (S : Setup) (P : Primitives)
     Prod.map id (fun s : AuthState S => { s with secb := false }) <$>
       (pqxdhAuthImpl1KeyG true false S P q).run st =
     (pqxdhAuthImpl1KeyG true false S P q).run { st with secb := false } := by
+  unfold pqxdhAuthImpl1KeyG
+  rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
   cases q with
-  | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ =>
-    exact False.elim hq
-  | initPrin u =>
-    unfold pqxdhAuthImpl1KeyG
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    cases st.principals.any (fun (idx, _) => idx == u.val)
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]
-      refine bind_congr fun _ => ?_
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        map_pure, Prod.map, id_eq]
-    · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-  | corruptIK u =>
-    change _ = (pqxdhAuthImpl true false S P (.corruptIK u)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    cases st.principals.find? (fun (idx, _) => idx == u.val) <;>
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        map_pure, Prod.map, id_eq]
-  | genSPK u j =>
-    change _ = (pqxdhAuthImpl true false S P (.genSPK u j)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    cases st.spkBundles.any (fun (k, _) => k == (u.val, j.val))
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases st.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => simp only [StateT.run_pure, map_pure, Prod.map, id_eq]
-      | some _ =>
-        rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_
-        rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_
-        rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_
-        rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]; refine bind_congr fun _ => ?_
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-          map_pure, Prod.map, id_eq]
-    · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
-  | genOPK u j o =>
-    change _ = (pqxdhAuthImpl true false S P (.genOPK u j o)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    cases st.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]
-      refine bind_congr fun _ => ?_
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        map_pure, Prod.map, id_eq]
-    · simp only [↓reduceIte, StateT.run_pure, map_pure, Prod.map, id_eq]
+  | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => exact False.elim hq
   | registerKey sk =>
-    change _ = (pqxdhAuthImpl true false S P (.registerKey sk)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    cases registerAdvKey P st.advKeys sk <;>
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        map_pure, Prod.map, id_eq]
-  | roQuery secrets =>
-    change _ = (pqxdhAuthImpl true false S P (.roQuery secrets)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]
-    refine bind_congr fun _ => ?_
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-      map_pure, Prod.map, id_eq]
-  | roRootQuery rk dh =>
-    change _ = (pqxdhAuthImpl true false S P (.roRootQuery rk dh)).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    rw [StateT.run_bind, StateT.run_get, pure_bind, StateT.run_bind, StateT.run_get, pure_bind]
-    dsimp only
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [stateT_bind_liftM, stateT_bind_liftM, map_bind]
-    refine bind_congr fun _ => ?_
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-      map_pure, Prod.map, id_eq]
-  | revealDhSecrets =>
-    change _ = (pqxdhAuthImpl true false S P .revealDhSecrets).run { st with secb := false }
-    unfold pqxdhAuthImpl1KeyG; dsimp only; unfold pqxdhAuthImpl
-    simp only [StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind,
-      ↓reduceIte, map_pure, Prod.map, id_eq]
+    dsimp only; cases registerAdvKey P st.advKeys sk <;>
+      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, map_pure, Prod.map, id_eq]
+  | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _
+  | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
+      monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, map_bind, map_pure]
+    repeat' (first | split_ifs | split)
+    all_goals (
+      try simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+        StateT.run_pure, bind_assoc, pure_bind]
+      repeat' (refine bind_congr fun _ => ?_)
+      simp [Prod.map])
 
 private theorem map_clearSecbM5_authM5SendStep_g5 (S : Setup) (P : Primitives)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (mst : AuthM5State S) :
-    Prod.map id clearSecbM5 <$>
-      authM5SendStep .g5 S P sid u bundle m0 m1 mst =
-    authM5SendStep .g5 S P sid u bundle m0 m1 (clearSecbM5 mst) := by
+    Prod.map id clearSecbM5 <$> authM5SendStep .g5 S P sid u bundle m0 m1 mst =
+      authM5SendStep .g5 S P sid u bundle m0 m1 (clearSecbM5 mst) := by
   unfold authM5SendStep
-  dsimp only [clearSecbM5, AuthM5Stage.idealFreshAead, AuthM5Stage.idealRkSend,
-    AuthM5Stage.idealCkSend, AuthM5Stage.idealMkSend]
+  dsimp only [clearSecbM5, AuthM5Stage.idealFreshAead, AuthM5Stage.idealRkSend, AuthM5Stage.idealCkSend, AuthM5Stage.idealMkSend]
   simp only [Bool.and_true, ↓reduceIte, ite_self]
-  cases (m0.length != m1.length)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases mst.hyb.base.usedSendSessions.contains sid
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases mst.hyb.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => simp only [map_pure, Prod.map, id_eq]; rfl
-      | some p =>
-        rcases p with ⟨_, uEntry⟩; dsimp only
-        cases (!(match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
-            | some (_, pEntry) => !pEntry.corrupted
-            | none => false) && (m0 != m1))
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          cases (!koskBundleOk P mst.hyb.base.principals mst.hyb.base.spkBundles
-              mst.hyb.base.opkEntries mst.hyb.base.advKeys bundle)
-          · simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [map_bind]; refine bind_congr fun _ => ?_
-            rw [map_bind]; refine bind_congr fun kemCoins => ?_
-            rw [map_bind]; refine bind_congr fun _ => ?_
-            rw [map_bind]; refine bind_congr fun spqrCoins => ?_
-            cases (!(P.sigVerify (resolveSigPk P mst.hyb.base.principals bundle.ikB)
-                  (encodeEC bundle.spkB) bundle.spkSig &&
-                P.sigVerify (resolveSigPk P mst.hyb.base.principals bundle.ikB)
-                  (encodeKEM bundle.pqspkB) bundle.pqspkSig))
-            · simp only [Bool.false_eq_true, ↓reduceIte]
-              cases P.kemEncaps bundle.pqspkB kemCoins with
-              | none => simp only [map_pure, Prod.map, id_eq]; rfl
-              | some km =>
-                rcases km with ⟨ss, kemCt⟩; dsimp only
-                cases ((match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
-                    | some (_, pEntry) => !pEntry.corrupted
-                    | none => false) ||
-                  ((findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome &&
-                    checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
-                    (checkBundleProvenanceExact P mst.hyb.base.principals mst.hyb.base.spkBundles
-                      mst.hyb.base.opkEntries bundle).2.2))
-                · simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]
-                  rw [map_bind]; refine bind_congr fun dkp => ?_
-                  rw [map_bind]; refine bind_congr fun _ => ?_
-                  cases P.spqrInitSend dkp.1.pqrKey spqrCoins with
-                  | none => simp only [map_pure, Prod.map, id_eq]; rfl
-                  | some sp =>
-                    unfold finishAuthM5Send; dsimp only
-                    cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
-                      (simp only [map_pure, Prod.map, id_eq, Bool.false_eq_true, ↓reduceIte]; rfl)
-                · simp only [↓reduceIte, pure_bind]
-                  rw [map_bind]; refine bind_congr fun dk => ?_
-                  rw [map_bind]; refine bind_congr fun _ => ?_
-                  rw [map_bind]; refine bind_congr fun _ => ?_
-                  rw [map_bind]; refine bind_congr fun _ => ?_
-                  rw [map_bind]; refine bind_congr fun _ => ?_
-                  cases P.spqrInitSend dk.pqrKey spqrCoins with
-                  | none => simp only [map_pure, Prod.map, id_eq]; rfl
-                  | some sp =>
-                    rw [map_bind]; refine bind_congr fun _ => ?_
-                    unfold finishAuthM5Send; dsimp only
-                    cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
-                      (simp only [map_pure, Prod.map, id_eq, Bool.false_eq_true, ↓reduceIte]; rfl)
-            · simp only [↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-          · simp only [↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-        · simp only [↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    · simp only [↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-  · simp only [↓reduceIte, map_pure, Prod.map, id_eq]; rfl
+  iterate 2 (refine map_ite_eq _ _ _ _ _ _ (by simp [Prod.map, clearSecbM5]) ?_)
+  cases mst.hyb.base.principals.find? _ with | none => simp [Prod.map, clearSecbM5] | some _ =>
+  dsimp only; iterate 2 (refine map_ite_eq _ _ _ _ _ _ (by simp [Prod.map, clearSecbM5]) ?_)
+  iterate 4 (rw [map_bind]; refine bind_congr fun _ => ?_)
+  refine map_ite_eq _ _ _ _ _ _ (by simp [Prod.map, clearSecbM5]) ?_
+  cases P.kemEncaps bundle.pqspkB _ with | none => simp [Prod.map, clearSecbM5] | some _ =>
+  dsimp only
+  cases ((match findHonestPrincipal P mst.hyb.base.principals bundle.ikB with
+      | some (_, pEntry) => !pEntry.corrupted | none => false) ||
+    ((findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome &&
+      checkBundleSpkHonIdeal P mst.hyb.base.principals mst.hyb.base.spkBundles bundle &&
+      (checkBundleProvenanceExact P mst.hyb.base.principals mst.hyb.base.spkBundles mst.hyb.base.opkEntries bundle).2.2))
+  on_goal 1 => simp only [Bool.false_eq_true, ↓reduceIte, pure_bind]; iterate 2 (rw [map_bind]; refine bind_congr fun _ => ?_)
+  on_goal 2 => simp only [↓reduceIte, pure_bind]; iterate 5 (rw [map_bind]; refine bind_congr fun _ => ?_)
+  all_goals
+    cases P.spqrInitSend _ _ with | none => simp [Prod.map, clearSecbM5] | some _ =>
+    try (rw [map_bind]; refine bind_congr fun _ => ?_)
+    unfold finishAuthM5Send; dsimp only
+    cases (findHonestPrincipal P mst.hyb.base.principals bundle.ikB).isSome <;>
+      simp only [map_pure, Prod.map, id_eq, clearSecbM5, Bool.false_eq_true, ↓reduceIte]
 
 private theorem map_clearSecbM5_pqxdhAuthM5Impl1Key_g5 (S : Setup) (P : Primitives)
     (q : AuthQuery S) (mst : AuthM5State S) :
-    Prod.map id clearSecbM5 <$>
-      (pqxdhAuthM5Impl1Key .g5 false S P q).run mst =
-    (pqxdhAuthM5Impl1Key .g5 false S P q).run (clearSecbM5 mst) := by
-  change Prod.map id clearSecbM5 <$> authM5Step .g5 false S P q mst =
-    authM5Step .g5 false S P q (clearSecbM5 mst)
-  unfold authM5Step
-  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    Prod.map id clearSecbM5 <$> (pqxdhAuthM5Impl1Key .g5 false S P q).run mst =
+      (pqxdhAuthM5Impl1Key .g5 false S P q).run (clearSecbM5 mst) := by
+  change Prod.map id clearSecbM5 <$> authM5Step .g5 false S P q mst = authM5Step .g5 false S P q (clearSecbM5 mst)
+  unfold authM5Step; simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   cases q with
-  | sendOPK u i bundle m0 m1 =>
-    dsimp only
-    cases bundle.opkB?.isNone
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_clearSecbM5_authM5SendStep_g5 S P (.sendOPK u i) u bundle m0 m1 mst
-    · simp only [↓reduceIte, map_pure, Prod.map, id_eq]
-  | sendNoOPK u i bundle m0 m1 =>
-    dsimp only
-    cases bundle.opkB?.isSome
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_clearSecbM5_authM5SendStep_g5 S P (.sendNoOPK u i) u bundle m0 m1 mst
-    · simp only [↓reduceIte, map_pure, Prod.map, id_eq]
-  | recvOPK k j o msg =>
-    dsimp only [clearSecbM5]
-    by_cases h1 : (!(msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == some (UInt32.ofNat o.val) && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)) = true
-    · simp only [h1, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : mst.hyb.base.usedRecvOPK.contains (k.val, j.val, o.val) = true
-    · simp only [h2, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h2, Bool.false_eq_true, ↓reduceIte]
-    by_cases h3 : (!koskSenderOk P mst.hyb.base.principals mst.hyb.base.advKeys msg.hdr.ikAPk) = true
-    · simp only [h3, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h3, Bool.false_eq_true, ↓reduceIte]
-    cases mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-    | none => simp only [map_pure, Prod.map, id_eq]; rfl
-    | some pk =>
-      cases mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | none => simp only [map_pure, Prod.map, id_eq]; rfl
-      | some pb =>
-        cases mst.hyb.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-        | none => simp only [map_pure, Prod.map, id_eq]; rfl
-        | some po =>
-          dsimp only
-          by_cases h4 : po.2.consumed = true
-          · simp only [h4, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-          simp only [h4, Bool.false_eq_true, ↓reduceIte]
-          by_cases h5 : (!(checkAndMarkKyberBaseKeySeen mst.hyb.base.seenKyberBaseKeys k.val
-              msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 ||
-              !P.isCanonical msg.hdr.ekAPk || !P.isCanonical msg.ephAPk) = true
-          · simp only [h5, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-          simp only [h5, Bool.false_eq_true, ↓reduceIte]
-          cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-          | none => simp only [map_pure, Prod.map, id_eq]; rfl
-          | some ss =>
-            rw [map_bind]
-            refine bind_congr fun r => ?_
-            rcases r with ⟨res?, roCache', rootRoCache', idealRootCache', mkSaltCache'⟩
-            unfold finishAuthM5RecvOPK; dsimp only
-            cases res? with
-            | none => simp only [map_pure, Prod.map, id_eq]; rfl
-            | some res =>
-              rcases res with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
-              cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
-              | none => simp only [map_pure, Prod.map, id_eq]; rfl
-              | some ps =>
-                dsimp only; cases ps.2.corrupted <;>
-                  (simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true,
-                    ↓reduceIte, map_pure, Prod.map, id_eq]; rfl)
-  | recvNoOPK k j l msg =>
-    dsimp only [clearSecbM5]
-    by_cases h1 : (!(msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-        msg.hdr.opkId? == none && msg.hdr.ikAPk.length == 32 &&
-        msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32)) = true
-    · simp only [h1, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : mst.hyb.base.usedRecvNoOPK.contains (k.val, j.val, l.val) = true
-    · simp only [h2, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h2, Bool.false_eq_true, ↓reduceIte]
-    by_cases h3 : (!koskSenderOk P mst.hyb.base.principals mst.hyb.base.advKeys msg.hdr.ikAPk) = true
-    · simp only [h3, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-    simp only [h3, Bool.false_eq_true, ↓reduceIte]
-    cases mst.hyb.base.principals.find? (fun (idx, _) => idx == k.val) with
-    | none => simp only [map_pure, Prod.map, id_eq]; rfl
-    | some pk =>
-      cases mst.hyb.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-      | none => simp only [map_pure, Prod.map, id_eq]; rfl
-      | some pb =>
-        dsimp only
-        by_cases h5 : (!(checkAndMarkKyberBaseKeySeen mst.hyb.base.seenKyberBaseKeys k.val
-            msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 ||
-            !P.isCanonical msg.hdr.ekAPk || !P.isCanonical msg.ephAPk) = true
-        · simp only [h5, ↓reduceIte, map_pure, Prod.map, id_eq]; rfl
-        simp only [h5, Bool.false_eq_true, ↓reduceIte]
-        cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with
-        | none => simp only [map_pure, Prod.map, id_eq]; rfl
-        | some ss =>
-          rw [map_bind]
-          refine bind_congr fun r => ?_
-          rcases r with ⟨res?, roCache', rootRoCache', idealRootCache', mkSaltCache'⟩
-          unfold finishAuthM5RecvNoOPK; dsimp only
-          cases res? with
-          | none => simp only [map_pure, Prod.map, id_eq]; rfl
-          | some res =>
-            rcases res with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
-            cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
-            | none => simp only [map_pure, Prod.map, id_eq]; rfl
-            | some ps =>
-              dsimp only; cases ps.2.corrupted <;>
-                (simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true,
-                  ↓reduceIte, map_pure, Prod.map, id_eq]; rfl)
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    dsimp only; split; · simp [Prod.map]
+    exact map_clearSecbM5_authM5SendStep_g5 S P _ u bundle m0 m1 mst
+  | recvOPK k j ol msg | recvNoOPK k j ol msg =>
+    unfold clearSecbM5; dsimp only; iterate 3 (split; · simp [Prod.map])
+    cases mst.hyb.base.principals.find? _ with | none => simp [Prod.map] | some _ =>
+    cases mst.hyb.base.spkBundles.find? _ with | none => simp [Prod.map] | some pb =>
+    try (cases mst.hyb.base.opkEntries.find? _ with | none => simp [Prod.map] | some _ => ?_)
+    dsimp only; repeat (split; · simp [Prod.map])
+    cases P.kemDecaps pb.2.pqspkSk msg.hdr.kemCt with | none => simp [Prod.map] | some _ =>
+    rw [map_bind]; refine bind_congr fun ⟨res?, _, _, _, _⟩ => ?_
+    dsimp only [finishAuthM5RecvOPK, finishAuthM5RecvNoOPK]
+    cases res? with | none => simp [Prod.map] | some _ =>
+    dsimp only; cases findHonestPrincipal P mst.hyb.base.principals msg.hdr.ikAPk with
+    | none => simp [Prod.map]
+    | some ps => dsimp only; cases ps.2.corrupted <;> simp [Prod.map]
   | initPrin _ | corruptIK _ | genSPK _ _ | genOPK _ _ _ | registerKey _
   | roQuery _ | roRootQuery _ _ | revealDhSecrets =>
     dsimp only [clearSecbM5]
     rw [← map_clearSecb_base S P _ mst.hyb.base trivial, bind_map_left, map_bind]
-    refine bind_congr fun x => ?_
-    simp only [map_pure, Prod.map, id_eq]; rfl
+    exact bind_congr fun _ => by simp only [map_pure, Prod.map, id_eq, clearSecbM5]
 
 /-- Ideal branch of `.g5` (`checkAuth = false`), independent of `secb`. -/
 @[expose] def authM5IdealBranch (S : Setup) (P : Primitives) (A : AuthAdversary S) : ProbComp Bool := do
@@ -1272,8 +920,7 @@ theorem evalDist_authM5ExpWith_g5_false (S : Setup) (P : Primitives) (A : AuthAd
     𝒟[authM5ExpWith .g5 false S P A] =
       𝒟[do let secb ← $ᵗ Bool; let z ← authM5IdealBranch S P A; return (secb == z)] := by
   unfold authM5ExpWith authM5IdealBranch finalizeAuthM5
-  apply OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool)
-  intro secb _
+  refine OracleComp.evalDist_bind_congr_of_support ($ᵗ Bool) _ _ fun secb _ => ?_
   have hsim := _root_.Proofs.SignalPqxdh.Security.map_proj_simulateQ
     clearSecbM5
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthM5State S) ProbComp) +
@@ -1282,59 +929,26 @@ theorem evalDist_authM5ExpWith_g5_false (S : Setup) (P : Primitives) (A : AuthAd
       pqxdhAuthM5Impl1Key .g5 false S P)
     (fun q mst => by
       cases q with
-      | inl uq => simp [QueryImpl.liftTarget, StateT.run_monadLift, Prod.map]
+      | inl _ => simp [QueryImpl.liftTarget, StateT.run_monadLift, Prod.map]
       | inr gq => exact map_clearSecbM5_pqxdhAuthM5Impl1Key_g5 S P gq mst)
     A.run (AuthM5State.empty S secb)
   have hinit : clearSecbM5 (AuthM5State.empty S secb) = AuthM5State.empty S false := rfl
   rw [hinit] at hsim
-  have hL :
-      (do
-        let x ← (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (AuthM5State S) ProbComp) + pqxdhAuthM5Impl1Key .g5 false S P) A.run).run
-          (AuthM5State.empty S secb)
-        let allChallengedClean := x.2.hyb.base.sessions.all (fun s =>
-          !s.challenged || authInitCorruptionClause P true x.2.hyb.base.principals s)
-        if hasEcPkCollisionAuth P x.2.hyb || hasBadSigAuth x.2.hyb ||
-           hasKemPkCollisionAuth x.2.hyb || hasBadKemShCrAuth P x.2.hyb then
-          $ᵗ Bool
-        else if false && x.2.hyb.base.hasWonAuth then
-          return true
-        else if !allChallengedClean then
-          $ᵗ Bool
-        else
-          return (x.1 == secb)) =
-      (do
-        let x ← (simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget
-          (StateT (AuthM5State S) ProbComp) + pqxdhAuthM5Impl1Key .g5 false S P) A.run).run
-          (AuthM5State.empty S false)
-        let allChallengedClean := x.2.hyb.base.sessions.all (fun s =>
-          !s.challenged || authInitCorruptionClause P true x.2.hyb.base.principals s)
-        if hasEcPkCollisionAuth P x.2.hyb || hasBadSigAuth x.2.hyb ||
-           hasKemPkCollisionAuth x.2.hyb || hasBadKemShCrAuth P x.2.hyb then
-          $ᵗ Bool
-        else if !allChallengedClean then
-          $ᵗ Bool
-        else
-          return (x.1 == secb)) := by
-    rw [← hsim, bind_map_left]
-    refine bind_congr fun x => ?_
-    dsimp only [Prod.map, id_eq, clearSecbM5]
-    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [hL, bind_assoc]
-  apply OracleComp.evalDist_bind_congr_of_support
-  intro x _
   dsimp only
-  cases hAb : (hasEcPkCollisionAuth P x.2.hyb || hasBadSigAuth x.2.hyb ||
-    hasKemPkCollisionAuth x.2.hyb || hasBadKemShCrAuth P x.2.hyb)
-  · cases hCl : (x.2.hyb.base.sessions.all (fun s =>
-      !s.challenged || authInitCorruptionClause P true x.2.hyb.base.principals s))
-    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.false_or]
-      exact (evalDist_uniformBool_beq secb).symm
-    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.false_or, pure_bind]
-      congr 1; cases x.1 <;> cases secb <;> rfl
-  · simp only [↓reduceIte, Bool.true_or]
-    exact (evalDist_uniformBool_beq secb).symm
+  rw [← hsim, bind_map_left, bind_assoc]
+  refine OracleComp.evalDist_bind_congr_of_support _ _ _ fun x _ => ?_
+  rcases x with ⟨b', st⟩
+  simp only [Prod.map, id_eq, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  have hIf : ∀ (a c : Bool),
+      𝒟[if a = true then $ᵗ Bool else if !c = true then $ᵗ Bool else pure (b' == secb)] =
+      𝒟[(if (a || !c) = true then $ᵗ Bool else pure b') >>= fun z => pure (secb == z)] := fun a c => by
+    cases a <;> cases c
+    · simp only [Bool.false_or, Bool.not_false, Bool.false_eq_true, ↓reduceIte]; exact (evalDist_uniformBool_beq secb).symm
+    · simp only [Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+      congr 1; cases b' <;> cases secb <;> rfl
+    · simp only [Bool.true_or, ↓reduceIte]; exact (evalDist_uniformBool_beq secb).symm
+    · simp only [Bool.true_or, ↓reduceIte]; exact (evalDist_uniformBool_beq secb).symm
+  exact hIf _ _
 
 theorem authM5Adv_g5_noAuth_eq_zero (S : Setup) (P : Primitives) (A : AuthAdversary S) :
     (𝒟[authM5ExpWith .g5 false S P A].boolBias).toReal = 0 := by

@@ -45,6 +45,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunRecv
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow emp ptsTo ptsToU64 ptsToU128 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add fdCredit fsEntries sepConj_assoc)
@@ -309,7 +310,7 @@ private theorem run_recv_finish_0d94_at {onExit : ProcessOutcome → Prop} {pl :
         MainRunEpilogue1.RawHeapBuf m.Block lCap lPtr ∗ MainRunEpilogue1.RawHeapBuf m.Block pCap pPtr ∗
         ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗
         StoresOwn pl m.Block storesPtr .full st' ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa)
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
@@ -370,7 +371,7 @@ private theorem run_recv_err_0fec_at {onExit : ProcessOutcome → Prop} {pl : Li
         MainRunEpilogue1.RawHeapBuf m.Block lCap lPtr ∗ MainRunEpilogue1.RawHeapBuf m.Block pCap pPtr ∗
         ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa)
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
@@ -553,7 +554,7 @@ private theorem run_recv_signal_ok_07f0_at {onExit : ProcessOutcome → Prop} {p
         ptsToUninit (spF + 0x548#64) 224 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗
         ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
         ptsTo inputPtr dqIn (2#8 :: body) ∗ CoinsState pl dqTape nextPtr tape ∗
-        CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗
+        CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗
         (if (cliRunEvalWith ops hops entries (.recv rName rDev) st (2#8 :: body) tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
@@ -670,7 +671,7 @@ private theorem run_recv_signal_07e0_at {onExit : ProcessOutcome → Prop} {pl :
         ptsToU64 (spF + 0x268#64) .full lPtr ∗ ptsToU128 (spF + 0x270#64) .full qTail ∗ ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsToUninit (spF + 0x320#64) 48 ∗ ptsToUninit (spF + 0x380#64) 16 ∗ ptsToUninit (spF + 0x460#64) 112 ∗ ptsToUninit (spF + 0x4d0#64) 344 ∗
         ptsToUninit (spF + 0x23b0#64) 48 ∗ ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-        ptsTo inputPtr dqIn (2#8 :: body) ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+        ptsTo inputPtr dqIn (2#8 :: body) ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEvalWith ops hops entries (.recv rName rDev) st (2#8 :: body) tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
         ptsToUninit (spF + 0x208#64) 24 ∗ ptsToUninit (spF + 0x220#64) 32 ∗ ptsToUninit (spF + 0x260#64) 32 ∗ ptsToUninit (spF + 0x320#64) 48 ∗
@@ -1032,7 +1033,7 @@ private theorem run_recv_prekey_ok_0994_at {onExit : ProcessOutcome → Prop} {p
         ptsToUninit (spF + 0x2a0#64) 40 ∗ ptsToUninit (spF + 0x320#64) 48 ∗ ptsToUninit (spF + 0x380#64) 16 ∗ ptsToUninit (spF + 0x3e0#64) 240 ∗
         PreKeySignalMessageOwn m.Block (spF + 0x4d0#64) .full pm innerAddrs ∗ ptsToUninit (spF + 0x5c8#64) 96 ∗ ptsToUninit (spF + 0x1750#64) 232 ∗
         ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn (3#8 :: body) ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paT saT ∗
         (if (cliRunEvalWith ops hops entries (.recv rName rDev) st (3#8 :: body) tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
         ptsToUninit spF 40 ∗ ptsToUninit (spF + 0x208#64) 24 ∗ ptsToUninit (spF + 0x220#64) 32 ∗ ptsToUninit (spF + 0x260#64) 32 ∗
@@ -1157,7 +1158,7 @@ private theorem run_recv_prekey_0984_at {onExit : ProcessOutcome → Prop} {pl :
         ptsToUninit (spF + 0x2a0#64) 40 ∗ ptsToUninit (spF + 0x320#64) 48 ∗ ptsToUninit (spF + 0x380#64) 16 ∗ ptsToUninit (spF + 0x3e0#64) 240 ∗
         ptsToUninit (spF + 0x4d0#64) 344 ∗ ptsToUninit (spF + 0x1750#64) 232 ∗ ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn (3#8 :: body) ∗ CoinsState pl dqTape nextPtr tape ∗
-        CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+        CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEvalWith ops hops entries (.recv rName rDev) st (3#8 :: body) tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗ CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
         ptsToUninit spF 40 ∗ ptsToUninit (spF + 0x208#64) 24 ∗ ptsToUninit (spF + 0x220#64) 32 ∗ ptsToUninit (spF + 0x260#64) 32 ∗
@@ -1358,7 +1359,7 @@ theorem run_recv_some_07a4_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.recv rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEvalWith ops hops entries (.recv rName rDev) st input tape).isPanic then abortEnv else emp))
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
@@ -1396,7 +1397,7 @@ theorem run_recv_some_07a4_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           ptsToUninit (spF + 0x3e0#64) 128 ∗ ptsToUninit (spF + 0x460#64) 112 ∗ ptsToUninit (spF + 0x4d0#64) 344 ∗
           ptsToUninit (spF + 0x1750#64) 232 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ RecvFrameGap spF ∗
           ptsToUninit callPtr 56 ∗ ptsToUninit sretPtr 344 ∗ StoresOwn pl m.Block storesPtr .full st ∗
-          ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+          ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
           fsEntries dqFs entries ∗ m.Heap paCur saCur)
         (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗
           ∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗

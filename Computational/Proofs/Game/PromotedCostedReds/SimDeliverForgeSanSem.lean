@@ -12,55 +12,14 @@ module
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanOracle -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanGame -- proof-setup: allow-public-import
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling -- proof-setup: allow-public-import
-import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEClamp2
 import Computational.Proofs.GameHop.CompDedup
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
-import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start
-import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePRNG
-import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma10Aux
-import Computational.Proofs.E2E.RefuseCorrB0Core
-import Computational.Proofs.E2E.Relabel.GameEq
-import Computational.Proofs.E2E.SpkHop1A
-import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
-import Computational.Proofs.HeadlineV1.CouplingV1
-import Computational.Proofs.HeadlineV1.SignedRefineC
-import Computational.Proofs.ReductionDsl.AtomicTablesHonest
-import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.ReductionDsl.Fig8ExcessCosts
-import Computational.Proofs.ReductionDsl.Fig8SourceCosts
-import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import Computational.Proofs.ReductionDsl.LibsignalBoundDDHChain
-import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Proofs.ReductionDsl.PureAuxMacroLift
-import Computational.Proofs.ReductionDsl.SM.DeliverForge
-import Computational.Proofs.ReductionDsl.SM.Engine
-import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Proofs.ReductionDsl.SM.RedCKA
-import Computational.Proofs.ReductionDsl.SM.RedFS
-import Computational.Proofs.ReductionDsl.SM.RedPRNG
-import Computational.Proofs.ReductionDsl.SM.Theorem1
-import Computational.Proofs.SessionCostedFig8.Bundles
-import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
-import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
-import ToMathlib.Control.StateT
-import VCVio.CryptoFoundations.SecExp
-import VCVio.EvalDist.EvalDistEq
-import VCVio.OracleComp.Constructions.SampleableType.Measure
-import VCVio.OracleComp.EvalDist.AnswerMeasure
-import VCVio.OracleComp.QueryTracking.QueryBound
-import VCVio.OracleComp.SimSemantics.Append
-import VCVio.OracleComp.SimSemantics.StateT.StateProjection
-import VCVio.ProgramLogic.Unary.HoareTriple
 
 /-!
 # Step Invariant Preservation and Sanitized-vs-Dedup Agreement for `SimDeliverForge`
 
-Proves single-step preservation of `DFStateInv` and `SanSnapExtra` along `simDeliverForgeOracleSan`,
-and single-step agreement between `simDeliverForgeOracleSan`, `simDeliverForgeOracleDedup`, and
+Proves single-step preservation of `SanSnapExtra` along `simDeliverForgeOracleSan`, and single-step
+agreement between `simDeliverForgeOracleSan`, `simDeliverForgeOracleDedup`, and
 `simDeliverForgeOracle`.
 -/
 
@@ -72,35 +31,30 @@ namespace Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanSem
 
 open OracleSpec OracleComp
 open _root_.CryptoGames (Party)
-open _root_.CryptoGames.HMAC (keyToBytes32)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun)
-open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart ratchetKeyAdmissible)
-open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C SimFig8C GhostChain SimState
-  toGhost pushChain inReceiveOnlyEpoch SemHook SimCStateBounded SimCStateInv
-  mkPub simParseRecvC onAcceptPure onAnswerPure semSendHook semCorrHookDedup semHandleHookDedup
-  simStateCCanon simStateCCanon_idem
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart)
+open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C inReceiveOnlyEpoch
+  semCorrHookDedup semHandleHookDedup simStateCCanon simStateCCanon_idem
   deliverForgeSemHook simDeliverForgeOracle simDeliverForgeOracleDedup)
-open _root_.CryptoGames.Ratchet.LibsignalSimC (Kept LibsignalToModularSchemeSimState)
-open _root_.CryptoGames.SM (RecvResult partyEnc noBobSendInEpoch0 noAliceCorrWhileAliceBelowEpoch10)
-open Computational.Proofs.GameHop.CompDedup (afterCorrDedup run'_simulateQ_eq_of_idem_proj)
+open _root_.CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState)
+open _root_.CryptoGames.SM (RecvResult noAliceCorrWhileAliceBelowEpoch10)
+open Computational.Proofs.GameHop.CompDedup (run'_simulateQ_eq_of_idem_proj)
 open _root_.CryptoGames.SM.Construction.DeliverForge (specDF)
 open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey GhostState Params)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1 coinBytes)
 open CryptoVerification.SpqrV1Sync.SendTotal (TopStateTight topStateTight_send topStateTight_recv)
 open CryptoVerification.E2E (Bytes paramsV1)
 open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
-  (fig8StTruncSkB evalCKS semFwdAnswerHookS semResyncHookS semFwdEvictHookS semFwdHookS
-   semRecvHookS semCorrHookTGB semHandleHookDedupS)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle (SanExtra)
+  (fig8StTruncSkB semCorrHookTGB semHandleHookDedupS)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem (semHandleHookDedupS_pq)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
   (semHandleHookDedup_simStateCCanon' semHandleHook_simStateCCanon')
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanGame (SkippedLenLe KeptInv)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling
-  (SnapWF SanSnapExtra semHandleHookDedupS_inl_eq semHandleHookDedupS_chainSnapWF)
+  (SanSnapExtra semHandleHookDedupS_inl_eq semHandleHookDedupS_chainSnapWF)
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanOracle
-  (simDeliverForgeOracleSan DFStateInv DFStateBounded simDeliverForgeOracleSan_preserves_dfStateInv)
+  (simDeliverForgeOracleSan)
 
 theorem sanSnapExtra_step_df {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
@@ -112,39 +66,24 @@ theorem sanSnapExtra_step_df {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
           qep B T Kc Bsk (.inr t)).run s), SanSnapExtra C K x.2.1 := by
   rintro t ⟨sC, sent⟩ ⟨hEx, hCS⟩ x hx
   dsimp only [simDeliverForgeOracleSan, StateT.run, StateT.mk] at hx
-  have hS : ∀ (pq : Bytes) (r : BitVec 512) (pq' : Bytes) x,
-      TopStateTight C.F K pq → (paramsV1 C K idA idB).spqr.send pq r = some (pq', x) →
-        TopStateTight C.F K pq' := by
-    intro pq r pq' ⟨salt, msg⟩ hpq h
-    change (spqrV1 C.F K).send pq (coinBytes r) = some (pq', salt, msg) at h
-    exact topStateTight_send C.F K hpq h
-  have hR : ∀ (pq msg pq' : Bytes) salt,
-      TopStateTight C.F K pq → (paramsV1 C K idA idB).spqr.recv pq msg = .ok (pq', salt) →
-        TopStateTight C.F K pq' := by
-    intro pq msg pq' salt hpq h
-    change (spqrV1 C.F K).recv pq msg = .ok (pq', salt) at h
-    exact topStateTight_recv C.F K hpq h
-  exact ⟨semHandleHookDedupS_pq (paramsV1 C K idA idB) Dh encPt encT decT lam hS hR
-      T Kc Bsk (deliverForgeSemHook (PQC := BitVec 512) (Pt := Pt) (ℓ := ℓ)) qep B t sC sent hEx x hx,
+  exact ⟨semHandleHookDedupS_pq (paramsV1 C K idA idB) Dh encPt encT decT lam
+      (fun _ _ _ ⟨_, _⟩ hpq h => topStateTight_send C.F K hpq h)
+      (fun _ _ _ _ hpq h => topStateTight_recv C.F K hpq h)
+      T Kc Bsk (deliverForgeSemHook (PQC := BitVec 512) (Pt := Pt) (ℓ := ℓ)) qep B t sC sent
+      hEx x hx,
     semHandleHookDedupS_chainSnapWF (paramsV1 C K idA idB) Dh encPt encT decT lam
-      T Kc Bsk (deliverForgeSemHook (PQC := BitVec 512) (Pt := Pt) (ℓ := ℓ)) qep B t sC sent hCS x hx⟩
+      T Kc Bsk (deliverForgeSemHook (PQC := BitVec 512) (Pt := Pt) (ℓ := ℓ)) qep B t sC sent
+      hCS x hx⟩
 
 theorem fig8StTruncSkB_eq_self {Pt : Type} {B0 Bsk : ℕ} {st : Fig8St Pt}
     (hsk : ∀ t v, st.vR t = some v → SkippedLenLe B0 v) (hle : B0 ≤ Bsk) :
     fig8StTruncSkB Bsk st = st := by
   rcases st with ⟨id0, root0, vS0, vR0, γ0, curCkaMsg0, tcur0⟩
-  dsimp [fig8StTruncSkB] at hsk ⊢
-  congr 1
-  funext t
-  cases hv : vR0 t with
-  | none => rfl
-  | some v =>
-    dsimp [Option.map]
-    congr 1
-    have hvle : v.skippedKeys.length ≤ Bsk := Nat.le_trans (hsk t v hv) hle
-    rcases v with ⟨ck, li, sk⟩
-    dsimp at hvle ⊢
-    rw [List.take_of_length_le hvle]
+  dsimp [fig8StTruncSkB] at hsk ⊢; congr 1; funext t
+  rcases hv : vR0 t with _ | ⟨ck, li, sk⟩
+  · rfl
+  · dsimp [Option.map]; congr 2
+    exact List.take_of_length_le ((hsk t _ hv).trans hle)
 
 /-- On non-corrupt game queries (`t = .inl t₀`), `simDeliverForgeOracleSan` agrees identically
 with `simDeliverForgeOracleDedup` under `KeptInv B0` (`B0 ≤ T`) and bounded chain `last`
@@ -195,8 +134,7 @@ theorem simDeliverForgeOracleSan_inr_inr_eq_of_support {PQ PQC Pt : Type}
        inReceiveOnlyEpoch sC.base.mir Q || !(noAliceCorrWhileAliceBelowEpoch10 sC.base.mir Q)) = true
   · simp only [href, ↓reduceIte]
   · simp only [href, Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-    refine bind_congr_of_forall_mem_support _ fun x hx => ?_
-    rcases x with ⟨⟨res, ex₁⟩, ms'⟩
+    refine bind_congr_of_forall_mem_support _ fun ⟨⟨res, ex₁⟩, ms'⟩ hx => ?_
     rcases res with _ | fig8st
     · rfl
     · dsimp only

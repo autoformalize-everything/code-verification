@@ -28,7 +28,6 @@ public import VerifiedLibraries.RustStd.Proofs.Containers.ElemRep
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 public section
 

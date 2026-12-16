@@ -9,17 +9,11 @@ limitations under the License.
 
 module
 
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Chains
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RoundTrip
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
-import Computational.Proofs.CryptoGames.SM.Theorem7Proof
-import Std.Tactic.BVDecide.Normalize.BitVec
-import Std.Tactic.BVDecide.Normalize.Prop
-import Computational.Proofs.CryptoGames.Ratchet.LibsignalSMInstanceProofDefs
-import Computational.Proofs.CryptoGames.SM.LibsignalGameProofDefs
 public import LibsignalBinary.Specifications.CryptoGames.CKA.LibsignalCKA
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.ChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
+import ProofLib.Solvers
 
 /-!
 # Epoch trace for session correctness
@@ -35,26 +29,13 @@ public section
 namespace CryptoGames.LibsignalSM.Proofs.Correctness
 
 open CryptoGames CryptoGames.Ratchet CryptoGames.LibsignalSession
-open CryptoGames.Ratchet.LibsignalInst CryptoGames.Ratchet.LibsignalSim
-open CryptoGames.LibsignalAead CryptoGames.CBC
-open CryptoGames.SM CryptoGames.SM.Construction CryptoGames.CKA
+open CryptoGames.Ratchet.LibsignalInst CryptoGames.CKA
 
-set_option linter.unusedSectionVars false
-set_option linter.unusedSimpArgs false
-
-theorem sendsIn_other_eq_not (Q : Party) (t : ℕ) :
-    Q.other.sendsIn t = !Q.sendsIn t := by
-  cases Q <;> dsimp only [Party.other, Party.sendsIn]
-  · by_cases h : t % 2 = 1
-    · have h0 : t % 2 ≠ 0 := by omega
-      simp [h, h0]
-    · have h0 : t % 2 = 0 := by omega
-      simp [h, h0]
-  · by_cases h : t % 2 = 0
-    · have h1 : t % 2 ≠ 1 := by omega
-      simp [h, h1]
-    · have h1 : t % 2 = 1 := by omega
-      simp [h, h1]
+theorem sendsIn_other_eq_not (Q : Party) (t : ℕ) : Q.other.sendsIn t = !Q.sendsIn t := by
+  cases Q <;> {
+    unfold Party.other Party.sendsIn; rw [Bool.eq_iff_iff]
+    simp only [Bool.not_eq_true', beq_iff_eq, beq_eq_false_iff_ne, ne_eq]; bound_solve
+  }
 
 structure EpochTrace {Pt : Type} (F : ShaCompress) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) where
@@ -70,38 +51,23 @@ structure EpochTrace {Pt : Type} (F : ShaCompress) (Dh : DHFun (BitVec 256) Pt)
 
 namespace EpochTrace
 
-variable {Pt : Type} {F : ShaCompress} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → List (BitVec 8)}
+variable {Pt : Type} {F : ShaCompress} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → List (BitVec 8)}
 
-@[expose] def T (tr : EpochTrace F Dh encPt) (e : ℕ) : Pt :=
-  Dh.dh (tr.x e) Dh.base
+@[expose] def T (tr : EpochTrace F Dh encPt) (e : ℕ) : Pt := Dh.dh (tr.x e) Dh.base
 
 theorem T_ne_zero [Zero Pt] {C : Crypto} {encT : Pt → PublicKey}
     (hX : X25519RealizesDh C Dh encPt encT) (tr : EpochTrace F Dh encPt) (e : ℕ) :
     tr.T e ≠ 0 := by
-  have : DecidableEq Pt := Classical.decEq Pt
-  exact dh_base_ne_zero hX (tr.x e)
+  have : DecidableEq Pt := Classical.decEq Pt; exact dh_base_ne_zero hX (tr.x e)
 
 theorem rootKdf_step_symm (hDh : Dh.Commutes) (tr : EpochTrace F Dh encPt)
     {e : ℕ} (he : e < tr.tFront) :
-    rootKdf F (tr.rk e) (encPt (Dh.dh (tr.x e) (tr.T (e + 1)))) =
-      (tr.rk (e + 1), tr.ck (e + 1)) := by
-  dsimp only [T]
-  rw [hDh (tr.x e) (tr.x (e + 1))]
-  exact tr.hStep e he
+    rootKdf F (tr.rk e) (encPt (Dh.dh (tr.x e) (tr.T (e + 1)))) = (tr.rk (e + 1), tr.ck (e + 1)) := by
+  dsimp only [T]; rw [hDh (tr.x e) (tr.x (e + 1))]; exact tr.hStep e he
 
 end EpochTrace
 
-section InvariantLemmas
-
-variable {Pt PQ PQC : Type} [Zero Pt] [Inhabited PQ]
-  {P : Params PQ PQC} {ℓ qep n : ℕ} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → List (BitVec 8)} {encT : Pt → PublicKey}
-
 theorem getD_eq_getElem {α : Type} (l : List α) (k : ℕ) (d : α) (hk : k < l.length) :
-    l.getD k d = l[k] := by
-  simp [List.getD, List.getElem?_eq_getElem hk]
-
-end InvariantLemmas
+    l.getD k d = l[k] := by simp [List.getD, List.getElem?_eq_getElem hk]
 
 end CryptoGames.LibsignalSM.Proofs.Correctness

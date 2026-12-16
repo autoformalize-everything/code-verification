@@ -88,15 +88,21 @@ private theorem whisperMessageKeysBytes_eq_utf8 :
 private theorem n25_candMatches_alice_false :
     candMatchesInnerMsg hbSetup.aliceId
       (((parsePreKeyWire n25C1Out).map (·.message)).getD []) = false := by
-  unfold candMatchesInnerMsg computeTrMacFast
+  unfold candMatchesInnerMsg
+    Symbolic.BugInjection.Proofs.NaturalRealCommon.InitSend23209Real.candMatchesInnerMsgGen
+  rw [Bool.and_eq_false_iff]
+  right
+  unfold computeTrMacFast
   rw [whisperMessageKeysBytes_eq_utf8]
   rfl_kernel
 
 private theorem n25_candMatches_bob_false :
     candMatchesInnerMsg hbSetup.bobId
       (((parsePreKeyWire n25C1Out).map (·.message)).getD []) = false := by
-  unfold candMatchesInnerMsg computeTrMacFast
-  rw [whisperMessageKeysBytes_eq_utf8]
+  unfold candMatchesInnerMsg
+    Symbolic.BugInjection.Proofs.NaturalRealCommon.InitSend23209Real.candMatchesInnerMsgGen
+  rw [Bool.and_eq_false_iff]
+  left
   rfl_kernel
 
 /-- Real-primitive `SpecHalf` (`cliCompShapeSpqr.SpecHalf`) for

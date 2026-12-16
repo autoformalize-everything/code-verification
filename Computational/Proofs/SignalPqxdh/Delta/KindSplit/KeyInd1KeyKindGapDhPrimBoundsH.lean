@@ -252,22 +252,6 @@ theorem fgKeyInd1KeyGapDhKindAtomicProgH_finish_primQueries (S : Setup) (b : Que
     _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.ddhQ_queriesUB_wPrimGdh,
     gPrim_queriesUB_wPrimGdh, qPow8_queriesUB, qX25519_queriesUB, Comp.queriesUB]; linarith
 
-/-- Syntactic `primQueryBudget` total for the hoisted `gdh` program. -/
-theorem fgKeyInd1KeyGapDhKindAtomicProgH_q_prim (S : Setup) (b : QueryBudget) :
-    (fgKeyInd1KeyGapDhKindAtomicProgH S b).totalQueries
-      chalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤ primQueryBudget S b := by
-  have hH := gdh1KeyKindHandleCH_primQueries_le S b
-  have hI := fgKeyInd1KeyGapDhKindAtomicProgH_init_primQueries S b
-  have hF := fgKeyInd1KeyGapDhKindAtomicProgH_finish_primQueries S b
-  have hMul := Nat.mul_le_mul_left b.q_total hH
-  have hTot : (fgKeyInd1KeyGapDhKindAtomicProgH S b).totalQueries chalIfacePrimQueryWeight samplerZeroQueryWeight
-      b.q_total ≤
-      b.q_total * (160 + 76 * S.N_dh + 16 * S.N_sess_tot) + (3 * S.N_dh + S.N_sess_tot) := by
-    dsimp only [CostedReduction.totalQueries, fgKeyInd1KeyGapDhKindAtomicProgH]
-    omega
-  unfold primQueryBudget
-  nlinarith
-
 end QueryBounds
 
 theorem fgKeyInd1KeyGapDhKindAtomicProgH_primBounded_split (S : Setup) (b : QueryBudget) (q m : Nat)

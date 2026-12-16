@@ -10,69 +10,115 @@ limitations under the License.
 module
 
 public import ProofLib.Object.Reloc
+public import ProofLib.Object.RelocCore
 
 /-!
-# Fine-Grained Object-Atom IR & Computable ELF64 Slice Checkers (`ProofLib.Object.Types`)
+# Fine-Grained AArch64 Object-Atom IR & Computable ELF64 Slice Checkers (`ProofLib.Object.Types`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib.Object`, computable definitions).
-- **Purpose & Key Exports**: Collision-free section atom and symbol-export IR (`AtomId`,
-  `TargetRef`, `RelocSite`, `CodeAtom`, `DataKind`, `ObjDataAtom`, `ExportDef`, `ObjUnit`),
-  binary placement witness (`LinkPlacement`), and fast kernel-reducible (`by decide`) ELF64
-  `PT_LOAD` slice, relocation/relaxation, veneer, `.bss`, and interval-disjointness checkers
-  (`phdrMapsFileSlice`, `codeAtomRealizesSlice`, `dataAtomRealizesSlice`,
+- **Purpose & Key Exports**: Instantiates the ISA-agnostic object-atom IR (`ProofLib.Object.RelocCore`)
+  for AArch64 (`Arm64RelocKind`, `arm64RelocArch`, `RelocSite`, `CodeAtom`, `ObjDataAtom`, `ObjUnit`),
+  re-exports `LinkPlacement` and generic data-relocation checkers, and defines AArch64-specific
+  instruction relocation/relaxation, veneer, and `PT_LOAD` slice checkers (`phdrMapsFileSlice`,
+  `codeAtomRealizesSlice`, `codeAtomRangeRealizesSlice`, `dataAtomRealizesSlice`,
   `checkPhdrSliceCodeAtom`, `checkPhdrSliceRODataAtom`, `checkPhdrBssDataAtom`,
-  `veneerRealizesSlice`, `rangesDisjointIn`).
+  `veneerRealizesSlice`).
 -/
 
-@[expose] public section
+public section
+
+set_option autoImplicit false
 
 namespace AtomSep.ObjLink
 
-/-! ## Core Object-Atom IR Types -/
+/-! ## AArch64 Object-Atom IR Types -/
 
-/-- Collision-free section atom identifier `(unit, idx)`. -/
-structure AtomId where
-  unit : String
-  idx : Nat
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+/-- AArch64 ELF relocation kind alias. -/
+abbrev Arm64RelocKind := Arm64.Obj.RelocKind
 
-/-- Relocation target: either a direct section-atom offset or a named symbol reference. -/
-inductive TargetRef where
-  | atom (id : AtomId) (secOff : Nat)
-  | sym (name : String) (weak : Bool)
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
-
-/-- Single ELF64 `Rela` relocation site inside a code or data atom. -/
+/-- Single ELF64 `Rela` relocation site inside an AArch64 code or data atom. -/
 structure RelocSite where
   offset : Nat
   kind : Arm64.Obj.RelocKind
   target : TargetRef
   addend : Int := 0
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+  deriving Repr
 
-/-- Executable section atom (`.text.*`). -/
+instance : Inhabited RelocSite where
+  default := ⟨0, default, default, 0⟩
+
+instance : BEq RelocSite where
+  beq a b := a.offset == b.offset && a.kind == b.kind && a.target == b.target && a.addend == b.addend
+
+instance : DecidableEq RelocSite := fun a b =>
+  match a, b with
+  | ⟨o1, k1, t1, a1⟩, ⟨o2, k2, t2, a2⟩ =>
+    if h1 : o1 = o2 then
+      if h2 : k1 = k2 then
+        if h3 : t1 = t2 then
+          if h4 : a1 = a2 then isTrue (by subst h1; subst h2; subst h3; subst h4; rfl)
+          else isFalse (fun h => h4 (by cases h; rfl))
+        else isFalse (fun h => h3 (by cases h; rfl))
+      else isFalse (fun h => h2 (by cases h; rfl))
+    else isFalse (fun h => h1 (by cases h; rfl))
+
+instance : LawfulBEq RelocSite where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    change (_ && _ && _ && _) = true at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
+    rw [h1, h2, h3, h4]
+  rfl {a} := by
+    cases a
+    change (_ && _ && _ && _) = true
+    simp
+
+/-- Executable AArch64 section atom (`.text.*`). -/
 structure CodeAtom where
   id : AtomId
   debugName : String := ""
   align : Nat := 4
   bytes : List (BitVec 8)
   relocs : List RelocSite := []
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+  deriving Repr
 
-/-- Non-executable allocatable section classification. -/
-inductive DataKind where
-  | rodata
-  | dataRelRo
-  | writableData
-  | bss
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+instance : Inhabited CodeAtom where
+  default := ⟨default, "", 4, [], []⟩
 
-/-- Whether `DataKind` denotes a logically read-only section after static relocation. -/
-def DataKind.isReadOnly : DataKind → Bool
-  | .rodata | .dataRelRo => true
-  | _ => false
+instance : BEq CodeAtom where
+  beq a b :=
+    a.id == b.id && a.debugName == b.debugName && a.align == b.align &&
+    a.bytes == b.bytes && a.relocs == b.relocs
 
-/-- Non-executable allocatable section atom (`.rodata.*`, `.data.rel.ro.*`, `.data.*`, `.bss.*`). -/
+instance : DecidableEq CodeAtom := fun a b =>
+  match a, b with
+  | ⟨i1, d1, al1, b1, r1⟩, ⟨i2, d2, al2, b2, r2⟩ =>
+    if h1 : i1 = i2 then
+      if h2 : d1 = d2 then
+        if h3 : al1 = al2 then
+          if h4 : b1 = b2 then
+            if h5 : r1 = r2 then
+              isTrue (by subst h1; subst h2; subst h3; subst h4; subst h5; rfl)
+            else isFalse (fun h => h5 (by cases h; rfl))
+          else isFalse (fun h => h4 (by cases h; rfl))
+        else isFalse (fun h => h3 (by cases h; rfl))
+      else isFalse (fun h => h2 (by cases h; rfl))
+    else isFalse (fun h => h1 (by cases h; rfl))
+
+instance : LawfulBEq CodeAtom where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    change (_ && _ && _ && _ && _) = true at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+    rw [h1, h2, h3, h4, h5]
+  rfl {a} := by
+    cases a
+    change (_ && _ && _ && _ && _) = true
+    simp
+
+/-- Non-executable allocatable AArch64 section atom (`.rodata.*`, `.data.rel.ro.*`, `.data.*`, `.bss.*`). -/
 structure ObjDataAtom where
   id : AtomId
   debugName : String := ""
@@ -81,409 +127,164 @@ structure ObjDataAtom where
   size : Nat
   bytes : List (BitVec 8) := []
   relocs : List RelocSite := []
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+  deriving Repr
 
-/-- Exported global or weak symbol binding into an atom. -/
-structure ExportDef where
-  name : String
-  atom : AtomId
-  offset : Nat := 0
-  weak : Bool := false
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+instance : Inhabited ObjDataAtom where
+  default := ⟨default, "", default, 1, 0, [], []⟩
 
-/-- Bundle of extracted code atoms, data atoms, and symbol exports for a compilation unit or archive. -/
+instance : BEq ObjDataAtom where
+  beq a b :=
+    a.id == b.id && a.debugName == b.debugName && a.kind == b.kind &&
+    a.align == b.align && a.size == b.size && a.bytes == b.bytes && a.relocs == b.relocs
+
+instance : DecidableEq ObjDataAtom := fun a b =>
+  match a, b with
+  | ⟨i1, d1, k1, al1, s1, b1, r1⟩, ⟨i2, d2, k2, al2, s2, b2, r2⟩ =>
+    if h1 : i1 = i2 then
+      if h2 : d1 = d2 then
+        if h3 : k1 = k2 then
+          if h4 : al1 = al2 then
+            if h5 : s1 = s2 then
+              if h6 : b1 = b2 then
+                if h7 : r1 = r2 then
+                  isTrue (by subst h1; subst h2; subst h3; subst h4; subst h5; subst h6; subst h7; rfl)
+                else isFalse (fun h => h7 (by cases h; rfl))
+              else isFalse (fun h => h6 (by cases h; rfl))
+            else isFalse (fun h => h5 (by cases h; rfl))
+          else isFalse (fun h => h4 (by cases h; rfl))
+        else isFalse (fun h => h3 (by cases h; rfl))
+      else isFalse (fun h => h2 (by cases h; rfl))
+    else isFalse (fun h => h1 (by cases h; rfl))
+
+instance : LawfulBEq ObjDataAtom where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    change (_ && _ && _ && _ && _ && _ && _) = true at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩
+    rw [h1, h2, h3, h4, h5, h6, h7]
+  rfl {a} := by
+    cases a
+    change (_ && _ && _ && _ && _ && _ && _) = true
+    simp
+
+/-- Bundle of extracted AArch64 code atoms, data atoms, and symbol exports. -/
 structure ObjUnit where
   name : String
   code : List CodeAtom := []
   data : List ObjDataAtom := []
   exports : List ExportDef := []
-  deriving DecidableEq, Repr, Inhabited, BEq, ReflBEq, LawfulBEq
+  deriving Repr
 
-/-- Look up a `CodeAtom` in `u` by `AtomId`. -/
-def ObjUnit.findCode? (u : ObjUnit) (id : AtomId) : Option CodeAtom :=
-  u.code.find? (fun c => c.id == id)
+instance : Inhabited ObjUnit where
+  default := ⟨"", [], [], []⟩
 
-/-- Look up an `ObjDataAtom` in `u` by `AtomId`. -/
-def ObjUnit.findData? (u : ObjUnit) (id : AtomId) : Option ObjDataAtom :=
-  u.data.find? (fun d => d.id == id)
+instance : BEq ObjUnit where
+  beq a b :=
+    a.name == b.name && a.code == b.code && a.data == b.data && a.exports == b.exports
 
-/-- Look up the first strong (`!weak`) export in `u` matching `name`. -/
-def ObjUnit.findStrongExport? (u : ObjUnit) (name : String) : Option ExportDef :=
-  u.exports.find? (fun e => !e.weak && e.name == name)
+instance : DecidableEq ObjUnit := fun a b =>
+  match a, b with
+  | ⟨n1, c1, d1, e1⟩, ⟨n2, c2, d2, e2⟩ =>
+    if h1 : n1 = n2 then
+      if h2 : c1 = c2 then
+        if h3 : d1 = d2 then
+          if h4 : e1 = e2 then isTrue (by subst h1; subst h2; subst h3; subst h4; rfl)
+          else isFalse (fun h => h4 (by cases h; rfl))
+        else isFalse (fun h => h3 (by cases h; rfl))
+      else isFalse (fun h => h2 (by cases h; rfl))
+    else isFalse (fun h => h1 (by cases h; rfl))
 
-/-- Rewrite a non-weak symbol reference matching a strong export in `u` directly to `.atom`. -/
-def ObjUnit.bindTarget (u : ObjUnit) (t : TargetRef) : TargetRef :=
-  match t with
-  | .sym name false =>
-    match u.findStrongExport? name with
-    | some exp => .atom exp.atom exp.offset
-    | none => t
-  | _ => t
-
-/-- Rewrite all strong intra-unit symbol references in `c` to direct `.atom` targets. -/
-def ObjUnit.bindCodeAtom (u : ObjUnit) (c : CodeAtom) : CodeAtom :=
-  { c with relocs := c.relocs.map (fun r => { r with target := u.bindTarget r.target }) }
-
-/-- Rewrite all strong intra-unit symbol references in `d` to direct `.atom` targets. -/
-def ObjUnit.bindDataAtom (u : ObjUnit) (d : ObjDataAtom) : ObjDataAtom :=
-  { d with relocs := d.relocs.map (fun r => { r with target := u.bindTarget r.target }) }
-
-/-- Rewrite all strong intra-unit symbol references across `u.code` and `u.data`. -/
-def ObjUnit.bindStrongExports (u : ObjUnit) : ObjUnit :=
-  { u with
-    code := u.code.map u.bindCodeAtom
-    data := u.data.map u.bindDataAtom }
-
-/-- Transitive atom reachability step from a worklist of `AtomId`s. -/
-def ObjUnit.coneLoop (u : ObjUnit) : Nat → List AtomId → List AtomId → List AtomId
-  | 0, _, visited => visited
-  | _ + 1, [], visited => visited
-  | fuel + 1, cur :: work, visited =>
-    let relocs :=
-      match u.findCode? cur with
-      | some c => c.relocs
-      | none =>
-        match u.findData? cur with
-        | some d => d.relocs
-        | none => []
-    let (work', visited') := relocs.foldl
-      (fun (wk, vis) r =>
-        match r.target with
-        | .atom id _ =>
-          if vis.contains id then (wk, vis) else (id :: wk, id :: vis)
-        | .sym name _ =>
-          u.exports.foldl
-            (fun (wk2, vis2) e =>
-              if e.name == name && !vis2.contains e.atom then
-                (e.atom :: wk2, e.atom :: vis2)
-              else
-                (wk2, vis2))
-            (wk, vis))
-      (work, visited)
-    u.coneLoop fuel work' visited'
-
-/-- Compute the transitive reachable atom cone of `u` starting from `rootExports`. -/
-def ObjUnit.cone (u : ObjUnit) (rootExports : List String) : ObjUnit :=
-  let (initWork, initVisited) := u.exports.foldl
-    (fun (wk, vis) e =>
-      if rootExports.contains e.name && !vis.contains e.atom then
-        (e.atom :: wk, e.atom :: vis)
-      else
-        (wk, vis))
-    ([], [])
-  let totalAtoms := u.code.length + u.data.length + u.exports.length + 1
-  let visited := u.coneLoop totalAtoms initWork initVisited
-  { name := u.name
-    code := u.code.filter (fun c => visited.contains c.id)
-    data := u.data.filter (fun d => visited.contains d.id)
-    exports := u.exports.filter (fun e => visited.contains e.atom && rootExports.contains e.name) }
-
-/-! ## Binary Placement Witness (`LinkPlacement`) -/
-
-/-- Concrete virtual-address, GOT, undefined-weak, and veneer placement witness for a linked ELF64 image. -/
-structure LinkPlacement where
-  atomAddr : AtomId → BitVec 64 := fun _ => 0#64
-  symAddr : String → BitVec 64 := fun _ => 0#64
-  undefWeak : String → Bool := fun _ => false
-  gotSlot : TargetRef → BitVec 64 := fun _ => 0#64
-  veneerAt : AtomId → Nat → Option (BitVec 64) := fun _ _ => none
-  deriving Inhabited
-
-/-- Base virtual address of `t` under `pl` (prior to adding the relocation's signed `addend`). -/
-def LinkPlacement.targetBase (pl : LinkPlacement) : TargetRef → BitVec 64
-  | .atom id secOff => pl.atomAddr id + BitVec.ofNat 64 secOff
-  | .sym name _ => pl.symAddr name
-
-/-- Resolved 64-bit target virtual address `S + A` (wrapping modulo `2^64`). -/
-def LinkPlacement.resolveTarget (pl : LinkPlacement) (t : TargetRef) (addend : Int) : BitVec 64 :=
-  pl.targetBase t + BitVec.ofInt 64 addend
-
-/-- Whether `t` is a weak symbol reference left undefined (`0`) in the final link. -/
-def LinkPlacement.isUndefWeakTarget (pl : LinkPlacement) : TargetRef → Bool
-  | .sym name true => pl.undefWeak name
-  | _ => false
-
-/-! ### Placement Rebinding & Dead-Symbol Masking Helpers -/
-
-/-- Rebind `canonId`'s atom address and veneer table to `callerId` while preserving all
-    symbol addresses, undefined-weak flags, and GOT slots. -/
-def rebindPlSym (pl : LinkPlacement) (callerId canonId : AtomId) : LinkPlacement where
-  atomAddr id := if id == canonId then pl.atomAddr callerId else pl.atomAddr id
-  symAddr := pl.symAddr
-  undefWeak := pl.undefWeak
-  gotSlot := pl.gotSlot
-  veneerAt id off := if id == canonId then pl.veneerAt callerId off else pl.veneerAt id off
-
-@[simp] theorem rebindPlSym_atomAddr_self (pl : LinkPlacement) (callerId canonId : AtomId) :
-    (rebindPlSym pl callerId canonId).atomAddr canonId = pl.atomAddr callerId := by
-  simp [rebindPlSym]
-
-@[simp] theorem rebindPlSym_atomAddr_ne (pl : LinkPlacement) (callerId canonId id : AtomId)
-    (h : id ≠ canonId) :
-    (rebindPlSym pl callerId canonId).atomAddr id = pl.atomAddr id := by
-  simp [rebindPlSym, h]
-
-@[simp] theorem rebindPlSym_symAddr (pl : LinkPlacement) (callerId canonId : AtomId)
-    (s : String) :
-    (rebindPlSym pl callerId canonId).symAddr s = pl.symAddr s := rfl
-
-@[simp] theorem rebindPlSym_undefWeak (pl : LinkPlacement) (callerId canonId : AtomId)
-    (s : String) :
-    (rebindPlSym pl callerId canonId).undefWeak s = pl.undefWeak s := rfl
-
-@[simp] theorem rebindPlSym_gotSlot (pl : LinkPlacement) (callerId canonId : AtomId)
-    (t : TargetRef) :
-    (rebindPlSym pl callerId canonId).gotSlot t = pl.gotSlot t := rfl
-
-@[simp] theorem rebindPlSym_veneerAt_self (pl : LinkPlacement) (callerId canonId : AtomId)
-    (off : Nat) :
-    (rebindPlSym pl callerId canonId).veneerAt canonId off = pl.veneerAt callerId off := by
-  simp [rebindPlSym]
-
-@[simp] theorem rebindPlSym_veneerAt_ne (pl : LinkPlacement) (callerId canonId id : AtomId)
-    (off : Nat) (h : id ≠ canonId) :
-    (rebindPlSym pl callerId canonId).veneerAt id off = pl.veneerAt id off := by
-  simp [rebindPlSym, h]
-
-@[simp] theorem rebindPlSym_targetBase_sym (pl : LinkPlacement) (callerId canonId : AtomId)
-    (name : String) (weak : Bool) :
-    (rebindPlSym pl callerId canonId).targetBase (.sym name weak) =
-      pl.targetBase (.sym name weak) := rfl
-
-@[simp] theorem rebindPlSym_resolveTarget_sym (pl : LinkPlacement) (callerId canonId : AtomId)
-    (name : String) (weak : Bool) (addend : Int) :
-    (rebindPlSym pl callerId canonId).resolveTarget (.sym name weak) addend =
-      pl.resolveTarget (.sym name weak) addend := rfl
-
-@[simp] theorem rebindPlSym_isUndefWeakTarget (pl : LinkPlacement) (callerId canonId : AtomId)
-    (t : TargetRef) :
-    (rebindPlSym pl callerId canonId).isUndefWeakTarget t = pl.isUndefWeakTarget t := by
-  cases t with
-  | atom _ _ => rfl
-  | sym _ w => cases w <;> rfl
-
-/-- Rebind `canonCallerId ↦ callerId` and `canonCalleeId ↦ calleeId` for `atomAddr` (with
-    `canonCallerId` taking precedence if equal) and `canonCallerId ↦ callerId` for `veneerAt`,
-    preserving `symAddr`, `undefWeak`, and `gotSlot`. -/
-def rebindPlAtom1 (pl : LinkPlacement) (callerId canonCallerId calleeId canonCalleeId : AtomId) :
-    LinkPlacement where
-  atomAddr id :=
-    if id == canonCallerId then pl.atomAddr callerId
-    else if id == canonCalleeId then pl.atomAddr calleeId
-    else pl.atomAddr id
-  symAddr := pl.symAddr
-  undefWeak := pl.undefWeak
-  gotSlot := pl.gotSlot
-  veneerAt id off :=
-    if id == canonCallerId then pl.veneerAt callerId off else pl.veneerAt id off
-
-@[simp] theorem rebindPlAtom1_atomAddr_caller (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).atomAddr canonCallerId =
-      pl.atomAddr callerId := by
-  simp [rebindPlAtom1]
-
-@[simp] theorem rebindPlAtom1_atomAddr_callee (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId)
-    (h : canonCalleeId ≠ canonCallerId) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).atomAddr canonCalleeId =
-      pl.atomAddr calleeId := by
-  simp [rebindPlAtom1, h]
-
-@[simp] theorem rebindPlAtom1_atomAddr_ne (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId id : AtomId)
-    (h1 : id ≠ canonCallerId) (h2 : id ≠ canonCalleeId) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).atomAddr id =
-      pl.atomAddr id := by
-  simp [rebindPlAtom1, h1, h2]
-
-@[simp] theorem rebindPlAtom1_symAddr (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) (s : String) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).symAddr s =
-      pl.symAddr s := rfl
-
-@[simp] theorem rebindPlAtom1_undefWeak (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) (s : String) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).undefWeak s =
-      pl.undefWeak s := rfl
-
-@[simp] theorem rebindPlAtom1_gotSlot (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) (t : TargetRef) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).gotSlot t =
-      pl.gotSlot t := rfl
-
-@[simp] theorem rebindPlAtom1_veneerAt_caller (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) (off : Nat) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).veneerAt canonCallerId off =
-      pl.veneerAt callerId off := by
-  simp [rebindPlAtom1]
-
-@[simp] theorem rebindPlAtom1_veneerAt_ne (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId id : AtomId) (off : Nat)
-    (h : id ≠ canonCallerId) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).veneerAt id off =
-      pl.veneerAt id off := by
-  simp [rebindPlAtom1, h]
-
-@[simp] theorem rebindPlAtom1_isUndefWeakTarget (pl : LinkPlacement)
-    (callerId canonCallerId calleeId canonCalleeId : AtomId) (t : TargetRef) :
-    (rebindPlAtom1 pl callerId canonCallerId calleeId canonCalleeId).isUndefWeakTarget t =
-      pl.isUndefWeakTarget t := by
-  cases t with
-  | atom _ _ => rfl
-  | sym _ w => cases w <;> rfl
-
-/-- Mask every symbol name in `dead` to `0#64` in `pl.symAddr`, preserving all other
-    placement fields (`atomAddr`, `undefWeak`, `gotSlot`, `veneerAt`). -/
-def maskDeadSyms (pl : LinkPlacement) (dead : List String) : LinkPlacement where
-  atomAddr := pl.atomAddr
-  symAddr s := if dead.contains s then 0#64 else pl.symAddr s
-  undefWeak := pl.undefWeak
-  gotSlot := pl.gotSlot
-  veneerAt := pl.veneerAt
-
-/-- Whether `t` does not reference any symbol name in `dead`. -/
-def noDeadSymTarget (dead : List String) (t : TargetRef) : Bool :=
-  TargetRef.casesOn t (fun _ _ => true) (fun s _ => !dead.contains s)
-
-/-- Whether no relocation in `rs` targets any symbol name in `dead`. -/
-def noDeadSymRelocs (dead : List String) (rs : List RelocSite) : Bool :=
-  rs.all (fun r => noDeadSymTarget dead r.target)
-
-/-- Whether every relocation in `rels` targets a named symbol (`.sym _ _`). -/
-def allSymCallRelocs (rels : List RelocSite) : Bool :=
-  rels.all (fun r => TargetRef.casesOn r.target (fun _ _ => false) (fun _ _ => true))
-
-@[simp] theorem maskDeadSyms_atomAddr (pl : LinkPlacement) (dead : List String) (id : AtomId) :
-    (maskDeadSyms pl dead).atomAddr id = pl.atomAddr id := rfl
-
-@[simp] theorem maskDeadSyms_undefWeak (pl : LinkPlacement) (dead : List String) (s : String) :
-    (maskDeadSyms pl dead).undefWeak s = pl.undefWeak s := rfl
-
-@[simp] theorem maskDeadSyms_gotSlot (pl : LinkPlacement) (dead : List String) (t : TargetRef) :
-    (maskDeadSyms pl dead).gotSlot t = pl.gotSlot t := rfl
-
-@[simp] theorem maskDeadSyms_veneerAt (pl : LinkPlacement) (dead : List String)
-    (id : AtomId) (off : Nat) :
-    (maskDeadSyms pl dead).veneerAt id off = pl.veneerAt id off := rfl
-
-@[simp] theorem maskDeadSyms_symAddr_of_mem (pl : LinkPlacement) (dead : List String)
-    (s : String) (h : dead.contains s = true) :
-    (maskDeadSyms pl dead).symAddr s = 0#64 := by
-  unfold maskDeadSyms; dsimp only; rw [h]; rfl
-
-@[simp] theorem maskDeadSyms_symAddr_of_not_mem (pl : LinkPlacement) (dead : List String)
-    (s : String) (h : dead.contains s = false) :
-    (maskDeadSyms pl dead).symAddr s = pl.symAddr s := by
-  unfold maskDeadSyms; dsimp only; rw [h]; rfl
-
-@[simp] theorem maskDeadSyms_targetBase_of_noDead (pl : LinkPlacement) (dead : List String)
-    (t : TargetRef) (h : noDeadSymTarget dead t = true) :
-    (maskDeadSyms pl dead).targetBase t = pl.targetBase t := by
-  cases t with
-  | atom _ _ => rfl
-  | sym s _ =>
-    simp only [noDeadSymTarget, Bool.not_eq_true'] at h
-    unfold LinkPlacement.targetBase maskDeadSyms; dsimp only; rw [h]; rfl
-
-@[simp] theorem maskDeadSyms_resolveTarget_of_noDead (pl : LinkPlacement) (dead : List String)
-    (t : TargetRef) (addend : Int) (h : noDeadSymTarget dead t = true) :
-    (maskDeadSyms pl dead).resolveTarget t addend = pl.resolveTarget t addend := by
-  simp [LinkPlacement.resolveTarget, maskDeadSyms_targetBase_of_noDead pl dead t h]
-
-@[simp] theorem maskDeadSyms_isUndefWeakTarget (pl : LinkPlacement) (dead : List String)
-    (t : TargetRef) :
-    (maskDeadSyms pl dead).isUndefWeakTarget t = pl.isUndefWeakTarget t := by
-  cases t with
-  | atom _ _ => rfl
-  | sym _ w => cases w <;> rfl
+instance : LawfulBEq ObjUnit where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    change (_ && _ && _ && _) = true at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
+    rw [h1, h2, h3, h4]
+  rfl {a} := by
+    cases a
+    change (_ && _ && _ && _) = true
+    simp
 
 /-! ## AArch64 Instruction Templates, Range Predicates, and Relocation Patchers -/
 
 /-- AArch64 `NOP` encoding (`0xd503201f`). -/
-def nopWord : BitVec 32 := 0xd503201f#32
+@[expose] def nopWord : BitVec 32 := 0xd503201f#32
 
 /-- First instruction of an `ld.lld` `__AArch64AbsLongThunk_<sym>` veneer: `ldr x16, #8`. -/
-def absLongThunkLdrX16 : BitVec 32 := 0x58000050#32
+@[expose] def absLongThunkLdrX16 : BitVec 32 := 0x58000050#32
 
 /-- Second instruction of an `ld.lld` `__AArch64AbsLongThunk_<sym>` veneer: `br x16`. -/
-def absLongThunkBrX16 : BitVec 32 := 0xd61f0200#32
+@[expose] def absLongThunkBrX16 : BitVec 32 := 0xd61f0200#32
 
 /-- 16-byte `ld.lld` `__AArch64AbsLongThunk` byte sequence targeting `targetAddr`. -/
-def absLongThunkBytes (targetAddr : BitVec 64) : List (BitVec 8) :=
+@[expose] def absLongThunkBytes (targetAddr : BitVec 64) : List (BitVec 8) :=
   Arm64.leBytes32 absLongThunkLdrX16 ++
   Arm64.leBytes32 absLongThunkBrX16 ++
   Arm64.leBytes64 targetAddr
 
 /-- Whether `w` has the AArch64 `ADRP` opcode mask. -/
-def isAdrpWord (w : BitVec 32) : Bool :=
+@[expose] def isAdrpWord (w : BitVec 32) : Bool :=
   (w &&& 0x9f000000#32) == 0x90000000#32
 
 /-- Whether `w` has the AArch64 `ADR` opcode mask. -/
-def isAdrWord (w : BitVec 32) : Bool :=
+@[expose] def isAdrWord (w : BitVec 32) : Bool :=
   (w &&& 0x9f000000#32) == 0x10000000#32
 
 /-- Whether `w` is an unshifted 64-bit `ADD Xd, Xn, #imm12` (`sh = 0`). -/
-def isAddImm64Word (w : BitVec 32) : Bool :=
+@[expose] def isAddImm64Word (w : BitVec 32) : Bool :=
   (w &&& 0xffc00000#32) == 0x91000000#32
 
 /-- `ADR Xd, #0` instruction template for destination register `rd`. -/
-def adrTemplate (rd : BitVec 32) : BitVec 32 :=
+@[expose] def adrTemplate (rd : BitVec 32) : BitVec 32 :=
   0x10000000#32 ||| (rd &&& 0x1f#32)
 
-/-- Signed 64-bit two's-complement range check `lo ≤ d.toInt < hi`. -/
-def inSigned (d : BitVec 64) (lo hi : Int) : Bool :=
-  decide (lo ≤ d.toInt) && decide (d.toInt < hi)
-
 /-- Computable 26-bit branch range check matching `Arm64.Obj.BranchInRange`. -/
-def branchInRangeBV (place target : BitVec 64) : Bool :=
+@[expose] def branchInRangeBV (place target : BitVec 64) : Bool :=
   let d := target - place
   d.toNat % 4 == 0 && inSigned d (-(2 ^ 27 : Int)) (2 ^ 27 : Int)
 
 /-- Computable `ADRP` page-offset range check (`±4 GiB`) matching `Arm64.Obj.AdrpInRange`. -/
-def adrpInRangeBV (place target : BitVec 64) : Bool :=
+@[expose] def adrpInRangeBV (place target : BitVec 64) : Bool :=
   inSigned (Arm64.Obj.pageOf target - Arm64.Obj.pageOf place) (-(2 ^ 32 : Int)) (2 ^ 32 : Int)
 
 /-- Computable `ADR` byte-offset range check (`±1 MiB`) matching `Arm64.Obj.AdrInRange`. -/
-def adrInRangeBV (place target : BitVec 64) : Bool :=
+@[expose] def adrInRangeBV (place target : BitVec 64) : Bool :=
   inSigned (target - place) (-(2 ^ 20 : Int)) (2 ^ 20 : Int)
 
 /-- Computable 19-bit PC-relative range check (`±1 MiB`, 4-byte aligned) matching `Arm64.Obj.Imm19InRange`. -/
-def imm19InRangeBV (place target : BitVec 64) : Bool :=
+@[expose] def imm19InRangeBV (place target : BitVec 64) : Bool :=
   let d := target - place
   d.toNat % 4 == 0 && inSigned d (-(2 ^ 20 : Int)) (2 ^ 20 : Int)
 
 /-- Computable 14-bit test-and-branch range check (`±32 KiB`, 4-byte aligned) matching `Arm64.Obj.TstBr14InRange`. -/
-def tstbr14InRangeBV (place target : BitVec 64) : Bool :=
+@[expose] def tstbr14InRangeBV (place target : BitVec 64) : Bool :=
   let d := target - place
   d.toNat % 4 == 0 && inSigned d (-(2 ^ 15 : Int)) (2 ^ 15 : Int)
 
-/-- Computable 32-bit PC-relative range check (`±2 GiB`) matching `Arm64.Obj.Prel32InRange`. -/
-def prel32InRangeBV (place target : BitVec 64) : Bool :=
-  inSigned (target - place) (-(2 ^ 31 : Int)) (2 ^ 31 : Int)
-
 /-- Computable `:lo12:` alignment check matching `Arm64.Obj.Lo12Aligned`. -/
-def lo12AlignedBV (scale : Nat) (target : BitVec 64) : Bool :=
+@[expose] def lo12AlignedBV (scale : Nat) (target : BitVec 64) : Bool :=
   (target &&& Arm64.Obj.lo12AlignMask scale) == 0#64
 
 /-- Computable 32-bit unsigned TP-offset range check (`[0, 2^32)`) matching `Arm64.Obj.TlsIeInRange`. -/
-def tlsIeInRangeBV (target : BitVec 64) : Bool :=
+@[expose] def tlsIeInRangeBV (target : BitVec 64) : Bool :=
   Arm64.Obj.tlsIeInRange target.toNat
 
 /-- TLSDESC -> LE `MOVZ X0, #:tprel_g1:target, LSL #16` relaxation word. -/
-def tlsdescAdrPage21Word (target : BitVec 64) : BitVec 32 :=
+@[expose] def tlsdescAdrPage21Word (target : BitVec 64) : BitVec 32 :=
   0xd2a00000#32 ||| (((target >>> 16).setWidth 32 &&& 0xffff#32) <<< 5)
 
 /-- TLSDESC -> LE `MOVK X0, #:tprel_g0_nc:target` relaxation word. -/
-def tlsdescLd64Lo12Word (target : BitVec 64) : BitVec 32 :=
+@[expose] def tlsdescLd64Lo12Word (target : BitVec 64) : BitVec 32 :=
   0xf2800000#32 ||| ((target.setWidth 32 &&& 0xffff#32) <<< 5)
 
 /-- Local-exec `ADD` `:tprel_hi12:` word patcher. -/
-def tprelHi12Word (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
+@[expose] def tprelHi12Word (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
   (w &&& 0xffc003ff#32) ||| (((target >>> 12).setWidth 32 &&& 0xfff#32) <<< 10)
 
 /-- Signed `MOVZ`/`MOVN` `:tprel_g1:` / `:tprel_g0:` word patcher. -/
-def movwSignedWord (shift : Nat) (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
+@[expose] def movwSignedWord (shift : Nat) (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
   if decide (0 ≤ target.toInt) then
     let imm16 := ((target >>> shift).setWidth 32) &&& 0xffff#32
     (w &&& 0x7fe0001f#32) ||| 0xd2800000#32 ||| (imm16 <<< 5)
@@ -493,11 +294,11 @@ def movwSignedWord (shift : Nat) (w : BitVec 32) (target : BitVec 64) : BitVec 3
     (w &&& 0x3fe0001f#32) ||| 0x92800000#32 ||| (imm16 <<< 5)
 
 /-- Unsigned/non-checking `MOVK` `:tprel_g1_nc:` / `:tprel_g0_nc:` word patcher. -/
-def movwNcWord (shift : Nat) (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
+@[expose] def movwNcWord (shift : Nat) (w : BitVec 32) (target : BitVec 64) : BitVec 32 :=
   (w &&& 0xffe0001f#32) ||| ((((target >>> shift).setWidth 32) &&& 0xffff#32) <<< 5)
 
 /-- Patch 32-bit instruction template `w` at `place` for relocation `kind` targeting `target`. -/
-def patchRelocWord (kind : Arm64.Obj.RelocKind) (w : BitVec 32) (place target : BitVec 64) :
+@[expose] def patchRelocWord (kind : Arm64.Obj.RelocKind) (w : BitVec 32) (place target : BitVec 64) :
     BitVec 32 :=
   match kind with
   | .call26 | .jump26 => Arm64.Obj.branchWord w place target
@@ -526,62 +327,140 @@ def patchRelocWord (kind : Arm64.Obj.RelocKind) (w : BitVec 32) (place target : 
   | .tlsleMovwTprelG0Nc => movwNcWord 0 w target
   | .abs64 | .abs32 => w
 
+/-- AArch64 `RelocArch` descriptor instantiating `ProofLib.Object.RelocCore` with concrete
+    AArch64 `RelocSite`/`CodeAtom`/`ObjDataAtom`/`ObjUnit` structures. -/
+abbrev arm64RelocArch : RelocArch Arm64.Obj.RelocKind where
+  eMachine := 183
+  codeWordWidth := 4
+  dataRelocClass := fun
+    | .abs64 => .abs64
+    | .abs32 => .abs32
+    | .prel32 => .prel32
+    | _ => .none
+  isCallOrJump := fun
+    | .call26 | .jump26 => true
+    | _ => false
+  isGotOrTlsIe := Arm64.Obj.RelocKind.isGotOrTlsIe
+  isRelaxPairHead := fun
+    | .adrpHi21 | .adrGotPage | .tlsieAdrGottprelPage21 => true
+    | _ => false
+  patchCodeWord := patchRelocWord
+  RelocSite := RelocSite
+  CodeAtom := CodeAtom
+  ObjDataAtom := ObjDataAtom
+  ObjUnit := ObjUnit
+  relOffset := RelocSite.offset
+  relKind := RelocSite.kind
+  relTarget := RelocSite.target
+  relAddend := RelocSite.addend
+  codeId := CodeAtom.id
+  codeDebugName := CodeAtom.debugName
+  codeAlign := CodeAtom.align
+  codeBytes := CodeAtom.bytes
+  codeRelocs := CodeAtom.relocs
+  dataId := ObjDataAtom.id
+  dataDebugName := ObjDataAtom.debugName
+  dataKind := ObjDataAtom.kind
+  dataAlign := ObjDataAtom.align
+  dataSize := ObjDataAtom.size
+  dataBytes := ObjDataAtom.bytes
+  dataRelocs := ObjDataAtom.relocs
+  unitName := ObjUnit.name
+  unitCode := ObjUnit.code
+  unitData := ObjUnit.data
+  unitExports := ObjUnit.exports
+  mkReloc := RelocSite.mk
+  withCodeRelocs := fun c rs => { c with relocs := rs }
+  withDataRelocs := fun d rs => { d with relocs := rs }
+  withDataIdRelocs := fun d i rs => { d with id := i, relocs := rs }
+  mkObjUnit := ObjUnit.mk
+  relOffset_mkReloc := fun _ _ _ _ => rfl
+  relKind_mkReloc := fun _ _ _ _ => rfl
+  relTarget_mkReloc := fun _ _ _ _ => rfl
+  relAddend_mkReloc := fun _ _ _ _ => rfl
+  dataId_withDataIdRelocs := fun _ _ _ => rfl
+  dataKind_withDataIdRelocs := fun _ _ _ => rfl
+  dataAlign_withDataIdRelocs := fun _ _ _ => rfl
+  dataSize_withDataIdRelocs := fun _ _ _ => rfl
+  dataBytes_withDataIdRelocs := fun _ _ _ => rfl
+  dataRelocs_withDataIdRelocs := fun _ _ _ => rfl
+
+/-- Look up a `CodeAtom` in `u` by `AtomId`. -/
+abbrev ObjUnit.findCode? (u : ObjUnit) (id : AtomId) : Option CodeAtom :=
+  objUnitFindCode?For arm64RelocArch u id
+
+/-- Look up an `ObjDataAtom` in `u` by `AtomId`. -/
+abbrev ObjUnit.findData? (u : ObjUnit) (id : AtomId) : Option ObjDataAtom :=
+  objUnitFindData?For arm64RelocArch u id
+
+/-- Look up the first strong (`!weak`) export in `u` matching `name`. -/
+abbrev ObjUnit.findStrongExport? (u : ObjUnit) (name : String) : Option ExportDef :=
+  objUnitFindStrongExport?For arm64RelocArch u name
+
+/-- Rewrite a non-weak symbol reference matching a strong export in `u` directly to `.atom`. -/
+abbrev ObjUnit.bindTarget (u : ObjUnit) (t : TargetRef) : TargetRef :=
+  objUnitBindTargetFor arm64RelocArch u t
+
+/-- Rewrite all strong intra-unit symbol references in `c` to direct `.atom` targets. -/
+abbrev ObjUnit.bindCodeAtom (u : ObjUnit) (c : CodeAtom) : CodeAtom :=
+  objUnitBindCodeAtomFor arm64RelocArch u c
+
+/-- Rewrite all strong intra-unit symbol references in `d` to direct `.atom` targets. -/
+abbrev ObjUnit.bindDataAtom (u : ObjUnit) (d : ObjDataAtom) : ObjDataAtom :=
+  objUnitBindDataAtomFor arm64RelocArch u d
+
+/-- Rewrite all strong intra-unit symbol references across `u.code` and `u.data`. -/
+abbrev ObjUnit.bindStrongExports (u : ObjUnit) : ObjUnit :=
+  objUnitBindStrongExportsFor arm64RelocArch u
+
+/-- Transitive atom reachability step from a worklist of `AtomId`s. -/
+abbrev ObjUnit.coneLoop (u : ObjUnit) : Nat → List AtomId → List AtomId → List AtomId :=
+  objUnitConeLoopFor arm64RelocArch u
+
+/-- Compute the transitive reachable atom cone of `u` starting from `rootExports`. -/
+abbrev ObjUnit.cone (u : ObjUnit) (rootExports : List String) : ObjUnit :=
+  objUnitConeFor arm64RelocArch u rootExports
+
+/-- Whether no relocation in `rs` targets any symbol name in `dead`. -/
+abbrev noDeadSymRelocs (dead : List String) (rs : List RelocSite) : Bool :=
+  noDeadSymRelocsFor arm64RelocArch dead rs
+
+/-- Whether every relocation in `rels` targets a named symbol (`.sym _ _`). -/
+abbrev allSymCallRelocs (rels : List RelocSite) : Bool :=
+  allSymCallRelocsFor arm64RelocArch rels
+
+/-- Look up the first relocation in `relocs` at byte offset `off`. -/
+@[expose] def relocSiteAt (relocs : List RelocSite) (off : Nat) : Option RelocSite :=
+  relocs.find? (fun r => r.offset == off)
+
+/-- Bridge from direct AArch64 `relocSiteAt` to `relocSiteAtFor arm64RelocArch`. -/
+theorem relocSiteAt_eq_for (relocs : List RelocSite) (off : Nat) :
+    relocSiteAt relocs off = relocSiteAtFor arm64RelocArch relocs off := rfl
+
+/-- Extract the `(endOff - startOff)`-byte template payload of `atom` for `[startOff, endOff)`. -/
+abbrev CodeAtom.rangeBytes (atom : CodeAtom) (startOff endOff : Nat) : List (BitVec 8) :=
+  codeRangeBytesFor arm64RelocArch atom startOff endOff
+
+/-- Fetch the 32-bit template word at parent byte offset `off ∈ [startOff, endOff)` from `atom`. -/
+abbrev CodeAtom.wordAtRange (atom : CodeAtom) (startOff endOff off : Nat) : BitVec 32 :=
+  codeWordAtRangeFor arm64RelocArch atom startOff endOff off
+
 /-! ## ELF64 `PT_LOAD` Header & Slice Realization Checkers -/
 
 /-- Validate the 64-byte static AArch64 ELF64 `ET_EXEC` header and program-header table length. -/
-def elf64HeaderOk (hdrBytes : List (BitVec 8)) (ePhnum : Nat) : Bool :=
-  decide (hdrBytes.length ≥ 64 + 56 * ePhnum) &&
-  decide (ePhnum > 0) &&
-  Arm64.Process.listGetByte hdrBytes 0 == 0x7f &&
-  Arm64.Process.listGetByte hdrBytes 1 == 0x45 &&
-  Arm64.Process.listGetByte hdrBytes 2 == 0x4c &&
-  Arm64.Process.listGetByte hdrBytes 3 == 0x46 &&
-  Arm64.Process.listGetByte hdrBytes 4 == 2 &&
-  Arm64.Process.listGetByte hdrBytes 5 == 1 &&
-  Arm64.Process.listReadU16LE hdrBytes 16 == 2 &&
-  Arm64.Process.listReadU16LE hdrBytes 18 == 183 &&
-  Arm64.Process.listReadU64LE hdrBytes 32 == 64 &&
-  Arm64.Process.listReadU16LE hdrBytes 54 == 56 &&
-  Arm64.Process.listReadU16LE hdrBytes 56 == ePhnum
-
-/-- Check whether `n` consecutive 56-byte program-header entries in `phTable` contain a match for `p`. -/
-def anyProgramHeader (p : List (BitVec 8) → Bool) : Nat → List (BitVec 8) → Bool
-  | 0, _ => false
-  | n + 1, phTable => p phTable || anyProgramHeader p n (phTable.drop 56)
-
-/-- Whether a single 56-byte program header `ph` is a `PT_LOAD` segment mapping `[fileOff, fileOff + len)`
-    to `[vaddr, vaddr + len)` with `(p_flags & wantFlags) == wantFlags` and `(p_flags & forbidFlags) == 0`. -/
-def phdrEntryMapsFileSlice (fileOff : Nat) (vaddr : BitVec 64) (len wantFlags forbidFlags : Nat)
-    (ph : List (BitVec 8)) : Bool :=
-  let pType := Arm64.Process.listReadU32LE ph 0
-  let pFlags := Arm64.Process.listReadU32LE ph 4
-  let pOffset := Arm64.Process.listReadU64LE ph 8
-  let pVaddr := Arm64.Process.listReadU64LE ph 16
-  let pFilesz := Arm64.Process.listReadU64LE ph 32
-  let pMemsz := Arm64.Process.listReadU64LE ph 40
-  pType == 1 &&
-  (pFlags &&& wantFlags) == wantFlags &&
-  (pFlags &&& forbidFlags) == 0 &&
-  decide (pMemsz > 0) &&
-  decide (pVaddr ≤ vaddr.toNat) &&
-  decide ((vaddr.toNat - pVaddr) + len ≤ pFilesz) &&
-  decide (pFilesz ≤ pMemsz) &&
-  fileOff == pOffset + (vaddr.toNat - pVaddr)
+@[expose] def elf64HeaderOk (hdrBytes : List (BitVec 8)) (ePhnum : Nat) : Bool :=
+  elf64HeaderOkFor 183 hdrBytes ePhnum
 
 /-- Computable ELF64 `PT_LOAD` file-slice mapping check (`O(ePhnum)`). -/
-def phdrMapsFileSlice (hdrBytes : List (BitVec 8)) (ePhnum fileOff : Nat) (vaddr : BitVec 64)
+@[expose] def phdrMapsFileSlice (hdrBytes : List (BitVec 8)) (ePhnum fileOff : Nat) (vaddr : BitVec 64)
     (len wantFlags forbidFlags : Nat) : Bool :=
   elf64HeaderOk hdrBytes ePhnum &&
   anyProgramHeader (phdrEntryMapsFileSlice fileOff vaddr len wantFlags forbidFlags)
     ePhnum (hdrBytes.drop 64)
 
-/-- Look up the first relocation in `relocs` at byte offset `off`. -/
-def relocSiteAt (relocs : List RelocSite) (off : Nat) : Option RelocSite :=
-  relocs.find? (fun r => r.offset == off)
-
 /-- Detect an adjacent `(ADRP Xd, sym+A; ADD Xd, Xd, :lo12:(sym+A))` pair at `off` eligible for
     `ld.lld` relaxation to `(NOP; ADR Xd, sym+A)`. -/
-def relaxableAdrpAddAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
+@[expose] def relaxableAdrpAddAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
   match relocSiteAt atom.relocs off with
   | none => none
   | some r1 =>
@@ -608,7 +487,7 @@ def relaxableAdrpAddAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × Relo
 
 /-- Detect an adjacent `(ADRP Xd, :got:sym; LDR Xd, [Xd, :got_lo12:sym])` pair at `off` eligible
     for `ld.lld` GOT relaxation to `(ADRP Xd, sym; ADD Xd, Xd, :lo12:sym)` or `(NOP; ADR Xd, sym)`. -/
-def relaxableGotPairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
+@[expose] def relaxableGotPairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
   match relocSiteAt atom.relocs off with
   | none => none
   | some r1 =>
@@ -671,7 +550,7 @@ theorem relaxableGotPairAt_mem {atom : CodeAtom} {off : Nat} {rd : BitVec 32} {r
 /-- Detect an adjacent `(ADRP Xd, :gottprel:sym; LDR Xd, [Xd, :gottprel_lo12:sym])` pair at `off`
     eligible for `ld.lld` Initial-Exec -> Local-Exec TLS relaxation to
     `(MOVZ Xd, #:tprel_g1:sym, LSL #16; MOVK Xd, #:tprel_g0_nc:sym)`. -/
-def relaxableTlsIePairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
+@[expose] def relaxableTlsIePairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × RelocSite) :=
   match relocSiteAt atom.relocs off with
   | none => none
   | some r1 =>
@@ -696,8 +575,8 @@ def relaxableTlsIePairAt (atom : CodeAtom) (off : Nat) : Option (BitVec 32 × Re
           none
 
 /-- Check whether `wElf` realizes single-instruction relocation `r` on template word `w0` at `(pc, off)`. -/
-def singleRelocRealizesWord (atomId : AtomId) (pl : LinkPlacement) (pc : BitVec 64) (off : Nat)
-    (w0 wElf : BitVec 32) (r : RelocSite) : Bool :=
+@[expose] def singleRelocRealizesWord (atomId : AtomId) (pl : LinkPlacement) (pc : BitVec 64)
+    (off : Nat) (w0 wElf : BitVec 32) (r : RelocSite) : Bool :=
   let t := pl.resolveTarget r.target r.addend
   match r.kind with
   | .call26 | .jump26 =>
@@ -749,7 +628,7 @@ def singleRelocRealizesWord (atomId : AtomId) (pl : LinkPlacement) (pc : BitVec 
 
 /-- Structural instruction-word realization loop stepping by `8` bytes on relaxable two-instruction
     pairs and by `4` bytes otherwise, reading cursor tails `atomRest` and `sliceRest` in `O(1)`. -/
-def codeAtomRealizesWords (atom : CodeAtom) (pl : LinkPlacement) (base : BitVec 64) :
+@[expose] def codeAtomRealizesWords (atom : CodeAtom) (pl : LinkPlacement) (base : BitVec 64) :
     Nat → Nat → List (BitVec 8) → List (BitVec 8) → Bool
   | 0, _, _, _ => true
   | 1, off, atomRest, sliceRest =>
@@ -829,7 +708,8 @@ def codeAtomRealizesWords (atom : CodeAtom) (pl : LinkPlacement) (base : BitVec 
 termination_by structural n => n
 
 /-- Computable check that `slice` realizes `atom` at `pl.atomAddr atom.id` under `pl`. -/
-def codeAtomRealizesSlice (atom : CodeAtom) (pl : LinkPlacement) (slice : List (BitVec 8)) : Bool :=
+@[expose] def codeAtomRealizesSlice (atom : CodeAtom) (pl : LinkPlacement)
+    (slice : List (BitVec 8)) : Bool :=
   let base := pl.atomAddr atom.id
   let align := Nat.max atom.align 4
   atom.bytes.length % 4 == 0 &&
@@ -839,23 +719,9 @@ def codeAtomRealizesSlice (atom : CodeAtom) (pl : LinkPlacement) (slice : List (
   atom.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ atom.bytes.length)) &&
   codeAtomRealizesWords atom pl base (atom.bytes.length / 4) 0 atom.bytes slice
 
-/-- Extract the `(endOff - startOff)`-byte template payload of `atom` for `[startOff, endOff)`:
-    supports both full parent atoms (`endOff ≤ atom.bytes.length`, slicing at `startOff`) and
-    pre-sliced range atoms (`atom.bytes.length = endOff - startOff` with `0 < startOff`, as
-    constructed via `slice_atom_bytes%`). -/
-def CodeAtom.rangeBytes (atom : CodeAtom) (startOff endOff : Nat) : List (BitVec 8) :=
-  if decide (0 < startOff) && atom.bytes.length == endOff - startOff then
-    atom.bytes
-  else
-    (atom.bytes.drop startOff).take (endOff - startOff)
-
-/-- Fetch the 32-bit template word at parent byte offset `off ∈ [startOff, endOff)` from `atom`. -/
-def CodeAtom.wordAtRange (atom : CodeAtom) (startOff endOff off : Nat) : BitVec 32 :=
-  Arm64.word32OfBytesLE (atom.rangeBytes startOff endOff) (off - startOff)
-
 /-- Detect an adjacent `(ADRP Xd, sym+A; ADD Xd, Xd, :lo12:(sym+A))` pair at `off` from its
     relocations and 32-bit template words `(w0, w1)`. -/
-def relaxableAdrpAddWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
+@[expose] def relaxableAdrpAddWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
     Option (BitVec 32 × RelocSite) :=
   match relocSiteAt relocs off with
   | none => none
@@ -881,7 +747,7 @@ def relaxableAdrpAddWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 
 
 /-- Detect an adjacent `(ADRP Xd, :got:sym; LDR Xd, [Xd, :got_lo12:sym])` pair at `off` from its
     relocations and 32-bit template words `(w0, w1)`. -/
-def relaxableGotPairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
+@[expose] def relaxableGotPairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
     Option (BitVec 32 × RelocSite) :=
   match relocSiteAt relocs off with
   | none => none
@@ -906,7 +772,7 @@ def relaxableGotPairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 
 
 /-- Detect an adjacent `(ADRP Xd, :gottprel:sym; LDR Xd, [Xd, :gottprel_lo12:sym])` pair at `off`
     from its relocations and 32-bit template words `(w0, w1)`. -/
-def relaxableTlsIePairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
+@[expose] def relaxableTlsIePairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVec 32) :
     Option (BitVec 32 × RelocSite) :=
   match relocSiteAt relocs off with
   | none => none
@@ -930,7 +796,7 @@ def relaxableTlsIePairWords (relocs : List RelocSite) (off : Nat) (w0 w1 : BitVe
           none
 
 /-- Range-local `ADRP + ADD` pair detector at `off` within `[startOff, endOff)` (`off + 8 ≤ endOff`). -/
-def relaxableAdrpAddAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
+@[expose] def relaxableAdrpAddAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     Option (BitVec 32 × RelocSite) :=
   if decide (startOff ≤ off ∧ off + 8 ≤ endOff) then
     relaxableAdrpAddWords atom.relocs off
@@ -940,7 +806,7 @@ def relaxableAdrpAddAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     none
 
 /-- Range-local `ADRP :got: + LDR :got_lo12:` pair detector at `off` within `[startOff, endOff)`. -/
-def relaxableGotPairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
+@[expose] def relaxableGotPairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     Option (BitVec 32 × RelocSite) :=
   if decide (startOff ≤ off ∧ off + 8 ≤ endOff) then
     relaxableGotPairWords atom.relocs off
@@ -950,7 +816,7 @@ def relaxableGotPairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     none
 
 /-- Range-local `ADRP :gottprel: + LDR :gottprel_lo12:` pair detector at `off` within `[startOff, endOff)`. -/
-def relaxableTlsIePairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
+@[expose] def relaxableTlsIePairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     Option (BitVec 32 × RelocSite) :=
   if decide (startOff ≤ off ∧ off + 8 ≤ endOff) then
     relaxableTlsIePairWords atom.relocs off
@@ -960,7 +826,7 @@ def relaxableTlsIePairAtRange (atom : CodeAtom) (startOff endOff off : Nat) :
     none
 
 /-- True when `off` (`startOff + 4 ≤ off`) is the second word of a relaxable pair inside `[startOff, endOff)`. -/
-def isRelaxableSecondWordRange (atom : CodeAtom) (startOff endOff off : Nat) : Bool :=
+@[expose] def isRelaxableSecondWordRange (atom : CodeAtom) (startOff endOff off : Nat) : Bool :=
   decide (startOff + 4 ≤ off) &&
     ((relaxableAdrpAddAtRange atom startOff endOff (off - 4)).isSome ||
       (relaxableGotPairAtRange atom startOff endOff (off - 4)).isSome ||
@@ -968,7 +834,7 @@ def isRelaxableSecondWordRange (atom : CodeAtom) (startOff endOff off : Nat) : B
 
 /-- True when `off` inside `[startOff, endOff)` is neither the first nor the second word of a
     relaxable 2-word pair inside `[startOff, endOff)`. -/
-def isStandaloneRelocOffsetRange (atom : CodeAtom) (startOff endOff off : Nat) : Bool :=
+@[expose] def isStandaloneRelocOffsetRange (atom : CodeAtom) (startOff endOff off : Nat) : Bool :=
   (relaxableAdrpAddAtRange atom startOff endOff off).isNone &&
   (relaxableGotPairAtRange atom startOff endOff off).isNone &&
   (relaxableTlsIePairAtRange atom startOff endOff off).isNone &&
@@ -976,8 +842,9 @@ def isStandaloneRelocOffsetRange (atom : CodeAtom) (startOff endOff off : Nat) :
 
 /-- Structural instruction-word realization loop over `n` remaining 32-bit words starting at
     parent byte offset `off` with remaining template bytes `atomRest` and ELF bytes `sliceRest`. -/
-def codeRangeRealizesWords (atomId : AtomId) (relocs : List RelocSite) (pl : LinkPlacement)
-    (base : BitVec 64) : Nat → Nat → List (BitVec 8) → List (BitVec 8) → Bool
+@[expose] def codeRangeRealizesWords (atomId : AtomId) (relocs : List RelocSite)
+    (pl : LinkPlacement) (base : BitVec 64) :
+    Nat → Nat → List (BitVec 8) → List (BitVec 8) → Bool
   | 0, _, _, _ => true
   | 1, off, atomRest, sliceRest =>
     let pc := base + BitVec.ofNat 64 off
@@ -1057,7 +924,7 @@ termination_by structural n => n
 
 /-- Computable check that `subSlice` (of length `endOff - startOff`) realizes the subrange
     `[startOff, endOff)` of `atom` at `pl.atomAddr atom.id + startOff` under `pl`. -/
-def codeAtomRangeRealizesSlice (atom : CodeAtom) (pl : LinkPlacement)
+@[expose] def codeAtomRangeRealizesSlice (atom : CodeAtom) (pl : LinkPlacement)
     (startOff endOff : Nat) (subSlice : List (BitVec 8)) : Bool :=
   let base := pl.atomAddr atom.id
   let align := Nat.max atom.align 4
@@ -1076,7 +943,7 @@ def codeAtomRangeRealizesSlice (atom : CodeAtom) (pl : LinkPlacement)
     ((endOff - startOff) / 4) startOff rbytes subSlice
 
 /-- Structural byte/relocation realization loop for `ObjDataAtom`. -/
-def dataAtomRealizesBytes (atom : ObjDataAtom) (pl : LinkPlacement) (base : BitVec 64) :
+@[expose] def dataAtomRealizesBytes (atom : ObjDataAtom) (pl : LinkPlacement) (base : BitVec 64) :
     Nat → Nat → List (BitVec 8) → List (BitVec 8) → Bool
   | 0, off, _, _ => decide (off ≥ atom.size)
   | fuel + 1, off, atomRest, sliceRest =>
@@ -1107,7 +974,7 @@ def dataAtomRealizesBytes (atom : ObjDataAtom) (pl : LinkPlacement) (base : BitV
         dataAtomRealizesBytes atom pl base fuel (off + 1) atomRest.tail sliceRest.tail
 
 /-- Computable check that `slice` realizes `atom` at `pl.atomAddr atom.id` under `pl`. -/
-def dataAtomRealizesSlice (atom : ObjDataAtom) (pl : LinkPlacement)
+@[expose] def dataAtomRealizesSlice (atom : ObjDataAtom) (pl : LinkPlacement)
     (slice : List (BitVec 8)) : Bool :=
   let base := pl.atomAddr atom.id
   let align := Nat.max atom.align 1
@@ -1116,8 +983,38 @@ def dataAtomRealizesSlice (atom : ObjDataAtom) (pl : LinkPlacement)
   decide (base.toNat + atom.size ≤ 2 ^ 48) &&
   dataAtomRealizesBytes atom pl base atom.size 0 atom.bytes slice
 
+/-- Bridge from direct AArch64 `dataAtomRealizesBytes` to `dataAtomRealizesBytesFor arm64RelocArch`. -/
+theorem dataAtomRealizesBytes_eq_for (atom : ObjDataAtom) (pl : LinkPlacement) (base : BitVec 64) :
+    ∀ (fuel off : Nat) (atomRest sliceRest : List (BitVec 8)),
+      dataAtomRealizesBytes atom pl base fuel off atomRest sliceRest =
+        dataAtomRealizesBytesFor arm64RelocArch atom pl base fuel off atomRest sliceRest
+  | 0, _, _, _ => rfl
+  | fuel + 1, off, atomRest, sliceRest => by
+    unfold dataAtomRealizesBytes dataAtomRealizesBytesFor
+    split
+    · rfl
+    · cases hrel : relocSiteAt atom.relocs off with
+      | none =>
+        have hrel' : relocSiteAtFor arm64RelocArch atom.relocs off = none := hrel
+        simp only [hrel']
+        rw [dataAtomRealizesBytes_eq_for atom pl base fuel]
+      | some r =>
+        have hrel' : relocSiteAtFor arm64RelocArch atom.relocs off = some r := hrel
+        simp only [hrel']
+        cases r.kind <;> try rfl
+        all_goals
+          simp only [arm64RelocArch]
+          rw [dataAtomRealizesBytes_eq_for atom pl base fuel]
+
+/-- Bridge from direct AArch64 `dataAtomRealizesSlice` to `dataAtomRealizesSliceFor arm64RelocArch`. -/
+theorem dataAtomRealizesSlice_eq_for (atom : ObjDataAtom) (pl : LinkPlacement)
+    (slice : List (BitVec 8)) :
+    dataAtomRealizesSlice atom pl slice = dataAtomRealizesSliceFor arm64RelocArch atom pl slice := by
+  unfold dataAtomRealizesSlice dataAtomRealizesSliceFor
+  simp only [arm64RelocArch, dataAtomRealizesBytes_eq_for]
+
 /-- Combined `PT_LOAD` RX slice + veneer-free `codeAtomRealizesSlice` witness checker. -/
-def checkPhdrSliceCodeAtom (hdrBytes : List (BitVec 8)) (fileOff : Nat) (atom : CodeAtom)
+@[expose] def checkPhdrSliceCodeAtom (hdrBytes : List (BitVec 8)) (fileOff : Nat) (atom : CodeAtom)
     (pl : LinkPlacement) (slice : List (BitVec 8)) : Bool :=
   let ePhnum := Arm64.Process.listReadU16LE hdrBytes 56
   let noVeneers := !atom.relocs.any (fun r =>
@@ -1129,98 +1026,23 @@ def checkPhdrSliceCodeAtom (hdrBytes : List (BitVec 8)) (fileOff : Nat) (atom : 
   codeAtomRealizesSlice atom pl slice
 
 /-- Combined `PT_LOAD` read-only (`PF_R`, non-`PF_W`) slice + `dataAtomRealizesSlice` witness checker. -/
-def checkPhdrSliceRODataAtom (hdrBytes : List (BitVec 8)) (fileOff : Nat) (atom : ObjDataAtom)
+abbrev checkPhdrSliceRODataAtom (hdrBytes : List (BitVec 8)) (fileOff : Nat) (atom : ObjDataAtom)
     (pl : LinkPlacement) (slice : List (BitVec 8)) : Bool :=
-  let ePhnum := Arm64.Process.listReadU16LE hdrBytes 56
-  atom.kind.isReadOnly &&
-  phdrMapsFileSlice hdrBytes ePhnum fileOff (pl.atomAddr atom.id) atom.size 4 2 &&
-  dataAtomRealizesSlice atom pl slice
-
-/-- Whether a single 56-byte program header `ph` is a `PF_R | PF_W` (non-`PF_X`) `PT_LOAD` segment
-    whose zero-filled `[p_vaddr + p_filesz, p_vaddr + p_memsz)` tail covers `[vaddr, vaddr + len)`. -/
-def phdrEntryMapsBssRange (vaddr : BitVec 64) (len : Nat) (ph : List (BitVec 8)) : Bool :=
-  let pType := Arm64.Process.listReadU32LE ph 0
-  let pFlags := Arm64.Process.listReadU32LE ph 4
-  let pVaddr := Arm64.Process.listReadU64LE ph 16
-  let pFilesz := Arm64.Process.listReadU64LE ph 32
-  let pMemsz := Arm64.Process.listReadU64LE ph 40
-  pType == 1 &&
-  (pFlags &&& 6) == 6 &&
-  (pFlags &&& 1) == 0 &&
-  decide (pMemsz > 0) &&
-  decide (pFilesz ≤ pMemsz) &&
-  decide (pVaddr + pFilesz ≤ vaddr.toNat) &&
-  decide ((vaddr.toNat - pVaddr) + len ≤ pMemsz)
+  checkPhdrSliceRODataAtomFor arm64RelocArch hdrBytes fileOff atom pl slice
 
 /-- `O(ePhnum)` `.bss` zero-tail `PT_LOAD` witness checker (requires no byte slice). -/
-def checkPhdrBssDataAtom (hdrBytes : List (BitVec 8)) (atom : ObjDataAtom)
+abbrev checkPhdrBssDataAtom (hdrBytes : List (BitVec 8)) (atom : ObjDataAtom)
     (pl : LinkPlacement) : Bool :=
-  let ePhnum := Arm64.Process.listReadU16LE hdrBytes 56
-  let base := pl.atomAddr atom.id
-  let align := Nat.max atom.align 1
-  atom.kind == .bss &&
-  base.toNat % align == 0 &&
-  decide (base.toNat + atom.size ≤ 2 ^ 48) &&
-  elf64HeaderOk hdrBytes ePhnum &&
-  anyProgramHeader (phdrEntryMapsBssRange base atom.size) ePhnum (hdrBytes.drop 64)
+  checkPhdrBssDataAtomFor arm64RelocArch hdrBytes atom pl
 
 /-- Computable veneer realization checker for either a 16-byte `__AArch64AbsLongThunk`
     (`ldr x16, #8; br x16; .quad targetAddr`) or a 4-byte `B targetAddr` trampoline. -/
-def veneerRealizesSlice (veneerAddr targetAddr : BitVec 64) (slice : List (BitVec 8)) : Bool :=
+@[expose] def veneerRealizesSlice (veneerAddr targetAddr : BitVec 64)
+    (slice : List (BitVec 8)) : Bool :=
   (veneerAddr.toNat % 8 == 0 && slice == absLongThunkBytes targetAddr) ||
   (branchInRangeBV veneerAddr targetAddr &&
     slice == Arm64.leBytes32 (Arm64.Obj.branchWord 0x14000000#32 veneerAddr targetAddr))
 
-/-! ## Fast `O(n log n)` Interval-List Disjointness & Bounds Checker -/
-
-/-- Lexicographic order on `(base.toNat, len)` so zero-length intervals precede positive-length
-    intervals at the same start address. -/
-def intervalLe (x y : BitVec 64 × Nat) : Bool :=
-  if x.1.toNat == y.1.toNat then decide (x.2 ≤ y.2)
-  else decide (x.1.toNat ≤ y.1.toNat)
-
-/-- Inner structural right-scan helper for `mergeIntervals` (top-level so it inherits `@[expose]`). -/
-def mergeIntervalsRight (x : BitVec 64 × Nat) (xs : List (BitVec 64 × Nat))
-    (mergeXs : List (BitVec 64 × Nat) → List (BitVec 64 × Nat)) :
-    List (BitVec 64 × Nat) → List (BitVec 64 × Nat)
-  | [] => x :: xs
-  | y :: ys' =>
-    if intervalLe x y then x :: mergeXs (y :: ys')
-    else y :: mergeIntervalsRight x xs mergeXs ys'
-
-/-- Structural merge of two sorted interval lists. -/
-def mergeIntervals : List (BitVec 64 × Nat) → List (BitVec 64 × Nat) → List (BitVec 64 × Nat)
-  | [], ys => ys
-  | x :: xs, ys => mergeIntervalsRight x xs (mergeIntervals xs) ys
-
-/-- Merge adjacent sorted runs in a single bottom-up pass. -/
-def mergeAdjacentPairs : List (List (BitVec 64 × Nat)) → List (List (BitVec 64 × Nat))
-  | [] => []
-  | [r] => [r]
-  | r1 :: r2 :: rest => mergeIntervals r1 r2 :: mergeAdjacentPairs rest
-
-/-- Repeatedly merge adjacent runs until at most one sorted list remains. -/
-def mergeAllRuns : Nat → List (List (BitVec 64 × Nat)) → List (BitVec 64 × Nat)
-  | _, [] => []
-  | _, [r] => r
-  | 0, runs => runs.flatten
-  | fuel + 1, runs => mergeAllRuns fuel (mergeAdjacentPairs runs)
-
-/-- Purely structural `O(n log n)` merge sort on `(base, len)` intervals. -/
-def sortIntervals (ivs : List (BitVec 64 × Nat)) : List (BitVec 64 × Nat) :=
-  mergeAllRuns ivs.length (ivs.map (fun x => [x]))
-
-/-- Linear scan checking non-overlap (`a.toNat + len₁ ≤ b.toNat`) and upper bound `≤ bound`. -/
-def sortedIntervalsOk (bound : Nat) : List (BitVec 64 × Nat) → Bool
-  | [] => true
-  | [(a, len)] => decide (a.toNat + len ≤ bound)
-  | (a, len₁) :: (b, len₂) :: rest =>
-    decide (a.toNat + len₁ ≤ b.toNat) && sortedIntervalsOk bound ((b, len₂) :: rest)
-
-/-- Fast `O(n log n)` check that every `(a, len) ∈ ivs` satisfies `a.toNat + len ≤ bound` and
-    distinct intervals in `ivs` are pairwise non-overlapping. -/
-def rangesDisjointIn (ivs : List (BitVec 64 × Nat)) (bound : Nat := 2 ^ 48) : Bool :=
-  sortedIntervalsOk bound (sortIntervals ivs)
-
 end AtomSep.ObjLink
+
 end

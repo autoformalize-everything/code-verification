@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Proofs.SignalSession.PqStatement
-import LibsignalBinary.Proofs.SignalSession.Closure.Version
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
 
 /-!
 # Steady-State CLI Refinement to `pqxdhSessionParams`
@@ -122,7 +122,7 @@ theorem pqCliSteadyRefinesSM_proof (W : PEParams) : PqCliSteadyRefinesSM W := by
         · cases err <;> rfl
         · dsimp only
           have hsrem : s.remoteIdentity = some k := by
-            have hpres := Closure.Version.tryDecryptFromRecord_remoteIdentity W.C (pqxdhSpqrSession W)
+            have hpres := LibsignalBinary.UntrustedSpecs.SignalSession.tryDecryptFromRecord_remoteIdentity W.C (pqxdhSpqrSession W)
               ((pqxdhSessionParams W).expectedAddrs g.party) msg .whisper rc g.session
             rw [hdec] at hpres
             exact hpres.trans hk

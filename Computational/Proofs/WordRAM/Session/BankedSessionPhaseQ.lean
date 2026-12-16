@@ -80,7 +80,7 @@ open Computational.Proofs.WordRAM.Compile.ExtAssembleC (CompMapCfmCode CompMapCf
 open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred FrameDiscipline Slots
   ansGuard exprFitsW guardRun gsupp numRegs wireEval wireEvalA wireSpec)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc)
 open Computational.Proofs.WordRAM.Compile.Prims (execs)
 open Computational.Proofs.WordRAM.Compile.Spec (FramePre compFitsW)
 open Computational.Proofs.WordRAM.Compile.SpecG (CompOKG CompOKGAt CompOKG_ret JSpec
@@ -420,10 +420,10 @@ theorem phase3_sim_eq {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     ((none_mem_support_sim_map impl _ Fz).not.mpr hnn)
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hfit z (support_simulateQ_subset impl _ hz))
+      exact hfit z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hwords z (support_simulateQ_subset impl _ hz))
+      exact hwords z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (hw := hw) (by omega)]
   rw [simulateQ_map, simulateQ_map, Functor.map_map]
   congr 1

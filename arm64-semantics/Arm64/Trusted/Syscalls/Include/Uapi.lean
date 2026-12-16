@@ -9,50 +9,101 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Include.Abi
+public import AsmCore.Syscalls.Fs.Stat
 public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls.Include.Errno
 public import Arm64.Trusted.Pure.Bytes
 
 /-!
-# Shared UAPI Helpers & Syscall Table Dispatcher (`Arm64.Trusted.Syscalls.Include.Uapi`)
+# Shared AArch64 Linux UAPI Helpers, ABI Adapter, & Syscall Table Dispatcher
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
 - **Linux `7.3` Upstream Sources**:
   - `arch/arm64/kernel/syscall.c:55` (`el0_svc_common`: reads `X8` syscall number, `X0..X5` args,
     writes return value to `X0`)
   - `include/uapi/asm-generic/unistd.h` (AArch64 generic syscall numbering)
-- **Purpose & Key Exports**: Single-thread process/thread ID (`SIM_TID`), 48-bit user virtual
-  address space ceiling (`USER_VA_LIMIT`), AArch64 top-byte-ignore pointer untagging (`untaggedAddr`),
-  per-call transfer cap (`MAX_RW_COUNT`), little-endian byte encoders (`leBytes32`, `leBytes64`),
-  and explicit `(nr, handler)` table dispatch (`Syscall.dispatch`).
+  - `arch/arm64/include/asm/memory.h:100,287-294` (`TASK_SIZE_64 = 2^48`, `untagged_addr`)
+  - `arch/arm64/include/uapi/asm/fcntl.h` (`O_DIRECTORY`, `O_NOFOLLOW`, `O_LARGEFILE`)
+  - `arch/arm64/include/uapi/asm/signal.h` (`MINSIGSTKSZ = 5120`, `UAPI_SA_FLAGS`)
+  - `include/uapi/asm-generic/stat.h` (128-byte `struct stat`)
+- **Purpose & Key Exports**: Re-exports shared syscall UAPI constants (`SIM_TID`, `MAX_RW_COUNT`,
+  `PATH_MAX`, `NAME_MAX`), defines AArch64 ABI parameters (`USER_VA_LIMIT`, `untaggedAddr`,
+  `O_DIRECTORY_W32`, `O_NOFOLLOW_W32`, `O_LARGEFILE_W32`, `MINSIGSTKSZ`, `UAPI_SA_FLAGS`,
+  `encodeLinuxStat`, `arm64Abi`), AArch64 argument/result adapters (`arm64Args`,
+  `applySyscallResult`), and the `SVC #0` `Reg.x8` table dispatcher (`Syscall.dispatch`).
 -/
 
 @[expose] public section
 
 namespace Arm64
 
-/-- Deterministic process and thread ID (`1`) returned by single-thread identity syscalls
-    (`[INTENTIONAL_SCOPE]`: `kernel/sys.c:966` `sys_getpid`, `kernel/sys.c:979` `sys_gettid`). -/
-def SIM_TID : BitVec 64 := 1#64
+export AsmCore (
+  SIM_TID MAX_RW_COUNT PATH_MAX NAME_MAX
+  SyscallAbi SyscallArgs SyscallResult SyscallHandler SyscallHandlerRel
+)
 
 /-- Upper bound of the 48-bit Linux AArch64 user virtual address space
     (`TASK_SIZE_64 = 2 ^ 48` under `CONFIG_ARM64_VA_BITS=48` / `TCR_EL1.T0SZ = 16` with 4 KiB
     pages, `arch/arm64/include/asm/memory.h:100`, `include/asm-generic/access_ok.h:31`
-    `__access_ok`; `[INTENTIONAL_SCOPE]`: assumes a `VA_BITS=48` kernel rather than 39/42/47-bit VA
-    configurations where `access_ok` rejects addresses in `[2 ^ VA_BITS, 2 ^ 48)` with `-EFAULT`). -/
+    `__access_ok`). -/
 def USER_VA_LIMIT : Nat := 2 ^ 48
 
 /-- Strip an AArch64 Top-Byte-Ignore (`TBI`) user-pointer tag per Linux `untagged_addr(addr)`
     (`arch/arm64/include/asm/memory.h:287-294`, `__addr &= sign_extend64(__addr, 55)`): clears
     bits `[63:56]` when bit `55` is `0` (user-half tagged pointers) and leaves `addr` unchanged
-    when bit `55` is `1`. Applied unconditionally by Linux `munmap`, `mremap` (`old_address`),
-    `mprotect`, and `madvise` regardless of `PR_TAGGED_ADDR_ENABLE`. -/
+    when bit `55` is `1`. -/
 def untaggedAddr (addr : BitVec 64) : BitVec 64 :=
   if addr.getLsbD 55 then addr else addr &&& 0x00ffffffffffffff#64
 
-/-- Largest byte count a single read or write transfers (`MAX_RW_COUNT = INT_MAX & PAGE_MASK =
-    0x7ffff000`, `include/linux/fs.h:2447`). -/
-def MAX_RW_COUNT : Nat := 0x7ffff000
+/-- AArch64 `openat` flag bits (`arch/arm64/include/uapi/asm/fcntl.h`). -/
+def O_DIRECTORY_W32 : BitVec 32 := 0x04000#32
+def O_NOFOLLOW_W32  : BitVec 32 := 0x08000#32
+def O_LARGEFILE_W32 : BitVec 32 := 0x20000#32
+
+/-- Minimum alternate signal stack size on Linux AArch64 (`MINSIGSTKSZ = 5120`,
+    `arch/arm64/include/uapi/asm/signal.h:12`). -/
+def MINSIGSTKSZ : Nat := 5120
+
+/-- `UAPI_SA_FLAGS` mask on Linux AArch64 (`include/linux/signal_types.h:57`,
+    `arch/arm64/include/uapi/asm/signal.h`). -/
+def UAPI_SA_FLAGS : BitVec 64 := 0xDC000807#64
+
+/-- Serialize a 128-byte little-endian Linux AArch64 `struct stat`
+    (`include/uapi/asm-generic/stat.h:24`, `fs/stat.c:405` `cp_new_stat`). -/
+abbrev encodeLinuxStat : FsEntry → List (BitVec 8) := AsmCore.encodeGenericStat
+
+/-- Linux AArch64 `SyscallAbi` parameters supplied to the ISA-neutral `AsmCore.Syscalls.*` handlers. -/
+abbrev arm64Abi : AsmCore.SyscallAbi where
+  userVaLimit := BitVec.ofNat 64 USER_VA_LIMIT
+  untagAddr   := untaggedAddr
+  oDirectory  := O_DIRECTORY_W32.zeroExtend 64
+  oNofollow   := O_NOFOLLOW_W32.zeroExtend 64
+  oLargefile  := O_LARGEFILE_W32.zeroExtend 64
+  encodeStat  := encodeLinuxStat
+  minSigStkSz := BitVec.ofNat 64 MINSIGSTKSZ
+  uapiSaFlags := UAPI_SA_FLAGS
+
+/-- Extract Linux AArch64 syscall arguments (`X0..X5` and `SP`) from `s : State`. -/
+abbrev arm64Args (s : State) : AsmCore.SyscallArgs where
+  a0 := s.readReg64 Reg.x0
+  a1 := s.readReg64 Reg.x1
+  a2 := s.readReg64 Reg.x2
+  a3 := s.readReg64 Reg.x3
+  a4 := s.readReg64 Reg.x4
+  a5 := s.readReg64 Reg.x5
+  sp := s.sp
+
+/-- Apply an ISA-neutral `AsmCore.SyscallResult` back to AArch64 `State` (updating `mem`, `os`,
+    non-`.Running` `status`, return register `X0` when `r.writeRet`, and `PC += 4` when
+    `r.advancePc`). -/
+abbrev applySyscallResult (s : State) (r : AsmCore.SyscallResult) : State :=
+  { s with
+    regs   := if r.writeRet then s.regs.write 0#5 r.ret else s.regs
+    pc     := if r.advancePc then s.pc + 4#64 else s.pc
+    mem    := r.mem
+    os     := r.os
+    status := match r.status with | .Running => s.status | st => st }
 
 namespace Syscall
 
@@ -69,17 +120,5 @@ def dispatch (table : List (BitVec 64 × SyscallRel)) (s s' : State) : Prop :=
   | none        => s' = s.setStatus (.Exception "unmodeled syscall (svc)")
 
 end Syscall
-
-/-- Look up 32-bit signed descriptor `rawFd` in `s.fs.fds`: returns `-EBADF` on negative or
-    unallocated `fd ≥ 3`, fails closed on unallocated `fd < 3`, and invokes `k fd desc` otherwise. -/
-abbrev withOpenFd (s : State) (rawFd : BitVec 32) (k : BitVec 64 → FdEntry → State) : State :=
-  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-  else
-    let fd := rawFd.zeroExtend 64
-    match s.fs.fds fd with
-    | none =>
-      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
-      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
-    | some desc => k fd desc
 
 end Arm64

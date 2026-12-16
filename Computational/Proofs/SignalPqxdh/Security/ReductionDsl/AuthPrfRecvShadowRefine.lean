@@ -18,11 +18,6 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfShad
 only at the ideal-session scan: it scans the shadow `sh` with `matchIdealHC` and projects the hit
 with `.fst`. Everything before the scan is syntactically shared; everything after it is shared up
 to the extra binder of the shadow hit.
-
-* `scanSeg_emul` / `scanSeg_elim`: the scan segment (shadow scan, `.fst` projection, continuation)
-  against the original scan segment, for continuations that agree up to the extra binder.
-* `prepRecv_crelP` / `prepRecv_celimP`: the whole recv-prep, as `CRelP` / `CElimP` under any
-  environment precondition implying `ShEmulInv` / `ShElimInv P` of `(sh, ahsIdealSessions hst)`.
 -/
 
 public section
@@ -44,15 +39,12 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndPrim
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeHoistRefine (pow8Q)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthPrfShadowRefine
 
-/-! ## The scan segment -/
-
 section Seg
 
 variable {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γs : List (Ty pqSig)} {u : Ty pqSig}
 
 /-- The `.fst` projection of the shadow hit. -/
-theorem fstProj_eval (ρ : Env Γs)
-    (m : (Ty.opt (.prod idealAuthSessionTy p8PeerTy) : Ty pqSig).denote) :
+theorem fstProj_eval (ρ : Env Γs) (m : (Ty.opt (.prod idealAuthSessionTy p8PeerTy) : Ty pqSig).denote) :
     (eCaseOpt (v (Var.zero : Var (.opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) _)) .none
         fun p => .some (.fst (v p))).eval (.cons m ρ) = m.map Prod.fst := by
   cases m <;> rfl
@@ -63,8 +55,7 @@ theorem scanSeg_emul (n : Nat) (LH : Expr pqxdhOps Γs idealShadowTy)
     (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
     (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy)
     [Ext Γ₁ Γs] [Ext Γ₂ Γs] [Ext Γ₃ Γs] [Ext Γ₄ Γs] [Ext Γ₅ Γs]
-    (k' : Comp pqxdhOps pqPrimIface
-      (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) u)
+    (k' : Comp pqxdhOps pqPrimIface (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) u)
     (k : Comp pqxdhOps pqPrimIface (.opt idealAuthSessionTy :: Γs) u)
     (ρ : Env Γs) (hl : ShEmulInv (LH.eval ρ) (LO.eval ρ))
     (hk : ∀ a b, k'.eval (.cons a (.cons b ρ)) = k.eval (.cons a ρ)) :
@@ -73,16 +64,14 @@ theorem scanSeg_emul (n : Nat) (LH : Expr pqxdhOps Γs idealShadowTy)
           letV (eCaseOpt (v m2) .none fun p => .some (.fst (v p))) fun _ => k').eval ρ)
       ((bindV (findMV n LO fun s => matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s)
           fun _ => k).eval ρ) := by
-  simp only [bindV, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    Comp.eval, pure_bind]
+  simp only [bindV, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.eval, pure_bind]
   rw [scanHC_eval, scanO_eval]
-  refine Emul.bind (scan_emul n _ _ _ _ _ hl) fun x' x hx => ?_
+  refine Emul.bind (scan_emul n _ _ _ _ _ hl) fun _ _ hx => ?_
   rw [hk, fstProj_eval]
   cases hx with
   | none => exact Emul.rfl' _
   | some h =>
-    obtain ⟨h1, _⟩ := h
-    subst h1
+    obtain ⟨rfl, _⟩ := h
     exact Emul.rfl' _
 
 /-- **Advantage side, scan segment.** -/
@@ -91,8 +80,7 @@ theorem scanSeg_elim (P : Primitives) (n : Nat) (LH : Expr pqxdhOps Γs idealSha
     (ikB : Var Γ₁ (B 32)) (spkB : Var Γ₂ (B 32)) (opkB? : Var Γ₃ (.opt (B 32)))
     (pqspkB : Var Γ₄ (B 1568)) (hdr : Var Γ₅ handshakeHdrTy)
     [Ext Γ₁ Γs] [Ext Γ₂ Γs] [Ext Γ₃ Γs] [Ext Γ₄ Γs] [Ext Γ₅ Γs]
-    (k' : Comp pqxdhOps pqPrimIface
-      (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) u)
+    (k' : Comp pqxdhOps pqPrimIface (.opt idealAuthSessionTy :: .opt (.prod idealAuthSessionTy p8PeerTy) :: Γs) u)
     (k : Comp pqxdhOps pqPrimIface (.opt idealAuthSessionTy :: Γs) u)
     (ρ : Env Γs) (hl : ShElimInv P (LH.eval ρ) (LO.eval ρ))
     (hk : ∀ a b, k'.eval (.cons a (.cons b ρ)) = k.eval (.cons a ρ)) :
@@ -102,21 +90,15 @@ theorem scanSeg_elim (P : Primitives) (n : Nat) (LH : Expr pqxdhOps Γs idealSha
     simulateQ (primElim0 P)
       ((bindV (findMV n LO fun s => matchIdealAuthHandshakeC ikB spkB opkB? pqspkB hdr s)
           fun _ => k).eval ρ) := by
-  simp only [bindV, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    Comp.eval, pure_bind]
-  rw [scanHC_eval, scanO_eval, simulateQ_bind, simulateQ_bind, scan_elim P n _ _ _ _ _ hl,
-    bind_map_left]
-  congr 1
-  funext m
+  simp only [bindV, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.eval, pure_bind]
+  rw [scanHC_eval, scanO_eval, simulateQ_bind, simulateQ_bind, scan_elim P n _ _ _ _ _ hl, bind_map_left]
+  refine congrArg _ (funext fun m => ?_)
   rw [hk, fstProj_eval, Option.map_map]
   congr
   cases m <;> rfl
 
 end Seg
 
-/-! ## The recv-prep -/
-
-/-- Unfold the `AuthPrf` binder-style wrappers to raw `Comp` constructors. -/
 local macro "unfold_vhelpers" : tactic => `(tactic| (
   try unfold _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV
   try unfold _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV
@@ -135,8 +117,7 @@ precondition implying `ShEmulInv (sh, ahsIdealSessions hst)`. -/
 theorem prepRecv_crelP (opk : Bool) (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy)
     (sh : Var Γ₃ idealShadowTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (Pre : Env Δ → Prop)
     (hPre : ∀ ρ, Pre ρ → ShEmulInv ((v sh).eval ρ) ((ahsIdealSessions (v hst)).eval ρ)) :
-    CRelP pow8Q Pre (prepareAuthHybridRecvHC S K opk hst x sh)
-      (prepareAuthHybridRecvC S K opk hst x) := by
+    CRelP pow8Q Pre (prepareAuthHybridRecvHC S K opk hst x sh) (prepareAuthHybridRecvC S K opk hst x) := by
   cases opk <;> unfold prepareAuthHybridRecvHC prepareAuthHybridRecvC <;> unfold_vhelpers <;>
     simp only [↓reduceIte, Bool.false_eq_true]
   all_goals repeat' (first
@@ -146,23 +127,17 @@ theorem prepRecv_crelP (opk : Bool) (hst : Var Γ₁ authHybridStateTy) (x : Var
     | apply CRelP.ite
     | apply CRelP.caseOpt)
   all_goals
-    refine CRelP.atom fun ρ hρ => ?_
-    obtain ⟨h0, hdec⟩ := hρ
-    refine scanSeg_emul _ _ _ _ _ _ _ _ _ _ ρ ?_ (fun _ _ => rfl)
+    refine CRelP.atom fun ρ ⟨h0, hdec⟩ => scanSeg_emul _ _ _ _ _ _ _ _ _ _ ρ ?_ (fun _ _ => rfl)
     have h1 := hPre _ h0
-    simp only [v, Expr.eval, ahsIdealSessions, ext_step_wk, ext_refl_wk, Env.get_succ,
-      Env.get_zero] at hdec h1 ⊢
-    rw [hdec]
-    exact h1
+    simp only [v, Expr.eval, ahsIdealSessions, ext_step_wk, ext_refl_wk, Env.get_succ, Env.get_zero] at hdec h1 ⊢
+    rwa [hdec]
 
 /-- **Advantage side.** The shadow recv-prep is `CElimP (primElim0 P)`-related to the original
 under any precondition implying `ShElimInv P (sh, ahsIdealSessions hst)`. -/
-theorem prepRecv_celimP (P : Primitives) (opk : Bool) (hst : Var Γ₁ authHybridStateTy)
-    (x : Var Γ₂ recvQTy)
+theorem prepRecv_celimP (P : Primitives) (opk : Bool) (hst : Var Γ₁ authHybridStateTy) (x : Var Γ₂ recvQTy)
     (sh : Var Γ₃ idealShadowTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (Pre : Env Δ → Prop)
     (hPre : ∀ ρ, Pre ρ → ShElimInv P ((v sh).eval ρ) ((ahsIdealSessions (v hst)).eval ρ)) :
-    CElimP (primElim0 P) Pre (prepareAuthHybridRecvHC S K opk hst x sh)
-      (prepareAuthHybridRecvC S K opk hst x) := by
+    CElimP (primElim0 P) Pre (prepareAuthHybridRecvHC S K opk hst x sh) (prepareAuthHybridRecvC S K opk hst x) := by
   cases opk <;> unfold prepareAuthHybridRecvHC prepareAuthHybridRecvC <;> unfold_vhelpers <;>
     simp only [↓reduceIte, Bool.false_eq_true]
   all_goals repeat' (first
@@ -172,14 +147,10 @@ theorem prepRecv_celimP (P : Primitives) (opk : Bool) (hst : Var Γ₁ authHybri
     | apply CElimP.ite
     | apply CElimP.caseOpt)
   all_goals
-    refine CElimP.atom fun ρ hρ => ?_
-    obtain ⟨h0, hdec⟩ := hρ
-    refine scanSeg_elim P _ _ _ _ _ _ _ _ _ _ ρ ?_ (fun _ _ => rfl)
+    refine CElimP.atom fun ρ ⟨h0, hdec⟩ => scanSeg_elim P _ _ _ _ _ _ _ _ _ _ ρ ?_ (fun _ _ => rfl)
     have h1 := hPre _ h0
-    simp only [v, Expr.eval, ahsIdealSessions, ext_step_wk, ext_refl_wk, Env.get_succ,
-      Env.get_zero] at hdec h1 ⊢
-    rw [hdec]
-    exact h1
+    simp only [v, Expr.eval, ahsIdealSessions, ext_step_wk, ext_refl_wk, Env.get_succ, Env.get_zero] at hdec h1 ⊢
+    rwa [hdec]
 
 end Recv
 

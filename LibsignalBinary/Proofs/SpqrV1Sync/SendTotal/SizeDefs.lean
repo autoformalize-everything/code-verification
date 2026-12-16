@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs
 public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs
 public import LibsignalBinary.Proofs.SpqrV1Sync.TopSize -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.SpqrV1.Top.StateSizeBase
@@ -23,20 +24,6 @@ set_option warningAsError false
 /-!
 # Serialized Braid Size Statement
 
-Defines `BSizeStmt` in a standalone module so `StateSizeBase` simp lemmas only enter the size-bound
-proof files.
+Re-exports `CryptoVerification.SpqrV1Sync.SendTotal.BSizeStmt` from
+`LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs`.
 -/
-
-public section
-
-namespace CryptoVerification.SpqrV1Sync.SendTotal
-
-open CryptoVerification.LibsignalSpqrV1
-open CryptoVerification.SpqrV1Sync.InSync
-open CryptoVerification.SpqrV1Sync.Braid
-open CryptoGames.LibsignalSession (ShaCompress)
-/-- Every `BOk` braid state satisfies `rawV1State st.into_pb ≤ 2 ^ 40`. -/
-@[expose] def BSizeStmt (F : ShaCompress) : Prop :=
-  ∀ st : St F, BOk st → CryptoVerification.SpqrV1.Top.StateSize.rawV1State st.into_pb ≤ 2 ^ 40
-
-end CryptoVerification.SpqrV1Sync.SendTotal

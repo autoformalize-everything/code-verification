@@ -217,52 +217,11 @@ def rootCntOverrideUsageBv (st : MallocngState) (sc : Nat) : BitVec 64 :=
   else
     st.usageByClass.getD sc 0#64
 
-private theorem nodup_len_le_of_sub {α : Type} [DecidableEq α] :
-    ∀ {xs ys : List α}, xs.Nodup → (∀ x ∈ xs, x ∈ ys) → xs.length ≤ ys.length
-  | [], _, _, _ => Nat.zero_le _
-  | x :: xs, ys, hnd, hsub => by
-    obtain ⟨hx_not, hnd_xs⟩ := List.nodup_cons.mp hnd
-    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem (hsub x List.mem_cons_self)
-    have hsub' : ∀ z ∈ xs, z ∈ l1 ++ l2 := fun z hz => by
-      have hm := hsub z (List.mem_cons_of_mem x hz)
-      simp only [List.mem_append, List.mem_cons] at hm ⊢
-      rcases hm with h1 | rfl | h2
-      · exact Or.inl h1
-      · exact False.elim (hx_not hz)
-      · exact Or.inr h2
-    have ih := nodup_len_le_of_sub hnd_xs hsub'
-    simp only [List.length_cons, List.length_append] at ih ⊢
-    omega
-
-private theorem usageAtSc_lt_pow40_of_inv {st : MallocngState}
+private theorem usageAtSc_lt_pow48_of_inv {st : MallocngState}
     (hinv : MallocngStateInv st) (sc : Nat) :
-    usageAtSc st sc < 2 ^ 40 := by
-  have hma_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hgma_nd := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    usageAtSc st sc < 2 ^ 48 := by
   have hg_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hphys := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  let allSlots : List (BitVec 64) :=
-    st.metaAreas.flatMap fun ma =>
-      (List.range META_AREA_NSLOTS).map fun k => ma.base + BitVec.ofNat 64 (24 + 40 * k)
-  have hall_len : allSlots.length = 101 * st.metaAreas.length := by
-    dsimp only [allSlots]
-    induction st.metaAreas with
-    | nil => rfl
-    | cons ma rest ih =>
-      simp only [List.flatMap_cons, List.length_append, List.length_map, List.length_range,
-        List.length_cons, ih]
-      have : META_AREA_NSLOTS = 101 := rfl
-      omega
-  have hsub : ∀ m ∈ st.groups.map GroupDesc.metaAddr, m ∈ allSlots := by
-    intro m hm
-    obtain ⟨g, hg_mem, rfl⟩ := List.mem_map.mp hm
-    obtain ⟨_, _, ⟨ma, hma_mem, k, hk_lt, hm_eq⟩, _⟩ := hg_wf g hg_mem
-    have hk101 : k < META_AREA_NSLOTS := Nat.lt_of_lt_of_le hk_lt (hma_wf ma hma_mem).2.2.2.2
-    exact List.mem_flatMap.mpr ⟨ma, hma_mem,
-      List.mem_map.mpr ⟨k, List.mem_range.mpr hk101, hm_eq.symm⟩⟩
-  have hgrp_le : st.groups.length ≤ 101 * st.metaAreas.length := by
-    have hle := nodup_len_le_of_sub hgma_nd hsub
-    simpa [hall_len] using hle
+  have hgrp_le := hinv.groups_length_le
   have hsum_le : usageAtSc st sc ≤ 32 * st.groups.length := by
     unfold usageAtSc
     have h1 : ∀ gs : List GroupDesc,
@@ -279,8 +238,7 @@ private theorem usageAtSc_lt_pow40_of_inv {st : MallocngState}
           simp only [List.filter_cons, hsc_eq, Bool.false_eq_true, ↓reduceIte,
             List.map_cons, List.sum_cons, List.length_cons] <;> omega
     exact h1 st.groups (fun g hg => (hg_wf g hg).2.2.2.2.2.1)
-  have hmax : MAX_HEAP_PHYS_INIT = 120 * (2 ^ 30) := rfl
-  have hpow : 32 * (101 * ((120 * (2 ^ 30)) / 4096)) < 2 ^ 40 := by decide
+  have hpow : 32 * (101 * 2 ^ 36) < 2 ^ 48 := by decide
   omega
 
 /-- Under `MallocngStateInv st` and `PoolStructInvWithInFlight st k`, adding `usage_by_class[sc + 1]`
@@ -295,9 +253,9 @@ theorem rootCntOverrideUsageBv_ge_usage {st : MallocngState} {sc k : Nat}
     have hu0 : (st.usageByClass.getD sc 0#64).toNat = usageAtSc st sc := hp.usage_sum sc hsc
     have hu1 : (st.usageByClass.getD (sc + 1) 0#64).toNat = usageAtSc st (sc + 1) :=
       hp.usage_sum (sc + 1) hsc1
-    have hb0 := usageAtSc_lt_pow40_of_inv hinv sc
-    have hb1 := usageAtSc_lt_pow40_of_inv hinv (sc + 1)
-    have hpow : 2 ^ 40 + 2 ^ 40 < 2 ^ 64 := by decide
+    have hb0 := usageAtSc_lt_pow48_of_inv hinv sc
+    have hb1 := usageAtSc_lt_pow48_of_inv hinv (sc + 1)
+    have hpow : 2 ^ 48 + 2 ^ 48 < 2 ^ 64 := by decide
     rw [BitVec.toNat_add, hu0, hu1, Nat.mod_eq_of_lt (by omega)]
     omega
   · exact Nat.le_refl _
@@ -567,6 +525,27 @@ theorem AllocSlotStepTrace.groups_len_le {sc req : Nat} {st st' : MallocngState}
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hg', _, _⟩ := hcom
     have h2 := hrel2.1.1
     rw [hg', List.length_append, List.length_set]; simp; omega
+
+theorem AllocSlotStepTrace.groups_len_upper {sc req : Nat} {st st' : MallocngState}
+    (hsc48 : sc < 48) (htr : AllocSlotStepTrace sc req st st') :
+    st'.groups.length ≤ st.groups.length + allocSlotMaxDepth sc + 1 := by
+  induction htr with
+  | reuse hg _ _ => have := hg.1; omega
+  | rootMmap _ _ _ _ _ hprev hg' _ _ _ _ =>
+    rw [hg', List.length_append, hprev.1]; simp
+  | @nested sc req cnt pSc preq pPos pIdx st st2 st3 st' pHdr3 pg' childG
+      hsc_bounds hcnt_bds _ hfit2048 hpreq _ hrel2 _ _ _ hcom ih =>
+    obtain ⟨_, _, _, _, hpSc23⟩ := hsc_bounds
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hg', _, _⟩ := hcom
+    have hpSc48 : pSc < 48 := by omega
+    have hih := ih hpSc48
+    obtain ⟨_, _, hdepth_lt⟩ := allocSlotMaxDepth_rec hsc48 hcnt_bds.1 (by omega) (by omega)
+    have hdepth_p : allocSlotMaxDepth pSc < allocSlotMaxDepth sc := by
+      rw [hpreq.2, hpreq.1]; exact hdepth_lt
+    have h2 := hrel2.1.1
+    rw [hg', List.length_append, List.length_set]
+    simp only [List.length_cons, List.length_nil]
+    omega
 
 /-- Derived conservation and structural invariants across any `AllocSlotStepTrace sc req st st'`:
     1. `heapSlotsUsed st' ≤ heapSlotsUsed st + allocSlotSlotsNeed sc`,

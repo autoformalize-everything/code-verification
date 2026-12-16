@@ -312,6 +312,49 @@ example : findUniqueSymAddr? miniSymElf "ok" = some 0x401040#64 := rfl
 example : fastCheckUniqueSym sampleRustElf (bytesOfString "dup_static") 0x401010#64 = false :=
   Eq.refl false
 
+-- Batched unique symbol checker: single `.symtab` / `buildTailTree` pass verifies multiple
+-- symbols at once and fails closed on duplicates, missing symbols, or mismatched addresses.
+private def sampleBatchTargets : List (List (BitVec 8) × BitVec 64) :=
+  [(bytesOfString "hidden_helper", 0x401000#64),
+   (bytesOfString "public_c_fn", 0x4010f0#64)]
+
+private theorem sampleRustElf_batch_ok :
+    fastCheckUniqueSymsBatch sampleRustElf sampleBatchTargets = true := by
+  decide +kernel
+
+theorem test_batch_unique_local_c_sym :
+    findUniqueSymAddr? sampleRustElf "hidden_helper" = some 0x401000#64 := by
+  obtain ⟨img, hparse⟩ := sampleRustElf_parse
+  exact findUniqueSymAddr_of_fastCheckUniqueSymsBatch hparse sampleRustElf_batch_ok
+    (target := bytesOfString "hidden_helper") (by simp [sampleBatchTargets])
+
+theorem test_batch_unique_global_c_sym :
+    findUniqueSymAddr? sampleRustElf "public_c_fn" = some 0x4010f0#64 := by
+  obtain ⟨img, hparse⟩ := sampleRustElf_parse
+  exact findUniqueSymAddr_of_fastCheckUniqueSymsBatch hparse sampleRustElf_batch_ok
+    (target := bytesOfString "public_c_fn") (by simp [sampleBatchTargets])
+
+example : fastCheckUniqueSymsBatch sampleRustElf
+    [(bytesOfString "hidden_helper", 0x401000#64),
+     (bytesOfString "dup_static", 0x401010#64)] = false := by decide +kernel
+
+example : fastCheckUniqueSymsBatch sampleRustElf
+    [(bytesOfString "hidden_helper", 0x401000#64),
+     (bytesOfString "no_such_sym", 0x401000#64)] = false := by decide +kernel
+
+example : fastCheckUniqueSymsBatch sampleRustElf
+    [(bytesOfString "hidden_helper", 0x401004#64)] = false := by decide +kernel
+
+example : fastCheckUniqueSymsBatch miniSymElf
+    [(bytesOfString "ok", 0x401040#64)] = true := Eq.refl true
+
+example : fastCheckUniqueSymsBatch miniSymElf
+    [(bytesOfString "ok", 0x401040#64),
+     (bytesOfString "dup", 0x401000#64)] = false := Eq.refl false
+
+example : fastCheckUniqueSymsBatch miniSymElf
+    [(bytesOfString "missing", 0x401040#64)] = false := Eq.refl false
+
 -- Unique STB_LOCAL monomorphized Rust v0 symbol (ignoring STT_OBJECT and SHN_UNDEF collisions).
 theorem test_unique_local_rust_sym :
     findRustSymAddr? sampleRustElf "<my_lib::mod::Widget<dep::Alpha>>::process" =

@@ -9,10 +9,10 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Cli.PureCRel -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
 import DY.Trace.Basic
 import DY.Actions.ProtocolEvent
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieSeedEqPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvFresh -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepNoRatchetPure
@@ -20,10 +20,10 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvFreshLinkPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvFreshLinkPureA
 import Symbolic.Proofs.Swarm.CREF.ModelBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.TROpen
+import Symbolic.Proofs.Swarm.SharedLowHelpers
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Actions.ProtocolEvent
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 
 /-!
 # No-Ratchet Decrypt Step Lemmas at General Traces
@@ -103,20 +103,8 @@ theorem a2b_trNsBound_decTail
       cases hget
 
 theorem findRecvChain_setRecvChain_isSome (recv : List RecvChain) (c : RecvChain) (pk : DY.Bytes) :
-    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome := by
-  unfold findRecvChain setRecvChain
-  induction recv with
-  | nil => rfl
-  | cons d tl ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons]
-    have hrk : (if (d.ratchetKey == c.ratchetKey) = true then c else d).ratchetKey = d.ratchetKey := by
-      cases h : d.ratchetKey == c.ratchetKey
-      · rfl
-      · exact (beq_iff_eq.mp h).symm
-    rw [hrk]
-    cases d.ratchetKey == pk
-    · exact ih
-    · rfl
+    (findRecvChain (setRecvChain recv c) pk).isSome = (findRecvChain recv pk).isSome :=
+  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.findRecvChain_setRecvChain_isSome recv c pk
 
 /-- Establishes `PureTRRecordStateInv` for the singleton update assigning `newBytes` to `p`
 after a `decTailTr` transition. -/

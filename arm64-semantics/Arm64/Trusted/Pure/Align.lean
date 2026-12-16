@@ -9,42 +9,24 @@ limitations under the License.
 
 module
 
+public import AsmCore.Pure.Align
+
 /-!
 # Trusted Pure Page and Alignment Definitions (`Arm64.Trusted.Pure.Align`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, `Init`-only pure definitions,
   0 theorems). Safe for import by untrusted `Proofs/Pure/` modules (`D10.A`).
-- **Purpose & Key Exports**: AArch64 4 KiB page constants and alignment operations (`Obj.pageSize`,
-  `Obj.pageOf`, `Obj.lo12Of`, `Process.pageAlignDown`, `Process.pageAlignUp`, `Process.alignUp16`).
+- **Purpose & Key Exports**: Re-exports 4 KiB page constants and alignment operations from
+  `AsmCore.Pure.Align` (`Obj.pageSize`, `Obj.pageOf`, `Obj.lo12Of`, `Process.pageAlignDown`,
+  `Process.pageAlignUp`, `Process.alignUp16`) under `Arm64.Obj` and `Arm64.Process`.
 -/
 
 @[expose] public section
 
 namespace Arm64.Obj
-
-/-- Page size (4096 bytes on AArch64). -/
-def pageSize : Nat := 4096
-
-/-- Page address (`x & ~0xfff`), clearing the low 12 bits. -/
-def pageOf (x : BitVec 64) : BitVec 64 := x &&& 0xfffffffffffff000#64
-
-/-- Intra-page 12-bit offset (`x & 0xfff`). -/
-def lo12Of (x : BitVec 64) : BitVec 64 := x &&& 0xfff#64
-
+export AsmCore.Obj (pageSize pageOf lo12Of)
 end Arm64.Obj
 
 namespace Arm64.Process
-
-/-- Round `n` down to a multiple of `Obj.pageSize` (`4096`). -/
-def pageAlignDown (n : Nat) : Nat :=
-  (n / Obj.pageSize) * Obj.pageSize
-
-/-- Round `n` up to a multiple of `Obj.pageSize` (`4096`). -/
-def pageAlignUp (n : Nat) : Nat :=
-  ((n + (Obj.pageSize - 1)) / Obj.pageSize) * Obj.pageSize
-
-/-- Round `n` up to a multiple of `16`. -/
-def alignUp16 (n : Nat) : Nat :=
-  ((n + 15) / 16) * 16
-
+export AsmCore.Process (pageAlignDown pageAlignUp alignUp16)
 end Arm64.Process

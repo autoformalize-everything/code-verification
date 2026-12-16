@@ -12,22 +12,29 @@ module
 public import VerifiedLibraries.Mallocng.Proofs.AllocMeta
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotDequeue
 public import VerifiedLibraries.Mallocng.Proofs.Pure.TablePool
+public import VerifiedLibraries.Mallocng.Proofs.V4.AllocSlotV4
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Core.V4.Tactics
+import ProofLib.Sep.Tactics
 
 /-!
 # Slot-Count Table Lookup & Halving Loops in `alloc_slot` (`AllocSlotNewCntBase`)
 
-Pure bounds and frame-polymorphic symbolic-execution steppers for `alloc_slotAtom`
-offsets `0x2bc .. 0x358` and `0x3b0 .. 0x3d0` (`small_cnt_tab` lookup, `med_cnt_tab`
-lookup, both halving loops, and post-lookup count branching into `0x664` or `0x35c`).
+Pure bounds and ProofLib V4 steppers for `alloc_slot` blocks `37..49, 54..56` (`0x2bc .. 0x358`
+and `0x3b0 .. 0x3d0`: `small_cnt_tab` lookup, `med_cnt_tab` lookup, both halving loops, and
+post-lookup count branching into `blk 89` (`0x664`) or `blk 50` (`0x35c`)).
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.Mallocng
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
 
 /-! ## 1. Pure Table & Halving-Loop Bounds (`small_cnt_tab`, `med_cnt_tab`) -/
 
@@ -64,7 +71,7 @@ theorem CarvedMetaOk.of_allocMeta {st st' : Pure.MallocngState} {m : BitVec 64}
     h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
 
 /-- Pure model of the first halving loop (`0x308 .. 0x318`) on `cnt` (`1 ≤ cnt ≤ 32`). -/
-def medHalve1Nat (inUse : Nat) : Nat → Nat → Nat
+@[expose] def medHalve1Nat (inUse : Nat) : Nat → Nat → Nat
   | 0, c => c
   | fuel + 1, c =>
     if c % 2 == 1 then c
@@ -72,7 +79,7 @@ def medHalve1Nat (inUse : Nat) : Nat → Nat → Nat
     else c
 
 /-- Pure model of the second halving loop (`0x324 .. 0x330`) bounding `cnt * stride ≤ 0xfffff`. -/
-def medHalve2Nat (stride : Nat) : Nat → Nat → Nat
+@[expose] def medHalve2Nat (stride : Nat) : Nat → Nat → Nat
   | 0, c => c
   | fuel + 1, c =>
     if 0xfffff < c * stride then medHalve2Nat stride fuel (c / 2)
@@ -145,285 +152,268 @@ theorem medCnt_sc27_reaches_cnt1 :
     c2 = 1 ∧ 2048 < Pure.sizeClassStride 27 + 16 := by
   decide
 
-/-! ## 2. Frame-Polymorphic Steppers for `small_cnt_tab` & `med_cnt_tab` (`0x2bc .. 0x334`) -/
+/-! ## 2. ProofLib V4 Steppers for `small_cnt_tab` & `med_cnt_tab` (`blk 37 .. 46`) -/
 
-/-- Register preservation invariant across `0x2bc .. 0x334` (`sp`, `x2`, `x4`, `x19`, `x21..x30`, `simd`). -/
-structure CntRegsPres (rb rb' : MachineRegs) : Prop where
-  sp_eq : rb'.sp = rb.sp
-  x2_eq : rb'.x2 = rb.x2
-  x4_eq : rb'.x4 = rb.x4
-  x19_eq : rb'.x19 = rb.x19
-  x21_eq : rb'.x21 = rb.x21
-  x22_eq : rb'.x22 = rb.x22
-  x23_eq : rb'.x23 = rb.x23
-  x24_eq : rb'.x24 = rb.x24
-  x25_eq : rb'.x25 = rb.x25
-  x26_eq : rb'.x26 = rb.x26
-  x27_eq : rb'.x27 = rb.x27
-  x28_eq : rb'.x28 = rb.x28
-  x29_eq : rb'.x29 = rb.x29
-  x30_eq : rb'.x30 = rb.x30
-  simd_eq : rb'.simd = rb.simd
+private theorem bv64_ugt_iff (a b : BitVec 64) :
+    (BitVec.ule b a && !(a - b == 0#64)) = decide (b.toNat < a.toNat) := by
+  by_cases h : b.toNat < a.toNat
+  · have hle : BitVec.ule b a = true := BitVec.ule_iff_le.mpr (BitVec.le_def.mpr (by omega))
+    have hne : (a - b == 0#64) = false := beq_eq_false_iff_ne.mpr fun h0 => by
+      have : a = b := by bv_omega
+      subst this; omega
+    simp [h, hle, hne]
+  · by_cases heq : a = b
+    · subst heq; simp [BitVec.sub_self]
+    · have hlt : a.toNat < b.toNat := by
+        have := mt BitVec.eq_of_toNat_eq heq; omega
+      have hle : BitVec.ule b a = false := by
+        cases h' : BitVec.ule b a
+        · rfl
+        · have := BitVec.le_def.mp (BitVec.ule_iff_le.mp h'); omega
+      simp [h, hle]
 
-theorem CntRegsPres.trans {a b c : MachineRegs} (h1 : CntRegsPres a b) (h2 : CntRegsPres b c) :
-    CntRegsPres a c :=
-  ⟨h2.1.trans h1.1, h2.2.trans h1.2, h2.3.trans h1.3, h2.4.trans h1.4, h2.5.trans h1.5,
-    h2.6.trans h1.6, h2.7.trans h1.7, h2.8.trans h1.8, h2.9.trans h1.9, h2.10.trans h1.10,
-    h2.11.trans h1.11, h2.12.trans h1.12, h2.13.trans h1.13, h2.14.trans h1.14, h2.15.trans h1.15⟩
-
-theorem cnt_reaches_with_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {rb' : MachineRegs} {Q : SepProp} {post : BitVec 64 → SepProp}
-    (h : ∀ r : MachineRegs, r = rb' → Reaches onExit pc (P ∗ regsOwn r ∗ Q) post) :
-    Reaches onExit pc (P ∗ regsOwn rb' ∗ Q) post :=
-  h rb' rfl
-
-private theorem sxtw32_ofNat_lt32 {n : Nat} (hn : n < 32) :
-    BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 n)) = BitVec.ofNat 64 n :=
-  (by decide : ∀ k : Fin 32, BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 k.val)) =
-    BitVec.ofNat 64 k.val) ⟨n, hn⟩
+private theorem bv64_ule_iff (a b : BitVec 64) :
+    (!(BitVec.ule b a && !(a - b == 0#64))) = decide (a.toNat ≤ b.toNat) := by
+  rw [bv64_ugt_iff]
+  by_cases h : a.toNat ≤ b.toNat
+  · have : ¬ b.toNat < a.toNat := by omega
+    simp [h, this]
+  · have : b.toNat < a.toNat := by omega
+    simp [h, this]
 
 private theorem small_idx_bv {sc : Nat} (hsc : sc ≤ 8) :
     BitVec.ofNat 64 sc + (BitVec.ofNat 64 sc) <<< 1 = BitVec.ofNat 64 (3 * sc) :=
   (by decide : ∀ s : Fin 9, BitVec.ofNat 64 s.val + (BitVec.ofNat 64 s.val) <<< 1 =
     BitVec.ofNat 64 (3 * s.val)) ⟨sc, by omega⟩
 
-private theorem smallCntElem_bound {pl : LinkPlacement} {idx : Nat} (hidx : idx < 27)
-    (hbnd : (pl.atomAddr small_cnt_tabAtom.id).toNat + small_cnt_tabAtom.size ≤ 2 ^ 48) :
-    (pl.atomAddr small_cnt_tabAtom.id + BitVec.ofNat 64 idx).toNat + 1 ≤ 2 ^ 64 := by
-  have hsz : small_cnt_tabAtom.size = 27 := by decide
-  have hpow : 2 ^ 48 < 2 ^ 64 := by decide
-  rw [hsz] at hbnd; rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (pl.atomAddr small_cnt_tabAtom.id).toNat + idx < 2 ^ 64)]; omega
-
 private theorem small_lsl2_toNat (b : BitVec 8) :
-    ((BitVec.zeroExtend 64 b &&& BitVec.ofNat 64 (Nat.shiftLeft 1 8 - 1)) <<< 2).toNat =
+    ((BitVec.zeroExtend 64 b &&& 0xff#64) <<< 2).toNat =
       4 * b.toNat := by
   revert b; decide
 
-/-- Sharp `small_cnt_tab` stepper (`alloc_slot+0x2bc .. 0x2f0` -> `0x334`) exposing exact
-    `j = Pure.exactSmallCntIdx sc rb.x2.toNat`. -/
-theorem step_small_2bc_to_334_sharp {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb : MachineRegs} {sc : Nat}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl)
+/-- Sharp V4 `small_cnt_tab` stepper (`blk 37 -> 38 -> 39 -> 47`) exposing exact
+    `j = Pure.exactSmallCntIdx sc x2.toNat`. -/
+theorem step_small_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {sc : Nat} {x2 x4 x19 x21 x22 x24 x25 x26 x27 : BitVec 64}
+    (hSym : AllocSlotEnvSymOk envCtx pl)
     (hro_sm : ctx ⊢ RODataAtomLoaded small_cnt_tabAtom pl)
-    (hsc : sc ≤ 8) (hx23 : rb.x23 = BitVec.ofNat 64 sc)
-    (hcont : ∀ (j : Nat) (rb' : MachineRegs), j < 3 →
-      j = Pure.exactSmallCntIdx sc rb.x2.toNat →
-      CntRegsPres rb rb' →
-      rb'.x20 = (Pure.smallCntTabBytes.getD (3 * sc + j) 0#8).zeroExtend 64 →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x2bc#64) (ctx ∗ regsOwn rb ∗ F) post := by
-  have hro_bnd_ent : ctx ⊢
-      ⌜(pl.atomAddr small_cnt_tabAtom.id).toNat % Nat.max small_cnt_tabAtom.align 1 = 0 ∧
-        (pl.atomAddr small_cnt_tabAtom.id).toNat + small_cnt_tabAtom.size ≤ 2 ^ 48⌝ :=
-    Entails.trans hro_sm (roDataAtomLoaded_bounds small_cnt_tabAtom pl)
-  refine Reaches.assert_pure (Entails.trans (sepConj_elim_left _ _) hro_bnd_ent) fun hro_bnd => ?_
+    (hsc : sc ≤ 8)
+    (hcont : ∀ j : Nat, j < 3 → j = Pure.exactSmallCntIdx sc x2.toNat →
+      (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 47
+        [.int .w64 x2, .int .w64 x4, .int .w64 x19,
+          .int .w64 ((Pure.smallCntTabBytes.getD (3 * sc + j) 0#8).zeroExtend 64),
+          .int .w64 x21, .int .w64 x22, .int .w64 (BitVec.ofNat 64 sc),
+          .int .w64 x24, .int .w64 x25, .int .w64 x26, .int .w64 x27]) :
+    (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 37
+      [.int .w64 x2, .int .w64 x4, .int .w64 x19, .int .w64 x21, .int .w64 x22,
+        .int .w64 (BitVec.ofNat 64 sc), .int .w64 x24, .int .w64 x25, .int .w64 x26,
+        .int .w64 x27] := by
   have hsm_id : small_cnt_tabAtom.id = small_cnt_tabAtomId := rfl
-  have hbnd0 : (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)).toNat + 1 ≤ 2 ^ 64 := by
-    rw [← hsm_id]; exact smallCntElem_bound (by omega) hro_bnd.2
-  have hbnd1 : (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1)).toNat + 1 ≤ 2 ^ 64 := by
-    rw [← hsm_id]; exact smallCntElem_bound (by omega) hro_bnd.2
-  have hbnd2 : (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 2)).toNat + 1 ≤ 2 ^ 64 := by
-    rw [← hsm_id]; exact smallCntElem_bound (by omega) hro_bnd.2
-  generalize hb0_eq : Pure.smallCntTabBytes.getD (3 * sc) 0#8 = b0
-  generalize hb1_eq : Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8 = b1
-  generalize hb2_eq : Pure.smallCntTabBytes.getD (3 * sc + 2) 0#8 = b2
-  have hro0 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded b0 := by
-    rw [← hsm_id, ← hb0_eq]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
-  have hro1 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1)) .discarded b1 := by
-    rw [← hsm_id, ← hb1_eq]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
-  have hro2 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 2)) .discarded b2 := by
-    rw [← hsm_id, ← hb2_eq]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
-  refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded b0 ∗ F)
-    (Entails.trans (sepConj_mono_left _ hro0) (Entails.of_eq (by ac_rfl))) ?_)
-  refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1)) .discarded b1 ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded b0 ∗ F)
-    (Entails.trans (sepConj_mono_left _ hro1) (Entails.of_eq (by ac_rfl))) ?_)
-  refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 2)) .discarded b2 ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1)) .discarded b1 ∗
-      ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded b0 ∗ F)
-    (Entails.trans (sepConj_mono_left _ hro2) (Entails.of_eq (by ac_rfl))) ?_)
-  have hrb : rb = { etaRegs rb with x23 := BitVec.ofNat 64 sc } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx23, AtomSep.SimdRegs.eta_eq rb.simd]
-  dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 3; rw [small_idx_bv hsc]; sym_steps 4; sym_branch hbr0
-  · have hle0 : 4 * (Pure.smallCntTabBytes.getD (3 * sc) 0#8).toNat ≤ rb.x2.toNat := by
-      rw [hb0_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr0
-    have hj0 : 0 = Pure.exactSmallCntIdx sc rb.x2.toNat := by
+  have hsym13 : arm64V4Arch.symAddr envCtx 13 = pl.atomAddr small_cnt_tabAtomId := hSym.symSm
+  have hro0 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc)) .discarded
+      (Pure.smallCntTabBytes.getD (3 * sc) 0#8) := by
+    rw [← hsm_id]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
+  have hro1 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1)) .discarded
+      (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8) := by
+    rw [← hsm_id]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
+  have hro2 : ctx ⊢ ptsToU8 (pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 2)) .discarded
+      (Pure.smallCntTabBytes.getD (3 * sc + 2) 0#8) := by
+    rw [← hsm_id]; exact Entails.trans hro_sm (roData_smallCnt_u8 (by omega))
+  have ha1 : pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc) + 1#64 =
+      pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 1) := by
+    rw [BitVec.add_assoc]; congr 1
+    exact (by decide : ∀ s : Fin 9, BitVec.ofNat 64 (3 * s.val) + 1#64 = BitVec.ofNat 64 (3 * s.val + 1)) ⟨sc, by omega⟩
+  have ha2 : pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc) + 2#64 =
+      pl.atomAddr small_cnt_tabAtomId + BitVec.ofNat 64 (3 * sc + 2) := by
+    rw [BitVec.add_assoc]; congr 1
+    exact (by decide : ∀ s : Fin 9, BitVec.ofNat 64 (3 * s.val) + 2#64 = BitVec.ofNat 64 (3 * s.val + 2)) ⟨sc, by omega⟩
+  -- `blk 37`: load `small_cnt_tab[3*sc]`
+  wp_erased_enter
+  wp_erased_pure
+  rw [small_idx_bv hsc, hsym13]
+  refine ShallowHelpers.wpOps_load_u8_ro_erased hro0 (by simp [envGet, BitVec.add_comm]) ?_
+  wp_erased_pure
+  wp_erased_term
+  rw [bv64_ule_iff, small_lsl2_toNat]
+  by_cases hle0 : 4 * (Pure.smallCntTabBytes.getD (3 * sc) 0#8).toNat ≤ x2.toNat
+  · simp only [hle0, decide_true, ↓reduceIte]
+    have hj0 : 0 = Pure.exactSmallCntIdx sc x2.toNat := by
       simp only [Pure.exactSmallCntIdx, hle0, ↓reduceIte]
-    refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-      (hcont 0 rb1 (by omega) hj0 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [Nat.add_zero, hb0_eq]; subst hrb1; rfl))
-  · have hnle0 : ¬ (4 * (Pure.smallCntTabBytes.getD (3 * sc) 0#8).toNat ≤ rb.x2.toNat) := by
-      rw [hb0_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr0
-    sym_steps 3; sym_branch hbr1
-    · have hle1 : 4 * (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8).toNat ≤ rb.x2.toNat := by
-        rw [hb1_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr1
-      have hj1 : 1 = Pure.exactSmallCntIdx sc rb.x2.toNat := by
-        simp only [Pure.exactSmallCntIdx, hnle0, hle1, ↓reduceIte]
-      refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-        (hcont 1 rb1 (by omega) hj1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb1_eq]; subst hrb1; rfl))
-    · have hnle1 : ¬ (4 * (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8).toNat ≤ rb.x2.toNat) := by
-        rw [hb1_eq, ← small_lsl2_toNat]; simpa [BitVec.le_def] using hbr1
-      have hj2 : 2 = Pure.exactSmallCntIdx sc rb.x2.toNat := by
-        simp only [Pure.exactSmallCntIdx, hnle0, hnle1, ↓reduceIte]
-      sym_steps 2; refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-        (hcont 2 rb1 (by omega) hj2 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by rw [hb2_eq]; subst hrb1; rfl))
-
-/-- Steps `alloc_slot+0x2bc .. 0x2f0` (`small_cnt_tab` lookup for `sc ≤ 8`) to `0x334`. -/
-theorem step_small_2bc_to_334 {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb : MachineRegs} {sc : Nat}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl)
-    (hro_sm : ctx ⊢ RODataAtomLoaded small_cnt_tabAtom pl)
-    (hsc : sc ≤ 8) (hx23 : rb.x23 = BitVec.ofNat 64 sc)
-    (hcont : ∀ (j : Nat) (rb' : MachineRegs), j < 3 → CntRegsPres rb rb' →
-      rb'.x20 = (Pure.smallCntTabBytes.getD (3 * sc + j) 0#8).zeroExtend 64 →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x2bc#64) (ctx ∗ regsOwn rb ∗ F) post :=
-  step_small_2bc_to_334_sharp hcode hro_sm hsc hx23 fun j rb' hj _ hp hx20 => hcont j rb' hj hp hx20
+    simpa [Nat.add_zero] using hcont 0 (by omega) hj0
+  · simp only [hle0, decide_false, Bool.false_eq_true, ↓reduceIte]
+    -- `blk 38`: load `small_cnt_tab[3*sc + 1]`
+    wp_erased_enter
+    wp_erased_pure
+    rw [ha1]
+    refine ShallowHelpers.wpOps_load_u8_ro_erased hro1 rfl ?_
+    wp_erased_pure
+    wp_erased_term
+    have hge1 : BitVec.ule ((BitVec.zeroExtend 64 (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8) &&& 0xff#64) <<< 2) x2 =
+        decide (4 * (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8).toNat ≤ x2.toNat) := by
+      rw [← small_lsl2_toNat (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8)]; rfl
+    rw [hge1]
+    by_cases hle1 : 4 * (Pure.smallCntTabBytes.getD (3 * sc + 1) 0#8).toNat ≤ x2.toNat
+    · simp only [hle1, decide_true, ↓reduceIte]
+      have hj1 : 1 = Pure.exactSmallCntIdx sc x2.toNat := by
+        simp only [Pure.exactSmallCntIdx, hle0, hle1, ↓reduceIte]
+      exact hcont 1 (by omega) hj1
+    · simp only [hle1, decide_false, Bool.false_eq_true, ↓reduceIte]
+      -- `blk 39`: load `small_cnt_tab[3*sc + 2]`
+      wp_erased_enter
+      wp_erased_pure
+      rw [ha2]
+      refine ShallowHelpers.wpOps_load_u8_ro_erased hro2 rfl ?_
+      wp_erased_pure
+      wp_erased_term
+      have hj2 : 2 = Pure.exactSmallCntIdx sc x2.toNat := by
+        simp only [Pure.exactSmallCntIdx, hle0, hle1, ↓reduceIte]
+      exact hcont 2 (by omega) hj2
 
 private theorem med_loop1_bv {c : Nat} (hc : c ≤ 32) :
-    ((BitVec.ofNat 32 c <<< 2).signExtend 64 = BitVec.ofNat 64 (4 * c)) ∧
-    (BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.ofNat 64 c)).sshiftRight 1) = BitVec.ofNat 64 (c / 2)) :=
+    (BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 c) <<< 2))) =
+      BitVec.ofNat 64 (4 * c)) ∧
+    (BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.ofNat 64 c)).sshiftRight 1) =
+      BitVec.ofNat 64 (c / 2)) ∧
+    ((BitVec.ofNat 64 c &&& 1#64 != 0#64) = (c % 2 == 1)) :=
   (by decide : ∀ k : Fin 33,
-    ((BitVec.ofNat 32 k.val <<< 2).signExtend 64 = BitVec.ofNat 64 (4 * k.val)) ∧
+    (BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 k.val) <<< 2))) =
+      BitVec.ofNat 64 (4 * k.val)) ∧
     (BitVec.zeroExtend 64 ((BitVec.truncate 32 (BitVec.ofNat 64 k.val)).sshiftRight 1) =
-      BitVec.ofNat 64 (k.val / 2))) ⟨c, by omega⟩
+      BitVec.ofNat 64 (k.val / 2)) ∧
+    ((BitVec.ofNat 64 k.val &&& 1#64 != 0#64) = (k.val % 2 == 1))) ⟨c, by omega⟩
 
-/-- Steps `alloc_slot+0x30c` (`0x308 .. 0x318` first halving loop) to `0x31c`. -/
-private theorem step_med_loop1_30c {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {post : BitVec 64 → SepProp} (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) :
-    ∀ (fuel c : Nat) (rb : MachineRegs), 1 ≤ c → c ≤ 32 → rb.x20 = BitVec.ofNat 64 c →
-      (∀ rb' : MachineRegs, CntRegsPres rb rb' → rb'.x20 = BitVec.ofNat 64 (medHalve1Nat rb.x2.toNat fuel c) →
-        Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x31c#64) (ctx ∗ regsOwn rb' ∗ F) post) →
-      c ≤ 2 ^ fuel → Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x30c#64) (ctx ∗ regsOwn rb ∗ F) post := by
+/-- Steps `blk 42 <-> blk 43 -> blk 41 -> blk 42 | blk 44` (first halving loop). -/
+private theorem step_med_loop1_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {x2 x4 x19 x21 x22 x23 x24 x25 x26 x27 : BitVec 64} {F : SepProp} :
+    ∀ (fuel c : Nat), 1 ≤ c → c ≤ 32 → c ≤ 2 ^ fuel →
+      (F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 44
+        [.int .w64 x2, .int .w64 x4, .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 (medHalve1Nat x2.toNat fuel c)),
+          .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 x24, .int .w64 x25, .int .w64 x26, .int .w64 x27]) →
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 42
+        [.int .w64 x2, .int .w64 x4, .int .w64 x19, .int .w64 (BitVec.ofNat 64 c),
+          .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 x24, .int .w64 x25, .int .w64 x26, .int .w64 x27] := by
   intro fuel; induction fuel with
   | zero =>
-    intro c rb hlo _ hx20 hcont hpow; obtain rfl : c = 1 := by omega
-    have hrb : rb = { etaRegs rb with x20 := 1#64 } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, AtomSep.SimdRegs.eta_eq rb.simd]
-    dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1
-    refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
-      (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat]))
+    intro c hlo _ hpow hcont; obtain rfl : c = 1 := by omega
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    simpa [medHalve1Nat] using hcont
   | succ n ih =>
-    intro c rb hlo hhi hx20 hcont hpow
-    have hbit0 : ((BitVec.ofNat 64 c).getLsbD 0 == true) = (c % 2 == 1) :=
-      (by decide : ∀ k : Fin 33, ((BitVec.ofNat 64 k.val).getLsbD 0 == true) = (k.val % 2 == 1)) ⟨c, by omega⟩
-    obtain ⟨hlsl2, hasr1⟩ := med_loop1_bv hhi
-    have hbeq : instBEqBitfieldOp.beq BitfieldOp.UBFM BitfieldOp.UBFM = true := rfl
-    have hrb : rb = { etaRegs rb with x20 := BitVec.ofNat 64 c } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx20, AtomSep.SimdRegs.eta_eq rb.simd]
-    dsimp only [etaRegs] at hrb; rw [hrb]; sym_branch hodd
-    · refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
-        (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd]))
-    · have heven : c % 2 = 0 := by
-        have : c % 2 ≠ 1 := fun h => by rw [beq_iff_eq.mpr h] at hodd; cases hodd
-        omega
-      sym_steps 2; sym_branch hlo_cmp
-      · have hlt_nat : rb.x2.toNat < 4 * c := by
-          have := BitVec.lt_def.mp (by rw [← hlsl2]; simpa [BitVec.ult, BEq.beq, hbeq] using hlo_cmp : rb.x2 < BitVec.ofNat 64 (4 * c))
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 4 * c < 2 ^ 64)] at this; exact this
-        have hsbfm1 : (BitfieldOp.SBFM == BitfieldOp.UBFM) = false := rfl
-        have hsbfm2 : (BitfieldOp.SBFM == BitfieldOp.SBFM) = true := rfl
-        sym_steps 1
-        refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-          (ih (c / 2) rb1 (by omega) (by omega) (by subst hrb1; exact hasr1) (fun rb' hp hx20' => hcont rb'
-            (CntRegsPres.trans (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp)
-            (by subst hrb1; dsimp only at hx20'; rw [hx20']; simp [medHalve1Nat, hodd, hlt_nat]))
-            (by have := Nat.pow_succ (2 : Nat) n; omega))
-      · have hge_nat : ¬ (rb.x2.toNat < 4 * c) := by
-          have := BitVec.le_def.mp (by rw [← hlsl2]; simpa [BitVec.ult, BEq.beq, hbeq] using hlo_cmp : BitVec.ofNat 64 (4 * c) ≤ rb.x2)
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 4 * c < 2 ^ 64)] at this; omega
-        refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
-          (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve1Nat, hodd, hge_nat]))
+    intro c hlo hhi hpow hcont
+    obtain ⟨hlsl2, hasr1, hodd_eq⟩ := med_loop1_bv hhi
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    rw [hodd_eq]
+    by_cases hodd : (c % 2 == 1) = true
+    · simp only [hodd, ↓reduceIte]
+      simpa [medHalve1Nat, hodd] using hcont
+    · have hf : (c % 2 == 1) = false := Bool.eq_false_iff.mpr hodd
+      have heven : c % 2 = 0 := by have : c % 2 ≠ 1 := fun h => hodd (beq_iff_eq.mpr h); omega
+      simp only [hf, Bool.false_eq_true, ↓reduceIte]
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [hlsl2]
+      have hult_iff : (!BitVec.ule (BitVec.ofNat 64 (4 * c)) x2) = decide (x2.toNat < 4 * c) := by
+        have hlt64 : 4 * c < 2 ^ 64 := by omega
+        cases h' : BitVec.ule (BitVec.ofNat 64 (4 * c)) x2
+        · have hnot := mt (BitVec.ule_iff_le (x := BitVec.ofNat 64 (4 * c)) (y := x2)).mpr; rw [h'] at hnot
+          have h1 : ¬ 4 * c ≤ x2.toNat := fun hc =>
+            hnot (by simp) (BitVec.le_def.mpr (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]; exact hc))
+          simp [show x2.toNat < 4 * c by omega]
+        · have h1 := BitVec.le_def.mp (BitVec.ule_iff_le.mp h')
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64] at h1
+          simp [show ¬ x2.toNat < 4 * c by omega]
+      rw [hult_iff]
+      by_cases hlt : x2.toNat < 4 * c
+      · simp only [hlt, decide_true, ↓reduceIte]
+        wp_erased_enter
+        wp_erased_pure
+        wp_erased_term
+        rw [hasr1]
+        refine ih (c / 2) (by omega) (by omega) (by have := Nat.pow_succ (2 : Nat) n; omega) ?_
+        simpa [medHalve1Nat, hf, hlt] using hcont
+      · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
+        simpa [medHalve1Nat, hf, hlt] using hcont
 
 private theorem med_loop2_smull_bv {sc c : Nat} (hsc : sc < 48) (hc : c ≤ 32) :
-    (BitVec.truncate 32 (BitVec.ofNat 64 (Pure.sizeClassStride sc))).signExtend 64 *
-      (BitVec.truncate 32 (BitVec.ofNat 64 c)).signExtend 64 = BitVec.ofNat 64 (c * Pure.sizeClassStride sc) :=
+    ((BitVec.truncate 32 (BitVec.ofNat 64 (Pure.sizeClassStride sc))).signExtend 64 *
+      (BitVec.truncate 32 (BitVec.ofNat 64 c)).signExtend 64) =
+      BitVec.ofNat 64 (c * Pure.sizeClassStride sc) :=
   (by decide : ∀ (s : Fin 48) (k : Fin 33),
-    (BitVec.truncate 32 (BitVec.ofNat 64 (Pure.sizeClassStride s.val))).signExtend 64 *
-      (BitVec.truncate 32 (BitVec.ofNat 64 k.val)).signExtend 64 =
+    ((BitVec.truncate 32 (BitVec.ofNat 64 (Pure.sizeClassStride s.val))).signExtend 64 *
+      (BitVec.truncate 32 (BitVec.ofNat 64 k.val)).signExtend 64) =
     BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val)) ⟨sc, hsc⟩ ⟨c, by omega⟩
 
-/-- Steps `alloc_slot+0x328` (`0x324 .. 0x330` second halving loop) to `0x334`. -/
-private theorem step_med_loop2_328 {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {sc : Nat} {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) (hsc : sc < 48) :
-    ∀ (fuel c : Nat) (rb : MachineRegs), 1 ≤ c → c ≤ 32 → rb.x1 = 0xfffff#64 → rb.x20 = BitVec.ofNat 64 c →
-      rb.x27 = BitVec.ofNat 64 (Pure.sizeClassStride sc) →
-      (∀ rb' : MachineRegs, CntRegsPres rb rb' → rb'.x20 = BitVec.ofNat 64 (medHalve2Nat (Pure.sizeClassStride sc) fuel c) →
-        Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb' ∗ F) post) →
-      c ≤ 2 ^ fuel → Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x328#64) (ctx ∗ regsOwn rb ∗ F) post := by
+/-- Steps `blk 46 <-> blk 45 -> blk 46 | blk 47` (second halving loop). -/
+private theorem step_med_loop2_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sc : Nat} {x2 x4 x19 x21 x22 x23 x24 x25 x26 : BitVec 64} {F : SepProp}
+    (hsc : sc < 48) :
+    ∀ (fuel c : Nat), 1 ≤ c → c ≤ 32 → c ≤ 2 ^ fuel →
+      (F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 47
+        [.int .w64 x2, .int .w64 x4, .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 (medHalve2Nat (Pure.sizeClassStride sc) fuel c)),
+          .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 x24, .int .w64 x25, .int .w64 x26,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc))]) →
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 46
+        [.int .w64 0xfffff#64, .int .w64 x2, .int .w64 x4, .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 c), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 x24, .int .w64 x25, .int .w64 x26,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc))] := by
   have hstr_max : Pure.sizeClassStride sc ≤ 131056 :=
     (by decide : ∀ s : Fin 48, Pure.sizeClassStride s.val ≤ 131056) ⟨sc, hsc⟩
   intro fuel; induction fuel with
   | zero =>
-    intro c rb hlo _ hx1 hx20 hx27 hcont hpow; obtain rfl : c = 1 := by omega
-    have hrb : rb = { etaRegs rb with x1 := 0xfffff#64, x20 := 1#64, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
-    dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [med_loop2_smull_bv hsc (c := 1) (by omega)]; sym_steps 1
-    sym_branch hhi_cmp
-    · exfalso; have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hhi_cmp : 0xfffff#64 < BitVec.ofNat 64 (1 * Pure.sizeClassStride sc))
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 1 * Pure.sizeClassStride sc < 2 ^ 64)] at this; omega
-    · refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
-        (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; simp [medHalve2Nat]))
+    intro c hlo _ hpow hcont; obtain rfl : c = 1 := by omega
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    rw [med_loop2_smull_bv hsc (c := 1) (by omega), bv64_ugt_iff]
+    have hle : ¬ (0xfffff#64 : BitVec 64).toNat < (BitVec.ofNat 64 (1 * Pure.sizeClassStride sc)).toNat := by
+      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 1 * Pure.sizeClassStride sc < 2 ^ 64)]
+      have : 0xfffff % 2 ^ 64 = 0xfffff := by decide
+      omega
+    simp only [hle, decide_false, Bool.false_eq_true, ↓reduceIte]
+    simpa [medHalve2Nat] using hcont
   | succ n ih =>
-    intro c rb hlo hhi hx1 hx20 hx27 hcont hpow; obtain ⟨_, hasr1⟩ := med_loop1_bv hhi
+    intro c hlo hhi hpow hcont
+    obtain ⟨_, hasr1, _⟩ := med_loop1_bv hhi
     have hprod_lt64 : c * Pure.sizeClassStride sc < 2 ^ 64 := by
       have := Nat.mul_le_mul hhi hstr_max; have : 32 * 131056 < 2 ^ 64 := by decide
       omega
-    have hrb : rb = { etaRegs rb with x1 := 0xfffff#64, x20 := BitVec.ofNat 64 c, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
-    dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [med_loop2_smull_bv hsc hhi]; sym_steps 1; sym_branch hhi_cmp
-    · have hgt : 0xfffff < c * Pure.sizeClassStride sc := by
-        have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hhi_cmp : 0xfffff#64 < BitVec.ofNat 64 (c * Pure.sizeClassStride sc))
-        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt64] at this; omega
-      have hc_ge2 : 2 ≤ c := Classical.byContradiction fun _ => by obtain rfl : c = 1 := by omega
-                                                                   omega
-      have hsbfm1 : (BitfieldOp.SBFM == BitfieldOp.UBFM) = false := rfl
-      have hsbfm2 : (BitfieldOp.SBFM == BitfieldOp.SBFM) = true := rfl
-      sym_steps 1
-      refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-        (ih (c / 2) rb1 (by omega) (by omega) (by subst hrb1; rfl) (by subst hrb1; exact hasr1) (by subst hrb1; rfl)
-          (fun rb' hp hx20' => hcont rb' (CntRegsPres.trans (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            hx27.symm, rfl, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp)
-            (by subst hrb1; rw [hx20']; simp [medHalve2Nat, hgt])) (by have := Nat.pow_succ (2 : Nat) n; omega))
-    · have hle : ¬ (0xfffff < c * Pure.sizeClassStride sc) := fun hgt => by
-        have h1 : 0xfffff#64 < BitVec.ofNat 64 (c * Pure.sizeClassStride sc) := by
-          apply BitVec.lt_def.mpr; rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt64]
-          have : 1048575 % 2 ^ 64 = 0xfffff := by decide
-          omega
-        rw [decide_eq_true h1] at hhi_cmp; cases hhi_cmp
-      refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont rb1
-        (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) (by subst hrb1; unfold medHalve2Nat; simp [hle]))
-
-private theorem medCntElem_bound {pl : LinkPlacement} {idx : Nat} (hidx : idx < 4)
-    (hbnd : (pl.atomAddr med_cnt_tabAtom.id).toNat + med_cnt_tabAtom.size ≤ 2 ^ 48) :
-    (pl.atomAddr med_cnt_tabAtom.id + BitVec.ofNat 64 idx).toNat + 1 ≤ 2 ^ 64 := by
-  have hsz : med_cnt_tabAtom.size = 4 := by decide
-  have hpow : 2 ^ 48 < 2 ^ 64 := by decide
-  rw [hsz] at hbnd; rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : (pl.atomAddr med_cnt_tabAtom.id).toNat + idx < 2 ^ 64)]; omega
-
-private theorem sc_mod4_and_bv {sc : Nat} (hsc : sc < 48) :
-    BitVec.zeroExtend 64 (BitVec.truncate 32
-      (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 sc)) &&& 12884901891#64)) =
-    BitVec.ofNat 64 (sc % 4) :=
-  (by decide : ∀ s : Fin 48, BitVec.zeroExtend 64 (BitVec.truncate 32
-    (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val)) &&& 12884901891#64)) =
-    BitVec.ofNat 64 (s.val % 4)) ⟨sc, hsc⟩
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    rw [med_loop2_smull_bv hsc hhi, bv64_ugt_iff,
+      BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt64]
+    have hff : (0xfffff : Nat) % 2 ^ 64 = 0xfffff := by decide
+    rw [hff]
+    by_cases hgt : 0xfffff < c * Pure.sizeClassStride sc
+    · simp only [hgt, decide_true, ↓reduceIte]
+      have hc_ge2 : 2 ≤ c := Classical.byContradiction fun _ => by
+        obtain rfl : c = 1 := by omega
+        omega
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [hasr1]
+      refine ih (c / 2) (by omega) (by omega) (by have := Nat.pow_succ (2 : Nat) n; omega) ?_
+      simpa [medHalve2Nat, hgt] using hcont
+    · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]
+      simpa [medHalve2Nat, hgt] using hcont
 
 private theorem medCntTab_bounds {r : Nat} (hr : r < 4) :
     let c0 := (Pure.medCntTabBytes.getD r 0#8).toNat
@@ -431,214 +421,203 @@ private theorem medCntTab_bounds {r : Nat} (hr : r < 4) :
   (by decide : ∀ k : Fin 4, let c0 := (Pure.medCntTabBytes.getD k.val 0#8).toNat
     1 ≤ c0 ∧ c0 ≤ 32 ∧ (k.val < 3 → c0 = 28 ∨ c0 = 24 ∨ c0 = 20)) ⟨r, hr⟩
 
-/-- Sharp variant of `step_med_2f4_to_334` additionally exposing the exact `medHalve2Nat`/`medHalve1Nat`
-    value of `cnt` from `rb.x2.toNat`. -/
-theorem step_med_2f4_to_334_sharp {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb : MachineRegs} {sc : Nat}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) (hro_med : ctx ⊢ RODataAtomLoaded med_cnt_tabAtom pl)
-    (hsc : sc < 48) (hx21 : rb.x21 = BitVec.ofNat 64 sc) (hx27 : rb.x27 = BitVec.ofNat 64 (Pure.sizeClassStride sc))
-    (hcont : ∀ (cnt : Nat) (rb' : MachineRegs), 1 ≤ cnt → cnt ≤ 32 →
+private theorem sc_mod4_sext_bv {sc : Nat} (hsc : sc < 48) :
+    BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 sc) &&& 3#32))) =
+      BitVec.ofNat 64 (sc % 4) :=
+  (by decide : ∀ s : Fin 48,
+    BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 s.val) &&& 3#32))) =
+      BitVec.ofNat 64 (s.val % 4)) ⟨sc, hsc⟩
+
+/-- Sharp V4 `med_cnt_tab` stepper (`blk 40 -> 42..46 -> 47`) exposing exact
+    `medHalve2Nat`/`medHalve1Nat` count from `x2.toNat`. -/
+theorem step_med_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    {sc : Nat} {x2 x4 x19 x22 x23 x24 x25 x26 : BitVec 64}
+    (hSym : AllocSlotEnvSymOk envCtx pl)
+    (hro_med : ctx ⊢ RODataAtomLoaded med_cnt_tabAtom pl)
+    (hsc : sc < 48)
+    (hcont : ∀ cnt : Nat, 1 ≤ cnt → cnt ≤ 32 →
       cnt * Pure.sizeClassStride sc ≤ 0xfffff → (sc ≤ 26 → sc % 4 < 3 → 3 ≤ cnt) →
       cnt = medHalve2Nat (Pure.sizeClassStride sc) 5
-        (medHalve1Nat rb.x2.toNat 5 ((Pure.medCntTabBytes.getD (sc % 4) 0#8).toNat)) →
-      CntRegsPres rb rb' → rb'.x20 = BitVec.ofNat 64 cnt →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x2f4#64) (ctx ∗ regsOwn rb ∗ F) post := by
-  have hro_bnd_ent : ctx ⊢
-      ⌜(pl.atomAddr med_cnt_tabAtom.id).toNat % Nat.max med_cnt_tabAtom.align 1 = 0 ∧
-        (pl.atomAddr med_cnt_tabAtom.id).toNat + med_cnt_tabAtom.size ≤ 2 ^ 48⌝ :=
-    Entails.trans hro_med (roDataAtomLoaded_bounds med_cnt_tabAtom pl)
-  refine Reaches.assert_pure (Entails.trans (sepConj_elim_left _ _) hro_bnd_ent) fun hro_bnd => ?_
+        (medHalve1Nat x2.toNat 5 ((Pure.medCntTabBytes.getD (sc % 4) 0#8).toNat)) →
+      (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 47
+        [.int .w64 x2, .int .w64 x4, .int .w64 x19, .int .w64 (BitVec.ofNat 64 cnt),
+          .int .w64 (BitVec.ofNat 64 sc), .int .w64 x22, .int .w64 x23,
+          .int .w64 x24, .int .w64 x25, .int .w64 x26,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc))]) :
+    (ctx ∗ F) ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 40
+      [.int .w64 x2, .int .w64 x4, .int .w64 x19, .int .w64 (BitVec.ofNat 64 sc),
+        .int .w64 x22, .int .w64 x23, .int .w64 x24, .int .w64 x25, .int .w64 x26,
+        .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc))] := by
   have hmed_id : med_cnt_tabAtom.id = med_cnt_tabAtomId := rfl
-  have hbnd : (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)).toNat + 1 ≤ 2 ^ 64 := by
-    rw [← hmed_id]; exact medCntElem_bound (by omega) hro_bnd.2
+  have hsym14 : arm64V4Arch.symAddr envCtx 14 = pl.atomAddr med_cnt_tabAtomId := hSym.symMed
   let c0 := (Pure.medCntTabBytes.getD (sc % 4) 0#8).toNat
   obtain ⟨hc0_lo, hc0_hi, hc0_lt3⟩ := medCntTab_bounds (r := sc % 4) (by omega)
-  generalize hbMed_eq : Pure.medCntTabBytes.getD (sc % 4) 0#8 = bMed
-  have hbMed_zext : bMed.zeroExtend 64 = BitVec.ofNat 64 c0 := by
-    rw [← hbMed_eq]; dsimp only [c0]
-    exact (by decide : ∀ r : Fin 4, (Pure.medCntTabBytes.getD r.val 0#8).zeroExtend 64 =
+  have hbMed_zext : (Pure.medCntTabBytes.getD (sc % 4) 0#8).zeroExtend 64 = BitVec.ofNat 64 c0 :=
+    (by decide : ∀ r : Fin 4, (Pure.medCntTabBytes.getD r.val 0#8).zeroExtend 64 =
       BitVec.ofNat 64 (Pure.medCntTabBytes.getD r.val 0#8).toNat) ⟨sc % 4, by omega⟩
-  have hro_b : ctx ⊢ ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded bMed := by
-    rw [← hmed_id, ← hbMed_eq]; exact Entails.trans hro_med (roData_medCnt_u8 (by omega))
-  refine Reaches.dupl_pers (Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗
-      ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded bMed ∗ F)
-    (Entails.trans (sepConj_mono_left _ hro_b) (Entails.of_eq (by ac_rfl))) ?_)
-  have hrb : rb = { etaRegs rb with x21 := BitVec.ofNat 64 sc, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx21, hx27, AtomSep.SimdRegs.eta_eq rb.simd]
-  dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 3; rw [sc_mod4_and_bv hsc]
-  have hpts_sxtw : ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded bMed =
-      ptsToU8 (pl.atomAddr med_cnt_tabAtomId +
-        BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 (sc % 4)))) .discarded bMed := by
-    rw [sxtw32_ofNat_lt32 (by omega)]
-  have hbnd_sxtw : (pl.atomAddr med_cnt_tabAtomId +
-      BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 (sc % 4)))).toNat + 1 ≤ 2 ^ 64 := by
-    rw [sxtw32_ofNat_lt32 (by omega)]; exact hbnd
-  rw [hpts_sxtw]; sym_steps 2
-  let c1 := medHalve1Nat rb.x2.toNat 5 c0
-  have hc1_props := medHalve1Nat_bounds rb.x2.toNat 5 c0 hc0_lo (by dsimp [c0]; omega)
+  have hro_b : ctx ⊢ ptsToU8 (pl.atomAddr med_cnt_tabAtomId + BitVec.ofNat 64 (sc % 4)) .discarded
+      (Pure.medCntTabBytes.getD (sc % 4) 0#8) := by
+    rw [← hmed_id]; exact Entails.trans hro_med (roData_medCnt_u8 (by omega))
+  -- `blk 40`: load `med_cnt_tab[sc % 4]`
+  wp_erased_enter
+  wp_erased_pure
+  rw [hsym14, sc_mod4_sext_bv hsc]
+  refine ShallowHelpers.wpOps_load_u8_ro_erased hro_b rfl ?_
+  wp_erased_pure
+  wp_erased_term
+  rw [hbMed_zext]
+  let c1 := medHalve1Nat x2.toNat 5 c0
+  have hc1_props := medHalve1Nat_bounds x2.toNat 5 c0 hc0_lo (by dsimp [c0]; omega)
   have hc1_hi : c1 ≤ 32 := by dsimp [c1]; have := hc1_props.2.1; omega
   let c2 := medHalve2Nat (Pure.sizeClassStride sc) 5 c1
   have hc2_props := medHalve2Nat_bounds hsc 5 c1 hc1_props.1 (by omega)
   have hc2_hi : c2 ≤ 32 := by dsimp [c2]; have := hc2_props.2.1; omega
-  refine cnt_reaches_with_regs fun rb0_m hrb0_m => ?_
-  have hp0 : CntRegsPres rb rb0_m := by
-    subst hrb0_m; exact ⟨rfl, rfl, rfl, rfl, hx21.symm, rfl, rfl, rfl, rfl, rfl, hx27.symm, rfl, rfl, rfl,
-      (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb0_m ∗ F) (by sep_frame)
-    (step_med_loop1_30c hcode 5 c0 rb0_m hc0_lo hc0_hi (by subst hrb0_m; exact hbMed_zext)
-      (fun rb1 hp1 hx20_1 => ?_) (by dsimp [c0]; omega))
-  have hp01 := CntRegsPres.trans hp0 hp1
-  rw [hp0.x2_eq] at hx20_1
-  have hrb1 : rb1 = { etaRegs rb1 with x20 := BitVec.ofNat 64 c1, x27 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs, c1]; conv => lhs; rw [MachineRegs.eta_eq rb1, hx20_1, hp01.x27_eq, hx27, AtomSep.SimdRegs.eta_eq rb1.simd]
-  dsimp only [etaRegs] at hrb1; rw [hrb1]; sym_steps 2
-  refine cnt_reaches_with_regs fun rb1_m hrb1_m => ?_
-  have hp1_mid : CntRegsPres rb1 rb1_m := by
-    subst hrb1_m; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, (hp01.x27_eq.trans hx27).symm, rfl, rfl, rfl,
-      (AtomSep.SimdRegs.eta_eq rb1.simd).symm⟩
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb1_m ∗ F) (by sep_frame)
-    (step_med_loop2_328 hcode hsc 5 c1 rb1_m hc1_props.1 hc1_hi
-      (by subst hrb1_m; rfl) (by subst hrb1_m; rfl) (by subst hrb1_m; rfl) (fun rb2 hp2 hx20_2 => ?_) (by omega))
-  refine hcont c2 rb2 hc2_props.1 hc2_hi hc2_props.2.2.1 (fun hle26 hmod3 => ?_) rfl
-    (CntRegsPres.trans hp01 (CntRegsPres.trans hp1_mid hp2)) hx20_2
+  refine step_med_loop1_v4 5 c0 hc0_lo hc0_hi (by dsimp [c0]; omega) ?_
+  wp_erased_enter
+  wp_erased_pure
+  wp_erased_term
+  rw [BitVec.zero_or]
+  refine step_med_loop2_v4 hsc 5 c1 hc1_props.1 hc1_hi (by omega) ?_
+  refine hcont c2 hc2_props.1 hc2_hi hc2_props.2.2.1 (fun hle26 hmod3 => ?_) rfl
   dsimp only [c2]; rw [hc2_props.2.2.2 hle26 hc1_hi]
   rcases hc0_lt3 hmod3 with h | h | h
   · exact hc1_props.2.2.2.1 (Or.inl h)
   · exact hc1_props.2.2.2.1 (Or.inr (Or.inr (Or.inr (Or.inl h))))
   · exact hc1_props.2.2.2.1 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))))
 
-/-- Steps `alloc_slot+0x2f4 .. 0x330` (`med_cnt_tab` lookup + both halving loops) to `0x334`. -/
-theorem step_med_2f4_to_334 {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb : MachineRegs} {sc : Nat}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) (hro_med : ctx ⊢ RODataAtomLoaded med_cnt_tabAtom pl)
-    (hsc : sc < 48) (hx21 : rb.x21 = BitVec.ofNat 64 sc) (hx27 : rb.x27 = BitVec.ofNat 64 (Pure.sizeClassStride sc))
-    (hcont : ∀ (cnt : Nat) (rb' : MachineRegs), 1 ≤ cnt → cnt ≤ 32 →
-      cnt * Pure.sizeClassStride sc ≤ 0xfffff → (sc ≤ 26 → sc % 4 < 3 → 3 ≤ cnt) →
-      CntRegsPres rb rb' → rb'.x20 = BitVec.ofNat 64 cnt →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x2f4#64) (ctx ∗ regsOwn rb ∗ F) post :=
-  step_med_2f4_to_334_sharp hcode hro_med hsc hx21 hx27 fun cnt rb' h1 h32 hp hm _ hr hx =>
-    hcont cnt rb' h1 h32 hp hm hr hx
+/-! ## 3. Post-Lookup Branching (`blk 47 -> 48/49/54/55/56 -> blk 89 | blk 50`) -/
 
-/-! ## 3. Post-Lookup Branching (`0x334 .. 0x358` + `0x3b0 .. 0x3d0`) -/
-
-private theorem cnt_344_bv {sc cnt : Nat} (hsc : sc < 48) (hcnt : cnt ≤ 32) :
-    BitVec.ofNat 64 (Pure.sizeClassStride sc) * BitVec.ofNat 64 cnt =
-      BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc) ∧
-    BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc) + 0x10#64 =
-      BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc + 16) ∧
-    (BitVec.ofNat 64 cnt &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-      (if (BitVec.ofNat 64 cnt).getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-        ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = BitVec.ofNat 64 cnt ∧
-    (let lslw := BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 cnt)) <<< 2))
-     BitVec.zeroExtend 64 (BitVec.truncate 32 lslw) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-      (if (BitVec.zeroExtend 64 (BitVec.truncate 32 lslw)).getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-        ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = BitVec.ofNat 64 (4 * cnt) :=
+private theorem cnt_join_bv {sc cnt : Nat} (hsc : sc < 48) (hcnt : cnt ≤ 32) :
+    (BitVec.ofNat 64 (Pure.sizeClassStride sc) * BitVec.ofNat 64 cnt =
+      BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc)) ∧
+    (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc) + 0x10#64 =
+      BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc + 16)) ∧
+    ((BitVec.ofNat 64 cnt <<< 32).sshiftRight 32 =
+      BitVec.ofNat 64 cnt) ∧
+    ((BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 cnt) <<< 2) <<< 32).sshiftRight 32 =
+      BitVec.ofNat 64 (4 * cnt)) :=
   (by decide : ∀ (s : Fin 48) (k : Fin 33),
-    BitVec.ofNat 64 (Pure.sizeClassStride s.val) * BitVec.ofNat 64 k.val =
-      BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val) ∧
-    BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val) + 0x10#64 =
-      BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val + 16) ∧
-    (BitVec.ofNat 64 k.val &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-      (if (BitVec.ofNat 64 k.val).getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-        ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = BitVec.ofNat 64 k.val ∧
-    (let lslw := BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 k.val)) <<< 2))
-     BitVec.zeroExtend 64 (BitVec.truncate 32 lslw) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-      (if (BitVec.zeroExtend 64 (BitVec.truncate 32 lslw)).getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-        ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1)) = BitVec.ofNat 64 (4 * k.val)) ⟨sc, hsc⟩ ⟨cnt, by omega⟩
+    (BitVec.ofNat 64 (Pure.sizeClassStride s.val) * BitVec.ofNat 64 k.val =
+      BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val)) ∧
+    (BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val) + 0x10#64 =
+      BitVec.ofNat 64 (k.val * Pure.sizeClassStride s.val + 16)) ∧
+    ((BitVec.ofNat 64 k.val <<< 32).sshiftRight 32 =
+      BitVec.ofNat 64 k.val) ∧
+    ((BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 k.val) <<< 2) <<< 32).sshiftRight 32 =
+      BitVec.ofNat 64 (4 * k.val))) ⟨sc, hsc⟩ ⟨cnt, by omega⟩
 
-/-- Steps `alloc_slot+0x344 .. 0x358` (`2 ≤ cnt ≤ 32`) into `0x664` (`hcont_664`) or `0x35c` (`hcont_35c`). -/
-private theorem step_cnt_344 {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb : MachineRegs} {sc cnt : Nat}
-    {post : BitVec 64 → SepProp} (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl)
+/-- Steps `blk 48` (`0x344 .. 0x358`, `2 ≤ cnt ≤ 32`) into `blk 89` (`0x664`) or `blk 50` (`0x35c`). -/
+private theorem step_cnt_48_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sc cnt : Nat} {x2 x4 x19 x21 x22 x23 x25 x26 x27 : BitVec 64} {F : SepProp}
     (hsc : sc < 48) (hcnt2 : 2 ≤ cnt) (hcnt32 : cnt ≤ 32)
     (hprod : cnt * Pure.sizeClassStride sc ≤ 0xfffff)
     (hcnt31_sm : sc ≤ 8 → cnt ≤ 31) (hfit_le6 : sc ≤ 6 → cnt * Pure.sizeClassStride sc + 16 ≤ 2048)
-    (hx1 : rb.x1 = 2048#64) (hx20 : rb.x20 = BitVec.ofNat 64 cnt)
-    (hx24 : rb.x24 = BitVec.ofNat 64 (Pure.sizeClassStride sc)) (hx28 : rb.x28 = BitVec.ofNat 64 cnt)
-    (hcont_664 : ∀ rb' : MachineRegs, CntRegsPres rb rb' → cnt ≤ 31 →
-      cnt * Pure.sizeClassStride sc + 16 ≤ 2048 →
-      rb'.x0 = BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc) → rb'.x20 = BitVec.ofNat 64 cnt →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x664#64) (ctx ∗ regsOwn rb' ∗ F) post)
-    (hcont_35c : ∀ rb' : MachineRegs, CntRegsPres rb rb' → 7 ≤ sc →
-      2048 < cnt * Pure.sizeClassStride sc + 16 →
-      rb'.x0 = BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc) → rb'.x6 = BitVec.ofNat 64 (4 * cnt) →
-      rb'.x20 = BitVec.ofNat 64 cnt →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x35c#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x344#64) (ctx ∗ regsOwn rb ∗ F) post := by
-  obtain ⟨hmul, hadd16, _, hlsl4⟩ := cnt_344_bv hsc hcnt32
-  have hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
+    (hcont_89 : cnt ≤ 31 → cnt * Pure.sizeClassStride sc + 16 ≤ 2048 →
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 89
+        [.int .w64 (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc)), .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x26,
+          .int .w64 (BitVec.ofNat 64 cnt)])
+    (hcont_50 : 7 ≤ sc → 2048 < cnt * Pure.sizeClassStride sc + 16 →
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 50
+        [.int .w64 (BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc)), .int .w64 x2,
+          .int .w64 x4, .int .w64 (BitVec.ofNat 64 (4 * cnt)), .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x25, .int .w64 x27]) :
+    F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 48
+      [.int .w64 2048#64, .int .w64 x2, .int .w64 x4, .int .w64 x19,
+        .int .w64 (BitVec.ofNat 64 cnt), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+        .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x25, .int .w64 x26,
+        .int .w64 x27, .int .w64 (BitVec.ofNat 64 cnt)] := by
+  obtain ⟨hmul, hadd16, _, hlsl4⟩ := cnt_join_bv hsc hcnt32
   have hprod_lt : cnt * Pure.sizeClassStride sc + 16 < 2 ^ 64 := by omega
-  have hrb : rb = { etaRegs rb with x1 := 2048#64, x20 := BitVec.ofNat 64 cnt, x24 := BitVec.ofNat 64 (Pure.sizeClassStride sc), x28 := BitVec.ofNat 64 cnt } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx1, hx20, hx24, hx28, AtomSep.SimdRegs.eta_eq rb.simd]
-  dsimp only [etaRegs] at hrb; rw [hrb]
-  sym_steps 1; rw [hmul]; sym_steps 1; rw [hadd16]; sym_steps 1; sym_branch hls
-  · have hfit : cnt * Pure.sizeClassStride sc + 16 ≤ 2048 := by
-      have h1 : BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc + 16) ≤ 2048#64 :=
-        BitVec.not_lt.mp (by simpa [BitVec.ult] using hls)
-      have := BitVec.le_def.mp h1; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt] at this; exact this
+  wp_erased_enter
+  wp_erased_pure
+  wp_erased_term
+  rw [hmul, hadd16, bv64_ule_iff, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hprod_lt]
+  have h2048 : (2048 : Nat) % 2 ^ 64 = 2048 := by decide
+  rw [h2048]
+  by_cases hfit : cnt * Pure.sizeClassStride sc + 16 ≤ 2048
+  · simp only [hfit, decide_true, ↓reduceIte]
     have hcnt31 : cnt ≤ 31 := by
       by_cases hle8 : sc ≤ 8
       · exact hcnt31_sm hle8
       · have hf := (by decide : ∀ s : Fin 48, 9 ≤ s.val → 160 ≤ Pure.sizeClassStride s.val) ⟨sc, hsc⟩
         dsimp only at hf; have := Nat.mul_le_mul_left cnt (hf (by omega)); omega
-    refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-      (hcont_664 rb1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, hx28.symm, rfl, rfl,
-        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hcnt31 hfit (by subst hrb1; rfl) (by subst hrb1; rfl))
-  · have hgt : 2048 < cnt * Pure.sizeClassStride sc + 16 := by
-      have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hls : 2048#64 < BitVec.ofNat 64 (cnt * Pure.sizeClassStride sc + 16))
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hprod_lt] at this
-      have : 2048 % 2 ^ 64 = 2048 := by decide
-      omega
+    exact hcont_89 hcnt31 hfit
+  · simp only [hfit, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have hgt : 2048 < cnt * Pure.sizeClassStride sc + 16 := by omega
     have hsc7 : 7 ≤ sc := Classical.byContradiction fun h => by have := hfit_le6 (by omega); omega
-    sym_steps 2
-    refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame)
-      (hcont_35c rb1 (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, hx28.symm, rfl, rfl,
-        (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hsc7 hgt (by subst hrb1; rfl)
-        (by subst hrb1; exact hlsl4) (by subst hrb1; rfl))
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    rw [hlsl4]
+    exact hcont_50 hsc7 hgt
 
-/-- Sharp variant of `step_join_334` exposing exact `cnt'` (`cnt = 1` bump at `0x3b0`) and
-    `2048 < cnt' * stride + 16` on the root branch (`0x35c`). -/
-theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb : MachineRegs} {sc cnt : Nat} {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) (hsc : sc < 48) (hcnt1 : 1 ≤ cnt) (hcnt32 : cnt ≤ 32)
+/-- Sharp V4 post-lookup join (`blk 47 -> 48/49/54/55/56`) into `blk 89` (`0x664`) or `blk 50` (`0x35c`). -/
+theorem step_join_v4 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {rPost ePost : List Val → SepProp}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {sc cnt : Nat} {x2 x19 x21 x22 x23 x25 x26 x27 : BitVec 64} {F : SepProp}
+    (hsc : sc < 48) (hcnt1 : 1 ≤ cnt) (hcnt32 : cnt ≤ 32)
     (hprod : cnt * Pure.sizeClassStride sc ≤ 0xfffff) (hsm_bnd : sc ≤ 8 → 4 ≤ cnt ∧ cnt ≤ 31)
     (hfit_le6 : sc ≤ 6 → cnt * Pure.sizeClassStride sc + 16 ≤ 2048)
     (hmed_ge3 : 9 ≤ sc → sc ≤ 26 → sc % 4 < 3 → 3 ≤ cnt)
-    (hx4 : rb.x4 = 4096#64) (hx20 : rb.x20 = BitVec.ofNat 64 cnt)
-    (hx24 : rb.x24 = BitVec.ofNat 64 (Pure.sizeClassStride sc))
-    (hcont_664 : ∀ (cnt' : Nat) (rb' : MachineRegs), CntRegsPres { rb with x28 := BitVec.ofNat 64 cnt' } rb' →
+    (hcont_89 : ∀ cnt' : Nat,
       cnt' = (if cnt == 1 && decide (Pure.sizeClassStride sc + 16 ≤ 2048) then 2 else cnt) →
       2 ≤ cnt' → cnt' ≤ 31 → cnt' * Pure.sizeClassStride sc + 16 ≤ 2048 →
-      rb'.x0 = BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc) → rb'.x20 = BitVec.ofNat 64 cnt' →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x664#64) (ctx ∗ regsOwn rb' ∗ F) post)
-    (hcont_35c : ∀ (cnt' : Nat) (rb' : MachineRegs), CntRegsPres { rb with x28 := BitVec.ofNat 64 cnt' } rb' →
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 89
+        [.int .w64 (BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc)), .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 cnt'), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x26,
+          .int .w64 (BitVec.ofNat 64 cnt')])
+    (hcont_50 : ∀ cnt' : Nat,
       cnt' = (if cnt == 1 && decide (Pure.sizeClassStride sc + 16 ≤ 2048) then 2 else cnt) →
       7 ≤ sc → 1 ≤ cnt' → cnt' ≤ 32 → cnt' * Pure.sizeClassStride sc ≤ 0xfffff → (cnt' = 1 → 27 ≤ sc) →
       2048 < cnt' * Pure.sizeClassStride sc + 16 →
-      rb'.x0 = BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc) → rb'.x6 = BitVec.ofNat 64 (4 * cnt') →
-      rb'.x20 = BitVec.ofNat 64 cnt' →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x35c#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb ∗ F) post := by
-  obtain ⟨_, _, hsxtw, _⟩ := cnt_344_bv hsc hcnt32
-  have hrb : rb = { etaRegs rb with x4 := 4096#64, x20 := BitVec.ofNat 64 cnt, x24 := BitVec.ofNat 64 (Pure.sizeClassStride sc) } := by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx4, hx20, hx24, AtomSep.SimdRegs.eta_eq rb.simd]
-  dsimp only [etaRegs] at hrb; rw [hrb]; sym_steps 1; rw [hsxtw]; sym_steps 2; sym_branch heq1
-  · have hc1 : cnt = 1 := (by decide : ∀ k : Fin 33,
-      (BitVec.truncate 32 (BitVec.ofNat 64 k.val) == 1#32) = true → k.val = 1) ⟨cnt, by omega⟩ (by simpa using heq1)
-    subst hc1
+      F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 50
+        [.int .w64 (BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc)), .int .w64 x2,
+          .int .w64 4096#64, .int .w64 (BitVec.ofNat 64 (4 * cnt')), .int .w64 x19,
+          .int .w64 (BitVec.ofNat 64 cnt'), .int .w64 x21, .int .w64 x22, .int .w64 x23,
+          .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x25, .int .w64 x27]) :
+    F ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab rPost ePost onExit 47
+      [.int .w64 x2, .int .w64 4096#64, .int .w64 x19, .int .w64 (BitVec.ofNat 64 cnt),
+        .int .w64 x21, .int .w64 x22, .int .w64 x23,
+        .int .w64 (BitVec.ofNat 64 (Pure.sizeClassStride sc)), .int .w64 x25, .int .w64 x26,
+        .int .w64 x27] := by
+  obtain ⟨_, _, hsxtw, _⟩ := cnt_join_bv hsc hcnt32
+  wp_erased_enter
+  wp_erased_pure
+  wp_erased_term
+  rw [hsxtw]
+  have h4096 : (4096#64 : BitVec 64) >>> 1 = 2048#64 := by decide
+  rw [h4096]
+  have heq1_iff : (BitVec.truncate 32 (BitVec.ofNat 64 cnt) - 1#32 == 0#32) = (cnt == 1) :=
+    (by decide : ∀ k : Fin 33, (BitVec.truncate 32 (BitVec.ofNat 64 k.val) - 1#32 == 0#32) = (k.val == 1))
+      ⟨cnt, by omega⟩
+  rw [heq1_iff]
+  by_cases hc1 : cnt = 1
+  · subst hc1
+    simp only [beq_self_eq_true, ↓reduceIte]
     have hsc9 : 9 ≤ sc := Classical.byContradiction fun h => by have := (hsm_bnd (by omega)).1; omega
-    obtain ⟨_, hadd16_1, _, _⟩ := cnt_344_bv hsc (cnt := 1) (by omega); rw [Nat.one_mul] at hadd16_1
-    have hstr_max : Pure.sizeClassStride sc ≤ 131056 := (by decide : ∀ s : Fin 48, Pure.sizeClassStride s.val ≤ 131056) ⟨sc, hsc⟩
-    sym_steps 1; rw [hadd16_1]; sym_steps 1; sym_branch hhi1
-    · have hgt1 : 2048 < Pure.sizeClassStride sc + 16 := by
-        have := BitVec.lt_def.mp (by simpa [BitVec.ult] using hhi1 : 2048#64 < BitVec.ofNat 64 (Pure.sizeClassStride sc + 16))
-        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : Pure.sizeClassStride sc + 16 < 2 ^ 64)] at this
-        have : 2048 % 2 ^ 64 = 2048 := by decide
-        omega
+    obtain ⟨_, hadd16_1, _, _⟩ := cnt_join_bv hsc (cnt := 1) (by omega); rw [Nat.one_mul] at hadd16_1
+    have hstr_max : Pure.sizeClassStride sc ≤ 131056 :=
+      (by decide : ∀ s : Fin 48, Pure.sizeClassStride s.val ≤ 131056) ⟨sc, hsc⟩
+    wp_erased_enter
+    wp_erased_pure
+    wp_erased_term
+    rw [hadd16_1, bv64_ugt_iff, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : Pure.sizeClassStride sc + 16 < 2 ^ 64)]
+    have h2048 : (2048 : Nat) % 2 ^ 64 = 2048 := by decide
+    rw [h2048]
+    by_cases hgt1 : 2048 < Pure.sizeClassStride sc + 16
+    · simp only [hgt1, decide_true, ↓reduceIte]
       have hsc27 : 27 ≤ sc := Classical.byContradiction fun hlt27 => by
         by_cases hm3 : sc % 4 < 3
         · have := hmed_ge3 hsc9 (by omega) hm3; omega
@@ -647,67 +626,29 @@ theorem step_join_334_sharp {onExit : ProcessOutcome → Prop} {ctx F : SepProp}
       have hcnt'_eq : (1 : Nat) = (if (1 : Nat) == 1 && decide (Pure.sizeClassStride sc + 16 ≤ 2048) then 2 else 1) := by
         have hnot : ¬ (Pure.sizeClassStride sc + 16 ≤ 2048) := by omega
         simp [hnot]
-      sym_steps 3
-      refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (by sep_frame) (hcont_35c 1 rb1
-        (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-          (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hcnt'_eq
-        (by omega) (by omega) (by omega) hprod (fun _ => hsc27) (by omega)
-        (by subst hrb1; simp [Nat.one_mul]) (by subst hrb1; rfl) (by subst hrb1; rfl))
-    · have hle1 : Pure.sizeClassStride sc + 16 ≤ 2048 := by
-        have h1 : BitVec.ofNat 64 (Pure.sizeClassStride sc + 16) ≤ 2048#64 := BitVec.not_lt.mp (by simpa [BitVec.ult] using hhi1)
-        have := BitVec.le_def.mp h1; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : Pure.sizeClassStride sc + 16 < 2 ^ 64)] at this; exact this
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      rw [BitVec.zero_or]
+      simpa [Nat.one_mul] using hcont_50 1 hcnt'_eq (by omega) (by omega) (by omega) hprod (fun _ => hsc27) (by omega)
+    · simp only [hgt1, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have hle1 : Pure.sizeClassStride sc + 16 ≤ 2048 := by omega
       have hcnt'_eq : (2 : Nat) = (if (1 : Nat) == 1 && decide (Pure.sizeClassStride sc + 16 ≤ 2048) then 2 else 1) := by
         simp [hle1]
-      sym_steps 3
-      refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (P' := ctx ∗ regsOwn rb1 ∗ F) (by sep_frame)
-        (step_cnt_344 hcode hsc (cnt := 2) (by omega) (by omega) (by omega) (fun _ => by omega) (fun _ => by omega)
-          (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
-          (fun rb' hp hc31 hfit hx0' hx20' => hcont_664 2 rb' (CntRegsPres.trans
-            (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq (by omega) hc31 hfit hx0' hx20')
-          (fun rb' hp hsc7 hgt hx0' hx6' hx20' => hcont_35c 2 rb' (CntRegsPres.trans
-            (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-              (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) (by omega) (by omega)
-            (fun _ => by omega) hgt hx0' hx6' hx20'))
-  · have hcnt2 : 2 ≤ cnt := Classical.byContradiction fun hlt2 => by obtain rfl : cnt = 1 := by omega
-                                                                     simp at heq1
+      wp_erased_enter
+      wp_erased_pure
+      wp_erased_term
+      exact step_cnt_48_v4 hsc (cnt := 2) (by omega) (by omega) (by omega) (fun _ => by omega) (fun _ => by omega)
+        (fun hc31 hfit => hcont_89 2 hcnt'_eq (by omega) hc31 hfit)
+        (fun hsc7 hgt => hcont_50 2 hcnt'_eq hsc7 (by omega) (by omega) (by omega) (fun _ => by omega) hgt)
+  · have hne1 : (cnt == 1) = false := beq_eq_false_iff_ne.mpr hc1
+    simp only [hne1, Bool.false_eq_true, ↓reduceIte]
+    have hcnt2 : 2 ≤ cnt := by omega
     have hcnt'_eq : cnt = (if cnt == 1 && decide (Pure.sizeClassStride sc + 16 ≤ 2048) then 2 else cnt) := by
-      have hne1 : (cnt == 1) = false := beq_eq_false_iff_ne.mpr (by omega)
       simp [hne1]
-    refine cnt_reaches_with_regs fun rb1 hrb1 => Reaches.mono_pre (P' := ctx ∗ regsOwn rb1 ∗ F) (by sep_frame)
-      (step_cnt_344 hcode hsc hcnt2 hcnt32 hprod (fun hle8 => (hsm_bnd hle8).2) hfit_le6
-        (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
-        (fun rb' hp hc31 hfit hx0' hx20' => hcont_664 cnt rb' (CntRegsPres.trans
-          (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hcnt2 hc31 hfit hx0' hx20')
-        (fun rb' hp hsc7 hgt hx0' hx6' hx20' => hcont_35c cnt rb' (CntRegsPres.trans
-          (by subst hrb1; exact ⟨rfl, rfl, hx4.symm, rfl, rfl, rfl, rfl, hx24.symm, rfl, rfl, rfl, rfl, rfl, rfl,
-            (AtomSep.SimdRegs.eta_eq rb.simd).symm⟩) hp) hcnt'_eq hsc7 (by omega) hcnt32 hprod
-          (fun _ => by omega) hgt hx0' hx6' hx20'))
-
-/-- Steps `alloc_slot+0x334 .. 0x358` + `0x3b0 .. 0x3d0` (`1 ≤ cnt ≤ 32`) to `0x664` or `0x35c`. -/
-theorem step_join_334 {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb : MachineRegs} {sc cnt : Nat} {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl) (hsc : sc < 48) (hcnt1 : 1 ≤ cnt) (hcnt32 : cnt ≤ 32)
-    (hprod : cnt * Pure.sizeClassStride sc ≤ 0xfffff) (hsm_bnd : sc ≤ 8 → 4 ≤ cnt ∧ cnt ≤ 31)
-    (hfit_le6 : sc ≤ 6 → cnt * Pure.sizeClassStride sc + 16 ≤ 2048)
-    (hmed_ge3 : 9 ≤ sc → sc ≤ 26 → sc % 4 < 3 → 3 ≤ cnt)
-    (hx4 : rb.x4 = 4096#64) (hx20 : rb.x20 = BitVec.ofNat 64 cnt)
-    (hx24 : rb.x24 = BitVec.ofNat 64 (Pure.sizeClassStride sc))
-    (hcont_664 : ∀ (cnt' : Nat) (rb' : MachineRegs), CntRegsPres { rb with x28 := BitVec.ofNat 64 cnt' } rb' →
-      2 ≤ cnt' → cnt' ≤ 31 → cnt' * Pure.sizeClassStride sc + 16 ≤ 2048 →
-      rb'.x0 = BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc) → rb'.x20 = BitVec.ofNat 64 cnt' →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x664#64) (ctx ∗ regsOwn rb' ∗ F) post)
-    (hcont_35c : ∀ (cnt' : Nat) (rb' : MachineRegs), CntRegsPres { rb with x28 := BitVec.ofNat 64 cnt' } rb' →
-      7 ≤ sc → 1 ≤ cnt' → cnt' ≤ 32 → cnt' * Pure.sizeClassStride sc ≤ 0xfffff → (cnt' = 1 → 27 ≤ sc) →
-      rb'.x0 = BitVec.ofNat 64 (cnt' * Pure.sizeClassStride sc) → rb'.x6 = BitVec.ofNat 64 (4 * cnt') →
-      rb'.x20 = BitVec.ofNat 64 cnt' →
-      Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x35c#64) (ctx ∗ regsOwn rb' ∗ F) post) :
-    Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x334#64) (ctx ∗ regsOwn rb ∗ F) post :=
-  step_join_334_sharp hcode hsc hcnt1 hcnt32 hprod hsm_bnd hfit_le6 hmed_ge3 hx4 hx20 hx24
-    (fun cnt' rb' hp _ hc2 hc31 hfit hx0' hx20' => hcont_664 cnt' rb' hp hc2 hc31 hfit hx0' hx20')
-    (fun cnt' rb' hp _ hsc7 hc1 hc32 hp' hc27 _ hx0' hx6' hx20' =>
-      hcont_35c cnt' rb' hp hsc7 hc1 hc32 hp' hc27 hx0' hx6' hx20')
+    exact step_cnt_48_v4 hsc hcnt2 hcnt32 hprod (fun hle8 => (hsm_bnd hle8).2) hfit_le6
+      (fun hc31 hfit => hcont_89 cnt hcnt'_eq hcnt2 hc31 hfit)
+      (fun hsc7 hgt => hcont_50 cnt hcnt'_eq hsc7 (by omega) hcnt32 hprod (fun _ => by omega) hgt)
 
 /-! ## 4. Sharp Slot-Count Predicate & Nested / Small-Usage Root Bounds -/
 
@@ -732,9 +673,9 @@ theorem medHalve2Nat_eq_pure (stride : Nat) :
     · simp [hgt, medHalve2Nat_eq_pure stride fuel (c / 2)]
     · simp [hgt]
 
-/-- Exact post-`0x334`/`0x3b0` slot count `cnt'` produced by `alloc_slot` for `sc < 48`
+/-- Exact post-`blk 47`/`blk 54` slot count `cnt'` produced by `alloc_slot` for `sc < 48`
     given `inUse = (st.usageByClass.getD sc 0#64).toNat`. -/
-def ReachableSlotCnt (sc inUse cnt' : Nat) : Prop :=
+@[expose] def ReachableSlotCnt (sc inUse cnt' : Nat) : Prop :=
   cnt' = Pure.exactAllocSlotCnt sc inUse
 
 theorem ReachableSlotCnt.to_weak {sc inUse cnt' : Nat} (h : ReachableSlotCnt sc inUse cnt') :

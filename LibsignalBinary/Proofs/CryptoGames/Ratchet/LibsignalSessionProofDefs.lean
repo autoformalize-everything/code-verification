@@ -13,6 +13,7 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.CreateChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.WireAeadDefs
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 
 /-!
 # Proof-Side Definitions and Lemmas for `LibsignalSession`
@@ -39,17 +40,6 @@ theorem tryDecryptFromRecord_error {PQ PQC : Type} [Inhabited PQ] (C : Crypto)
   · rfl
   · split <;> simp_all
 
-/-- `message_decrypt_signal` decryption on raw wire bytes (`SignalMessage::try_from` followed by
-`try_decrypt_from_record` with `msg_type = Whisper`, omitting identity-trust and store steps). -/
-@[expose] def messageDecrypt {PQ PQC : Type} [Inhabited PQ] (C : Crypto) (codec : SignalMessageProtoCodec)
-    (spqr : Spqr PQ PQC)
-    (expected : Option (List (BitVec 8))) (wire : List (BitVec 8)) (coins : BitVec 256)
-    (record : SessionState PQ) :
-    Except SignalProtocolError (List (BitVec 8)) × SessionState PQ :=
-  match SignalMessage.tryFrom codec wire with
-  | .error e => (.error e, record)
-  | .ok m => tryDecryptFromRecord C spqr expected m .whisper coins record
-
 /-- A failed `message_encrypt` leaves the session record unchanged. -/
 theorem messageEncrypt_error {PQ PQC : Type} [Inhabited PQ] (C : Crypto) (codec : SignalMessageProtoCodec)
     (spqr : Spqr PQ PQC)
@@ -63,12 +53,6 @@ theorem messageEncrypt_error {PQ PQC : Type} [Inhabited PQ] (C : Crypto) (codec 
   · split <;> simp_all
 
 end SessionState
-
-/-- Splits a serialized `SignalMessage` into the prefix before the MAC and the 8-byte MAC as a
-little-endian `BitVec 64`. -/
-@[expose] def SignalMessage.wire (m : SignalMessage) : List (BitVec 8) × BitVec 64 :=
-  (m.serialized.take (m.serialized.length - macLength),
-    bytesToWord64LE (m.serialized.drop (m.serialized.length - macLength)))
 
 end LibsignalSession
 end CryptoGames

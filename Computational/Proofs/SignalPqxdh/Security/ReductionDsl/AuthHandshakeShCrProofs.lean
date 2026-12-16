@@ -25,137 +25,100 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthHs
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
 
 theorem bits_le_succ (n : Nat) : bits n ≤ n + 1 := by
   rcases Nat.eq_zero_or_pos n with rfl | hpos
   · simp
-  · have := bits_le_self hpos; omega
+  · have := bits_le_self hpos
+    omega
 
 theorem nRecvEff_le_N_dh (S : Setup) : nRecvEff S ≤ S.N_dh := by
   unfold nRecvEff Setup.N_dh Setup.N_spk_tot
   split_ifs with h0
   · omega
-  · have h1 : 1 ≤ S.N_id := by omega
-    have h2 : 1 * S.N_recv ≤ S.N_id * S.N_recv := Nat.mul_le_mul_right S.N_recv h1
+  · have := Nat.mul_le_mul_right S.N_recv (show 1 ≤ S.N_id by omega)
     omega
+
+local macro "shcr_costUB" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  simp only [bindV, letV, caseOptV, caseSumV, eFind, eAny, eCaseOpt, Comp.costUB_letC,
+    natEq, nat2Eq, isSomeE, getDBytes, optFst, optSnd,
+    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
+    stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd,
+    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
+    seMk, peSecIKA0, peIkAPk, peSecIKAsign, peCorrupted, sbSpkPk, sbPqspkSk, sbPqspkPk, sbMk,
+    buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk,
+    pmHdr, hdMk, hdKemCt, pdSid, pdBu, pdM0, pdM1, pdUI, aNone, aBundle, aSendFresh, aSendUnfresh,
+    costUB_bytesLen, costUB_bytesBeq, costUB_litBytes, costUB_encEC, costUB_encKEM, costUB_u32OfNat,
+    costUB_sampleBytes32, costUB_sampleRandom64, costUB_queryPrim,
+    authMaxMsgLen_val, authMaxWireLen_val, bits_1, bits_4096, Ty.wd, PNat.val_ofNat, List.length_nil,
+    Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB, $extra,*]
+  try omega))
+
+section CostUBs
+set_option linter.unusedSimpArgs false
 
 @[simp] theorem preCheckC_costUB (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (preCheckC (Δ := Δ) S K opk st x).costUB =
       (if opk then 8934 else 8935) + 321 * K + 824 * min K S.N_dh := by
-  cases opk <;>
-  · simp only [preCheckC, koskBundleOkC_costUB, findHonestC_costUB, sidEq_costUB,
-      bindV, letV, caseOptV, eFind, eAny, eCaseOpt, Comp.costUB_letC,
-      natEq, stSecb, stPrin, stUsedS, peCorrupted, buIkB,
-      costUB_bytesLen, costUB_bytesBeq, authMaxMsgLen_val, bits_4096,
-      Bool.false_eq_true, ite_true, ite_false, costUB_v, Comp.costUB, Expr.costUB]
-    omega
+  cases opk <;> shcr_costUB [preCheckC, koskBundleOkC_costUB, findHonestC_costUB, sidEq_costUB]
 
 @[simp] theorem checkSigsC_costUB (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (bu : Var Γ₂ preKeyBundleTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (checkSigsC (Δ := Δ) S K st bu).costUB = 3459 + 206 * min K S.N_dh := by
-  simp only [checkSigsC, resolveSigPkC_costUB, bindV,
-    buIkB, buSpkB, buSpkSig, buPqspkB, buPqspkSig,
-    costUB_encEC, costUB_encKEM, costUB_queryPrim,
-    Ty.wd, PNat.val_ofNat, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+  shcr_costUB [checkSigsC, resolveSigPkC_costUB]
 
 @[simp] theorem finishC_costUB (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (d : Var Γ₂ pauseTy)
     (ks : Var Γ₃ (.prod (B 32) (.prod (B 32) (B 32))))
     (sc : Var Γ₄ (.prod (B 32) (B 1568))) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (finishC (Δ := Δ) K st d ks sc).costUB = 74448 + 3772 * K := by
-  simp only [finishC, hkdfOrRoC_true_costUB, rootRoC_costUB, firstMsgADE_costUB, buildSecretsE_costUB,
-    bindV, letV, caseOptV, eAny, eCaseOpt, Comp.costUB_letC,
-    natEq, getDBytes, optFst, optSnd,
-    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
-    stSOE, stSNE, stROE, stRNE, stAdv, stMk, stUpd,
-    seMk, peSecIKA0, peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk,
-    buIkB, buSpkId, buSpkB, buOpkB, buPqspkId, buPqspkB,
-    hdMk, pdSid, pdBu, pdM0, pdM1, pdUI,
-    aNone, aSendFresh, aSendUnfresh,
-    costUB_bytesBeq, costUB_litBytes, costUB_queryPrim,
-    Ty.wd, PNat.val_ofNat, List.length_nil, costUB_v, Comp.costUB, Expr.costUB,
-    authMaxMsgLen_val, authMaxWireLen_val]
-  omega
+  shcr_costUB [finishC, hkdfOrRoC_true_costUB, rootRoC_costUB, firstMsgADE_costUB, buildSecretsE_costUB]
 
 @[simp] theorem shcrFinC_costUB {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (sid : Expr pqxdhOps Δ sessionIdTy)
     (pqspkPk : Expr pqxdhOps Δ (B 1568)) (sc : Var Γ₂ (.prod (B 32) (B 1568)))
     (out : Var Γ₃ FinTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
     (shcrFinC s sid pqspkPk sc out).costUB = sid.costUB + pqspkPk.costUB + 158 := by
-  simp only [shcrFinC, letV, caseOptV, Comp.costUB_letC,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    bits_1, costUB_v, Comp.costUB, Expr.costUB]
+  shcr_costUB [shcrFinC]
 
 @[simp] theorem onBase_costUB {Γ₁ Δ : List (Ty pqSig)} (s : Var Γ₁ shcrStTy) [Ext Γ₁ Δ]
     (br : (g : Var (authStateTy :: Δ) authStateTy) → Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RS) :
     (onBase s br).costUB = (br .vz).costUB + 70 := by
-  simp only [onBase, bindV, letV, Comp.costUB_letC,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    costUB_v, Comp.costUB, Expr.costUB]
-  omega
+  shcr_costUB [onBase]
 
 theorem shcrGenSpkB_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ (.prod .nat .nat)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrGenSpkB (Δ := Δ) S K s x).costUB ≤ 25000 + 100 * K := by
-  simp only [shcrGenSpkB, onBase_costUB, genSpkB_costUB,
-    bindV, caseOptV, eAny, eFind, nat2Eq, natEq,
-    stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb,
-    stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    peIkAPk, peSecIKAsign, buMk, sbMk, aNone, aBundle,
-    costUB_encEC, costUB_encKEM, costUB_u32OfNat,
-    costUB_sampleBytes32, costUB_sampleRandom64, costUB_queryPrim,
-    Ty.wd, PNat.val_ofNat, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+  shcr_costUB [shcrGenSpkB, onBase_costUB, genSpkB_costUB]
 
 @[simp] theorem shcrSendC_costUB (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrSendC (Δ := Δ) S K opk s x).costUB = 90483 + 4093 * K + 1030 * min K S.N_dh := by
-  cases opk <;>
-  · simp only [shcrSendC, sendGuardE, preCheckC_costUB, checkSigsC_costUB, finishC_costUB,
-      shcrFinC_costUB, bindV, letV, caseOptV, Comp.costUB_letC,
-      isSomeE, buOpkB, buPqspkB, pdSid, pdBu,
-      scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-      aNone, costUB_sampleBytes32, costUB_queryPrim,
-      Ty.wd, PNat.val_ofNat, bits_1, Bool.false_eq_true, ite_true, ite_false,
-      costUB_v, Comp.costUB, Expr.costUB]
-    omega
+  cases opk <;> shcr_costUB [shcrSendC, sendGuardE, preCheckC_costUB, checkSigsC_costUB, finishC_costUB,
+    shcrFinC_costUB]
 
 theorem shcrAcceptB_true_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (shcrAcceptB (Δ := Δ) S K true s x).costUB ≤
-      81000 + 900 * K + 412 * min K S.N_dh := by
-  simp only [shcrAcceptB, onBase_costUB, recvB_true_costUB,
-    bindV, letV, caseOptV, eFind, Comp.costUB_letC, nat2Eq, natEq,
-    stSpks, pmHdr, sbPqspkSk, sbPqspkPk, hdKemCt,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    costUB_queryPrim, Ty.wd, PNat.val_ofNat, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+    (shcrAcceptB (Δ := Δ) S K true s x).costUB ≤ 81000 + 900 * K + 412 * min K S.N_dh := by
+  shcr_costUB [shcrAcceptB, onBase_costUB, recvB_true_costUB]
 
 theorem shcrAcceptB_false_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (shcrAcceptB (Δ := Δ) S K false s x).costUB ≤
-      81000 + 900 * K + 412 * min K S.N_dh := by
-  simp only [shcrAcceptB, onBase_costUB, recvB_false_costUB,
-    bindV, letV, caseOptV, eFind, Comp.costUB_letC, nat2Eq, natEq,
-    stSpks, pmHdr, sbPqspkSk, sbPqspkPk, hdKemCt,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    costUB_queryPrim, Ty.wd, PNat.val_ofNat, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+    (shcrAcceptB (Δ := Δ) S K false s x).costUB ≤ 81000 + 900 * K + 412 * min K S.N_dh := by
+  shcr_costUB [shcrAcceptB, onBase_costUB, recvB_false_costUB]
 
 @[simp] theorem tryPauseC_costUB (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (tryPauseC (Δ := Δ) S K opk s x).costUB = 12449 + 321 * K + 1030 * min K S.N_dh := by
-  cases opk <;>
-  · simp only [tryPauseC, sendGuardE, preCheckC_costUB, checkSigsC_costUB,
-      bindV, letV, caseOptV, Comp.costUB_letC, natEq, isSomeE, buOpkB, pdBu,
-      scBase, scCnt, scSIdx, Bool.false_eq_true, ite_true, ite_false,
-      costUB_v, Comp.costUB, Expr.costUB]
-    omega
+  cases opk <;> shcr_costUB [tryPauseC, sendGuardE, preCheckC_costUB, checkSigsC_costUB]
+
+end CostUBs
 
 private theorem caseSumV_costUB_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ Δ : List (Ty pqSig)} {a b c : Ty pqSig} (q : Var Γ (.sum a b)) [Ext Γ Δ]
@@ -168,8 +131,7 @@ private theorem caseSumV_costUB_le {ι : Type} {T : OracleSpec ι} {I : Iface pq
 
 theorem shcrPostC_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (shcrPostC (Δ := Δ) S K s q).costUB ≤
-      382000 + 18000 * K + 3000 * min K S.N_dh := by
+    (shcrPostC (Δ := Δ) S K s q).costUB ≤ 382000 + 18000 * K + 3000 * min K S.N_dh := by
   unfold shcrPostC
   refine le_trans
     (caseSumV_costUB_le _ _ _ (by simp only [onBase_costUB, initPrinB_costUB]; exact le_rfl) <|
@@ -183,8 +145,7 @@ theorem shcrPostC_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (
      caseSumV_costUB_le _ _ _ (by simp only [onBase_costUB, roB_costUB]; exact le_rfl) <|
      caseSumV_costUB_le _ _ _ (by simp only [onBase_costUB, roRootB_costUB]; exact le_rfl) <|
      caseSumV_costUB_le _ _ _ (by simp only [aNone, costUB_v, Comp.costUB, Expr.costUB]; exact le_rfl) <|
-     by simp only [onBase_costUB, registerB_costUB]; exact le_rfl)
-    (by omega)
+     by simp only [onBase_costUB, registerB_costUB]; exact le_rfl) (by omega)
 
 theorem pauseCheckC_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -193,53 +154,49 @@ theorem pauseCheckC_costUB_le_tight (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List
   omega
 
 theorem shcr_handlePre_cost_le_tight (S : Setup) (Q K : Nat) :
-    (shcrReductionAuthProg S Q K).handlePre.cost ≤
-      424000 + 22000 * K + 6000 * min K S.N_dh := by
+    (shcrReductionAuthProg S Q K).handlePre.cost ≤ 424000 + 22000 * K + 6000 * min K S.N_dh := by
   dsimp only [shcrReductionAuthProg, authCodec]
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-  have h1 := pauseCheckC_costUB_le_tight (Δ := [shcrStTy, authQueryTy]) S K
-    (.vz : Var [shcrStTy, authQueryTy] shcrStTy)
-    (.vz : Var [authQueryTy] authQueryTy)
-  have h2 := shcrPostC_costUB_le_tight (Δ := .opt pauseTy :: [shcrStTy, authQueryTy]) S K
-    (.vz : Var [shcrStTy, authQueryTy] shcrStTy)
-    (.vz : Var [authQueryTy] authQueryTy)
+  have h1 := pauseCheckC_costUB_le_tight (Δ := [shcrStTy, authQueryTy]) S K (.vz : Var [shcrStTy,
+    authQueryTy] shcrStTy) (.vz : Var [authQueryTy] authQueryTy)
+  have h2 := shcrPostC_costUB_le_tight (Δ := .opt pauseTy :: [shcrStTy, authQueryTy]) S K (.vz : Var [shcrStTy,
+    authQueryTy] shcrStTy) (.vz : Var [authQueryTy] authQueryTy)
   simp only [shcrPreC, bindV, caseOptV, buPqspkB, pdBu, costUB_v, Comp.costUB, Expr.costUB]
   omega
 
 theorem shcr_handlePost_cost_le_tight (S : Setup) (Q K : Nat) :
-    (shcrReductionAuthProg S Q K).handlePost.cost ≤
-      387000 + 20000 * K + 4500 * min K S.N_dh := by
+    (shcrReductionAuthProg S Q K).handlePost.cost ≤ 387000 + 20000 * K + 4500 * min K S.N_dh := by
   dsimp only [shcrReductionAuthProg, authCodec]
   exact Nat.le_trans (Comp.cost_le_costUB _)
-    (Nat.le_trans
-      (shcrPostC_costUB_le_tight S K
-        (.vz : Var [shcrStTy, authQueryTy] shcrStTy)
-        (.vz : Var [authQueryTy] authQueryTy))
-      (by omega))
+    (Nat.le_trans (shcrPostC_costUB_le_tight S K (.vz : Var [shcrStTy,
+      authQueryTy] shcrStTy) (.vz : Var [authQueryTy] authQueryTy)) (by omega))
 
 theorem shcr_resume_cost_le (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).resume.cost ≤ 80000 + 4500 * K := by
   dsimp only [shcrReductionAuthProg, authCodec]
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-  simp only [
-    shcrResumeC, finishC_costUB, shcrFinC_costUB,
-    bindV, letV, Comp.costUB_letC,
-    buPqspkB, pdSid, pdBu,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scMk, scUpd,
-    costUB_sampleBytes32, costUB_v, Comp.costUB, Expr.costUB]
-  omega
+  simp only [shcrResumeC, finishC_costUB, shcrFinC_costUB, bindV, letV, Comp.costUB_letC,
+    buPqspkB, pdSid, pdBu, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scMk, scUpd,
+    costUB_sampleBytes32, costUB_v, Comp.costUB, Expr.costUB]; omega
 
 theorem shcr_finish_cost_le (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).finish.cost ≤ 100 + 12000 * Q := by
   dsimp only [shcrReductionAuthProg, authCodec]
   refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-  simp only [
-    optBytesEq_costUB, shcrExtractC,
-    bindV, findMV, eCaseOpt,
-    scTSk, scTPk, scRR, scChosen, rrCt,
-    costUB_bytesBeq, costUB_queryPrim,
-    Ty.wd, costUB_v, Comp.costUB, Expr.costUB, PNat.val_ofNat]
-  omega
+  simp only [optBytesEq_costUB, shcrExtractC, bindV, findMV, eCaseOpt,
+    scTSk, scTPk, scRR, scChosen, rrCt, costUB_bytesBeq, costUB_queryPrim,
+    Ty.wd, costUB_v, Comp.costUB, Expr.costUB, PNat.val_ofNat]; omega
+
+private theorem shcr_init_log_bound (S : Setup) (nSend : Nat) (hSendLe : nSend ≤ S.N_sess_tot)
+    (hSpk : S.N_spk_tot ≠ 0) :
+    Nat.log 2 S.N_id ≤ Nat.log 2 S.N_dh ∧ Nat.log 2 S.N_recv ≤ Nat.log 2 S.N_dh ∧
+      Nat.log 2 nSend ≤ Nat.log 2 S.N_sess_tot := by
+  have hid : 0 < S.N_id := Nat.pos_of_ne_zero fun h => hSpk (by simp [Setup.N_spk_tot, h])
+  have hrecv : 0 < S.N_recv := Nat.pos_of_ne_zero fun h => hSpk (by simp [Setup.N_spk_tot, h])
+  exact ⟨Nat.log_mono_right
+    (by have := Nat.le_mul_of_pos_right S.N_id hrecv; unfold Setup.N_dh Setup.N_spk_tot; omega),
+    Nat.log_mono_right (by have := Nat.le_mul_of_pos_left S.N_recv hid; unfold Setup.N_dh Setup.N_spk_tot; omega),
+    Nat.log_mono_right hSendLe⟩
 
 theorem shcr_init_cost_le_tight (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).init.cost ≤
@@ -247,43 +204,14 @@ theorem shcr_init_cost_le_tight (S : Setup) (Q K : Nat) :
   dsimp only [shcrReductionAuthProg, authCodec]
   split_ifs with h0
   · refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleBool,
-      costUB_v, Comp.costUB, Expr.costUB, bits_0]
+    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleBool, costUB_v, Comp.costUB, Expr.costUB, bits_0]
     omega
   · refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-    have hspk : 1 ≤ S.N_spk_tot := by
-      rcases Nat.eq_zero_or_pos S.N_spk_tot with h | h
-      · exact absurd (by simp [h]) h0
-      · omega
-    have hsend : 1 ≤ S.N_send_tot := by
-      rcases Nat.eq_zero_or_pos S.N_send_tot with h | h
-      · exact absurd (by simp [h]) h0
-      · omega
-    have hid : 1 ≤ S.N_id := by
-      unfold Setup.N_spk_tot at hspk
-      rcases Nat.eq_zero_or_pos S.N_id with h | h
-      · simp [h] at hspk
-      · omega
-    have hrecv : 1 ≤ S.N_recv := by
-      unfold Setup.N_spk_tot at hspk
-      rcases Nat.eq_zero_or_pos S.N_recv with h | h
-      · simp [h] at hspk
-      · omega
-    have hid_le : S.N_id ≤ S.N_dh := by
-      have := Nat.le_mul_of_pos_right S.N_id hrecv
-      unfold Setup.N_dh Setup.N_spk_tot; omega
-    have hrecv_le : S.N_recv ≤ S.N_dh := by
-      have := Nat.le_mul_of_pos_left S.N_recv hid
-      unfold Setup.N_dh Setup.N_spk_tot; omega
-    have hsend_le : S.N_send_tot ≤ S.N_sess_tot := by
-      unfold Setup.N_sess_tot; omega
-    have hl1 : Nat.log 2 S.N_id ≤ Nat.log 2 S.N_dh := Nat.log_mono_right hid_le
-    have hl2 : Nat.log 2 S.N_recv ≤ Nat.log 2 S.N_dh := Nat.log_mono_right hrecv_le
-    have hl3 : Nat.log 2 S.N_send_tot ≤ Nat.log 2 S.N_sess_tot := Nat.log_mono_right hsend_le
+    have ⟨hl1, hl2, hl3⟩ := shcr_init_log_bound S S.N_send_tot (by unfold Setup.N_sess_tot; omega)
+      (fun h => h0 (by simp [h]))
     have hl0 : Nat.log 2 0 = 0 := rfl
-    simp only [emptyAuthStE, stMk, scMk, bindV,
-      costUB_sampleIndex, costUB_sampleBool,
-      costUB_v, Comp.costUB, Expr.costUB, bits]
+    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleIndex, costUB_sampleBool, costUB_v, Comp.costUB,
+      Expr.costUB, bits]
     omega
 
 /-- Clamped one-key init (`shcrInit1KeyC`): same tight bound as `shcr_init_cost_le_tight`,
@@ -294,45 +222,14 @@ theorem shcrInit1KeyC_cost_le_tight (S : Setup) (M : Nat) :
   dsimp only [shcrInit1KeyC]
   split_ifs with h0
   · refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleBool,
-      costUB_v, Comp.costUB, Expr.costUB, bits_0]
+    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleBool, costUB_v, Comp.costUB, Expr.costUB, bits_0]
     omega
   · refine Nat.le_trans (Comp.cost_le_costUB _) ?_
-    have hspk : 1 ≤ S.N_spk_tot := by
-      rcases Nat.eq_zero_or_pos S.N_spk_tot with h | h
-      · exact absurd (by simp [h]) h0
-      · omega
-    have hsendM : 1 ≤ min M S.N_send_tot := by
-      rcases Nat.eq_zero_or_pos (min M S.N_send_tot) with h | h
-      · exact absurd (by simp [h]) h0
-      · omega
-    have hid : 1 ≤ S.N_id := by
-      unfold Setup.N_spk_tot at hspk
-      rcases Nat.eq_zero_or_pos S.N_id with h | h
-      · simp [h] at hspk
-      · omega
-    have hrecv : 1 ≤ S.N_recv := by
-      unfold Setup.N_spk_tot at hspk
-      rcases Nat.eq_zero_or_pos S.N_recv with h | h
-      · simp [h] at hspk
-      · omega
-    have hid_le : S.N_id ≤ S.N_dh := by
-      have := Nat.le_mul_of_pos_right S.N_id hrecv
-      unfold Setup.N_dh Setup.N_spk_tot; omega
-    have hrecv_le : S.N_recv ≤ S.N_dh := by
-      have := Nat.le_mul_of_pos_left S.N_recv hid
-      unfold Setup.N_dh Setup.N_spk_tot; omega
-    have hsend_le : min M S.N_send_tot ≤ S.N_sess_tot := by
-      have := min_le_right M S.N_send_tot
-      unfold Setup.N_sess_tot; omega
-    have hl1 : Nat.log 2 S.N_id ≤ Nat.log 2 S.N_dh := Nat.log_mono_right hid_le
-    have hl2 : Nat.log 2 S.N_recv ≤ Nat.log 2 S.N_dh := Nat.log_mono_right hrecv_le
-    have hl3 : Nat.log 2 (min M S.N_send_tot) ≤ Nat.log 2 S.N_sess_tot :=
-      Nat.log_mono_right hsend_le
+    have ⟨hl1, hl2, hl3⟩ := shcr_init_log_bound S (min M S.N_send_tot)
+      (by have := min_le_right M S.N_send_tot; unfold Setup.N_sess_tot; omega) (fun h => h0 (by simp [h]))
     have hl0 : Nat.log 2 0 = 0 := rfl
-    simp only [emptyAuthStE, stMk, scMk, bindV,
-      costUB_sampleIndex, costUB_sampleBool,
-      costUB_v, Comp.costUB, Expr.costUB, bits]
+    simp only [emptyAuthStE, stMk, scMk, bindV, costUB_sampleIndex, costUB_sampleBool, costUB_v, Comp.costUB,
+      Expr.costUB, bits]
     omega
 
 theorem shcrInit1KeyC_queries_primW (S : Setup) (M : Nat) :
@@ -350,8 +247,8 @@ theorem shcr_chDone_cost_le (S : Setup) (Q K : Nat) :
 @[simp] theorem preCheckC_queries (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (preCheckC (Δ := Δ) S K opk st x).queries primW primWS = 3 + 8 * min K S.N_dh := by
-  simp only [preCheckC, koskBundleOkC_queries, findHonestC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queries]
+  simp only [preCheckC, koskBundleOkC_queries, findHonestC_queries, bindV, letV, caseOptV, Comp.queries_letC,
+    Comp.queries]
   omega
 
 @[simp] theorem checkSigsC_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
@@ -365,8 +262,8 @@ theorem shcr_chDone_cost_le (S : Setup) (Q K : Nat) :
     (ks : Var Γ₃ (.prod (B 32) (.prod (B 32) (B 32))))
     (sc : Var Γ₄ (.prod (B 32) (B 1568))) [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
     (finishC (Δ := Δ) K st d ks sc).queries primW primWS = 12 := by
-  simp only [finishC, hkdfOrRoC_true_queries, rootRoC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries]
+  simp only [finishC, hkdfOrRoC_true_queries, rootRoC_queries, bindV, letV, caseOptV, Comp.queries_letC,
+    Comp.queryPrim, primW, Comp.queries]
   omega
 
 @[simp] theorem shcrFinC_queries {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
@@ -384,47 +281,41 @@ theorem shcr_chDone_cost_le (S : Setup) (Q K : Nat) :
 @[simp] theorem shcrGenSpkB_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ (.prod .nat .nat)) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrGenSpkB (Δ := Δ) S K s x).queries primW primWS = 4 := by
-  simp [shcrGenSpkB, bindV, caseOptV, Comp.sampleBytes32, Comp.sampleRandom64, Comp.queryPrim,
-    primW, primWS, Comp.queries]
+  simp [shcrGenSpkB, bindV, caseOptV, Comp.sampleBytes32, Comp.sampleRandom64, Comp.queryPrim, primW, primWS,
+    Comp.queries]
 
 @[simp] theorem shcrSendC_queries (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrSendC (Δ := Δ) S K opk s x).queries primW primWS = 18 + 10 * min K S.N_dh := by
   simp only [shcrSendC, preCheckC_queries, checkSigsC_queries, finishC_queries, shcrFinC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.sampleBytes32, Comp.queryPrim,
-    primW, primWS, Comp.queries]
-  omega
+    bindV, letV, caseOptV, Comp.queries_letC, Comp.sampleBytes32, Comp.queryPrim, primW, primWS, Comp.queries]; omega
 
 @[simp] theorem shcrAcceptB_true_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptB (Δ := Δ) S K true s x).queries primW primWS = 15 + 4 * min K S.N_dh := by
-  simp only [shcrAcceptB, onBase_queries, recvB_true_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries]
+  simp only [shcrAcceptB, onBase_queries, recvB_true_queries, bindV, letV, caseOptV, Comp.queries_letC,
+    Comp.queryPrim, primW, Comp.queries]
   omega
 
 @[simp] theorem shcrAcceptB_false_queries (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (shcrAcceptB (Δ := Δ) S K false s x).queries primW primWS = 14 + 4 * min K S.N_dh := by
-  simp only [shcrAcceptB, onBase_queries, recvB_false_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queryPrim, primW, Comp.queries]
+  simp only [shcrAcceptB, onBase_queries, recvB_false_queries, bindV, letV, caseOptV, Comp.queries_letC,
+    Comp.queryPrim, primW, Comp.queries]
   omega
 
 @[simp] theorem tryPauseC_queries (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (tryPauseC (Δ := Δ) S K opk s x).queries primW primWS = 5 + 10 * min K S.N_dh := by
-  simp only [tryPauseC, preCheckC_queries, checkSigsC_queries,
-    bindV, letV, caseOptV, Comp.queries_letC, Comp.queries]
+  simp only [tryPauseC, preCheckC_queries, checkSigsC_queries, bindV, letV, caseOptV, Comp.queries_letC, Comp.queries]
   omega
 
 theorem shcr_handlePre_queries_le (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).handlePre.queries primW primWS ≤ 91 + 48 * S.N_dh := by
   dsimp only [shcrReductionAuthProg, authCodec]
-  simp only [
-    shcrPreC, pauseCheckC, shcrPostC,
-    tryPauseC_queries, shcrGenSpkB_queries, shcrSendC_queries,
-    shcrAcceptB_true_queries, shcrAcceptB_false_queries, onBase_queries,
-    initPrinB_queries, corruptB_queries, genOpkB_queries, registerB_queries,
-    roB_queries, roRootB_queries,
+  simp only [shcrPreC, pauseCheckC, shcrPostC, tryPauseC_queries, shcrGenSpkB_queries, shcrSendC_queries,
+    shcrAcceptB_true_queries, shcrAcceptB_false_queries, onBase_queries, initPrinB_queries,
+    corruptB_queries, genOpkB_queries, registerB_queries, roB_queries, roRootB_queries,
     bindV, caseOptV, caseSumV, Comp.queries]
   have := Nat.min_le_right K S.N_dh
   omega
@@ -432,28 +323,21 @@ theorem shcr_handlePre_queries_le (S : Setup) (Q K : Nat) :
 theorem shcr_handlePost_queries_le (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).handlePost.queries primW primWS ≤ 81 + 28 * S.N_dh := by
   dsimp only [shcrReductionAuthProg, authCodec]
-  simp only [
-    shcrPostC,
-    shcrGenSpkB_queries, shcrSendC_queries,
-    shcrAcceptB_true_queries, shcrAcceptB_false_queries, onBase_queries,
-    initPrinB_queries, corruptB_queries, genOpkB_queries, registerB_queries,
-    roB_queries, roRootB_queries,
-    caseSumV, Comp.queries]
+  simp only [shcrPostC, shcrGenSpkB_queries, shcrSendC_queries, shcrAcceptB_true_queries,
+    shcrAcceptB_false_queries, onBase_queries, initPrinB_queries, corruptB_queries,
+    genOpkB_queries, registerB_queries, roB_queries, roRootB_queries, caseSumV, Comp.queries]
   have := Nat.min_le_right K S.N_dh
   omega
 
 theorem shcr_resume_queries (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).resume.queries primW primWS = 12 := by
   dsimp only [shcrReductionAuthProg, authCodec]
-  simp only [
-    shcrResumeC, finishC_queries, shcrFinC_queries,
-    bindV, letV, Comp.queries_letC, Comp.sampleBytes32,
-    primWS, Comp.queries]
+  simp only [shcrResumeC, finishC_queries, shcrFinC_queries, bindV, letV, Comp.queries_letC,
+    Comp.sampleBytes32, primWS, Comp.queries]
 
 theorem shcr_finish_queries (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).finish.queries primW primWS = Q := by
-  simp [shcrReductionAuthProg, authCodec, shcrExtractC, bindV, findMV,
-    Comp.queryPrim, primW, Comp.queries]
+  simp [shcrReductionAuthProg, authCodec, shcrExtractC, bindV, findMV, Comp.queryPrim, primW, Comp.queries]
 
 theorem shcr_init_queries (S : Setup) (Q K : Nat) :
     (shcrReductionAuthProg S Q K).init.queries primW primWS = 0 := by
@@ -470,19 +354,12 @@ theorem shcrReductionAuthProg_totalQueries_le (S : Setup) (b : QueryBudget) :
   dsimp only [TwoStageCostedReduction.totalQueries]
   have hPre := shcr_handlePre_queries_le S b.q_total b.q_total
   have hPost := shcr_handlePost_queries_le S b.q_total b.q_total
-  have hRes := shcr_resume_queries S b.q_total b.q_total
-  have hFin := shcr_finish_queries S b.q_total b.q_total
-  have hIni := shcr_init_queries S b.q_total b.q_total
-  have hDef := shcr_chDone_queries S b.q_total b.q_total
-  rw [hIni, hDef, hRes, hFin]
-  generalize (shcrReductionAuthProg S b.q_total b.q_total).handlePre.queries primW primWS =
-    qPre at hPre ⊢
-  generalize (shcrReductionAuthProg S b.q_total b.q_total).handlePost.queries primW primWS =
-    qPost at hPost ⊢
+  rw [shcr_init_queries, shcr_chDone_queries, shcr_resume_queries, shcr_finish_queries]
+  generalize (shcrReductionAuthProg S b.q_total b.q_total).handlePre.queries primW primWS = qPre at hPre ⊢
+  generalize (shcrReductionAuthProg S b.q_total b.q_total).handlePost.queries primW primWS = qPost at hPost ⊢
   unfold primQueryBudget
   generalize b.q_total = q at *
-  have hqH : max qPre qPost ≤ 91 + 48 * S.N_dh := max_le hPre (by omega)
-  have hqqH : q * max qPre qPost ≤ q * (91 + 48 * S.N_dh) := Nat.mul_le_mul_left q hqH
+  have hqqH := Nat.mul_le_mul_left q (max_le hPre (by omega : qPost ≤ 91 + 48 * S.N_dh))
   have hMid : max 0 12 = 12 := rfl
   rw [hMid]
   nlinarith

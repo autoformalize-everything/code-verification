@@ -45,7 +45,10 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthHs
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
 open SignalPqxdh.Security.FgGapDh1Key Proofs.SignalPqxdh.Security
 open SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh
@@ -63,8 +66,7 @@ theorem sigAuth1KeyDelegate_agInv (S : Setup) (K k : Nat) (q : AuthQuery S)
   unfold sigAuth1KeyDelegate at hx
   simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hx
   rcases hx with ⟨⟨out, fg'⟩, hmem, rfl⟩
-  exact fgAuth1KeyStepHalt_agInv true st.targetParty S.N_spk_tot K k st.targetPk st.targetPk q
-    st.fg h (out, fg') hmem
+  exact fgAuth1KeyStepHalt_agInv true st.targetParty S.N_spk_tot K k st.targetPk st.targetPk q st.fg h (out, fg') hmem
 
 private theorem sigAuth1KeyDelegate_agInv2 (S : Setup) (K k : Nat) (q : AuthQuery S)
     (st : SigAuth1KeySimState S) (h : AgInv2 K (k + 1) st.fg) :
@@ -73,8 +75,8 @@ private theorem sigAuth1KeyDelegate_agInv2 (S : Setup) (K k : Nat) (q : AuthQuer
   unfold sigAuth1KeyDelegate at hx
   simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hx
   rcases hx with ⟨⟨out, fg'⟩, hmem, rfl⟩
-  exact fgAuth1KeyStepHalt_agInv2 true st.targetParty S.N_spk_tot K k st.targetPk st.targetPk
-    q st.fg h (out, fg') hmem
+  exact fgAuth1KeyStepHalt_agInv2 true st.targetParty S.N_spk_tot K k st.targetPk st.targetPk q st.fg h (out,
+    fg') hmem
 
 private theorem sigAuth1KeySend_agInv2 (S : Setup) (K k : Nat) (q : AuthQuery S)
     (bu : PreKeyBundleInput) (st : SigAuth1KeySimState S) (h : AgInv2 K (k + 1) st.fg) :
@@ -82,7 +84,7 @@ private theorem sigAuth1KeySend_agInv2 (S : Setup) (K k : Nat) (q : AuthQuery S)
   intro x hx
   unfold sigAuth1KeySend at hx
   simp only [support_bind, Set.mem_iUnion] at hx
-  rcases hx with ⟨fg', _, hx⟩
+  rcases hx with ⟨_, _, hx⟩
   split at hx
   · simp only [support_pure, Set.mem_singleton_iff] at hx
     subst hx
@@ -112,24 +114,20 @@ private theorem a1sInit2Dsl_eval (S : Setup) (K : Nat) (pk : Bytes) :
     Comp.eval_letC, eval_sampleIndexC, eval_sampleBoolC, Comp.eval, Expr.eval,
     Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, a1g_embedPrim_unif]
   refine bind_congr fun k => bind_congr fun secb => ?_
-  have hSub : a1gClampedSigB S K (FgAuth1KeySimState.empty S secb) =
-      min K (min S.N_spk_tot S.N_recv) := by
-    unfold a1gClampedSigB FgAuth1KeySimState.empty; dsimp only; omega
   dsimp only [a1sSt2ToVal, SigAuth1KeySimState.empty]
-  rw [hSub]; rfl
+  rw [show a1gClampedSigB S K (FgAuth1KeySimState.empty S secb) = min K (min S.N_spk_tot S.N_recv) by
+    unfold a1gClampedSigB FgAuth1KeySimState.empty; dsimp only; omega]; rfl
 
 private theorem a1sFinishDsl_eval2 {S : Setup} (K : Nat) (st : SigAuth1KeySimState S) (a : Bool) :
     a1sFinishDsl.eval (.cons (a1sSt2ToVal K st) (.cons a .nil)) =
       (pure (st.forgery.getD ([], [])) : OracleComp GdhSignSimSpec (Bytes × Bytes)) := by
-  rcases hfg : st.forgery with _ | fgVal <;>
-    simp [a1sFinishDsl, eCaseOpt, a1sFg, a1sSt2ToVal, hfg, Comp.eval, Expr.eval, v,
-      Env.get_vz]
+  rcases hfg : st.forgery with _ | _ <;>
+    simp [a1sFinishDsl, eCaseOpt, a1sFg, a1sSt2ToVal, hfg, Comp.eval, Expr.eval, v, Env.get_vz]
 
 /-- General evaluation equivalence for `sigAuth1KeyProg S K` at any `K`-bounded adversary. -/
 theorem sigAuth1KeyProg_eval_eq_of_queryBound (S : Setup) (K : Nat)
     (A : Unit → OracleComp (unifSpec + authSpec S) Bool)
-    (hA : IsQueryBoundP (A ()) (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) K)
-    (pk : Bytes) :
+    (hA : IsQueryBoundP (A ()) (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) K) (pk : Bytes) :
     (sigAuth1KeyProg S K).eval A pk =
       (do
         let k ← unifGdhSign (RoKem.sampleIndexRange S.N_id)
@@ -137,22 +135,18 @@ theorem sigAuth1KeyProg_eval_eq_of_queryBound (S : Setup) (K : Nat)
         let (_, finalSt) ← runWithGdhSignStep (sigAuth1KeyStep S K) (A ())
           (SigAuth1KeySimState.empty S secb k pk)
         return finalSt.forgery.getD ([], [])) := by
-  have hfun : A = (fun _ => A ()) := funext fun ⟨⟩ => rfl
-  rw [hfun]
+  rw [show A = fun _ => A () from funext fun ⟨⟩ => rfl]
   unfold CostedReduction.eval CostedReduction.impl
   dsimp only [sigAuth1KeyProg]
   rw [a1sInit2Dsl_eval]
   simp only [bind_assoc, pure_bind]
-  refine bind_congr fun k => bind_congr fun secb => ?_
-  refine simulateQ_handlerImpl_bind_eq_runWithGdhSignStep_bind
-    (C := authCodec S) (σ := a1sStTy) (α := Bool) (a1sHandle2Dsl S K) (sigAuth1KeyStep S K)
-    (a1sSt2ToVal K) (fun n st => AgInv2 K n st.fg)
-    (fun n st h => AgInv2.mono K n st.fg h)
-    (fun n q st h => ?_)
-    (fun n q st h x hx => sigAuth1KeyStep_agInv2 S K n q st h x hx)
-    _ (fun p => pure (p.2.forgery.getD ([], [])))
-    (fun a st _ => a1sFinishDsl_eval2 K st a)
-    (A ()) K hA _ (AgInv2.empty S K secb)
+  refine bind_congr fun k => bind_congr fun secb =>
+    simulateQ_handlerImpl_bind_eq_runWithGdhSignStep_bind
+      (C := authCodec S) (σ := a1sStTy) (α := Bool) (a1sHandle2Dsl S K) (sigAuth1KeyStep S K)
+      (a1sSt2ToVal K) (fun n st => AgInv2 K n st.fg) (fun n st h => AgInv2.mono K n st.fg h)
+      (fun n q st h => ?_) (fun n q st h x hx => sigAuth1KeyStep_agInv2 S K n q st h x hx)
+      _ (fun p => pure (p.2.forgery.getD ([], []))) (fun a st _ => a1sFinishDsl_eval2 K st a)
+      (A ()) K hA _ (AgInv2.empty S K secb)
   dsimp only [authCodec]
   rw [a1sHandle2Dsl_eval S K n q st h]
   simp only [a1sRS2Val, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind,
@@ -162,12 +156,12 @@ theorem sigAuth1KeyProg_eval_eq_of_queryBound (S : Setup) (K : Nat)
     `sigReductionAuth1Key S b A`. -/
 theorem sigAuth1KeyProg_eval_eq (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) (pk : Bytes) :
-    (sigAuth1KeyProg S b.q_total).eval (fun _ => A.1.run) pk =
-      (sigReductionAuth1Key S b A).run pk := by
+    (sigAuth1KeyProg S b.q_total).eval (fun _ => A.1.run) pk = (sigReductionAuth1Key S b A).run pk := by
   have hA : IsQueryBoundP A.1.run (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) b.q_total := by
     have h := SignalPqxdh.QueryBounded.auth_total A.2
     convert h using 1
-    funext q; cases q <;> rfl
+    funext q
+    cases q <;> rfl
   rw [sigAuth1KeyProg_eval_eq_of_queryBound S b.q_total (fun _ => A.1.run) hA pk]
   rfl
 

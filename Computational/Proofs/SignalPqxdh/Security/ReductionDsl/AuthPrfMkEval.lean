@@ -32,7 +32,10 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthPrf
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh
 open SignalPqxdh.LegacyCosted
 open SignalPqxdh.Security
@@ -47,8 +50,7 @@ open OracleSpec OracleComp
   (bud, mkCoreToVal secb idx sc hst)
 
 @[simp] theorem mkStToVal_fst {S : Setup} (bud : Nat) (secb : Bool) (idx : Nat) (sc : Bool)
-    (hst : AuthHybridStateFixed S) :
-    (mkStToVal bud secb idx sc hst).1 = bud := rfl
+    (hst : AuthHybridStateFixed S) : (mkStToVal bud secb idx sc hst).1 = bud := rfl
 
 @[simp] theorem mkStToVal_snd {S : Setup} (bud : Nat) (secb : Bool) (idx : Nat) (sc : Bool)
     (hst : AuthHybridStateFixed S) :
@@ -60,23 +62,17 @@ open OracleSpec OracleComp
     OracleComp (PrimBaseSpec + msgKeyPrfOracle.spec) α :=
   m
 
-@[simp] theorem toDslMk_pure {α : Type} (a : α) :
-    toDslMk (pure a) = pure a := rfl
-
+@[simp] theorem toDslMk_pure {α : Type} (a : α) : toDslMk (pure a) = pure a := rfl
 @[simp] theorem toDslMk_bind {α β : Type} (m : OracleComp PrfMkSimSpec α)
     (f : α → OracleComp PrfMkSimSpec β) :
     toDslMk (m >>= f) = toDslMk m >>= fun a => toDslMk (f a) := rfl
-
 @[simp] theorem toDslMk_map {α β : Type} (f : α → β) (m : OracleComp PrfMkSimSpec α) :
     toDslMk (f <$> m) = f <$> toDslMk m := rfl
-
 @[simp] theorem toDslMk_embedPrimMk {α : Type} (m : OracleComp PrimBaseSpec α) :
     toDslMk (embedPrimMk m) = FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) m := rfl
-
 @[simp] theorem toDslMk_embedUnifMk {α : Type} (m : ProbComp α) :
     toDslMk (embedUnifMk m) =
       FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) (embedUnif m) := rfl
-
 @[simp] theorem toDslMk_deriveMkQ (salt? : Option Bytes) :
     toDslMk (deriveMkQ salt?) =
       query (spec := PrimBaseSpec + msgKeyPrfOracle.spec)
@@ -90,8 +86,7 @@ theorem AllLeaves.toDslMk {α : Type} {P : α → Prop} {m : OracleComp PrfMkSim
     (queryDeriveMk salt?).eval env =
       msgKeysToVal <$> toDslMk (AuthSubHops1to3.deriveMkQ (salt?.eval env)) := by
   simp only [queryDeriveMk, Comp.eval, pqPrfMkIface, pqChalIface, msgKeyPrfOracle,
-    saltKeyEnc, toDslMk_deriveMkQ, map_eq_bind_pure_comp]
-  rfl
+    saltKeyEnc, toDslMk_deriveMkQ, map_eq_bind_pure_comp]; rfl
 
 @[simp] theorem sampleChal_index_eval {Γ : List PT} (N : ℕ) (env : Env Γ) :
     (sampleChal (C := msgKeyPrfOracle) (.index N)).eval env =
@@ -128,9 +123,12 @@ theorem wrapMkBase_eval (core : Var Γ₁ prfMkCoreTy) [h₁ : Ext Γ₁ Δ] (en
   simp only [wrapMkBase, bindV, v, Comp.eval, Expr.eval, Ext.step_wk, Env.get_succ,
     hm, hcore, mkCoreToVal, mkcMk, mkcSecb, mkcIdx, mkcSentChal, map_eq_bind_pure_comp,
     bind_assoc, Function.comp_apply, pure_bind]
-  refine bind_congr fun x => ?_
-  rcases x with ⟨r, h⟩
-  rfl
+  exact bind_congr fun ⟨_, _⟩ => rfl
+
+set_option hygiene false in
+local macro "mk_wrap " e:term : tactic =>
+  `(tactic| (refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _ $e <;>
+    first | rfl | simp [hcore, mkCoreToVal]))
 
 theorem prfMkStepPreC_eval (core : Var Γ₁ prfMkCoreTy) (q : Var Γ₂ authQueryTy)
     [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ)
@@ -142,22 +140,10 @@ theorem prfMkStepPreC_eval (core : Var Γ₁ prfMkCoreTy) (q : Var Γ₂ authQue
   cases qv <;> simp only [authQueryToVal, authQenc] at hq <;>
     simp only [prfMkStepPreC, letV, eval_letC, caseSumV, v, Comp.eval, Expr.eval, Ext.step_wk,
       Ext.refl_wk, Env.get_succ, Env.get_zero, hq]
-  case initPrin u =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (initPrinFixedB_eval S K _ _ _ hst u ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
-  case corruptIK u =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (corruptFixedB_eval S K _ _ _ hst u ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
-  case genSPK u j =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (genSpkFixedB_eval S K _ _ _ hst u j ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
-  case genOPK u j o =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (genOpkFixedB_eval S K _ _ _ hst u j o ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
+  case initPrin u => mk_wrap (initPrinFixedB_eval S K _ _ _ hst u ?_ ?_ hB)
+  case corruptIK u => mk_wrap (corruptFixedB_eval S K _ _ _ hst u ?_ ?_ hB)
+  case genSPK u j => mk_wrap (genSpkFixedB_eval S K _ _ _ hst u j ?_ ?_ hB)
+  case genOPK u j o => mk_wrap (genOpkFixedB_eval S K _ _ _ hst u j o ?_ ?_ hB)
   case sendOPK u i b m0 m1 =>
     refine authMkSendPreB_eval_opk S K _ _ _ secb idx sc hst u i b m0 m1 ?_ ?_ hB <;>
       first | rfl | simp [hcore]
@@ -170,20 +156,11 @@ theorem prfMkStepPreC_eval (core : Var Γ₁ prfMkCoreTy) (q : Var Γ₂ authQue
   case recvNoOPK k j l msg =>
     refine authMkRecvPreB_eval_noopk S K _ _ _ secb idx sc hst k j l msg ?_ ?_ hB <;>
       first | rfl | simp [hcore]
-  case roQuery sec =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (roFixedB_eval S K _ _ _ hst sec ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
-  case roRootQuery rk dh =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (roRootFixedB_eval S K _ _ _ hst rk dh ?_ ?_ hB) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
+  case roQuery sec => mk_wrap (roFixedB_eval S K _ _ _ hst sec ?_ ?_ hB)
+  case roRootQuery rk dh => mk_wrap (roRootFixedB_eval S K _ _ _ hst rk dh ?_ ?_ hB)
   case revealDhSecrets =>
     simp [Expr.eval, hcore, aNone, mkPre, AuthSubHops1to3.stepAuthOtherPrim, mkPreToVal, authRenc]
-  case registerKey sk =>
-    refine wrapMkBase_eval S core _ secb idx sc hst ?_ _ _
-      (registerFixedB_eval S _ _ _ hst sk ?_ ?_) <;>
-      first | rfl | simp [hcore, mkCoreToVal]
+  case registerKey sk => mk_wrap (registerFixedB_eval S _ _ _ hst sk ?_ ?_)
 
 private theorem finishAuthRecvMkSlotsPrim_eq_map' {S : Setup} (msg : PreKeyMsg)
     (prep : PreparedAuthRecvPrim S) (drKey : DRKey) (rk1 ck1_1 : Bytes) (recvCount' : Nat)
@@ -219,28 +196,23 @@ theorem prfMkStepPostC_eval (cont : Var Γ₁ prfMkChalContTy) (mkv : Var Γ₂ 
       (pqMsgv := pqMsg) (msgPlainv := msgPlain) (mk := mk) (hB := hB)]
     · simp only [MkCont.post, MkCont.isSend, Bool.or_true, map_eq_bind_pure_comp, bind_assoc,
         Function.comp_apply, pure_bind]
-      refine bind_congr fun x => ?_
-      simp [mkCoreToVal]
+      exact bind_congr fun _ => by simp [mkCoreToVal]
     all_goals first | rfl | simp [Expr.eval, hmk, msgKeysToVal]
   | recv msg prep drKey rk1 ck1_1 rc' cache slots ci? =>
-    rcases ci? with _ | ⟨⟨sid, salt?⟩, rc⟩ <;>
-    simp only [prfMkStepPostC, caseSumV, letV, eval_letC, bindV, v, eCaseOpt, Comp.eval, Expr.eval,
-      Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hc, hmk, MkCont.toVal]
+    rcases ci? with _ | ⟨⟨sid, salt?⟩, rc⟩
+    all_goals simp only [prfMkStepPostC, caseSumV, letV, eval_letC, bindV, v, eCaseOpt, Comp.eval,
+      Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, hc, hmk, MkCont.toVal]
     · rw [MkCont.post, finishAuthRecvMkSlotsPrim_eq_map',
         finishAuthRecvMkC_eval S K _ _ _ _ _ _ _ _ _ msg prep drKey rk1 ck1_1 rc' cache mk
           rfl rfl rfl rfl rfl rfl rfl (by simp [Expr.eval, hmk]) hB.1]
-      simp only [MkCont.isSend, Bool.or_false, map_eq_bind_pure_comp, bind_assoc,
-        Function.comp_apply, pure_bind]
-      refine bind_congr fun x => ?_
-      simp [ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, mkCoreToVal, Expr.eval]
+      simp only [MkCont.isSend, Bool.or_false, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+      exact bind_congr fun _ => by simp [ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, mkCoreToVal, Expr.eval]
     · rw [MkCont.post, finishAuthRecvMkSlotsPrim_eq_map',
         finishAuthRecvMkC_eval S K _ _ _ _ _ _ _ _ _ msg prep drKey rk1 ck1_1 rc'
           (((sid, salt?), (rc, mk)) :: cache) mk
           rfl rfl rfl rfl rfl rfl rfl (by simp [Expr.eval, hmk]) hB.1]
-      simp only [MkCont.isSend, Bool.or_false, map_eq_bind_pure_comp, bind_assoc,
-        Function.comp_apply, pure_bind]
-      refine bind_congr fun x => ?_
-      simp [ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, mkCoreToVal, Expr.eval]
+      simp only [MkCont.isSend, Bool.or_false, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
+      exact bind_congr fun _ => by simp [ahsfHybrid, ahsfRecvCount, ahsfMkSaltCache, mkCoreToVal, Expr.eval]
 
 end Dispatch
 
@@ -257,9 +229,9 @@ theorem prfMkStepC_leaves {S : Setup} {n : Nat} (idx : Nat) (q : AuthQuery S)
   rcases p with ⟨r, hst'⟩ | ⟨salt?, c⟩
   · exact AllLeaves.pure ⟨hp, Or.inl ⟨rfl, rfl⟩⟩
   · obtain ⟨hcB, hsend, hrecv⟩ := hp
-    refine AllLeaves.bind_const _ fun mk => ?_
-    refine AllLeaves.bind (AllLeaves.embedPrim (MkCont.post_leaves c mk hcB)) fun res hres => ?_
-    refine AllLeaves.pure ⟨hres, Or.inr ⟨rfl, ?_⟩⟩
+    refine AllLeaves.bind_const _ fun mk =>
+      AllLeaves.bind (AllLeaves.embedPrim (MkCont.post_leaves c mk hcB)) fun _ hres =>
+        AllLeaves.pure ⟨hres, Or.inr ⟨rfl, ?_⟩⟩
     cases hc : c.isSend
     · exact Or.inr ⟨hrecv hc, by simp⟩
     · exact Or.inl ⟨hsend hc, by simp⟩
@@ -270,20 +242,17 @@ theorem prfMsgKeysHandleDsl_eval (S : Setup) (K : Nat) (secb : Bool) (idx : Nat)
     (hsc : sc = false → 0 < bud)
     (hrecv : isAuthRecvQuery (.inr qv : Nat ⊕ AuthQuery S) → 0 < bud) :
     (prfMsgKeysHandleDsl S K).eval
-        (.cons (mkStToVal bud secb idx sc hst)
-          (.cons (authQueryToVal qv) .nil)) =
+        (.cons (mkStToVal bud secb idx sc hst) (.cons (authQueryToVal qv) .nil)) =
       toDslMk ((fun x => (authRespToVal x.1.1,
         mkStToVal (bud - x.2.1) secb idx x.2.2 x.1.2)) <$> prfMkStepC S idx qv hst sc) := by
   have hpre := prfMkStepPreC_eval S K
     (env := (.cons (mkCoreToVal secb idx sc hst) (.cons bud
       (.cons (mkStToVal bud secb idx sc hst)
-        (.cons (mkStToVal bud secb idx sc hst)
-          (.cons (authQueryToVal qv) .nil)))) :
+        (.cons (mkStToVal bud secb idx sc hst) (.cons (authQueryToVal qv) .nil)))) :
       Env [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy]))
     (core := (.zero : Var [prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy] prfMkCoreTy))
     (q := (.succ .zero : Var [prfMkStTy, authQueryTy] authQueryTy))
-    (secb := secb) (idx := idx) (sc := sc) (hst := hst) (qv := qv) (hcore := rfl) (hq := rfl)
-    (hB := hB)
+    secb idx sc hst qv rfl rfl hB
   simp only [prfMsgKeysHandleDsl, letV, eval_letC, bindV, caseSumV, v, Comp.eval, Expr.eval,
     Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, mkStToVal_fst, mkStToVal_snd,
     eval_liftPrimComp]
@@ -291,31 +260,17 @@ theorem prfMsgKeysHandleDsl_eval (S : Setup) (K : Nat) (secb : Bool) (idx : Nat)
   unfold prfMkStepC prfMkRunPre
   simp only [toDslMk_bind, toDslMk_pure, toDslMk_embedPrimMk, map_eq_bind_pure_comp,
     embedPrim_bind, embedPrim_pure, bind_assoc, Function.comp_apply, pure_bind]
-  refine allLeaves_bind_congr (AllLeaves.embedPrim (mkPre_leaves idx qv hst sc hB))
-    fun p hp => ?_
+  refine allLeaves_bind_congr (AllLeaves.embedPrim (mkPre_leaves idx qv hst sc hB)) fun p hp => ?_
   rcases p with ⟨r, hst'⟩ | ⟨salt?, c⟩
   · simp [mkStToVal, mkPreToVal, mkCoreToVal]
   · obtain ⟨hcB, hsend, hrecvc⟩ := hp
-    have hbud : bud ≠ 0 := by
-      cases hc : c.isSend
-      · exact Nat.pos_iff_ne_zero.mp (hrecv (hrecvc hc))
-      · exact Nat.pos_iff_ne_zero.mp (hsc (hsend hc))
-    have hb : (bud == 0) = false := by simpa using hbud
+    have hb : (bud == 0) = false := by
+      simpa using Nat.pos_iff_ne_zero.mp (by cases hc : c.isSend; exacts [hrecv (hrecvc hc), hsc (hsend hc)])
     simp only [mkPreToVal, Expr.eval, natEq_eval, Env.get_zero, Env.get_succ,
       queryDeriveMk_eval', hb, Bool.false_eq_true, ↓reduceIte, toDslMk_bind, toDslMk_pure,
       toDslMk_embedPrimMk, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
     refine bind_congr fun mk => ?_
-    rw [prfMkStepPostC_eval S K
-      (Γ₁ := [prfMkChalContTy, .opt (B 32), .prod (.opt (B 32)) prfMkChalContTy, prfMkStepPreTy,
-        prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy])
-      (Γ₂ := [msgKeysTy, prfMkChalContTy, .opt (B 32), .prod (.opt (B 32)) prfMkChalContTy,
-        prfMkStepPreTy, prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy])
-      (Δ := [msgKeysTy, prfMkChalContTy, .opt (B 32), .prod (.opt (B 32)) prfMkChalContTy,
-        prfMkStepPreTy, prfMkCoreTy, .nat, prfMkStTy, prfMkStTy, authQueryTy])
-      .zero .zero _ secb idx sc c mk _ _ hcB]
-    rotate_left
-    · rfl
-    · rfl
+    rw [prfMkStepPostC_eval S K .zero .zero _ secb idx sc c mk rfl rfl hcB]
     simp only [map_eq_bind_pure_comp, embedPrim_bind, embedPrim_pure, bind_assoc,
       Function.comp_apply, pure_bind, mkStToVal]
 
@@ -325,10 +280,9 @@ theorem prfMk_budget_step (r r' bud c : Nat) (sc sc' : Bool) (R : Prop) [Decidab
     (hleaf : (c = 0 ∧ sc' = sc) ∨ (c = 1 ∧ ((sc = false ∧ sc' = true) ∨ (R ∧ sc' = sc)))) :
     r' + (if sc' = true then 0 else 1) ≤ bud - c := by
   subst hr
-  by_cases hR' : R
-  · have := hR hR'
+  by_cases hR' : R <;>
+    (try have := hR hR') <;>
     cases sc <;> cases sc' <;> (try simp [hR'] at hleaf hbud ⊢) <;> omega
-  · cases sc <;> cases sc' <;> (try simp [hR'] at hleaf hbud ⊢) <;> omega
 
 /-- Simulation agreement between `prfMsgKeysHandleDsl S K` and `authMkStepReduction S idx` under
     bounded game, receive, and challenger budgets. -/
@@ -355,55 +309,40 @@ theorem prfMk_runBridge (S : Setup) (K : Nat) (secb : Bool) (idx : Nat) {α β :
     intro n r m bud hst sc hG hR hB hmK hbud
     rw [isQueryBoundP_query_bind_iff] at hG hR
     rcases q with uq | gq
-    · obtain ⟨_, hG⟩ := hG
-      obtain ⟨_, hR⟩ := hR
-      have hnr : ¬ isAuthRecvQuery (.inl uq : Nat ⊕ AuthQuery S) := id
+    · have hnr : ¬ isAuthRecvQuery (.inl uq : Nat ⊕ AuthQuery S) := id
       simp only [SignalPqxdh.isGameQuery, Bool.false_eq_true, ↓reduceIte, hnr] at hG hR
       change (((do let a ← pqPrfMkIface.fwdU uq; pure (a, mkStToVal bud secb idx sc hst)) >>=
-          fun x =>
-            (simulateQ (handlerImpl (C := authCodec S) (prfMsgKeysHandleDsl S K)) (k x.1)).run
-              x.2) >>= f) =
-        toDslMk ((embedUnifMk (liftM (OracleSpec.query (spec := unifSpec) uq)) >>= fun u =>
-            runWithPrfMkStep (authMkStepReduction S idx) (k u) hst sc) >>= g)
+          fun x => (simulateQ (handlerImpl (C := authCodec S) (prfMsgKeysHandleDsl S K)) (k x.1)).run x.2) >>= f) =
+        toDslMk ((embedUnifMk (liftM (OracleSpec.query (spec := unifSpec) uq)) >>=
+          fun u => runWithPrfMkStep (authMkStepReduction S idx) (k u) hst sc) >>= g)
       simp only [toDslMk_bind, pqPrfMkIface_fwdU_eq, bind_assoc, pure_bind]
-      refine bind_congr fun u => ?_
-      exact ih u n r m bud hst sc (hG u) (hR u) hB hmK hbud
+      exact bind_congr fun u => ih u n r m bud hst sc (hG.2 u) (hR.2 u) hB hmK hbud
     · obtain ⟨hG0, hG⟩ := hG
       obtain ⟨hR0, hR⟩ := hR
       simp only [SignalPqxdh.isGameQuery, ↓reduceIte] at hG hG0
-      have hn : 0 < n := by
-        rcases hG0 with h | h
-        · exact absurd trivial h
-        · exact h
+      have hn : 0 < n := hG0.resolve_left (fun h => h trivial)
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
       simp only [Nat.add_sub_cancel] at hG
       change (((do
           let p ← (prfMsgKeysHandleDsl S K).eval
             (.cons (mkStToVal bud secb idx sc hst) (.cons (authQueryToVal gq) .nil))
-          return (valToAuthResp p.1, p.2)) >>= fun x =>
-            (simulateQ (handlerImpl (C := authCodec S) (prfMsgKeysHandleDsl S K)) (k x.1)).run
-              x.2) >>= f) =
-        toDslMk ((authMkStepReduction S idx gq hst sc >>= fun p =>
-            runWithPrfMkStep (authMkStepReduction S idx) (k p.1.1) p.1.2 p.2) >>= g)
-      have hRpos : isAuthRecvQuery (.inr gq : Nat ⊕ AuthQuery S) → 0 < r := fun h => by
-        rcases hR0 with h' | h'
-        · exact absurd h h'
-        · exact h'
-      have hB' : AuthListsBounded K hst := hB.mono (by omega)
-      rw [prfMsgKeysHandleDsl_eval S K secb idx sc hst bud gq hB'
-        (fun h => by subst h; simp at hbud; omega)
-        (fun h => by have := hRpos h; omega),
+          return (valToAuthResp p.1, p.2)) >>=
+          fun x => (simulateQ (handlerImpl (C := authCodec S) (prfMsgKeysHandleDsl S K)) (k x.1)).run x.2) >>= f) =
+        toDslMk ((authMkStepReduction S idx gq hst sc >>=
+          fun p => runWithPrfMkStep (authMkStepReduction S idx) (k p.1.1) p.1.2 p.2) >>= g)
+      have hRpos : isAuthRecvQuery (.inr gq : Nat ⊕ AuthQuery S) → 0 < r :=
+        fun h => hR0.resolve_left (fun h' => h' h)
+      rw [prfMsgKeysHandleDsl_eval S K secb idx sc hst bud gq (hB.mono (by omega))
+        (fun h => by subst h; simp at hbud; omega) (fun h => by have := hRpos h; omega),
         authMkStepReduction_eq]
       simp only [toDslMk_bind, toDslMk_pure, map_eq_bind_pure_comp, bind_assoc,
         Function.comp_apply, pure_bind]
       refine allLeaves_bind_congr (AllLeaves.toDslMk (prfMkStepC_leaves idx gq hst sc hB))
-        fun x hx => ?_
-      obtain ⟨hxB, hleaf⟩ := hx
+        fun x ⟨hxB, hleaf⟩ => ?_
       rw [valToAuthResp_authRespToVal]
-      refine ih x.1.1 n' (if isAuthRecvQuery (.inr gq : Nat ⊕ AuthQuery S) then r - 1 else r)
-        (m + 1) (bud - x.2.1) x.1.2 x.2.2 (hG x.1.1) (hR x.1.1) hxB (by omega) ?_
-      exact prfMk_budget_step r _ bud x.2.1 sc x.2.2
-        (isAuthRecvQuery (.inr gq : Nat ⊕ AuthQuery S)) rfl hRpos hbud hleaf
+      exact ih x.1.1 n' (if isAuthRecvQuery (.inr gq : Nat ⊕ AuthQuery S) then r - 1 else r)
+        (m + 1) (bud - x.2.1) x.1.2 x.2.2 (hG x.1.1) (hR x.1.1) hxB (by omega)
+        (prfMk_budget_step r _ bud x.2.1 sc x.2.2 _ rfl hRpos hbud hleaf)
 
 theorem prfMsgKeysFinishDsl_eval (S : Setup) (K : Nat) (secb : Bool) (idx : Nat) (sc : Bool)
     (hst : AuthHybridStateFixed S) (bud : Nat) (b' : Bool) (hB : AuthListsBounded K hst) :
@@ -421,27 +360,25 @@ private theorem isQueryBoundP_authRecv_of_game {S : Setup} {α : Type}
     ∀ n, IsQueryBoundP mx (fun q => SignalPqxdh.isGameQuery q = true) n →
       IsQueryBoundP mx isAuthRecvQuery n := by
   induction mx using OracleComp.inductionOn with
-  | pure _ => intro n _; exact isQueryBoundP_pure _ _ _
+  | pure _ =>
+    intro n _
+    exact isQueryBoundP_pure _ _ _
   | query_bind q k ih =>
     intro n hG
     rw [isQueryBoundP_query_bind_iff] at hG ⊢
-    refine ⟨?_, fun u => ?_⟩
-    · rcases hG.1 with h0 | hpos
-      · left; intro hr; apply h0; cases q <;> simp_all [isAuthRecvQuery, SignalPqxdh.isGameQuery]
-      · right; exact hpos
-    · have hGu := hG.2 u
-      by_cases hr : isAuthRecvQuery q
-      · have hg : SignalPqxdh.isGameQuery q = true := by
-          cases q <;> simp_all [isAuthRecvQuery, SignalPqxdh.isGameQuery]
-        simp only [hr, ↓reduceIte]
-        simp only [hg, ↓reduceIte] at hGu
-        exact ih u (n - 1) hGu
-      · simp only [hr, ↓reduceIte]
-        by_cases hg : SignalPqxdh.isGameQuery q = true
-        · simp only [hg, ↓reduceIte] at hGu
-          exact (ih u (n - 1) hGu).mono (Nat.sub_le n 1)
-        · simp only [hg] at hGu
-          exact ih u n hGu
+    have himp : isAuthRecvQuery q → SignalPqxdh.isGameQuery q = true := by
+      cases q <;> simp [isAuthRecvQuery, SignalPqxdh.isGameQuery]
+    refine ⟨hG.1.imp (fun h0 hr => h0 (himp hr)) id, fun u => ?_⟩
+    have hGu := hG.2 u
+    by_cases hr : isAuthRecvQuery q
+    · simp only [hr, himp hr, ↓reduceIte] at hGu ⊢
+      exact ih u (n - 1) hGu
+    · simp only [hr, ↓reduceIte]
+      by_cases hg : SignalPqxdh.isGameQuery q = true
+      · simp only [hg, ↓reduceIte] at hGu
+        exact (ih u (n - 1) hGu).mono (Nat.sub_le n 1)
+      · simp only [hg] at hGu
+        exact ih u n hGu
 
 private theorem isQueryBoundP_authRecv_min {S : Setup} {α : Type}
     (mx : OracleComp (unifSpec + authSpec S) α) {rem R : Nat}
@@ -463,8 +400,7 @@ private theorem prfMsgKeysInitDslK_eval (S : Setup) (K : Nat) (u : Ty.denote .un
   simp only [prfMsgKeysInitDslK, bindV, v, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
     Env.get_succ, Env.get_zero, sampleChal_index_eval, sampleChal_bool_eval,
     toDslMk_bind, toDslMk_pure]
-  refine bind_congr fun idx => bind_congr fun secb => ?_
-  rfl
+  exact bind_congr fun _ => bind_congr fun _ => rfl
 
 /-- Evaluation equivalence for `prfMsgKeysRedProg S K` on any adversary making at most `rem ≤ K`
     game queries and `S.N_recv_tot` receive queries. -/
@@ -474,9 +410,8 @@ theorem prfMsgKeysRedProg_eval_eq_of_bound (S : Setup) (K : Nat)
     (hR : IsQueryBoundP A.run isAuthRecvQuery S.N_recv_tot)
     (hK : rem ≤ K) :
     (prfMsgKeysRedProg S K).eval (fun _ => A.run) () =
-      (do
-        let idx ← embedUnifMk (RoKem.sampleIndexRange (min K S.N_sess_tot))
-        authMkReductionRun S idx A) := by
+      (do let idx ← embedUnifMk (RoKem.sampleIndexRange (min K S.N_sess_tot))
+          authMkReductionRun S idx A) := by
   change ((do
       let q ← (prfMsgKeysInitDslK S K).eval (.cons () .nil)
       let r ← (simulateQ (handlerImpl (C := authCodec S) (prfMsgKeysHandleDsl S K)) A.run).run q.2
@@ -504,8 +439,8 @@ theorem prfMsgKeysRedProg_eval_eq_of_bound (S : Setup) (K : Nat)
 theorem prfMsgKeysRedProg_eval_eq (S : Setup) (b : QueryBudget)
     (A : BoundedAdv (AuthAdversary S) b) :
     (prfMsgKeysRedProg S b.q_total).eval (fun _ => A.1.run) () =
-      (prfMsgKeysReductionAuthFixed S b A).run := by
-  exact prfMsgKeysRedProg_eval_eq_of_bound S b.q_total A.1 b.q_total
+      (prfMsgKeysReductionAuthFixed S b A).run :=
+  prfMsgKeysRedProg_eval_eq_of_bound S b.q_total A.1 b.q_total
     (SignalPqxdh.QueryBounded.auth_total A.2) (SignalPqxdh.QueryBounded.auth_recv A.2) le_rfl
 
 /-- The `ReductionDsl` `PrfMsgKeys` adversary with the same query budgets as
@@ -518,8 +453,7 @@ theorem prfMsgKeysRedProg_eval_eq (S : Setup) (b : QueryBudget)
 
 theorem prfMsgKeysDslAdv_eq (S : Setup) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     prfMsgKeysDslAdv S b A = prfMsgKeysReductionAuthFixed S b A := by
-  have h := prfMsgKeysRedProg_eval_eq S b A
-  simp only [prfMsgKeysDslAdv, h]
+  simp only [prfMsgKeysDslAdv, prfMsgKeysRedProg_eval_eq S b A]
 
 /-- Syntactic primitive-query bound for `prfMsgKeysRedProg` against `primQueryBudget`. -/
 theorem prfMsgKeysRedProg_totalPrimQueries_le_budget (S : Setup) (b : QueryBudget) :

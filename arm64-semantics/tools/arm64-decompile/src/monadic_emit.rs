@@ -4170,14 +4170,21 @@ fn emit_fuel_monadic_section(
         }
         writeln!(s).unwrap();
 
-        // Single `induction fuel` theorem for the entire SCC.
+        // Flat `Prop` structure + O(|SCC|) `induction fuel` theorem for the entire SCC
+        // (avoids right-nested `And` chains and O(|SCC|^2) `rcases` / `.2.2...1` projections).
+        let scc_eq_struct_name = format!("{}MonadicScc{}Eq", fn_name, cyclic_scc_idx);
         let scc_eq_name = format!("{}MonadicScc{}_eq", fn_name, cyclic_scc_idx);
         let run_app_base = if ctx_args.is_empty() {
             format!("{} fuel", scc_run_name)
         } else {
             format!("{} {} fuel", scc_run_name, ctx_args.join(" "))
         };
-        let mut conj_props = Vec::with_capacity(scc.len());
+        writeln!(
+            s,
+            "private structure {} (symAddr : SymId → BitVec 64) (allocaBase : AllocaId → BitVec 64) (fuel : Nat) : Prop where",
+            scc_eq_struct_name
+        )
+        .unwrap();
         for &bi in scc {
             let blk = &ir.blocks[bi];
             let mut forall_binders = Vec::with_capacity(blk.params.len());
@@ -4194,15 +4201,16 @@ fn emit_fuel_monadic_section(
                 format!("({}).blk{} {}", run_app_base, bi, p_args.join(" "))
             };
             let eq_prop = format!(
-                "(evalMonadicFuel {}IR symAddr allocaBase fuel {} {} = {})",
+                "evalMonadicFuel {}IR symAddr allocaBase fuel {} {} = {}",
                 fn_name, bi, args_list, rhs
             );
             if forall_binders.is_empty() {
-                conj_props.push(eq_prop);
+                writeln!(s, "  blk{} : {}", bi, eq_prop).unwrap();
             } else {
-                conj_props.push(format!("(∀ {}, {})", forall_binders.join(" "), eq_prop));
+                writeln!(s, "  blk{} : ∀ {}, {}", bi, forall_binders.join(" "), eq_prop).unwrap();
             }
         }
+        writeln!(s).unwrap();
 
         writeln!(
             s,
@@ -4210,37 +4218,24 @@ fn emit_fuel_monadic_section(
             scc_eq_name
         )
         .unwrap();
-        writeln!(s, "    {} := by", conj_props.join(" ∧\n    ")).unwrap();
+        writeln!(s, "    {} symAddr allocaBase fuel := by", scc_eq_struct_name).unwrap();
         writeln!(s, "  induction fuel with").unwrap();
         writeln!(s, "  | zero =>").unwrap();
-        let zero_proof = |bi: usize| -> String {
+        writeln!(s, "    exact {{").unwrap();
+        for &bi in scc {
             let n = ir.blocks[bi].params.len();
             if n == 0 {
-                "rfl".to_string()
+                writeln!(s, "      blk{} := rfl", bi).unwrap();
             } else {
-                format!("fun {} => rfl", vec!["_"; n].join(" "))
+                writeln!(s, "      blk{} := fun {} => rfl", bi, vec!["_"; n].join(" ")).unwrap();
             }
-        };
-        if scc.len() == 1 {
-            writeln!(s, "    exact {}", zero_proof(scc[0])).unwrap();
-        } else {
-            let mut term = zero_proof(*scc.last().unwrap());
-            for &bi in scc[..scc.len() - 1].iter().rev() {
-                term = format!("⟨{}, {}⟩", zero_proof(bi), term);
-            }
-            writeln!(s, "    exact {}", term).unwrap();
         }
+        writeln!(s, "    }}").unwrap();
 
         writeln!(s, "  | succ fuel ih =>").unwrap();
-        if scc.len() == 1 {
-            writeln!(s, "    have ih_{} := ih", scc[0]).unwrap();
-        } else {
-            let names: Vec<String> = scc.iter().map(|bi| format!("ih_{}", bi)).collect();
-            writeln!(s, "    rcases ih with ⟨{}⟩", names.join(", ")).unwrap();
-        }
         let fmt_ih_arg = |tgt: usize| -> String {
             if scc_set.contains(&tgt) {
-                format!("ih_{}", tgt)
+                format!("ih.blk{}", tgt)
             } else {
                 let n = ir.blocks[tgt].params.len();
                 let mut q_names = Vec::with_capacity(n);
@@ -4304,19 +4299,14 @@ fn emit_fuel_monadic_section(
                 format!("fun {} => {}", p_names.join(" "), parts.join(" "))
             }
         };
-        if scc.len() == 1 {
-            writeln!(s, "    exact {}", fmt_step_eq_app(scc[0])).unwrap();
-        } else {
-            let mut term = fmt_step_eq_app(*scc.last().unwrap());
-            for &bi in scc[..scc.len() - 1].iter().rev() {
-                term = format!("⟨{}, {}⟩", fmt_step_eq_app(bi), term);
-            }
-            writeln!(s, "    exact {}", term).unwrap();
+        writeln!(s, "    exact {{").unwrap();
+        for &bi in scc {
+            writeln!(s, "      blk{} := {}", bi, fmt_step_eq_app(bi)).unwrap();
         }
-        writeln!(s).unwrap();
+        writeln!(s, "    }}\n").unwrap();
 
         // Project individual `theorem <fn>MonadicFuelBlk<i>_eq`.
-        for (idx_in_scc, &bi) in scc.iter().enumerate() {
+        for &bi in scc {
             let blk = &ir.blocks[bi];
             let mut thm_binders = vec![
                 "(symAddr : SymId → BitVec 64)".to_string(),
@@ -4333,15 +4323,7 @@ fn emit_fuel_monadic_section(
                 p_args.push(pname);
             }
             let args_list = fmt_val_list(&blk.params, "p");
-            let mut proj = format!("({} symAddr allocaBase fuel)", scc_eq_name);
-            if scc.len() > 1 {
-                for _ in 0..idx_in_scc {
-                    proj = format!("{}.2", proj);
-                }
-                if idx_in_scc + 1 < scc.len() {
-                    proj = format!("{}.1", proj);
-                }
-            }
+            let proj = format!("({} symAddr allocaBase fuel).blk{}", scc_eq_name, bi);
             writeln!(
                 s,
                 "theorem {}MonadicFuelBlk{}_eq {} :",
@@ -5172,5 +5154,97 @@ mod tests {
                 )
             });
         assert!(dsimp_pos > 0);
+    }
+
+    #[test]
+    fn multi_block_cyclic_scc_emits_flat_eq_structure_without_rcases() {
+        let ir = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64, ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![1, 0],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![
+                        Op::Pure(PureOp::Const64(0), vec![]),
+                        Op::Pure(PureOp::SubFlags64, vec![2, 0]),
+                    ],
+                    term: Term::CondBr {
+                        cond: Cond::Flags(crate::decode::CondCode::EQ, 0),
+                        t_bid: 3,
+                        t_args: vec![2],
+                        f_bid: 2,
+                        f_args: vec![3, 2],
+                    },
+                },
+                BasicBlock {
+                    id: 2,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![
+                        Op::Store {
+                            width: crate::decode::MemWidth::X64,
+                            addr: 1,
+                            val: 0,
+                        },
+                        Op::Pure(PureOp::Const64(1), vec![]),
+                        Op::Pure(PureOp::Add64, vec![2, 0]),
+                    ],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0, 2],
+                    },
+                },
+                BasicBlock {
+                    id: 3,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+        let out = emit_monadic_section_with_sharding("sccFlat", &ir, &DwarfHints::default(), false)
+            .unwrap();
+        assert!(
+            out.code.contains(
+                "private structure sccFlatMonadicScc0Eq (symAddr : SymId → BitVec 64) (allocaBase : AllocaId → BitVec 64) (fuel : Nat) : Prop where"
+            ),
+            "expected flat Prop structure for cyclic SCC:\n{}",
+            out.code
+        );
+        assert!(out.code.contains("  blk1 : ∀"), "expected blk1 field:\n{}", out.code);
+        assert!(out.code.contains("  blk2 : ∀"), "expected blk2 field:\n{}", out.code);
+        assert!(out.code.contains("ih.blk1"), "expected ih.blk1 reference:\n{}", out.code);
+        assert!(out.code.contains("ih.blk2"), "expected ih.blk2 reference:\n{}", out.code);
+        assert!(
+            out.code.contains("(sccFlatMonadicScc0_eq symAddr allocaBase fuel).blk1"),
+            "expected direct .blk1 projection:\n{}",
+            out.code
+        );
+        assert!(
+            out.code.contains("(sccFlatMonadicScc0_eq symAddr allocaBase fuel).blk2"),
+            "expected direct .blk2 projection:\n{}",
+            out.code
+        );
+        assert!(
+            !out.code.contains("rcases ih with"),
+            "must not emit O(N^2) rcases ih destructuring:\n{}",
+            out.code
+        );
+        assert!(
+            !out.code.contains("sccFlatMonadicScc0_eq symAddr allocaBase fuel).2"),
+            "must not emit nested .2 tuple projections:\n{}",
+            out.code
+        );
     }
 }

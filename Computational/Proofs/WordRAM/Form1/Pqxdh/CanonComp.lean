@@ -16,38 +16,20 @@ public import Computational.Proofs.WordRAM.Compile.PqMFSampR  -- proof-setup: al
 public import Computational.Proofs.WordRAM.Compile.PqBlobOps  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Form1.NativeCodecsLawful
 import Computational.Proofs.SignalPqxdh.Security.SaltKey
-import LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs
+import LibsignalBinary.UntrustedSpecs.Crypto.Hkdf
+import ProofLib.Solvers
 
 /-!
 # Canonical PQXDH `WireSec` retracts, argument-relativized `PrimOKCOn`, and `Comp` normalizers
 
-Untrusted, proof-side only (L3).
-
-Closes the `hdec` (`ofQ (toQ g x) = ⟨g, x⟩`) obligation of `Native.PqQuerySer.primOKC` across all
-four PQXDH pull-back wire interfaces (`pqAuthPrimIface`, `pqAuthSigAndDdhIface`, `pqPrfMkIface`,
-`pqPrfHmacIface`) and all ten PQXDH `KeyInd` / `Auth` reductions:
-
-1. **Argument-relativized query compilation (`PrimOKCOn`, `QueriesArgIn`, `QueryCodeOKArgOn`)**:
-   In `CompGen.genC_prim`, the primitive block `gP` is entered solely at `x = e.eval ρ`, so
-   `QueryGN.queryPrimOKN` only needs `BitCodec.decode (BitCodec.encode ⟨g, x⟩) = some (⟨g, x⟩, [])`
-   on arguments `x` satisfying a static predicate `U g x` (`QueriesArgIn U cm`). This handles
-   `pqPrfMkIface` at tag `.inr 32`, whose domain `Option Bytes` contains non-canonical salts
-   (`none`, `some []`) outside the image of `ofQ` even after normalizing `.query` arguments to
-   32-byte `some v.toList`.
-2. **Width-configured `WireSec` instances (`CanonWidths`, `tightWidths`, `pq*WireSecW`)**:
-   `AtomicPureOp` has widening `pbytesWiden w d : PB w → PB (w + d)` (`eval = id`) but no
-   non-truncating narrowing `PB m → PB 1`, while `FirstMsgPTag` separates input (`dom`) and output
-   (`cod`) `ℕ+` indices into disjoint slots. `authPTagOfPrimW W` chooses canonical `dom` and `cod`
-   indices (`tightWidths`: the exact repo maxima/minima across all ten reductions, keeping
-   `prfHmac` within `1× stepCostBudgetRAM`), sharing the exact same `toQ` and `ansFwd` as
-   `WireIso.pq*WireSec` so `PqQuerySer` and `BridgeCompatJ` carry over unchanged.
-3. **Closed `QueryCodeOKOn` / `QueryCodeOKArgOn` theorems** (`pqAuthPrim_queryCodeOKOn`,
-   `pqAuthSigDdh_queryCodeOKOn`, `pqPrfMk_queryCodeOKArgOn`, `pqPrfHmac_queryCodeOKOn`) plus
-   `reSampI` transfers (`ansBridgeReSamp`, `querySerReSamp`).
-4. **Canonical `Comp` / reduction normalizers** (`canonAuthPrimC/R/R2`, `canonAuthSigDdhC/R`,
-   `canonPrfMkC/R`, `canonPrfHmacC/R`) preserving `.eval` (unconditionally for `mk` via
-   `EffSalt.fit32`), `compOpsB pqMFOpB`, `compOpsB (opBlobB L)`, `queries` / `nq`, and establishing
-   `QueriesIn` / `QueriesArgIn` unconditionally.
+Untrusted, proof-side only (L3). Supplies:
+1. Argument-relativized query compilation (`QueriesArgIn`, `PrimOKCOn`, `genC_primOn`,
+   `QueryCodeOKArgOn`, `queryPrimOKN_on_tag`, `queryPrimOKN_on`).
+2. Generic `WireSec` retract decoding (`decode_encode_of_retract`, `pqQuerySer_queryCodeOKOn`)
+   and `reSampI` transfers (`ansBridgeReSamp`, `querySerReSamp`).
+3. Width-configured `WireSec` instances (`CanonWidths`, `tightWidths`, `pq*WireSecW`).
+4. Canonical `Comp` / reduction normalizers (`canonAuthPrimC/R/R2`, `canonAuthSigDdhC/R`,
+   `canonPrfMkC/R`, `canonPrfHmacC/R`) preserving `.eval`, `compOpsB pqMFOpB`, and `queries`.
 -/
 
 public section
@@ -57,52 +39,41 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp
 
 open OracleComp OracleSpec
-open _root_.MainSecurity (BitCodec LawfulBitCodec TargetWireBridge RAMMacros RAMProgram RAMCfg
-  RAMInstr Fits wordsFor packBits writeWords)
+open _root_.MainSecurity (BitCodec LawfulBitCodec RAMMacros RAMProgram RAMCfg RAMInstr Fits
+  wordsFor packBits writeWords)
 open _root_.MainSecurity.RAMBound (unifBridge unifAssocBridge)
 open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface GameCodec CostedReduction
-  TwoStageCostedReduction Mid AtomicPureOp pqAtomicSig pqAtomicOps PTag PB
-  iterM findML anyML mapML consumeFirstML foldML handlerImpl runFuel)
-open _root_.SignalPqxdh (Bytes PrimQuery primSpec PrimBaseSpec SigQuery DdhQuery sigAndDdhSpec
-  PrfMsgKeysQuery prfMsgKeysSpec PrfHmacQuery prfHmacSpec effectiveHkdfSaltBytes)
-open _root_.SignalPqxdh.NativeCodecs (instBitCodecPrimQuery instBitCodecPrimSigma
-  instBitCodecSigQuery instBitCodecSigSigma instBitCodecDdhSigma instBitCodecPrfMsgKeysQuery
-  instBitCodecPrfMsgKeysSigma instBitCodecPrfHmacQuery instBitCodecPrfHmacSigma)
+  TwoStageCostedReduction Mid AtomicPureOp pqAtomicSig pqAtomicOps PB handlerImpl runFuel)
+open _root_.SignalPqxdh (Bytes PrimQuery primSpec PrimBaseSpec sigAndDdhSpec prfMsgKeysSpec
+  prfHmacSpec effectiveHkdfSaltBytes)
 open _root_.SignalPqxdh.Costed (ChallengerOracle pqAuthChalIface msgKeysT msgKeysV msgKeysOfV
   FirstMsgPTag AuthPTag pqAuthPrimIface sigAndDdhOracle saltKeyEnc msgKeyPrfOracle hmacPrfOracle
   pqAuthSigAndDdhIface pqPrfMkIface pqPrfHmacIface)
-open _root_.SignalPqxdh.Security (saltKeyB_toList_some saltKeyB_toList_none)
+open _root_.SignalPqxdh.Security (saltKeyB_toList_some)
 open Computational.Proofs.WordRAM.RamLib.Run (obind runIn)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt BlockSpec)
 open Computational.Proofs.WordRAM.RamLib.Instr (queryCfg queryOK queryIn)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_spec packBits_length
+  packBits_length_le)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Slots FrameDiscipline
-  wireSpec wireEval AnsPred guardRun wireEvalA gsupp EnvFitsW)
+  wireSpec wireEval AnsPred guardRun wireEvalA gsupp)
 open Computational.Proofs.WordRAM.Compile.Phase (regX regC regT fits_mono)
 open Computational.Proofs.WordRAM.Compile.Prims (execs straight_spec loadSlot storeSlot)
 open Computational.Proofs.WordRAM.Compile.Spec (FramePre compFitsW)
-open Computational.Proofs.WordRAM.Compile.SpecG (JSpec CompOKG CompOKGAt CompOKG_ret CompOKG_ret_of
-  AGuardOK guardRun_obind guardRun_pure obind_pure_comp wireEvalA_bind wireEvalA_ret gsupp_bind
-  gsupp_ret)
+open Computational.Proofs.WordRAM.Compile.SpecG (JSpec CompOKG CompOKGAt CompOKG_ret_of AGuardOK
+  guardRun_obind guardRun_pure obind_pure_comp wireEvalA_bind wireEvalA_ret gsupp_bind)
 open Computational.Proofs.WordRAM.Compile.Compose (Mid FramePre.mono_head pre_of_mid straight_det
   FinPost FinPost.discipline)
 open Computational.Proofs.WordRAM.Compile.Templates.Scalar (copyFin copyFin_length)
 open Computational.Proofs.WordRAM.Compile.Templates.Common (det_seq block_mono)
 open Computational.Proofs.WordRAM.Compile.Templates.Comp (fits_bind bind_keyK bind_keyC)
-open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK ExtCode blockAt_cast)
-open Computational.Proofs.WordRAM.Compile.ExprCompileOn (ExtOKOn compileExpr_okOn)
+open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK blockAt_cast)
 open Computational.Proofs.WordRAM.Compile.CompGen (PrimOKC codePrim CompOKG.congr
-  eq_of_mem_gsupp_ret genC_ite genC_caseOpt genC_caseSum genC_sample)
-open Computational.Proofs.WordRAM.Compile.CompCompile (GenOKC CompXB compileComp compLen compReq
-  genC_bind)
-open Computational.Proofs.WordRAM.Compile.CompIter (genC_iter)
-open Computational.Proofs.WordRAM.Compile.CompLoops (genC_findM genC_anyM)
-open Computational.Proofs.WordRAM.Compile.CompFoldM (genC_foldM)
+  eq_of_mem_gsupp_ret)
+open Computational.Proofs.WordRAM.Compile.CompCompile (GenOKC)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueryCodeOKOn)
-open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (exprOpsB compOpsB redOpsB
-  compOps_of_compOpsB redOps_of_redOpsB)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (SampCode SampCodeOK QueryCode
-  CompMapCfmCode CompMapCfmOK asmExtCodeC concreteCompMapCfmCode concreteCompMapCfmCode_ok)
+open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (exprOpsB compOpsB)
+open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.Codec (SerFOK SerFPost)
 open Computational.Proofs.WordRAM.Compile.QueryG (regD regQ qSeg1 qSeg1_exec qSeg1_safe qSeg1_length
   TailPre TailPost envHead envHead_cons qEnc aEnc guardRun_queryThen mem_gsupp_query framePre_head
@@ -111,29 +82,13 @@ open Computational.Proofs.WordRAM.Compile.QueryG (regD regQ qSeg1 qSeg1_exec qSe
 open Computational.Proofs.WordRAM.Compile.QueryGN (DesFOKN qSeg3N codeQueryN codeQueryN_length
   queryTailN)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (pqLenGuardBlk pqLenGuardBlk_length)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps CompOps RedOps dslExprSize
-  dslCompSize)
-open Computational.Proofs.WordRAM.Compile.CompileSim (RedGenOK1)
-open Computational.Proofs.WordRAM.Compile.CompileSim2 (RedGenOK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampC)
-open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampCodeR atomicSampCodeR_ok35')
-open Computational.Proofs.WordRAM.Compile.PqSampR (pqSampR)
-open Computational.Proofs.WordRAM.Compile.PqMFTable (pqEMF pqMFOpB pqEMF_extOKOn_opB)
-open Computational.Proofs.WordRAM.Compile.PqMFSampR (RedOps2 redOps2B redOps2_of_redOps2B
-  gen_of_asmOpsOn gen2_of_asmOpsOn)
+open Computational.Proofs.WordRAM.Compile.PqMFTable (pqMFOpB)
 open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
 open Computational.Proofs.WordRAM.Compile.CompileSim2On (RedQueriesIn2)
-open Computational.Proofs.WordRAM.Compile.PqBlobOps (opBlobB)
 open Computational.Proofs.WordRAM.Native.Layout (layEnc)
-open Computational.Proofs.WordRAM.Native.DesSlope (ndesSlopeTD ndesSlopeTD_mono)
-open Computational.Proofs.WordRAM.Native.PqAnsBridge (PqIfaceAnsBridge pqAuthPrimAnsBridge
-  pqAuthSigDdhAnsBridge pqPrfMkAnsBridge pqPrfHmacAnsBridge)
-open Computational.Proofs.WordRAM.Native.SerI (serKeepN_regFp_regQ)
-open Computational.Proofs.WordRAM.Native.PqQuerySer (PqIfaceQuerySer
-  pqAuthPrimQuerySer pqAuthSigDdhQuerySer pqPrfMkQuerySer pqPrfHmacQuerySer)
-open Computational.Proofs.WordRAM.Form1.NativeCodecsLawful (lawful_prim_domain
-  lawful_primSigDdh_domain lawful_primPrfMsgKeys_domain lawful_primPrfHmac_domain)
+open Computational.Proofs.WordRAM.Native.PqAnsBridge (PqIfaceAnsBridge)
+open Computational.Proofs.WordRAM.Native.PqQuerySer (PqIfaceQuerySer)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.WireIso (WireSec authPTagAnsFwd authPTag_fwd_back
   effectiveHkdfSaltBytes_some_toList)
 open Computational.Proofs.WordRAM.Session.LiftCompileJ (BridgeCompatJ)
@@ -147,70 +102,47 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 /-- Every `.query g e` node of `cm` evaluates its argument inside `U g` at every environment. -/
 @[expose] def QueriesArgIn (U : (g : I.Tag) → (I.dom g).denote → Prop) :
     {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → Prop
-  | _, _, .ret _ => True
-  | _, _, .bind c k => QueriesArgIn U c ∧ QueriesArgIn U k
-  | _, _, .ite _ c d => QueriesArgIn U c ∧ QueriesArgIn U d
-  | _, _, .caseOpt _ n s => QueriesArgIn U n ∧ QueriesArgIn U s
-  | _, _, .caseSum _ l r => QueriesArgIn U l ∧ QueriesArgIn U r
-  | _, _, .sample _ _ => True
+  | _, _, .ret _ | _, _, .sample _ _ => True
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
+      QueriesArgIn U c ∧ QueriesArgIn U k
   | _, _, .query g e => ∀ ρ, U g (e.eval ρ)
-  | _, _, .iter _ _ body => QueriesArgIn U body
-  | _, _, .findM _ _ p => QueriesArgIn U p
-  | _, _, .anyM _ _ p => QueriesArgIn U p
-  | _, _, .mapM _ _ f => QueriesArgIn U f
-  | _, _, .consumeFirstM _ _ p _ => QueriesArgIn U p
-  | _, _, .foldM _ _ _ f => QueriesArgIn U f
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => QueriesArgIn U b
 
 theorem QueriesArgIn.of_queriesIn {V : I.Tag → Prop} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t),
-      QueriesIn V cm → QueriesArgIn (fun g _ => V g) cm
-  | _, _, .ret _, _ => trivial
-  | _, _, .bind c k, h => ⟨QueriesArgIn.of_queriesIn c h.1, QueriesArgIn.of_queriesIn k h.2⟩
-  | _, _, .ite _ c d, h => ⟨QueriesArgIn.of_queriesIn c h.1, QueriesArgIn.of_queriesIn d h.2⟩
-  | _, _, .caseOpt _ n s, h => ⟨QueriesArgIn.of_queriesIn n h.1, QueriesArgIn.of_queriesIn s h.2⟩
-  | _, _, .caseSum _ l r, h => ⟨QueriesArgIn.of_queriesIn l h.1, QueriesArgIn.of_queriesIn r h.2⟩
-  | _, _, .sample _ _, _ => trivial
-  | _, _, .query _ _, h => fun _ => h
-  | _, _, .iter _ _ body, h => QueriesArgIn.of_queriesIn body h
-  | _, _, .findM _ _ p, h => QueriesArgIn.of_queriesIn p h
-  | _, _, .anyM _ _ p, h => QueriesArgIn.of_queriesIn p h
-  | _, _, .mapM _ _ f, h => QueriesArgIn.of_queriesIn f h
-  | _, _, .consumeFirstM _ _ p _, h => QueriesArgIn.of_queriesIn p h
-  | _, _, .foldM _ _ _ f, h => QueriesArgIn.of_queriesIn f h
+      QueriesIn V cm → QueriesArgIn (fun g _ => V g) cm := by
+  intro Γ t cm
+  induction cm with
+  | ret _ | sample _ _ => intro _; trivial
+  | query _ _ => intro h _; exact h
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      intro h; exact ⟨ih1 h.1, ih2 h.2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 theorem QueriesArgIn.mono {U V : (g : I.Tag) → (I.dom g).denote → Prop}
     (hUV : ∀ g x, U g x → V g x) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t), QueriesArgIn U cm → QueriesArgIn V cm
-  | _, _, .ret _, _ => trivial
-  | _, _, .bind c k, h => ⟨QueriesArgIn.mono hUV c h.1, QueriesArgIn.mono hUV k h.2⟩
-  | _, _, .ite _ c d, h => ⟨QueriesArgIn.mono hUV c h.1, QueriesArgIn.mono hUV d h.2⟩
-  | _, _, .caseOpt _ n s, h => ⟨QueriesArgIn.mono hUV n h.1, QueriesArgIn.mono hUV s h.2⟩
-  | _, _, .caseSum _ l r, h => ⟨QueriesArgIn.mono hUV l h.1, QueriesArgIn.mono hUV r h.2⟩
-  | _, _, .sample _ _, _ => trivial
-  | _, _, .query g e, h => fun ρ => hUV g (e.eval ρ) (h ρ)
-  | _, _, .iter _ _ body, h => QueriesArgIn.mono hUV body h
-  | _, _, .findM _ _ p, h => QueriesArgIn.mono hUV p h
-  | _, _, .anyM _ _ p, h => QueriesArgIn.mono hUV p h
-  | _, _, .mapM _ _ f, h => QueriesArgIn.mono hUV f h
-  | _, _, .consumeFirstM _ _ p _, h => QueriesArgIn.mono hUV p h
-  | _, _, .foldM _ _ _ f, h => QueriesArgIn.mono hUV f h
+    ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t), QueriesArgIn U cm → QueriesArgIn V cm := by
+  intro Γ t cm
+  induction cm with
+  | ret _ | sample _ _ => intro _; trivial
+  | query g e => intro h ρ; exact hUV g (e.eval ρ) (h ρ)
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      intro h; exact ⟨ih1 h.1, ih2 h.2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 theorem queriesArgIn_reSampC (f : SampFn I) {U : (g : I.Tag) → (I.dom g).denote → Prop} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t),
-      QueriesArgIn (I := reSampI I f) U (reSampC f cm) ↔ QueriesArgIn U cm
-  | _, _, .ret _ => Iff.rfl
-  | _, _, .bind c k => and_congr (queriesArgIn_reSampC f c) (queriesArgIn_reSampC f k)
-  | _, _, .ite _ c d => and_congr (queriesArgIn_reSampC f c) (queriesArgIn_reSampC f d)
-  | _, _, .caseOpt _ n s => and_congr (queriesArgIn_reSampC f n) (queriesArgIn_reSampC f s)
-  | _, _, .caseSum _ l r => and_congr (queriesArgIn_reSampC f l) (queriesArgIn_reSampC f r)
-  | _, _, .sample _ _ => Iff.rfl
-  | _, _, .query _ _ => Iff.rfl
-  | _, _, .iter _ _ body => queriesArgIn_reSampC f body
-  | _, _, .findM _ _ p => queriesArgIn_reSampC f p
-  | _, _, .anyM _ _ p => queriesArgIn_reSampC f p
-  | _, _, .mapM _ _ g => queriesArgIn_reSampC f g
-  | _, _, .consumeFirstM _ _ p _ => queriesArgIn_reSampC f p
-  | _, _, .foldM _ _ _ g => queriesArgIn_reSampC f g
+      QueriesArgIn (I := reSampI I f) U (reSampC f cm) ↔ QueriesArgIn U cm := by
+  intro Γ t cm
+  induction cm with
+  | ret _ | sample _ _ | query _ _ => exact Iff.rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact and_congr ih1 ih2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 /-- `QueriesArgIn U` for all three programs of a single-stage reduction. -/
 structure RedQueriesArgIn {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
@@ -235,11 +167,9 @@ section Compiled
 
 variable [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-  {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I}
-  {B : Nat}
+  {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {B : Nat}
 
-/-- **Argument-relativized primitive block hypothesis**: as `CompGen.PrimOKC`, requiring
-`CompOKGAt` only on head arguments `x` satisfying `Q x`. -/
+/-- Argument-relativized primitive block hypothesis: `CompOKGAt` on head arguments `Q x`. -/
 @[expose] def PrimOKCOn {d u : Ty S} (Q : d.denote → Prop) (w : Nat) (M : RAMMacros)
     (enc : (b : S.Base) → S.den b → List Bool) (A : AnsPred I) (g : Gen) (len req : Nat)
     (cmP : (Δ : List (Ty S)) → Comp O I (d :: Δ) u) (Y : d.denote → Nat) : Prop :=
@@ -267,16 +197,15 @@ theorem PrimOKCOn.mono_time {d u : Ty S} {Q : d.denote → Prop} {g : Gen} {len 
   obtain ⟨time, hb, ok⟩ := hΔ Δ
   exact ⟨time, fun x ρ => le_trans (hb x ρ) (hY x), ok⟩
 
-/-- **Argument-relativized `genC_prim`**: since `gE` deterministically evaluates `e.eval ρ` into
-slot `dst + 1`, `gP` is entered solely at head value `e.eval ρ` (`hQ ρ : Q (e.eval ρ)`). -/
+/-- Argument-relativized `genC_prim`: `gP` is entered solely at `e.eval ρ` (`hQ ρ`). -/
 theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e : Expr O Γ d)
     (cmP : (Δ : List (Ty S)) → Comp O I (d :: Δ) u) (cm : Comp O I Γ u) {gE gP : Gen}
     {lE rE lP rP : Nat} {XE X : Env Γ → Nat} {Y : d.denote → Nat}
     (hE : GenOK w M enc B gE lE rE XE e) (hP : PrimOKCOn Q w M enc A gP lP rP cmP Y)
     (hQ : ∀ ρ, Q (e.eval ρ))
     (hW : ∀ ρ, wireEval (Comp.bind (Comp.ret e) (cmP Γ)) ρ = wireEval cm ρ)
-    (hfit : ∀ ρ, EnvFitsW w enc ρ → compFitsW w enc A cm ρ →
-      compFitsW w enc A (Comp.bind (Comp.ret e) (cmP Γ)) ρ)
+    (hfit : ∀ ρ, Computational.Proofs.WordRAM.Compile.Interface.EnvFitsW w enc ρ →
+      compFitsW w enc A cm ρ → compFitsW w enc A (Comp.bind (Comp.ret e) (cmP Γ)) ρ)
     (hX : ∀ ρ, B * e.cost + XE ρ + Y (e.eval ρ) + 6 ≤ B * cm.cost + X ρ) :
     GenOKC w M enc A B (codePrim gE lE gP) (lE + lP + 6) (max 3 (max (rE + 1) (rP + 2))) X cm := by
   obtain ⟨hlE, tE, hbE, okE⟩ := hE
@@ -285,8 +214,7 @@ theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e :
   refine ⟨fun offs dst o => by simp [codePrim, hlE, hlP, copyFin_length]; omega,
     fun ρ => tE ρ + tP (.cons (e.eval ρ) ρ) + 6, fun ρ => ?_, ?_⟩
   · have := hbE ρ; have := hbP (e.eval ρ) ρ; have := hX ρ
-    show tE ρ + tP (.cons (e.eval ρ) ρ) + 6 ≤ B * cm.cost + X ρ
-    omega
+    show tE ρ + tP (.cons (e.eval ρ) ρ) + 6 ≤ B * cm.cost + X ρ; bound_solve
   intro p offs dst room o hr hblk
   simp only [codePrim] at hblk
   have hE' := hblk.left.left
@@ -305,14 +233,11 @@ theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e :
   refine ⟨fun c₀ => obind (pure (some (e.eval ρ, gE0 c₀))) (fun ac => G ac.2), fun c₀ => ?_, ?_⟩
   · have hob : obind (pure (some (e.eval ρ, gE0 c₀))) (fun ac => G ac.2) = G (gE0 c₀) := by
       simp [obind]
-    dsimp only
-    rw [hob]
-    dsimp only [G]
+    dsimp only; rw [hob]; dsimp only [G]
     rw [guardRun_obind]
     simp only [guardRun_pure, obind_pure_comp, Functor.map_map, Option.map_map]
     change Option.map Prod.fst <$> guardRun I A (Fk0 (gE0 c₀)) = _
-    rw [hFk0.1 (gE0 c₀), wireEvalA_bind, wireEvalA_ret]
-    simp [obind]
+    rw [hFk0.1 (gE0 c₀), wireEvalA_bind, wireEvalA_ret]; simp [obind]
   · have hS := straight_det (spec := wireSpec I) (w := w) (M := M) fin hfin
     rw [copyFin_length] at hS
     have hBC : JSpec (spec := wireSpec I) w M p (o + lE) (lP + 6)
@@ -326,7 +251,7 @@ theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e :
         (tE ρ + (tP (.cons (e.eval ρ) ρ) + 6)) c₀ ∧
         compFitsW w enc A (Comp.bind (Comp.ret e) (cmP Γ)) ρ)
       (fun c₀ h => ⟨FramePre.mono_head (pre_of_mid (dst' := dst + 1) (room' := room - 1) h.1
-        (Mid.refl dst room c₀) (Nat.zero_le _) (by omega) (by omega)) (by omega),
+        (Mid.refl dst room c₀) (Nat.zero_le _) (by omega) (by omega)) (by bound_solve),
         (fits_bind.1 h.2).1⟩)
       (fun _ _ _ _ h => h) le_rfl
     have hAll := JSpec.bind hA (fun _ => hBC) (fun c₀ a c₁ _ h _ ⟨hdc, hga⟩ => by
@@ -334,8 +259,8 @@ theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e :
       have hv := (fits_bind.1 h.2).2 (e.eval ρ) hga
       exact ⟨bind_keyK (by omega) (by omega) h.1 hdc hv.1, hv.2⟩)
     rw [show lE + (lP + 6) = lE + lP + 6 by omega] at hAll
-    refine hAll.mono (fun c₀ h => by dsimp only at h; exact ⟨FramePre.mono_head h.1 (by omega), h.2⟩) ?_
-      (by dsimp only; omega)
+    refine hAll.mono (fun c₀ h => by dsimp only at h; exact ⟨FramePre.mono_head h.1 (by omega), h.2⟩)
+      ?_ (by dsimp only; omega)
     rintro c₀ v c₃ ⟨hP0, hfit0⟩ ⟨a, c₁, -, ⟨hdc, hga⟩, -, v', c₂, -, ⟨hdk, hgv⟩, -, rfl, rfl, -⟩
     dsimp only at hP0 ⊢
     obtain rfl := eq_of_mem_gsupp_ret hga
@@ -346,23 +271,6 @@ theorem genC_primOn {Γ : List (Ty S)} {d u : Ty S} {Q : d.denote → Prop} (e :
     have hm2 := (Mid.ofDisc hdk).widen (dst := dst) (room := room) (by omega) (by omega)
     exact ⟨FinPost.discipline (hm1.trans hm2) (by omega) hfp (by rw [copyFin_length]),
       gsupp_bind A hga hgv⟩
-
-theorem genC_queryAtOn {Γ : List (Ty S)} (g : I.Tag) {Q : (I.dom g).denote → Prop}
-    (e : Expr O Γ (I.dom g)) {ge : Gen} {le re : Nat} {Xe : Env Γ → Nat} {gQ : Gen} {lQ rQ : Nat}
-    {XQ : (I.dom g).denote → Nat}
-    (hP : PrimOKCOn (O := O) Q w M enc A gQ lQ rQ (fun _ => Comp.query g (.var .zero))
-      (fun x => B * I.qCost g + XQ x))
-    (hQ : ∀ ρ, Q (e.eval ρ))
-    (hE : GenOK w M enc B ge le re Xe e) :
-    GenOKC w M enc A B (codePrim ge le gQ) (le + lQ + 6) (max 3 (max (re + 1) (rQ + 2)))
-      (fun ρ => Xe ρ + (XQ (e.eval ρ) + 6)) (Comp.query g e) := by
-  refine genC_primOn e (fun _ => Comp.query g (.var .zero)) _ hE hP hQ
-    (fun ρ => by simp only [wireEval, Expr.eval]; rfl) ?_
-    (fun ρ => by simp only [Comp.cost, Nat.mul_add]; omega)
-  intro ρ he ⟨hx, hs⟩
-  refine ⟨hx, fun x hxs => ?_⟩
-  obtain rfl := eq_of_mem_gsupp_ret hxs
-  exact ⟨exprFitsW_val w enc e ρ he hx, trivial, hs⟩
 
 /-- `QueryCodeOK` relativized to `(tag, argument)` pairs satisfying `U g x`. -/
 @[expose] def QueryCodeOKArgOn (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
@@ -375,94 +283,14 @@ theorem QueryCodeOKOn.toArgOn {U : I.Tag → Prop} {qc : QueryCode I}
     (hlen : ∀ g offs dst o, (qc.gQ g offs dst o).length = qc.lQ g)
     (h : QueryCodeOKOn (O := O) w M enc A B U qc) :
     QueryCodeOKArgOn (O := O) w M enc A B (fun g _ => U g) qc := by
-  intro g
-  by_cases hg : U g
+  intro g; by_cases hg : U g
   · exact PrimOKC.toOn (h g hg)
   · exact ⟨hlen g, fun _ => ⟨fun _ => 0, fun _ _ => Nat.zero_le _,
       fun _ _ _ _ _ _ _ _ hx => absurd hx hg⟩⟩
 
-/-- **Op- and argument-relativized `asmCompileComp_ok`.** -/
-theorem asmCompileComp_ok_ops_argOn {P : O.Op → Prop}
-    (E : ExtCode O) (sc : SampCode I) (qc : QueryCode I) (mc : CompMapCfmCode)
-    (U : (g : I.Tag) → (I.dom g).denote → Prop) (hE : ExtOKOn P w M enc B E)
-    (hsc : SampCodeOK (O := O) w M enc A B sc)
-    (hqc : QueryCodeOKArgOn (O := O) w M enc A B U qc)
-    (hmc : CompMapCfmOK (O := O) w M enc A B mc) (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B)
-    {Γ : List (Ty S)} {t : Ty S} {cm : Comp O I Γ t} {X : Env Γ → Nat}
-    (hX : CompXB A E (asmExtCodeC sc qc mc) cm X) (hU : QueriesArgIn U cm) (hO : CompOps P cm) :
-    GenOKC w M enc A B (compileComp w E (asmExtCodeC sc qc mc) cm)
-      (compLen E (asmExtCodeC sc qc mc) cm) (compReq E (asmExtCodeC sc qc mc) cm) X cm := by
-  have hExpr := fun {Γ' : List (Ty S)} {t' : Ty S} (e : Expr O Γ' t') (he : ExprOps P e) =>
-    compileExpr_okOn (M := M) (enc := enc) E hE hB hw e he
-  revert hU hO
-  induction hX with
-  | ret e X h =>
-    intro _ hO
-    obtain ⟨hl, time, hb, ok⟩ := hExpr e hO
-    refine ⟨hl, time, fun ρ => ?_, fun p offs dst room o hr hblk =>
-      CompOKG_ret e (ok p offs dst room o hr hblk)⟩
-    have := hb ρ; have := h ρ
-    simp only [Comp.cost, Nat.mul_add, Nat.mul_one]
-    omega
-  | bind c k Xc Xk X _ _ h ihc ihk =>
-    intro hU hO
-    exact genC_bind c k (ihc hU.1 hO.1) (ihk hU.2 hO.2) h (by omega)
-  | ite b c d Xc Xd X _ _ h ihc ihd =>
-    intro hU hO
-    exact (genC_ite b c d (hExpr b hO.1) (ihc hU.1 hO.2.1) (ihd hU.2 hO.2.2) (by omega)).mono_X h
-  | caseOpt e n s Xn Xs X _ _ h ihn ihs =>
-    intro hU hO
-    exact (genC_caseOpt e n s (hExpr e hO.1) (ihn hU.1 hO.2.1) (ihs hU.2 hO.2.2)
-      (by omega)).mono_X h
-  | caseSum e l r Xl Xr X _ _ h ihl ihr =>
-    intro hU hO
-    exact (genC_caseSum e l r (hExpr e hO.1) (ihl hU.1 hO.2.1) (ihr hU.2 hO.2.2)
-      (by omega)).mono_X h
-  | sample s e X h =>
-    intro _ hO
-    exact (genC_sample s e hsc (hExpr e hO)).mono_X h
-  | query g e X h =>
-    intro hU hO
-    exact (genC_queryAtOn g e (hqc g) hU (hExpr e hO)).mono_X h
-  | iter n e body Xb Y X _ hY h ihb =>
-    intro hU hO
-    exact (genC_iter n e body Y (hExpr e hO.1) (ihb hU hO.2) hY (by omega)).mono_X h
-  | findM K l p Xp X _ h ihp =>
-    intro hU hO
-    exact (genC_findM K l p (hExpr l hO.1) (ihp hU hO.2) (by omega)).mono_X h
-  | anyM K l p Xp X _ h ihp =>
-    intro hU hO
-    exact (genC_anyM K l p (hExpr l hO.1) (ihp hU hO.2) (by omega)).mono_X h
-  | mapM K l f Xf X _ h ihf =>
-    intro hU hO
-    exact (hmc.mapM_ok K l f _ _ _ _ _ _ _ _ (hExpr l hO.1) (ihf hU hO.2)).mono_X h
-  | consumeFirstM K l p mk Xp X _ h ihp =>
-    intro hU hO
-    exact (hmc.consumeFirstM_ok K l p mk _ _ _ _ _ _ _ _ _ _ _ _ (hExpr l hO.1)
-      (ihp hU hO.2.1) (hExpr mk hO.2.2)).mono_X h
-  | foldM K l z f Xf Y X _ hY h ihf =>
-    intro hU hO
-    exact (genC_foldM K l z f Y (hExpr l hO.1) (hExpr z hO.2.1) (ihf hU hO.2.2) hY
-      (by omega)).mono_X h
-
-/-- Single-stage `RedGenOK1` from `ExtOKOn P`, `QueryCodeOKArgOn U`, `RedQueriesArgIn U`, and
-`RedOps P`. -/
-theorem gen_of_asmOps_argOn {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
-    {rIn aIn aOut out : Ty S} {P : O.Op → Prop}
-    (E : ExtCode O) (sc : SampCode I) (qc : QueryCode I) (mc : CompMapCfmCode)
-    (U : (g : I.Tag) → (I.dom g).denote → Prop)
-    (R : CostedReduction O I G Cd rIn aIn aOut out)
-    (hE : ExtOKOn P w M enc B E) (hsc : SampCodeOK (O := O) w M enc A B sc)
-    (hqc : QueryCodeOKArgOn (O := O) w M enc A B U qc) (hmc : CompMapCfmOK (O := O) w M enc A B mc)
-    (hU : RedQueriesArgIn U R) (hO : RedOps P R) (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B) :
-    RedGenOK1 B w M enc A E (asmExtCodeC sc qc mc) R where
-  init hX := asmCompileComp_ok_ops_argOn E sc qc mc U hE hsc hqc hmc hB hw hX hU.init hO.1
-  handle hX := asmCompileComp_ok_ops_argOn E sc qc mc U hE hsc hqc hmc hB hw hX hU.handle hO.2.1
-  finish hX := asmCompileComp_ok_ops_argOn E sc qc mc U hE hsc hqc hmc hB hw hX hU.finish hO.2.2
-
 open Classical in
-/-- **Tag-local guard `queryPrimOKN_on`:** `guardC` only needs `AGuardOK w M A_g` for a predicate
-`A_g` agreeing with `A` at the fixed tag `g` (`∀ x y, A_g g x y ↔ A g x y`). -/
+/-- Tag-local guard `queryPrimOKN_on`: `guardC` only needs `AGuardOK w M A_g` for `A_g` agreeing
+with `A` at the fixed tag `g`. -/
 theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
     (Q : (I.dom g).denote → Prop) (hAg : ∀ x y, A_g g x y ↔ A g x y)
     {serC guardC desC : Nat → List (RAMInstr numRegs)} {lS lG lD : Nat}
@@ -502,18 +330,12 @@ theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
       n = (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote)).length ∧
       ∃ rest, BitCodec.decode (α := Σ g : I.Tag, (I.dom g).denote)
         ((ws.flatMap (_root_.MainSecurity.wordBits w)).take n) = some (⟨g, x⟩, rest) := by
-    intro n ws hO
-    obtain ⟨hws, hn⟩ := hOut n ws x hO
+    intro n ws hO; obtain ⟨hws, hn⟩ := hOut n ws x hO
     refine ⟨congrArg List.length hws, hn, [], ?_⟩
-    rw [hws, hn]
-    obtain ⟨k, -, he⟩ := Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_spec hw
-      (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote))
-    rw [he]
-    simpa using hdec x hxQ
-  have hoQ : o + 4 + lS = o + (4 + lS) := by omega
+    rw [hws, hn]; obtain ⟨_, -, he⟩ := packBits_spec hw (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote))
+    rw [he]; simpa using hdec x hxQ
   have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by omega
-  simp only [codeQueryN] at hblk
-  rw [hoG] at hblk
+  simp only [codeQueryN] at hblk; rw [hoG] at hblk
   have hB1 : BlockAt p o (qSeg1 (offs.headD 0)) := hblk.left.left.left.left.left.left
   have hBS : BlockAt p (o + 4) (serC (o + 4)) := blockAt_cast _
     hblk.left.left.left.left.left.right (by simp [qSeg1, loadSlot])
@@ -528,16 +350,13 @@ theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
   rw [show o + (4 + lS) + 1 + lG + 4 = o + (4 + lS) + 1 + (lG + 4) by omega] at hBD
   have hB4 : BlockAt p (o + (4 + lS) + 1 + (lG + 4 + lD)) (storeSlot regX regD dst) :=
     blockAt_cast _ hblk.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; omega)
-  have hIQ : p[o + (4 + lS)]? = some (.query regHp regQ regC regT) := by
-    simpa using hBQ 0 (by simp)
+  have hIQ : p[o + (4 + lS)]? = some (.query regHp regQ regC regT) := by simpa using hBQ 0 (by simp)
   obtain ⟨Y, hY⟩ : ∃ Y, Y = 2 * tS x + L x + tG (L x) + tD (Lsuf x) + 12 := ⟨_, rfl⟩
   rw [← hY]
   have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, A g x a → In bs a ∧ bs.length ≤ Lsuf x ∧
-      aEnc I g x a = qEnc I g x ++ bs := by
-    intro a
+      aEnc I g x a = qEnc I g x ++ bs := fun a => by
     by_cases ha : A g x a
-    · obtain ⟨bs, h⟩ := hsplitN x a ha
-      exact ⟨bs, fun _ => h⟩
+    · obtain ⟨bs, h⟩ := hsplitN x a ha; exact ⟨bs, fun _ => h⟩
     · exact ⟨[], fun h => absurd h ha⟩
   choose bsf hbsf using key
   have keyK : ∀ a : (I.cod g).denote, ∃ gK : RAMCfg numRegs → RAMCfg numRegs, A g x a →
@@ -545,8 +364,7 @@ theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
         (TailPre w (aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length))
         (fun c c' => c' = gK c ∧
           TailPost w enc (I.cod g) a (aEnc I g x a) hb dst (tD (bsf a).length) c c')
-        (tG (aEnc I g x a).length + 4 + tD (bsf a).length + 3) (fun c => pure (some (gK c))) := by
-    intro a
+        (tG (aEnc I g x a).length + 4 + tD (bsf a).length + 3) (fun c => pure (some (gK c))) := fun a => by
     by_cases ha : A g x a
     · obtain ⟨hIn, -, hsp⟩ := hbsf a ha
       obtain ⟨gK, h⟩ := queryTailN hw g x a ((hAg x a).mpr ha) (hG p _ hBG) hB3 hKD
@@ -564,18 +382,13 @@ theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
       (Post' := fun c c' => c' = execs (qSeg1 (offs.headD 0)) c ∧
         FramePre w enc (Env.cons x ρ') offs hb dst room Y c)
       (fun c _ hc => by
-        obtain ⟨-, hk⟩ := framePre_head hc
-        obtain ⟨-, -, -, hwin, hbhp, hfit, -⟩ := hc
-        exact qSeg1_safe _ c (fits_mono (by omega) hfit))
+        obtain ⟨-, hk⟩ := framePre_head hc; obtain ⟨-, -, -, hwin, hbhp, hfit, -⟩ := hc
+        exact qSeg1_safe _ c (fits_mono (by bound_solve) hfit))
       (fun _ _ _ hc _ h => ⟨h, hc⟩) le_rfl) hSB
     (fun c _ hc _ _ => by
-      obtain ⟨hR, -⟩ := framePre_head hc
-      obtain ⟨-, -, _, _, _, hfit, -⟩ := hc
+      obtain ⟨hR, -⟩ := framePre_head hc; obtain ⟨-, -, _, _, _, hfit, -⟩ := hc
       obtain ⟨hX, hC, hHp, -, hM⟩ := qSeg1_exec (offs.headD 0) c
-      refine ⟨?_, ?_, ?_⟩
-      · rw [hX, hHp, hM]; exact hR
-      · rw [hC, hHp]
-      · rw [hC]; exact fits_mono (by omega) hfit)
+      exact ⟨by rw [hX, hHp, hM]; exact hR, by rw [hC, hHp], by rw [hC]; exact fits_mono (by bound_solve) hfit⟩)
   have hHead := JSpec.ofDet x (fun c => gS (execs (qSeg1 (offs.headD 0)) c))
     (block_mono hH (fun _ _ h => h)
       (Post' := fun c c' => c' = gS (execs (qSeg1 (offs.headD 0)) c) ∧
@@ -589,154 +402,109 @@ theorem queryPrimOKN_on_tag {A_g : AnsPred I} (hw : 0 < w) (g : I.Tag)
       c.data.regs regC = c.data.regs regHp + (packBits w (qEnc I g x)).length ∧
       (packBits w (qEnc I g x)).length ≤ tS x ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧
       c.data.regs regFp + dst < hb ∧ Fits w (c.data.regs regHp + Y) := ⟨_, fun _ => Iff.rfl⟩
-  have hfit : ∀ c, PreQ c → Fits w (c.data.regs regHp + wordsFor w (c.data.regs regQ)) := by
-    intro c hc
+  have hfit : ∀ c, PreQ c → Fits w (c.data.regs regHp + wordsFor w (c.data.regs regQ)) := fun c hc => by
     obtain ⟨-, hQ, -, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    rw [hQ, ← Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length hw]
-    exact fits_mono (by omega) hF
-  have hin : ∀ c, PreQ c → ∃ rest,
-      queryIn (spec := wireSpec I) w c regHp regQ = some (⟨g, x⟩, rest) := by
-    intro c hc
-    obtain ⟨⟨mem0, ws, hO, hm⟩, hQ, -⟩ := (hPreQ c).1 hc
+    rw [hQ, ← packBits_length hw]; exact fits_mono (by bound_solve) hF
+  have hin : ∀ c, PreQ c → ∃ rest, queryIn (spec := wireSpec I) w c regHp regQ = some (⟨g, x⟩, rest) := by
+    intro c hc; obtain ⟨⟨mem0, ws, hO, hm⟩, hQ, -⟩ := (hPreQ c).1 hc
     obtain ⟨hwsl, _, rest, hdec'⟩ := hOutX _ _ hO
-    have hwf : wordsFor w (c.data.regs regQ) = ws.length := by
-      rw [hQ, ← Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length hw, hwsl]
-    refine ⟨rest, ?_⟩
-    unfold queryIn
-    rw [hm, unpackWords_writeWords_take _ _ _ hwf]
-    exact hdec'
-  have hok : ∀ c a, PreQ c → A g x a →
-      queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a := by
-    intro c a hc ha
-    obtain ⟨-, -, hC, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length_le hw (aEnc I g x a)
-    exact ⟨fits_mono (show (aEnc I g x a).length ≤ _ by omega) hF,
-      fits_mono (show c.data.regs regC + (packBits w (aEnc I g x a)).length ≤ _ by omega) hF⟩
+    have hwf : wordsFor w (c.data.regs regQ) = ws.length := by rw [hQ, ← packBits_length hw, hwsl]
+    exact ⟨rest, by unfold queryIn; rw [hm, unpackWords_writeWords_take _ _ _ hwf]; exact hdec'⟩
+  have hok : ∀ c a, PreQ c → A g x a → queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a := by
+    intro c a hc ha; obtain ⟨-, -, hC, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
+    have := hLa a ha; have := packBits_length_le hw (aEnc I g x a)
+    exact ⟨fits_mono (show (aEnc I g x a).length ≤ _ by bound_solve) hF,
+      fits_mono (show c.data.regs regC + (packBits w (aEnc I g x a)).length ≤ _ by bound_solve) hF⟩
   have hK : ∀ a, A g x a → JSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) (lG + 4 + lD + 3)
       (TailPre w (aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length))
       (fun qc v c' => v = a ∧ c' = gK a qc ∧
         TailPost w enc (I.cod g) a (aEnc I g x a) hb dst (tD (bsf a).length) qc c')
-      (tG (L x) + 4 + tD (Lsuf x) + 3) (fun c => pure (some (a, gK a c))) := by
-    intro a ha
+      (tG (L x) + 4 + tD (Lsuf x) + 3) (fun c => pure (some (a, gK a c))) := fun a ha => by
     refine (JSpec.ofDet a (gK a) (hgK a ha)).mono (fun _ h => h) (fun _ _ _ _ h => h) ?_
-    have := hmG (hLa a ha)
-    have := hmD (hbsL a ha)
-    omega
+    have := hmG (hLa a ha); have := hmD (hbsL a ha); bound_solve
   have hne : ∀ (c : RAMCfg numRegs) (a : (I.cod g).denote) (i : Fin numRegs), i ≠ regT →
       (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a).data.regs i =
         c.data.regs i := fun _ _ _ hi => queryCfg_regs_ne hi
   have hpre : ∀ c a, c.pc = o + (4 + lS) → PreQ c → A g x a →
       TailPre w (aEnc I g x a) (qEnc I g x) hb dst (tD (bsf a).length)
         (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) := by
-    intro c a _ hc ha
-    obtain ⟨-, hQ, hC, hle, h0, hbhp, hfd, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length_le hw (aEnc I g x a)
-    have h3 := hmD (hbsL a ha)
+    intro c a _ hc ha; obtain ⟨-, hQ, hC, hle, h0, hbhp, hfd, hF⟩ := (hPreQ c).1 hc
+    have := hLa a ha; have := packBits_length_le hw (aEnc I g x a); have := hmD (hbsL a ha)
     refine ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_, ?_, h0, ?_, ?_, ?_⟩
     · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
-    · rw [hne c a regC (by decide)]
-      exact fits_mono (show c.data.regs regC + (packBits w (aEnc I g x a)).length ≤ _ by omega) hF
+    · rw [hne c a regC (by decide)]; exact fits_mono (by bound_solve) hF
     · rw [hne c a regQ (by decide)]; exact hQ
     · rw [hne c a regC (by decide), hne c a regHp (by decide)]; exact hC
     · rw [hne c a regHp (by decide)]; exact hbhp
     · rw [hne c a regFp (by decide)]; exact hfd
-    · rw [hne c a regC (by decide)]
-      exact fits_mono (show c.data.regs regC + (aEnc I g x a).length + tD (bsf a).length ≤ _
-        by omega) hF
+    · rw [hne c a regC (by decide)]; exact fits_mono (by bound_solve) hF
   have hbad : ∀ c a, c.pc = o + (4 + lS) → PreQ c → ¬ A g x a →
       queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a → ∀ T,
       runIn (spec := wireSpec I) w M p (o + (4 + lS) + 1) (o + (4 + lS) + 1 + (lG + 4 + lD + 3)) T
         (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) = pure none := by
     intro c a hpc hc ha hok' T
     have ha' : ¬ A_g g x a := fun h => ha ((hAg x a).mp h)
-    obtain ⟨-, hQ, -⟩ := (hPreQ c).1 hc
-    obtain ⟨gG, hGB⟩ := hG p _ hBG g x a (spec := wireSpec I)
+    obtain ⟨-, hQ, -⟩ := (hPreQ c).1 hc; obtain ⟨_, hGB⟩ := hG p _ hBG g x a (spec := wireSpec I)
     refine runIn_none_of_block (hGB.congr_f (f' := fun _ => pure none) (fun _ _ => by simp [ha']))
-      (by omega) _ (by simp [queryCfg, hpc]) ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_⟩ T
+      (by bound_solve) _ (by simp [queryCfg, hpc]) ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_⟩ T
     · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
     · rw [hne c a regC (by decide)]; exact hok'.2
     · rw [hne c a regQ (by decide)]; exact hQ
   have ht : ∀ c a, PreQ c → A g x a → 1 + wordsFor w (c.data.regs regQ) +
       (packBits w (aEnc I g x a)).length + (tG (L x) + 4 + tD (Lsuf x) + 3) ≤
         1 + tS x + L x + (tG (L x) + 4 + tD (Lsuf x) + 3) := by
-    intro c a hc ha
-    obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-    rw [hQ, ← Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length hw]
-    have := Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length_le hw (aEnc I g x a)
-    have := hLa a ha
-    omega
+    intro c a hc ha; obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
+    rw [hQ, ← packBits_length hw]
+    have := packBits_length_le hw (aEnc I g x a); have := hLa a ha; bound_solve
   have hQT := Computational.Proofs.WordRAM.Compile.QueryG.JSpec.queryThen
     (spec := wireSpec I) (o := o + (4 + lS)) (lK := lG + 4 + lD + 3)
     (⟨g, x⟩ : (wireSpec I).Domain) regHp regQ regC regT hIQ hfit hin (fun a => A g x a) hok hK
-    hpre hbad
-    (fun c hc => by
-      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-      rw [hQ, ← Computational.Proofs.WordRAM.DslWordCodecProofs.packBits_length hw]; omega)
-    ht
+    hpre hbad (fun c hc => by
+      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc; rw [hQ, ← packBits_length hw]; bound_solve) ht
   have hAll := JSpec.bind hHead (fun _ => hQT) (fun c _ c₁ _ _ _ hD => by
     obtain ⟨-, hc₁, hFP, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩ := hD
     obtain ⟨-, -, h0, _, hbhp, hfit0, -⟩ := hFP
     obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    obtain ⟨hwslen, hn, -⟩ := hOutX _ _ hO
-    subst hc₁
+    obtain ⟨hwslen, hn, -⟩ := hOutX _ _ hO; subst hc₁
     have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
       rw [hKp _ hKS2, hFp1]
     have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
       rw [hhp, hHp1]
-    refine (hPreQ _).2 ⟨⟨c.data.mem, ws, hO, ?_⟩, ?_, ?_, ?_, h0, ?_, ?_, ?_⟩
-    · rw [hm, hC1, hM1, hhp']
-    · rw [hn]
-    · rw [hcur, hC1, hhp', hwslen]
-    · rw [← hwslen]; exact hwsl
-    · rw [hhp']; exact hbhp
-    · rw [hfp]; omega
-    · rw [hhp']; exact hfit0)
+    refine (hPreQ _).2 ⟨⟨c.data.mem, ws, hO, by rw [hm, hC1, hM1, hhp']⟩, by rw [hn],
+      by rw [hcur, hC1, hhp', hwslen], by rw [← hwslen]; exact hwsl, h0,
+      by rw [hhp']; exact hbhp, by rw [hfp]; omega, by rw [hhp']; exact hfit0⟩)
   rw [show lS + lG + lD + 12 = 4 + lS + (1 + (lG + 4 + lD + 3)) by omega]
-  refine ⟨_, fun c => ?_, hAll.mono (fun _ h => h.1) ?_ ?_⟩
+  refine ⟨_, fun c => ?_, hAll.mono (fun _ h => h.1) ?_ (by rw [hY]; bound_solve)⟩
   · simp only [Computational.Proofs.WordRAM.RamLib.Run.obind_pure_some]
-    refine (guardRun_queryThen A g x (fun a => gK a (queryCfg (spec := wireSpec I) w
-      (gS (execs (qSeg1 (List.headD offs 0)) c)) regHp regQ regC regT ⟨g, x⟩ a))).trans ?_
-    rfl
+    exact (guardRun_queryThen A g x _).trans rfl
   · rintro c v c₂ ⟨hFP0, -⟩ ⟨_, c₁, -, ⟨-, hc₁, _, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩, -,
       a, ha, -, hva, hc₂, hTP⟩
-    subst v
-    subst hc₂
+    subst v; subst hc₂
     obtain ⟨hTfp, hTle, hTle', hTR, hTbelow⟩ := hTP
     obtain ⟨hwslen, _, -⟩ := hOutX _ _ hO
-    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    subst hc₁
+    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c; subst hc₁
     have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
       rw [hKp _ hKS2, hFp1]
     have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
       rw [hhp, hHp1]
     have hcC : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regC =
-        c.data.regs regHp + (packBits w (qEnc I g x)).length := by
-      rw [hcur, hC1, hwslen]
+        c.data.regs regHp + (packBits w (qEnc I g x)).length := by rw [hcur, hC1, hwslen]
     have hqfp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regFp (by decide)
     have hqhp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regHp (by decide)
     have hqC := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regC (by decide)
-    have h1 := hLa a ha
-    have h2 := hbsL a ha
-    have h3 := hmD h2
+    have := hLa a ha; have := hmD (hbsL a ha)
     have h4 : (packBits w (qEnc I g x)).length ≤ tS x := by rw [← hwslen]; exact hwsl
-    refine ⟨?_, ?_⟩
-    · dsimp only [FrameDiscipline]
-      refine ⟨by rw [hTfp, hqfp, hfp], ?_, ?_, ?_, ?_⟩
-      · rw [hqhp, hhp'] at hTle; exact hTle
-      · rw [hqC, hcC] at hTle'; omega
-      · rw [hqfp, hfp] at hTR; exact hTR
-      · intro i hi hne'
-        have hi' : i ≠ c.data.regs regFp + dst := by omega
-        rw [hTbelow i (by rw [hqC, hcC]; omega) (by rw [hqfp, hfp]; exact hi')]
-        show writeWords _ _ _ i = _
-        rw [writeWords_below _ _ _ (by rw [hcC]; omega), hm,
-          writeWords_below _ _ _ (by rw [hC1]; exact hi), hM1]
-    · exact mem_gsupp_query A g x a ha
-  · rw [hY]; omega
+    refine ⟨⟨by rw [hTfp, hqfp, hfp], by rw [hqhp, hhp'] at hTle; exact hTle,
+      by rw [hqC, hcC] at hTle'; bound_solve, by rw [hqfp, hfp] at hTR; exact hTR, ?_⟩,
+      mem_gsupp_query A g x a ha⟩
+    intro i hi hne'
+    have hi' : i ≠ c.data.regs regFp + dst := by omega
+    rw [hTbelow i (by rw [hqC, hcC]; omega) (by rw [hqfp, hfp]; exact hi')]
+    show writeWords _ _ _ i = _
+    rw [writeWords_below _ _ _ (by rw [hcC]; omega), hm,
+      writeWords_below _ _ _ (by rw [hC1]; exact hi), hM1]
 
-/-- **Argument-relativized `QueryGN.queryPrimOKN`**: requires `hdec` only for `x` satisfying `Q x`. -/
+/-- Argument-relativized `QueryGN.queryPrimOKN`: requires `hdec` only for `Q x`. -/
 theorem queryPrimOKN_on (hw : 0 < w) (g : I.Tag) (Q : (I.dom g).denote → Prop)
     {serC guardC desC : Nat → List (RAMInstr numRegs)} {lS lG lD : Nat}
     (hlS : ∀ o, (serC o).length = lS) (hlG : ∀ o, (guardC o).length = lG)
@@ -773,12 +541,11 @@ end Compiled
 
 end ArgRel
 
-/-! ## 2. Generic `WireSec` retract decoding, `PqIfaceQuerySer.primOKCOn`, and `reSampI` lifts -/
+/-! ## 2. Generic `WireSec` retract decoding, `pqQuerySer_queryCodeOKOn`, and `reSampI` lifts -/
 
 section WireQuerySer
 
-/-- Under `B.domCodec` and `LawfulBitCodec W.Domain`, `ofQ (toQ g x) = ⟨g, x⟩` immediately
-discharges `hdec` at `(g, x)`. -/
+/-- Under `B.domCodec` and `LawfulBitCodec W.Domain`, `ofQ (toQ g x) = ⟨g, x⟩` discharges `hdec`. -/
 theorem decode_encode_of_retract {S : Sig} {ιW ιT : Type} {W : OracleSpec ιW}
     {T : OracleSpec ιT} {J : Iface S T} [BitCodec W.Domain] (hL : LawfulBitCodec W.Domain)
     (B : WireSec W T J) {g : J.Tag} {x : (J.dom g).denote}
@@ -786,109 +553,22 @@ theorem decode_encode_of_retract {S : Sig} {ιW ιT : Type} {W : OracleSpec ιW}
     @BitCodec.decode _ B.domCodec (@BitCodec.encode _ B.domCodec ⟨g, x⟩) = some (⟨g, x⟩, []) := by
   show (BitCodec.decode (α := W.Domain) (BitCodec.encode (B.toQ g x))).map
     (fun p => (B.ofQ p.1, p.2)) = some (⟨g, x⟩, [])
-  have hd := hL (B.toQ g x) []
-  rw [List.append_nil] at hd
-  rw [hd, Option.map_some, h]
+  have hd := hL (B.toQ g x) []; rw [List.append_nil] at hd; rw [hd, Option.map_some, h]
 
-/-- Argument-relativized `PrimOKCOn` for `PqIfaceQuerySer`. -/
-theorem pqQuerySer_primOKCOn {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
-    {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    {B : PqIfaceAnsBridge I W} {w : Nat} (Sr : PqIfaceQuerySer B w)
-    {O : Ops pqAtomicSig} {cap : Nat} {M : RAMMacros}
-    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
-    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-    (hw : 0 < w) (hcap : Fits w cap) (g : I.Tag) (Q : (I.dom g).denote → Prop)
-    (hencQ : ∀ x, BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote) =
-      BitCodec.encode (B.toQ g x))
-    (hsplit : ∀ g' x y,
-      BitCodec.encode
-          (⟨⟨g', x⟩, y⟩ : Σ q : (Σ g' : I.Tag, (I.dom g').denote), (wireSpec I).Range q) =
-        BitCodec.encode (⟨g', x⟩ : Σ g' : I.Tag, (I.dom g').denote) ++
-          layEnc sEnc (B.codLay g') y)
-    (hdec : ∀ x, Q x → BitCodec.decode (α := Σ g' : I.Tag, (I.dom g').denote)
-      (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)) = some (⟨g, x⟩, [])) :
-    PrimOKCOn (O := O) Q w M sEnc (B.nativeAnsA cap)
-      ((Sr.nativeQueryCode hw cap).gQ g)
-      ((Sr.nativeQueryCode hw cap).lQ g)
-      ((Sr.nativeQueryCode hw cap).rQ g)
-      (fun _ => Comp.query g (.var .zero))
-      ((Sr.nativeQueryCode hw cap).XQ g) := by
-  have h0 : PrimOKCOn (O := O) Q w M sEnc (B.nativeAnsA cap)
-      (codeQueryN (Sr.serCode g) (pqLenGuardBlk cap) (B.desCode w hw g) (Sr.serLen g) 5)
-      (Sr.serLen g + 5 + B.desLen w hw g + 12) 1
-      (fun _ => Comp.query g (.var .zero))
-      (fun x =>
-        let Lx := (BitCodec.encode (⟨g, x⟩ : Σ g' : I.Tag, (I.dom g').denote)).length + cap
-        2 * Sr.serTime g x + Lx + 4 + ndesSlopeTD (B.codLay g) w cap + 12) :=
-    queryPrimOKN_on (O := O) (Lsuf := fun _ => cap) (KeepD := (· = regFp))
-      (In := fun bs v => bs = layEnc sEnc (B.codLay g) v ∧ Fits w bs.length)
-      hw g Q (Sr.serCode_length g) (pqLenGuardBlk_length cap)
-      (B.desCode_length w hw g) serKeepN_regFp_regQ rfl
-      (fun p o hb hblk => Sr.serFOK hw g M p o hb hblk)
-      (fun _ _ x ⟨hws, hn⟩ => by rw [hencQ x]; exact ⟨hws, hn⟩)
-      hdec
-      (fun _ _ hblk => B.lenGuard_aGuardOK hsplit hcap hblk)
-      (fun p o hb hblk => B.desFOKN_of_fits hw g M p o hb hblk)
-      (fun x y hy => ⟨layEnc sEnc (B.codLay g) y, ⟨rfl, fits_mono hy hcap⟩, hy, hsplit g x y⟩)
-      (fun x y hy => by
-        rw [hsplit g x y, List.length_append]
-        exact Nat.add_le_add_left hy _)
-      (fun _ _ _ => le_rfl) (ndesSlopeTD_mono (B.codLay g) w)
-  exact h0.mono_time fun x => by
-    dsimp only [PqIfaceQuerySer.nativeQueryCode]
-    rw [hencQ x]
-
-/-- Closed `QueryCodeOKArgOn` for `Sr.nativeQueryCode hw cap` under a `WireSec` agreeing with `B`
-on `toQ` and `ansFwd`. -/
-theorem pqQuerySer_queryCodeOKArgOn {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
-    {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    (hLW : LawfulBitCodec W.Domain)
-    {B : PqIfaceAnsBridge I W} {w : Nat} (Sr : PqIfaceQuerySer B w)
-    (ws : WireSec W T I)
-    (htoQ : ∀ g x, ws.toQ g x = B.toQ g x)
-    (hpair : ∀ g x y,
-      BitCodec.encode (⟨ws.toQ g x, ws.ansFwd g x y⟩ : Σ q : W.Domain, W.Range q) =
-        BitCodec.encode (⟨B.toQ g x, B.ansFwd g x y⟩ : Σ q : W.Domain, W.Range q))
-    {O : Ops pqAtomicSig} {cap Bm : Nat} {M : RAMMacros}
-    (hw : 0 < w) (hcap : Fits w cap)
-    (U : (g : I.Tag) → (I.dom g).denote → Prop)
-    (hRet : ∀ g x, U g x → ws.ofQ (ws.toQ g x) = ⟨g, x⟩) :
-    letI := ws.domCodec
-    letI := ws.pairCodec
-    QueryCodeOKArgOn (O := O) w M sEnc (B.nativeAnsA cap) Bm U (Sr.nativeQueryCode hw cap) :=
-  letI := ws.domCodec
-  letI := ws.pairCodec
-  fun g =>
-    (pqQuerySer_primOKCOn Sr hw hcap g (U g)
-      (fun x => by show BitCodec.encode (ws.toQ g x) = _; rw [htoQ g x])
-      (fun g' x y => by
-        show BitCodec.encode (⟨ws.toQ g' x, ws.ansFwd g' x y⟩ : Σ q : W.Domain, W.Range q) =
-          BitCodec.encode (ws.toQ g' x) ++ layEnc sEnc (B.codLay g') y
-        rw [hpair g' x y, htoQ g' x]
-        exact B.pair_encode_split g' x y)
-      (fun x hx => decode_encode_of_retract hLW ws (hRet g x hx))).mono_time
-      (fun _ => Nat.le_add_left _ (Bm * I.qCost g))
-
-/-- Closed `QueryCodeOKOn` (tag-only form) when `ws.ofQ (ws.toQ g x) = ⟨g, x⟩` holds for all `x`
-at every tag `g` satisfying `U g`. -/
+/-- Closed `QueryCodeOKOn` (tag-only) when `ws.ofQ (ws.toQ g x) = ⟨g, x⟩` holds on `U g`. -/
 theorem pqQuerySer_queryCodeOKOn {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
     {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    (hLW : LawfulBitCodec W.Domain)
-    {B : PqIfaceAnsBridge I W} {w : Nat} (Sr : PqIfaceQuerySer B w)
-    (ws : WireSec W T I)
-    (htoQ : ∀ g x, ws.toQ g x = B.toQ g x)
+    (hLW : LawfulBitCodec W.Domain) {B : PqIfaceAnsBridge I W} {w : Nat} (Sr : PqIfaceQuerySer B w)
+    (ws : WireSec W T I) (htoQ : ∀ g x, ws.toQ g x = B.toQ g x)
     (hpair : ∀ g x y,
       BitCodec.encode (⟨ws.toQ g x, ws.ansFwd g x y⟩ : Σ q : W.Domain, W.Range q) =
         BitCodec.encode (⟨B.toQ g x, B.ansFwd g x y⟩ : Σ q : W.Domain, W.Range q))
     {O : Ops pqAtomicSig} {cap Bm : Nat} {M : RAMMacros}
-    (hw : 0 < w) (hcap : Fits w cap)
-    (U : I.Tag → Prop)
+    (hw : 0 < w) (hcap : Fits w cap) (U : I.Tag → Prop)
     (hRet : ∀ g, U g → ∀ x, ws.ofQ (ws.toQ g x) = ⟨g, x⟩) :
-    letI := ws.domCodec
-    letI := ws.pairCodec
+    letI := ws.domCodec; letI := ws.pairCodec
     QueryCodeOKOn (O := O) w M sEnc (B.nativeAnsA cap) Bm U (Sr.nativeQueryCode hw cap) :=
-  letI := ws.domCodec
-  letI := ws.pairCodec
+  letI := ws.domCodec; letI := ws.pairCodec
   fun g hg =>
     Computational.Proofs.WordRAM.Compile.QueryG.PrimOKC.mono_time
       (Sr.primOKC hw hcap g
@@ -896,54 +576,33 @@ theorem pqQuerySer_queryCodeOKOn {ιT ιW : Type} {T : OracleSpec ιT} {I : Ifac
         (fun g' x y => by
           show BitCodec.encode (⟨ws.toQ g' x, ws.ansFwd g' x y⟩ : Σ q : W.Domain, W.Range q) =
             BitCodec.encode (ws.toQ g' x) ++ layEnc sEnc (B.codLay g') y
-          rw [hpair g' x y, htoQ g' x]
-          exact B.pair_encode_split g' x y)
+          rw [hpair g' x y, htoQ g' x]; exact B.pair_encode_split g' x y)
         (fun x => decode_encode_of_retract hLW ws (hRet g hg x)))
       (fun _ => Nat.le_add_left _ (Bm * I.qCost g))
 
-/-- Re-implementing samplers (`reSampI I f`) leaves `Tag`, `dom`, `cod`, `enc`, and `dec`
-definitionally unchanged, so `PqIfaceAnsBridge` transfers directly. -/
+/-- `PqIfaceAnsBridge` transfers across `reSampI I f` unchanged. -/
 @[expose] def ansBridgeReSamp {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
     {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     (B : PqIfaceAnsBridge I W) (f : SampFn I) : PqIfaceAnsBridge (reSampI I f) W where
-  codLay := B.codLay
-  toQ := B.toQ
-  emb := B.emb
-  enc_eq := B.enc_eq
-  ansBack := B.ansBack
-  dec_heq := B.dec_heq
-  ansFwd := B.ansFwd
-  ansEnc := B.ansEnc
-  layWB_zero := B.layWB_zero
-  noNat := B.noNat
-  layK_le := B.layK_le
-  layOK_all := B.layOK_all
-  back_fwd := B.back_fwd
-  fwd_back := B.fwd_back
-  layEnc_ansBack := B.layEnc_ansBack
-  sigma_split := B.sigma_split
+  codLay := B.codLay; toQ := B.toQ; emb := B.emb; enc_eq := B.enc_eq; ansBack := B.ansBack
+  dec_heq := B.dec_heq; ansFwd := B.ansFwd; ansEnc := B.ansEnc; layWB_zero := B.layWB_zero
+  noNat := B.noNat; layK_le := B.layK_le; layOK_all := B.layOK_all; back_fwd := B.back_fwd
+  fwd_back := B.fwd_back; layEnc_ansBack := B.layEnc_ansBack; sigma_split := B.sigma_split
 
-/-- Re-implementing samplers (`reSampI I f`) transfers `PqIfaceQuerySer` unchanged. -/
+/-- `PqIfaceQuerySer` transfers across `reSampI I f` unchanged. -/
 @[expose] def querySerReSamp {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
     {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     {B : PqIfaceAnsBridge I W} {w : Nat} (Sr : PqIfaceQuerySer B w) (f : SampFn I) :
     PqIfaceQuerySer (ansBridgeReSamp B f) w where
-  ser := Sr.ser
-  bits_eq := Sr.bits_eq
-  len_le := Sr.len_le
-  sp_ser := Sr.sp_ser
-  time_le := Sr.time_le
-  time_bits_le := Sr.time_bits_le
-  cod_pbSmall := Sr.cod_pbSmall
+  ser := Sr.ser; bits_eq := Sr.bits_eq; len_le := Sr.len_le; sp_ser := Sr.sp_ser
+  time_le := Sr.time_le; time_bits_le := Sr.time_bits_le; cod_pbSmall := Sr.cod_pbSmall
   desLen_le := Sr.desLen_le
 
 end WireQuerySer
 
-/-! ## 3. Canonical width-configured `WireSec`s and closed `QueryCodeOK` / `RedGenOK` theorems -/
+/-! ## 3. Canonical width-configured `WireSec`s -/
 
-/-- Canonical nominal `ℕ+` parameters for PQXDH `AuthPTag` and challenger tags (separating `dom`
-slots, which widen upward to `W.*`, from `cod` slots, which widen upward from `W.*` to call-site
-parameters). -/
+/-- Canonical nominal `ℕ+` parameters for PQXDH `AuthPTag` and challenger tags. -/
 structure CanonWidths where
   sig : ℕ+
   hkdf : ℕ+
@@ -960,24 +619,12 @@ structure CanonWidths where
   prfMk : ℕ+
   hmac : ℕ+
 
-/-- Tight canonical widths matching the exact maxima (for `dom` slots) and minima (for `cod` slots)
-across all ten PQXDH `KeyInd` and `Auth` reductions (`prfHmac` cost delta `< 8200`, staying well
-within `1× stepCostBudgetRAM`). -/
+/-- Tight canonical widths matching the exact maxima (`dom`) and minima (`cod`) across all ten
+PQXDH `KeyInd` and `Auth` reductions. -/
 @[expose] def tightWidths : CanonWidths where
-  sig := 1569
-  hkdf := 192
-  spqrP := 32
-  spqrC := 8192
-  spqrRecvC := 8192
-  dmk := 32
-  encA := 8318
-  encM := 4096
-  encC := 8184
-  decA := 8318
-  decC := 8192
-  decM := 32
-  prfMk := 32
-  hmac := 24839
+  sig := 1569; hkdf := 192; spqrP := 32; spqrC := 8192; spqrRecvC := 8192; dmk := 32
+  encA := 8318; encM := 4096; encC := 8184; decA := 8318; decC := 8192; decM := 32
+  prfMk := 32; hmac := 24839
 
 /-- Canonical right-inverse section `PrimQuery → Σ t : AuthPTag, t.dom.denote` at widths `W`. -/
 @[expose] def authPTagOfPrimW (W : CanonWidths) : PrimQuery → Σ t : AuthPTag, t.dom.denote
@@ -1004,16 +651,14 @@ within `1× stepCostBudgetRAM`). -/
 theorem authPTag_enc_ofPrimW (W : CanonWidths) (q : PrimQuery) :
     (authPTagOfPrimW W q).1.enc (authPTagOfPrimW W q).2 = q := by
   cases q with
-  | aeadEnc mk ad pt => cases mk; rfl
-  | aeadDec mk ad ct => cases mk; rfl
+  | aeadEnc mk _ _ | aeadDec mk _ _ => cases mk; rfl
   | _ => rfl
 
 /-- Canonical tag predicate on `AuthPTag` at widths `W`. -/
 @[expose] def CanonAuthPTag (W : CanonWidths) : AuthPTag → Prop
   | .inl .x25519 | .inl .x25519Base | .inl .isCanonical | .inl .pow8 | .inl .sigPkGen
   | .inl .kemKeyGen | .inl .kemEncaps | .inl .kemDecaps => True
-  | .inl (.sigSign m) => m = W.sig
-  | .inl (.sigVerify m) => m = W.sig
+  | .inl (.sigSign m) | .inl (.sigVerify m) => m = W.sig
   | .inl (.hkdfDerive96 m) => m = W.hkdf
   | .inr .rootCreateChain | .inr .chainKdfSeed | .inr .chainKdfNext => True
   | .inr (.spqrInitSend p c) => p = W.spqrP ∧ c = W.spqrC
@@ -1026,35 +671,21 @@ theorem authPTagOfPrimW_enc (W : CanonWidths) (t : AuthPTag) (ht : CanonAuthPTag
     (x : t.dom.denote) : authPTagOfPrimW W (t.enc x) = ⟨t, x⟩ := by
   rcases t with t | t
   · cases t with
-    | sigSign m => subst ht; rcases x with ⟨_, _, _⟩; rfl
-    | sigVerify m => subst ht; rcases x with ⟨_, _, _⟩; rfl
-    | hkdfDerive96 m => subst ht; rfl
+    | sigSign _ | sigVerify _ => subst ht; rcases x with ⟨_, _, _⟩; rfl
+    | hkdfDerive96 _ => subst ht; rfl
     | x25519 | kemEncaps | kemDecaps => rcases x with ⟨_, _⟩; rfl
     | _ => rfl
   · cases t with
     | rootCreateChain => rcases x with ⟨_, _⟩; rfl
     | chainKdfSeed | chainKdfNext => rfl
-    | spqrInitSend p c => obtain ⟨rfl, rfl⟩ := ht; rcases x with ⟨_, _⟩; rfl
-    | spqrInitRecv p c => obtain ⟨rfl, rfl⟩ := ht; rcases x with ⟨_, _⟩; rfl
-    | deriveMsgKeys s => subst ht; rcases x with ⟨_, _⟩; rfl
-    | aeadEnc a m c =>
-        obtain ⟨rfl, rfl, rfl⟩ := ht
-        rcases x with ⟨⟨_, _, _⟩, _, _⟩
-        rfl
-    | aeadDec a c m =>
-        obtain ⟨rfl, rfl, rfl⟩ := ht
-        rcases x with ⟨⟨_, _, _⟩, _, _⟩
-        rfl
+    | spqrInitSend _ _ | spqrInitRecv _ _ => obtain ⟨rfl, rfl⟩ := ht; rcases x with ⟨_, _⟩; rfl
+    | deriveMsgKeys _ => subst ht; rcases x with ⟨_, _⟩; rfl
+    | aeadEnc _ _ _ | aeadDec _ _ _ => obtain ⟨rfl, rfl, rfl⟩ := ht; rcases x with ⟨⟨_, _, _⟩, _, _⟩; rfl
 
-/-- **1. Width-configured `WireSec` for `pqAuthPrimIface` ↔ `primSpec`** (`shcrWire`, `ckWire`,
-`cpaWire`). -/
+/-- 1. Width-configured `WireSec` for `pqAuthPrimIface` ↔ `primSpec`. -/
 @[expose] def pqAuthPrimWireSecW (W : CanonWidths) : WireSec primSpec PrimBaseSpec pqAuthPrimIface where
-  toQ := AuthPTag.enc
-  ofQ := authPTagOfPrimW W
-  toQ_ofQ := authPTag_enc_ofPrimW W
-  ansFwd := authPTagAnsFwd
-  ansBack := AuthPTag.dec
-  fwd_back := authPTag_fwd_back
+  toQ := AuthPTag.enc; ofQ := authPTagOfPrimW W; toQ_ofQ := authPTag_enc_ofPrimW W
+  ansFwd := authPTagAnsFwd; ansBack := AuthPTag.dec; fwd_back := authPTag_fwd_back
 
 theorem pqAuthPrimW_bridgeCompat (W : CanonWidths) :
     @BridgeCompatJ _ _ _ pqAuthPrimIface (pqAuthPrimWireSecW W).domCodec
@@ -1066,8 +697,7 @@ theorem pqAuthPrimW_ofQ_toQ (W : CanonWidths) (t : AuthPTag) (ht : CanonAuthPTag
     (x : t.dom.denote) : (pqAuthPrimWireSecW W).ofQ ((pqAuthPrimWireSecW W).toQ t x) = ⟨t, x⟩ :=
   authPTagOfPrimW_enc W t ht x
 
-/-- **2. Width-configured `WireSec` for `pqAuthSigAndDdhIface` ↔ `primSpec + sigAndDdhSpec`**
-(`sigWire`, `gdhWire`). -/
+/-- 2. Width-configured `WireSec` for `pqAuthSigAndDdhIface` ↔ `primSpec + sigAndDdhSpec`. -/
 @[expose] def pqAuthSigDdhWireSecW (W : CanonWidths) :
     WireSec (primSpec + sigAndDdhSpec) _ pqAuthSigAndDdhIface where
   toQ
@@ -1080,20 +710,16 @@ theorem pqAuthPrimW_ofQ_toQ (W : CanonWidths) (t : AuthPTag) (ht : CanonAuthPTag
     | .inr (.inr x) => ⟨.inr (.inr ()), x⟩
   toQ_ofQ
     | .inl q => congrArg Sum.inl (authPTag_enc_ofPrimW W q)
-    | .inr (.inl (.sign _)) => rfl
-    | .inr (.inr _) => rfl
+    | .inr (.inl (.sign _)) | .inr (.inr _) => rfl
   ansFwd
     | .inl t, x, y => authPTagAnsFwd t x y
-    | .inr (.inl _), _, y => y
-    | .inr (.inr ()), _, y => y
+    | .inr (.inl _), _, y | .inr (.inr ()), _, y => y
   ansBack
     | .inl t, x, a => t.dec x a
-    | .inr (.inl _), _, a => a
-    | .inr (.inr ()), _, a => a
+    | .inr (.inl _), _, a | .inr (.inr ()), _, a => a
   fwd_back
     | .inl t, x, a => authPTag_fwd_back t x a
-    | .inr (.inl _), _, _ => rfl
-    | .inr (.inr ()), _, _ => rfl
+    | .inr (.inl _), _, _ | .inr (.inr ()), _, _ => rfl
 
 theorem pqAuthSigDdhW_bridgeCompat (W : CanonWidths) :
     @BridgeCompatJ _ _ _ pqAuthSigAndDdhIface (pqAuthSigDdhWireSecW W).domCodec
@@ -1119,8 +745,7 @@ theorem pqAuthSigDdhW_ofQ_toQ (W : CanonWidths) (g : pqAuthSigAndDdhIface.Tag)
   · subst hg; rfl
   · rfl
 
-/-- **3. Width-configured `WireSec` for `pqPrfMkIface` ↔ `primSpec + prfMsgKeysSpec`**
-(`mkWire`). Note `W.prfMk` is the nominal `ℕ+` tag on `.inr`, with 32-byte salt payload. -/
+/-- 3. Width-configured `WireSec` for `pqPrfMkIface` ↔ `primSpec + prfMsgKeysSpec`. -/
 @[expose] def pqPrfMkWireSecW (W : CanonWidths) :
     WireSec (primSpec + prfMsgKeysSpec) _ pqPrfMkIface where
   toQ
@@ -1132,7 +757,7 @@ theorem pqAuthSigDdhW_ofQ_toQ (W : CanonWidths) (g : pqAuthSigAndDdhIface.Tag)
   toQ_ofQ
     | .inl q => congrArg Sum.inl (authPTag_enc_ofPrimW W q)
     | .inr (.derive v) => by
-        show Sum.inr (PrfMsgKeysQuery.derive (effectiveHkdfSaltBytes (some v.toList))) = _
+        show Sum.inr (SignalPqxdh.PrfMsgKeysQuery.derive (effectiveHkdfSaltBytes (some v.toList))) = _
         rw [effectiveHkdfSaltBytes_some_toList]
   ansFwd
     | .inl t, x, y => authPTagAnsFwd t x y
@@ -1151,8 +776,7 @@ theorem pqPrfMkW_bridgeCompat (W : CanonWidths) :
   (pqPrfMkWireSecW W).bridgeCompat (unifAssocBridge primSpec prfMsgKeysSpec) (fun _ => rfl) <| by
     rintro (t | _) _ <;> rfl
 
-/-- Canonical `(tag, argument)` predicate on `pqPrfMkIface`: `.inl` tags satisfy `CanonAuthPTag W`
-for all `x`, and `.inr s` has `s = W.prfMk` with `salt? = some bs` of exact length `32`. -/
+/-- Canonical `(tag, argument)` predicate on `pqPrfMkIface`. -/
 @[expose] def CanonPrfMkArg (W : CanonWidths) :
     (g : pqPrfMkIface.Tag) → (pqPrfMkIface.dom g).denote → Prop
   | .inl t, _ => CanonAuthPTag W t
@@ -1167,16 +791,13 @@ theorem pqPrfMkW_ofQ_toQ (W : CanonWidths) (g : pqPrfMkIface.Tag)
       Σ g' : pqPrfMkIface.Tag, (pqPrfMkIface.dom g').denote) = ⟨.inl t, x⟩
     rw [h]
   · obtain ⟨rfl, bs, rfl, hbs⟩ := hx
-    have hle : bs.length ≤ 32 := Nat.le_of_eq hbs
     have heff : (effectiveHkdfSaltBytes (some bs)).toList = bs := by
-      rw [saltKeyB_toList_some hle, hbs]
-      simp
+      rw [saltKeyB_toList_some (Nat.le_of_eq hbs), hbs]; simp
     show (⟨Sum.inr W.prfMk, some (effectiveHkdfSaltBytes (some bs)).toList⟩ :
       Σ g' : pqPrfMkIface.Tag, (pqPrfMkIface.dom g').denote) = ⟨Sum.inr W.prfMk, some bs⟩
     rw [heff]
 
-/-- **4. Width-configured `WireSec` for `pqPrfHmacIface` ↔ `primSpec + prfHmacSpec`**
-(`intWire`). -/
+/-- 4. Width-configured `WireSec` for `pqPrfHmacIface` ↔ `primSpec + prfHmacSpec`. -/
 @[expose] def pqPrfHmacWireSecW (W : CanonWidths) :
     WireSec (primSpec + prfHmacSpec) _ pqPrfHmacIface where
   toQ
@@ -1220,197 +841,94 @@ theorem pqPrfHmacW_ofQ_toQ (W : CanonWidths) (g : pqPrfHmacIface.Tag)
     rw [h]
   · subst hg; rfl
 
-/-! ### Closed `QueryCodeOKOn` / `QueryCodeOKArgOn` and macro-free `RedGenOK` theorems -/
-
-/-- Closed `QueryCodeOKOn` on `reSampI pqAuthPrimIface f`. -/
-theorem pqAuthPrim_reSamp_queryCodeOKOn (W : CanonWidths) (f : SampFn pqAuthPrimIface)
-    {O : Ops pqAtomicSig} {w cap Bm : Nat} {M : RAMMacros} (hw : 0 < w) (hcap : Fits w cap) :
-    letI := ((pqAuthPrimWireSecW W).reSamp f).domCodec
-    letI := ((pqAuthPrimWireSecW W).reSamp f).pairCodec
-    QueryCodeOKOn (O := O) w M sEnc ((ansBridgeReSamp pqAuthPrimAnsBridge f).nativeAnsA cap) Bm
-      (CanonAuthPTag W) ((querySerReSamp (pqAuthPrimQuerySer hw) f).nativeQueryCode hw cap) :=
-  pqQuerySer_queryCodeOKOn lawful_prim_domain (querySerReSamp (pqAuthPrimQuerySer hw) f)
-    ((pqAuthPrimWireSecW W).reSamp f) (fun _ _ => rfl) (fun _ _ _ => rfl) hw hcap
-    (CanonAuthPTag W) (pqAuthPrimW_ofQ_toQ W)
-
-/-- Closed `QueryCodeOKOn` on `reSampI pqAuthSigAndDdhIface f`. -/
-theorem pqAuthSigDdh_reSamp_queryCodeOKOn (W : CanonWidths) (f : SampFn pqAuthSigAndDdhIface)
-    {O : Ops pqAtomicSig} {w cap Bm : Nat} {M : RAMMacros} (hw : 0 < w) (hcap : Fits w cap) :
-    letI := ((pqAuthSigDdhWireSecW W).reSamp f).domCodec
-    letI := ((pqAuthSigDdhWireSecW W).reSamp f).pairCodec
-    QueryCodeOKOn (O := O) w M sEnc ((ansBridgeReSamp pqAuthSigDdhAnsBridge f).nativeAnsA cap) Bm
-      (CanonAuthSigDdhTag W)
-      ((querySerReSamp (pqAuthSigDdhQuerySer hw) f).nativeQueryCode hw cap) :=
-  pqQuerySer_queryCodeOKOn lawful_primSigDdh_domain
-    (querySerReSamp (pqAuthSigDdhQuerySer hw) f) ((pqAuthSigDdhWireSecW W).reSamp f)
-    (fun g _ => by rcases g with _ | (_ | ⟨⟩) <;> rfl)
-    (fun g _ _ => by rcases g with _ | (_ | ⟨⟩) <;> rfl) hw hcap (CanonAuthSigDdhTag W)
-    (pqAuthSigDdhW_ofQ_toQ W)
-
-/-- Closed `QueryCodeOKArgOn` on `reSampI pqPrfMkIface f` (`6 ≤ w`). -/
-theorem pqPrfMk_reSamp_queryCodeOKArgOn (W : CanonWidths) (f : SampFn pqPrfMkIface)
-    {O : Ops pqAtomicSig} {w cap Bm : Nat} {M : RAMMacros} (hw6 : 6 ≤ w) (hcap : Fits w cap) :
-    letI := ((pqPrfMkWireSecW W).reSamp f).domCodec
-    letI := ((pqPrfMkWireSecW W).reSamp f).pairCodec
-    QueryCodeOKArgOn (O := O) w M sEnc ((ansBridgeReSamp pqPrfMkAnsBridge f).nativeAnsA cap) Bm
-      (CanonPrfMkArg W)
-      ((querySerReSamp (pqPrfMkQuerySer hw6) f).nativeQueryCode (by omega) cap) :=
-  pqQuerySer_queryCodeOKArgOn lawful_primPrfMsgKeys_domain
-    (querySerReSamp (pqPrfMkQuerySer hw6) f) ((pqPrfMkWireSecW W).reSamp f)
-    (fun g _ => by rcases g with _ | _ <;> rfl)
-    (fun g _ _ => by rcases g with _ | _ <;> rfl) (by omega) hcap (CanonPrfMkArg W)
-    (pqPrfMkW_ofQ_toQ W)
-
-/-- Closed `QueryCodeOKOn` on `reSampI pqPrfHmacIface f`. -/
-theorem pqPrfHmac_reSamp_queryCodeOKOn (W : CanonWidths) (f : SampFn pqPrfHmacIface)
-    {O : Ops pqAtomicSig} {w cap Bm : Nat} {M : RAMMacros} (hw : 0 < w) (hcap : Fits w cap) :
-    letI := ((pqPrfHmacWireSecW W).reSamp f).domCodec
-    letI := ((pqPrfHmacWireSecW W).reSamp f).pairCodec
-    QueryCodeOKOn (O := O) w M sEnc ((ansBridgeReSamp pqPrfHmacAnsBridge f).nativeAnsA cap) Bm
-      (CanonPrfHmacTag W)
-      ((querySerReSamp (pqPrfHmacQuerySer hw) f).nativeQueryCode hw cap) :=
-  pqQuerySer_queryCodeOKOn lawful_primPrfHmac_domain
-    (querySerReSamp (pqPrfHmacQuerySer hw) f) ((pqPrfHmacWireSecW W).reSamp f)
-    (fun g _ => by rcases g with _ | _ <;> rfl)
-    (fun g _ _ => by rcases g with _ | _ <;> rfl) hw hcap (CanonPrfHmacTag W)
-    (pqPrfHmacW_ofQ_toQ W)
-
 /-! ## 4. Canonical `Comp` and reduction normalizers -/
 
 section Normalizers
 
 abbrev PBT (k : ℕ+) : Ty pqAtomicSig := PB (ℓ := 0) (Pt := Empty) k
 
-/-- Type-level `PB` cast along `a = b` (`(PBT a).denote = Bytes` is independent of `a`). -/
+/-- Type-level `PB` cast along `a = b`. -/
 @[expose] def castPB {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
-    (e : Expr pqAtomicOps Γ (PBT a)) : Expr pqAtomicOps Γ (PBT b) :=
-  h ▸ e
+    (e : Expr pqAtomicOps Γ (PBT a)) : Expr pqAtomicOps Γ (PBT b) := h ▸ e
 
-@[simp] theorem castPB_eval {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
+private theorem castPB_eval {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
     (e : Expr pqAtomicOps Γ (PBT a)) (ρ : Env Γ) : (castPB h e).eval ρ = e.eval ρ := by
   cases h; rfl
 
 @[simp] theorem castPB_cost {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
-    (e : Expr pqAtomicOps Γ (PBT a)) : (castPB h e).cost = e.cost := by
-  cases h; rfl
+    (e : Expr pqAtomicOps Γ (PBT a)) : (castPB h e).cost = e.cost := by cases h; rfl
 
 @[simp] theorem castPB_size {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
-    (e : Expr pqAtomicOps Γ (PBT a)) : (castPB h e).size = e.size := by
-  cases h; rfl
-
-@[simp] theorem castPB_dslExprSize {Γ : List (Ty pqAtomicSig)} {a b : ℕ+} (h : a = b)
-    (e : Expr pqAtomicOps Γ (PBT a)) : dslExprSize (castPB h e) = dslExprSize e := by
-  cases h; rfl
+    (e : Expr pqAtomicOps Γ (PBT a)) : (castPB h e).size = e.size := by cases h; rfl
 
 @[simp] theorem castPB_exprOpsB {Γ : List (Ty pqAtomicSig)} {a b : ℕ+}
     (p : AtomicPureOp → Bool) (h : a = b) (e : Expr pqAtomicOps Γ (PBT a)) :
-    exprOpsB p (castPB h e) = exprOpsB p e := by
-  cases h; rfl
+    exprOpsB p (castPB h e) = exprOpsB p e := by cases h; rfl
 
-def pnatSub (M k : ℕ+) (hlt : k.val < M.val) : ℕ+ :=
-  ⟨M.val - k.val, Nat.sub_pos_of_lt hlt⟩
+def pnatSub (M k : ℕ+) (hlt : k.val < M.val) : ℕ+ := ⟨M.val - k.val, Nat.sub_pos_of_lt hlt⟩
 
 theorem k_add_pnatSub {k M : ℕ+} (hlt : k.val < M.val) : k + pnatSub M k hlt = M :=
   Subtype.ext (Nat.add_sub_of_le (Nat.le_of_lt hlt))
 
-/-- Total `PBT k → PBT M` widener: zero-cost identity when `k = M`, single `pbytesWiden` when
-`k < M` (`eval = id`), and `pbytesTakeK` fallback when `M < k`. -/
+/-- Total `PBT k → PBT M` widener. -/
 @[expose] def widenPBE (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (PBT k)) : Expr pqAtomicOps Γ (PBT M) :=
-  if h : k = M then
-    castPB h e
+  if h : k = M then castPB h e
   else if hlt : k.val < M.val then
-    castPB (k_add_pnatSub hlt)
-      (.op (O := pqAtomicOps) (.pbytesWiden k (pnatSub M k hlt)) e)
-  else
-    .op (O := pqAtomicOps) (.pbytesTakeK k M) e
-
-@[simp] theorem widenPBE_self (M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (PBT M)) : widenPBE M M e = e := by
-  simp [widenPBE, castPB]
+    castPB (k_add_pnatSub hlt) (.op (O := pqAtomicOps) (.pbytesWiden k (pnatSub M k hlt)) e)
+  else .op (O := pqAtomicOps) (.pbytesTakeK k M) e
 
 theorem widenPBE_eval {k M : ℕ+} (hk : k.val ≤ M.val) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (PBT k)) (ρ : Env Γ) :
-    (widenPBE k M e).eval ρ = e.eval ρ := by
-  unfold widenPBE
-  split_ifs with h hlt
+    (e : Expr pqAtomicOps Γ (PBT k)) (ρ : Env Γ) : (widenPBE k M e).eval ρ = e.eval ρ := by
+  unfold widenPBE; split_ifs with h hlt
   · exact castPB_eval h e ρ
-  · rw [castPB_eval]
-    rfl
-  · exfalso
-    have hne : k.val ≠ M.val := fun he => h (Subtype.ext he)
-    omega
+  · rw [castPB_eval]; rfl
+  · exfalso; exact h (Subtype.ext (Nat.le_antisymm hk (Nat.not_lt.mp hlt)))
 
-theorem widenPBE_exprOpsB_pqMFOpB (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (PBT k)) :
-    exprOpsB pqMFOpB (widenPBE k M e) = exprOpsB pqMFOpB e := by
-  unfold widenPBE
-  split_ifs with h hlt
+private theorem widenPBE_exprOpsB_pqMFOpB (k M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+    (e : Expr pqAtomicOps Γ (PBT k)) : exprOpsB pqMFOpB (widenPBE k M e) = exprOpsB pqMFOpB e := by
+  unfold widenPBE; split_ifs with h _
   · exact castPB_exprOpsB pqMFOpB h e
-  · rw [castPB_exprOpsB]
-    simp [exprOpsB, pqMFOpB]
+  · rw [castPB_exprOpsB]; simp [exprOpsB, pqMFOpB]
   · simp [exprOpsB, pqMFOpB]
 
-/-- 32-byte all-zero literal (`pqMFOpB = true`, `opBlobB L = true` for `1 ≤ L`). -/
+/-- 32-byte all-zero literal. -/
 @[expose] def zero32E {Γ : List (Ty pqAtomicSig)} : Expr pqAtomicOps Γ (PBT 32) :=
   .op (O := pqAtomicOps) (.pbytesLit 32 (List.replicate 32 0)) .unit
 
-/-- Pads/truncates head variable `v : PBT s` to 32 bytes via `(v ++ 0^32).take 32 = (fit32 v).toList`. -/
+/-- Pads/truncates head variable `v : PBT s` to 32 bytes. -/
 @[expose] def fit32VarE (s : ℕ+) {Γ : List (Ty pqAtomicSig)} :
     Expr pqAtomicOps (PBT s :: Γ) (PBT 32) :=
   .op (O := pqAtomicOps) (.pbytesTakeK (s + 32) 32)
     (.op (O := pqAtomicOps) (.pbytesCat s 32) (.pair (.var .zero) zero32E))
 
-/-- Normalizes an optional salt expression `e : Expr pqAtomicOps Γ (.opt (PBT s))` to
-`some (effectiveHkdfSaltBytes (e.eval ρ)).toList : (.opt (PBT M)).denote` (`M = W.prfMk`). -/
+/-- Normalizes an optional salt expression to `some (effectiveHkdfSaltBytes (e.eval ρ)).toList`. -/
 @[expose] def canonSaltE (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.opt (PBT s))) : Expr pqAtomicOps Γ (.opt (PBT M)) :=
   .caseOpt e (.some (widenPBE 32 M zero32E)) (.some (widenPBE 32 M (fit32VarE s)))
-
-theorem append_zeros32_take32 (bs : Bytes) :
-    (bs ++ List.replicate 32 (0 : UInt8)).take 32 = (effectiveHkdfSaltBytes (some bs)).toList := by
-  rw [List.take_append, List.take_replicate, Nat.min_eq_left (Nat.sub_le 32 bs.length)]
-  rfl
 
 theorem canonSaltE_eval (s M : ℕ+) (hM : 32 ≤ M.val) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.opt (PBT s))) (ρ : Env Γ) :
     (canonSaltE s M e).eval ρ = some (effectiveHkdfSaltBytes (e.eval ρ)).toList := by
   have hM' : (32 : ℕ+).val ≤ M.val := hM
-  have hN : (widenPBE 32 M zero32E).eval ρ = List.replicate 32 0 := by
-    rw [widenPBE_eval hM']; rfl
-  have hS : ∀ bs : Bytes,
-      (widenPBE 32 M (fit32VarE s)).eval (.cons bs ρ) =
-        (effectiveHkdfSaltBytes (some bs)).toList := by
-    intro bs
-    rw [widenPBE_eval hM']
-    exact append_zeros32_take32 bs
   dsimp only [canonSaltE, Expr.eval]
   rcases e.eval ρ with _ | bs
-  · exact congrArg some hN
-  · exact congrArg some (hS bs)
+  · exact congrArg some ((widenPBE_eval hM' zero32E ρ).trans rfl)
+  · refine congrArg some ((widenPBE_eval hM' (fit32VarE s) (.cons bs ρ)).trans ?_)
+    show (bs ++ List.replicate 32 (0 : UInt8)).take 32 = (effectiveHkdfSaltBytes (some bs)).toList
+    rw [List.take_append, List.take_replicate, Nat.min_eq_left (Nat.sub_le 32 bs.length)]; rfl
 
-theorem canonSaltE_len32 (s M : ℕ+) (hM : 32 ≤ M.val) {Γ : List (Ty pqAtomicSig)}
+private theorem canonSaltE_len32 (s M : ℕ+) (hM : 32 ≤ M.val) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.opt (PBT s))) (ρ : Env Γ) :
     ∃ bs : Bytes, (canonSaltE s M e).eval ρ = some bs ∧ bs.length = 32 :=
   ⟨(effectiveHkdfSaltBytes (e.eval ρ)).toList, canonSaltE_eval s M hM e ρ,
     (effectiveHkdfSaltBytes (e.eval ρ)).toList_length⟩
 
-theorem zero32E_pqMFOpB {Γ : List (Ty pqAtomicSig)} :
-    exprOpsB pqMFOpB (zero32E (Γ := Γ)) = true := rfl
-
-theorem canonSaltE_exprOpsB_pqMFOpB (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
-    (e : Expr pqAtomicOps Γ (.opt (PBT s))) :
-    exprOpsB pqMFOpB (canonSaltE s M e) = exprOpsB pqMFOpB e := by
-  simp only [canonSaltE, fit32VarE, exprOpsB, widenPBE_exprOpsB_pqMFOpB, zero32E_pqMFOpB,
-    pqMFOpB, Bool.and_true]
-
-/-- Tag range condition ensuring `widenPBE` never hits its truncating fallback (`dom` indices
-`≤ W.*`, `cod` indices `≥ W.*`). All ten PQXDH reductions satisfy this at `tightWidths`. -/
+/-- Tag range condition ensuring `widenPBE` never hits its truncating fallback. -/
 @[expose] def AuthPTagInRange (W : CanonWidths) : AuthPTag → Prop
   | .inl .x25519 | .inl .x25519Base | .inl .isCanonical | .inl .pow8 | .inl .sigPkGen
   | .inl .kemKeyGen | .inl .kemEncaps | .inl .kemDecaps => True
-  | .inl (.sigSign m) => m.val ≤ W.sig.val
-  | .inl (.sigVerify m) => m.val ≤ W.sig.val
+  | .inl (.sigSign m) | .inl (.sigVerify m) => m.val ≤ W.sig.val
   | .inl (.hkdfDerive96 m) => m.val ≤ W.hkdf.val
   | .inr .rootCreateChain | .inr .chainKdfSeed | .inr .chainKdfNext => True
   | .inr (.spqrInitSend p c) => W.spqrP.val ≤ p.val ∧ W.spqrC.val ≤ c.val
@@ -1432,7 +950,7 @@ theorem canonSaltE_exprOpsB_pqMFOpB (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
   | .inl t => AuthPTagInRange W t
   | .inr m => m.val ≤ W.hmac.val
 
-/-- Domain widener for `.sigSign` / `.sigVerify` (`PB 32 × PB m × PB 64 → PB 32 × PB M × PB 64`). -/
+/-- Domain widener for `.sigSign` / `.sigVerify`. -/
 @[expose] def widenSigDom (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
     Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT M) (PBT 64))) :=
@@ -1440,14 +958,14 @@ theorem canonSaltE_exprOpsB_pqMFOpB (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
   else .letE e (.pair (.fst (.var .zero))
     (.pair (widenPBE m M (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))))
 
-/-- Domain widener for `.spqrInitRecv` (`PB 32 × PB c → PB 32 × PB M`). -/
+/-- Domain widener for `.spqrInitRecv`. -/
 @[expose] def widenSpqrRecvDom (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
     Expr pqAtomicOps Γ (.prod (PBT 32) (PBT M)) :=
   if h : c = M then h ▸ e
   else .letE e (.pair (.fst (.var .zero)) (widenPBE c M (.snd (.var .zero))))
 
-/-- Domain widener for `.deriveMsgKeys` (`PB 32 × .opt (PB s) → PB 32 × .opt (PB M)`). -/
+/-- Domain widener for `.deriveMsgKeys`. -/
 @[expose] def widenDmkDom (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
     Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT M))) :=
@@ -1455,7 +973,7 @@ theorem canonSaltE_exprOpsB_pqMFOpB (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
   else .letE e (.pair (.fst (.var .zero))
     (.caseOpt (.snd (.var .zero)) .none (.some (widenPBE s M (.var .zero)))))
 
-/-- Domain widener for `.aeadEnc` / `.aeadDec` (`msgKeysT × PB a × PB b → msgKeysT × PB A × PB B`). -/
+/-- Domain widener for `.aeadEnc` / `.aeadDec`. -/
 @[expose] def widenAeadDom (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod msgKeysT (.prod (PBT a) (PBT b)))) :
     Expr pqAtomicOps Γ (.prod msgKeysT (.prod (PBT A) (PBT B))) :=
@@ -1463,9 +981,7 @@ theorem canonSaltE_exprOpsB_pqMFOpB (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
   else .letE e (.pair (.fst (.var .zero))
     (.pair (widenPBE a A (.fst (.snd (.var .zero)))) (widenPBE b B (.snd (.snd (.var .zero))))))
 
-/-- Canonicalize one `AuthPTag` query over any interface `I` via an injection `inj` of canonical
-`AuthPTag` queries. Emits bare `inj t e` with zero extra AST nodes whenever `t` is already
-canonical. -/
+/-- Canonicalize one `AuthPTag` query over any interface `I`. -/
 @[expose] def canonAuthPTagQuery {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
     (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod) :
@@ -1495,8 +1011,7 @@ canonical. -/
                 (widenPBE W.spqrC c (.snd (.snd (.var .zero)))))))))
   | .inr (.spqrInitRecv p c), e =>
       let e' := widenSpqrRecvDom c W.spqrRecvC e
-      if hp : p = W.spqrP then
-        hp ▸ inj (.inr (.spqrInitRecv W.spqrP W.spqrRecvC)) e'
+      if hp : p = W.spqrP then hp ▸ inj (.inr (.spqrInitRecv W.spqrP W.spqrRecvC)) e'
       else
         .bind (inj (.inr (.spqrInitRecv W.spqrP W.spqrRecvC)) e')
           (.ret (.caseOpt (.var .zero) .none
@@ -1504,15 +1019,13 @@ canonical. -/
   | .inr (.deriveMsgKeys s), e => inj (.inr (.deriveMsgKeys W.dmk)) (widenDmkDom s W.dmk e)
   | .inr (.aeadEnc a m c), e =>
       let e' := widenAeadDom a m W.encA W.encM e
-      if hc : c = W.encC then
-        hc ▸ inj (.inr (.aeadEnc W.encA W.encM W.encC)) e'
+      if hc : c = W.encC then hc ▸ inj (.inr (.aeadEnc W.encA W.encM W.encC)) e'
       else
         .bind (inj (.inr (.aeadEnc W.encA W.encM W.encC)) e')
           (.ret (widenPBE W.encC c (.var .zero)))
   | .inr (.aeadDec a c m), e =>
       let e' := widenAeadDom a c W.decA W.decC e
-      if hm : m = W.decM then
-        hm ▸ inj (.inr (.aeadDec W.decA W.decC W.decM)) e'
+      if hm : m = W.decM then hm ▸ inj (.inr (.aeadDec W.decA W.decC W.decM)) e'
       else
         .bind (inj (.inr (.aeadDec W.decA W.decC W.decM)) e')
           (.ret (.caseOpt (.var .zero) .none (.some (widenPBE W.decM m (.var .zero)))))
@@ -1532,260 +1045,137 @@ canonical. -/
 private theorem widenSigDom_eval {m M : ℕ+} (hm : m.val ≤ M.val) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) (ρ : Env Γ) :
     (widenSigDom m M e).eval ρ = e.eval ρ := by
-  unfold widenSigDom
-  split_ifs with h
+  unfold widenSigDom; split_ifs with h
   · cases h; rfl
   · simp only [Expr.eval, Env.get, widenPBE_eval hm]
 
 private theorem widenSpqrRecvDom_eval {c M : ℕ+} (hc : c.val ≤ M.val) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) (ρ : Env Γ) :
     (widenSpqrRecvDom c M e).eval ρ = e.eval ρ := by
-  unfold widenSpqrRecvDom
-  split_ifs with h
+  unfold widenSpqrRecvDom; split_ifs with h
   · cases h; rfl
   · simp only [Expr.eval, Env.get, widenPBE_eval hc]
 
 private theorem widenDmkDom_eval {s M : ℕ+} (hs : s.val ≤ M.val) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) (ρ : Env Γ) :
     (widenDmkDom s M e).eval ρ = e.eval ρ := by
-  unfold widenDmkDom
-  split_ifs with h
+  unfold widenDmkDom; split_ifs with h
   · cases h; rfl
   · simp only [Expr.eval, Env.get]
-    rcases e.eval ρ with ⟨k, _ | bs⟩
-    · rfl
-    · simp only [Expr.eval, Env.get, widenPBE_eval hs]
+    rcases e.eval ρ with ⟨k, _ | bs⟩ <;> simp [Expr.eval, Env.get, widenPBE_eval hs]
 
 private theorem widenAeadDom_eval {a b A B : ℕ+} (ha : a.val ≤ A.val) (hb : b.val ≤ B.val)
     {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod msgKeysT (.prod (PBT a) (PBT b)))) (ρ : Env Γ) :
     (widenAeadDom a b A B e).eval ρ = e.eval ρ := by
-  unfold widenAeadDom
-  split_ifs with h
+  unfold widenAeadDom; split_ifs with h
   · obtain ⟨rfl, rfl⟩ := h; rfl
   · simp only [Expr.eval, Env.get, widenPBE_eval ha, widenPBE_eval hb]
 
 private theorem widenSigDom_ops {p : AtomicPureOp → Bool}
     (hp : ∀ k M {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (PBT k)),
-      exprOpsB p (widenPBE k M e) = exprOpsB p e)
-    (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+      exprOpsB p (widenPBE k M e) = exprOpsB p e) (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
     exprOpsB p (widenSigDom m M e) = exprOpsB p e := by
-  unfold widenSigDom
-  split_ifs with h
+  unfold widenSigDom; split_ifs with h
   · cases h; rfl
   · simp [exprOpsB, hp]
 
 private theorem widenSpqrRecvDom_ops {p : AtomicPureOp → Bool}
     (hp : ∀ k M {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (PBT k)),
-      exprOpsB p (widenPBE k M e) = exprOpsB p e)
-    (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+      exprOpsB p (widenPBE k M e) = exprOpsB p e) (c M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (PBT c))) :
     exprOpsB p (widenSpqrRecvDom c M e) = exprOpsB p e := by
-  unfold widenSpqrRecvDom
-  split_ifs with h
+  unfold widenSpqrRecvDom; split_ifs with h
   · cases h; rfl
   · simp [exprOpsB, hp]
 
 private theorem widenDmkDom_ops {p : AtomicPureOp → Bool}
     (hp : ∀ k M {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (PBT k)),
-      exprOpsB p (widenPBE k M e) = exprOpsB p e)
-    (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
+      exprOpsB p (widenPBE k M e) = exprOpsB p e) (s M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.opt (PBT s)))) :
     exprOpsB p (widenDmkDom s M e) = exprOpsB p e := by
-  unfold widenDmkDom
-  split_ifs with h
+  unfold widenDmkDom; split_ifs with h
   · cases h; rfl
   · simp [exprOpsB, hp]
 
 private theorem widenAeadDom_ops {p : AtomicPureOp → Bool}
     (hp : ∀ k M {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (PBT k)),
-      exprOpsB p (widenPBE k M e) = exprOpsB p e)
-    (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
+      exprOpsB p (widenPBE k M e) = exprOpsB p e) (a b A B : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod msgKeysT (.prod (PBT a) (PBT b)))) :
     exprOpsB p (widenAeadDom a b A B e) = exprOpsB p e := by
-  unfold widenAeadDom
-  split_ifs with h
+  unfold widenAeadDom; split_ifs with h
   · obtain ⟨rfl, rfl⟩ := h; rfl
   · simp [exprOpsB, hp]
+
+/-- Unified evaluation agreement for `canonAuthPTagQuery` over any `AuthPTag`-injecting `Iface`. -/
+private theorem canonAuthPTagQuery_eval_gen {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
+    (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod)
+    (f : (q : PrimQuery) → OracleComp T (primSpec q))
+    (hInj : ∀ t e ρ, (inj t e).eval ρ = t.dec (e.eval ρ) <$> f (t.enc (e.eval ρ)))
+    (t : AuthPTag) (ht : AuthPTagInRange W t) (e : Expr pqAtomicOps Γ t.dom) (ρ : Env Γ) :
+    (canonAuthPTagQuery W inj t e).eval ρ = (inj t e).eval ρ := by
+  rcases t with t | t
+  · cases t with
+    | sigSign _ | sigVerify _ =>
+        dsimp only [canonAuthPTagQuery]; rw [hInj, hInj, widenSigDom_eval ht e ρ]
+        rcases e.eval ρ with ⟨_, _, _⟩; rfl
+    | hkdfDerive96 _ =>
+        dsimp only [canonAuthPTagQuery]; rw [hInj, hInj, widenPBE_eval ht e ρ]; rfl
+    | _ => rfl
+  · cases t with
+    | rootCreateChain | chainKdfSeed | chainKdfNext => rfl
+    | deriveMsgKeys _ =>
+        dsimp only [canonAuthPTagQuery]; rw [hInj, hInj, widenDmkDom_eval ht e ρ]
+        rcases e.eval ρ with ⟨_, _⟩; rfl
+    | spqrInitSend _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
+        · obtain ⟨rfl, rfl⟩ := h; rfl
+        · simp only [Comp.eval, hInj]
+          refine (bind_congr (g := pure) fun x => by
+            rcases x with _ | ⟨_, _, _⟩ <;> simp [Expr.eval, Env.get, widenPBE_eval ht.1, widenPBE_eval ht.2]).trans ?_
+          rw [bind_pure]; rcases e.eval ρ with ⟨_, _⟩; rfl
+    | spqrInitRecv _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with hp
+        · subst hp; rw [hInj, hInj, widenSpqrRecvDom_eval ht.2 e ρ]; rcases e.eval ρ with ⟨_, _⟩; rfl
+        · simp only [Comp.eval, hInj]; rw [widenSpqrRecvDom_eval ht.2 e ρ]
+          refine (bind_congr (g := pure) fun x => by
+            rcases x with _ | ⟨_, _⟩ <;> simp [Expr.eval, Env.get, widenPBE_eval ht.1]).trans ?_
+          rw [bind_pure]; rcases e.eval ρ with ⟨_, _⟩; rfl
+    | aeadEnc _ _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with hc
+        · subst hc; rw [hInj, hInj, widenAeadDom_eval ht.1 ht.2.1 e ρ]
+          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
+        · simp only [Comp.eval, hInj]; rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
+          refine (bind_congr (g := pure) fun _ => by simp [widenPBE_eval ht.2.2, Expr.eval, Env.get]).trans ?_
+          rw [bind_pure]; rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
+    | aeadDec _ _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with hm
+        · subst hm; rw [hInj, hInj, widenAeadDom_eval ht.1 ht.2.1 e ρ]
+          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
+        · simp only [Comp.eval, hInj]; rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
+          refine (bind_congr (g := pure) fun x => by
+            rcases x with _ | _ <;> simp [Expr.eval, Env.get, widenPBE_eval ht.2.2]).trans ?_
+          rw [bind_pure]; rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
 
 /-- Evaluation agreement for `canonAuthPTagQuery` on `pqAuthPrimIface`. -/
 theorem canonAuthPTagQuery_prim_eval (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
     (t : AuthPTag) (ht : AuthPTagInRange W t) (e : Expr pqAtomicOps Γ t.dom) (ρ : Env Γ) :
     (canonAuthPTagQuery W (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e') t e).eval ρ =
-      (Comp.query (I := pqAuthPrimIface) t e).eval ρ := by
-  rcases t with t | t
-  · cases t with
-    | sigSign m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenSigDom_eval ht e ρ]
-        rfl
-    | sigVerify m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenSigDom_eval ht e ρ]
-        rfl
-    | hkdfDerive96 m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenPBE_eval ht e ρ]
-        rfl
-    | _ => rfl
-  · cases t with
-    | rootCreateChain | chainKdfSeed | chainKdfNext => rfl
-    | spqrInitSend p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with h
-        · obtain ⟨rfl, rfl⟩ := h; rfl
-        · simp only [Comp.eval, pqAuthPrimIface, AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun x => by
-            rcases x with _ | ⟨st, s?, msg⟩
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.1, widenPBE_eval ht.2]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-    | spqrInitRecv p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hp
-        · subst hp
-          simp only [Comp.eval]
-          rw [widenSpqrRecvDom_eval ht.2 e ρ]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenSpqrRecvDom_eval ht.2 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun x => by
-            rcases x with _ | ⟨st, s?⟩
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.1]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-    | deriveMsgKeys s =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenDmkDom_eval ht e ρ]
-        rcases e.eval ρ with ⟨_, _⟩; rfl
-    | aeadEnc a m c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hc
-        · subst hc
-          simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun ct => by
-            simp only [widenPBE_eval ht.2.2, Expr.eval, Env.get]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-    | aeadDec a c m =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hm
-        · subst hm
-          simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun pt? => by
-            rcases pt? with _ | pt
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.2.2]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
+      (Comp.query (I := pqAuthPrimIface) t e).eval ρ :=
+  canonAuthPTagQuery_eval_gen W _ (fun q => liftM (PrimBaseSpec.query (.inr q)))
+    (fun _ _ _ => rfl) t ht e ρ
 
-/-- Evaluation agreement for `canonAuthPTagQuery` on `.inl` of any `pqAuthChalIface C`. -/
-theorem canonAuthPTagQuery_chal_eval (C : ChallengerOracle) (W : CanonWidths)
+private theorem canonAuthPTagQuery_chal_eval (C : ChallengerOracle) (W : CanonWidths)
     {Γ : List (Ty pqAtomicSig)} (t : AuthPTag) (ht : AuthPTagInRange W t)
     (e : Expr pqAtomicOps Γ t.dom) (ρ : Env Γ) :
     (canonAuthPTagQuery W
       (fun t' e' => Comp.query (I := pqAuthChalIface C) (Sum.inl t') e') t e).eval ρ =
-      (Comp.query (I := pqAuthChalIface C) (Sum.inl t) e).eval ρ := by
-  rcases t with t | t
-  · cases t with
-    | sigSign m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenSigDom_eval ht e ρ]
-        rcases e.eval ρ with ⟨_, _, _⟩; rfl
-    | sigVerify m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenSigDom_eval ht e ρ]
-        rcases e.eval ρ with ⟨_, _, _⟩; rfl
-    | hkdfDerive96 m =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenPBE_eval ht e ρ]
-        rfl
-    | _ => rfl
-  · cases t with
-    | rootCreateChain | chainKdfSeed | chainKdfNext => rfl
-    | spqrInitSend p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with h
-        · obtain ⟨rfl, rfl⟩ := h; rfl
-        · simp only [Comp.eval, pqAuthChalIface, AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun x => by
-            rcases x with _ | ⟨st, s?, msg⟩
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.1, widenPBE_eval ht.2]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-    | spqrInitRecv p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hp
-        · subst hp
-          simp only [Comp.eval]
-          rw [widenSpqrRecvDom_eval ht.2 e ρ]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenSpqrRecvDom_eval ht.2 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun x => by
-            rcases x with _ | ⟨st, s?⟩
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.1]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨_, _⟩; rfl
-    | deriveMsgKeys s =>
-        dsimp only [canonAuthPTagQuery]
-        simp only [Comp.eval]
-        rw [widenDmkDom_eval ht e ρ]
-        rcases e.eval ρ with ⟨_, _⟩; rfl
-    | aeadEnc a m c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hc
-        · subst hc
-          simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun ct => by
-            simp only [widenPBE_eval ht.2.2, Expr.eval, Env.get]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-    | aeadDec a c m =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hm
-        · subst hm
-          simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
-        · simp only [Comp.eval]
-          rw [widenAeadDom_eval ht.1 ht.2.1 e ρ]
-          simp only [AuthPTag.dec, FirstMsgPTag.dec]
-          refine (bind_congr (g := pure) fun pt? => by
-            rcases pt? with _ | pt
-            · rfl
-            · simp only [Expr.eval, Env.get, widenPBE_eval ht.2.2]).trans ?_
-          rw [bind_pure]
-          rcases e.eval ρ with ⟨⟨_, _, _⟩, _, _⟩; rfl
+      (Comp.query (I := pqAuthChalIface C) (Sum.inl t) e).eval ρ :=
+  canonAuthPTagQuery_eval_gen W _
+    (fun q => liftM ((PrimBaseSpec + C.spec).query (.inl (.inr q))))
+    (fun _ _ _ => rfl) t ht e ρ
 
 private theorem canonAuthPTagQuery_queriesIn {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
     (W : CanonWidths) (U : I.Tag → Prop) {Γ : List (Ty pqAtomicSig)}
@@ -1796,76 +1186,54 @@ private theorem canonAuthPTagQuery_queriesIn {ι : Type} {T : OracleSpec ι} (I 
   rcases t with t | t
   · cases t <;> exact hinj _ _ (by simp [CanonAuthPTag])
   · cases t with
-    | rootCreateChain | chainKdfSeed | chainKdfNext =>
+    | rootCreateChain | chainKdfSeed | chainKdfNext | deriveMsgKeys _ =>
         exact hinj _ _ (by simp [CanonAuthPTag])
-    | deriveMsgKeys s =>
-        exact hinj _ _ (by simp [CanonAuthPTag])
-    | spqrInitSend p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with h
+    | spqrInitSend _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
         · obtain ⟨rfl, rfl⟩ := h; exact hinj _ _ ⟨rfl, rfl⟩
         · exact ⟨hinj _ _ ⟨rfl, rfl⟩, trivial⟩
-    | spqrInitRecv p c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hp
+    | spqrInitRecv _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with hp
         · subst hp; exact hinj _ _ ⟨rfl, rfl⟩
         · exact ⟨hinj _ _ ⟨rfl, rfl⟩, trivial⟩
-    | aeadEnc a m c =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hc
-        · subst hc; exact hinj _ _ ⟨rfl, rfl, rfl⟩
-        · exact ⟨hinj _ _ ⟨rfl, rfl, rfl⟩, trivial⟩
-    | aeadDec a c m =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hm
-        · subst hm; exact hinj _ _ ⟨rfl, rfl, rfl⟩
+    | aeadEnc _ _ _ | aeadDec _ _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
+        · subst h; exact hinj _ _ ⟨rfl, rfl, rfl⟩
         · exact ⟨hinj _ _ ⟨rfl, rfl, rfl⟩, trivial⟩
 
 private theorem canonAuthPTagQuery_ops {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (W : CanonWidths) {p : AtomicPureOp → Bool}
     (hp : ∀ k M {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (PBT k)),
-      exprOpsB p (widenPBE k M e) = exprOpsB p e)
-    {Γ : List (Ty pqAtomicSig)}
+      exprOpsB p (widenPBE k M e) = exprOpsB p e) {Γ : List (Ty pqAtomicSig)}
     (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod)
     (hinj : ∀ t e, compOpsB p (inj t e) = exprOpsB p e)
     (t : AuthPTag) (e : Expr pqAtomicOps Γ t.dom) :
     compOpsB p (canonAuthPTagQuery W inj t e) = exprOpsB p e := by
   rcases t with t | t
   · cases t with
-    | sigSign m | sigVerify m =>
-        simp [canonAuthPTagQuery, hinj, widenSigDom_ops hp]
-    | hkdfDerive96 m =>
-        simp [canonAuthPTagQuery, hinj, hp]
+    | sigSign _ | sigVerify _ => simp [canonAuthPTagQuery, hinj, widenSigDom_ops hp]
+    | hkdfDerive96 _ => simp [canonAuthPTagQuery, hinj, hp]
     | _ => exact hinj _ _
   · cases t with
     | rootCreateChain | chainKdfSeed | chainKdfNext => exact hinj _ _
-    | deriveMsgKeys s => simp [canonAuthPTagQuery, hinj, widenDmkDom_ops hp]
-    | spqrInitSend p0 c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with h
+    | deriveMsgKeys _ => simp [canonAuthPTagQuery, hinj, widenDmkDom_ops hp]
+    | spqrInitSend _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
         · obtain ⟨rfl, rfl⟩ := h; exact hinj _ _
         · simp [compOpsB, exprOpsB, hinj, hp]
-    | spqrInitRecv p0 c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hp0
+    | spqrInitRecv _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with hp0
         · subst hp0; simp [hinj, widenSpqrRecvDom_ops hp]
         · simp [compOpsB, exprOpsB, hinj, widenSpqrRecvDom_ops hp, hp]
-    | aeadEnc a m c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hc
-        · subst hc; simp [hinj, widenAeadDom_ops hp]
-        · simp [compOpsB, exprOpsB, hinj, widenAeadDom_ops hp, hp]
-    | aeadDec a c0 m =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hm
-        · subst hm; simp [hinj, widenAeadDom_ops hp]
+    | aeadEnc _ _ _ | aeadDec _ _ _ =>
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
+        · subst h; simp [hinj, widenAeadDom_ops hp]
         · simp [compOpsB, exprOpsB, hinj, widenAeadDom_ops hp, hp]
 
 private theorem canonAuthPTagQuery_queries {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (W : CanonWidths) {wt : I.Tag → Nat} {ws : I.smp.Samp → Nat} {Γ : List (Ty pqAtomicSig)}
     (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod)
-    (fTag : AuthPTag → I.Tag)
-    (hinj : ∀ t e, (inj t e).queries wt ws = wt (fTag t))
+    (fTag : AuthPTag → I.Tag) (hinj : ∀ t e, (inj t e).queries wt ws = wt (fTag t))
     (hwt : ∀ t, wt (fTag (canonAuthPTag W t)) = wt (fTag t))
     (t : AuthPTag) (e : Expr pqAtomicOps Γ t.dom) :
     (canonAuthPTagQuery W inj t e).queries wt ws = wt (fTag t) := by
@@ -1873,32 +1241,23 @@ private theorem canonAuthPTagQuery_queries {ι : Type} {T : OracleSpec ι} {I : 
   rcases t with t | t
   · cases t <;> exact (hinj _ _).trans h0
   · cases t with
-    | rootCreateChain | chainKdfSeed | chainKdfNext | deriveMsgKeys _ =>
-        exact (hinj _ _).trans h0
+    | rootCreateChain | chainKdfSeed | chainKdfNext | deriveMsgKeys _ => exact (hinj _ _).trans h0
     | spqrInitSend p0 c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with h
+        dsimp only [canonAuthPTagQuery]; split_ifs with h
         · obtain ⟨rfl, rfl⟩ := h; exact hinj _ _
-        · simp only [Comp.queries, Nat.add_zero, hinj]
-          exact hwt (.inr (.spqrInitSend p0 c0))
+        · simp only [Comp.queries, Nat.add_zero, hinj]; exact hwt (.inr (.spqrInitSend p0 c0))
     | spqrInitRecv p0 c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hp0
+        dsimp only [canonAuthPTagQuery]; split_ifs with hp0
         · cases hp0; exact (hinj _ _).trans (hwt (.inr (.spqrInitRecv W.spqrP c0)))
-        · simp only [Comp.queries, Nat.add_zero, hinj]
-          exact hwt (.inr (.spqrInitRecv p0 c0))
+        · simp only [Comp.queries, Nat.add_zero, hinj]; exact hwt (.inr (.spqrInitRecv p0 c0))
     | aeadEnc a m c0 =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hc
+        dsimp only [canonAuthPTagQuery]; split_ifs with hc
         · cases hc; exact (hinj _ _).trans (hwt (.inr (.aeadEnc a m W.encC)))
-        · simp only [Comp.queries, Nat.add_zero, hinj]
-          exact hwt (.inr (.aeadEnc a m c0))
+        · simp only [Comp.queries, Nat.add_zero, hinj]; exact hwt (.inr (.aeadEnc a m c0))
     | aeadDec a c0 m =>
-        dsimp only [canonAuthPTagQuery]
-        split_ifs with hm
+        dsimp only [canonAuthPTagQuery]; split_ifs with hm
         · cases hm; exact (hinj _ _).trans (hwt (.inr (.aeadDec a c0 W.decM)))
-        · simp only [Comp.queries, Nat.add_zero, hinj]
-          exact hwt (.inr (.aeadDec a c0 m))
+        · simp only [Comp.queries, Nat.add_zero, hinj]; exact hwt (.inr (.aeadDec a c0 m))
 
 /-! ### Generic `Comp` walker and reduction wrappers -/
 
@@ -1929,40 +1288,21 @@ theorem mapQueryComp_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag), R g →
       ∀ (e : Expr pqAtomicOps Γ (I.dom g)) (ρ : Env Γ), (fQ g e).eval ρ = (Comp.query g e).eval ρ) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      QueriesIn R c → ∀ (ρ : Env Γ), (mapQueryComp @fQ c).eval ρ = c.eval ρ
-  | _, _, .ret _, _, _ => rfl
-  | _, _, .sample _ _, _, _ => rfl
-  | _, _, .query g e, hR, ρ => hfQ g hR e ρ
-  | _, _, .bind c k, h, ρ => by
-      simp only [mapQueryComp, Comp.eval, mapQueryComp_eval fQ hfQ c h.1 ρ]
-      exact bind_congr fun x => mapQueryComp_eval fQ hfQ k h.2 (.cons x ρ)
-  | _, _, .ite b c d, h, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      split <;> [exact mapQueryComp_eval fQ hfQ c h.1 ρ; exact mapQueryComp_eval fQ hfQ d h.2 ρ]
-  | _, _, .caseOpt e n s, h, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      split <;> [exact mapQueryComp_eval fQ hfQ n h.1 ρ; exact mapQueryComp_eval fQ hfQ s h.2 _]
-  | _, _, .caseSum e l r, h, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      split <;> [exact mapQueryComp_eval fQ hfQ l h.1 _; exact mapQueryComp_eval fQ hfQ r h.2 _]
-  | _, _, .iter n e body, hb, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext a; exact mapQueryComp_eval fQ hfQ body hb (.cons a ρ)
-  | _, _, .findM K l p, hp, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext x; exact mapQueryComp_eval fQ hfQ p hp (.cons x ρ)
-  | _, _, .anyM K l p, hp, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext x; exact mapQueryComp_eval fQ hfQ p hp (.cons x ρ)
-  | _, _, .mapM K l f, hf, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext x; exact mapQueryComp_eval fQ hfQ f hf (.cons x ρ)
-  | _, _, .consumeFirstM K l p mk, hp, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext x; exact mapQueryComp_eval fQ hfQ p hp (.cons x ρ)
-  | _, _, .foldM K l z f, hf, ρ => by
-      simp only [mapQueryComp, Comp.eval]
-      congr 1; funext x acc; exact mapQueryComp_eval fQ hfQ f hf (.cons x (.cons acc ρ))
+      QueriesIn R c → ∀ (ρ : Env Γ), (mapQueryComp @fQ c).eval ρ = c.eval ρ := by
+  intro Γ t c
+  induction c with
+  | ret _ | sample _ _ => intro _ _; rfl
+  | query g e => intro hR ρ; exact hfQ g hR e ρ
+  | bind _ _ ih1 ih2 =>
+      intro h ρ; simp only [mapQueryComp, Comp.eval, ih1 h.1 ρ]
+      exact bind_congr fun x => ih2 h.2 (.cons x ρ)
+  | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      intro h ρ; simp only [mapQueryComp, Comp.eval]; split <;> [exact ih1 h.1 _; exact ih2 h.2 _]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
+      intro h ρ; simp only [mapQueryComp, Comp.eval]; congr 1; funext x; exact ih h (.cons x ρ)
+  | foldM _ _ _ _ ih =>
+      intro h ρ; simp only [mapQueryComp, Comp.eval]
+      congr 1; funext x acc; exact ih h (.cons x (.cons acc ρ))
 
 theorem mapQueryComp_queriesIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -1971,42 +1311,30 @@ theorem mapQueryComp_queriesIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtom
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       QueriesIn U (fQ g e)) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      QueriesIn U (mapQueryComp @fQ c)
-  | _, _, .ret _ | _, _, .sample _ _ => trivial
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k => ⟨mapQueryComp_queriesIn fQ hfQ c, mapQueryComp_queriesIn fQ hfQ k⟩
-  | _, _, .ite _ c d => ⟨mapQueryComp_queriesIn fQ hfQ c, mapQueryComp_queriesIn fQ hfQ d⟩
-  | _, _, .caseOpt _ n s => ⟨mapQueryComp_queriesIn fQ hfQ n, mapQueryComp_queriesIn fQ hfQ s⟩
-  | _, _, .caseSum _ l r => ⟨mapQueryComp_queriesIn fQ hfQ l, mapQueryComp_queriesIn fQ hfQ r⟩
-  | _, _, .iter _ _ body => mapQueryComp_queriesIn fQ hfQ body
-  | _, _, .findM _ _ p => mapQueryComp_queriesIn fQ hfQ p
-  | _, _, .anyM _ _ p => mapQueryComp_queriesIn fQ hfQ p
-  | _, _, .mapM _ _ f => mapQueryComp_queriesIn fQ hfQ f
-  | _, _, .consumeFirstM _ _ p _ => mapQueryComp_queriesIn fQ hfQ p
-  | _, _, .foldM _ _ _ f => mapQueryComp_queriesIn fQ hfQ f
+      QueriesIn U (mapQueryComp @fQ c) := by
+  intro Γ t c; induction c with
+  | ret _ | sample _ _ => trivial
+  | query g e => exact hfQ g e
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact ⟨ih1, ih2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
-theorem mapQueryComp_queriesArgIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+private theorem mapQueryComp_queriesArgIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
       Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g))
     {U : (g : I.Tag) → (I.dom g).denote → Prop}
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       QueriesArgIn U (fQ g e)) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      QueriesArgIn U (mapQueryComp @fQ c)
-  | _, _, .ret _ | _, _, .sample _ _ => trivial
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k => ⟨mapQueryComp_queriesArgIn fQ hfQ c, mapQueryComp_queriesArgIn fQ hfQ k⟩
-  | _, _, .ite _ c d => ⟨mapQueryComp_queriesArgIn fQ hfQ c, mapQueryComp_queriesArgIn fQ hfQ d⟩
-  | _, _, .caseOpt _ n s =>
-      ⟨mapQueryComp_queriesArgIn fQ hfQ n, mapQueryComp_queriesArgIn fQ hfQ s⟩
-  | _, _, .caseSum _ l r =>
-      ⟨mapQueryComp_queriesArgIn fQ hfQ l, mapQueryComp_queriesArgIn fQ hfQ r⟩
-  | _, _, .iter _ _ body => mapQueryComp_queriesArgIn fQ hfQ body
-  | _, _, .findM _ _ p => mapQueryComp_queriesArgIn fQ hfQ p
-  | _, _, .anyM _ _ p => mapQueryComp_queriesArgIn fQ hfQ p
-  | _, _, .mapM _ _ f => mapQueryComp_queriesArgIn fQ hfQ f
-  | _, _, .consumeFirstM _ _ p _ => mapQueryComp_queriesArgIn fQ hfQ p
-  | _, _, .foldM _ _ _ f => mapQueryComp_queriesArgIn fQ hfQ f
+      QueriesArgIn U (mapQueryComp @fQ c) := by
+  intro Γ t c; induction c with
+  | ret _ | sample _ _ => trivial
+  | query g e => exact hfQ g e
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact ⟨ih1, ih2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
 
 theorem mapQueryComp_compOpsB {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -2015,29 +1343,10 @@ theorem mapQueryComp_compOpsB {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomi
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       compOpsB p (fQ g e) = exprOpsB p e) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      compOpsB p (mapQueryComp @fQ c) = compOpsB p c
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ c, mapQueryComp_compOpsB fQ hfQ k]
-  | _, _, .ite _ c d => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ c, mapQueryComp_compOpsB fQ hfQ d]
-  | _, _, .caseOpt _ n s => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ n, mapQueryComp_compOpsB fQ hfQ s]
-  | _, _, .caseSum _ l r => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ l, mapQueryComp_compOpsB fQ hfQ r]
-  | _, _, .iter _ _ body => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ body]
-  | _, _, .findM _ _ q => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ q]
-  | _, _, .anyM _ _ q => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ q]
-  | _, _, .mapM _ _ f => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ f]
-  | _, _, .consumeFirstM _ _ q _ => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ q]
-  | _, _, .foldM _ _ _ f => by
-      simp [mapQueryComp, compOpsB, mapQueryComp_compOpsB fQ hfQ f]
+      compOpsB p (mapQueryComp @fQ c) = compOpsB p c := by
+  intro Γ t c; induction c with
+  | query g e => exact hfQ g e
+  | _ => simp_all [mapQueryComp, compOpsB]
 
 theorem mapQueryComp_queries {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (fQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag),
@@ -2046,33 +1355,10 @@ theorem mapQueryComp_queries {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)),
       (fQ g e).queries wt ws = wt g) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t),
-      (mapQueryComp @fQ c).queries wt ws = c.queries wt ws
-  | _, _, .ret _ | _, _, .sample _ _ => rfl
-  | _, _, .query g e => hfQ g e
-  | _, _, .bind c k => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ c,
-        mapQueryComp_queries fQ hfQ k]
-  | _, _, .ite _ c d => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ c,
-        mapQueryComp_queries fQ hfQ d]
-  | _, _, .caseOpt _ n s => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ n,
-        mapQueryComp_queries fQ hfQ s]
-  | _, _, .caseSum _ l r => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ l,
-        mapQueryComp_queries fQ hfQ r]
-  | _, _, .iter _ _ body => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ body]
-  | _, _, .findM _ _ q => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ q]
-  | _, _, .anyM _ _ q => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ q]
-  | _, _, .mapM _ _ f => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ f]
-  | _, _, .consumeFirstM _ _ q _ => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ q]
-  | _, _, .foldM _ _ _ f => by
-      simp [mapQueryComp, Comp.queries, mapQueryComp_queries fQ hfQ f]
+      (mapQueryComp @fQ c).queries wt ws = c.queries wt ws := by
+  intro Γ t c; induction c with
+  | query g e => exact hfQ g e
+  | _ => simp_all [mapQueryComp, Comp.queries]
 
 /-- Lift `mapQueryComp` to a single-stage `CostedReduction`. -/
 @[expose] def mapQueryRed {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
@@ -2081,9 +1367,7 @@ theorem mapQueryComp_queries {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomic
       Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g))
     (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out) :
     CostedReduction pqAtomicOps I G Cd rIn aIn aOut out where
-  σ := R.σ
-  init := mapQueryComp @fQ R.init
-  handle := mapQueryComp @fQ R.handle
+  σ := R.σ; init := mapQueryComp @fQ R.init; handle := mapQueryComp @fQ R.handle
   finish := mapQueryComp @fQ R.finish
 
 theorem mapQueryRed_eval {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
@@ -2093,18 +1377,14 @@ theorem mapQueryRed_eval {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
     {Rng : I.Tag → Prop}
     (hfQ : ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag), Rng g →
       ∀ (e : Expr pqAtomicOps Γ (I.dom g)) (ρ : Env Γ), (fQ g e).eval ρ = (Comp.query g e).eval ρ)
-    (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out)
-    (hR : RedQueriesIn Rng R)
+    (R : CostedReduction pqAtomicOps I G Cd rIn aIn aOut out) (hR : RedQueriesIn Rng R)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (mapQueryRed @fQ R).eval Adv x = R.eval Adv x := by
-  unfold CostedReduction.eval CostedReduction.impl
-  dsimp only [mapQueryRed]
+  unfold CostedReduction.eval CostedReduction.impl; dsimp only [mapQueryRed]
   have hh : handlerImpl (C := Cd) (mapQueryComp @fQ R.handle) = handlerImpl (C := Cd) R.handle := by
-    funext q
-    rcases q with u | t
+    funext q; rcases q with u | t
     · rfl
-    · apply StateT.ext; intro s
-      simp only [handlerImpl, mapQueryComp_eval fQ hfQ R.handle hR.handle]
+    · apply StateT.ext; intro s; simp only [handlerImpl, mapQueryComp_eval fQ hfQ R.handle hR.handle]
   rw [mapQueryComp_eval fQ hfQ R.init hR.init, hh]
   exact bind_congr fun p => bind_congr fun _ => mapQueryComp_eval fQ hfQ R.finish hR.finish _
 
@@ -2115,14 +1395,9 @@ theorem mapQueryRed_eval {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
       Expr pqAtomicOps Γ (I.dom g) → Comp pqAtomicOps I Γ (I.cod g))
     (R : TwoStageCostedReduction pqAtomicOps I G Cd rIn aIn aOut ch rIn2 out) :
     TwoStageCostedReduction pqAtomicOps I G Cd rIn aIn aOut ch rIn2 out where
-  σ := R.σ
-  π := R.π
-  init := mapQueryComp @fQ R.init
-  handlePre := mapQueryComp @fQ R.handlePre
-  chDone := mapQueryComp @fQ R.chDone
-  resume := mapQueryComp @fQ R.resume
-  handlePost := mapQueryComp @fQ R.handlePost
-  finish := mapQueryComp @fQ R.finish
+  σ := R.σ; π := R.π; init := mapQueryComp @fQ R.init; handlePre := mapQueryComp @fQ R.handlePre
+  chDone := mapQueryComp @fQ R.chDone; resume := mapQueryComp @fQ R.resume
+  handlePost := mapQueryComp @fQ R.handlePost; finish := mapQueryComp @fQ R.finish
 
 theorem mapQueryRed2_eval1 {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig}
@@ -2138,36 +1413,26 @@ theorem mapQueryRed2_eval1 {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomi
     (mapQueryRed2 @fQ R).eval1 Adv x fuel dflt = R.eval1 Adv x fuel dflt := by
   have hr1 : ∀ {α : Type} (d0 : α) (oa : OracleComp (unifSpec + G) α) (n : Nat) (s : R.σ.denote),
       (mapQueryRed2 @fQ R).run1 d0 oa n s = R.run1 d0 oa n s := by
-    intro α d0 oa
-    induction oa using OracleComp.inductionOn with
+    intro α d0 oa; induction oa using OracleComp.inductionOn with
     | pure _ => intros; rfl
     | query_bind q k ih =>
-        intro n s
-        rcases q with u | t
+        intro n s; rcases q with u | t
         · simp only [TwoStageCostedReduction.run1, construct_query_bind]
           exact bind_congr fun v => ih v n s
         · cases n with
           | zero => rfl
           | succ n =>
-              unfold TwoStageCostedReduction.run1
-              rw [construct_query_bind, construct_query_bind]
-              dsimp only [mapQueryRed2]
-              rw [mapQueryComp_eval fQ hfQ R.handlePre hR.handlePre]
+              unfold TwoStageCostedReduction.run1; rw [construct_query_bind, construct_query_bind]
+              dsimp only [mapQueryRed2]; rw [mapQueryComp_eval fQ hfQ R.handlePre hR.handlePre]
               refine bind_congr fun r => ?_
-              rcases r with ⟨v, s'⟩ | ⟨_, _, _⟩
-              · exact ih (Cd.rdec t v) n s'
-              · rfl
-  unfold TwoStageCostedReduction.eval1
-  dsimp only [mapQueryRed2]
+              rcases r with ⟨v, s'⟩ | ⟨_, _, _⟩ <;> [exact ih (Cd.rdec t v) n s'; rfl]
+  unfold TwoStageCostedReduction.eval1; dsimp only [mapQueryRed2]
   rw [mapQueryComp_eval fQ hfQ R.init hR.init]
   refine bind_congr fun p => ?_
-  have h1 := hr1 dflt (Adv p.1) fuel p.2
-  dsimp only [mapQueryRed2] at h1
-  rw [h1]
+  have h1 := hr1 dflt (Adv p.1) fuel p.2; dsimp only [mapQueryRed2] at h1; rw [h1]
   refine bind_congr fun m => ?_
   rcases m with ⟨b, s'⟩ | ⟨_, _, _, _, _⟩
-  · dsimp only
-    rw [mapQueryComp_eval fQ hfQ R.chDone hR.chDone]
+  · dsimp only; rw [mapQueryComp_eval fQ hfQ R.chDone hR.chDone]
   · rfl
 
 theorem mapQueryRed2_eval2 {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
@@ -2182,39 +1447,31 @@ theorem mapQueryRed2_eval2 {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomi
     (m : Mid G aOut.denote R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : Nat)
     (dflt : aOut.denote) :
     (mapQueryRed2 @fQ R).eval2 m y fuel dflt = R.eval2 m y fuel dflt := by
-  unfold TwoStageCostedReduction.eval2
-  dsimp only [mapQueryRed2]
+  unfold TwoStageCostedReduction.eval2; dsimp only [mapQueryRed2]
   rcases m with ⟨b, s⟩ | ⟨t, c, p, s, k⟩
   · simp only [pure_bind, mapQueryComp_eval fQ hfQ R.finish hR.finish]
-  · dsimp only
-    rw [mapQueryComp_eval fQ hfQ R.resume hR.resume]
+  · dsimp only; rw [mapQueryComp_eval fQ hfQ R.resume hR.resume]
     have hrf : ∀ (oa : OracleComp (unifSpec + G) aOut.denote) (n : Nat) (st : R.σ.denote),
         runFuel (C := Cd) (mapQueryComp @fQ R.handlePost) dflt oa n st =
           runFuel (C := Cd) R.handlePost dflt oa n st := by
-      intro oa
-      induction oa using OracleComp.inductionOn with
+      intro oa; induction oa using OracleComp.inductionOn with
       | pure _ => intros; rfl
       | query_bind q' k' ih =>
-          intro n st
-          rcases q' with u | q'
-          · unfold runFuel
-            rw [construct_query_bind, construct_query_bind]
+          intro n st; rcases q' with u | q'
+          · unfold runFuel; rw [construct_query_bind, construct_query_bind]
             exact bind_congr fun v => ih v n st
           · cases n with
             | zero => rfl
             | succ n =>
-                unfold runFuel
-                rw [construct_query_bind, construct_query_bind]
-                dsimp only
+                unfold runFuel; rw [construct_query_bind, construct_query_bind]; dsimp only
                 rw [mapQueryComp_eval fQ hfQ R.handlePost hR.handlePost]
                 exact bind_congr fun r => ih (Cd.rdec q' r.1) n r.2
     refine bind_congr fun q => ?_
-    rw [hrf]
-    exact bind_congr fun _ => mapQueryComp_eval fQ hfQ R.finish hR.finish _
+    rw [hrf]; exact bind_congr fun _ => mapQueryComp_eval fQ hfQ R.finish hR.finish _
 
 /-! ### Concrete normalizers for all four PQXDH interfaces -/
 
-/-- **1. `pqAuthPrimIface` canonical normalizer** (`shcr`, `ck`, `cpa`). -/
+/-- 1. `pqAuthPrimIface` canonical normalizer. -/
 @[expose] def canonAuthPrimC (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqAuthPrimIface Γ t) : Comp pqAtomicOps pqAuthPrimIface Γ t :=
   mapQueryComp (fun g e =>
@@ -2234,8 +1491,8 @@ theorem mapQueryRed2_eval2 {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomi
   mapQueryRed2 (fun g e =>
     canonAuthPTagQuery W (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e') g e) R
 
-theorem canonAuthPrimC_queriesIn (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqAuthPrimIface Γ t) :
+private theorem canonAuthPrimC_queriesIn (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
+    {t : Ty pqAtomicSig} (c : Comp pqAtomicOps pqAuthPrimIface Γ t) :
     QueriesIn (CanonAuthPTag W) (canonAuthPrimC W c) :=
   mapQueryComp_queriesIn _ (fun g e =>
     canonAuthPTagQuery_queriesIn pqAuthPrimIface W (CanonAuthPTag W)
@@ -2285,10 +1542,9 @@ theorem canonAuthPrimR2_totalQueries {κ : Type} {G : OracleSpec κ} {Cd : GameC
       max (Comp.queries wt ws (canonAuthPrimC W R.chDone))
         (Comp.queries wt ws (canonAuthPrimC W R.resume)) +
       Comp.queries wt ws (canonAuthPrimC W R.finish) = R.totalQueries wt ws q
-  unfold TwoStageCostedReduction.totalQueries
-  simp only [canonAuthPrimC_queries W hwt]
+  unfold TwoStageCostedReduction.totalQueries; simp only [canonAuthPrimC_queries W hwt]
 
-/-- **2. `pqAuthSigAndDdhIface` canonical normalizer** (`sig`, `gdh`). -/
+/-- 2. `pqAuthSigAndDdhIface` canonical normalizer. -/
 @[expose] def canonAuthSigDdhQuery (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} :
     (g : pqAuthSigAndDdhIface.Tag) → Expr pqAtomicOps Γ (pqAuthSigAndDdhIface.dom g) →
       Comp pqAtomicOps pqAuthSigAndDdhIface Γ (pqAuthSigAndDdhIface.cod g)
@@ -2310,20 +1566,23 @@ theorem canonAuthPrimR2_totalQueries {κ : Type} {G : OracleSpec κ} {Cd : GameC
     CostedReduction pqAtomicOps pqAuthSigAndDdhIface G Cd rIn aIn aOut out :=
   mapQueryRed (fun g e => canonAuthSigDdhQuery W g e) R
 
+private theorem canonAuthSigDdhQuery_eval (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
+    (g : pqAuthSigAndDdhIface.Tag) (hg : AuthSigDdhTagInRange W g)
+    (e : Expr pqAtomicOps Γ (pqAuthSigAndDdhIface.dom g)) (ρ : Env Γ) :
+    (canonAuthSigDdhQuery W g e).eval ρ = (Comp.query g e).eval ρ := by
+  rcases g with t0 | (m | ⟨⟩)
+  · exact canonAuthPTagQuery_chal_eval sigAndDdhOracle W t0 hg e ρ
+  · change (id : Bytes → Bytes) <$> (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
+        (.inr (.inl (.sign ((widenPBE m W.sig e).eval ρ))))) : OracleComp _ _) =
+      (id : Bytes → Bytes) <$> (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
+        (.inr (.inl (.sign (e.eval ρ))))) : OracleComp _ _)
+    rw [widenPBE_eval hg e ρ]; rfl
+  · rfl
+
 theorem canonAuthSigDdhC_eval (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqAuthSigAndDdhIface Γ t) (hR : QueriesIn (AuthSigDdhTagInRange W) c)
     (ρ : Env Γ) : (canonAuthSigDdhC W c).eval ρ = c.eval ρ :=
-  mapQueryComp_eval _ (fun g hg e ρ' => by
-    rcases g with t0 | (m | ⟨⟩)
-    · exact canonAuthPTagQuery_chal_eval sigAndDdhOracle W t0 hg e ρ'
-    · change (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
-            (.inr (.inl (.sign ((widenPBE m W.sig e).eval ρ'))))) : OracleComp _ _) =
-        (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
-            (.inr (.inl (.sign (e.eval ρ'))))) : OracleComp _ _)
-      rw [widenPBE_eval hg e ρ']; rfl
-    · rfl) c hR ρ
+  mapQueryComp_eval _ (canonAuthSigDdhQuery_eval W) c hR ρ
 
 theorem canonAuthSigDdhR_eval {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
     {rIn aIn aOut out : Ty pqAtomicSig} (W : CanonWidths)
@@ -2331,17 +1590,7 @@ theorem canonAuthSigDdhR_eval {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pq
     (hR : RedQueriesIn (AuthSigDdhTagInRange W) R)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
     (canonAuthSigDdhR W R).eval Adv x = R.eval Adv x :=
-  mapQueryRed_eval _ (fun g hg e ρ => by
-    rcases g with t0 | (m | ⟨⟩)
-    · exact canonAuthPTagQuery_chal_eval sigAndDdhOracle W t0 hg e ρ
-    · change (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
-            (.inr (.inl (.sign ((widenPBE m W.sig e).eval ρ))))) : OracleComp _ _) =
-        (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + sigAndDdhOracle.spec).query
-            (.inr (.inl (.sign (e.eval ρ))))) : OracleComp _ _)
-      rw [widenPBE_eval hg e ρ]; rfl
-    · rfl) R hR Adv x
+  mapQueryRed_eval _ (canonAuthSigDdhQuery_eval W) R hR Adv x
 
 theorem canonAuthSigDdhC_queriesIn (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
     {t : Ty pqAtomicSig} (c : Comp pqAtomicOps pqAuthSigAndDdhIface Γ t) :
@@ -2387,8 +1636,7 @@ theorem canonAuthSigDdhC_queries (W : CanonWidths) {wt : pqAuthSigAndDdhIface.Ta
     · exact hwtR m
     · rfl) c
 
-/-- **3. `pqPrfMkIface` canonical normalizer** (`mk`: normalizes both `AuthPTag` tags and
-`msgKeyPrfOracle` salts to 32-byte `some v.toList`). -/
+/-- 3. `pqPrfMkIface` canonical normalizer. -/
 @[expose] def canonPrfMkQuery (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} :
     (g : pqPrfMkIface.Tag) → Expr pqAtomicOps Γ (pqPrfMkIface.dom g) →
       Comp pqAtomicOps pqPrfMkIface Γ (pqPrfMkIface.cod g)
@@ -2422,11 +1670,10 @@ theorem canonPrfMkC_eval (W : CanonWidths) (hMk : 32 ≤ W.prfMk.val)
           (.inr (saltKeyEnc ((canonSaltE s W.prfMk e).eval ρ')))) : OracleComp _ _) =
         msgKeysV <$> (liftM ((PrimBaseSpec + msgKeyPrfOracle.spec).query
           (.inr (saltKeyEnc (e.eval ρ')))) : OracleComp _ _)
-      rw [canonSaltE_eval s W.prfMk hMk e ρ']
-      unfold saltKeyEnc
+      rw [canonSaltE_eval s W.prfMk hMk e ρ']; unfold saltKeyEnc
       rw [effectiveHkdfSaltBytes_some_toList]; rfl) c hR ρ
 
-theorem canonPrfMkC_queriesArgIn (W : CanonWidths) (hMk : 32 ≤ W.prfMk.val)
+private theorem canonPrfMkC_queriesArgIn (W : CanonWidths) (hMk : 32 ≤ W.prfMk.val)
     {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     (c : Comp pqAtomicOps pqPrfMkIface Γ t) :
     QueriesArgIn (CanonPrfMkArg W) (canonPrfMkC W c) :=
@@ -2447,16 +1694,6 @@ theorem canonPrfMkR_queriesArgIn {κ : Type} {G : OracleSpec κ} {Cd : GameCodec
   ⟨canonPrfMkC_queriesArgIn W hMk R.init, canonPrfMkC_queriesArgIn W hMk R.handle,
     canonPrfMkC_queriesArgIn W hMk R.finish⟩
 
-theorem canonPrfMkC_pqMFOpB (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqPrfMkIface Γ t) :
-    compOpsB pqMFOpB (canonPrfMkC W c) = compOpsB pqMFOpB c :=
-  mapQueryComp_compOpsB _ (fun g e => by
-    rcases g with t0 | s
-    · exact canonAuthPTagQuery_ops W widenPBE_exprOpsB_pqMFOpB
-        (fun t' e' => Comp.query (I := pqPrfMkIface) (Sum.inl t') e')
-        (fun _ _ => rfl) t0 e
-    · exact canonSaltE_exprOpsB_pqMFOpB s W.prfMk e) c
-
 theorem canonPrfMkC_queries (W : CanonWidths) {wt : pqPrfMkIface.Tag → Nat}
     {ws : pqPrfMkIface.smp.Samp → Nat}
     (hwtL : ∀ t, wt (.inl (canonAuthPTag W t)) = wt (.inl t))
@@ -2471,7 +1708,7 @@ theorem canonPrfMkC_queries (W : CanonWidths) {wt : pqPrfMkIface.Tag → Nat}
         Sum.inl (fun _ _ => rfl) hwtL t0 e
     · exact hwtR s) c
 
-/-- **4. `pqPrfHmacIface` canonical normalizer** (`int`). -/
+/-- 4. `pqPrfHmacIface` canonical normalizer. -/
 @[expose] def canonPrfHmacQuery (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} :
     (g : pqPrfHmacIface.Tag) → Expr pqAtomicOps Γ (pqPrfHmacIface.dom g) →
       Comp pqAtomicOps pqPrfHmacIface Γ (pqPrfHmacIface.cod g)
@@ -2496,15 +1733,13 @@ theorem canonPrfHmacC_eval (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : T
   mapQueryComp_eval _ (fun g hg e ρ' => by
     rcases g with t0 | m
     · exact canonAuthPTagQuery_chal_eval hmacPrfOracle W t0 hg e ρ'
-    · change (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + hmacPrfOracle.spec).query
-            (.inr (.eval ((widenPBE m W.hmac e).eval ρ')))) : OracleComp _ _) =
-        (id : Bytes → Bytes) <$>
-          (liftM ((PrimBaseSpec + hmacPrfOracle.spec).query
-            (.inr (.eval (e.eval ρ')))) : OracleComp _ _)
+    · change (id : Bytes → Bytes) <$> (liftM ((PrimBaseSpec + hmacPrfOracle.spec).query
+          (.inr (.eval ((widenPBE m W.hmac e).eval ρ')))) : OracleComp _ _) =
+        (id : Bytes → Bytes) <$> (liftM ((PrimBaseSpec + hmacPrfOracle.spec).query
+          (.inr (.eval (e.eval ρ')))) : OracleComp _ _)
       rw [widenPBE_eval hg e ρ']; rfl) c hR ρ
 
-theorem canonPrfHmacC_queriesIn (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
+private theorem canonPrfHmacC_queriesIn (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
     {t : Ty pqAtomicSig} (c : Comp pqAtomicOps pqPrfHmacIface Γ t) :
     QueriesIn (CanonPrfHmacTag W) (canonPrfHmacC W c) :=
   mapQueryComp_queriesIn _ (fun g e => by
@@ -2521,16 +1756,6 @@ theorem canonPrfHmacR_queriesIn {κ : Type} {G : OracleSpec κ} {Cd : GameCodec 
   ⟨canonPrfHmacC_queriesIn W R.init, canonPrfHmacC_queriesIn W R.handle,
     canonPrfHmacC_queriesIn W R.finish⟩
 
-theorem canonPrfHmacC_pqMFOpB (W : CanonWidths) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqPrfHmacIface Γ t) :
-    compOpsB pqMFOpB (canonPrfHmacC W c) = compOpsB pqMFOpB c :=
-  mapQueryComp_compOpsB _ (fun g e => by
-    rcases g with t0 | m
-    · exact canonAuthPTagQuery_ops W widenPBE_exprOpsB_pqMFOpB
-        (fun t' e' => Comp.query (I := pqPrfHmacIface) (Sum.inl t') e')
-        (fun _ _ => rfl) t0 e
-    · exact widenPBE_exprOpsB_pqMFOpB m W.hmac e) c
-
 theorem canonPrfHmacC_queries (W : CanonWidths) {wt : pqPrfHmacIface.Tag → Nat}
     {ws : pqPrfHmacIface.smp.Samp → Nat}
     (hwtL : ∀ t, wt (.inl (canonAuthPTag W t)) = wt (.inl t))
@@ -2544,15 +1769,6 @@ theorem canonPrfHmacC_queries (W : CanonWidths) {wt : pqPrfHmacIface.Tag → Nat
         (fun t' e' => Comp.query (I := pqPrfHmacIface) (Sum.inl t') e')
         Sum.inl (fun _ _ => rfl) hwtL t0 e
     · exact hwtR m) c
-
-/-! ### Closed macro-free `RedGenOK1` / `RedGenOK` (`B = 35`, `RAMMacros.none`) on `reSampI` -/
-
-section MacroFreeRedGen
-
-variable {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
-  {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig}
-
-end MacroFreeRedGen
 
 end Normalizers
 

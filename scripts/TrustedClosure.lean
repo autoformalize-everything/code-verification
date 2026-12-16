@@ -263,8 +263,9 @@ def stripPrefix? (s pre : String) : Option String :=
 /-- Repository-relative directories holding proofs, tests, and proof-support definitions rather
 than specifications. Unfolding a definition from these directories violates Rule 5. -/
 def proofTreePrefixes : Array String :=
-  #["Computational/Proofs/", "Computational/Tests/", "LibsignalBinary/Heap/",
-    "LibsignalBinary/Proofs/", "Symbolic/Proofs/"]
+  #["BugInjection/Proofs/", "Computational/Proofs/", "Computational/Tests/",
+    "LibsignalBinary/Heap/", "LibsignalBinary/Proofs/", "LibsignalBinary/UntrustedSpecs/",
+    "Symbolic/Proofs/"]
 
 /-- Subdirectories of `proofTreePrefixes` exempted from `isProofTreeFile`. -/
 def proofTreeExceptions : Array String :=
@@ -315,7 +316,8 @@ def classifyModule (root pkgRoot sysroot : String) (statementMods : NameSet) (mo
       if ← p.pathExists then return (some p, d)
     return (none, cands.head?.map (·.2) |>.getD rel)
   let (pkg, cands) : String × List (FilePath × String) :=
-    if (stripPrefix? olean (root ++ "/.lake/build/")).isSome then
+    if (stripPrefix? olean (root ++ "/.lake/build/")).isSome ||
+        (stripPrefix? olean (root ++ "/.lake/bug-injection/")).isSome then
       ("crypto-verification",
         [(root ++ "/" ++ rel, rel), (root ++ "/.GeneratedLean/" ++ rel, ".GeneratedLean/" ++ rel)])
     else if (stripPrefix? olean (root ++ "/arm64-semantics/")).isSome then
@@ -1225,9 +1227,9 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       pinnedStopErrors := pinnedStopErrors.push
         s!"SELF-TEST FAIL (Empty-Stops): expected 0 pinned premise stops post-S4, got pinned={pinnedPremiseStops.size}, verified={verifiedPinnedStops.size}!"
     let cliProofProbeName : Name :=
-      `LibsignalBinary.Proofs.Cli.Spec.CliExtendedBinaryCorrect
+      `LibsignalBinary.UntrustedSpecs.Cli.CliExtendedBinaryCorrect
     let cliProofProbeMod : Name :=
-      `LibsignalBinary.Proofs.Cli.Spec
+      `LibsignalBinary.UntrustedSpecs.Cli.SpecDefs
     let compProofProbeName : Name :=
       `Computational.Proofs.LibsignalCli.MainOfLemmas.CliHaltedBoundProp
     let compProofProbeMod : Name :=
@@ -1239,7 +1241,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     let loadedModSet : Std.HashSet Name :=
       env.header.moduleNames.foldl (fun s m => s.insert m) {}
     for (pDecl, pMod, pRel) in #[
-      (cliProofProbeName, cliProofProbeMod, "LibsignalBinary/Proofs/Cli/Spec.lean"),
+      (cliProofProbeName, cliProofProbeMod, "LibsignalBinary/UntrustedSpecs/Cli/SpecDefs.lean"),
       (compProofProbeName, compProofProbeMod, "Computational/Proofs/LibsignalCli/MainOfLemmas.lean"),
       (specProbeName, specProbeMod, "Computational/Specifications/LibsignalCli/HeadlineClean.lean")
     ] do
@@ -1253,7 +1255,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     let testMods : Std.HashMap Name ModInfo :=
       (((mods.insert cliProofProbeMod
           { pkg := "crypto-verification", tier := .repo,
-            display := "LibsignalBinary/Proofs/Cli/Spec.lean" })
+            display := "LibsignalBinary/UntrustedSpecs/Cli/SpecDefs.lean" })
         ).insert compProofProbeMod
           { pkg := "crypto-verification", tier := .repo,
             display := "Computational/Proofs/LibsignalCli/MainOfLemmas.lean" }
@@ -1330,18 +1332,19 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       (`Computational.Specifications.MidSpec, #[`LibsignalBinary.Proofs.Leaf]),
       (`Computational.Specifications.ASpecHop, #[`Computational.Specifications.MidSpec]),
       (`LibsignalBinary.Specifications.BadHeap, #[`LibsignalBinary.Heap.SpecBudget]),
+      (`LibsignalBinary.Specifications.BadUntrusted, #[`LibsignalBinary.UntrustedSpecs.Leaf]),
       (`Symbolic.Specifications.BadExt, #[`ProofLib.BadBridge]),
       (`ProofLib.BadBridge, #[`VerifiedLibraries.Musl.Proofs.Leak]),
       (`LibsignalBinary.Specifications.BadLegacy, #[`Arm64.Legacy.Object.Loader])
     ]
     let synthErrs := checkSpecImportGraph synthGraph
-    if synthErrs.size != 5 ||
+    if synthErrs.size != 6 ||
         synthErrs.any (·.startsWith "SPEC-IMPORTS-UNTRUSTED: Computational.Specifications.Clean") ||
         synthErrs.any (·.startsWith "SPEC-IMPORTS-UNTRUSTED: LibsignalBinary.Proofs.") then
       pinnedStopErrors := pinnedStopErrors.push
-        s!"SELF-TEST FAIL (SpecImportGraph): expected 5 errors (0 on Clean*/Proofs.Cli.Specifications), got {synthErrs.size}: {synthErrs}"
+        s!"SELF-TEST FAIL (SpecImportGraph): expected 6 errors (0 on Clean*/Proofs.Cli.Specifications), got {synthErrs.size}: {synthErrs}"
     else
-      IO.eprintln s!"[trusted-closure] self-test SpecImportGraph confirmed ({synthErrs.size}/5 violations caught, CleanViaEngine clean)"
+      IO.eprintln s!"[trusted-closure] self-test SpecImportGraph confirmed ({synthErrs.size}/6 violations caught, CleanViaEngine clean)"
     if pinnedStopErrors.isEmpty then
       IO.eprintln "[trusted-closure] self-test-pinned-stop PASS (0 active stops, Rule-5 probes, SpecImportGraph & 6 verifier tamper controls green)"
   let mut r5 : Array String := pinnedStopErrors ++ specImportClosureViolations env
@@ -1593,7 +1596,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   md := md ++ "Files of this repository (outside T and the generated code) with constants in the "
   md := md ++ "closure. Definitions in proof, test or untrusted proof-support files "
   md := md ++ "(`Computational/Proofs/`, `Computational/Tests/`, `LibsignalBinary/Heap/`, "
-  md := md ++ "`LibsignalBinary/Proofs/`, `Symbolic/Proofs/`) are trusted definitions declared "
+  md := md ++ "`LibsignalBinary/Proofs/`, `LibsignalBinary/UntrustedSpecs/`, `Symbolic/Proofs/`) are trusted definitions declared "
   md := md ++ "outside `Specifications/`.\n\n"
   md := md ++ mdRow ["file", "blocks", "constants unfolded", "proofs listed", "code lines",
     "trusted lines", "file lines", "share"]
@@ -1707,7 +1710,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   md := md ++ "The trusted closure of each theorem there may not unfold a definition declared in "
   md := md ++ "a proof, test or untrusted proof-support file (`Computational/Proofs/`, "
   md := md ++ "`Computational/Tests/`, `LibsignalBinary/Heap/`, `LibsignalBinary/Proofs/`, "
-  md := md ++ "`Symbolic/Proofs/`, with no exception)"
+  md := md ++ "`LibsignalBinary/UntrustedSpecs/`, `Symbolic/Proofs/`, with no exception)"
   if cfg.checkTheorems then md := md ++ s!", and each theorem of `{theoremsDir}` must be a headline"
   md := md ++ ".\n\n"
   md := md ++ mdRow ["headline", "theorem", "proof-file definitions unfolded"]

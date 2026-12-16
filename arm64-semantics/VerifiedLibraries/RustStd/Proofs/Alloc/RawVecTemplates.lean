@@ -31,7 +31,6 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecGrowOne
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 public section
 

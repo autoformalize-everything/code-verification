@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Tests.CliNonvacuity.Defs
-import Symbolic.Proofs.Tests.CliNonvacuity.Witness
 import Symbolic.Proofs.Tests.CliNonvacuity.Handshake
 import Symbolic.Proofs.Tests.CliNonvacuity.Session
 public import Symbolic.Tests.Nonvacuity.ExposedSession

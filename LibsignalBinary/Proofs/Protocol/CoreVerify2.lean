@@ -618,7 +618,6 @@ theorem public_key_verify_sig_multipart1_atom_ok
     have hpure_f : publicKeyVerifySigPure pk msgBs sigBs = false := by
       unfold publicKeyVerifySigPure; simp [beq_eq_false_iff_ne.mpr hsig_ne64]
     ir_blk protoVerifySigMultipart_ir_15
-    ir_abi_simp
     rw [hpure_f]; simp only [Bool.false_eq_true, ↓reduceIte]
     refine ret_pure2_frame ctx rfl hpk_bnd ?_; sep_cancel
   · -- sigLen == 64 -> B1
@@ -674,7 +673,6 @@ theorem public_key_verify_sig_multipart1_atom_ok
         ir_alloca_reclaim (ab 0)
         ir_sep_rw [← hsig63_pts, ← ptsTo_split32_pairQ pkPtr dqPk pk.bytes.toList hpk_len]
         ir_blk protoVerifySigMultipart_ir_17
-        ir_abi_simp
         rw [hpure_f]; simp only [Bool.false_eq_true, ↓reduceIte]
         refine ret_pure2_frame ctx rfl hpk_bnd ?_; sep_cancel
       · exfalso; simp at htag_ne1
@@ -740,7 +738,6 @@ theorem public_key_verify_sig_multipart1_atom_ok
           ir_alloca_reclaim (ab 0)
           ir_sep_rw [← hsig63_pts, ← ptsTo_split32_pairQ pkPtr dqPk pk.bytes.toList hpk_len]
           ir_blk protoVerifySigMultipart_ir_17
-          ir_abi_simp
           rw [hpure_f]; simp only [Bool.false_eq_true, ↓reduceIte]
           refine ret_pure2_frame ctx rfl hpk_bnd ?_; sep_cancel
         · have hm60 := mask60_of_lt32 hge32
@@ -1746,7 +1743,6 @@ theorem public_key_verify_sig_atom_ok
   ir_pure_left hret
   ir_alloca_reclaim (ab 0)
   ir_steps
-  ir_abi_simp
   refine ret_pure_frame hret ?_; sep_cancel
 
 /-- `pl.symAddr publicKeyVerifySigSym` (`P021` `PublicKey::verify_signature`) satisfies

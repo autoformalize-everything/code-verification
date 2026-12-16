@@ -42,6 +42,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsToUninit_add)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey)
@@ -96,7 +97,7 @@ theorem reaches_mark_lr_0f0_to_174 {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToU64 (spF + 128#64) .full (BitVec.ofNat 64 nm.length) ∗
         ptsTo bufD .full nm ∗ ptsToUninit (bufD + BitVec.ofNat 64 nm.length) (capD - nm.length) ∗ m.Block bufD capD ∗
         DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length .full ch1 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap p2 s2)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap p2 s2)
       (∃ₛ r : MachineRegs, ∃ₛ bkCap : Nat, ∃ₛ bkBuf : BitVec 64,
         ⌜(r.x19 = pinBoxPtr ∧ r.x20 = sretPtr ∧ r.x24 = BitVec.ofNat 64 bkFile.length ∧
           r.x26 = selfPtr ∧ r.x28 = BitVec.zeroExtend 64 signedId ∧ r.x29 = spF + 144#64 ∧ r.sp = spF) ∧ SimdCsEq rb0 r ∧
@@ -107,7 +108,7 @@ theorem reaches_mark_lr_0f0_to_174 {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit (spF + 112#64) 24 ∗
         ptsTo bkBuf .full bkFile ∗ ptsToUninit (bkBuf + BitVec.ofNat 64 bkFile.length) (bkCap - bkFile.length) ∗ m.Block bkBuf bkCap ∗
         DirOwn m.Block (selfPtr + 40#64) pathPtr1 dirBytes1.length .full ch1 ∗ ptsTo pathPtr1 dqPath1 dirBytes1 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗
+        openatCap ∗ fsEntries dqFs entries ∗
         m.Heap (p2 - DECIMAL_PHYS - IO_STEP_PHYS - DIR_GET_PHYS) (s2 - DECIMAL_SLOTS - IO_STEP_SLOTS - DIR_GET_SLOTS)) := by
   have hcode : ctx ⊢ CodeAtomLoaded markKyberPreKeyUsedPollAtom pl :=
     hctx.trans (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart3; sep_cancel)

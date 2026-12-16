@@ -10,9 +10,8 @@ limitations under the License.
 module
 
 -- proof-setup: allow-public-import (`DrReceiveSemNF` and the stage defs in exported signatures)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem
 -- proof-setup: allow-public-import (`DrRecvTailReachNF` in exported signatures)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvTailSem
 import Computational.Proofs.E2E.Dsl.DrSessionSimHooks
 import Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter
 import Computational.Proofs.E2E.Dsl.SpqrSimRecv
@@ -21,9 +20,7 @@ import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Compile.MacroWordAtomic
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppCong
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr
+import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp
 import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
 import Computational.Proofs.WordRAM.Session.SessLiftSOK
@@ -33,7 +30,7 @@ import Computational.Proofs.WordRAM.Session.SpkSessOKLib
 # Closing the DR receive semantics (`HaltedKindDrReceiveClosed`, P3b-3, `#66` Track B)
 
 Untrusted, proofs only. Discharges all five DR-receive semantic stages (`Pre`, `SpqrRecv`,
-`ChainSetup`, `Consume`, `Finish`) directly via `HaltedKindKSupp*` and exports
+`ChainSetup`, `Consume`, `Finish`) directly via `CompRegimeKindSupp*` and exports
 `drReceiveSemNF_full`.
 -/
 
@@ -64,17 +61,17 @@ open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
 open Computational.Proofs.WordRAM.Compile.MacroWordAtomic (pk_len)
 open Computational.Proofs.WordRAM.Compile.NatRange (Sat sat_mono)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem (DrMidWFK DrReceiveSemNF
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindDrSem (DrMidWFK DrReceiveSemNF
   DrRecvChainSetupSemNF DrRecvConsumeSemNF DrRecvFinishSemNF DrRecvPreSemNF DrSpqrRecvSemNF
   PqTightK bLen drIe drOO drRcShpK drRecvJoin_wfW liftDrC sat_bv256_anyK sat_u32_anyK)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD (IsInlE2EOp isPure_liftE2E)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (CSuppNF.iter_inv KESuppNF
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (CSuppNF.iter_inv KESuppNF
   KSuppNF kSuppNF_iff_cSuppNF)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase (lowerKindC_iter_pure
   pureifyExpr_eval)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppCong (KESuppNF.caseOpt
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.caseOpt
   KESuppNF.ite KESuppNF.pair KSuppNF.caseOpt KSuppNF.ite KSuppNF.ret)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (KESuppNF.letE
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindSupp (KESuppNF.letE
   KESuppNF.letE_qFreeBody KESuppNF.none KESuppNF.of_qFree)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
@@ -511,7 +508,7 @@ private theorem drIterInv {Γ t} {P : LE Γ → Prop} (n : ℕ) {e : drE Γ t} {
     (hb : KS (fun ρ' : LE (t :: Γ) => P (envTl ρ') ∧ Inv (envTl ρ') (envHd ρ'))
       (LC body) (fun ρ' y => Inv (envTl ρ') y)) : KS P (LC (.iter n e body)) Inv := by
   refine kSuppNF_iff_cSuppNF.2 ?_
-  change HaltedKindKSupp.CSuppNF A P
+  change CompRegimeKindSupp.CSuppNF A P
     (HaltedKindSimBase.lowerKindC S ℓ MP w hw (.iter n (liftDrE e) (LC body))) Inv
   rw [lowerKindC_iter_pure S ℓ MP w hw n _ _ (isPure_liftE2E e hp)]
   exact CSuppNF.iter_inv n Inv (fun ρ hP => by rw [pureifyExpr_eval, liftDrE_evalU]; exact he ρ hP)

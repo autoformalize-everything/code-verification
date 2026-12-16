@@ -11,7 +11,7 @@ module
 
 public import Computational.Specifications.Game.StatementPqKeygen
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 
 /-!
 # Shared Base for `DirBridge`: `CliSpecDirReadEquivTotal`, Protobuf Rewrapper & `wkgAdv`
@@ -35,10 +35,8 @@ open OracleComp OracleSpec
 open _root_.SignalPqxdh (QueryBudget Setup)
 open _root_.CryptoGames.HMAC (keyToBytes32)
 open _root_.CryptoGames.LibsignalSession (GhostState PublicKey)
-open CryptoVerification.LibsignalProtoCodec (
-  WireType decodeKey decodeKey_encodeKey decodeVarint decodeVarint_encodeVarint
-  encodeKey encodeVarint encodeVarint_ne_nil
-)
+open CryptoVerification.LibsignalProtoCodec (WireType decodeKey decodeVarint encodeKey encodeVarint)
+open LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec (decodeKey_encodeKey decodeVarint_encodeVarint encodeVarint_ne_nil)
 open CryptoVerification.E2E (
   Bytes CliGameAdversary CliGameAdversaryPerInstanceBounded PEParams PreKeyBundleFields
   PreKeyMessageFields RecordExtras bhDecodePreKeyMsgE bhDrvSessionInitPrin? bhExpectedPreKeyMsg

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalPqxdh.Model
+public import LibsignalBinary.UntrustedSpecs.E2E.PqxdhDefs
 
 /-!
 # Proof-Side PQXDH Key-Schedule Helpers and Handshake Round-Trip
@@ -68,13 +69,6 @@ theorem xorBytes_self_right (a b : Bytes) (h : a.length = b.length) :
       simp only [xorBytes, List.zipWith_cons_cons, xorByte_self_right]
       congr 1
       exact ih ys h
-
-/-- Algebraic and structural well-formedness of `P : Primitives` with perfect KEM
-    decapsulation correctness: `WellFormedPrimitivesδ P` (`Model.lean`) extended with `kem_corr`. -/
-structure WellFormedPrimitives (P : Primitives) : Prop extends WellFormedPrimitivesδ P where
-  kem_corr : ∀ seed r ss ct,
-               P.kemEncaps (P.kemKeyGen seed).1 r = some (ss, ct) →
-               P.kemDecaps (P.kemKeyGen seed).2 ct = some ss
 
 /-- Derived non-zero DH law for arbitrary scalar byte slices `a, b : Bytes`, reducing via
     `x25519_clamp`, `x25519Base_clamp`, and `clampScalar25519_length` to 32-byte clamped scalars
@@ -263,9 +257,5 @@ theorem wellFormed_pqxdhCorrect (P : Primitives) (hWF : WellFormedPrimitives P) 
     initInp accKeysInp hTrustA hTrustB hReplay hSigSpk hSigKem hIkA hIkB hSpkB hOpkB
     ss kemCt hEncaps hDecaps (hWF.kemEncaps_len _ _ _ _ hEncaps).2
     (fun pqrKey stA salt? pqMsg hS => hWF.spqr_corr pqrKey initInp.spqrCoins stA salt? pqMsg hS) hSpqrOk
-
-/-- Pad or truncate a `Bytes` list to exactly `n` bytes with trailing `0`s. -/
-@[expose] def fitBytes (n : Nat) (bs : Bytes) : Bytes :=
-  bs.take n ++ List.replicate (n - bs.length) 0
 
 end SignalPqxdh

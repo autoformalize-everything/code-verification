@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Natural.Bug39.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -44,8 +43,7 @@ open Symbolic.BugInjection.NaturalMutants.Witnesses.N39SignalMessageVersionLowNi
 open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   TraceStepKg bundleFromPublicList cliEventKgListEq_eq impl_half_keygen_of_steps
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.Files (
   n39FastKgInpA n39KgFilesA n39FastKgInpB n39KgFilesB
   n39FastInp0 n39Files0 n39FastInp1 n39Files1 n39FastOut1

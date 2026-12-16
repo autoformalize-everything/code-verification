@@ -172,19 +172,4 @@ theorem aeadMuIntReductionAuth_bounded (S : Setup) (b : QueryBudget)
     (aeadMuIntReductionAuth S b A).Bounded :=
   muBounded_aeadMuIntReductionAuthRun S b A
 
-theorem aeadMuIntReductionAuth_queries (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
-    (aeadMuIntReductionAuth S b A).q_dec ≤ S.N_recv_tot := le_rfl
-
-theorem aeadMuIntReductionAuth_enc_queries (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
-    (aeadMuIntReductionAuth S b A).q_enc ≤ S.N_send_tot := le_rfl
-
-theorem aeadMuIntReductionAuth_prim_queries (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) :
-    (aeadMuIntReductionAuth S b A).q_prim ≤ primQueryBudget S b := by
-  unfold aeadMuIntReductionAuth perQueryAuthPrimBudget primQueryBudget
-  dsimp only
-  nlinarith
-
 end SignalPqxdh.Security

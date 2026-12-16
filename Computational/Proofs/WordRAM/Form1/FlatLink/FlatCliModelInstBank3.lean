@@ -46,6 +46,7 @@ import Computational.Proofs.WordRAM.Link.BankedChainExec
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.NativeRelocCap
 import Computational.Proofs.WordRAM.Link.TransducerLink1
+import ProofLib.Solvers
 
 /-!
 # Deliverable 1 — Concrete Flat 2-Stage CLI Clause-1 Bound (`D_cli_flat = 2 ^ 29 = 64 MiB`)
@@ -88,7 +89,8 @@ open _root_.ReductionDsl (atomicPureOps)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
 open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
 open Computational.Proofs.LibsignalCli.MainHaltedDefs (TargetAdvPerInstanceBounded)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (modelPrims_spqrOutBounded)
+open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (modelPrims_spqrOutBounded
+  shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff)
 open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (concreteExtCodeC)
 open Computational.Proofs.WordRAM.Compile.Interface (numRegs)
@@ -144,6 +146,8 @@ open Computational.Proofs.WordRAM.Link.NativePhaseReloc (wordsFor_le_self wordsF
 open Computational.Proofs.WordRAM.Link.NativeRelocCap (liftPred)
 open Computational.Proofs.WordRAM.Link.TransducerLink1 (restrictHonest supportHonest)
 
+attribute [local supp_simp] mem_support_bind_iff support_pure support_map Set.mem_singleton_iff
+
 /-! ## §1. Tight `cliHop1Transducer` Bound & Shared Phase/Support Helpers -/
 
 section TightHop1Reloc
@@ -160,24 +164,19 @@ private theorem ramPhaseHaltsStepAt_mono_mem_b3 {ι : Type} {W : OracleSpec ι}
     {snap : RAMSnapshot r} {inp : List Bool}
     (hImp : ∀ out sn, memOK sn.touched → Post₁ out sn → Post₂ out sn)
     (h : RAMPhaseHaltsStepAt W w p T Q S_mem ansB memOK Post₁ snap inp) :
-    RAMPhaseHaltsStepAt W w p T Q S_mem ansB memOK Post₂ snap inp := by
-  obtain ⟨c₀, hLoad, hRun⟩ := h; refine ⟨c₀, hLoad, ?_⟩
-  have go : ∀ (fuel : ℕ) {c : RAMCfg r},
+    RAMPhaseHaltsStepAt W w p T Q S_mem ansB memOK Post₂ snap inp :=
+  let ⟨c₀, hLoad, hRun⟩ := h
+  ⟨c₀, hLoad, go T hRun⟩
+where
+  go : ∀ (fuel : ℕ) {c : RAMCfg r},
       ramRunHaltsAt W w p T Q S_mem ansB memOK Post₁ fuel c →
-      ramRunHaltsAt W w p T Q S_mem ansB memOK Post₂ fuel c := by
-    intro fuel
-    induction fuel with
-    | zero => intro _ hf; nomatch hf
-    | succ fuel ih =>
-        intro c ⟨ht, hq, hs, hm, hpre, hnext⟩
-        refine ⟨ht, hq, hs, hm, hpre, fun st hst => ?_⟩
-        cases st with
-        | fault => exact hnext .fault hst
-        | halt out c' =>
-            obtain ⟨ht', hq', hs', hm', hp'⟩ := hnext (.halt out c') hst
-            exact ⟨ht', hq', hs', hm', hImp out _ hm' hp'⟩
-        | next c' => exact ih (hnext (.next c') hst)
-  exact go T hRun
+      ramRunHaltsAt W w p T Q S_mem ansB memOK Post₂ fuel c
+    | 0, _, hf => nomatch hf
+    | _ + 1, _, ⟨ht, hq, hs, hm, hpre, hnext⟩ =>
+        ⟨ht, hq, hs, hm, hpre, fun st hst => match st, hnext st hst with
+          | .fault, h => h
+          | .halt out _, ⟨ht', hq', hs', hm', hp'⟩ => ⟨ht', hq', hs', hm', hImp out _ hm' hp'⟩
+          | .next _, h => go _ h⟩
 
 private theorem fb3aHonestW_imp_shortAnsAt {w : ℕ} {S : Setup} {ℓ : ℕ}
     (q : (MPrimGA ℓ X25519Pt + BhGA S ℓ).Domain)
@@ -187,16 +186,10 @@ private theorem fb3aHonestW_imp_shortAnsAt {w : ℕ} {S : Setup} {ℓ : ℕ}
       (ansBudgetSum (W₁ := MPrimGA ℓ X25519Pt) (W₂ := BhGA S ℓ)
         (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ)) q a := by
   rcases q with mq | bq
-  · unfold fb3aHonestW ShortAnsAt at h; unfold ShortAnsAt ansBudgetSum
-    change (false :: BitCodec.encode (⟨mq, a⟩ : Σ q', (MPrimGA ℓ X25519Pt).Range q')).length ≤
-      (false :: BitCodec.encode mq).length + mprimAnsBudget ℓ mq
-    simp only [List.length_cons]; omega
-  · have h1 := h.1; unfold ShortAnsAt at h1; unfold ShortAnsAt ansBudgetSum
-    change (true :: BitCodec.encode (⟨bq, a⟩ : Σ q', (BhGA S ℓ).Range q')).length ≤
-      (true :: BitCodec.encode bq).length + bhAnsBudgetTight S ℓ bq
-    simp only [List.length_cons]; omega
+  · exact (shortAnsAt_sum_inl_iff _ _ (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) mq a).2 h
+  · exact (shortAnsAt_sum_inr_iff _ _ (mprimAnsBudget ℓ) (bhAnsBudgetTight S ℓ) bq a).2 h.1
 
-private theorem supportHonest_subset_supportAnsAt_b3 {ι : Type} {W : OracleSpec ι}
+theorem supportHonest_subset_supportAnsAt_b3 {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     {ansB : W.Domain → ℕ} {honestW : (q : W.Domain) → W.Range q → Prop}
     (hImp : ∀ q a, honestW q a → ShortAnsAt W ansB q a)
@@ -207,14 +200,12 @@ private theorem supportHonest_subset_supportAnsAt_b3 {ι : Type} {W : OracleSpec
   | query_bind q mx ih =>
       intro x hx; rcases q with u | wq
       · simp only [supportHonest, supportAnsAt, simulateQ_bind, simulateQ_query,
-          OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictHonest, restrictAnsAt,
-          mem_support_bind_iff] at hx ⊢
-        obtain ⟨r, _, hmx⟩ := hx; exact ⟨r, by simp, ih r hmx⟩
+          OracleQuery.input_query, OracleQuery.cont_query, id_map, restrictHonest, restrictAnsAt] at hx ⊢
+        supp_norm; exact ⟨_, by simp, ih _ ‹_›⟩
       · simp only [supportHonest, supportAnsAt, simulateQ_bind, simulateQ_query,
           OracleQuery.input_query, OracleQuery.cont_query, restrictHonest, restrictAnsAt,
-          map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind,
-          mem_support_bind_iff] at hx ⊢
-        obtain ⟨⟨a, ha⟩, _, hmx⟩ := hx; exact ⟨⟨a, hImp wq a ha⟩, by simp, ih a hmx⟩
+          map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind] at hx ⊢
+        supp_norm; rename_i w _ _ hinv; exact ⟨⟨w.1, hImp wq w.1 w.2⟩, by simp, hinv⟩
 
 private theorem evalRAMPhase_supportHonest_of_stepAt_b3 {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -229,27 +220,15 @@ private theorem evalRAMPhase_supportHonest_of_stepAt_b3 {ι : Type} {W : OracleS
   intro pr hpr
   have hpr' := supportHonest_subset_supportAnsAt_b3 hImp _ hpr
   unfold supportAnsAt evalRAMPhase at hpr'
-  rw [simulateQ_bind, mem_support_bind_iff] at hpr'
-  obtain ⟨o, ho, hprO⟩ := hpr'
-  obtain ⟨out, c, rfl, _, _, _, _, hPost⟩ := ramPhaseHaltsAt_of_stepAt hStep o ho
-  simp only [simulateQ_pure, support_pure, Set.mem_singleton_iff] at hprO
-  subst hprO; exact hPost
+  rw [simulateQ_bind] at hpr'; supp_norm
+  obtain ⟨out, c, rfl, _, _, _, _, hPost⟩ := ramPhaseHaltsAt_of_stepAt hStep _ ‹_›
+  simp only [simulateQ_pure] at *; supp_norm
+  exact hPost
 
-private theorem cli_sr1_le_bankSz_b3 {S : Setup} {ℓ qep : ℕ} {b : QueryBudget}
-    {qStart : ℕ} {qs : ℕ → ℕ} {w n : ℕ} (hw64 : 64 ≤ w)
-    (hW_adapt : RAMWidthOK w
-      (16 * ramTime (cliAdapterStepCostMin S ℓ b qStart (∑ k ∈ Finset.range qStart, qs k))
-        (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) (sessionIOBound ℓ qep n))
-      (sessionIOBound ℓ qep n)) :
-    ramTime (cliAdapterStepCostMin S ℓ b qStart (∑ k ∈ Finset.range qStart, qs k))
-      (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) (sessionIOBound ℓ qep n) ≤ bankSz w := by
-  have hPow := gs_bankSz_mul_16 hw64; have hWVal := gs_ramWidthOK_lt_two_pow hW_adapt
-  have h1 : 16 * ramTime (cliAdapterStepCostMin S ℓ b qStart (∑ k ∈ Finset.range qStart, qs k))
-      (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) (sessionIOBound ℓ qep n) <
-      (16 * ramTime (cliAdapterStepCostMin S ℓ b qStart (∑ k ∈ Finset.range qStart, qs k))
-        (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) (sessionIOBound ℓ qep n) +
-        sessionIOBound ℓ qep n + 1) * (w + 1) :=
-    lt_of_lt_of_le (by omega) (Nat.le_mul_of_pos_right _ (by omega))
+private theorem cli_sr1_le_bankSz_b3 {w M nIO : ℕ} (hw64 : 64 ≤ w)
+    (hW : RAMWidthOK w (16 * M) nIO) : M ≤ bankSz w := by
+  have hPow := gs_bankSz_mul_16 hw64; have hWVal := gs_ramWidthOK_lt_two_pow hW
+  have : 16 * M < (16 * M + nIO + 1) * (w + 1) := by bound_solve
   omega
 
 private theorem cli_ramWidthOK_adapt_b3
@@ -641,7 +620,8 @@ theorem flatLink_cli_clause1_of_stage1
   have hSlotFit : 8 * slotWords ≤ bankSz w := by
     have hW1 : wordsFor w (nIO + nAns) ≤ nIO + nAns := wordsFor_le_self w (nIO + nAns)
     have hBank64 : 32 ≤ bankSz w := by
-      have : 2 ^ 60 ≤ bankSz w := Nat.pow_le_pow_right (by decide) (by omega); omega
+      have : 2 ^ 60 ≤ bankSz w := by unfold bankSz; bound_solve
+      omega
     dsimp only [slotWords]; clear * - hW1 hBank64 hNIOLt hnAnsLeIO; omega
   let G_geom : FB3AGeom w slotWords := ⟨hw64, hw192, le_max_right _ _, hSlotFit⟩
   have hSR1Le : ramTime c1_exec qTot nIO ≤ bankSz w := cli_sr1_le_bankSz_b3 hw64 hW_adapt
@@ -687,39 +667,29 @@ theorem flatLink_cli_clause1_of_stage1
   change R₂.initP.length + R₂.handleP.length + R₂.finishP.length ≤ 600203 at hL2Tot
   have hPCImm : 28 * (R₁.initP.length + R₁.handleP.length + R₁.finishP.length +
       R₂.initP.length + R₂.handleP.length + R₂.finishP.length) + 12 * D_A + 2000 < immCapC := by
-    have hPow192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
+    have hPow192 : 2 ^ w ≤ 2 ^ 192 := by bound_solve
     unfold Fits ramLinkFactor D_cli_flat at hFitsD; unfold immCapC
     clear * - hL1Tot hL2Tot hFitsD hPow192; omega
   change relocTransducer1BitsTight R₂ ≤ 330452040 at hRelocR2
-  have hDB_raw : 512 * D_A + relocTransducer1BitsTight R₁ + relocTransducer1BitsTight R₂ + 200000 ≤
-      512 * D_A + (D_r1_cap + 330652040) := by clear * - hRelocR1 hRelocR2; omega
   have hRawLeFlat : 512 * D_A + (D_r1_cap + 330652040) ≤ ramLinkFactor * D_A + D_cli_flat := by
     unfold ramLinkFactor D_cli_flat; clear * - hDr1Cap; omega
-  have hCapsFit := cli_capsFit_b3 S ℓ qep b qStart qs w n c2_exec hw64 hSR1Le hW_kind hc2Le
-  have hNoChainR2 := haltedKindWideTransducer_noHkdf S ℓ MP qep w n hWin b qStart qs hW_kind qcs res2
   obtain ⟨advK_ram, hAdvK_words_raw, hAdvK_mprim_raw, hDeqKernel, hShared_raw⟩ :=
     flatBank3Abort_keyInd_link_slack_sharedRo (D_A := D_A) (D_B := 512 * D_A + (D_r1_cap + 330652040))
       P_fb G_geom hPt MP hP hSpqr b_ki
       (cliGameAnsBudget S ℓ qep) (cliGameAnsBudget_le_sessionGameAnsBound S ℓ qep n)
       (adapterWire S ℓ) (ramTime c1_exec qTot nIO) S_R2
       hSR1Le hSR2Le S1 (shortAnsNonemptyAt_hop1 S ℓ P hP hSpqr) hDecEncG
-      (le_trans (Nat.le_add_right _ _) hProgBits) hPCImm hDB_raw hLenA
-      ⟨by dsimp only [P_fb]; clear * - hL1Tot; omega,
-       by dsimp only [P_fb]; clear * - hL1Tot; omega,
-       by dsimp only [P_fb]; clear * - hL1Tot; omega⟩
-      ⟨by dsimp only [P_fb]; clear * - hL2Tot; omega,
-       by dsimp only [P_fb]; clear * - hL2Tot; omega,
-       by dsimp only [P_fb]; clear * - hL2Tot; omega⟩
-      (by dsimp only [P_fb]; clear * - hPow hNIOLt hnLeAns hnAnsLeIO; omega)
-      (by dsimp only [P_fb]; clear * - hPow hNIOLt hnAnsLeIO; omega)
-      (by dsimp only [P_fb]; clear * - hPow hNIOLt hnLeAns hnAnsLeIO; omega)
+      (le_trans (Nat.le_add_right _ _) hProgBits) hPCImm (by dsimp only [P_fb]; clear * - hRelocR1 hRelocR2; omega) hLenA
+      ⟨by dsimp only [P_fb]; omega, by dsimp only [P_fb]; omega, by dsimp only [P_fb]; omega⟩
+      ⟨by dsimp only [P_fb]; omega, by dsimp only [P_fb]; omega, by dsimp only [P_fb]; omega⟩
+      (by dsimp only [P_fb]; omega) (by dsimp only [P_fb]; omega) (by dsimp only [P_fb]; omega)
       (fun gq => bhAnsBudgetTight_le_sessionGameAnsBound S ℓ qep n gq)
-      (le_trans (Nat.add_le_add_right (wordsFor_mono w
-        (by dsimp only [P_fb]; clear * - hnLeAns hnAnsLeIO; omega)) 1) (le_max_left _ _))
-      (le_max_left _ _) hCapsFit
+      (le_trans (Nat.add_le_add_right (wordsFor_mono w (by dsimp only [P_fb]; omega)) 1) (le_max_left _ _))
+      (le_max_left _ _) (cli_capsFit_b3 S ℓ qep b qStart qs w n c2_exec hw64 hSR1Le hW_kind hc2Le)
       ⟨Nat.min_le_left _ _, Nat.min_le_left _ _, Nat.min_le_left _ _, le_rfl, Nat.min_le_left _ _⟩
       dOut_A hTLe hcLe hChain0 hObs0 (mprimMinBudget ℓ) (fun _ => Nat.min_le_right _ _)
-      (mprimMinBudget_shortAnsAt ℓ X25519Pt hPt MP hP hSpqr) hNoChainR2
+      (mprimMinBudget_shortAnsAt ℓ X25519Pt hPt MP hP hSpqr)
+      (haltedKindWideTransducer_noHkdf S ℓ MP qep w n hWin b qStart qs hW_kind qcs res2)
       (gs_ramPhaseCanonQueriesWhere_mono hToNoFalse hR1I_c)
       (fun qRem' rem snap gq hInv hpos hlen =>
         gs_ramPhaseCanonQueriesWhere_mono hToNoFalse (hR1H_sc qRem' rem snap gq hInv hpos hlen).2)
@@ -732,18 +702,15 @@ theorem flatLink_cli_clause1_of_stage1
   have hDeqTotal : deqOnAnsAt (spec := keyIndSpec S) (keyIndAnsBudget S)
       (Re.kindRed.eval (fun _ => B_A) ()) advK_ram.1.run :=
     hDeqRe.trans ((deqOnAnsAt.of_eqOnAnsAt hEq_res).trans hDeqKernel)
-  have hAdvEq : KeyInd1KeyRealAdvantage S P ⟨Re.kindRed.eval (fun _ => B_A) ()⟩ =
-      KeyInd1KeyRealAdvantage S P advK_ram.1 :=
-    keyInd1KeyReal_advantage_eq_of_deqOnAnsAt hP hDeqTotal
-  have hAdvK_words_flat := keyIndMPrimRAMWithinWords_mono_D hRawLeFlat hAdvK_words_raw
+  have hAdvEq := keyInd1KeyReal_advantage_eq_of_deqOnAnsAt hP hDeqTotal
   have hAdvK_mprim_flat := keyIndMPrimRAMWithin_mono_D hRawLeFlat hAdvK_mprim_raw
-  have hShared_flat := keyIndMPrimSharedRoWitness_mono_D hRawLeFlat hShared_raw
   exact ⟨T_exec, c1_exec + c2_exec, 4096 * c1_exec + W_R2_tot, advK_ram,
-    hT_sl, hcLe, hAdvK_words_raw, hAdvK_mprim_raw, hAdvK_words_flat, hAdvK_mprim_flat,
+    hT_sl, hcLe, hAdvK_words_raw, hAdvK_mprim_raw,
+    keyIndMPrimRAMWithinWords_mono_D hRawLeFlat hAdvK_words_raw, hAdvK_mprim_flat,
     hDeqTotal, hAdvEq,
     hAdvEq.le.trans (le_inSecKeyInd1KeyRealMPrim (MP := MP) advK_ram hAdvK_mprim_raw),
     hAdvEq.le.trans (le_inSecKeyInd1KeyRealMPrim (MP := MP) advK_ram hAdvK_mprim_flat),
-    hShared_flat⟩
+    keyIndMPrimSharedRoWitness_mono_D hRawLeFlat hShared_raw⟩
 
 /-- **Deliverable 1 (Shared-RO Headline Bundle) — Flat 2-Stage CLI Clause-1 Handshake Bound:**
 exposes `KeyIndMPrimRAMWithin`, `deqOnAnsAt`, and pre-simulation `KeyIndMPrimSharedRoWitness` at

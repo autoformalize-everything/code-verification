@@ -9,8 +9,8 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Bytes
-public import ProofLib.BV.Flags
+public import AsmCore.Pure.Bytes
+public import ProofLib.BV.FlagsCore
 public import ProofLib.VDec.IR.SimdPure
 
 /-!
@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Arm64 AtomSep
+open AsmCore AtomSep
 
 /-- Block identifier (index into `IRFn.blocks`). -/
 abbrev BlockId := Nat
@@ -89,11 +89,11 @@ instance : Inhabited Val := ⟨.i64 0#64⟩
 
 /-- Pure SIMD 8-byte lane-wise equality (`CMEQ Vd.8B, Vn.8B, Vm.8B`). -/
 @[expose] def evalCmeq8b (vn vm : BitVec 128) : BitVec 128 :=
-  Arm64.zipSimdLanes false 8 vn vm (fun a b => if a == b then 0xff#128 else 0#128)
+  AsmCore.zipSimdLanes false 8 vn vm (fun a b => if a == b then 0xff#128 else 0#128)
 
 /-- Pure SIMD 8-byte lane-wise `< 0` signed compare (`CMLT Vd.8B, Vn.8B, #0`). -/
 @[expose] def evalCmltZero8b (vn : BitVec 128) : BitVec 128 :=
-  Arm64.mapSimdLanes false 8 vn (fun a => if a.getLsbD 7 then 0xff#128 else 0#128)
+  AsmCore.mapSimdLanes false 8 vn (fun a => if a.getLsbD 7 then 0xff#128 else 0#128)
 
 /-- Pure SIMD 8-byte unsigned max across lanes (`UMAXV Bd, Vn.8B`). -/
 @[expose] def evalUmaxv8bAux : Nat → BitVec 128 → BitVec 128 → BitVec 128
@@ -114,6 +114,80 @@ instance : Inhabited Val := ⟨.i64 0#64⟩
 /-- Pure SIMD 8-byte duplicate from GPR low byte (`DUP Vd.8B, Wn`). -/
 @[expose] def evalDup8b (w : BitVec 32) : BitVec 128 :=
   evalDup8bAux 8 ((w.truncate 8).zeroExtend 128) 0#128
+
+/-- Helper: count trailing zero bits of `x` starting from bit `acc` over `k` remaining bits. -/
+@[expose] def evalCtzAux {w : Nat} (x : BitVec w) : Nat → Nat → Nat
+  | 0, acc => acc
+  | k + 1, acc => if x.getLsbD acc then acc else evalCtzAux x k (acc + 1)
+
+/-- Count trailing zero bits of a 32-bit word (`32` when `x = 0`). -/
+@[expose] def evalCtz32 (x : BitVec 32) : BitVec 32 :=
+  BitVec.ofNat 32 (evalCtzAux x 32 0)
+
+/-- Count trailing zero bits of a 64-bit word (`64` when `x = 0`). -/
+@[expose] def evalCtz64 (x : BitVec 64) : BitVec 64 :=
+  BitVec.ofNat 64 (evalCtzAux x 64 0)
+
+/-- Helper: count set bits in the low `i` bits of `x`. -/
+@[expose] def evalPopcntAux {w : Nat} (x : BitVec w) : Nat → Nat → Nat
+  | 0, acc => acc
+  | i + 1, acc => evalPopcntAux x i (if x.getLsbD i then acc + 1 else acc)
+
+/-- Population count of a 32-bit word. -/
+@[expose] def evalPopcnt32 (x : BitVec 32) : BitVec 32 :=
+  BitVec.ofNat 32 (evalPopcntAux x 32 0)
+
+/-- Population count of a 64-bit word. -/
+@[expose] def evalPopcnt64 (x : BitVec 64) : BitVec 64 :=
+  BitVec.ofNat 64 (evalPopcntAux x 64 0)
+
+/-- Low-byte even parity bit (`1#32` when `x` has an even number of set bits, `0#32` otherwise). -/
+@[expose] def evalParity8 (x : BitVec 8) : BitVec 32 :=
+  if evalPopcntAux x 8 0 % 2 == 0 then 1#32 else 0#32
+
+/-- Helper: 16-lane byte-wise equality (`PCMPEQB`). -/
+@[expose] def evalSsePcmpeqbAux (a b : BitVec 128) : Nat → BitVec 128 → BitVec 128
+  | 0, acc => acc
+  | i + 1, acc =>
+      let la := (a >>> (i * 8)) &&& 0xff#128
+      let lb := (b >>> (i * 8)) &&& 0xff#128
+      let acc' := if la == lb then acc ||| (0xff#128 <<< (i * 8)) else acc
+      evalSsePcmpeqbAux a b i acc'
+
+/-- 128-bit 16-byte lane-wise equality (`PCMPEQB`): `0xff` per equal byte, `0x00` otherwise. -/
+@[expose] def evalSsePcmpeqb (a b : BitVec 128) : BitVec 128 :=
+  evalSsePcmpeqbAux a b 16 0#128
+
+/-- Helper: extract MSB of each byte lane into a 16-bit mask (`PMOVMSKB`). -/
+@[expose] def evalSsePmovmskbAux (a : BitVec 128) : Nat → BitVec 32 → BitVec 32
+  | 0, acc => acc
+  | i + 1, acc =>
+      let acc' := if a.getLsbD (i * 8 + 7) then acc ||| (1#32 <<< i) else acc
+      evalSsePmovmskbAux a i acc'
+
+/-- Extract the MSB of each of the 16 byte lanes of `a` into the low 16 bits of a 32-bit word. -/
+@[expose] def evalSsePmovmskb (a : BitVec 128) : BitVec 32 :=
+  evalSsePmovmskbAux a 16 0#32
+
+/-- Helper: shuffle 4 32-bit lanes according to 2-bit selectors in `imm` (`PSHUFD`). -/
+@[expose] def evalSsePshufdAux (a : BitVec 128) (imm : BitVec 8) : Nat → BitVec 128 → BitVec 128
+  | 0, acc => acc
+  | i + 1, acc =>
+      let sel := ((imm >>> (i * 2)) &&& 3#8).toNat
+      let lane := (a >>> (sel * 32)) &&& 0xffffffff#128
+      evalSsePshufdAux a imm i (acc ||| (lane <<< (i * 32)))
+
+/-- Shuffle the 4 32-bit lanes of `a` according to the 8-bit immediate `imm` (`PSHUFD`). -/
+@[expose] def evalSsePshufd (a : BitVec 128) (imm : BitVec 8) : BitVec 128 :=
+  evalSsePshufdAux a imm 4 0#128
+
+/-- 128-bit bitwise op tagged by `0=AND`, `1=OR`, `2=XOR`, `3=ANDN ((~~~a) &&& b)`. -/
+@[expose] def evalSseBitwise128 (tag : BitVec 2) (a b : BitVec 128) : BitVec 128 :=
+  match tag with
+  | 0#2 => a &&& b
+  | 1#2 => a ||| b
+  | 2#2 => a ^^^ b
+  | _   => (~~~a) &&& b
 
 /-- Pure `LowIR` operators backed directly by trusted Arm64 / `ProofLib` operations. -/
 inductive PureOp where
@@ -190,10 +264,17 @@ inductive PureOp where
   | simdLd4rLane (q : Bool) (size : BitVec 2) (s : Nat)
   | simdPackSingle (w : MemWidth) (idx : Nat)
   | simdSetLaneFromChunk (w : MemWidth) (idx s : Nat)
+  -- Sub-word & extended integer ALU / flags / 128-bit SSE2 pure ops
+  | add8 | add16 | sub8 | sub16
+  | subFlags8 | subFlags16 | addFlags8 | addFlags16 | andFlags8 | andFlags16
+  | urem32 | urem64 | srem32 | srem64
+  | rol32 | rol64
+  | ctz32 | ctz64 | popcnt32 | popcnt64 | parity8
+  | ssePcmpeqb | ssePmovmskb | ssePshufd (imm : BitVec 8) | sseBitwise128 (op : BitVec 2)
   deriving Repr
 
-/-- Alias for `Arm64.AtomicOp` used by `Op.atomicRmw`. -/
-abbrev AtomicRmwOp := Arm64.AtomicOp
+/-- Alias for `AsmCore.AtomicOp` used by `Op.atomicRmw`. -/
+abbrev AtomicRmwOp := AsmCore.AtomicOp
 
 /-- Straight-line operation in a `LowIR` basic block.
     Every non-store operation pushes its result(s) onto the front of the De Bruijn environment. -/
@@ -308,14 +389,14 @@ end
   | .shl64Imm n, [a] => .i64 (a.as64 <<< (n % 64))
   | .lsr64Imm n, [a] => .i64 (a.as64 >>> (n % 64))
   | .asr64Imm n, [a] => .i64 (BitVec.sshiftRight a.as64 (n % 64))
-  | .rbit64, [a] => .i64 (Arm64.reverseBits a.as64)
-  | .clz64, [a] => .i64 (BitVec.ofNat 64 (Arm64.countLeadingZeros a.as64))
-  | .cls64, [a] => .i64 (BitVec.ofNat 64 (Arm64.countLeadingSigns a.as64))
+  | .rbit64, [a] => .i64 (AsmCore.reverseBits a.as64)
+  | .clz64, [a] => .i64 (BitVec.ofNat 64 (AsmCore.countLeadingZeros a.as64))
+  | .cls64, [a] => .i64 (BitVec.ofNat 64 (AsmCore.countLeadingSigns a.as64))
   | .neg64, [a] => .i64 (0#64 - a.as64)
   | .not64, [a] => .i64 (~~~a.as64)
-  | .rev64, [a] => .i64 (Arm64.rev64 a.as64)
-  | .rev16_64, [a] => .i64 (Arm64.rev16_64 a.as64)
-  | .rev32_64, [a] => .i64 (Arm64.rev32_64 a.as64)
+  | .rev64, [a] => .i64 (AsmCore.rev64 a.as64)
+  | .rev16_64, [a] => .i64 (AsmCore.rev16_64 a.as64)
+  | .rev32_64, [a] => .i64 (AsmCore.rev32_64 a.as64)
   -- 32-bit ALU
   | .add32, [a, b] => .i32 (a.as32 + b.as32)
   | .sub32, [a, b] => .i32 (a.as32 - b.as32)
@@ -335,13 +416,13 @@ end
   | .shl32Imm n, [a] => .i32 (a.as32 <<< (n % 32))
   | .lsr32Imm n, [a] => .i32 (a.as32 >>> (n % 32))
   | .asr32Imm n, [a] => .i32 (BitVec.sshiftRight a.as32 (n % 32))
-  | .rbit32, [a] => .i32 (Arm64.reverseBits a.as32)
-  | .clz32, [a] => .i32 (BitVec.ofNat 32 (Arm64.countLeadingZeros a.as32))
-  | .cls32, [a] => .i32 (BitVec.ofNat 32 (Arm64.countLeadingSigns a.as32))
+  | .rbit32, [a] => .i32 (AsmCore.reverseBits a.as32)
+  | .clz32, [a] => .i32 (BitVec.ofNat 32 (AsmCore.countLeadingZeros a.as32))
+  | .cls32, [a] => .i32 (BitVec.ofNat 32 (AsmCore.countLeadingSigns a.as32))
   | .neg32, [a] => .i32 (0#32 - a.as32)
   | .not32, [a] => .i32 (~~~a.as32)
-  | .rev32, [a] => .i32 ((Arm64.rev32_64 (a.as32.zeroExtend 64)).truncate 32)
-  | .rev16_32, [a] => .i32 ((Arm64.rev16_64 (a.as32.zeroExtend 64)).truncate 32)
+  | .rev32, [a] => .i32 ((AsmCore.rev32_64 (a.as32.zeroExtend 64)).truncate 32)
+  | .rev16_32, [a] => .i32 ((AsmCore.rev16_64 (a.as32.zeroExtend 64)).truncate 32)
   -- 3-source multiply-accumulate & high multiply
   | .madd64, [rn, rm, ra] => .i64 (ra.as64 + rn.as64 * rm.as64)
   | .msub64, [rn, rm, ra] => .i64 (ra.as64 - rn.as64 * rm.as64)
@@ -354,12 +435,12 @@ end
   | .umulh, [rn, rm] => .i64 (((rn.as64.zeroExtend 128 * rm.as64.zeroExtend 128) >>> 64).truncate 64)
   | .smulh, [rn, rm] => .i64 (((rn.as64.signExtend 128 * rm.as64.signExtend 128) >>> 64).truncate 64)
   -- General bitfield & extract
-  | .ubfm64 immr imms, [a] => .i64 (Arm64.evalBitfield .W64 .UBFM 0#64 a.as64 immr imms)
-  | .ubfm32 immr imms, [a] => .i32 ((Arm64.evalBitfield .W32 .UBFM 0#64 (a.as32.zeroExtend 64) immr imms).truncate 32)
-  | .sbfm64 immr imms, [a] => .i64 (Arm64.evalBitfield .W64 .SBFM 0#64 a.as64 immr imms)
-  | .sbfm32 immr imms, [a] => .i32 ((Arm64.evalBitfield .W32 .SBFM 0#64 (a.as32.zeroExtend 64) immr imms).truncate 32)
-  | .bfm64 immr imms, [dst, src] => .i64 (Arm64.evalBitfield .W64 .BFM dst.as64 src.as64 immr imms)
-  | .bfm32 immr imms, [dst, src] => .i32 ((Arm64.evalBitfield .W32 .BFM (dst.as32.zeroExtend 64) (src.as32.zeroExtend 64) immr imms).truncate 32)
+  | .ubfm64 immr imms, [a] => .i64 (AsmCore.evalBitfield .W64 .UBFM 0#64 a.as64 immr imms)
+  | .ubfm32 immr imms, [a] => .i32 ((AsmCore.evalBitfield .W32 .UBFM 0#64 (a.as32.zeroExtend 64) immr imms).truncate 32)
+  | .sbfm64 immr imms, [a] => .i64 (AsmCore.evalBitfield .W64 .SBFM 0#64 a.as64 immr imms)
+  | .sbfm32 immr imms, [a] => .i32 ((AsmCore.evalBitfield .W32 .SBFM 0#64 (a.as32.zeroExtend 64) immr imms).truncate 32)
+  | .bfm64 immr imms, [dst, src] => .i64 (AsmCore.evalBitfield .W64 .BFM dst.as64 src.as64 immr imms)
+  | .bfm32 immr imms, [dst, src] => .i32 ((AsmCore.evalBitfield .W32 .BFM (dst.as32.zeroExtend 64) (src.as32.zeroExtend 64) immr imms).truncate 32)
   | .extr64 lsb, [rn, rm] => .i64 (((rn.as64 ++ rm.as64) >>> (lsb % 64)).truncate 64)
   | .extr32 lsb, [rn, rm] => .i32 (((rn.as32 ++ rm.as32) >>> (lsb % 32)).truncate 32)
   -- Width conversions
@@ -391,22 +472,22 @@ end
   | .sbcFlags64, [a, b, f] => .flags (sbcPState a.as64 b.as64 f.asFlags.c)
   | .sbcFlags32, [a, b, f] => .flags (sbcPState a.as32 b.as32 f.asFlags.c)
   -- Flag consumers
-  | .csel64 c, [a, b, f] => .i64 (if Arm64.ConditionHolds c f.asFlags then a.as64 else b.as64)
-  | .csel32 c, [a, b, f] => .i32 (if Arm64.ConditionHolds c f.asFlags then a.as32 else b.as32)
-  | .csinc64 c, [a, b, f] => .i64 (if Arm64.ConditionHolds c f.asFlags then a.as64 else b.as64 + 1#64)
-  | .csinc32 c, [a, b, f] => .i32 (if Arm64.ConditionHolds c f.asFlags then a.as32 else b.as32 + 1#32)
-  | .csinv64 c, [a, b, f] => .i64 (if Arm64.ConditionHolds c f.asFlags then a.as64 else ~~~b.as64)
-  | .csinv32 c, [a, b, f] => .i32 (if Arm64.ConditionHolds c f.asFlags then a.as32 else ~~~b.as32)
-  | .csneg64 c, [a, b, f] => .i64 (if Arm64.ConditionHolds c f.asFlags then a.as64 else 0#64 - b.as64)
-  | .csneg32 c, [a, b, f] => .i32 (if Arm64.ConditionHolds c f.asFlags then a.as32 else 0#32 - b.as32)
+  | .csel64 c, [a, b, f] => .i64 (if AsmCore.ConditionHolds c f.asFlags then a.as64 else b.as64)
+  | .csel32 c, [a, b, f] => .i32 (if AsmCore.ConditionHolds c f.asFlags then a.as32 else b.as32)
+  | .csinc64 c, [a, b, f] => .i64 (if AsmCore.ConditionHolds c f.asFlags then a.as64 else b.as64 + 1#64)
+  | .csinc32 c, [a, b, f] => .i32 (if AsmCore.ConditionHolds c f.asFlags then a.as32 else b.as32 + 1#32)
+  | .csinv64 c, [a, b, f] => .i64 (if AsmCore.ConditionHolds c f.asFlags then a.as64 else ~~~b.as64)
+  | .csinv32 c, [a, b, f] => .i32 (if AsmCore.ConditionHolds c f.asFlags then a.as32 else ~~~b.as32)
+  | .csneg64 c, [a, b, f] => .i64 (if AsmCore.ConditionHolds c f.asFlags then a.as64 else 0#64 - b.as64)
+  | .csneg32 c, [a, b, f] => .i32 (if AsmCore.ConditionHolds c f.asFlags then a.as32 else 0#32 - b.as32)
   | .ccmp64 c nzcv, [a, b, f] =>
-      .flags (if Arm64.ConditionHolds c f.asFlags then subPState a.as64 b.as64 else PState.ofBits4 nzcv)
+      .flags (if AsmCore.ConditionHolds c f.asFlags then subPState a.as64 b.as64 else PState.ofBits4 nzcv)
   | .ccmp32 c nzcv, [a, b, f] =>
-      .flags (if Arm64.ConditionHolds c f.asFlags then subPState a.as32 b.as32 else PState.ofBits4 nzcv)
+      .flags (if AsmCore.ConditionHolds c f.asFlags then subPState a.as32 b.as32 else PState.ofBits4 nzcv)
   | .ccmn64 c nzcv, [a, b, f] =>
-      .flags (if Arm64.ConditionHolds c f.asFlags then addPState a.as64 b.as64 else PState.ofBits4 nzcv)
+      .flags (if AsmCore.ConditionHolds c f.asFlags then addPState a.as64 b.as64 else PState.ofBits4 nzcv)
   | .ccmn32 c nzcv, [a, b, f] =>
-      .flags (if Arm64.ConditionHolds c f.asFlags then addPState a.as32 b.as32 else PState.ofBits4 nzcv)
+      .flags (if AsmCore.ConditionHolds c f.asFlags then addPState a.as32 b.as32 else PState.ofBits4 nzcv)
   -- SIMD
   | .dup8b, [a] => .v128 (evalDup8b a.as32)
   | .cmeq8b, [a, b] => .v128 (evalCmeq8b a.as128 b.as128)
@@ -462,30 +543,30 @@ end
       let vd := if isTbx then (args.getD (nTbl + 1) (.v128 0#128)).as128 else 0#128
       .v128 (evalSimdTblVal q len isTbx t0 t1 t2 t3 vm vd)
   | .simdThreeDiff q u size opc, [vn, vm] =>
-      .v128 (Arm64.evalSimdThreeDiff q u size opc 0#128 vn.as128 vm.as128)
+      .v128 (AsmCore.evalSimdThreeDiff q u size opc 0#128 vn.as128 vm.as128)
   | .simdThreeDiff q u size opc, [vn, vm, vd] =>
-      .v128 (Arm64.evalSimdThreeDiff q u size opc vd.as128 vn.as128 vm.as128)
+      .v128 (AsmCore.evalSimdThreeDiff q u size opc vd.as128 vn.as128 vm.as128)
   | .simdDupScalar imm5, [vn] =>
-      .v128 (Arm64.evalSimdDupScalar imm5 vn.as128)
+      .v128 (AsmCore.evalSimdDupScalar imm5 vn.as128)
   | .simdAddpScalar, [vn] =>
       .v128 ((vn.as128.extractLsb' 0 64 + vn.as128.extractLsb' 64 64).zeroExtend 128)
   | .simdShlScalar shift, [vn] =>
       .v128 (((vn.as128.truncate 64) <<< shift.toNat).zeroExtend 128)
   | .simdPmull q is64, [vn, vm] =>
-      .v128 (Arm64.evalPmull q is64 vn.as128 vm.as128)
+      .v128 (AsmCore.evalPmull q is64 vn.as128 vm.as128)
   | .simdReplicate q w, [elem] =>
-      .v128 (Arm64.replicateSimdElem q w elem.as64)
+      .v128 (AsmCore.replicateSimdElem q w elem.as64)
   | .simdSetLane esize idx, [vt, elem] =>
-      .v128 (Arm64.setSimdLane vt.as128 (esize * 8) idx (elem.as64.zeroExtend 128))
+      .v128 (AsmCore.setSimdLane vt.as128 (esize * 8) idx (elem.as64.zeroExtend 128))
   | .simdGetLane esize idx, [vt] =>
-      let lane64 := (Arm64.getSimdLane vt.as128 (esize * 8) idx).truncate 64
+      let lane64 := (AsmCore.getSimdLane vt.as128 (esize * 8) idx).truncate 64
       if esize == 8 then .i64 lane64 else .i32 (lane64.truncate 32)
   | .simdDeinterleave q size selem sIdx, args =>
       let c0 := (args.getD 0 (.v128 0#128)).as128
       let c1 := (args.getD 1 (.v128 0#128)).as128
       let c2 := (args.getD 2 (.v128 0#128)).as128
       let c3 := (args.getD 3 (.v128 0#128)).as128
-      .v128 (Arm64.simdDeinterleaveReg q size selem sIdx c0 c1 c2 c3)
+      .v128 (AsmCore.simdDeinterleaveReg q size selem sIdx c0 c1 c2 c3)
   | .simdInterleave q size selem k, args =>
       let v0 := (args.getD 0 (.v128 0#128)).as128
       let v1 := (args.getD 1 (.v128 0#128)).as128
@@ -514,11 +595,37 @@ end
         | .v128 x => x
         | _ => 0#128
       .v128 (evalSimdSetLaneFromChunkVal w idx s oldV.as128 raw128)
+  -- Sub-word & extended integer ALU / flags / 128-bit SSE2 pure ops
+  | .add8, [a, b] => .i32 (((a.as32.truncate 8) + (b.as32.truncate 8)).zeroExtend 32)
+  | .add16, [a, b] => .i32 (((a.as32.truncate 16) + (b.as32.truncate 16)).zeroExtend 32)
+  | .sub8, [a, b] => .i32 (((a.as32.truncate 8) - (b.as32.truncate 8)).zeroExtend 32)
+  | .sub16, [a, b] => .i32 (((a.as32.truncate 16) - (b.as32.truncate 16)).zeroExtend 32)
+  | .subFlags8, [a, b] => .flags (subPState (a.as32.truncate 8) (b.as32.truncate 8))
+  | .subFlags16, [a, b] => .flags (subPState (a.as32.truncate 16) (b.as32.truncate 16))
+  | .addFlags8, [a, b] => .flags (addPState (a.as32.truncate 8) (b.as32.truncate 8))
+  | .addFlags16, [a, b] => .flags (addPState (a.as32.truncate 16) (b.as32.truncate 16))
+  | .andFlags8, [a, b] => .flags (logicalPState ((a.as32.truncate 8) &&& (b.as32.truncate 8)))
+  | .andFlags16, [a, b] => .flags (logicalPState ((a.as32.truncate 16) &&& (b.as32.truncate 16)))
+  | .urem32, [a, b] => .i32 (if b.as32 == 0#32 then 0#32 else a.as32 % b.as32)
+  | .urem64, [a, b] => .i64 (if b.as64 == 0#64 then 0#64 else a.as64 % b.as64)
+  | .srem32, [a, b] => .i32 (if b.as32 == 0#32 then 0#32 else BitVec.srem a.as32 b.as32)
+  | .srem64, [a, b] => .i64 (if b.as64 == 0#64 then 0#64 else BitVec.srem a.as64 b.as64)
+  | .rol32, [a, b] => .i32 (BitVec.rotateLeft a.as32 (b.as32.toNat % 32))
+  | .rol64, [a, b] => .i64 (BitVec.rotateLeft a.as64 (b.as64.toNat % 64))
+  | .ctz32, [a] => .i32 (evalCtz32 a.as32)
+  | .ctz64, [a] => .i64 (evalCtz64 a.as64)
+  | .popcnt32, [a] => .i32 (evalPopcnt32 a.as32)
+  | .popcnt64, [a] => .i64 (evalPopcnt64 a.as64)
+  | .parity8, [a] => .i32 (evalParity8 (a.as32.truncate 8))
+  | .ssePcmpeqb, [a, b] => .v128 (evalSsePcmpeqb a.as128 b.as128)
+  | .ssePmovmskb, [a] => .i32 (evalSsePmovmskb a.as128)
+  | .ssePshufd imm, [a] => .v128 (evalSsePshufd a.as128 imm)
+  | .sseBitwise128 op, [a, b] => .v128 (evalSseBitwise128 op a.as128 b.as128)
   | _, _ => .i64 0#64
 
 /-- Evaluate a `Cond` against `env`. -/
 @[expose, reducible] def evalCond (env : List Val) : Cond → Bool
-  | .flags c fIdx => Arm64.ConditionHolds c (envGet env fIdx).asFlags
+  | .flags c fIdx => AsmCore.ConditionHolds c (envGet env fIdx).asFlags
   | .eqZero64 vIdx => (envGet env vIdx).as64 == 0#64
   | .neZero64 vIdx => (envGet env vIdx).as64 != 0#64
   | .eqZero32 vIdx => (envGet env vIdx).as32 == 0#32
@@ -536,16 +643,16 @@ end
   | .B8,  false, true  => .i64 ((bs.headD 0#8).zeroExtend 64)
   | .B8,  true,  false => .i32 ((bs.headD 0#8).signExtend 32)
   | .B8,  true,  true  => .i64 ((bs.headD 0#8).signExtend 64)
-  | .H16, false, false => .i32 ((Arm64.word16OfBytesLE bs 0).zeroExtend 32)
-  | .H16, false, true  => .i64 ((Arm64.word16OfBytesLE bs 0).zeroExtend 64)
-  | .H16, true,  false => .i32 ((Arm64.word16OfBytesLE bs 0).signExtend 32)
-  | .H16, true,  true  => .i64 ((Arm64.word16OfBytesLE bs 0).signExtend 64)
-  | .W32, false, false => .i32 (Arm64.word32OfBytesLE bs 0)
-  | .W32, false, true  => .i64 ((Arm64.word32OfBytesLE bs 0).zeroExtend 64)
-  | .W32, true,  false => .i32 (Arm64.word32OfBytesLE bs 0)
-  | .W32, true,  true  => .i64 ((Arm64.word32OfBytesLE bs 0).signExtend 64)
-  | .X64, _,     false => .i32 ((Arm64.word64OfBytesLE bs 0).truncate 32)
-  | .X64, _,     true  => .i64 (Arm64.word64OfBytesLE bs 0)
+  | .H16, false, false => .i32 ((AsmCore.word16OfBytesLE bs 0).zeroExtend 32)
+  | .H16, false, true  => .i64 ((AsmCore.word16OfBytesLE bs 0).zeroExtend 64)
+  | .H16, true,  false => .i32 ((AsmCore.word16OfBytesLE bs 0).signExtend 32)
+  | .H16, true,  true  => .i64 ((AsmCore.word16OfBytesLE bs 0).signExtend 64)
+  | .W32, false, false => .i32 (AsmCore.word32OfBytesLE bs 0)
+  | .W32, false, true  => .i64 ((AsmCore.word32OfBytesLE bs 0).zeroExtend 64)
+  | .W32, true,  false => .i32 (AsmCore.word32OfBytesLE bs 0)
+  | .W32, true,  true  => .i64 ((AsmCore.word32OfBytesLE bs 0).signExtend 64)
+  | .X64, _,     false => .i32 ((AsmCore.word64OfBytesLE bs 0).truncate 32)
+  | .X64, _,     true  => .i64 (AsmCore.word64OfBytesLE bs 0)
 
 /-- Encode a `LowIR` `Val` to little-endian bytes for store width `w`. -/
 @[expose, reducible] def encodeStoreVal (w : MemWidth) (v : Val) : List (BitVec 8) :=
@@ -563,7 +670,7 @@ end
 @[expose, reducible] def encodeAtomicRmwBytes (op : AtomicRmwOp) (w : MemWidth)
     (oldBs : List (BitVec 8)) (arg : Val) : List (BitVec 8) :=
   let old64 := decodeUnsigned64 w oldBs
-  let newVal := Arm64.evalAtomicOp op w old64 arg.as64
+  let newVal := AsmCore.evalAtomicOp op w old64 arg.as64
   encodeStoreVal w (.i64 newVal)
 
 /-- Expected comparison value in `Op.cas`, truncated and zero-extended to `w`. -/
@@ -585,8 +692,8 @@ end
   | 0, _ => []
   | k + 1, off =>
       let v : Val :=
-        if q then .v128 (Arm64.word128OfBytesLE bs off)
-        else .v128 ((Arm64.word64OfBytesLE bs off).zeroExtend 128)
+        if q then .v128 (AsmCore.word128OfBytesLE bs off)
+        else .v128 ((AsmCore.word64OfBytesLE bs off).zeroExtend 128)
       v :: decodeVecNAux q bs k (off + (if q then 16 else 8))
 
 /-- Decode `n` consecutive vector chunks (`0..n-1`) from a contiguous little-endian byte slice `bs`. -/

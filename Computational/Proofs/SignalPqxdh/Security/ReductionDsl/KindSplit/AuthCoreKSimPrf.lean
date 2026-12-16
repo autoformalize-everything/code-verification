@@ -855,10 +855,12 @@ private theorem ckBaseArmC_sim (S : Setup) (b : QueryBudget) {arg : Ty pqSig}
     (hFhstLeg : envLeg.get (hF.wk .zero) = projVal authHybridStateFixedTy s'.1.2.2.2)
     (hXLeg : envLeg.get (hX.wk .zero) = x0)
     (hSim :
-      let ρ0 : Env (embedCtx [authHybridStateFixedTy, arg]) := .cons s'.1.2.2.2 (.cons (embedVal arg x0) .nil)
-      (mapComp tlAuthPrim (stepK (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval ρ0 =
-      (mapComp tlAuthPrim (stepOld (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval ρ0 ∧
-      ∀ rsf ∈ support ((mapComp tlAuthPrim (stepK (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval ρ0),
+      (mapComp tlAuthPrim (stepK (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval
+        (.cons s'.1.2.2.2 (.cons (embedVal arg x0) .nil)) =
+      (mapComp tlAuthPrim (stepOld (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval
+        (.cons s'.1.2.2.2 (.cons (embedVal arg x0) .nil)) ∧
+      ∀ rsf ∈ support ((mapComp tlAuthPrim (stepK (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg]) (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval
+        (.cons s'.1.2.2.2 (.cons (embedVal arg x0) .nil))),
         AuthFixedShadowAt S b nOn' nRo' nRoot' (rsf.2, s'.2)) :
     Prod.map id forgetCk <$> (ckBaseArmC S (fun fhst x => stepK fhst x)).eval (.cons (embedVal arg x0) (.cons s' (.cons qAtom .nil))) =
       (fun r : RSF.denote => (embedVal authRespTy r.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, embedVal authHybridStateFixedTy r.2))))) <$>
@@ -987,7 +989,6 @@ private theorem ckSessionArm_sim (S : Setup) (b : QueryBudget) {XTy : PT}
     obtain ⟨hOnB, _, _, hRoL, hRtL⟩ := hLegProps (q.1, q.2.1) (by rw [← hSyncMap, support_map]; exact ⟨q, hq, rfl⟩)
     exact ⟨hBump, (AuthFixedShadowAt.mk hOnB hRoL hRtL (hSyncRel q hq)).mono hOnM hRoM hRtM⟩
 
-set_option maxHeartbeats 400000 in
 private theorem ckSendArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
     {Γ₁tail Γ₂tail Γ₃tail Γ₄tail Δleg : List PT}
     {h₁ : Ext (.nat :: Γ₁tail) Δleg} {h₂ : Ext (.prod (B 32) (B 32) :: Γ₂tail) Δleg}
@@ -1020,23 +1021,24 @@ private theorem ckSendArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
         authCkSendKB S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk idx chalP fhst x)).eval
         (.cons (embedVal sendQTy x0) (.cons s' (.cons qAtom .nil)))),
       AuthCkInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  let F := AuthKindFuels.ofBudget S b
   let envK : Env [authHybridStateFixedTy, .prod (B 32) (B 32), .nat, sendQTy, prfCkStTy, .prod prfCkStTy sendQTy] :=
     .cons s0.2.2.2 (.cons s0.2.2.1 (.cons s0.2.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
   have hFK : envK.get (Ext.refl.wk .zero) = s0.2.2.2 := by simp only [envK, Ext.refl_wk, env_get_zero]
-  refine ckSessionArm_sim S b (fun idx chalP fhst x => authCkSendKB S F.K_on F.K_ro opk idx chalP fhst x)
-    (fun idx chalP fhst x => authCkSendB S b.q_total opk idx chalP fhst x)
-    (h₁ := h₁) (h₂ := h₂) (h₃ := h₃) (h₄ := h₄) envLeg c t s' qAtom x0 hs0
-    hBump hOnM hRoM hRtM hSh hRoCap hRtCap ?_ ?_
-  · refine (authCkSendKB_fuel_eq S opk .zero .zero .zero .zero envK (hFK.symm ▸ hValOn) hOnK hTotOld
-      (hFK.symm ▸ hRoK) (hFK.symm ▸ hRoTotOld) (hFK.symm ▸ hRtK) (hFK.symm ▸ hRtTotOld)).trans ?_
+  with_reducible
+    refine ckSessionArm_sim S b
+      (fun idx chalP fhst x => authCkSendKB S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk idx chalP fhst x)
+      (fun idx chalP fhst x => authCkSendB S b.q_total opk idx chalP fhst x)
+      (h₁ := h₁) (h₂ := h₂) (h₃ := h₃) (h₄ := h₄) envLeg c t s' qAtom x0 hs0
+      hBump hOnM hRoM hRtM hSh hRoCap hRtCap ?_ ?_
+  · with_reducible
+      refine (authCkSendKB_fuel_eq S opk .zero .zero .zero .zero envK (hFK.symm ▸ hValOn) hOnK hTotOld
+        (hFK.symm ▸ hRoK) (hFK.symm ▸ hRoTotOld) (hFK.symm ▸ hRtK) (hFK.symm ▸ hRtTotOld)).trans ?_
     rw [authCkSendB_eval_ren4, authCkSendB_eval_ren4 S b.q_total opk .zero .zero .zero .zero (h₁ := h₁) (h₂ := h₂) (h₃ := h₃) (h₄ := h₄) envLeg]
     simp only [envK, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hIdxLeg, hChalLeg, hFhstLeg, hXLeg]
   · simpa only [hFhstLeg] using @authCkSendB_leaves S b.q_total opk nOn (.nat :: Γ₁tail) (.prod (B 32) (B 32) :: Γ₂tail)
       (authHybridStateFixedTy :: Γ₃tail) (sendQTy :: Γ₄tail) Δleg .zero .zero .zero .zero h₁ h₂ h₃ h₄ envLeg
       (hFhstLeg.symm ▸ hValOn) (hFhstLeg.symm ▸ hRoTotOld) (hFhstLeg.symm ▸ hRtTotOld)
 
-set_option maxHeartbeats 400000 in
 private theorem ckRecvArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
     {Γ₁tail Γ₂tail Γ₃tail Γ₄tail Δleg : List PT}
     {h₁ : Ext (.nat :: Γ₁tail) Δleg} {h₂ : Ext (.prod (B 32) (B 32) :: Γ₂tail) Δleg}
@@ -1069,18 +1071,20 @@ private theorem ckRecvArm_sim (S : Setup) (b : QueryBudget) (opk : Bool)
         authCkRecvKB S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk idx chalP fhst x)).eval
         (.cons (embedVal recvQTy x0) (.cons s' (.cons qAtom .nil)))),
       AuthCkInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  let F := AuthKindFuels.ofBudget S b
   let envK : Env [authHybridStateFixedTy, .prod (B 32) (B 32), .nat, recvQTy, prfCkStTy, .prod prfCkStTy recvQTy] :=
     .cons s0.2.2.2 (.cons s0.2.2.1 (.cons s0.2.1 (.cons x0 (.cons s0 (.cons (s0, x0) .nil)))))
   have hFK : envK.get (Ext.refl.wk .zero) = s0.2.2.2 := by simp only [envK, Ext.refl_wk, env_get_zero]
-  refine ckSessionArm_sim S b (fun idx chalP fhst x => authCkRecvKB S F.K_on F.K_ro opk idx chalP fhst x)
-    (fun idx chalP fhst x => authCkRecvB S b.q_total opk idx chalP fhst x)
-    (h₁ := h₁) (h₂ := h₂) (h₃ := h₃) (h₄ := h₄) envLeg c t s' qAtom x0 hs0
-    hBump hOnM hRoM hRtM hSh hRoCap hRtCap ?_ ?_
-  · refine (authCkRecvKB_fuel_eq S opk .zero .zero .zero .zero envK (hFK.symm ▸ hValOn) hOnK hTotOld
-      (hFK.symm ▸ hRoK) (hFK.symm ▸ hRoTotOld) (hFK.symm ▸ hRtK) (hFK.symm ▸ hRtTotOld)).trans
-      (authCkRecvB_eval_congr S b.q_total opk .zero .zero .zero .zero envK
-        .zero .zero .zero .zero (h₅ := h₁) (h₆ := h₂) (h₇ := h₃) (h₈ := h₄) envLeg ?_ ?_ ?_ ?_) <;>
+  with_reducible
+    refine ckSessionArm_sim S b
+      (fun idx chalP fhst x => authCkRecvKB S (AuthKindFuels.ofBudget S b).K_on (AuthKindFuels.ofBudget S b).K_ro opk idx chalP fhst x)
+      (fun idx chalP fhst x => authCkRecvB S b.q_total opk idx chalP fhst x)
+      (h₁ := h₁) (h₂ := h₂) (h₃ := h₃) (h₄ := h₄) envLeg c t s' qAtom x0 hs0
+      hBump hOnM hRoM hRtM hSh hRoCap hRtCap ?_ ?_
+  · with_reducible
+      refine (authCkRecvKB_fuel_eq S opk .zero .zero .zero .zero envK (hFK.symm ▸ hValOn) hOnK hTotOld
+        (hFK.symm ▸ hRoK) (hFK.symm ▸ hRoTotOld) (hFK.symm ▸ hRtK) (hFK.symm ▸ hRtTotOld)).trans
+        (authCkRecvB_eval_congr S b.q_total opk .zero .zero .zero .zero envK
+          .zero .zero .zero .zero (h₅ := h₁) (h₆ := h₂) (h₇ := h₃) (h₈ := h₄) envLeg ?_ ?_ ?_ ?_) <;>
       simp only [envK, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, hIdxLeg, hChalLeg, hFhstLeg, hXLeg]
   · simpa only [hFhstLeg] using @authCkRecvB_leaves S b.q_total opk nOn (.nat :: Γ₁tail) (.prod (B 32) (B 32) :: Γ₂tail)
       (authHybridStateFixedTy :: Γ₃tail) (recvQTy :: Γ₄tail) Δleg .zero .zero .zero .zero h₁ h₂ h₃ h₄ envLeg
@@ -1105,26 +1109,38 @@ private theorem ckRoArm_sim (S : Setup) (b : QueryBudget) {arg : Ty pqSig}
     (hFhstLeg : envLeg.get (hF.wk .zero) = projVal authHybridStateFixedTy s'.1.2.2.2)
     (hXLeg : envLeg.get (hX.wk .zero) = x0)
     (hRoSim :
-      let ρ := Env.cons (embedVal arg x0) (Env.cons s' (Env.cons qAtom Env.nil))
-      Prod.map id forgetAuthFixedShadow <$> armRo.eval ρ =
+      Prod.map id forgetAuthFixedShadow <$> armRo.eval (Env.cons (embedVal arg x0) (Env.cons s' (Env.cons qAtom Env.nil))) =
         (mapComp tlAuthPrim (stepOld (Γ₁ := [authHybridStateFixedTy, arg]) (Γ₂ := [arg])
           (Δ := [authHybridStateFixedTy, arg]) .zero .zero)).eval (.cons (ckShadowFixed s').1 (.cons (embedVal arg x0) .nil)) ∧
-      ∀ q ∈ support (armRo.eval ρ), AuthFixedShadowAt S b nOn' nRo' nRoot' q.2) :
-    Prod.map id forgetCk <$> (Comp.bind armRo (.ret (.pair (.fst .v0) (ckRebuildE (.fst .v2) (.snd .v0))))).eval
+      ∀ q ∈ support (armRo.eval (Env.cons (embedVal arg x0) (Env.cons s' (Env.cons qAtom Env.nil)))),
+        AuthFixedShadowAt S b nOn' nRo' nRoot' q.2) :
+    Prod.map (@id (authCodec S).R.denote) forgetCk <$>
+        (Comp.bind armRo (.ret (.pair (.fst .v0) (ckRebuildE (.fst .v2) (.snd .v0)))) :
+          Comp pqAtomicOps pqAuthPrimIface [embedTy arg, authCkShadowStTy, (authCodec S).Q]
+            (.prod (authCodec S).R authCkShadowStTy)).eval
         (.cons (embedVal arg x0) (.cons s' (.cons qAtom .nil))) =
       (fun r : RSF.denote => (embedVal authRespTy r.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, embedVal authHybridStateFixedTy r.2))))) <$>
         (@stepOld (authHybridStateFixedTy :: Γ₁tail) (arg :: Γ₂tail) Δleg hF hX .zero .zero).eval envLeg ∧
-    ∀ p ∈ support ((Comp.bind armRo (.ret (.pair (.fst .v0) (ckRebuildE (.fst .v2) (.snd .v0))))).eval
+    ∀ p ∈ support ((Comp.bind armRo (.ret (.pair (.fst .v0) (ckRebuildE (.fst .v2) (.snd .v0)))) :
+          Comp pqAtomicOps pqAuthPrimIface [embedTy arg, authCkShadowStTy, (authCodec S).Q]
+            (.prod (authCodec S).R authCkShadowStTy)).eval
         (.cons (embedVal arg x0) (.cons s' (.cons qAtom .nil)))),
       AuthCkInv S b (bumpPred (authSimPred S) c t) p.2 := by
   obtain ⟨hMap, hPres⟩ := hRoSim
   refine ⟨?_, ?_⟩
-  · dsimp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, ckRebuildE]; rw [map_bind]; simp only [env_get_succ, env_get_zero]
-    have hL : ∀ m : OracleComp _root_.SignalPqxdh.PrimBaseSpec (authRespAtomicTy.denote × authFixedShadowStTy.denote),
-        (m >>= fun q => Prod.map id forgetCk <$> pure (q.1, ((s'.1.1, (s'.1.2.1, (s'.1.2.2.1, q.2.1))), q.2.2))) =
+  · have hL : ∀ m : OracleComp _root_.SignalPqxdh.PrimBaseSpec (authRespAtomicTy.denote × authFixedShadowStTy.denote),
+        (m >>= fun q => Prod.map (@id (authCodec S).R.denote) forgetCk <$> pure (q.1, ((s'.1.1, (s'.1.2.1, (s'.1.2.2.1, q.2.1))), q.2.2))) =
           (fun rsf => (rsf.1, (s'.1.1, (s'.1.2.1, (s'.1.2.2.1, rsf.2))))) <$> (Prod.map id forgetAuthFixedShadow <$> m) :=
       fun m => by rw [Functor.map_map, map_eq_bind_pure_comp]; rfl
-    rw [hL, hMap, mapComp_eval_of_zero tlAuthPrim (fun _ => rfl), Functor.map_map]
+    have hEq : Prod.map (@id (authCodec S).R.denote) forgetCk <$>
+        (Comp.bind armRo (.ret (.pair (.fst .v0) (ckRebuildE (.fst .v2) (.snd .v0)))) :
+          Comp pqAtomicOps pqAuthPrimIface [embedTy arg, authCkShadowStTy, (authCodec S).Q]
+            (.prod (authCodec S).R authCkShadowStTy)).eval
+        (.cons (embedVal arg x0) (.cons s' (.cons qAtom .nil))) =
+        (armRo.eval (.cons (embedVal arg x0) (.cons s' (.cons qAtom .nil))) >>=
+          fun q => Prod.map (@id (authCodec S).R.denote) forgetCk <$> pure (q.1, ((s'.1.1, (s'.1.2.1, (s'.1.2.2.1, q.2.1))), q.2.2))) := by
+      rw [Comp.eval, map_bind]; rfl
+    rw [hEq, hL, hMap, mapComp_eval_of_zero tlAuthPrim (fun _ => rfl), Functor.map_map]
     have hPE : projEnv (Γ := [authHybridStateFixedTy, arg]) (.cons (ckShadowFixed s').1 (.cons (embedVal arg x0) .nil)) =
         Env.cons (projVal authHybridStateFixedTy s'.1.2.2.2) (Env.cons x0 Env.nil) := by
       change Env.cons (projVal authHybridStateFixedTy s'.1.2.2.2) (Env.cons (projVal arg (embedVal arg x0)) Env.nil) = _
@@ -1148,7 +1164,45 @@ local macro "ck_rhs_simp" : tactic => `(tactic| (
       _root_.SignalPqxdh.LegacyCosted.authQenc, authCkStep1KeyC,
       v, Expr.eval, Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]))
 
-set_option maxHeartbeats 400000 in
+private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {S : Setup} {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (qE : Expr pqAtomicOps Γ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authQueryAtomicTy)
+    (ρ : Env Γ) (t : AuthQuery S) (hQ : qE.eval ρ = (authCodec S).qenc t)
+    (armInitPrin armCorrupt : Comp pqAtomicOps I (.nat :: Γ) out)
+    (armGenSpk : Comp pqAtomicOps I (.prod .nat .nat :: Γ) out)
+    (armGenOpk : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: Γ) out)
+    (armSendOpk armSendNoOpk : Comp pqAtomicOps I (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authSendQAtomicTy :: Γ) out)
+    (armRecvOpk armRecvNoOpk : Comp pqAtomicOps I (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authRecvQAtomicTy :: Γ) out)
+    (armRo : Comp pqAtomicOps I (PB 192 :: Γ) out)
+    (armRoRoot : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: Γ) out)
+    (armRevealDh : Comp pqAtomicOps I (.unit :: Γ) out)
+    (armRegister : Comp pqAtomicOps I (PB 32 :: Γ) out) :
+    (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.dispatchAuthQ qE
+      armInitPrin armCorrupt armGenSpk armGenOpk
+      armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk
+      armRo armRoRoot armRevealDh armRegister).eval ρ =
+    match (generalizing := false) t with
+    | .initPrin u => armInitPrin.eval (.cons (embedVal .nat u.val) ρ)
+    | .corruptIK u => armCorrupt.eval (.cons (embedVal .nat u.val) ρ)
+    | .genSPK u j => armGenSpk.eval (.cons (embedVal (.prod .nat .nat) (u.val, j.val)) ρ)
+    | .genOPK u j o => armGenOpk.eval (.cons (embedVal (.prod .nat (.prod .nat .nat)) (u.val, (j.val, o.val))) ρ)
+    | .sendOPK u i bu m0 m1 =>
+      armSendOpk.eval (.cons (embedVal sendQTy (u.val, (i.val, (_root_.SignalPqxdh.LegacyCosted.bundleV bu, (m0, m1))))) ρ)
+    | .sendNoOPK u i bu m0 m1 =>
+      armSendNoOpk.eval (.cons (embedVal sendQTy (u.val, (i.val, (_root_.SignalPqxdh.LegacyCosted.bundleV bu, (m0, m1))))) ρ)
+    | .recvOPK k j o msg =>
+      armRecvOpk.eval (.cons (embedVal recvQTy (k.val, (j.val, (o.val, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))) ρ)
+    | .recvNoOPK k j l msg =>
+      armRecvNoOpk.eval (.cons (embedVal recvQTy (k.val, (j.val, (l.val, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))) ρ)
+    | .roQuery sec => armRo.eval (.cons (embedVal (B 192) sec) ρ)
+    | .roRootQuery rk dh => armRoRoot.eval (.cons (embedVal (.prod (B 32) (B 32)) (rk, dh)) ρ)
+    | .revealDhSecrets => armRevealDh.eval (.cons (embedVal .unit ()) ρ)
+    | .registerKey sk => armRegister.eval (.cons (embedVal (B 32) sk) ρ) := by
+  rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
+  clear hQ
+  unfold dispatchAuthQEval
+  cases t <;> rw [AtomicLift.authQenc_eq] <;> rfl
+
 /-- Forgetful simulation between `prfCk1KeyKindProg` and `prfCkOldAtomicProg`. -/
 theorem prfCk1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget)
     (chalPair : ((.prod (PB 32) (PB 32)) : Ty pqAtomicSig).denote) :
@@ -1211,10 +1265,9 @@ theorem prfCk1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget)
       dsimp only [Comp.eval]; rw [map_eq_bind_pure_comp, bind_assoc]; symm; rw [map_eq_bind_pure_comp]
       refine OracleComp.bind_congr_of_forall_mem_support _ fun _ _ => ?_
       simp only [pure_bind, Function.comp_def, Expr.eval, env_get_succ, env_get_zero, embedVal]
-    rw [hRhs]; dsimp only [q0, prfCkKindHandleC]
-    rw [dispatchAuthQ_eval_qenc (Γ := [.prod (embedTy prfCkStTy) roBothAvlTy, (authCodec S).Q])
+    rw [hRhs]; dsimp only [q0, prfCkKindHandleC, prfCkOldAtomicProg, AtomicLift.liftAuth1Stage, prfCkRedProg1Key]
+    rw [dispatchAuthQ_eval_match (Γ := [.prod (embedTy prfCkStTy) roBothAvlTy, (authCodec S).Q])
       (.var (.succ .zero)) (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl]
-    unfold dispatchAuthQEval
     have hBump := AuthCounterInv.bump t hInv.counter_inv hroom
     have hOnStep := fun h0 => AuthCounterInv.online_step_bounds hInv.counter_inv h0 hroom
     have hRoStep := fun h1 => AuthCounterInv.ro_step_bounds hInv.counter_inv h1 hroom
@@ -1222,103 +1275,160 @@ theorem prfCk1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget)
     have hBGe : ∀ j, c j ≤ bumpPred (authSimPred S) c t j := fun j => by dsimp only [bumpPred]; split_ifs <;> omega
     cases t with
     | initPrin u =>
+      dsimp only []
       obtain ⟨hOn, _, _, _⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.initPrin u) = .inl (embedVal .nat u.val) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckBaseArmC_sim S b (fun fhst x => initPrin1KeyFixedKB F fhst x) (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
-        _ c _ s' _ u.val hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
-        (initPrinFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') u.val hInv.shadow_ok hOn) <;> rfl
+      with_reducible
+        refine ckBaseArmC_sim S b
+          (fun fhst x => initPrin1KeyFixedKB (AuthKindFuels.ofBudget S b) fhst x)
+          (fun fhst x => initPrin1KeyFixedB b.q_total fhst x)
+          _ c _ s' _ u.val (nOn' := c 0 + 1) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2)
+          hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hSim := initPrinFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') u.val hInv.shadow_ok hOn
+        dsimp only [id, ckShadowFixed] at hSim; dsimp only [embedVal]; with_reducible exact hSim
     | corruptIK u =>
+      dsimp only []
       obtain ⟨hOn, _, _, _⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.corruptIK u) = .inr (.inl (embedVal .nat u.val)) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckBaseArmC_sim S b (fun fhst x => corruptFixedKB F fhst x) (fun fhst x => corruptFixedB b.q_total fhst x)
-        _ c _ s' _ u.val hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
-        (corruptFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') u.val hInv.shadow_ok hOn) <;> rfl
+      with_reducible
+        refine ckBaseArmC_sim S b
+          (fun fhst x => corruptFixedKB (AuthKindFuels.ofBudget S b) fhst x)
+          (fun fhst x => corruptFixedB b.q_total fhst x)
+          _ c _ s' _ u.val (nOn' := c 0 + 1) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2)
+          hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hSim := corruptFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') u.val hInv.shadow_ok hOn
+        dsimp only [id, ckShadowFixed] at hSim; dsimp only [embedVal]; with_reducible exact hSim
     | genSPK u j =>
+      dsimp only []
       obtain ⟨hOn, _, _, _⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.genSPK u j) = .inr (.inr (.inl (embedVal (.prod .nat .nat) (u.val, j.val)))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckBaseArmC_sim S b (fun fhst x => genSpkFixedKB F fhst x) (fun fhst x => genSpkFixedB b.q_total fhst x)
-        _ c _ s' _ (u.val, j.val) hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
-        (genSpkFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') (u.val, j.val) hInv.shadow_ok hOn) <;> rfl
+      with_reducible
+        refine ckBaseArmC_sim S b
+          (fun fhst x => genSpkFixedKB (AuthKindFuels.ofBudget S b) fhst x)
+          (fun fhst x => genSpkFixedB b.q_total fhst x)
+          _ c _ s' _ (u.val, j.val) (nOn' := c 0 + 1) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2)
+          hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hSim := genSpkFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') (u.val, j.val) hInv.shadow_ok hOn
+        dsimp only [id, ckShadowFixed] at hSim; dsimp only [embedVal]; with_reducible exact hSim
     | genOPK u j k =>
+      dsimp only []
       obtain ⟨hOn, _, _, _⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.genOPK u j k) = .inr (.inr (.inr (.inl (embedVal (.prod .nat (.prod .nat .nat)) (u.val, (j.val, k.val)))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckBaseArmC_sim S b (fun fhst x => genOpkFixedKB F fhst x) (fun fhst x => genOpkFixedB b.q_total fhst x)
-        _ c _ s' _ (u.val, (j.val, k.val)) hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
-        (genOpkFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') (u.val, (j.val, k.val)) hInv.shadow_ok hOn) <;> rfl
+      with_reducible
+        refine ckBaseArmC_sim S b
+          (fun fhst x => genOpkFixedKB (AuthKindFuels.ofBudget S b) fhst x)
+          (fun fhst x => genOpkFixedB b.q_total fhst x)
+          _ c _ s' _ (u.val, (j.val, k.val)) (nOn' := c 0 + 1) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2)
+          hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hSim := genOpkFixedShadowB_sim tlAuthPrim id (fun _ _ _ h => h) (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') (u.val, (j.val, k.val)) hInv.shadow_ok hOn
+        dsimp only [id, ckShadowFixed] at hSim; dsimp only [embedVal]; with_reducible exact hSim
     | sendOPK u i bu m0 m1 =>
+      dsimp only []
       obtain ⟨hOn, hRoK, hRtK, hCap⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.sendOPK u i bu m0 m1) = .inr (.inr (.inr (.inr (.inl (embedVal sendQTy _))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckSendArm_sim S b true _ c _ s' _ _ rfl hBump
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
-        hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
-        (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_ <;>
-        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; try rfl)
+      (with_reducible
+        refine ckSendArm_sim S b true _ c _ s' _ _ rfl hBump
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
+          hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
+          (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_) <;>
+        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, s0])
     | sendNoOPK u i bu m0 m1 =>
+      dsimp only []
       obtain ⟨hOn, hRoK, hRtK, hCap⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.sendNoOPK u i bu m0 m1) = .inr (.inr (.inr (.inr (.inr (.inl (embedVal sendQTy _)))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckSendArm_sim S b false _ c _ s' _ _ rfl hBump
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
-        hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
-        (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_ <;>
-        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; try rfl)
+      (with_reducible
+        refine ckSendArm_sim S b false _ c _ s' _ _ rfl hBump
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
+          hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
+          (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_) <;>
+        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, s0])
     | recvOPK u i o msg =>
+      dsimp only []
       obtain ⟨hOn, hRoK, hRtK, hCap⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.recvOPK u i o msg) = .inr (.inr (.inr (.inr (.inr (.inr (.inl (embedVal recvQTy _))))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckRecvArm_sim S b true _ c _ s' _ _ rfl hBump
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
-        hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
-        (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_ <;>
-        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; try rfl)
+      (with_reducible
+        refine ckRecvArm_sim S b true _ c _ s' _ _ rfl hBump
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
+          hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
+          (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_) <;>
+        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, s0])
     | recvNoOPK u i o msg =>
+      dsimp only []
       obtain ⟨hOn, hRoK, hRtK, hCap⟩ := hOnStep trivial
-      rw [show (authCodec S).qenc (.recvNoOPK u i o msg) = .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (embedVal recvQTy _)))))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckRecvArm_sim S b false _ c _ s' _ _ rfl hBump
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
-        hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
-        hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
-        (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_ <;>
-        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero]; try rfl)
+      (with_reducible
+        refine ckRecvArm_sim S b false _ c _ s' _ _ rfl hBump
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 1; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          (by have := hBGe 2; simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]; omega)
+          hInv.shadow_ok (Nat.le_trans (by omega) hCap) (Nat.le_trans (by omega) hCap)
+          hValOn (Nat.le_of_succ_le hOn) hTotOld (Nat.le_trans hRoLen (by omega)) (Nat.le_trans hRoLen hRoTotOld)
+          (Nat.le_trans hRtLen (by omega)) (Nat.le_trans hRtLen hRtTotOld) ?_ ?_ ?_ ?_) <;>
+        (simp only [Ext.step_wk, Ext.refl_wk, env_get_succ, env_get_zero, s0])
     | roQuery sec =>
+      dsimp only []
       obtain ⟨hRoK, hRoOld, _⟩ := hRoStep trivial
-      rw [show (authCodec S).qenc (.roQuery sec) = .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (embedVal (B 192) sec))))))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckRoArm_sim S b _ (fun fhst x => roFixedB b.q_total fhst x) _ c _ s' _ sec hBump (hBGe 0)
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoQuery])
-        (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_
-        (roFixedShadowArmC_sim_prim S b (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0 _ (ckShadowFixed s') sec rfl rfl hInv.shadow_ok (by omega) (by omega)) <;> rfl
+      with_reducible
+        refine ckRoArm_sim S b _ (fun fhst x => roFixedB b.q_total fhst x) _ c _ s' _ sec
+          (nOn' := c 0) (nRo' := c 0 + c 1 + 1) (nRoot' := c 0 + c 2) hBump (hBGe 0)
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoQuery])
+          (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · dsimp only [embedVal]
+        have hRoSim := roFixedShadowArmC_sim_prim S b (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0
+          (.cons sec (.cons s' (.cons ((authCodec S).qenc (.roQuery sec)) .nil))) (ckShadowFixed s') sec rfl rfl
+          hInv.shadow_ok (by omega) (by omega)
+        dsimp only at hRoSim; with_reducible exact hRoSim
     | roRootQuery rk dh =>
+      dsimp only []
       obtain ⟨hRtK, hRtOld, _⟩ := hRtStep trivial
-      rw [show (authCodec S).qenc (.roRootQuery rk dh) = .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (embedVal (.prod (B 32) (B 32)) (rk, dh))))))))))) from AtomicLift.authQenc_eq _]; dsimp only []
       ck_rhs_simp
-      refine ckRoArm_sim S b _ (fun fhst x => roRootFixedB b.q_total fhst x) _ c _ s' _ (rk, dh) hBump (hBGe 0)
-        (by have := hBGe 0; have := hBGe 1; omega)
-        (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoRootQuery]) ?_ ?_ ?_
-        (roRootFixedShadowArmC_sim_prim S b (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0 _ (ckShadowFixed s') (rk, dh) rfl rfl hInv.shadow_ok (by omega) (by omega)) <;> rfl
+      with_reducible
+        refine ckRoArm_sim S b _ (fun fhst x => roRootFixedB b.q_total fhst x) _ c _ s' _ (rk, dh)
+          (nOn' := c 0) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2 + 1) hBump (hBGe 0)
+          (by have := hBGe 0; have := hBGe 1; omega)
+          (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery, _root_.SignalPqxdh.isAuthRoRootQuery]) ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · dsimp only [embedVal]
+        have hRoSim := roRootFixedShadowArmC_sim_prim S b (.pair (.snd (.snd (.snd (.fst .v1)))) (.snd .v1)) .v0
+          (.cons (rk, dh) (.cons s' (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil))) (ckShadowFixed s') (rk, dh) rfl rfl
+          hInv.shadow_ok (by omega) (by omega)
+        dsimp only at hRoSim; with_reducible exact hRoSim
     | revealDhSecrets =>
-      rw [show (authCodec S).qenc .revealDhSecrets = .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (embedVal .unit ()))))))))))) from AtomicLift.authQenc_eq _]
       dsimp only [_root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
         authCkStep1KeyC, caseSumV, v, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Expr.v1,
         aNoneAtomicE, aNone, map_pure, forgetCk, Prod.map]
@@ -1327,12 +1437,19 @@ theorem prfCk1KeyKindProg_forgetSim (S : Setup) (b : QueryBudget)
       rw [support_pure, Set.mem_singleton_iff] at hp; subst hp
       exact ⟨hBump, hInv.shadow_ok.mono (hBGe 0) (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega)⟩
     | registerKey sk =>
-      rw [show (authCodec S).qenc (.registerKey sk) = .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (embedVal (B 32) sk))))))))))) from AtomicLift.authQenc_eq _]; dsimp only []
+      dsimp only []
       ck_rhs_simp
-      refine ckBaseArmC_sim S b (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
-        _ c _ s' _ sk hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
-        (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_
-        ⟨rfl, registerFixedShadowB_sim tlAuthPrim id (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') sk hInv.shadow_ok⟩ <;> rfl
+      with_reducible
+        refine ckBaseArmC_sim S b (fun fhst x => registerFixedKB fhst x) (fun fhst x => registerFixedB fhst x)
+          _ c _ s' _ sk (nOn' := c 0 + 1) (nRo' := c 0 + c 1) (nRoot' := c 0 + c 2)
+          hBump (by simp [bumpPred, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery])
+          (by have := hBGe 0; have := hBGe 1; omega) (by have := hBGe 0; have := hBGe 2; omega) ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hReg := registerFixedShadowB_sim tlAuthPrim id (fun _ _ y hy => ⟨y, hy, rfl⟩) S b (ckShadowFixed s') sk hInv.shadow_ok
+        dsimp only [id, ckShadowFixed] at hReg; dsimp only [embedVal]; exact ⟨rfl, by with_reducible exact hReg⟩
   · dsimp only [prfCkOldAtomicProg, AtomicLift.liftAuth1Stage, forgetCk, prfCkRedProg1Key, prfCkKindFinishC, Comp.eval]
     intro c s' bOut _ hInv; simp only [Expr.eval, env_get_zero, Expr.v0, pure_bind]
     let ρf : Env (embedCtx [prfCkStTy, .bool]) := .cons s'.1 (.cons bOut .nil)

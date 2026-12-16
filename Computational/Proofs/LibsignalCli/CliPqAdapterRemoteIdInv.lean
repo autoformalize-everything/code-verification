@@ -12,7 +12,7 @@ module
 public import Computational.Proofs.LibsignalCli.CliPqAdapterDefs
 import Computational.Proofs.E2E.BhAdapterIjHelpersV1Core
 import Computational.Proofs.SignalPqxdh.Security.CollisionsB
-import LibsignalBinary.Proofs.SignalSession.Closure.Version
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
 import VCVio.EvalDist.Monad.Basic
 
 /-!
@@ -126,7 +126,7 @@ private theorem params_receive_remoteIdentity {PQ PQC : Type} [Inhabited PQ]
     · simp [hd] at h
     · rw [hd] at h
       simp only [Option.some.injEq, Prod.mk.injEq] at h
-      have hrem := (Closure.Version.tryDecryptFromRecord_sessionVersion_remoteIdentity
+      have hrem := (LibsignalBinary.UntrustedSpecs.SignalSession.tryDecryptFromRecord_sessionVersion_remoteIdentity
         P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc g.session).2
       rw [hd] at hrem
       have hg' : g'.session = s' := by rw [← h.1]

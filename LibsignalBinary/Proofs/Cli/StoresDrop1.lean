@@ -22,10 +22,10 @@ import LibsignalBinary.Proofs.Runtime.AllocShims
 /-!
 # `libsignal_cli` `Stores` / `Drop` Layouts & Error/Waker `drop_glue` (`Cli.StoresDrop1`)
 
-Defines `DirEntrySliceOwn`, `DirOwn`, `IdentityFilesOwn`, `KyberPreKeyFilesOwn`, `StoresState`,
+Defines `DirEntrySliceOwn`, `DirOwn`, `IdentityFilesOwn`, `StoresState`,
 `StoresOwn`, and `PreKeySignalMessageOwn` (`rfl`-aligned with `Cli.ExtDepsTypes`), together with
 `0-sorry` `AbiCallOk` contracts for `drop_glue<get_identity::{closure#0}>` (`1i`),
-`RawWaker::NOOP::VTABLE` closures (`ratchet` & `handshake`), `drop_glue<prost::DecodeError>` (`41i`),
+`drop_glue<prost::DecodeError>` (`41i`),
 and `drop_glue<SignalProtocolError>` (`cli` & `handshake` `46i` instances) in `LibsignalBinary`.
 -/
 
@@ -64,8 +64,6 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_49Atom
   lanon_003f00a79e91920624d59726495b7b90_51Atom
   lanon_003f00a79e91920624d59726495b7b90_53Atom
-  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_7AtomId
-  lanon_f338034f43cf1bed19add95adef97012_0AtomId
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNCNvXs4_NtCs1I412x8Eqqt_13libsignal_cli6storesNtBI_13IdentityFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16IdentityKeyStore12get_identity0EBKAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCs1I412x8Eqqt_13libsignal_cli6stores12SessionFilesEBEAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCs1I412x8Eqqt_13libsignal_cli6stores13IdentityFilesEBEAtom
@@ -213,8 +211,6 @@ abbrev handshakeNoopWakeAtom :=
   ⌜ptr.toNat + 80 ≤ 2 ^ 64⌝ ∗
   DirOwn block ptr p0 l0 dq ch0 ∗
   DirOwn block (ptr + 40#64) p1 l1 dq ch1
-
-abbrev KyberPreKeyFilesOwn := IdentityFilesOwn
 
 /-- In-memory `changed` lists of the 8 `Dir`s inside `Stores` (`320` B). -/
 structure StoresState where
@@ -489,43 +485,6 @@ theorem drop_glue_get_identity_closure_atom_ok {onExit : ProcessOutcome → Prop
     Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
   apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [noopRetSpec]; sym_ret
 
-theorem raw_waker_noop_wake_ratchet_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr ratchetNoopWakeAtom.id) ctx noopRetSpec := by
-  have hcode : ctx ⊢ CodeAtomLoaded ratchetNoopWakeAtom pl :=
-    Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [noopRetSpec]; sym_ret
-
-theorem raw_waker_noop_wake_handshake_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr handshakeNoopWakeAtom.id) ctx noopRetSpec := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeNoopWakeAtom pl :=
-    Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [noopRetSpec]; sym_ret
-
-@[expose] def rawWakerNoopCloneSpec (vtableAddr : BitVec 64) : AbiSpec where
-  stackNeed := 0
-  pre := fun _ => emp
-  post := fun _ rb' => ⌜rb'.x0 = vtableAddr ∧ rb'.x1 = 0#64⌝
-
-theorem raw_waker_noop_clone_ratchet_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr ratchetNoopCloneAtom.id) ctx
-      (rawWakerNoopCloneSpec (pl.atomAddr lanon_0e93aae8a0e82aa84a1b3de7af9ca450_7AtomId)) := by
-  have hcode : ctx ⊢ CodeAtomLoaded ratchetNoopCloneAtom pl :=
-    Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [rawWakerNoopCloneSpec]
-  sym_steps; sym_ret
-
-theorem raw_waker_noop_clone_handshake_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) :
-    AbiCallOk onExit (pl.atomAddr handshakeNoopCloneAtom.id) ctx
-      (rawWakerNoopCloneSpec (pl.atomAddr lanon_f338034f43cf1bed19add95adef97012_0AtomId)) := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeNoopCloneAtom pl :=
-    Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack; intro _rb _hsp; dsimp only [rawWakerNoopCloneSpec]
-  sym_steps; sym_ret
-
 /-! ## 5. `drop_glue<prost::error::DecodeError>` (`cliDropGlueDecodeErrorAtom`, `41i`) -/
 
 private theorem prostStackBytes_len : ∀ es : List ProstStackEntry, (prostStackBytes es).length = 32 * es.length
@@ -559,16 +518,15 @@ private theorem lsl5_mul32 {cap : Nat} (h : 32 * cap ≤ MAX_MALLOC_REQ) :
     ProstDecodeErrorInnerOwn block boxPtr kindBytes cap es ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem cli_drop_glue_decode_error_inner_of_code {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (boxPtr : BitVec 64) (kindBytes : List (BitVec 8)) (cap : Nat) (es : List ProstStackEntry)
     (physAvail slotsAvail : Nat) (hpl : CliStoresDropPlacement pl)
-    (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    (hcode : ctx ⊢ CodeAtomLoaded cliDropGlueDecodeErrorAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr cliDropGlueDecodeErrorAtom.id) ctx
       (dropGlueDecodeErrorInnerSpec m.Heap m.Block boxPtr kindBytes cap es
         physAvail slotsAvail m.freeStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded cliDropGlueDecodeErrorAtom pl :=
-    Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)
   have hven_stack := hpl.no_veneers cliDropGlueDecodeErrorAtom.id 0x44
   have hven_box := hpl.no_veneers cliDropGlueDecodeErrorAtom.id 0x5c
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
@@ -588,7 +546,34 @@ theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Pr
   obtain ⟨hmsb, hxor, hcs_false⟩ := speTag_decode_facts hk11
   sym_stack_alloc 32; sym_steps to 0x2c; sym_branch hbhs
   · exfalso; rw [hxor, hcs_false] at hbhs; cases hbhs
-  · dsimp only [ProstStackBufOwn]; by_cases hcap_pos : 0 < cap
+  · dsimp only [ProstStackBufOwn]
+    have htail : ∀ (rAt : MachineRegs) (_ : rAt.sp = rb0.sp - 32#64) (_ : rAt.x19 = rb0.x0)
+        (_ : CalleeSavedPreserved rb0 { rAt with x19 := rb0.x19, x20 := rb0.x20, x29 := rb0.x29, sp := rb0.sp }),
+        Reaches onExit (pl.atomAddr cliDropGlueDecodeErrorAtom.id + 0x48#64)
+          (ctx ∗ regsOwn rAt ∗ StackBelow (rb0.sp - 32#64) m.freeStackNeed ∗
+            ptsTo (rb0.sp - 32#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+            ptsTo (rb0.sp - 32#64 + 16#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19) ∗
+            ptsToU64 rb0.x0 .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (rb0.x0 + 8#64) .full stackPtr ∗
+            ptsToU64 (rb0.x0 + 16#64) .full (BitVec.ofNat 64 es.length) ∗
+            ptsToU64 (rb0.x0 + 24#64) .full (speTagBaseWord + BitVec.ofNat 64 k) ∗
+            ptsTo (rb0.x0 + 32#64) .full (kindBytes.drop 8) ∗ m.Block rb0.x0 72 ∗ m.Heap physAvail slotsAvail)
+          (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp (32 + m.freeStackNeed) ∗ m.Heap physAvail slotsAvail) := by
+      intro rAt hsp_r hx19_r hcs_r
+      have hr_eq : rAt = { rAt with x19 := rb0.x0, sp := rb0.sp - 32#64 } := by
+        cases rAt; dsimp at hsp_r hx19_r; subst hsp_r hx19_r; rfl
+      rw [hr_eq]; sym_steps to 0x5c; sym_stack_free
+      refine reaches_forget_vecHdr24 rb0.x0 _ _ _ (by sep_frame; exact Entails.rfl) ?_
+      refine reaches_forget_niche_tail (rb0.x0 + 24#64) _ 48
+        (by rw [show (rb0.x0 + 24#64) + 8#64 = rb0.x0 + 32#64 by bv_omega]; sep_frame; exact Entails.rfl)
+        (by simp [hkind48]) ?_
+      refine reaches_merge_uninit rb0.x0 24 48 (by decide) (by sep_frame; exact Entails.rfl) ?_
+      sym_step; sym_bind_regs rbTail
+      exact Reaches.mono_post (fun _ => by simp only [emp_sepConj]; exact Entails.rfl)
+        (reaches_finish_tail_dealloc (R := emp) m rb0 rbTail rb0.x0 72 physAvail slotsAvail
+          (32 + m.freeStackNeed) hpl hrt hm hsp0 (by omega) rfl (by prove_cs)
+          ⟨‹rb0.x0 ≠ 0#64›, rfl⟩ (by sep_frame))
+    by_cases hcap_pos : 0 < cap
     · simp only [hcap_pos, ↓reduceIte]
       sym_open_inv as ⟨hesCap, h32Max, hstNe, _, _, hstBnd⟩
       have h63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
@@ -602,30 +587,23 @@ theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Pr
       rw [show 32 * es.length + (32 * cap - 32 * es.length) = 32 * cap by omega]
       sym_steps; rw [lsl5_mul32 h32Max]
       sym_call (dealloc_no_refund_in_runtime_ctx m stackPtr (32 * cap) physAvail slotsAvail hpl hrt hm)
-      sym_steps to 0x5c; sym_stack_free
-      refine reaches_forget_vecHdr24 rb0.x0 _ _ _ (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_niche_tail (rb0.x0 + 24#64) _ 48
-        (by rw [show (rb0.x0 + 24#64) + 8#64 = rb0.x0 + 32#64 by bv_omega]; sep_frame; exact Entails.rfl)
-        (by simp [hkind48]) ?_
-      refine reaches_merge_uninit rb0.x0 24 48 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      sym_step; sym_bind_regs rbTail
-      exact Reaches.mono_post (fun _ => by simp only [emp_sepConj]; exact Entails.rfl)
-        (reaches_finish_tail_dealloc (R := emp) m rb0 rbTail rb0.x0 72 physAvail slotsAvail
-          (32 + m.freeStackNeed) hpl hrt hm hsp0 (by omega) rfl (by prove_cs)
-          ⟨‹rb0.x0 ≠ 0#64›, rfl⟩ (by sep_frame))
+      sym_bind_regs rAt
+      exact Reaches.mono_pre (by rw [Nat.add_sub_cancel_left]; sep_perm) (htail rAt rfl rfl (by prove_cs))
     · have hc0 : cap = 0 := by omega
       subst hc0; simp only [Nat.lt_irrefl, ↓reduceIte]; sym_open_inv as ⟨_, _⟩
-      sym_steps to 0x5c; sym_stack_free
-      refine reaches_forget_vecHdr24 rb0.x0 _ _ _ (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_forget_niche_tail (rb0.x0 + 24#64) _ 48
-        (by rw [show (rb0.x0 + 24#64) + 8#64 = rb0.x0 + 32#64 by bv_omega]; sep_frame; exact Entails.rfl)
-        (by simp [hkind48]) ?_
-      refine reaches_merge_uninit rb0.x0 24 48 (by decide) (by sep_frame; exact Entails.rfl) ?_
-      sym_step; sym_bind_regs rbTail
-      exact Reaches.mono_post (fun _ => by simp only [emp_sepConj]; exact Entails.rfl)
-        (reaches_finish_tail_dealloc (R := emp) m rb0 rbTail rb0.x0 72 physAvail slotsAvail
-          (32 + m.freeStackNeed) hpl hrt hm hsp0 (by omega) rfl (by prove_cs)
-          ⟨‹rb0.x0 ≠ 0#64›, rfl⟩ (by sep_frame))
+      sym_steps to 0x48; sym_bind_regs rAt
+      exact Reaches.mono_pre (by rw [Nat.add_sub_cancel_left]; sep_perm) (htail rAt rfl rfl {})
+
+theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (boxPtr : BitVec 64) (kindBytes : List (BitVec 8)) (cap : Nat) (es : List ProstStackEntry)
+    (physAvail slotsAvail : Nat) (hpl : CliStoresDropPlacement pl)
+    (hctx : ctx ⊢ CliStoresDropLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr cliDropGlueDecodeErrorAtom.id) ctx
+      (dropGlueDecodeErrorInnerSpec m.Heap m.Block boxPtr kindBytes cap es
+        physAvail slotsAvail m.freeStackNeed) :=
+  cli_drop_glue_decode_error_inner_of_code m boxPtr kindBytes cap es physAvail slotsAvail hpl
+    (Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)) hrt hm
 
 @[expose] def dropGlueDecodeErrorBoxSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64)
@@ -637,18 +615,28 @@ theorem cli_drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Pr
 
 #derive_abi_frames dropGlueDecodeErrorBoxSpec
 
+theorem cli_drop_glue_decode_error_box_of_code {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (boxPtr : BitVec 64) (maxStackCap physAvail slotsAvail : Nat)
+    (hpl : CliStoresDropPlacement pl) (hcode : ctx ⊢ CodeAtomLoaded cliDropGlueDecodeErrorAtom pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr cliDropGlueDecodeErrorAtom.id) ctx
+      (dropGlueDecodeErrorBoxSpec m.Heap m.Block boxPtr maxStackCap physAvail slotsAvail m.freeStackNeed) := by
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
+  dsimp only [dropGlueDecodeErrorBoxSpec]; sym_open_inv [ProstDecodeErrorBoxOwn]
+  have hcall := cli_drop_glue_decode_error_inner_of_code m boxPtr kindBytes cap es
+    physAvail slotsAvail hpl hcode hrt hm rb0 (32 + m.freeStackNeed) hsp0 (Nat.le_refl _)
+  dsimp only [dropGlueDecodeErrorInnerSpec] at hcall
+  exact Reaches.mono_pre (by rw [pure_eq_true ⟨‹rb0.x0 = boxPtr›, ‹ProstKindNonOwning kindBytes›⟩]; sep_frame) hcall
+
 theorem cli_drop_glue_decode_error_box_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (boxPtr : BitVec 64) (maxStackCap physAvail slotsAvail : Nat)
     (hpl : CliStoresDropPlacement pl) (hctx : ctx ⊢ CliStoresDropLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr cliDropGlueDecodeErrorAtom.id) ctx
-      (dropGlueDecodeErrorBoxSpec m.Heap m.Block boxPtr maxStackCap physAvail slotsAvail m.freeStackNeed) := by
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
-  dsimp only [dropGlueDecodeErrorBoxSpec]; sym_open_inv [ProstDecodeErrorBoxOwn]
-  have hcall := cli_drop_glue_decode_error_inner_atom_ok m boxPtr kindBytes cap es
-    physAvail slotsAvail hpl hctx hrt hm rb0 (32 + m.freeStackNeed) hsp0 (Nat.le_refl _)
-  dsimp only [dropGlueDecodeErrorInnerSpec] at hcall
-  exact Reaches.mono_pre (by rw [pure_eq_true ⟨‹rb0.x0 = boxPtr›, ‹ProstKindNonOwning kindBytes›⟩]; sep_frame) hcall
+      (dropGlueDecodeErrorBoxSpec m.Heap m.Block boxPtr maxStackCap physAvail slotsAvail m.freeStackNeed) :=
+  cli_drop_glue_decode_error_box_of_code m boxPtr maxStackCap physAvail slotsAvail hpl
+    (Entails.trans hctx (by unfold CliStoresDropLoadedCtx; sep_cancel)) hrt hm
 
 end LibsignalBinary.Proofs.Cli.StoresDrop1

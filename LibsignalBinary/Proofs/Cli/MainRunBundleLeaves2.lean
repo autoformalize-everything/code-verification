@@ -38,6 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunBundleLeaves2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches MachineRegs
   regsOwn StackBelow
@@ -499,7 +500,7 @@ theorem split_signed_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22 ≤ physAvail ∧
       PATH_SLOTS + IO_CALL_SLOTS + mallocSlotsCost 22 ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗ ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     ∃ₛ (pa' sa' : Nat),
       ⌜physAvail - (PATH_PHYS + IO_CALL_PHYS + mallocPhysCost 22) ≤ pa' ∧
@@ -507,7 +508,7 @@ theorem split_signed_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       ResultNeg2AnyErrOwn m.Block 24 (RustVecU8Own m.Block) sretPtr .full
         (bundleReadFileOpt entries dirBytes nameBytes) ∗
       ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa'
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa'
 
 #derive_abi_frames readBundleClosureSpec
 

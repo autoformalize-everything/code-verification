@@ -12,6 +12,7 @@ module
 public import ProofLib.Core.SyscallFsDefs -- proof-setup: allow-public-import
 public import VerifiedLibraries.RustStd.Proofs.Pure.Memrchr -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
+public import LibsignalBinary.UntrustedSpecs.Cli.AddressParamsDefs
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.RunProofDefs
 public import LibsignalBinary.Proofs.SignalSession.Cli.Parity.FilesExtParity -- proof-setup: allow-public-import
 
@@ -93,52 +94,23 @@ open VerifiedLibraries.RustStd.Pure (
 
 /-! ## 1. `ValidCliAddress`, `ValidAddressPair`, & Canonical Binary Address Serialization -/
 
-/-- Whether `c` is a canonical lowercase hexadecimal digit (`0-9` or `a-f`). -/
-@[expose] def isLowerHexChar (c : Char) : Bool :=
-  ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
+export LibsignalBinary.UntrustedSpecs.Cli (
+  isLowerHexChar isAciUuid ValidCliAddress ValidAddressPair addrOfParty
+  lowerHexVal parseUuidPairs parseUuidBytes serializeAddress serializeAddresses
+  serializedAddressesFor pqxdhSessionParamsFor recvPrekeyStateFor
+  ReachablePqxdhSessionFor encodeDirFor pqInputsFor pqInitInputsFor
+  pqInitInputsFRawFor pqSendInputsFor pqRecvInputsFor pqxdhExpectedOutcomeFor
+  OutcomeMatchesModelExceptPathFor pqInitModelFor pqSendModelFor
+  pqxdhSessionDecryptModelFor pqRecvWhisperModelFor pqRecvPrekeyModelFor
+  pqRecvMatchingPmModelFor NoMatchSessionFilePureFor PqxdhPartyInSpecDomainFor
+  pqKeygenExpectedOutcomeFor CliSpecPqxdhKeygenForOrExcusedAbort
+)
 
-/-- Whether `s` is a canonical lowercase hyphenated 36-character UUID (`8-4-4-4-12`). -/
-@[expose] def isAciUuid (s : String) : Bool :=
-  let cs := s.toList
-  cs.length == 36 &&
-    (List.range 36).all fun i =>
-      let c := cs.getD i ' '
-      if i == 8 || i == 13 || i == 18 || i == 23 then c == '-'
-      else isLowerHexChar c
-
-/-- Valid CLI ACI protocol address: canonical hyphenated lowercase UUID and `DeviceId ∈ 1..=127`. -/
-@[expose] def ValidCliAddress (a : Address) : Prop :=
-  isAciUuid a.name = true ∧ 1 ≤ a.device ∧ a.device ≤ 127
-
-/-- Pair of valid CLI protocol addresses belonging to distinct accounts (`aA.name ≠ aB.name`). -/
-@[expose] def ValidAddressPair (aA aB : Address) : Prop :=
-  ValidCliAddress aA ∧ ValidCliAddress aB ∧ aA.name ≠ aB.name
-
-/-- Address of party `P` in a two-party `(aA, aB)` address pair. -/
-@[expose] def addrOfParty (aA aB : Address) : Party → Address
-  | .A => aA
-  | .B => aB
-
-/-- Hexadecimal value (`0..15`) of a lowercase hex character (aligned with `CliAddresses`). -/
-@[expose] def lowerHexVal (c : Char) : Nat :=
-  if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
-
-/-- Decode consecutive hexadecimal character pairs into bytes (aligned with `CliAddresses`). -/
-@[expose] def parseUuidPairs : List Char → List (BitVec 8)
-  | a :: b :: rest => BitVec.ofNat 8 (16 * lowerHexVal a + lowerHexVal b) :: parseUuidPairs rest
-  | _ => []
-
-/-- Decode hexadecimal byte pairs from a hyphenated UUID string (aligned with `CliAddresses`). -/
-@[expose] def parseUuidBytes (s : String) : List (BitVec 8) :=
-  parseUuidPairs (s.toList.filter (· != '-'))
-
-/-- Binary `ProtocolAddress` encoding (`0x00` ACI tag || 16-byte UUID || 1-byte device ID). -/
-@[expose] def serializeAddress (a : Address) : List (BitVec 8) :=
-  0x00#8 :: parseUuidBytes a.name ++ [BitVec.ofNat 8 a.device]
-
-/-- Concatenated `(sender, recipient)` binary addresses written into `SignalMessage` field 6. -/
-@[expose] def serializeAddresses (sender recipient : Address) : List (BitVec 8) :=
-  serializeAddress sender ++ serializeAddress recipient
+namespace ReachablePqxdhSessionFor
+export LibsignalBinary.UntrustedSpecs.Cli.ReachablePqxdhSessionFor (
+  initiate recvPrekey send recv
+)
+end ReachablePqxdhSessionFor
 
 theorem validCliAddress_partyAddress (P : Party) : ValidCliAddress (partyAddress P) := by
   cases P <;> exact ⟨by decide, by decide, by decide⟩
@@ -153,52 +125,14 @@ theorem addrOfParty_partyAddress (P : Party) :
 
 /-! ## 2. Address-Parametric PQXDH Session & CLI Directory Models -/
 
-/-- `serialize_addresses(sender, recipient)` for arbitrary protocol addresses `(sender, recipient)`. -/
-@[expose] def serializedAddressesFor (uuidParse : UuidParser) (sender recipient : Address) :
-    Option (List (BitVec 8)) := do
-  let s ← serviceIdParse uuidParse (utf8 sender.name)
-  let r ← serviceIdParse uuidParse (utf8 recipient.name)
-  return addrBytes s (BitVec.ofNat 8 sender.device) ++ addrBytes r (BitVec.ofNat 8 recipient.device)
-
 theorem serializedAddressesFor_partyAddress (uuidParse : UuidParser) (P Q : Party) :
     serializedAddressesFor uuidParse (partyAddress P) (partyAddress Q) =
       serializedPartyAddresses uuidParse P Q :=
   rfl
 
-/-- Address-parametric session-model parameters (`pqxdhSessionParams` generalized to `(aA, aB)`). -/
-@[expose] def pqxdhSessionParamsFor (W : PEParams) (aA aB : Address) :
-    Params (List (BitVec 8)) (List (BitVec 8)) :=
-  ⟨W.C, protoSignalCodec, pqxdhSpqrSession W, partyIdentityKey .A, partyIdentityKey .B,
-   serializedAddressesFor uuidTryParse aA aB,
-   serializedAddressesFor uuidTryParse aB aA⟩
-
 theorem pqxdhSessionParamsFor_partyAddress (W : PEParams) :
     pqxdhSessionParamsFor W (partyAddress .A) (partyAddress .B) = pqxdhSessionParams W :=
   rfl
-
-/-- Address-parametric Bob pre-key `recv` state (`recvPrekeyState` generalized to `(aA, aB)`). -/
-@[expose] def recvPrekeyStateFor (X : UnreachedPqxdhPrimitives) (W : PEParams) (aA aB : Address)
-    (P : Party) (me : LocalIdentity) (k : ResponderPreKeySecrets) (m : PreKeyMessageFields)
-    (rc : BitVec 256) :
-    Option (Option (RecordExtras × GhostState (List (BitVec 8)) × List (BitVec 8))) :=
-  match SignalMessage.tryFrom protoSignalCodec m.inner with
-  | .error _ => some none
-  | .ok inner =>
-    if m.spkId ≠ k.spkId ∨ m.kpkId ≠ k.kpkId then some none
-    else
-      match SignalPqxdh.Model.acceptKeys (modelPrims X W) (acceptInput W me k m) with
-      | none => some none
-      | some dk =>
-        let st0 : SessionState (List (BitVec 8)) :=
-          initializeRecipientSession (pqxdhSpqrSession W) ⟨(keyPairOf W.C me.idPriv).publicKey⟩
-            ⟨⟨m.idPub⟩⟩ (keyPairOf W.C k.spkPriv) (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey))
-            (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey))
-            (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.pqrKey))
-        match SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-            ((pqxdhSessionParamsFor W aA aB).expectedAddrs P) inner .preKey rc st0 with
-        | (.ok pt, st) => some (some (responderRecordExtras me m, ⟨P, st, 1, [1]⟩, pt))
-        | (.error .panic, _) => none
-        | (.error _, _) => some none
 
 theorem recvPrekeyStateFor_partyAddress (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (P : Party) (me : LocalIdentity) (k : ResponderPreKeySecrets) (m : PreKeyMessageFields)
@@ -206,31 +140,6 @@ theorem recvPrekeyStateFor_partyAddress (X : UnreachedPqxdhPrimitives) (W : PEPa
     recvPrekeyStateFor X W (partyAddress .A) (partyAddress .B) P me k m rc =
       recvPrekeyState X W P me k m rc :=
   rfl
-
-/-- Address-parametric reachable PQXDH sessions (`ReachablePqxdhSession` generalized to `(aA, aB)`). -/
-inductive ReachablePqxdhSessionFor (W : PEParams) (aA aB : Address) :
-    LocalIdentity → RecordExtras → GhostState (List (BitVec 8)) → Prop
-  | initiate (X : UnreachedPqxdhPrimitives) (P : Party) (me : LocalIdentity) (b : PreKeyBundleFields)
-      (t : List.Vector (BitVec 8) initiateTapeLen) (x : RecordExtras)
-      (g : GhostState (List (BitVec 8))) :
-      initiateState X W P me b t = some (x, g) →
-      ReachablePqxdhSessionFor W aA aB me x g
-  | recvPrekey (X : UnreachedPqxdhPrimitives) (P : Party) (me : LocalIdentity)
-      (k : ResponderPreKeySecrets) (m : PreKeyMessageFields) (rc : BitVec 256)
-      (x : RecordExtras) (g : GhostState (List (BitVec 8))) (pt : List (BitVec 8)) :
-      recvPrekeyStateFor X W aA aB P me k m rc = some (some (x, g, pt)) →
-      ReachablePqxdhSessionFor W aA aB me x g
-  | send {me : LocalIdentity} {x : RecordExtras} {g : GhostState (List (BitVec 8))}
-      (m r : List (BitVec 8)) :
-      ReachablePqxdhSessionFor W aA aB me x g →
-      (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 →
-      ReachablePqxdhSessionFor W aA aB me x ((pqxdhSessionParamsFor W aA aB).send g m r).1
-  | recv {me : LocalIdentity} {x : RecordExtras} {g g' : GhostState (List (BitVec 8))}
-      {c : List (BitVec 8)} {rc : BitVec 256} {r : ℕ × ℕ × List (BitVec 8)} :
-      ReachablePqxdhSessionFor W aA aB me x g →
-      (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31 →
-      (pqxdhSessionParamsFor W aA aB).receive g c rc = some (g', r) →
-      ReachablePqxdhSessionFor W aA aB me x g'
 
 theorem reachablePqxdhSessionFor_partyAddress_iff {W : PEParams} {me : LocalIdentity}
     {x : RecordExtras} {g : GhostState (List (BitVec 8))} :
@@ -250,41 +159,10 @@ theorem reachablePqxdhSessionFor_partyAddress_iff {W : PEParams} {me : LocalIden
     | send m r _ hlen ih => exact .send m r ih hlen
     | recv _ hlen hrec ih => exact .recv ih hlen hrec
 
-/-- Address-parametric party directory encoding (`encodeDir` generalized to `(aA, aB)`). -/
-@[expose] def encodeDirFor (W : PEParams) (aA aB : Address) (st : PqParty) :
-    List (String × List (BitVec 8)) :=
-  let myAddr := addrOfParty aA aB st.party
-  let peerAddr := addrOfParty aA aB st.party.other
-  [(addressFile, textBytes myAddr.text),
-   (identityKeyPairFile, CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-      ⟨djbKey (keyPairOf W.C st.me.idPriv).publicKey.bytes, st.me.idPriv.toList⟩),
-   (registrationIdFile, le32 st.me.regId)] ++
-  (match st.peerId with
-   | some k => [(identityFile peerAddr.name, k.serialize)]
-   | none => []) ++
-  (match st.session with
-   | some (x, g) => [(sessionFile peerAddr, encodeRecordUnderExtras (fun _ => x) g)]
-   | none => []) ++
-  st.signed.map (fun (i, k) => (signedPreKeyFile i, signedRecordBytes W.C i k)) ++
-  st.oneTime.map (fun (i, k) =>
-    (oneTimePreKeyFile i, match k with | some sk => oneTimeRecordBytes W.C i sk | none => [])) ++
-  st.kyberOneTime.map (fun (i, k) =>
-    (oneTimeKyberPreKeyFile i, match k with | some k => kyberRecordBytes i k | none => [])) ++
-  (st.kyberLastResort.map fun (i, k, seen) =>
-    [(lastResortKyberPreKeyFile i, kyberRecordBytes i k), (baseKeysFile i, baseKeysBytes seen)]).flatten
-
 theorem encodeDirFor_partyAddress (W : PEParams) (st : PqParty) :
     encodeDirFor W (partyAddress .A) (partyAddress .B) st = encodeDir W st := by
   unfold encodeDirFor encodeDir
   cases st.party <;> rfl
-
-/-- Address-parametric call inputs (`pqInputs` generalized to `(aA, aB)`). -/
-@[expose] def pqInputsFor (W : PEParams) (aA aB : Address) (st : PqParty) (cmd : Cmd)
-    (extra : List (String × List (BitVec 8))) (coins stdin : List (BitVec 8)) : Inputs :=
-  { argv := cmd.argv
-    dirs := partyDirs ++ (match cmd with | .init _ dir => [dir] | _ => [])
-    files := encodeDirFor W aA aB st ++ extra ++ [(coinsFile, coins)]
-    stdin := stdin }
 
 theorem pqInputsFor_partyAddress (W : PEParams) (st : PqParty) (cmd : Cmd)
     (extra : List (String × List (BitVec 8))) (coins stdin : List (BitVec 8)) :
@@ -293,28 +171,6 @@ theorem pqInputsFor_partyAddress (W : PEParams) (st : PqParty) (cmd : Cmd)
   unfold pqInputsFor pqInputs
   rw [encodeDirFor_partyAddress]
   rfl
-
-/-- Address-parametric `init <peer> bundle` inputs for a typed bundle `b`. -/
-@[expose] def pqInitInputsFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) : Inputs :=
-  pqInputsFor W aA aB st (.init (addrOfParty aA aB st.party.other) bundleDir)
-    ((publicBundleOf b).files bundleDir) t.toList []
-
-/-- Address-parametric `init <peer> bundle` inputs for an arbitrary flat bundle file list `files`. -/
-@[expose] def pqInitInputsFRawFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (files : List (String × List (BitVec 8))) (t : List.Vector (BitVec 8) initiateTapeLen) : Inputs :=
-  pqInputsFor W aA aB st (.init (addrOfParty aA aB st.party.other) bundleDir) files t.toList []
-
-/-- Address-parametric `send <peer>` inputs. -/
-@[expose] def pqSendInputsFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (m : List (BitVec 8)) (r : List.Vector (BitVec 8) 64) : Inputs :=
-  pqInputsFor W aA aB st (.send (addrOfParty aA aB st.party.other)) [] r.toList m
-
-/-- Address-parametric `recv <peer>` inputs. -/
-@[expose] def pqRecvInputsFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (c : List (BitVec 8)) (rc : BitVec 256) : Inputs :=
-  pqInputsFor W aA aB st (.recv (addrOfParty aA aB st.party.other)) []
-    (CryptoGames.HMAC.keyToBytes32 rc) c
 
 theorem pqInitInputsFor_partyAddress (W : PEParams) (st : PqParty)
     (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) :
@@ -334,24 +190,12 @@ theorem pqRecvInputsFor_partyAddress (W : PEParams) (st : PqParty)
   unfold pqRecvInputsFor pqRecvInputs
   rw [addrOfParty_partyAddress, pqInputsFor_partyAddress]
 
-/-- Address-parametric expected CLI outcome (`pqxdhExpectedOutcome` generalized to `(aA, aB)`). -/
-@[expose] def pqxdhExpectedOutcomeFor (W : PEParams) (aA aB : Address) (i : Inputs)
-    (r : Option (Option (PqParty × List (BitVec 8)))) : Outcome :=
-  observe i.files (r.map (Option.map fun (st', out) => (encodeDirFor W aA aB st', out)))
-
 theorem pqxdhExpectedOutcomeFor_partyAddress (W : PEParams) (i : Inputs)
     (r : Option (Option (PqParty × List (BitVec 8)))) :
     pqxdhExpectedOutcomeFor W (partyAddress .A) (partyAddress .B) i r =
       pqxdhExpectedOutcome W i r := by
   unfold pqxdhExpectedOutcomeFor pqxdhExpectedOutcome
   rcases r with _ | _ | ⟨st', out⟩ <;> simp [encodeDirFor_partyAddress]
-
-/-- Address-parametric `OutcomeMatchesModelExceptPath`. -/
-@[expose] def OutcomeMatchesModelExceptPathFor (W : PEParams) (aA aB : Address) (i : Inputs)
-    (p : String) (r : Option (Option (PqParty × List (BitVec 8)))) (o : Outcome) : Prop :=
-  match r with
-  | some (some _) => Outcome.AgreeExcept p o (pqxdhExpectedOutcomeFor W aA aB i r)
-  | _ => o = pqxdhExpectedOutcomeFor W aA aB i r
 
 theorem outcomeMatchesModelExceptPathFor_partyAddress (W : PEParams) (i : Inputs) (p : String)
     (r : Option (Option (PqParty × List (BitVec 8)))) (o : Outcome) :
@@ -361,57 +205,14 @@ theorem outcomeMatchesModelExceptPathFor_partyAddress (W : PEParams) (i : Inputs
   rw [pqxdhExpectedOutcomeFor_partyAddress]
   exact Iff.rfl
 
-/-- Address-parametric `init` model (address-independent; identical to `pqInitModel`). -/
-@[expose] def pqInitModelFor (X : UnreachedPqxdhPrimitives) (W : PEParams) (st : PqParty)
-    (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) :
-    Option (Option (PqParty × List (BitVec 8))) :=
-  pqInitModel X W st b t
-
 theorem pqInitModelFor_eq (X : UnreachedPqxdhPrimitives) (W : PEParams) (st : PqParty)
     (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen) :
     pqInitModelFor X W st b t = pqInitModel X W st b t :=
   rfl
 
-/-- Address-parametric `send` model (`pqSendModel` using `pqxdhSessionParamsFor W aA aB`). -/
-@[expose] def pqSendModelFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (m r : List (BitVec 8)) : Option (Option (PqParty × List (BitVec 8))) :=
-  match st.session with
-  | none => some none
-  | some (x, g) =>
-    match SessionState.messageEncrypt W.C protoSignalCodec (pqxdhSpqrSession W)
-        ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) m r g.session with
-    | (.ok msg, s) =>
-      match g.session.remoteIdentity with
-      | none => some none
-      | some k =>
-        if !st.trusts k then some none
-        else
-          let wire := if g.session.pendingPreKey then wirePrekey :: firstMessageBody x g.session msg
-            else wireWhisper :: msg.serialized
-          some (some ({ st with peerId := some k, session := some (x, { g with session := s }) },
-            wire))
-    | (.error .panic, _) => none
-    | (.error _, _) => some none
-
 theorem pqSendModelFor_partyAddress (W : PEParams) (st : PqParty) (m r : List (BitVec 8)) :
     pqSendModelFor W (partyAddress .A) (partyAddress .B) st m r = pqSendModel W st m r :=
   rfl
-
-/-- Address-parametric session decryption model (`pqxdhSessionDecryptModel` at `(aA, aB)`). -/
-@[expose] def pqxdhSessionDecryptModelFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (x : RecordExtras) (g : GhostState (List (BitVec 8))) (msg : SignalMessage) (ty : MessageType)
-    (rc : BitVec 256) : Option (Option (PqParty × List (BitVec 8))) :=
-  match SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-      ((pqxdhSessionParamsFor W aA aB).expectedAddrs g.party) msg ty rc g.session with
-  | (.ok pt, s) =>
-    match s.remoteIdentity with
-    | none => some none
-    | some k =>
-      if !st.trusts k then some none
-      else some (some ({ st with peerId := some k, session := some (x, { g with session := s }) },
-        pt))
-  | (.error .panic, _) => none
-  | (.error _, _) => some none
 
 theorem pqxdhSessionDecryptModelFor_partyAddress (W : PEParams) (st : PqParty) (x : RecordExtras)
     (g : GhostState (List (BitVec 8))) (msg : SignalMessage) (ty : MessageType) (rc : BitVec 256) :
@@ -419,57 +220,11 @@ theorem pqxdhSessionDecryptModelFor_partyAddress (W : PEParams) (st : PqParty) (
       pqxdhSessionDecryptModel W st x g msg ty rc :=
   rfl
 
-/-- Address-parametric whisper `recv` model (`pqRecvWhisperModel` at `(aA, aB)`). -/
-@[expose] def pqRecvWhisperModelFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (c : List (BitVec 8)) (rc : BitVec 256) : Option (Option (PqParty × List (BitVec 8))) :=
-  match st.session with
-  | none => some none
-  | some (x, g) =>
-    match SignalMessage.tryFrom protoSignalCodec c with
-    | .error _ => some none
-    | .ok msg => pqxdhSessionDecryptModelFor W aA aB st x g msg .whisper rc
-
 theorem pqRecvWhisperModelFor_partyAddress (W : PEParams) (st : PqParty) (c : List (BitVec 8))
     (rc : BitVec 256) :
     pqRecvWhisperModelFor W (partyAddress .A) (partyAddress .B) st c rc =
       pqRecvWhisperModel W st c rc :=
   rfl
-
-/-- Address-parametric pre-key `recv` model (`pqRecvPrekeyModel` at `(aA, aB)`). -/
-@[expose] def pqRecvPrekeyModelFor (X : UnreachedPqxdhPrimitives) (W : PEParams) (aA aB : Address)
-    (st : PqParty) (m : PreKeyMessageFields) (rc : BitVec 256) :
-    Option (Option (PqParty × List (BitVec 8))) :=
-  match SignalMessage.tryFrom protoSignalCodec m.inner with
-  | .error _ => some none
-  | .ok inner =>
-    let idA : IdentityKey := ⟨⟨m.idPub⟩⟩
-    if !st.trusts idA then some none
-    else
-      match st.session with
-      | some (x, g) =>
-        if PqSessionMatches x g m then
-          if g.session.remoteIdentity ≠ some idA then some none
-          else
-            match SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-                ((pqxdhSessionParamsFor W aA aB).expectedAddrs g.party) inner .preKey rc g.session with
-            | (.ok pt, s) =>
-              some (some ({ st with peerId := some idA, session := some (x, { g with session := s }) },
-                pt))
-            | (.error .panic, _) => none
-            | (.error _, _) => some none
-        else some none
-      | none =>
-        match preKeysNamedBy st m with
-        | none => some none
-        | some k =>
-          match recvPrekeyStateFor X W aA aB st.party st.me k m rc with
-          | none => none
-          | some none => some none
-          | some (some (x, g, pt)) =>
-            match markKyberUsed st m with
-            | none => some none
-            | some st1 =>
-              some (some ({ removeOpk st1 m with peerId := some idA, session := some (x, g) }, pt))
 
 theorem pqRecvPrekeyModelFor_partyAddress (X : UnreachedPqxdhPrimitives) (W : PEParams)
     (st : PqParty) (m : PreKeyMessageFields) (rc : BitVec 256) :
@@ -477,58 +232,12 @@ theorem pqRecvPrekeyModelFor_partyAddress (X : UnreachedPqxdhPrimitives) (W : PE
       pqRecvPrekeyModel X W st m rc :=
   rfl
 
-/-- Address-parametric Path-B matching-session pre-key `recv` model on an arbitrary parsed
-`PreKeySignalMessage` (generalizing `Cli.Spec.pqRecvMatchingPmModel`). -/
-@[expose] def pqRecvMatchingPmModelFor (W : PEParams) (aA aB : Address) (st : PqParty)
-    (x : RecordExtras) (g : GhostState (List (BitVec 8))) (pm : PreKeySignalMessage)
-    (rc : BitVec 256) : Option (Option (PqParty × List (BitVec 8))) :=
-  let idA := pm.identityKey
-  if !st.trusts idA then some none
-  else if g.session.remoteIdentity ≠ some idA then some none
-  else
-    match SessionState.tryDecryptFromRecord W.C (pqxdhSpqrSession W)
-        ((pqxdhSessionParamsFor W aA aB).expectedAddrs g.party) pm.message .preKey rc g.session with
-    | (.ok pt, s') =>
-      some (some ({ st with peerId := some idA, session := some (x, { g with session := s' }) }, pt))
-    | (.error .panic, _) => none
-    | (.error _, _) => some none
-
-/-- Address-parametric session-file content postcondition on an accepted non-matching pre-key `recv`
-over `(x, g)` (generalizing `Cli.Spec.NoMatchSessionFilePure`). -/
-@[expose] def NoMatchSessionFilePureFor (X : UnreachedPqxdhPrimitives) (P : PEParams)
-    (aA aB : Address) (st : PqParty) (x : RecordExtras) (g : GhostState (List (BitVec 8)))
-    (m : PreKeyMessageFields) (rc : BitVec 256) (o : Outcome) : Prop :=
-  ∀ st' out x' g',
-    pqRecvPrekeyModelFor X P aA aB { st with session := none } m rc = some (some (st', out)) →
-    st'.session = some (x', g') →
-    ∀ code out' fs, o = .exited code out' fs →
-      fs (sessionFile (addrOfParty aA aB st.party.other)) =
-        some (encodeRecordUnderExtras (fun _ => x') g' ++
-          lenField 2 (encStateUnderExtras x { g.session with pendingPreKey := false }))
-
-/-- Address-parametric party domain (`PqxdhPartyInSpecDomain` generalized to `(aA, aB)`). -/
-@[expose] def PqxdhPartyInSpecDomainFor (W : PEParams) (aA aB : Address) (st : PqParty) : Prop :=
-  (∀ x g, st.session = some (x, g) →
-    (∃ g₀ : GhostState (List (BitVec 8)),
-      ReachablePqxdhSessionFor W aA aB st.me x g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session) ∧
-    g.party = st.party ∧ (encodeRecordUnderExtras (fun _ => x) g).length < 2 ^ 31) ∧
-  (∀ f ∈ encodeDirFor W aA aB st, f.2.length < 2 ^ 31 ∧
-    ((∀ i, f.1 ≠ baseKeysFile i) → f.2.length ≤ fileCapBytes)) ∧
-  (st.signed.map (·.1)).Nodup ∧ (st.oneTime.map (·.1)).Nodup ∧
-  (st.kyberOneTime.map (·.1)).Nodup ∧ (st.kyberLastResort.map (·.1)).Nodup
-
 theorem pqxdhPartyInSpecDomainFor_partyAddress_iff {W : PEParams} {st : PqParty} :
     PqxdhPartyInSpecDomainFor W (partyAddress .A) (partyAddress .B) st ↔
       PqxdhPartyInSpecDomain W st := by
   unfold PqxdhPartyInSpecDomainFor PqxdhPartyInSpecDomain
   rw [encodeDirFor_partyAddress]
   simp only [reachablePqxdhSessionFor_partyAddress_iff]
-
-/-- Address-parametric expected outcome of `keygen <addr> <n>` with coin tape `t`. -/
-@[expose] noncomputable def pqKeygenExpectedOutcomeFor (W : PEParams) (P : Party) (addr : Address)
-    (n : Nat) (t : List.Vector (BitVec 8) (keygenTapeLen n)) : Outcome :=
-  let (st, pub) := pqKeygenModel W realXeddsaSignVec P n t
-  .exited 0 [] (filesOf (encodeKeygenOutFor W addr st pub t.toList))
 
 theorem pqKeygenExpectedOutcomeFor_partyAddress (W : PEParams) (P : Party) (n : Nat)
     (t : List.Vector (BitVec 8) (keygenTapeLen n)) :
@@ -873,6 +582,11 @@ theorem printableAsciiArg_validCliAddressText {a : Address} (h : ValidCliAddress
   exact ⟨fun he => by rw [he] at hlo; simp at hlo,
     fun c hc => ⟨(validCliAddress_text_ascii h c hc).1, (validCliAddress_text_ascii h c hc).2.1⟩⟩
 
+private theorem printableAsciiArg_of_all {s : String}
+    (hne : s ≠ "") (hall : s.toList.all (fun c => decide (0 < c.toNat ∧ c.toNat < 128)) = true) :
+    PrintableAsciiArg s :=
+  ⟨hne, fun c hc => of_decide_eq_true (List.all_eq_true.mp hall c hc)⟩
+
 theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd : Cmd)
     (hc : cmd = .init a bundleDir ∨ cmd = .send a ∨ cmd = .recv a ∨
       ∃ n ≤ 100, cmd = .keygen a n) :
@@ -884,9 +598,9 @@ theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd
     · intro s hs
       simp only [Cmd.argv, List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl
-      · exact ⟨by decide, by decide⟩
+      · exact printableAsciiArg_of_all (by decide) (by decide)
       · exact hpa
-      · unfold bundleDir; exact ⟨by decide, by decide⟩
+      · unfold bundleDir; exact printableAsciiArg_of_all (by decide) (by decide)
     · unfold ArgvFitsInitialStack
       simp only [Cmd.argv, bundleDir, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
       change ("init".length + 1 + 8) + (a.text.length + 1 + 8) + ("bundle".length + 1 + 8) + 0 ≤ 16384
@@ -897,7 +611,7 @@ theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd
     · intro s hs
       simp only [Cmd.argv, List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl
-      · exact ⟨by decide, by decide⟩
+      · exact printableAsciiArg_of_all (by decide) (by decide)
       · exact hpa
     · unfold ArgvFitsInitialStack
       simp only [Cmd.argv, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
@@ -907,7 +621,7 @@ theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd
     · intro s hs
       simp only [Cmd.argv, List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl
-      · exact ⟨by decide, by decide⟩
+      · exact printableAsciiArg_of_all (by decide) (by decide)
       · exact hpa
     · unfold ArgvFitsInitialStack
       simp only [Cmd.argv, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
@@ -924,7 +638,7 @@ theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd
     · intro s hs
       simp only [Cmd.argv, List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl
-      · exact ⟨by decide, by decide⟩
+      · exact printableAsciiArg_of_all (by decide) (by decide)
       · exact hpa
       · exact hdn
     · unfold ArgvFitsInitialStack
@@ -933,8 +647,8 @@ theorem argv_valid_of_validCliAddress {a : Address} (h : ValidCliAddress a) (cmd
       omega
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c ≠ '/') :
-    Arm64.splitSlash.go cur (c :: cs) = Arm64.splitSlash.go (c :: cur) cs := by
-  conv_lhs => unfold Arm64.splitSlash.go
+    AsmCore.splitSlash.go cur (c :: cs) = AsmCore.splitSlash.go (c :: cur) cs := by
+  conv_lhs => unfold AsmCore.splitSlash.go
   split
   · contradiction
   · rename_i cs' heq; injection heq with hc' _; exact absurd hc' hc
@@ -942,10 +656,10 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c �
 
 private theorem splitSlash_go_no_slash_end {s : List Char} (cur : List Char)
     (h : ∀ c ∈ s, c ≠ '/') :
-    Arm64.splitSlash.go cur s = [String.ofList (cur.reverse ++ s)] := by
+    AsmCore.splitSlash.go cur s = [String.ofList (cur.reverse ++ s)] := by
   induction s generalizing cur with
   | nil =>
-    unfold Arm64.splitSlash.go
+    unfold AsmCore.splitSlash.go
     simp
   | cons c cs ih =>
     have hc : c ≠ '/' := h c (List.mem_cons_self ..)
@@ -964,15 +678,15 @@ private theorem loadablePath_two_seg {d seg : String}
     unfold Arm64.splitSlash
     rw [String.toList_append, String.toList_append]
     have hslash : ∀ (cur cs : List Char),
-        Arm64.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: Arm64.splitSlash.go [] cs :=
+        AsmCore.splitSlash.go cur ('/' :: cs) = String.ofList cur.reverse :: AsmCore.splitSlash.go [] cs :=
       fun _ _ => rfl
     rcases hd with rfl | rfl
-    · change Arm64.splitSlash.go [] ('i' :: 'd' :: 'e' :: 'n' :: 't' :: 'i' :: 't' :: 'i' :: 'e' :: 's' :: '/' :: seg.toList) = _
+    · change AsmCore.splitSlash.go [] ('i' :: 'd' :: 'e' :: 'n' :: 't' :: 'i' :: 't' :: 'i' :: 'e' :: 's' :: '/' :: seg.toList) = _
       repeat (first | rw [splitSlash_go_cons_ne _ _ (by decide)] | rw [hslash])
       rw [splitSlash_go_no_slash_end [] (fun c hc => fun he => hseg.2 (he ▸ hc))]
       simp only [List.reverse_nil, List.nil_append, String.ofList_toList]
       rfl
-    · change Arm64.splitSlash.go [] ('s' :: 'e' :: 's' :: 's' :: 'i' :: 'o' :: 'n' :: 's' :: '/' :: seg.toList) = _
+    · change AsmCore.splitSlash.go [] ('s' :: 'e' :: 's' :: 's' :: 'i' :: 'o' :: 'n' :: 's' :: '/' :: seg.toList) = _
       repeat (first | rw [splitSlash_go_cons_ne _ _ (by decide)] | rw [hslash])
       rw [splitSlash_go_no_slash_end [] (fun c hc => fun he => hseg.2 (he ▸ hc))]
       simp only [List.reverse_nil, List.nil_append, String.ofList_toList]
@@ -1667,16 +1381,6 @@ theorem cliExtendedInputsFor_of_cliPqxdhInputs {W : PEParams} {i : Inputs}
   · exact Or.inr (Or.inr ⟨c, rc, by omega, (pqRecvInputsFor_partyAddress W st c rc).symm⟩)
   · exact Or.inr (Or.inr ⟨wirePrekey :: body, rc, by simp; omega,
       (pqRecvInputsFor_partyAddress W st (wirePrekey :: body) rc).symm⟩)
-
-/-- Address-parametric `keygen` functional specification (for every `ValidCliAddress addr` and
-`0 ≤ n ≤ 100`). -/
-@[expose] def CliSpecPqxdhKeygenForOrExcusedAbort (exc : Inputs → Prop) (run : CliRun)
-    (W : PEParams) : Prop :=
-  ∀ (P : Party) (addr : Address) (n : Nat),
-    ValidCliAddress addr → n ≤ 100 →
-    ∀ t : List.Vector (BitVec 8) (keygenTapeLen n),
-      OutcomeOrExcusedAbort exc run (pqKeygenInputsFor addr n t)
-        (· = pqKeygenExpectedOutcomeFor W P addr n t)
 
 theorem cliSpecPqxdhKeygen_of_for {exc : Inputs → Prop} {run : CliRun} {W : PEParams}
     (h : CliSpecPqxdhKeygenForOrExcusedAbort exc run W) :

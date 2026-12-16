@@ -16,9 +16,14 @@ public import Computational.Tests.Sanity.PreAbortStdoutExfil
 /-!
 # Sanity Refutations for `CliProcessWellBehaved` on Concrete Benchmark & Readable Headlines
 
-**Checked by Lean.** Regression tests verifying that conjoining `CliProcessWellBehaved elf` onto
-`ConcreteCliGuarantee`, `CliSecureStandardModel`, and `CliSecureRandomOracleHkdf` closes both
-vacuity and secret-exfiltration loopholes:
+**Checked by Lean.** Abstract specification-level sanity checks (parametric over arbitrary `elf`
+hypotheses rather than compiled mutant ELFs; `0/42` checked-in real-ELF `DisproofComputational.lean`
+files currently instantiate Tier 1b `ProcessWellBehavedRefuted`) verifying that conjoining
+`CliProcessWellBehaved elf` onto `ConcreteCliGuarantee`, `CliSecureStandardModel`, and
+`CliSecureRandomOracleHkdf` closes both vacuity and process-boundary silence loopholes (`stderr`,
+pre-abort `stdout`, non-zero-exit `stdout`, and `init`/`keygen` `stdout`), while leaving `recv`
+`stdout` suffix truncation (`padOrTruncatePlain`) and extra-file / `public/*` writes on `exit 0`
+to Lemma 4 (`CliPqxdhBinaryCorrect`):
 
 1. **Always-exit-1 / failing `keygen` (`alwaysExit1_refutes_concrete_guarantees`):**
    any binary whose `keygen` exits with code `c ≠ 0` (or returns `none` without hitting `SampleNTT`
@@ -83,7 +88,7 @@ private theorem step_status_running {prog : Program} {s s' : State}
 
 private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
     (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
-  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp [hst]
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp at hst <;> simp [hst]
 
 private theorem stepReachesTrace_exitsWith_spec {prog : Program}
     {post : ProcessOutcome → Prop}

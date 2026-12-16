@@ -35,7 +35,10 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthHs
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
 open OracleSpec OracleComp RoKem
 
@@ -124,8 +127,7 @@ theorem initPrin1KeyB_cost_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (initPrin1KeyB (Δ := Δ) K st u).cost ≤ (initPrinB (Δ := Δ) K st u).cost := by
   simp only [initPrin1KeyB, initPrinB, bindV, rs, aNone, aInitPrin, stUpd, stMk, peMk,
     stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO, stUsedN, stKyb, stSOE,
-    stSNE, stROE, stRNE, stRo, stRoot, stAdv, v, Comp.cost, Expr.cost]
-  omega
+    stSNE, stROE, stRNE, stRo, stRoot, stAdv, v, Comp.cost, Expr.cost]; omega
 
 theorem initPrin1KeyB_queries_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (st : Var Γ₁ authStateTy) (u : Var Γ₂ .nat) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
@@ -143,8 +145,7 @@ theorem initPrin1KeyB_queries_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
   (.sum (B 192) (.sum (.prod (B 32) (B 32)) (.sum .unit (B 32))))))))))
 
 @[expose] def shcrPostTailC (S : Setup) (K : Nat) {Γ₁ Δ : List (Ty pqSig)}
-    (s : Var Γ₁ shcrStTy) [Ext Γ₁ Δ]
-    (q : Var (authQueryRestTy :: Δ) authQueryRestTy) :
+    (s : Var Γ₁ shcrStTy) [Ext Γ₁ Δ] (q : Var (authQueryRestTy :: Δ) authQueryRestTy) :
     Comp pqxdhOps pqPrimIface (authQueryRestTy :: Δ) SCS :=
   caseSumV (v q) (fun u => onBase s fun g => corruptB K g u) fun q =>
   caseSumV (v q) (fun x => shcrGenSpkB S K s x) fun q =>
@@ -161,18 +162,15 @@ theorem initPrin1KeyB_queries_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
 theorem shcrPostC_eq_tail (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     shcrPostC (Δ := Δ) S K s q =
-      caseSumV (v q) (fun u => onBase s fun g => initPrinB K g u) (shcrPostTailC S K s) :=
-  rfl
+      caseSumV (v q) (fun u => onBase s fun g => initPrinB K g u) (shcrPostTailC S K s) := rfl
 
 theorem shcrPost1KeyC_eq_tail (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     shcrPost1KeyC (Δ := Δ) S K s q =
-      caseSumV (v q) (fun u => onBase s fun g => initPrin1KeyB K g u) (shcrPostTailC S K s) :=
-  rfl
+      caseSumV (v q) (fun u => onBase s fun g => initPrin1KeyB K g u) (shcrPostTailC S K s) := rfl
 
 theorem onBase_cost_le {Γ₁ Δ : List (Ty pqSig)} (s : Var Γ₁ shcrStTy) [Ext Γ₁ Δ]
-    (br₁ br₂ : (g : Var (authStateTy :: Δ) authStateTy) →
-      Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RS)
+    (br₁ br₂ : (g : Var (authStateTy :: Δ) authStateTy) → Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RS)
     (h : (br₁ .vz).cost ≤ (br₂ .vz).cost) :
     (onBase (Δ := Δ) s br₁).cost ≤ (onBase (Δ := Δ) s br₂).cost := by
   dsimp only [onBase, bindV, letV, Comp.cost_letC, Comp.cost]
@@ -180,8 +178,7 @@ theorem onBase_cost_le {Γ₁ Δ : List (Ty pqSig)} (s : Var Γ₁ shcrStTy) [Ex
 
 theorem onBase_queries_le {Γ₁ Δ : List (Ty pqSig)} (s : Var Γ₁ shcrStTy) [Ext Γ₁ Δ]
     (w : pqPrimIface.Tag → ℕ) (ws : pqPrimIface.smp.Samp → ℕ)
-    (br₁ br₂ : (g : Var (authStateTy :: Δ) authStateTy) →
-      Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RS)
+    (br₁ br₂ : (g : Var (authStateTy :: Δ) authStateTy) → Comp pqxdhOps pqPrimIface (authStateTy :: Δ) RS)
     (h : (br₁ .vz).queries w ws ≤ (br₂ .vz).queries w ws) :
     (onBase (Δ := Δ) s br₁).queries w ws ≤ (onBase (Δ := Δ) s br₂).queries w ws := by
   simp only [onBase, bindV, letV, Comp.queries_letC, Comp.queries]
@@ -208,20 +205,17 @@ theorem caseSumV_queries_le_left {τ₁ τ₂ τ : Ty pqSig} {Γ : List (Ty pqSi
 
 theorem shcrPost1KeyC_cost_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
-    (shcrPost1KeyC (Δ := Δ) S K s q).cost ≤ (shcrPostC (Δ := Δ) S K s q).cost := by
-  rw [shcrPost1KeyC_eq_tail, shcrPostC_eq_tail]
-  refine caseSumV_cost_le_left _ _ _ (shcrPostTailC S K s) ?_
-  exact onBase_cost_le s _ _ (initPrin1KeyB_cost_le K (Γ₁ := authStateTy :: .nat :: Δ)
-    (Γ₂ := .nat :: Δ) (Δ := authStateTy :: .nat :: Δ) .vz .vz)
+    (shcrPost1KeyC (Δ := Δ) S K s q).cost ≤ (shcrPostC (Δ := Δ) S K s q).cost :=
+  caseSumV_cost_le_left _ _ _ (shcrPostTailC S K s)
+    (onBase_cost_le s _ _ (initPrin1KeyB_cost_le K (Γ₁ := authStateTy :: .nat :: Δ) (Γ₂ := .nat :: Δ) .vz .vz))
 
 theorem shcrPost1KeyC_queries_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (w : pqPrimIface.Tag → ℕ) (ws : pqPrimIface.smp.Samp → ℕ) :
-    (shcrPost1KeyC (Δ := Δ) S K s q).queries w ws ≤ (shcrPostC (Δ := Δ) S K s q).queries w ws := by
-  rw [shcrPost1KeyC_eq_tail, shcrPostC_eq_tail]
-  refine caseSumV_queries_le_left w ws _ _ _ (shcrPostTailC S K s) ?_
-  exact onBase_queries_le s w ws _ _ (initPrin1KeyB_queries_le K (Γ₁ := authStateTy :: .nat :: Δ)
-    (Γ₂ := .nat :: Δ) (Δ := authStateTy :: .nat :: Δ) .vz .vz w ws)
+    (shcrPost1KeyC (Δ := Δ) S K s q).queries w ws ≤ (shcrPostC (Δ := Δ) S K s q).queries w ws :=
+  caseSumV_queries_le_left w ws _ _ _ (shcrPostTailC S K s)
+    (onBase_queries_le s w ws _ _
+      (initPrin1KeyB_queries_le K (Γ₁ := authStateTy :: .nat :: Δ) (Γ₂ := .nat :: Δ) .vz .vz w ws))
 
 theorem shcrPre1KeyC_cost_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -244,19 +238,16 @@ theorem shcrInit1KeyC_cost_le (S : Setup) (Q K : Nat) :
   dsimp only [shcrInit1KeyC, shcrReductionAuthProg]
   split_ifs with h1 h2 h2
   · exact le_rfl
-  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex,
-      Comp.sampleBool, pqPrimIface, pqSamplers, PSamp.cost]
+  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex, Comp.sampleBool, pqPrimIface,
+      pqSamplers, PSamp.cost]
     omega
   · exfalso
-    rcases Nat.mul_eq_zero.mp h2 with h | h
-    · exact h1 (by simp [h])
-    · exact h1 (by simp [h])
-  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex,
-      Comp.sampleBool, pqPrimIface, pqSamplers, PSamp.cost]
+    rcases Nat.mul_eq_zero.mp h2 with h | h <;> exact h1 (by simp [h])
+  · simp [emptyAuthStE, stMk, scMk, bindV, Comp.cost, Expr.cost, Comp.sampleIndex, Comp.sampleBool, pqPrimIface,
+      pqSamplers, PSamp.cost]
     omega
 
-theorem shcrInit1KeyC_queries (S : Setup) (Q : Nat) :
-    (shcrInit1KeyC S Q).queries primW primWS = 0 := by
+theorem shcrInit1KeyC_queries (S : Setup) (Q : Nat) : (shcrInit1KeyC S Q).queries primW primWS = 0 := by
   dsimp only [shcrInit1KeyC]
   split_ifs <;> simp [bindV, Comp.sampleIndex, Comp.sampleBool, primWS, Comp.queries]
 
@@ -265,61 +256,33 @@ theorem shcrReductionAuthProg1Key_init_eq (S : Setup) (Q K : Nat) :
 
 theorem shcrReductionAuthProg1Key_totalCost_le_twoKey (S : Setup) (Q K fuel : Nat) :
     (shcrReductionAuthProg1Key S Q K).totalCost fuel ≤ (shcrReductionAuthProg S Q K).totalCost fuel := by
-  have hPre : (shcrReductionAuthProg1Key S Q K).handlePre.cost ≤
-      (shcrReductionAuthProg S Q K).handlePre.cost :=
-    shcrPre1KeyC_cost_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz
-  have hPost : (shcrReductionAuthProg1Key S Q K).handlePost.cost ≤
-      (shcrReductionAuthProg S Q K).handlePost.cost :=
-    shcrPost1KeyC_cost_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz
-  have hMax :
-      max pqPrimIface.uCost (max (shcrReductionAuthProg1Key S Q K).handlePre.cost
-        (shcrReductionAuthProg1Key S Q K).handlePost.cost + (authCodec S).codecCost) ≤
-      max pqPrimIface.uCost (max (shcrReductionAuthProg S Q K).handlePre.cost
-        (shcrReductionAuthProg S Q K).handlePost.cost + (authCodec S).codecCost) :=
-    max_le (le_max_left _ _)
-      (le_trans (Nat.add_le_add_right (max_le (le_trans hPre (le_max_left _ _))
-        (le_trans hPost (le_max_right _ _))) _) (le_max_right _ _))
-  have hMul := Nat.mul_le_mul_left fuel hMax
-  have hI : (shcrReductionAuthProg1Key S Q K).init.cost ≤ (shcrReductionAuthProg S Q K).init.cost := by
-    rw [shcrReductionAuthProg1Key_init_eq]; exact shcrInit1KeyC_cost_le S Q K
+  have hPre := shcrPre1KeyC_cost_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy]) (Δ := [shcrStTy,
+    authQueryTy]) .vz .vz
+  have hPost := shcrPost1KeyC_cost_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy]) (Δ := [shcrStTy,
+    authQueryTy]) .vz .vz
+  have hI := shcrInit1KeyC_cost_le S Q K
   unfold TwoStageCostedReduction.totalCost
-  change (shcrReductionAuthProg1Key S Q K).init.cost + _ +
-      max (shcrReductionAuthProg S Q K).chDone.cost (shcrReductionAuthProg S Q K).resume.cost +
-      (shcrReductionAuthProg S Q K).finish.cost ≤ _
-  exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add hI hMul) _) _
+  dsimp only [shcrReductionAuthProg1Key, shcrReductionAuthProg] at hPre hPost hI ⊢
+  gcongr
 
 theorem shcrReductionAuthProg1Key_totalQueries_le_twoKey (S : Setup) (Q K fuel : Nat) :
     (shcrReductionAuthProg1Key S Q K).totalQueries primW primWS fuel ≤
       (shcrReductionAuthProg S Q K).totalQueries primW primWS fuel := by
-  have hPre : (shcrReductionAuthProg1Key S Q K).handlePre.queries primW primWS ≤
-      (shcrReductionAuthProg S Q K).handlePre.queries primW primWS :=
-    shcrPre1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz primW primWS
-  have hPost : (shcrReductionAuthProg1Key S Q K).handlePost.queries primW primWS ≤
-      (shcrReductionAuthProg S Q K).handlePost.queries primW primWS :=
-    shcrPost1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy])
-      (Δ := [shcrStTy, authQueryTy]) .vz .vz primW primWS
-  have hMax :
-      max ((shcrReductionAuthProg1Key S Q K).handlePre.queries primW primWS)
-        ((shcrReductionAuthProg1Key S Q K).handlePost.queries primW primWS) ≤
-      max ((shcrReductionAuthProg S Q K).handlePre.queries primW primWS)
-        ((shcrReductionAuthProg S Q K).handlePost.queries primW primWS) :=
-    max_le (le_trans hPre (le_max_left _ _)) (le_trans hPost (le_max_right _ _))
-  have hMul := Nat.mul_le_mul_left fuel hMax
-  have hI : (shcrReductionAuthProg1Key S Q K).init.queries primW primWS = 0 := by
-    rw [shcrReductionAuthProg1Key_init_eq]; exact shcrInit1KeyC_queries S Q
+  have hPre := shcrPre1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy]) (Δ := [shcrStTy,
+    authQueryTy]) .vz .vz primW primWS
+  have hPost := shcrPost1KeyC_queries_le S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy]) (Δ := [shcrStTy,
+    authQueryTy]) .vz .vz primW primWS
+  have hI := shcrInit1KeyC_queries S Q
+  have hI0 := shcr_init_queries S Q K
   unfold TwoStageCostedReduction.totalQueries
-  change (shcrReductionAuthProg1Key S Q K).init.queries primW primWS + _ +
-      max ((shcrReductionAuthProg S Q K).chDone.queries primW primWS)
-        ((shcrReductionAuthProg S Q K).resume.queries primW primWS) +
-      (shcrReductionAuthProg S Q K).finish.queries primW primWS ≤ _
-  omega
+  dsimp only [shcrReductionAuthProg1Key, shcrReductionAuthProg] at hPre hPost hI hI0 ⊢
+  rw [hI, hI0]
+  gcongr
 
 theorem shcrAuth1KeyDslProg_totalQueries_le (S : Setup) (b : QueryBudget) :
     (shcrAuth1KeyDslProg S b).totalQueries primW primWS b.q_total ≤ primQueryBudget S b :=
-  (shcrReductionAuthProg1Key_totalQueries_le_twoKey S b.q_total b.q_total b.q_total).trans (shcrReductionAuthProg_totalQueries_le S b)
+  (shcrReductionAuthProg1Key_totalQueries_le_twoKey S b.q_total b.q_total b.q_total).trans
+    (shcrReductionAuthProg_totalQueries_le S b)
 
 /-! ## Branch evaluation and invariants -/
 
@@ -336,22 +299,18 @@ theorem initPrin1KeyB_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSi
   rw [List.take_of_length_le (by simpa using hK.principals_le)]
   simp only [pqxdhAuthSimImplPrim1Key, authStateToVal, List.any_map, StateT.run_bind,
     StateT.run_get, Function.comp_def, pure_bind, Prod.map_fst, id_eq]
-  split
-  · simp [*]
-  · simp [*, sampleScalar32, map_bind, principalEntryToVal]
+  split <;> simp [*, sampleScalar32, map_bind, principalEntryToVal]
 
 set_option maxHeartbeats 1000000 in
 theorem pqxdhAuthSimImplPrim1Key_hol (S : Setup) (n : Nat) (q : (authSpec S).Domain)
     (s : AuthState S) (hK : AuthBaseListsBounded n s) :
-    HoldsOnLeaves (fun x => AuthBaseListsBounded (n + 1) x.2)
-      ((pqxdhAuthSimImplPrim1Key S q).run s) := by
+    HoldsOnLeaves (fun x => AuthBaseListsBounded (n + 1) x.2) ((pqxdhAuthSimImplPrim1Key S q).run s) := by
   by_cases hq : AuthPrf.AuthQuery.NotInitPrin q
   · rw [pqxdhAuthSimImplPrim1Key_eq_of_ne q hq]
     exact pqxdhAuthSimImplPrim_hol S n q s hK
   · simp only [AuthPrf.AuthQuery.NotInitPrin, not_forall, not_not] at hq
     obtain ⟨u, rfl⟩ := hq
-    have hK' := hK
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩ := hK'
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩ := hK
     simp only [pqxdhAuthSimImplPrim1Key]
     hol_full
 
@@ -364,10 +323,8 @@ theorem pqxdhAuthShCrPrimImpl1Key_inv (S : Setup) (pk sk : Bytes) (n : Nat) (q :
     exact pqxdhAuthShCrPrimImpl_inv S pk sk n q h hI
   · simp only [AuthPrf.AuthQuery.NotInitPrin, not_forall, not_not] at hq
     obtain ⟨u, rfl⟩ := hq
-    rw [pqxdhAuthShCrPrimImpl1Key_initPrin]
-    simp only [liftShCrBasePrim, StateT.run]
     exact HoldsOnLeaves.bind (pqxdhAuthSimImplPrim1Key_hol S n (.initPrin u) h.base hI.bnd)
-      fun p hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
+      fun _ hp => HoldsOnLeaves.pure ⟨hp, hI.tpk, hI.tsk⟩
 
 theorem caseSumV_eval_congr_left {τ₁ τ₂ τ : Ty pqSig} {Γ : List (Ty pqSig)}
     (e : Expr pqxdhOps Γ (.sum τ₁ τ₂))
@@ -378,7 +335,7 @@ theorem caseSumV_eval_congr_left {τ₁ τ₂ τ : Ty pqSig} {Γ : List (Ty pqSi
   simp only [caseSumV, Comp.eval_caseSumC_elim]
   cases h : e.eval env with
   | inl a => exact absurd h (hne a)
-  | inr b => rfl
+  | inr _ => rfl
 
 /-- The DSL post-pause handler `shcrPost1KeyC` evaluates to `pqxdhAuthShCrPrimImpl1Key true S`. -/
 theorem shcrPost1KeyC_eval (S : Setup) (K n : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [h₁ : Ext Γ₁ Δ]
@@ -390,22 +347,15 @@ theorem shcrPost1KeyC_eval (S : Setup) (K n : Nat) {Γ₁ Γ₂ Δ : List (Ty pq
     (shcrPost1KeyC S K sV qV).eval env =
       encSCS sIdx chosen <$> (pqxdhAuthShCrPrimImpl1Key true S q).run h := by
   by_cases hq' : AuthPrf.AuthQuery.NotInitPrin q
-  · rw [pqxdhAuthShCrPrimImpl1Key_eq_of_ne q hq',
-      ← shcrPostC_eval S K n sV qV env q h sIdx chosen hs hq hB hn,
-      shcrPost1KeyC_eq_tail, shcrPostC_eq_tail]
-    refine caseSumV_eval_congr_left _ _ _ _ env ?_
-    intro a
+  · rw [pqxdhAuthShCrPrimImpl1Key_eq_of_ne q hq', ← shcrPostC_eval S K n sV qV env q h sIdx chosen hs hq hB hn]
+    refine caseSumV_eval_congr_left _ _ _ _ env fun a => ?_
     simp only [v, Expr.eval, hq, authQueryToVal]
-    cases q <;> first
-      | exact absurd rfl (hq' _)
-      | (simp only [authQenc]; exact Sum.inr_ne_inl)
+    cases q <;> first | exact absurd rfl (hq' _) | (simp only [authQenc]; exact Sum.inr_ne_inl)
   · simp only [AuthPrf.AuthQuery.NotInitPrin, not_forall, not_not] at hq'
     obtain ⟨u, rfl⟩ := hq'
-    have hK : AuthBaseListsBounded K h.base := hB.mono (by omega)
     unfold shcrPost1KeyC
     simp only [caseSumV, v, Comp.eval_caseSumC_elim, Expr.eval, hq, authQueryToVal]
-    rw [pqxdhAuthShCrPrimImpl1Key_initPrin]
     exact onBase_eval S _ _ h sIdx chosen (by simpa using hs) _ _
-      (initPrin1KeyB_eval S K _ h.base .vz _ u rfl (by simp) hK)
+      (initPrin1KeyB_eval S K _ h.base .vz _ u rfl (by simp) (hB.mono (by omega)))
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

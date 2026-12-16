@@ -1250,6 +1250,10 @@ theorem explains_clean2_real {iw : cliCompShape.Interp} {r : ProtocolSetup}
   rw [List.append_nil, ← ev0_nextBundleIds] at h1
   exact matchesEvents_run1 (runMatches_clean0_real hFits hSpqr hgc hkpk) h1
 
+private theorem out1Of_true_eq :
+    Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Clean2BobStart7003.out1Of true =
+      out1M2Bytes := by decide +kernel
+
 theorem xClean_mem_real {iw : cliCompShape.Interp} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     (hFits : CliSetupMatchesRealPinned setup iw r) (hSpqr : RealSpqrMatch S)
     (hkpk : S.kemPk (fillFresh 16 64) = setup.kyberPk) :
@@ -1265,7 +1269,8 @@ theorem xClean_mem_real {iw : cliCompShape.Interp} {r : ProtocolSetup} {S : Opaq
     have hls := lastSent_t5_t6Clean 64; unfold lastSent at hls; split at hls
     · exact getMessageSentAt_attackerKnows hls
     · cases hls
-  have hp_out1 : parsePreKeyWire out1M2Bytes = some (p1Of true) := parse_out1Of true
+  have hp_out1 : parsePreKeyWire out1M2Bytes = some (p1Of true) :=
+    out1Of_true_eq ▸ parse_out1Of true
   have hpub_ikA : pubBytes interp r.ikASecBytes = compPubOfIdx 0 := by
     unfold pubBytes; dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.ikASecBytes]
     rw [hFits.1.1.2.2.2.2.2.2.1, interp_x25519Pub_real hFits.1.2.2 coins_slice_props.2.2.2.2.2.2.2.2.2.2.2.1, x25519_pub_facts.1]
@@ -1591,7 +1596,7 @@ theorem not_nextEventCollides_ev2_real {iw : cliCompShape.Interp} {r : ProtocolS
   obtain ⟨body, hcons⟩ : ∃ body, out1M2Bytes = wirePrekeyTag :: body :=
     ⟨_, eq_cons_tail_of_head? (by decide +kernel)⟩
   exact not_nextEventCollides_accepted_prekey rfl (out1M2Raw_eq.trans hcons)
-    (by rw [← hcons]; exact parse_out1Of true)
+    (by rw [← hcons]; exact out1Of_true_eq ▸ parse_out1Of true)
     (by rintro ⟨ek, hek, _⟩; rw [hbd] at hek; cases hek)
     (not_preKeyStartCollidesOrRejects_of_clean (explains_clean2_real hFits hSpqr hex)
       (by rintro ⟨_, _, _, ss₁, _, m, _, _, _, heq, _, _, _, hscol⟩

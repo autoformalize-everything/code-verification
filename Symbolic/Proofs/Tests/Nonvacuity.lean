@@ -15,43 +15,6 @@ public import Symbolic.Tests.Nonvacuity.HonestHandshakeWithOpk
 public import Symbolic.Tests.Nonvacuity.HonestSession
 public import Symbolic.Tests.Nonvacuity.ExposedSession
 public import Symbolic.Proofs.Tests.Shared.Composed.HonestSession -- proof-setup: allow-public-import
-import Init.Data.String.Defs
-import DY.Bytes.Basic
-import DY.ALaCarte.Basic
-import DY.ALaCarte.Ordering
-import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Trace.Manipulation
-import DY.Trace.BaseAttackerKnowledge
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
-import DY.EquationalTheory.Literal
-import DY.EquationalTheory.Concat
-import DY.EquationalTheory.DiffieHellman
-import DY.EquationalTheory.KdfExtract
-import DY.EquationalTheory.Sign
-import Symbolic.Specifications.Model.EquationalTheory.SymEnc
-import Symbolic.Specifications.Model.EquationalTheory.Trunc
-import Symbolic.Specifications.Model.EquationalTheory.X25519
-import Symbolic.Specifications.Model.EquationalTheory.Kem
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
-import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
-import Mathlib.Algebra.Group.Nat.Defs
-import DyLeanLemmas.DY.Bytes.Basic
-import DyLeanLemmas.DY.ALaCarte.Basic
-import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Trace.Manipulation
-import DyLeanLemmas.DY.Trace.BaseAttackerKnowledge
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
-import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 
 /-!
 # Execution and Reachability of Nonvacuity Example Traces
@@ -68,15 +31,19 @@ namespace Symbolic.Proofs.Tests.Nonvacuity
 
 open Symbolic.Tests.Nonvacuity (keySetupTrace honestHandshakeWithoutOpkTrace
   honestHandshakeWithOpkTrace honestSessionTrace exposedSessionTrace setupTrace_reachable)
-open Symbolic.Proofs.Tests.Shared.Composed.HonestSession (bh1 bhOpk cB cB' coins0 dhsA ikA ikB key0
-  keys1 kh1 khOpk m0 mh1 mhOpk o1 pqm0 pqskB recv8 seedB0 seedB0_eq spkB stA0 stB0' stB00 stB1 t1
-  t1_length t2 t2_length t3 t3_length t4 t4_length t4Opk_runs t5 t5_length t5_runs t5Opk_runs t6
-  t6_length t6_reach t6_runs t6Opk_runs t7_runs t7Opk_runs t8_runs t9_runs t10_runs t11 t11_reach
-  t11_runs t12_runs t13_runs t14_runs t15_runs wTr wTr_reach wTrOpk wTrOpk_reach)
+open Symbolic.Proofs.DyWP.ComposedWP (at?_mono isCanonicalKey_dhPk nil_len
+  someEventB_append_false someEventB_append_non someEventB_nil x25519LowOrder_dhPk)
+open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
+  (coins0 dhsA ikA ikB key0 keys1 kh1 m0 mh1 o1 pqm0 pqskB recv8 seedB0 seedB0_eq spkB stA0 stB00 t1
+   t1_eq t1_length t2 t2_bobId_at t2_eq t2_length t3 t3_bobId_at t3_eq t3_length t4 t4_eq t4_facts
+   t4_length t4Opk_runs t5 t5_length t5_runs t5Opk_runs t6 t6_length t6_reach t6_runs t6Opk_runs t7_runs
+   t7Opk_runs t8_runs t9_runs t10_runs t11 t11_reach t11_runs t12_runs t13_runs t14_runs t15_runs wTr
+   wTr_reach wTrOpk wTrOpk_reach)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs (EvC EvP EvT NetE RndE Runs Runs.bind Runs.bobStart
   Runs.genPQPrekey Runs.genSignedPrekey Runs.pure Runs.receiveMessage Runs.registerIdentity StP StT
-  aliceTr aliceTrOpt bobSt0 bobStart_reachable bobAgreement_honest dec_ok encTr genPQPrekeyTr
-  genSignedPrekeyTr mac_ok parse_encMsg ratchetState reach_of_runs registerIdentityTr rnd skipTr)
+  aliceTr aliceTrOpt aliceTrOpt_le bobSt0 bobStart_reachable bobAgreement_honest dec_ok encMsg
+  encSig encTr encTr_le encTr_msg_at encTr_pq_at genPQPrekeyTr genSignedPrekeyTr mac_ok
+  parse_encMsg ratchetState reach_of_runs recvSt registerIdentityTr rnd runs_cast skipTr_zero)
 
 open DY
 open DY.DiffieHellman (dhPk)
@@ -88,121 +55,42 @@ open DY.Libsignal.TripleRatchet (RecvChain TRState kdfCk setRecvChain spqrB2A ma
 
 /-! ## Shared prekey setup -/
 
-private theorem hat_here {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat}
-    (hi : i = tr.length) : ((tr.append e).at? i : Option E) = some e := by
-  subst hi; exact DY.Trace.at?_append tr e
-
 private theorem hle_of_runs {α : Type} {x : Traceful α} {tr tr' : ExecTrace} {a : α}
-    (h : Runs x tr a tr') : tr ≤ tr' :=
-  h.2 ▸ (x.run tr).2.property
+    (h : Runs x tr a tr') : tr ≤ tr' := h.2 ▸ (x.run tr).2.property
 
-private theorem hunregA_nil : (!DY.Libsignal.PQXDH.isRegisteredB (Trace.nil : ExecTrace) "alice") = true := by
-  simp only [DY.Libsignal.PQXDH.isRegisteredB, DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-    DY.Trace.length_eq_1]
-  rfl
+private theorem runs_step1 : Runs (registerIdentity "alice") Trace.nil 4 t1 :=
+  runs_cast (Runs.registerIdentity (by unfold DY.Libsignal.PQXDH.isRegisteredB; rw [someEventB_nil]; rfl))
+    (by rw [nil_len]) t1_eq.symm
 
-private theorem runs_step1 : Runs (registerIdentity "alice") Trace.nil 4 t1 := by
-  have h := Runs.registerIdentity (tr := (Trace.nil : ExecTrace)) (p := "alice") hunregA_nil
-  exact ⟨by simpa only [DY.Trace.length_eq_1, Nat.zero_add] using h.1, rfl⟩
+private theorem runs_step2 : Runs (registerIdentity "bob") t1 9 t2 :=
+  runs_cast (Runs.registerIdentity (by
+      unfold DY.Libsignal.PQXDH.isRegisteredB; rw [t1_eq]; dsimp only [registerIdentityTr]
+      rw [someEventB_append_non _ _ _ rfl (someEventB_append_non _ _ _ rfl
+        (someEventB_append_non _ _ _ rfl (someEventB_append_false _ _ _ rfl
+          (someEventB_append_non _ _ _ rfl (someEventB_nil _)))))]
+      rfl))
+    (by rw [t1_length]) t2_eq.symm
 
-private theorem ht1_eq : t1 = registerIdentityTr Trace.nil "alice" :=
-  (Runs.registerIdentity (tr := (Trace.nil : ExecTrace)) (p := "alice") hunregA_nil).2
+private theorem runs_step3 : Runs (genSignedPrekey "bob" 9) t2 13 t3 :=
+  runs_cast (Runs.genSignedPrekey t2_bobId_at) (by rw [t2_length]) t3_eq.symm
 
-private theorem hunregB_t1 : (!DY.Libsignal.PQXDH.isRegisteredB t1 "bob") = true := by
-  have hat_none : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) {i : Nat}
-      (hi : i = tr.length)
-      (_ : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by rfl),
-      ((tr.append e).at? i :
-        Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
-    intro E _ tr e i hi hproj; subst hi
-    simp only [DY.Trace.at?, DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.lt_succ_self,
-      ↓reduceDIte, DY.Trace.at_eq_2]; exact hproj
-  let ik0 := rnd (Trace.nil : ExecTrace).length 32
-  let p1 := (Trace.nil : ExecTrace).append (RndE 32)
-  let p2 := p1.append (EvP (.IdentityRegistered "alice" (dhPk ik0) (DY.Signature.vk ik0) true))
-  let p3 := p2.append (NetE (dhPk ik0))
-  let p4 := p3.append (NetE (DY.Signature.vk ik0))
-  let p5 := p4.append (StP "alice" { kind := .identity, sk := ik0 })
-  have hp5 : t1 = p5 := ht1_eq
-  have hl : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] {e : E},
-      (tr.append e).length = tr.length + 1 := fun {_ _ _ _} => by
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  have hlt_peel : ∀ (k : Nat) (tr : ExecTrace) {E : Type} [ExecTraceTypes.Has E] (e : E),
-      k < tr.length →
-      ((tr.append e).at? k : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) =
-        (tr.at? k : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) :=
-    fun _ tr _ _ e hk => Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt tr e hk
-  have h0 : (p5.at? 0 : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
-    rw [hlt_peel 0 p4 _ (by simp [p4, p3, p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 0 p3 _ (by simp [p3, p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 0 p2 _ (by simp [p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 0 p1 _ (by simp [p1, hl, DY.Trace.length_eq_1])]
-    exact hat_none Trace.nil (RndE 32) (by simp [DY.Trace.length_eq_1])
-  have h1 : (p5.at? 1 : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) =
-      some (EvP (.IdentityRegistered "alice" (dhPk ik0) (DY.Signature.vk ik0) true)) := by
-    rw [hlt_peel 1 p4 _ (by simp [p4, p3, p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 1 p3 _ (by simp [p3, p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 1 p2 _ (by simp [p2, p1, hl, DY.Trace.length_eq_1])]
-    exact hat_here p1 _ (by simp [p1, hl, DY.Trace.length_eq_1])
-  have h2 : (p5.at? 2 : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
-    rw [hlt_peel 2 p4 _ (by simp [p4, p3, p2, p1, hl, DY.Trace.length_eq_1]),
-      hlt_peel 2 p3 _ (by simp [p3, p2, p1, hl, DY.Trace.length_eq_1])]
-    exact hat_none p2 (NetE (dhPk ik0)) (by simp [p2, p1, hl, DY.Trace.length_eq_1])
-  have h3 : (p5.at? 3 : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none := by
-    rw [hlt_peel 3 p4 _ (by simp [p4, p3, p2, p1, hl, DY.Trace.length_eq_1])]
-    exact hat_none p3 (NetE (DY.Signature.vk ik0)) (by simp [p3, p2, p1, hl, DY.Trace.length_eq_1])
-  have h4 : (p5.at? 4 : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none :=
-    hat_none p4 (StP "alice" { kind := .identity, sk := ik0 }) (by simp [p4, p3, p2, p1, hl, DY.Trace.length_eq_1])
-  have hne : (("alice" : Participant) == "bob") = false := beq_false_of_ne (by decide)
-  unfold DY.Libsignal.PQXDH.isRegisteredB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  rw [t1_length, show List.range 5 = [0, 1, 2, 3, 4] from rfl, hp5]
-  simp only [List.any_cons, List.any_nil, Bool.or_false, h0, h1, h2, h3, h4, hne]; rfl
+private theorem runs_step4 : Runs (genPQPrekey "bob" 9) t3 19 t4 :=
+  runs_cast (Runs.genPQPrekey t3_bobId_at) (by rw [t3_length]) t4_eq.symm
 
-private theorem runs_step2 : Runs (registerIdentity "bob") t1 9 t2 := by
-  have h := Runs.registerIdentity (tr := t1) (p := "bob") hunregB_t1
-  exact ⟨by simpa only [t1_length] using h.1, rfl⟩
+local macro "step_bind" h:term : tactic =>
+  `(tactic| (refine Runs.bind $h ?_; try dsimp only [Nat.reduceSub, Nat.reduceAdd]))
 
-private theorem ht2_eq : t2 = registerIdentityTr t1 "bob" :=
-  (Runs.registerIdentity (tr := t1) (p := "bob") hunregB_t1).2
-
-private theorem hik2_at : t2.at? 9 = some (StP "bob" { kind := .identity, sk := ikB }) := by
-  rw [ht2_eq]; unfold registerIdentityTr; dsimp only; rw [t1_length]
-  exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t1_length])
-
-private theorem runs_step3 : Runs (genSignedPrekey "bob" 9) t2 13 t3 := by
-  have h := Runs.genSignedPrekey (tr := t2) (b := "bob") (idH := 9) hik2_at
-  exact ⟨by simpa only [t2_length] using h.1, rfl⟩
-
-private theorem ht3_eq : t3 = genSignedPrekeyTr t2 "bob" ikB :=
-  (Runs.genSignedPrekey (tr := t2) (b := "bob") (idH := 9) hik2_at).2
-
-private theorem runs_step4 : Runs (genPQPrekey "bob" 9) t3 19 t4 := by
-  have hik3 := Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (hle_of_runs runs_step3) hik2_at
-  have h := Runs.genPQPrekey (tr := t3) (b := "bob") (idH := 9) hik3
-  exact ⟨by simpa only [t3_length] using h.1, rfl⟩
+local macro "step_setup" : tactic =>
+  `(tactic| (refine (?_ : Runs _ Trace.nil () _).2
+             step_bind runs_step1; step_bind runs_step2; step_bind runs_step3; step_bind runs_step4))
 
 private def defaultSetupRecords : ProtocolSetup where
-  alice := "alice"
-  bob := "bob"
-  withOpk := false
-  regIdA := 0
-  regIdB := 0
-  spkId := 0
-  kpkId := 0
-  opkId := 0
-  kyberSecB := []
-  fresh := fun _ _ => []
-  opaqueBytes := fun _ => []
+  alice := "alice"; bob := "bob"; withOpk := false
+  regIdA := 0; regIdB := 0; spkId := 0; kpkId := 0; opkId := 0
+  kyberSecB := []; fresh := fun _ _ => []; opaqueBytes := fun _ => []
 
 theorem keySetupTrace_eq : keySetupTrace = t4 := by
-  unfold keySetupTrace DY.Libsignal.Composed.Refinement.setupAct
-  refine (?_ : Runs _ Trace.nil () t4).2
-  refine Runs.bind runs_step1 ?_
-  refine Runs.bind runs_step2 ?_
-  refine Runs.bind runs_step3 ?_
-  refine Runs.bind runs_step4 ?_
-  exact Runs.pure () _
+  unfold keySetupTrace DY.Libsignal.Composed.Refinement.setupAct; step_setup; exact Runs.pure () _
 
 theorem keySetupTrace_reachable : keySetupTrace.Reachable reachability :=
   setupTrace_reachable defaultSetupRecords
@@ -217,8 +105,7 @@ abbrev dhsB0 : Bytes := rnd 38 32
 @[expose] def stB1NoOpk : TRState :=
   { stB0NoOpk' with
       recv := [cBNoOpk']
-      spqr := Symbolic.Proofs.Tests.Shared.Composed.Runs.recvSt
-        (DY.Spqr.spqrInit keys1.pqr spqrB2A) pqm0 }
+      spqr := recvSt (DY.Spqr.spqrInit keys1.pqr spqrB2A) pqm0 }
 
 /-- Explicit 47-entry trace after `Composed.bobStart` accepts message 0 directly on `t6`. -/
 @[expose] def tHandshakeNoOpk : ExecTrace :=
@@ -234,204 +121,69 @@ abbrev dhsB0 : Bytes := rnd 38 32
 
 private theorem tHandshakeNoOpk_bobStart_runs :
     Runs (bobStart "bob" "alice" kh1 1 mh1 33 1) t6 46 tHandshakeNoOpk := by
+  obtain ⟨ha1, _, _, hb9, hs13, _, _, hp19, _, _⟩ := t4_facts
+  have h56 : t5 ≤ t6 := encTr_le _ _ _ _ _
+  have h46 : t4 ≤ t6 := Trace.le_trans _ _ _ (aliceTrOpt_le _ _ _ _ _ _ _ _) h56
   have hset : setRecvChain stB0NoOpk'.recv cBNoOpk' = [cBNoOpk'] := by
-    simp [setRecvChain, stB0NoOpk', ratchetState, cBNoOpk', cBNoOpk, stB00, bobSt0,
-      maxReceiverChains]
-  have hrs : ratchetState (bobSt0 "alice" ikB spkB (dhPk ikA) keys1 (Symbolic.Proofs.Tests.Shared.Composed.Runs.encSig stA0 coins0 key0 m0))
-      (Symbolic.Proofs.Tests.Shared.Composed.Runs.encSig stA0 coins0 key0 m0).ratchetKey (rnd t6.length 32) =
-      (stB0NoOpk', cBNoOpk) := by rw [t6_length]; rfl
-  have hle46 : t4 ≤ t6 := DY.Trace.le_trans _ _ _ (hle_of_runs t5_runs) (hle_of_runs t6_runs)
-  have hle36 : t3 ≤ t6 := DY.Trace.le_trans _ _ _ (hle_of_runs runs_step4) hle46
-  have hle26 : t2 ≤ t6 := DY.Trace.le_trans _ _ _ (hle_of_runs runs_step3) hle36
-  have hle16 : t1 ≤ t6 := DY.Trace.le_trans _ _ _ (hle_of_runs runs_step2) hle26
-  have hik : t6.at? kh1.ik = some (StP "bob" { kind := .identity, sk := ikB }) :=
-    Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle26 hik2_at
-  have hspk : t6.at? kh1.spk = some (StP "bob" { kind := .signedPrekey, sk := spkB }) := by
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle36 ?_
-    change t3.at? 13 = _; rw [ht3_eq]; unfold genSignedPrekeyTr; dsimp only; rw [t2_length]
-    iterate 2 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t2_length])
-  have hik3 := Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (hle_of_runs runs_step3) hik2_at
-  have ht4 : t4 = genPQPrekeyTr t3 "bob" ikB :=
-    (Runs.genPQPrekey (tr := t3) (b := "bob") (idH := 9) hik3).2
-  have hpqk : t6.at? kh1.pqspk = some (StP "bob" { kind := .pqPrekey, sk := pqskB }) := by
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle46 ?_
-    change t4.at? 19 = _; rw [ht4]; unfold genPQPrekeyTr; dsimp only; rw [t3_length]
-    iterate 2 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t3_length])
-  have hreg : t6.at? 1 =
-      some (EvP (.IdentityRegistered "alice" (dhPk ikA) (DY.Signature.vk ikA) true)) := by
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle16 ?_
-    rw [ht1_eq]; unfold registerIdentityTr; dsimp only; rw [DY.Trace.length_eq_1]
-    iterate 3 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1])
-  have hek : t6.at? mh1.ek = some (NetE o1.ek) := by
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (hle_of_runs t6_runs) ?_
-    change t5.at? 25 = _; unfold t5 aliceTr aliceTrOpt; dsimp only
-    iterate 5 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length])
-  have hct : t6.at? mh1.ct = some (NetE o1.ct) := by
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (hle_of_runs t6_runs) ?_
-    change t5.at? 26 = _; unfold t5 aliceTr aliceTrOpt; dsimp only
-    iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t4_length])
-  have hv_var : ∀ sk : Bytes, ((dhPk sk).view? DY.X25519.Variant.SubF) = none := fun sk => by
-    simp only [dhPk, DY.DiffieHellman.CanDH.dhPk]
-    exact DY.BytesView.view?_pack_eq_none DY.X25519.Variant.SubF
-      ({ sk := sk } : DY.DiffieHellman.DhPk.SubF Bytes)
-  have hlow_dhPk : ∀ sk : Bytes, DY.Libsignal.TripleRatchet.x25519LowOrder (dhPk sk) = false :=
-    fun sk => by
-      have hv_lit : ((dhPk sk).view? DY.Literal.Literal.SubF) = none := by
-        simp only [dhPk, DY.DiffieHellman.CanDH.dhPk]
-        exact DY.BytesView.view?_pack_eq_none DY.Literal.Literal.SubF
-          ({ sk := sk } : DY.DiffieHellman.DhPk.SubF Bytes)
-      simp only [DY.Libsignal.TripleRatchet.x25519LowOrder, DY.X25519.normalizeX25519Key,
-        hv_var, DY.Literal.bytesToLiteral, DY.Literal.CanMkLiteral.bytesToLiteral, hv_lit]
-  have hcan : DY.Libsignal.PQXDH.isCanonicalKey o1.ek = true := by
-    simp only [DY.Libsignal.PQXDH.isCanonicalKey, o1,
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceOut,
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.aliceOutOpt, hv_var]
-    change (Option.isNone none && !DY.Libsignal.TripleRatchet.x25519LowOrder
-      (dhPk (Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.rnd t4.length 32))) = true
-    rw [hlow_dhPk]; rfl
-  have hmsg : t6.at? mh1.msg =
-      some (NetE (Symbolic.Proofs.Tests.Shared.Composed.Runs.encMsg stA0 coins0 key0 m0)) := by
-    change t6.at? 37 = _; unfold t6 encTr; dsimp only; rw [t5_length]
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5_length])
-  have hpq : ((t6.append (RndE 32)).append (NetE key0)).at? 33 = some (NetE key0) := by
-    iterate 2 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    unfold t6 encTr; dsimp only; rw [t5_length]
-    iterate 4 refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t5_length])
-  have hbs := Runs.bobStart (keys := keys1)
-    (msg := Symbolic.Proofs.Tests.Shared.Composed.Runs.encSig stA0 coins0 key0 m0)
-    (t := Symbolic.Proofs.Tests.Shared.Composed.Runs.encMsg stA0 coins0 key0 m0)
-    (st' := stB0NoOpk') (c := cBNoOpk) (c' := cBNoOpk') (seed := seedB0)
-    (pq := key0) (m := m0)
-    hik hspk hpqk rfl hreg hek hct hcan
+    simp [setRecvChain, stB0NoOpk', ratchetState, cBNoOpk', cBNoOpk, stB00, bobSt0, maxReceiverChains]
+  exact runs_cast (Runs.bobStart (kh := kh1) (mh := mh1) (keys := keys1) (msg := encSig stA0 coins0 key0 m0)
+    (t := encMsg stA0 coins0 key0 m0) (st' := stB0NoOpk') (c := cBNoOpk) (c' := cBNoOpk')
+    (seed := seedB0) (pq := key0) (m := m0)
+    (at?_mono h46 hb9) (at?_mono h46 hs13) (at?_mono h46 hp19) rfl (at?_mono h46 ha1)
+    (at?_mono h56 (by dsimp only [t5, aliceTr, aliceTrOpt]; dy_at [t4_length, mh1]))
+    (at?_mono h56 (by dsimp only [t5, aliceTr, aliceTrOpt]; dy_at [t4_length, mh1])) (isCanonicalKey_dhPk _)
     (bobAgreement_honest ikA (rnd t4.length 32) ikB spkB pqskB (rnd (t4.length + 1) 32))
-    hmsg (parse_encMsg _ _ _ _) rfl (hlow_dhPk dhsA) hrs rfl recv8 hpq (mac_ok seedB0_eq rfl rfl)
-    (dec_ok seedB0_eq) (stOut := stB1NoOpk) (by rw [hset]; rfl)
-  dsimp -failIfUnchanged only [Symbolic.Proofs.Tests.Shared.Composed.Runs.bobOut,
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.bobOutOpt,
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.bobOut,
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.ComposedRuns.bobOutOpt] at hbs
-  have htr1_len : ((t6.append (RndE 32)).append (NetE key0)).length = 40 := by
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length]
-  rw [htr1_len] at hbs
-  have hskip : ∀ (tr : ExecTrace) (n : Nat),
-      skipTr tr (stB0NoOpk'.sessionInfo "bob")
-        (Symbolic.Proofs.Tests.Shared.Composed.Runs.encSig stA0 coins0 key0 m0).ratchetKey
-        cBNoOpk n (Symbolic.Proofs.Tests.Shared.Composed.Runs.encSig stA0 coins0 key0 m0).counter = tr :=
-    fun tr _ => by change ((Pure.pure () : Traceful Unit).run tr).2.val = tr; rw [DY.Traceful.run_pure]
-  rw [hskip] at hbs
-  let tr5 := (((((t6.append (RndE 32)).append (NetE key0)).append
-    (EvP (.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-      (kemPk pqskB) none o1.ek o1.ct keys1))).append
-      (EvT (.DHRatchet "bob" "alice" (dhPk dhsA) (dhPk dhsB0)))).append
-      (EvT (.HonestDH (stB0NoOpk'.sessionInfo "bob") dhsB0 0))).append
-      (EvC (.HandshakeSession (stB0NoOpk'.sessionInfo "bob") 40))
-  have htr5_len : tr5.length = 44 := by simp [tr5, DY.Trace.append_eq_1, DY.Trace.length_eq_2, t6_length]
-  change Runs (bobStart "bob" "alice" kh1 1 mh1 33 1) t6 (tr5.length + 2)
-    (((tr5.append (EvT (.Received "bob" "alice" (dhPk dhsA) 0 m0))).append
-      (EvT (.MessageKey (stB0NoOpk'.sessionInfo "bob") .receiver seedB0 key0 0 2
-        (tr5.length + 0 + 2)))).append (StT "bob" stB1NoOpk)) at hbs
-  rw [htr5_len] at hbs
-  exact hbs
+    (encTr_msg_at t5 "alice" 30 stA0 coins0 key0 m0 (by rw [t5_length]) (by rw [t5_length]) (by rw [t5_length]; rfl))
+    (parse_encMsg _ _ _ _) rfl (x25519LowOrder_dhPk dhsA) (by rw [t6_length]; rfl) rfl recv8
+    (at?_mono (by dy_le) (encTr_pq_at t5 "alice" 30 stA0 key0 key0 (by rw [t5_length]; rfl) (by rw [t5_length])))
+    (mac_ok seedB0_eq rfl rfl) (dec_ok seedB0_eq) (stOut := stB1NoOpk) (by rw [hset]; rfl))
+    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; simp only [dylean_trace_simps, t6_length])
+    (by rw [skipTr_zero _ _ _ _ _ _ rfl]; dsimp only [tHandshakeNoOpk]; simp only [dylean_trace_simps, t6_length]; rfl)
 
-private theorem runs_trace_eq {x : Traceful Unit} {tr tr' : ExecTrace} (h : Runs x tr () tr') :
-    (x.run tr).2.val = tr' := h.2
-
-theorem honestHandshakeWithoutOpkTrace_eq :
-    honestHandshakeWithoutOpkTrace = tHandshakeNoOpk := by
-  unfold honestHandshakeWithoutOpkTrace
-  refine runs_trace_eq ?_
-  refine Runs.bind runs_step1 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step2 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step3 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind runs_step4 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t5_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t6_runs ?_
+theorem honestHandshakeWithoutOpkTrace_eq : honestHandshakeWithoutOpkTrace = tHandshakeNoOpk := by
+  unfold honestHandshakeWithoutOpkTrace; step_setup
+  step_bind t5_runs; step_bind t6_runs
   exact Runs.bind tHandshakeNoOpk_bobStart_runs (Runs.pure () _)
 
 theorem honestHandshakeWithoutOpkTrace_reachable :
-    honestHandshakeWithoutOpkTrace.Reachable reachability := by
-  rw [honestHandshakeWithoutOpkTrace_eq]
-  exact reach_of_runs tHandshakeNoOpk_bobStart_runs (bobStart_reachable t6_reach)
+    honestHandshakeWithoutOpkTrace.Reachable reachability :=
+  honestHandshakeWithoutOpkTrace_eq ▸
+    reach_of_runs tHandshakeNoOpk_bobStart_runs (bobStart_reachable t6_reach)
 
 theorem honestHandshakeWithOpkTrace_eq : honestHandshakeWithOpkTrace = wTrOpk := by
-  unfold honestHandshakeWithOpkTrace
-  refine runs_trace_eq ?_
-  refine Runs.bind runs_step1 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step2 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step3 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind runs_step4 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t4Opk_runs ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t5Opk_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t6Opk_runs ?_
+  unfold honestHandshakeWithOpkTrace; step_setup
+  step_bind t4Opk_runs; step_bind t5Opk_runs; step_bind t6Opk_runs
   exact Runs.bind t7Opk_runs (Runs.pure () _)
 
 theorem honestHandshakeWithOpkTrace_reachable :
-    honestHandshakeWithOpkTrace.Reachable reachability := by
-  rw [honestHandshakeWithOpkTrace_eq]; exact wTrOpk_reach
+    honestHandshakeWithOpkTrace.Reachable reachability :=
+  honestHandshakeWithOpkTrace_eq ▸ wTrOpk_reach
+
+local macro "step_to_t11" : tactic =>
+  `(tactic| (step_bind t5_runs; step_bind t6_runs; step_bind t7_runs; step_bind t8_runs
+             step_bind t9_runs; step_bind t10_runs; step_bind t11_runs))
 
 theorem honestSessionTrace_eq : honestSessionTrace = t11 := by
-  unfold honestSessionTrace
-  refine runs_trace_eq ?_
-  refine Runs.bind runs_step1 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step2 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step3 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind runs_step4 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t5_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t6_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t7_runs ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind t8_runs ?_
-  refine Runs.bind t9_runs ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t10_runs ?_
-  exact Runs.bind t11_runs (Runs.pure () _)
+  unfold honestSessionTrace; step_setup; step_to_t11; exact Runs.pure () _
 
-theorem honestSessionTrace_reachable : honestSessionTrace.Reachable reachability := by
-  rw [honestSessionTrace_eq]; exact t11_reach
+theorem honestSessionTrace_reachable : honestSessionTrace.Reachable reachability :=
+  honestSessionTrace_eq ▸ t11_reach
 
-private theorem runs_recv_spkBPk :
-    Runs (Network.receiveMessage 14) t11 (dhPk spkB) t11 := by
-  have ht3_14 : t3.at? 14 = some (NetE (dhPk spkB)) := by
-    rw [ht3_eq]; unfold genSignedPrekeyTr; dsimp only; rw [t2_length]
-    refine Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some (DY.Trace.append_le _ _) ?_
-    exact hat_here _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, t2_length])
-  have hle3_11 : t3 ≤ t11 :=
-    DY.Trace.le_trans _ _ _ (hle_of_runs runs_step4)
-      (DY.Trace.le_trans _ _ _ (hle_of_runs t5_runs)
-        (DY.Trace.le_trans _ _ _ (hle_of_runs t6_runs)
-          (DY.Trace.le_trans _ _ _ (hle_of_runs t7_runs)
-            (DY.Trace.le_trans _ _ _ (hle_of_runs t8_runs)
-              (DY.Trace.le_trans _ _ _ (hle_of_runs t9_runs)
-                (DY.Trace.le_trans _ _ _ (hle_of_runs t10_runs) (hle_of_runs t11_runs)))))))
-  exact Runs.receiveMessage (Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle3_11 ht3_14)
+private theorem runs_recv_spkBPk : Runs (Network.receiveMessage 14) t11 (dhPk spkB) t11 := by
+  have hle : t4 ≤ t11 :=
+    Trace.le_trans _ _ _ (hle_of_runs t5_runs) (Trace.le_trans _ _ _ (hle_of_runs t6_runs)
+      (Trace.le_trans _ _ _ (hle_of_runs t7_runs) (Trace.le_trans _ _ _ (hle_of_runs t8_runs)
+        (Trace.le_trans _ _ _ (hle_of_runs t9_runs)
+          (Trace.le_trans _ _ _ (hle_of_runs t10_runs) (hle_of_runs t11_runs))))))
+  exact Runs.receiveMessage (at?_mono hle t4_facts.2.2.2.2.2.1)
 
 theorem exposedSessionTrace_eq : exposedSessionTrace = wTr := by
-  unfold exposedSessionTrace
-  refine runs_trace_eq ?_
-  refine Runs.bind runs_step1 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step2 ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind runs_step3 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind runs_step4 ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t5_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t6_runs ?_; dsimp only [Nat.reduceAdd, Nat.reduceSub]
-  refine Runs.bind t7_runs ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind t8_runs ?_
-  refine Runs.bind t9_runs ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t10_runs ?_; dsimp only [Nat.reduceSub]
-  refine Runs.bind t11_runs ?_
-  refine Runs.bind runs_recv_spkBPk ?_
-  refine Runs.bind t12_runs ?_
-  refine Runs.bind t13_runs ?_; dsimp only [Nat.reduceAdd]
-  refine Runs.bind t14_runs ?_
+  unfold exposedSessionTrace; step_setup; step_to_t11
+  step_bind runs_recv_spkBPk; step_bind t12_runs; step_bind t13_runs; step_bind t14_runs
   exact Runs.bind t15_runs (Runs.pure () _)
 
-theorem exposedSessionTrace_reachable : exposedSessionTrace.Reachable reachability := by
-  rw [exposedSessionTrace_eq]
-  exact wTr_reach
+theorem exposedSessionTrace_reachable : exposedSessionTrace.Reachable reachability :=
+  exposedSessionTrace_eq ▸ wTr_reach
 
 theorem nonvacuity_examples_reachable_proof :
     keySetupTrace.Reachable reachability ∧

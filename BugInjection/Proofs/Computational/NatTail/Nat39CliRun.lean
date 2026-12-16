@@ -22,6 +22,7 @@ public import LibsignalBinary.Proofs.Cli.MainRunDefs
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Runtime.Defs
 import LibsignalBinary.Proofs.Runtime.Utf8Step
 import LibsignalBinary.Proofs.Runtime.AllocShims
@@ -87,8 +88,12 @@ open VerifiedLibraries.RustStd (
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
 )
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (
+  listNatSum UninitSegments ptsToUninit_eq_segments
+)
 open LibsignalBinary.Proofs.Runtime.Defs (
   utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
+  openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
@@ -227,7 +232,7 @@ and a non-empty existing disk file `nameBytes` of length `≤ FILE_CAP`. -/
     LibsignalBinary.Proofs.Cli.StoresDrop1.DirOwn m.Block dirPtr pathPtr 0 dqDir [] ∗
     ptsTo pathPtr dqPath [] ∗
     ptsTo namePtr dqName nameBytes ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap physAvail slotsAvail
   post := fun _ _ =>
@@ -235,7 +240,7 @@ and a non-empty existing disk file `nameBytes` of length `≤ FILE_CAP`. -/
     LibsignalBinary.Proofs.Cli.StoresDrop1.DirOwn m.Block dirPtr pathPtr 0 dqDir [] ∗
     ptsTo pathPtr dqPath [] ∗
     ptsTo namePtr dqName nameBytes ∗
-    fdCredit 1 ∗
+    openatCap ∗
     fsEntries dqFs entries ∗
     m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
@@ -304,7 +309,11 @@ private theorem dir_get_sa2_le {slotsAvail sa2 : Nat}
     slotsAvail - DIR_GET_SLOTS ≤ sa2 := by
   unfold DIR_GET_SLOTS PATH_SLOTS at *; omega
 
-set_option maxHeartbeats 400000 in
+private theorem uninit_seg (a : BitVec 64) (ns : List Nat) {N : Nat}
+    (hsum : listNatSum ns = N := by decide) (hb : listNatSum ns ≤ 2 ^ 64 := by decide) :
+    ptsToUninit a N = UninitSegments a ns :=
+  hsum ▸ ptsToUninit_eq_segments ns a hb
+
 /-- Self-contained `Dir::get` contract for `dirBytes = []`, `changed = []`, and an existing
 bounded disk file (`0-sorry`, requires only `read_file_existing_ok`). -/
 private theorem nat39_dir_get_existing_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -491,16 +500,8 @@ private theorem nat39_dir_get_existing_ok {onExit : ProcessOutcome → Prop} {pl
     have hsret_split : ptsToUninit rb0.x0 48 =
         (ptsToUninit rb0.x0 8 ∗ ptsToUninit (rb0.x0 + 8#64) 16 ∗
          ptsToUninit (rb0.x0 + 24#64) 8 ∗ ptsToUninit (rb0.x0 + 32#64) 16) := by
-      have h0 := ptsToUninit_add (addr := rb0.x0) (m := 8) (n := 40) (by decide)
-      have h1 := ptsToUninit_add (addr := rb0.x0 + 8#64) (m := 16) (n := 24) (by decide)
-      have h2 := ptsToUninit_add (addr := rb0.x0 + 24#64) (m := 8) (n := 16) (by decide)
-      change ptsToUninit rb0.x0 48 = _
-      rw [show (48 : Nat) = 8 + 40 from rfl, h0,
-          show rb0.x0 + BitVec.ofNat 64 8 = rb0.x0 + 8#64 from rfl,
-          show (40 : Nat) = 16 + 24 from rfl, h1,
-          show (rb0.x0 + 8#64) + BitVec.ofNat 64 16 = rb0.x0 + 24#64 by bv_omega,
-          show (24 : Nat) = 8 + 16 from rfl, h2,
-          show (rb0.x0 + 24#64) + BitVec.ofNat 64 8 = rb0.x0 + 32#64 by bv_omega]
+      simpa only [UninitSegments, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] using
+        uninit_seg rb0.x0 [8, 16, 8, 16] (N := 48)
     rw [hsret_split]
     sym_steps to 0x158
     sep_rw [Entails.of_eq (ptsToU64_pair_eq spFrame (BitVec.ofNat 64 rCap) rPtr)]
@@ -622,7 +623,6 @@ private theorem reaches_reclaim_q3 {onExit : ProcessOutcome → Prop} {pc : BitV
   refine reaches_forget_ptsTo (p + 32#64) 16 (by sep_frame; exact Entails.rfl) rfl ?_
   exact reaches_merge_uninit2 p (p + 32#64) 32 16 (by decide) (by bv_omega) (by sep_perm) hk
 
-set_option maxHeartbeats 400000 in
 /-- Early-error `Call::Recv` arm (`+0x07a4..+0x2c84`) on `2#8 :: body` when `SignalMessage::try_from`
 immediately fails with `nat39SmTryFromErrSpec`. -/
 private theorem nat39_recv_err_07a4_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -660,7 +660,7 @@ private theorem nat39_recv_err_07a4_at {onExit : ProcessOutcome → Prop} {pl : 
         ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.recv rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn (2#8 :: body) ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap paCur saCur)
       (∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
         CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗
@@ -683,18 +683,9 @@ private theorem nat39_recv_err_07a4_at {onExit : ProcessOutcome → Prop} {pl : 
     cases rb; dsimp only at *; rw [hsp, hx19, hx20, hx21, hx23, hx24, hx25, hx26, hx28]
   rw [hrb]
   -- Carve only the 4 stack slots touched by the `2#8` early-error path
-  rw [ptsToUninit_add (addr := spF + 0x1e0#64) (m := 0x40) (n := 10736 - 0x220) (by decide),
-      ptsToUninit_add (addr := (spF + 0x1e0#64) + BitVec.ofNat 64 0x40) (m := 32) (n := 10736 - 0x240) (by decide),
-      ptsToUninit_add (addr := ((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) (m := 0x20) (n := 10736 - 0x260) (by decide),
-      ptsToUninit_add (addr := (((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x20) (m := 32) (n := 10736 - 0x280) (by decide),
-      ptsToUninit_add (addr := ((((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x20) + BitVec.ofNat 64 32) (m := 0x250) (n := 10736 - 0x4d0) (by decide),
-      ptsToUninit_add (addr := (((((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x20) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x250) (m := 120) (n := 10736 - 0x548) (by decide),
-      ptsToUninit_add (addr := ((((((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x20) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x250) + BitVec.ofNat 64 120) (m := 0x1e68) (n := 10736 - 0x23b0) (by decide),
-      ptsToUninit_add (addr := (((((((spF + 0x1e0#64) + BitVec.ofNat 64 0x40) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x20) + BitVec.ofNat 64 32) + BitVec.ofNat 64 0x250) + BitVec.ofNat 64 120) + BitVec.ofNat 64 0x1e68) (m := 48) (n := 1552) (by decide)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  rw [ptsToUninit_add (addr := spF + 0x260#64) (m := 16) (n := 16) (by decide),
-      ptsToUninit_add (addr := spF + 0x260#64) (m := 8) (n := 8) (by decide)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  rw [uninit_seg (spF + 0x1e0#64) [0x40, 32, 0x20, 8, 8, 16, 0x250, 120, 0x1e68, 48, 1552]
+    (N := 10736 - 0x1e0)]
+  dsimp only [UninitSegments]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   dsimp only [CliCallOwn]; sym_open_inv as ⟨tail16, _, htail16⟩
   sep_rw [cliAddr_detach_qpair m.Block (callPtr + 8#64) rName rDev]
   sym_open_inv as ⟨q0, q1, _, _⟩
@@ -792,39 +783,20 @@ private theorem nat39_recv_err_07a4_at {onExit : ProcessOutcome → Prop} {pl : 
       refine reaches_merge_uninit2 (spF + 0x220#64) (spF + 0x230#64) 16 16 (by decide)
         (by bv_omega) (by sep_frame; exact Entails.rfl) ?_
       -- Merge the 10736-byte frame back together
-      refine reaches_merge_uninit spF 0x1d0 16 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x1e0 0x40 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x220 32 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x240 0x20 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x260 32 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x280 0x250 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x4d0 120 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      refine reaches_merge_uninit spF 0x548 0x1e68 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      dsimp only [Nat.reduceAdd]
-      refine reaches_merge_uninit spF 0x23b0 48 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      dsimp only [Nat.reduceAdd]
-      refine reaches_merge_uninit spF 0x23e0 1552 (by decide)
-        (by sep_frame; exact Entails.rfl) ?_
-      dsimp only [Nat.reduceAdd]
+      have hmerge := uninit_seg spF [0x1d0, 16, 0x40, 32, 0x20, 32, 0x250, 120, 0x1e68, 48, 1552]
+        (N := 10736)
+      dsimp only [UninitSegments] at hmerge
+      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmerge
       have hpack := pack_runSpecPost_err m (sretPtr := sretPtr) (callPtr := callPtr)
         (storesPtr := storesPtr) (inputPtr := inputPtr) (np' := nextPtr) (dqIn := dqIn)
         (dqFs := dqFs) (dqTape := dqTape) (entries := entries) (input := 2#8 :: body)
         (tp' := tape) (physFloor := physFloor) (slotsFloor := slotsFloor)
         (pa := paCur) (sa := saCur) hpa_fl hsa_fl
       dsimp only [RunPassthroughFrame] at hpack
-      refine Reaches.mono_pre (by sep_rw [hpack]; exact Entails.rfl) ?_
+      refine Reaches.mono_pre
+        (by simp only [Nat.reduceAdd]; sep_rw [← hmerge, hpack]; exact Entails.rfl) ?_
       sym_pack_post [rb1]
 
-set_option maxHeartbeats 400000 in
 set_option maxRecDepth 200000 in
 /-- Top-level `libsignal_cli::run` contract specialized to `Natural/Bug39`'s early-error path
 (`0-sorry`, layout-independent over `CliAllPlacement`). -/
@@ -1026,19 +998,18 @@ theorem nat39_cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine reaches_forget_u32 (spF + 0x4d4#64) _ (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_u64_2 (spF + 0x4d8#64) aPtr (BitVec.ofNat 64 addrBs.length)
     (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x4d0#64) 4 4 (by decide)
-    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x4d0#64) 8 16 (by decide)
-    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x4d0#64) 24 24 (by decide)
-    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x4d0#64) 48 (10736 - 0x500) (by decide)
-    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_merge_uninit spF 0x4d0 (10736 - 0x4d0) (by decide)
-    (by sep_frame; exact Entails.rfl) ?_
-  rw [ptsToUninit_add (addr := spF) (m := 0x1750) (n := 10736 - 0x1750) (by decide),
-      ptsToUninit_add (addr := spF + 0x1750#64) (m := 32) (n := 10736 - 0x1770) (by decide)]
-  simp only [BitVec.add_assoc, BitVec.reduceAdd]
+  have hmerge_u8 : ptsToUninit spF 10736 =
+      (ptsToUninit spF 0x4d0 ∗ ptsToUninit (spF + 0x4d0#64) 4 ∗ ptsToUninit (spF + 0x4d4#64) 4 ∗
+       ptsToUninit (spF + 0x4d8#64) 16 ∗ ptsToUninit (spF + 0x4e8#64) 24 ∗
+       ptsToUninit (spF + 0x500#64) (10736 - 0x500)) := by
+    simpa only [UninitSegments, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] using
+      uninit_seg spF [0x4d0, 4, 4, 16, 24, 10736 - 0x500] (N := 10736)
+  have hsplit_1750 : ptsToUninit spF 10736 =
+      (ptsToUninit spF 0x1750 ∗ ptsToUninit (spF + 0x1750#64) 32 ∗
+       ptsToUninit (spF + 0x1770#64) (10736 - 0x1770)) := by
+    simpa only [UninitSegments, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] using
+      uninit_seg spF [0x1750, 32, 10736 - 0x1770] (N := 10736)
+  refine Reaches.mono_pre (by sep_rw [hmerge_u8.symm.trans hsplit_1750]; exact Entails.rfl) ?_
   sym_steps to 0x01c8; try dsimp only [Nat.reduceAdd]
   have hal_p := optAllocPhysCost_le_bound (cliAddressAllocLen_le_40 addrBs)
   have hal_s := optAllocSlotsCost_le_32 (cliAddressAllocLen addrBs)
@@ -1125,7 +1096,7 @@ theorem nat39_cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
               ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.recv rName rDev) ∗
               StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn (2#8 :: body) ∗
-              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗
+              CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
               fsEntries dqFs entries ∗ m.Heap pa2 sa2)
             (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
               regsOwn rb' ∗ StackBelow rb0.sp ((remCap + 10736) + 96) ∗

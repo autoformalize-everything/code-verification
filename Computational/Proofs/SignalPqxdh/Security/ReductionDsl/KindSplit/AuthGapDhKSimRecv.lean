@@ -827,111 +827,94 @@ private theorem embed_bind_liftGdhToSign (sigB : ℕ)
   rw [oracleComp_bind_pure_eq_map, oracleComp_map_map]
   rfl
 
-set_option maxHeartbeats 400000 in
-private theorem fgArmSim_recv_core (S : Setup) (b : QueryBudget) (opk : Bool)
+private theorem fgArmSim_recv_core (S : Setup) (b : QueryBudget) (opkB : Bool)
     (c : Fin 4 → ℕ) (pa : (embedTy a1gParams2Ty).denote) (sim : (embedTy fgSimTy).denote)
     (sigB : ℕ) (aux : fgAuthShadowAuxTy.denote)
-    (u : Fin S.N_id) (j : Fin S.N_recv) (o : if opk then Fin S.N_opk else Fin S.N_no_opk)
-    (msg : PreKeyMsg)
+    (u : Fin S.N_id) (j : Fin S.N_recv) (idxVal : ℕ) (msg : PreKeyMsg)
+    (t : AuthQuery S) (armEval : OracleComp AuthSigDdhSpec fgCoreOutTy.denote)
+    (hArmEq : armEval = (fgCoreArm_recv S (AuthKindFuels.ofBudget S b) opkB
+      (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))
+      (.var (.succ (.succ (.succ (.succ .zero))))) (.var .zero)).eval
+      (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
+        (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))
+    (hQenc : (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t =
+      if opkB then .inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
+          _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))
+      else .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
+          _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))))
+    (hon : authSimPred S 0 t) (hn1 : ¬ authSimPred S 1 t) (hn2 : ¬ authSimPred S 2 t)
     (hbound : ∀ i, c i ≤ authSimBounds b i)
-    (hroom : ∀ i, authSimPred S i
-      (match opk, o with | true, o => .recvOPK u j o msg | false, l => .recvNoOPK u j l msg) →
-      c i + 1 ≤ authSimBounds b i)
+    (hroom0 : ∀ i, authSimPred S i t → c i + 1 ≤ authSimBounds b i)
     (hInv : FgSimShadowInv S b c sim aux) :
-    let t : AuthQuery S := match opk, o with
-      | true, o => .recvOPK u j o msg | false, l => .recvNoOPK u j l msg
-    let armEval : OracleComp AuthSigDdhSpec fgCoreOutTy.denote := match opk, o with
-      | true, o => armEval_recvOPK S b pa sim sigB aux (u, j, o, msg)
-      | false, l => armEval_recvNoOPK S b pa sim sigB aux (u, j, l, msg)
     Prod.map id Prod.fst <$> armEval = legacyCoreArmEval S b pa sim sigB t ∧
     ∀ p ∈ support armEval, FgSimShadowInv S b (bumpPred (authSimPred S) c t) p.2.1.1 p.2.2 := by
-  intro t armEval
-  have hRun : ∀ (opkB : Bool) (idxVal : ℕ) (t0 : AuthQuery S)
-      (hArmEq : armEval = (fgCoreArm_recv S (AuthKindFuels.ofBudget S b) opkB
-        (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))
-        (.var (.succ (.succ (.succ (.succ .zero))))) (.var .zero)).eval
-        (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
-          (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))
-      (hT : t = t0)
-      (hQenc : (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t0 =
-        if opkB then .inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
-            _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))
-        else .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (u.val, (j.val, (idxVal,
-            _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))))))))))
-      (hon : authSimPred S 0 t0) (hn1 : ¬ authSimPred S 1 t0) (hn2 : ¬ authSimPred S 2 t0)
-      (hroom0 : ∀ i, authSimPred S i t0 → c i + 1 ≤ authSimBounds b i),
-      Prod.map id Prod.fst <$> armEval = legacyCoreArmEval S b pa sim sigB t ∧
-      ∀ p ∈ support armEval, FgSimShadowInv S b (bumpPred (authSimPred S) c t) p.2.1.1 p.2.2 := by
-    intro opkB idxVal t0 hArmEq hT hQenc hon hn1 hn2 hroom0
-    subst hT
-    let F := AuthKindFuels.ofBudget S b
-    let pa_l := projVal a1gParams2Ty pa; let sim_l := projVal fgSimTy sim
-    let saux_atom : (embedTy sessAuxLegTy).denote :=
-      (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
-    let saux_l := projVal sessAuxLegTy saux_atom
-    let x_l : recvQTy.denote :=
-      (u.val, (j.val, (idxVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))
-    have hx_l : projVal recvQTy (u.val, (j.val, (idxVal, preKeyMsgV msg))) = x_l := by
-      rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
-    let mxSign : OracleComp AuthSigDdhSpec (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
-      liftGdhToSign ((fgRecvShadowB S F opkB).eval (.cons (sim_l, (saux_l, x_l)) .nil))
-    have hArm : armEval = (fun out => (embedVal authRespTy out.1,
-        ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$> mxSign := by
-      rw [hArmEq]; simp only [fgCoreArm_recv, Comp.eval, Expr.eval, Env.get, pure_bind]
-      rw [liftGdh1_eval]
-      have hArg : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
-          ((Expr.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
-            (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero)))).eval
-            (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
-              (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
-                (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
-          (sim_l, (saux_l, x_l)) := by
-        dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-          Expr.eval, Env.get]
-        exact congrArg (fun z => (sim_l, (saux_l, z))) hx_l
-      rw [hArg]
-      exact (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy))) mxSign _).trans
-        (oracleComp_bind_pure_eq_map mxSign _)
-    refine ⟨?_, ?_⟩
-    · rw [hArm, oracleComp_map_map]
-      let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
-      have hLeg : legacyCoreArmEval S b pa sim sigB t =
-          embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
-            (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
-        rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
-        unfold legacyCoreArmEval; congr 1
-        dsimp only [embedEnv, pa_l, sim_l, q_l]
-        rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]; rfl
-      rw [hLeg]
-      dsimp only [q_l]; rw [hQenc]; cases opkB <;> (
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C, bindV, caseSumV, v]
-        simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-          pure_bind, liftGdhComp_eval]
-        rw [embed_bind_liftGdhToSign sigB]
-        rw [← (fgRecvShadowB_sim S b _ _ _ _ c t sim_l saux_l x_l sim aux rfl rfl
-          (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-          hon hn1 hn2 hbound hroom0 hInv).1, liftGdhToSign_map, oracleComp_map_map]; rfl)
-    · intro pOut hpOut
-      rw [hArm, support_map _ mxSign, Set.mem_image] at hpOut
-      rcases hpOut with ⟨out, houtSign, rfl⟩
-      exact (fgRecvShadowB_sim S b opkB (.zero : Var [fgSimTy, recvQTy] fgSimTy)
-        (.succ .zero : Var [fgSimTy, recvQTy] recvQTy) (.cons sim_l (.cons x_l .nil)) c t
-        sim_l saux_l x_l sim aux rfl rfl (embedVal_projVal fgSimTy sim)
-        (embedVal_projVal sessAuxLegTy saux_atom) hon hn1 hn2 hbound hroom0 hInv).2
-        out (mem_support_liftGdhToSign houtSign)
-  cases opk
-  · exact hRun false o.val (.recvNoOPK u j o msg) rfl rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hroom
-  · exact hRun true o.val (.recvOPK u j o msg) rfl rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hroom
+  let F := AuthKindFuels.ofBudget S b
+  let pa_l := projVal a1gParams2Ty pa; let sim_l := projVal fgSimTy sim
+  let saux_atom : (embedTy sessAuxLegTy).denote :=
+    (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
+  let saux_l := projVal sessAuxLegTy saux_atom
+  let x_l : recvQTy.denote :=
+    (u.val, (j.val, (idxVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV msg)))
+  have hx_l : projVal recvQTy (u.val, (j.val, (idxVal, preKeyMsgV msg))) = x_l := by
+    rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
+  let mxSign : OracleComp AuthSigDdhSpec (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
+    liftGdhToSign ((fgRecvShadowB S F opkB).eval (.cons (sim_l, (saux_l, x_l)) .nil))
+  have hArm : armEval = (fun out => (embedVal authRespTy out.1,
+      ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$> mxSign := by
+    rw [hArmEq]; simp only [fgCoreArm_recv, Comp.eval, Expr.eval, Env.get, pure_bind]
+    rw [liftGdh1_eval]
+    have hArg : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
+        ((Expr.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
+          (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero)))).eval
+          (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
+            (.cons (t := authRecvQAtomicTy) (u.val, (j.val, (idxVal, preKeyMsgV msg)))
+              (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
+        (sim_l, (saux_l, x_l)) := by
+      dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
+        Expr.eval, Env.get]
+      exact congrArg (fun z => (sim_l, (saux_l, z))) hx_l
+    rw [hArg]
+    exact (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy))) mxSign _).trans
+      (oracleComp_bind_pure_eq_map mxSign _)
+  refine ⟨?_, ?_⟩
+  · rw [hArm, oracleComp_map_map]
+    let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
+    have hLeg : legacyCoreArmEval S b pa sim sigB t =
+        embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
+          (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
+      rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
+      unfold legacyCoreArmEval; congr 1
+      dsimp only [embedEnv, pa_l, sim_l, q_l]
+      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]; rfl
+    rw [hLeg]
+    dsimp only [q_l]; rw [hQenc]; cases opkB <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C, bindV, caseSumV, v]
+      simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+        pure_bind, liftGdhComp_eval]
+      rw [embed_bind_liftGdhToSign sigB]
+      rw [← (fgRecvShadowB_sim S b _ _ _ _ c t sim_l saux_l x_l sim aux rfl rfl
+        (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
+        hon hn1 hn2 hbound hroom0 hInv).1, liftGdhToSign_map, oracleComp_map_map]; rfl)
+  · intro pOut hpOut
+    rw [hArm, support_map _ mxSign, Set.mem_image] at hpOut
+    rcases hpOut with ⟨out, houtSign, rfl⟩
+    exact (fgRecvShadowB_sim S b opkB (.zero : Var [fgSimTy, recvQTy] fgSimTy)
+      (.succ .zero : Var [fgSimTy, recvQTy] recvQTy) (.cons sim_l (.cons x_l .nil)) c t
+      sim_l saux_l x_l sim aux rfl rfl (embedVal_projVal fgSimTy sim)
+      (embedVal_projVal sessAuxLegTy saux_atom) hon hn1 hn2 hbound hroom0 hInv).2
+      out (mem_support_liftGdhToSign houtSign)
 
 theorem fgArmSim_recvOPK (S : Setup) (b : QueryBudget) :
     FgArmSim S b (fun p => AuthQuery.recvOPK p.1 p.2.1 p.2.2.1 p.2.2.2) (armEval_recvOPK S b) :=
   fun c pa sim sigB aux ⟨u, j, o, msg⟩ hbound hroom hInv =>
-    fgArmSim_recv_core S b true c pa sim sigB aux u j o msg hbound hroom hInv
+    fgArmSim_recv_core S b true c pa sim sigB aux u j o.val msg (.recvOPK u j o msg) _
+      rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hbound hroom hInv
 
 theorem fgArmSim_recvNoOPK (S : Setup) (b : QueryBudget) :
     FgArmSim S b (fun p => AuthQuery.recvNoOPK p.1 p.2.1 p.2.2.1 p.2.2.2) (armEval_recvNoOPK S b) :=
   fun c pa sim sigB aux ⟨u, j, l, msg⟩ hbound hroom hInv =>
-    fgArmSim_recv_core S b false c pa sim sigB aux u j l msg hbound hroom hInv
+    fgArmSim_recv_core S b false c pa sim sigB aux u j l.val msg (.recvNoOPK u j l msg) _
+      rfl rfl trivial (fun h => nomatch h) (fun h => nomatch h) hbound hroom hInv
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimRecv

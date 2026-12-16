@@ -20,17 +20,21 @@ pub(crate) mod simd;
 mod state;
 
 pub use frame::{infer_frame_layout, infer_frame_layout_with_dwarf};
+pub use jump_table::{recover_v4_jump_tables, recover_v4_jump_tables_at};
 pub use lift::lift_fn;
 pub(crate) use liveness::simd_vreg_effects;
 pub use liveness::{
-    compute_fn_hints, compute_fn_hints_with_masks, compute_fn_hints_with_masks_and_vregs,
-    compute_fn_hints_with_vregs,
+    SsaLocOrder, compute_fn_hints, compute_fn_hints_with_masks,
+    compute_fn_hints_with_masks_and_vregs, compute_fn_hints_with_masks_vregs_and_order,
+    compute_fn_hints_with_order, compute_fn_hints_with_vregs,
+    compute_fn_hints_with_vregs_and_order,
 };
 pub(crate) use mach_cfg::build_succs;
 pub use mach_cfg::{
-    build_fn_mach_cfg, build_fn_mach_cfg_ex, build_fn_mach_cfg_with_max_block,
-    build_fn_mach_cfg_with_options, build_fn_mach_cfg_with_overrides,
-    build_fn_mach_cfg_with_rodata, build_fn_mach_cfg_with_self,
+    RawMachBlock, RawMachCfg, build_fn_mach_cfg, build_fn_mach_cfg_ex,
+    build_fn_mach_cfg_with_max_block, build_fn_mach_cfg_with_options,
+    build_fn_mach_cfg_with_overrides, build_fn_mach_cfg_with_rodata,
+    build_fn_mach_cfg_with_self, extract_raw_cfg,
 };
 
 use crate::atoms::{RelocKind, TargetRef};

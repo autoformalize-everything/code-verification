@@ -19,6 +19,7 @@ import Computational.Proofs.E2E.Pqxdh.FirstMessageRoundtrip
 import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 import Computational.Proofs.LibsignalCli.Entry.CliPqDirRoundtrip
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import LibsignalBinary.Proofs.Cli.AddressParamDefs
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref
 import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
@@ -328,29 +329,37 @@ theorem nat06_kpkSig_rejects :
     (modelPrims natXInit realPEParams).sigVerify (vecU8 nat06BadBundle.idPub)
       (SignalPqxdh.encodeKEM (vecU8 nat06BadBundle.kpkPub))
       (vecU8 nat06BadBundle.kpkSig) = false := by
-  rw [CryptoVerification.E2E.modelPrims_sigVerify_eq_ref]
+  rw [LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.modelPrims_sigVerify_eq_ref]
   unfold SignalPqxdh.xeddsaVerifyRef
   have hbit : (((vecU8 nat06BadKpkSig).getD 63 0 &&& 0x60) == 0) = false := by decide
   simp only [nat06BadBundle, honestBundle, hbit, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
-/-- Clean `pqInitModel` rejects `nat06BadBundle` (returns `some none`, i.e., `exit 1`). -/
-theorem nat06_init_model_rejects :
-    pqInitModel natXInit realPEParams natStA0 nat06BadBundle natTInit = some none := by
-  have hkeys : SignalPqxdh.Model.initiateKeys (modelPrims natXInit realPEParams)
-      (initiateInput realPEParams natMeA nat06BadBundle natTInit) = none := by
+private theorem pqInitModel_reject_of_kpkSig_false
+    {X : UnreachedPqxdhPrimitives} {W : CryptoVerification.E2E.PEParams}
+    {st : PqParty} {b : PreKeyBundleFields} {t : List.Vector (BitVec 8) initiateTapeLen}
+    (hpeer : st.peerId = none)
+    (hspk : (modelPrims X W).sigVerify (vecU8 b.idPub)
+      (SignalPqxdh.encodeEC (vecU8 b.spkPub)) (vecU8 b.spkSig) = true)
+    (hkpk : (modelPrims X W).sigVerify (vecU8 b.idPub)
+      (SignalPqxdh.encodeKEM (vecU8 b.kpkPub)) (vecU8 b.kpkSig) = false) :
+    pqInitModel X W st b t = some none := by
+  have hkeys : SignalPqxdh.Model.initiateKeys (modelPrims X W)
+      (initiateInput W st.me b t) = none := by
     unfold SignalPqxdh.Model.initiateKeys
     dsimp only [initiateInput]
-    have h1 := nat06_spkSig_verifies
-    have h2 := nat06_kpkSig_rejects
-    simp only [bind, Option.bind, guard, Pure.pure, h1, h2,
+    simp only [bind, Option.bind, guard, Pure.pure, hspk, hkpk,
       Bool.false_eq_true, ↓reduceIte]
     rfl
-  unfold pqInitModel
-  have htr : natStA0.trusts ⟨⟨nat06BadBundle.idPub⟩⟩ = true := rfl
-  rw [htr]
-  dsimp only [natStA0, initiateState]
+  unfold pqInitModel PqParty.trusts
+  rw [hpeer]
+  dsimp only [initiateState]
   rw [hkeys]
   rfl
+
+/-- Clean `pqInitModel` rejects `nat06BadBundle` (returns `some none`, i.e., `exit 1`). -/
+theorem nat06_init_model_rejects :
+    pqInitModel natXInit realPEParams natStA0 nat06BadBundle natTInit = some none :=
+  pqInitModel_reject_of_kpkSig_false rfl nat06_spkSig_verifies nat06_kpkSig_rejects
 
 /-- Any exit-`0` execution on `nat06InitInp` strictly disagrees with `pqxdhExpectedOutcome`. -/
 theorem nat06_expected_ne_exit0 (fs : String → Option (List (BitVec 8))) :
@@ -380,126 +389,87 @@ theorem nat06_expected_ne_exit0 (fs : String → Option (List (BitVec 8))) :
 @[expose] noncomputable def nat34InitInp : Inputs :=
   pqInitInputs realPEParams natStA0 natBundleBInit nat34Tape
 
-private theorem nat34_foldHalf_ne :
-    let a1 := VerifiedLibraries.Common.clampScalarBytes nat34EkRaw.toList
-    let a2 := VerifiedLibraries.Common.clampScalarBytes nat34SrkRaw.toList
-    let L := VerifiedLibraries.Common.edOrderL
-    let r1 := VerifiedLibraries.Common.leBytesToNat a1 % L
-    let r2 := VerifiedLibraries.Common.leBytesToNat a2 % L
-    let f1 := if 2 * r1 ≤ L then r1 else L - r1
-    let f2 := if 2 * r2 ≤ L then r2 else L - r2
-    f1 ≠ f2 := by
-  decide
+/-- Fold a residue `r < edOrderL` into `[0, (edOrderL - 1) / 2]` so opposite Edwards points
+share one canonical representative. -/
+@[expose] def foldHalf (r : Nat) : Nat :=
+  if 2 * r ≤ VerifiedLibraries.Common.edOrderL then r
+  else VerifiedLibraries.Common.edOrderL - r
 
-private theorem edToMontU_edNatSmul_fold {n : Nat}
-    (hord : LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-      VerifiedLibraries.Common.edOrderL VerifiedLibraries.Common.edBasepoint =
-      VerifiedLibraries.Common.edZero)
-    (hlt : n < VerifiedLibraries.Common.edOrderL) :
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational.edToMontU
-      (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul n
-        VerifiedLibraries.Common.edBasepoint) =
-    LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational.edToMontU
-      (LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards.edNatSmul
-        (if 2 * n ≤ VerifiedLibraries.Common.edOrderL then n
-         else VerifiedLibraries.Common.edOrderL - n)
-        VerifiedLibraries.Common.edBasepoint) := by
+/-- Pure Curve25519 subgroup injectivity: equal X25519 public keys derived from clamped 32-byte
+raw secrets `a1, a2` imply equal folded scalar residues `foldHalf (clampScalar aᵢ % edOrderL)`. -/
+theorem foldHalf_eq_of_pubKey_eq {a1 a2 : List.Vector (BitVec 8) 32}
+    (heq : realPEParams.C.pubKey (clampScalar a1) = realPEParams.C.pubKey (clampScalar a2)) :
+    foldHalf (VerifiedLibraries.Common.clampScalar a1.toList % VerifiedLibraries.Common.edOrderL) =
+      foldHalf (VerifiedLibraries.Common.clampScalar a2.toList % VerifiedLibraries.Common.edOrderL) := by
   open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards in
   open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational in
-  by_cases h : 2 * n ≤ VerifiedLibraries.Common.edOrderL
-  · simp [h]
-  · simp only [h, ↓reduceIte]
-    have hP := edOnCurve_edBasepoint
-    have hm_on := edOnCurve_edNatSmul (VerifiedLibraries.Common.edOrderL - n) hP
-    have hsum : VerifiedLibraries.Common.edAdd
-        (edNatSmul n VerifiedLibraries.Common.edBasepoint)
-        (edNatSmul (VerifiedLibraries.Common.edOrderL - n)
-          VerifiedLibraries.Common.edBasepoint) = VerifiedLibraries.Common.edZero := by
-      rw [← edNatSmul_add n (VerifiedLibraries.Common.edOrderL - n) hP,
-          Nat.add_sub_of_le (Nat.le_of_lt hlt), hord]
-    have hneg_eq :
-        edNatSmul n VerifiedLibraries.Common.edBasepoint =
-        VerifiedLibraries.Common.edNeg
-          (edNatSmul (VerifiedLibraries.Common.edOrderL - n)
-            VerifiedLibraries.Common.edBasepoint) := by
+  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec in
+  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder in
+  have hbytes : x25519Pubkey a1.toList = x25519Pubkey a2.toList := by
+    have h1 := LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq a1
+    have h2 := LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq a2
+    have hv : (x25519PubFromSecretRef a1).toList = (x25519PubFromSecretRef a2).toList := by
+      rw [← h1, ← h2]; exact congrArg List.Vector.toList heq
+    unfold x25519PubFromSecretRef at hv; exact hv
+  have hP := edOnCurve_edBasepoint
+  have hordB : edNatSmul VerifiedLibraries.Common.edOrderL VerifiedLibraries.Common.edBasepoint =
+      VerifiedLibraries.Common.edZero := edNatSmul_edOrderL_edBasepoint
+  have hu_eq :
+      edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar a1.toList)
+        VerifiedLibraries.Common.edBasepoint) =
+      edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar a2.toList)
+        VerifiedLibraries.Common.edBasepoint) := by
+    rw [x25519Pubkey_eq_edNatSmul, x25519Pubkey_eq_edNatSmul] at hbytes
+    have hp_lt : VerifiedLibraries.Common.p25519 < 256 ^ 32 := by
+      unfold VerifiedLibraries.Common.p25519; decide +kernel
+    have hinj := congrArg VerifiedLibraries.Common.leBytesToNat hbytes
+    rwa [leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans (edToMontU_lt _) hp_lt),
+         leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans (edToMontU_lt _) hp_lt)] at hinj
+  have hfold : ∀ {n : Nat}, n < VerifiedLibraries.Common.edOrderL →
+      edToMontU (edNatSmul n VerifiedLibraries.Common.edBasepoint) =
+        edToMontU (edNatSmul (foldHalf n) VerifiedLibraries.Common.edBasepoint) := fun {n} hlt => by
+    unfold foldHalf; split
+    · rfl
+    · have hm_on := edOnCurve_edNatSmul (VerifiedLibraries.Common.edOrderL - n) hP
+      have hsum : VerifiedLibraries.Common.edAdd (edNatSmul n VerifiedLibraries.Common.edBasepoint)
+          (edNatSmul (VerifiedLibraries.Common.edOrderL - n) VerifiedLibraries.Common.edBasepoint) =
+          VerifiedLibraries.Common.edZero := by
+        rw [← edNatSmul_add n _ hP, Nat.add_sub_of_le (Nat.le_of_lt hlt), hordB]
       have h1 := congrArg (fun Q => VerifiedLibraries.Common.edAdd Q
-        (VerifiedLibraries.Common.edNeg
-          (edNatSmul (VerifiedLibraries.Common.edOrderL - n)
-            VerifiedLibraries.Common.edBasepoint))) hsum
-      have hn_on := edOnCurve_edNatSmul n hP
-      have hneg_on := edOnCurve_edNeg hm_on
-      rw [edAdd_assoc hn_on hm_on hneg_on, edAdd_edNeg_self hm_on,
-          edAdd_edZero hn_on, edZero_edAdd hneg_on] at h1
-      exact h1
-    rw [hneg_eq, edToMontU_edNeg]
+        (VerifiedLibraries.Common.edNeg (edNatSmul (VerifiedLibraries.Common.edOrderL - n)
+          VerifiedLibraries.Common.edBasepoint))) hsum
+      rw [edAdd_assoc (edOnCurve_edNatSmul n hP) hm_on (edOnCurve_edNeg hm_on),
+          edAdd_edNeg_self hm_on, edAdd_edZero (edOnCurve_edNatSmul n hP),
+          edZero_edAdd (edOnCurve_edNeg hm_on)] at h1
+      rw [h1, edToMontU_edNeg]
+  have hhalf_eq : 2 * ((VerifiedLibraries.Common.edOrderL - 1) / 2) =
+      VerifiedLibraries.Common.edOrderL - 1 := by
+    unfold VerifiedLibraries.Common.edOrderL; decide +kernel
+  have hle : ∀ {r : Nat}, r < VerifiedLibraries.Common.edOrderL →
+      foldHalf r ≤ (VerifiedLibraries.Common.edOrderL - 1) / 2 := fun {r} hr => by
+    unfold foldHalf; split <;> omega
+  have hr1 := Nat.mod_lt (VerifiedLibraries.Common.clampScalar a1.toList) edOrderL_pos
+  have hr2 := Nat.mod_lt (VerifiedLibraries.Common.clampScalar a2.toList) edOrderL_pos
+  have hf1_le := hle hr1; have hf2_le := hle hr2
+  have hL256 := edOrderL_lt_two_pow_256
+  rw [← edNatSmul_mod_edOrderL_edBasepoint (VerifiedLibraries.Common.clampScalar a1.toList),
+      ← edNatSmul_mod_edOrderL_edBasepoint (VerifiedLibraries.Common.clampScalar a2.toList),
+      hfold hr1, hfold hr2,
+      ← edSmul_eq_edNatSmul (by omega : foldHalf _ < 2 ^ 256) hP,
+      ← edSmul_eq_edNatSmul (by omega : foldHalf _ < 2 ^ 256) hP] at hu_eq
+  exact (edToMontU_edSmul_edBasepoint_eq_iff hf1_le hf2_le).mp hu_eq
+
+private theorem nat34_foldHalf_ne :
+    foldHalf (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % VerifiedLibraries.Common.edOrderL) ≠
+      foldHalf (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % VerifiedLibraries.Common.edOrderL) := by
+  decide
 
 /-- The ephemeral base key (`0^32`) and sending ratchet key (`0x08 ‖ 0^31`) derive distinct
 serialized X25519 public keys (pure Curve25519 subgroup algebra, zero scalar-mul evaluation). -/
 theorem nat34_ek_ne_srk :
     (keyPairOf realPEParams.C nat34EkRaw).publicKey.serialize ≠
-      (keyPairOf realPEParams.C nat34SrkRaw).publicKey.serialize := by
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec in
-  open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder in
-  intro hser
-  have hbytes : x25519Pubkey nat34EkRaw.toList = x25519Pubkey nat34SrkRaw.toList := by
-    have htail := List.cons.inj hser
-    have h1 := LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq nat34EkRaw
-    have h2 := LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref.x25519PubFromSecretRef_clampScalar_eq nat34SrkRaw
-    have hv : (x25519PubFromSecretRef nat34EkRaw).toList = (x25519PubFromSecretRef nat34SrkRaw).toList := by
-      rw [← h1, ← h2]
-      exact htail.2
-    unfold x25519PubFromSecretRef at hv
-    exact hv
-  have hordB : edNatSmul VerifiedLibraries.Common.edOrderL
-      VerifiedLibraries.Common.edBasepoint = VerifiedLibraries.Common.edZero :=
-    edNatSmul_edOrderL_edBasepoint
-  have hu_eq :
-      edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList)
-        VerifiedLibraries.Common.edBasepoint) =
-      edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList)
-        VerifiedLibraries.Common.edBasepoint) := by
-    rw [x25519Pubkey_eq_edNatSmul, x25519Pubkey_eq_edNatSmul] at hbytes
-    have h1_lt :
-        edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList)
-          VerifiedLibraries.Common.edBasepoint) < 256 ^ 32 :=
-      Nat.lt_trans (edToMontU_lt _) (by unfold VerifiedLibraries.Common.p25519; decide +kernel)
-    have h2_lt :
-        edToMontU (edNatSmul (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList)
-          VerifiedLibraries.Common.edBasepoint) < 256 ^ 32 :=
-      Nat.lt_trans (edToMontU_lt _) (by unfold VerifiedLibraries.Common.p25519; decide +kernel)
-    have hinj := congrArg VerifiedLibraries.Common.leBytesToNat hbytes
-    rwa [leBytesToNat_natToLeBytes_of_lt h1_lt, leBytesToNat_natToLeBytes_of_lt h2_lt] at hinj
-  set L := VerifiedLibraries.Common.edOrderL
-  have hLpos : 0 < L := edOrderL_pos
-  have hr1 : VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L < L := Nat.mod_lt _ hLpos
-  have hr2 : VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L < L := Nat.mod_lt _ hLpos
-  have hhalf_eq : 2 * ((L - 1) / 2) = L - 1 := by unfold L VerifiedLibraries.Common.edOrderL; decide +kernel
-  have hf1_le : (if 2 * (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L) ≤ L
-      then VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L
-      else L - VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L) ≤ (L - 1) / 2 := by
-    split <;> omega
-  have hf2_le : (if 2 * (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L) ≤ L
-      then VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L
-      else L - VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L) ≤ (L - 1) / 2 := by
-    split <;> omega
-  have hP := edOnCurve_edBasepoint
-  have hL256 : L < 2 ^ 256 := edOrderL_lt_two_pow_256
-  have hf1_lt256 : (if 2 * (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L) ≤ L
-      then VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L
-      else L - VerifiedLibraries.Common.clampScalar nat34EkRaw.toList % L) < 2 ^ 256 := by omega
-  have hf2_lt256 : (if 2 * (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L) ≤ L
-      then VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L
-      else L - VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList % L) < 2 ^ 256 := by omega
-  rw [← edNatSmul_mod_edOrderL_edBasepoint (VerifiedLibraries.Common.clampScalar nat34EkRaw.toList),
-      ← edNatSmul_mod_edOrderL_edBasepoint (VerifiedLibraries.Common.clampScalar nat34SrkRaw.toList),
-      edToMontU_edNatSmul_fold hordB hr1,
-      edToMontU_edNatSmul_fold hordB hr2,
-      ← edSmul_eq_edNatSmul hf1_lt256 hP,
-      ← edSmul_eq_edNatSmul hf2_lt256 hP] at hu_eq
-  have heq := (edToMontU_edSmul_edBasepoint_eq_iff hf1_le hf2_le).mp hu_eq
-  exact nat34_foldHalf_ne heq
+      (keyPairOf realPEParams.C nat34SrkRaw).publicKey.serialize := fun hser =>
+  nat34_foldHalf_ne (foldHalf_eq_of_pubKey_eq (List.Vector.eq _ _ (List.cons.inj hser).2))
 
 /-- Two `SessionRecordStructure` encodings that share every field except non-empty equal-length
 `aliceBaseKey` bytes are unequal whenever those `aliceBaseKey` bytes differ. -/
@@ -539,55 +509,51 @@ theorem encodeRecordUnderExtras_aliceBaseKey_ne {x : RecordExtras} {g : CryptoGa
   simp only [bytesField, lenField, hne1, hne2, ↓reduceIte, hl] at h11
   exact hdiff (List.append_cancel_left h11)
 
-/-- Clean `initiateState` succeeds on `(natBundleBInit, nat34Tape)` with `x.aliceBaseKey` equal to the
-ephemeral base key `nat34EkRaw`'s serialized public key. -/
-theorem nat34_initiateState_some :
+private theorem initiateState_some_aliceBaseKey_abstract
+    (X : UnreachedPqxdhPrimitives) (W : CryptoVerification.E2E.PEParams)
+    (meA meB : LocalIdentity) (kb : CryptoVerification.E2E.ResponderPreKeySecrets)
+    (spkSig klrSig : List.Vector (BitVec 8) 64)
+    (tInit : List.Vector (BitVec 8) initiateTapeLen)
+    (ekRaw : List.Vector (BitVec 8) 32)
+    (hXnz : ∀ a b, W.C.X (clampScalar a) (W.C.pubKey (clampScalar b)) ≠
+      List.Vector.replicate 32 0#8)
+    (hopk : kb.opk = none)
+    (htake : tInit.toList.take 32 = ekRaw.toList)
+    (hspk : (modelPrims X W).sigVerify
+      (vecU8 (honestBundle W.C meB kb spkSig klrSig).idPub)
+      (SignalPqxdh.encodeEC (vecU8 (honestBundle W.C meB kb spkSig klrSig).spkPub))
+      (vecU8 (honestBundle W.C meB kb spkSig klrSig).spkSig) = true)
+    (hkpk : (modelPrims X W).sigVerify
+      (vecU8 (honestBundle W.C meB kb spkSig klrSig).idPub)
+      (SignalPqxdh.encodeKEM (vecU8 (honestBundle W.C meB kb spkSig klrSig).kpkPub))
+      (vecU8 (honestBundle W.C meB kb spkSig klrSig).kpkSig) = true) :
+    let bundleB := honestBundle W.C meB kb spkSig klrSig
     ∃ (x : RecordExtras) (g : CryptoGames.LibsignalSession.GhostState Bytes),
-      initiateState natXInit realPEParams .A natMeA natBundleBInit nat34Tape = some (x, g) ∧
-      x.aliceBaseKey = (keyPairOf realPEParams.C nat34EkRaw).publicKey.serialize := by
-  have hsigs : natBundleBInit.signaturesVerify natXInit realPEParams = true := by
-    have hik_pk : vecU8 (keyPairOf realPEParams.C natMeB.idPriv).publicKey.bytes =
-        natXInit.sigPkGen (vecU8 natMeB.idPriv) := by
-      change vecU8 (x25519PubFromSecretRef (clampScalar natMeB.idPriv)) =
-        vecU8 (x25519PubFromSecretRef (clampScalar (u8Vec 32 (vecU8 natMeB.idPriv))))
-      rw [CryptoVerification.E2E.u8Vec_vecU8]
-    unfold PreKeyBundleFields.signaturesVerify
-    rw [Bool.and_eq_true]
-    dsimp only [natBundleBInit, honestBundle, natKB, natSpkSigInit, natKlrSigInit, initiateInput]
-    rw [vecU8_realXeddsaSignVec, vecU8_realXeddsaSignVec, hik_pk]
-    have hec : SignalPqxdh.encodeEC (vecU8 (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) =
-        toU8 (djbKey (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) := rfl
-    have hkem : SignalPqxdh.encodeKEM (vecU8 natKlrPub) = toU8 (kyberKey natKlrPub) := rfl
-    rw [hec, hkem]
-    exact ⟨Computational.Proofs.LibsignalCli.ConcreteX25519Prims.realXeddsaSign_correct _ _ _ _,
-           Computational.Proofs.LibsignalCli.ConcreteX25519Prims.realXeddsaSign_correct _ _ _ _⟩
+      initiateState X W .A meA bundleB tInit = some (x, g) ∧
+      x.aliceBaseKey = (keyPairOf W.C ekRaw).publicKey.serialize := by
+  intro bundleB
   have hIK_ex : ∃ dk hdr,
-      SignalPqxdh.Model.initiateKeys (modelPrims natXInit realPEParams)
-        (initiateInput realPEParams natMeA natBundleBInit nat34Tape) = some (dk, hdr) ∧
-      u8Vec 32 hdr.ekAPk = (keyPairOf realPEParams.C nat34EkRaw).publicKey.bytes := by
-    set P := modelPrims natXInit realPEParams
-    set inp := initiateInput realPEParams natMeA natBundleBInit nat34Tape
-    have hsigs' := (Bool.and_eq_true _ _).mp hsigs
-    have hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB)
-        inp.bundle.spkSig = true := hsigs'.1
-    have hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB)
-        inp.bundle.pqspkSig = true := hsigs'.2
+      SignalPqxdh.Model.initiateKeys (modelPrims X W)
+        (initiateInput W meA bundleB tInit) = some (dk, hdr) ∧
+      u8Vec 32 hdr.ekAPk = (keyPairOf W.C ekRaw).publicKey.bytes := by
+    set P := modelPrims X W
+    set inp := initiateInput W meA bundleB tInit
     have henc : P.kemEncaps inp.bundle.pqspkB inp.kemCoins =
-        some (vecU8 (realPEParams.Q.encaps natKlrPub (initiateKemCoins nat34Tape)).2,
-              vecU8 (realPEParams.Q.encaps natKlrPub (initiateKemCoins nat34Tape)).1) := by
-      dsimp only [P, inp, initiateInput, natBundleBInit, honestBundle, natKB, modelPrims,
+        some (vecU8 (W.Q.encaps kb.kpkPub (initiateKemCoins tInit)).2,
+              vecU8 (W.Q.encaps kb.kpkPub (initiateKemCoins tInit)).1) := by
+      dsimp only [P, inp, initiateInput, bundleB, honestBundle, modelPrims,
         CryptoVerification.E2E.blockLevelPrims]
       simp only [CryptoVerification.E2E.vecU8_length, SignalPqxdh.kyberPkLen,
         beq_self_eq_true, ↓reduceIte, CryptoVerification.E2E.u8Vec_vecU8]
     have hnz : ∀ (a : List UInt8) (b : List.Vector (BitVec 8) 32),
-        (P.x25519 a (vecU8 (realPEParams.C.pubKey (clampScalar b))) !=
+        (P.x25519 a (vecU8 (W.C.pubKey (clampScalar b))) !=
           List.replicate 32 0) = true := by
       intro a b
       apply bne_iff_ne.mpr
       intro h0
-      have h1 : P.x25519 a (vecU8 (realPEParams.C.pubKey (clampScalar b))) =
-          vecU8 (realPEParams.C.X (clampScalar (u8Vec 32 a))
-            (realPEParams.C.pubKey (clampScalar b))) := by
+      have h1 : P.x25519 a (vecU8 (W.C.pubKey (clampScalar b))) =
+          vecU8 (W.C.X (clampScalar (u8Vec 32 a))
+            (W.C.pubKey (clampScalar b))) := by
         dsimp only [P, modelPrims, CryptoVerification.E2E.blockLevelPrims]
         rw [CryptoVerification.E2E.u8Vec_vecU8]
       rw [h1] at h0
@@ -597,47 +563,92 @@ theorem nat34_initiateState_some :
         rw [← hrep, CryptoVerification.E2E.u8Vec_vecU8]
       have hv := congrArg (u8Vec 32) h0
       rw [CryptoVerification.E2E.u8Vec_vecU8, h0'] at hv
-      exact realCrypto_x25519_ne_zero (u8Vec 32 a) b hv
+      exact hXnz (u8Vec 32 a) b hv
     have hdh1 : (P.x25519 inp.ikASk inp.bundle.spkB != List.replicate 32 0) = true :=
-      hnz inp.ikASk natSpkPriv
+      hnz inp.ikASk kb.spkPriv
     have hdh2 : (P.x25519 inp.ekASk inp.bundle.ikB != List.replicate 32 0) = true :=
-      hnz inp.ekASk natMeB.idPriv
+      hnz inp.ekASk meB.idPriv
     have hdh3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true :=
-      hnz inp.ekASk natSpkPriv
+      hnz inp.ekASk kb.spkPriv
+    have hopkB : inp.bundle.opkB? = none := by
+      simp [inp, initiateInput, bundleB, honestBundle, hopk]
+    have hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB)
+        inp.bundle.spkSig = true := hspk
+    have hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB)
+        inp.bundle.pqspkSig = true := hkpk
     unfold SignalPqxdh.Model.initiateKeys
     simp only [bind, Option.bind, guard, Pure.pure, hsig1, hsig2, henc, hdh1, hdh2, hdh3,
-      ↓reduceIte, show inp.trustedPeer = true from rfl,
-      show SignalPqxdh.dhOptNonZero (Option.map (fun x => P.x25519 inp.ekASk x.2)
-        inp.bundle.opkB?) = true from rfl]
+      ↓reduceIte, show inp.trustedPeer = true from rfl, hopkB, Option.map_none,
+      SignalPqxdh.dhOptNonZero]
     refine ⟨_, _, rfl, ?_⟩
     dsimp only [P, inp, initiateInput, modelPrims, CryptoVerification.E2E.blockLevelPrims,
       keyPairOf]
     rw [CryptoVerification.E2E.u8Vec_vecU8]
-    have htake32 : u8Vec 32 (toU8 (nat34Tape.toList.take 32)) = nat34EkRaw := by
-      rw [show nat34Tape.toList.take 32 = nat34EkRaw.toList by decide]
-      exact CryptoVerification.E2E.u8Vec_vecU8 nat34EkRaw
+    have htake32 : u8Vec 32 (toU8 (tInit.toList.take 32)) = ekRaw := by
+      rw [htake]
+      exact CryptoVerification.E2E.u8Vec_vecU8 ekRaw
     rw [htake32]
   obtain ⟨dk, hdr, hIK, hek⟩ := hIK_ex
   set rk0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey)
   set ck0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey)
   set pqr0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.pqrKey)
-  set coinsA := CryptoGames.HKDF.bytesToKey32 ((nat34Tape.toList.drop 160).take 32)
-  set idA_key : IdentityKey := ⟨(keyPairOf realPEParams.C natMeA.idPriv).publicKey⟩
-  set idB_key : IdentityKey := ⟨⟨natBundleBInit.idPub⟩⟩
+  set coinsA := CryptoGames.HKDF.bytesToKey32 ((tInit.toList.drop 160).take 32)
+  set idA_key : IdentityKey := ⟨(keyPairOf W.C meA.idPriv).publicKey⟩
+  set idB_key : IdentityKey := ⟨⟨bundleB.idPub⟩⟩
   have hInitSess :
-      ∃ st, CryptoGames.LibsignalSession.initializeInitiatorSession realPEParams.C
-        (pqxdhSpqrSession realPEParams) idA_key idB_key ⟨natBundleBInit.spkPub⟩
+      ∃ st, CryptoGames.LibsignalSession.initializeInitiatorSession W.C
+        (pqxdhSpqrSession W) idA_key idB_key ⟨bundleB.spkPub⟩
         rk0 ck0 pqr0 coinsA = .ok st := by
     dsimp only [CryptoGames.LibsignalSession.initializeInitiatorSession, KeyPair.generate,
-      natBundleBInit, honestBundle, natKB, keyPairOf]
-    rw [CryptoVerification.E2E.rootCreateChain_honest realPEParams.C
-      realCrypto_x25519_ne_zero rk0 (CryptoGames.Ratchet.keyToBytesVec32 coinsA) natSpkPriv]
+      bundleB, honestBundle, keyPairOf]
+    rw [CryptoVerification.E2E.rootCreateChain_honest W.C
+      hXnz rk0 (CryptoGames.Ratchet.keyToBytesVec32 coinsA) kb.spkPriv]
     exact ⟨_, rfl⟩
   obtain ⟨st, hst⟩ := hInitSess
-  refine ⟨initiatorRecordExtras natMeA natBundleBInit ⟨u8Vec 32 hdr.ekAPk⟩ (u8Vec 1568 hdr.kemCt),
+  refine ⟨initiatorRecordExtras meA bundleB ⟨u8Vec 32 hdr.ekAPk⟩ (u8Vec 1568 hdr.kemCt),
     ⟨.A, st.setUnacknowledgedPreKeyMessage, 0, [0]⟩, ?_, ?_⟩
   · unfold initiateState; rw [hIK]; dsimp only; rw [hst]
   · dsimp only [initiatorRecordExtras]; rw [hek]
+
+/-- Clean `initiateState` succeeds on `(natBundleBInit, nat34Tape)` with `x.aliceBaseKey` equal to the
+ephemeral base key `nat34EkRaw`'s serialized public key. -/
+theorem nat34_initiateState_some :
+    ∃ (x : RecordExtras) (g : CryptoGames.LibsignalSession.GhostState Bytes),
+      initiateState natXInit realPEParams .A natMeA natBundleBInit nat34Tape = some (x, g) ∧
+      x.aliceBaseKey = (keyPairOf realPEParams.C nat34EkRaw).publicKey.serialize := by
+  have hspk : (modelPrims natXInit realPEParams).sigVerify
+      (vecU8 natBundleBInit.idPub)
+      (SignalPqxdh.encodeEC (vecU8 natBundleBInit.spkPub))
+      (vecU8 natBundleBInit.spkSig) = true := by
+    have hik_pk : vecU8 (keyPairOf realPEParams.C natMeB.idPriv).publicKey.bytes =
+        natXInit.sigPkGen (vecU8 natMeB.idPriv) := by
+      change vecU8 (x25519PubFromSecretRef (clampScalar natMeB.idPriv)) =
+        vecU8 (x25519PubFromSecretRef (clampScalar (u8Vec 32 (vecU8 natMeB.idPriv))))
+      rw [CryptoVerification.E2E.u8Vec_vecU8]
+    dsimp only [natBundleBInit, honestBundle, natKB, natSpkSigInit]
+    rw [vecU8_realXeddsaSignVec, hik_pk]
+    have hec : SignalPqxdh.encodeEC (vecU8 (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) =
+        toU8 (djbKey (keyPairOf realPEParams.C natSpkPriv).publicKey.bytes) := rfl
+    rw [hec]
+    exact Computational.Proofs.LibsignalCli.ConcreteX25519Prims.realXeddsaSign_correct _ _ _ _
+  exact initiateState_some_aliceBaseKey_abstract natXInit realPEParams natMeA natMeB natKB
+    natSpkSigInit natKlrSigInit nat34Tape nat34EkRaw realCrypto_x25519_ne_zero rfl
+    (by decide) hspk natBundleBInit_kpkSig_verifies
+
+private theorem pqInitModel_eq_some_of_initiateState
+    {X : UnreachedPqxdhPrimitives} {W : CryptoVerification.E2E.PEParams}
+    {st : PqParty} {p : CryptoGames.Party} {me : LocalIdentity}
+    {b : PreKeyBundleFields} {t : List.Vector (BitVec 8) initiateTapeLen}
+    {x : RecordExtras} {g : CryptoGames.LibsignalSession.GhostState Bytes}
+    (hpeer : st.peerId = none) (hp : st.party = p) (hme : st.me = me)
+    (hinit : initiateState X W p me b t = some (x, g)) :
+    pqInitModel X W st b t =
+      some (some ({ st with peerId := some ⟨⟨b.idPub⟩⟩, session := some (x, g) }, [])) := by
+  unfold pqInitModel PqParty.trusts
+  rw [hpeer, hp, hme]
+  dsimp only
+  rw [hinit]
+  rfl
 
 /-- If `fsBug` stores the Bug34 session record (identical to clean `(x, g)` except
 `aliceBaseKey := srk.publicKey.serialize`) at `sessionFile (partyAddress .B)`, then
@@ -656,13 +667,8 @@ theorem nat34_expected_ne_bug34 {x : RecordExtras}
         (pqInitModel natXInit realPEParams natStA0 natBundleBInit nat34Tape) := by
   intro heq
   have hmod : pqInitModel natXInit realPEParams natStA0 natBundleBInit nat34Tape =
-      some (some ({ natStA0 with peerId := some ⟨⟨natBundleBInit.idPub⟩⟩, session := some (x, g) }, [])) := by
-    unfold pqInitModel
-    have htr : natStA0.trusts ⟨⟨natBundleBInit.idPub⟩⟩ = true := rfl
-    rw [htr]
-    dsimp only [natStA0]
-    rw [hinit]
-    rfl
+      some (some ({ natStA0 with peerId := some ⟨⟨natBundleBInit.idPub⟩⟩, session := some (x, g) }, [])) :=
+    pqInitModel_eq_some_of_initiateState rfl rfl rfl hinit
   rw [hmod] at heq
   dsimp only [pqxdhExpectedOutcome, CryptoVerification.SignalSession.observe, Option.map] at heq
   injection heq with _ _ hfs_eq

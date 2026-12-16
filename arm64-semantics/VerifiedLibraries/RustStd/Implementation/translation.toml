@@ -1,4 +1,4 @@
-# Translation configuration for `VerifiedLibraries/RustStd/Implementation` (`rust-obj2lean`).
+# Translation configuration for `VerifiedLibraries/RustStd/Implementation` (`elf2lean`).
 
 obj_name = "rust_std"
 title = "`VerifiedLibraries/RustStd/Implementation`"
@@ -33,6 +33,96 @@ roots = [
   "_RNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmt",
   # `core::io::error::os_functions::OS_FUNCTIONS`
   "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONS",
+  # `core::unicode::unicode_data::*::lookup_slow` & `white_space::WHITESPACE_MAP`
+  "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data13cn_planes_0_311lookup_slow",
+  "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data15grapheme_extend11lookup_slow",
+  "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow",
+  "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data2cf11lookup_slow",
+  "_RNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data11white_space14WHITESPACE_MAP",
+  # `core::fmt::{<Formatter as Write>::write_char, <char as Display>::fmt, <u64/usize as LowerHex>::fmt}`
+  "_RNvXsb_NtCs2kXltWtc1W_4core3fmtNtB5_9FormatterNtB5_5Write10write_char",
+  "_RNvXsk_NtCs2kXltWtc1W_4core3fmtcNtB5_7Display3fmt",
+  "_RNvXs6_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8LowerHex3fmt",
+  # `core::str::{count::char_count_general_case, pattern::StrSearcher::new}`
+  "_RNvNtNtCs2kXltWtc1W_4core3str5count23char_count_general_case",
+  "_RNvMsu_NtNtCs2kXltWtc1W_4core3str7patternNtB5_11StrSearcher3new",
+  # `core::num::imp::dec2flt` (`f64::from_str`, Eisel-Lemire + `DecimalSeq`)
+  "_RNvXs2_NtNtCs2kXltWtc1W_4core3num11float_parsedNtNtNtB9_3str6traits7FromStr8from_str",
+  "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5parse12parse_number",
+  "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5table17POWER_OF_FIVE_128",
+  "_RNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seq17parse_decimal_seq",
+  "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq11right_shift",
+  "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq10left_shift",
+  "_RNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq5round",
+  # `core::num::imp::flt2dec` & `core::fmt::float` (shortest `f64` Display: Grisu3 + Dragonbox)
+  "_RNvXs7_NtNtCs2kXltWtc1W_4core3fmt5floatdNtB7_7Display3fmt",
+  "_RNvNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec17digits_to_dec_str",
+  "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu19format_shortest_opt",
+  "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu12CACHED_POW10",
+  "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon15format_shortest",
+  "_RNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon9mul_pow10",
+  "_RNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x4010mul_digits",
+  "_RNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x408mul_pow2",
+  # `core::str::count::do_count_chars`
+  "_RNvNtNtCs2kXltWtc1W_4core3str5count14do_count_chars",
+  # Primitive `core::fmt` `Display` / `Hex` / `Debug` formatters
+  "_RNvXsg_NtCs2kXltWtc1W_4core3fmtbNtB5_7Display3fmt",
+  "_RNvXse_NtNtNtCs2kXltWtc1W_4core3fmt3num3impxNtB9_7Display3fmt",
+  "_RNvXs9_NtNtNtCs2kXltWtc1W_4core3fmt3num3implNtB9_7Display3fmt",
+  "_RNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmt",
+  "_RNvXs3_NtNtNtCs2kXltWtc1W_4core3fmt3num3imptNtB9_7Display3fmt",
+  "_RNvXs4_NtNtNtCs2kXltWtc1W_4core3fmt3num3impsNtB9_7Display3fmt",
+  "_RNvXs8_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8UpperHex3fmt",
+  "_RNvXsw_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_8UpperHex3fmt",
+  "_RNvXsm_NtNtCs2kXltWtc1W_4core3fmt3numtNtB7_8LowerHex3fmt",
+  "_RNvXsh_NtCs2kXltWtc1W_4core3fmteNtB5_5Debug3fmt",
+  # `core::fmt::builders` (`DebugList` / `DebugMap` / `DebugSet`)
+  "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter10debug_list",
+  "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_map",
+  "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_set",
+  "_RNvMs5_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_9DebugList5entry",
+  "_RNvMs5_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_9DebugList6finish",
+  "_RNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet5entry",
+  "_RNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet6finish",
+  "_RNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5entry",
+  "_RNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap3key",
+  "_RNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5value",
+  "_RNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap6finish",
+]
+
+[[sysroot_objects]]
+crate = "alloc"
+roots = [
+  # `alloc::fmt::format::format_inner` (pulls local `<String as fmt::Write>`, `RawVecInner`, vtable)
+  "_RNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_inner",
+]
+
+[[sysroot_objects]]
+crate = "core"
+name = "core_cstr"
+roots = [
+  # `core::ffi::c_str::CStr::{to_str, from_bytes_with_nul}`
+  "_RNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr6to_str",
+  "_RNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul",
+]
+
+[[sysroot_objects]]
+crate = "alloc"
+name = "alloc_cstring"
+roots = [
+  # `alloc::ffi::c_str::CString::{_from_vec_unchecked, new::SpecNewImpl::spec_new_impl}`
+  "_RNvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB4_7CString19__from_vec_unchecked",
+  "_RNvXs0_NvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtBa_7CString3newReNtB5_11SpecNewImpl13spec_new_impl",
+  "_RNvXs_NvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB9_7CString3newRShNtB4_11SpecNewImpl13spec_new_impl",
+]
+
+[[sysroot_objects]]
+crate = "std_detect"
+roots = [
+  # `std_detect::detect::cache::{detect_and_initialize, CACHE}` & `<AtHwcap as From<AuxVec>>::from`
+  "_RNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache21detect_and_initialize",
+  "_RNvXNtNtNtCs8QWq7jKUpUa_10std_detect6detect2os7aarch64NtB2_7AtHwcapINtNtCs2kXltWtc1W_4core7convert4FromNtNtB4_6auxvec6AuxVecE4from",
+  "_RNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache5CACHE",
 ]
 
 [[sysroot_objects]]
@@ -83,6 +173,103 @@ crate = "panic_abort"
 roots = [
   # `__rustc::__rust_start_panic` (`libpanic_abort` -> `__rust_abort`)
   "_RNvCs1njKG4L9aB3_7___rustc18___rust_start_panic",
+]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_u128_div_rem"
+roots = [
+  # `compiler_builtins::int::specialized_div_rem::u128_div_rem`
+  "_RNvNtNtCs2CEOJDvxtsK_17compiler_builtins3int19specialized_div_rem12u128_div_rem",
+]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_udivti3"
+roots = [
+  "__udivti3",
+]
+
+[[sysroot_objects]]
+crate = "compiler_builtins"
+name = "cb_divti3"
+roots = [
+  "__divti3",
+]
+
+[[sysroot_objects]]
+crate = "core"
+name = "core_io_error"
+roots = [
+  # `core::io::error::{CustomOwner::drop, Custom::drop, Repr::new_custom, os_functions::{get_os_functions, set_functions_inner}}`
+  "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop",
+  "_RNvXs9_NtNtCs2kXltWtc1W_4core2io5errorNtB5_6CustomNtNtNtB9_3ops4drop4Drop4drop",
+  "_RNvMs0_NtNtNtCs2kXltWtc1W_4core2io5error4reprNtB5_4Repr10new_custom",
+  "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions16get_os_functions",
+  "_RNvNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions13set_functions19set_functions_inner",
+]
+
+[[sysroot_objects]]
+crate = "alloc"
+name = "alloc_io_error"
+roots = [
+  # `alloc::io::error::custom_owner_from_box` (pulls `drop_box_raw<dyn Error+Send+Sync>`, `drop_box_raw<Custom>`)
+  "_RNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box",
+]
+
+[[sysroot_objects]]
+crate = "std"
+name = "std_io_error"
+roots = [
+  # `std::io::error::Error::new::<&str>` (pulls `StringError` vtable & `drop_glue<StringError>`)
+  "_RINvMNtNtCshlmZ2E5RoO1_5alloc2io5errorNtNtNtCs2kXltWtc1W_4core2io5error5Error3newReECsiKaSbYLw9fL_3std",
+]
+
+[[sysroot_objects]]
+crate = "core"
+name = "core_fmt_extra"
+roots = [
+  # Primitive `core::fmt::num` `_fmt` helpers, `LowerHex` (`u8`, `u32`), & `Octal` (`u8`, `u16`, `u32`, `u64`/`usize`)
+  "_RNvMs0_NtNtNtCs2kXltWtc1W_4core3fmt3num3imph4__fmt",
+  "_RNvMs5_NtNtNtCs2kXltWtc1W_4core3fmt3num3impt4__fmt",
+  "_RNvMsa_NtNtNtCs2kXltWtc1W_4core3fmt3num3impm4__fmt",
+  "_RNvMsf_NtNtNtCs2kXltWtc1W_4core3fmt3num3impy4__fmt",
+  "_RNvXse_NtNtCs2kXltWtc1W_4core3fmt3numhNtB7_8LowerHex3fmt",
+  "_RNvXsu_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_8LowerHex3fmt",
+  "_RNvXsc_NtNtCs2kXltWtc1W_4core3fmt3numhNtB7_5Octal3fmt",
+  "_RNvXsk_NtNtCs2kXltWtc1W_4core3fmt3numtNtB7_5Octal3fmt",
+  "_RNvXss_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_5Octal3fmt",
+  "_RNvXs4_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_5Octal3fmt",
+]
+
+[[sysroot_objects]]
+crate = "std"
+name = "std_fs_env_io"
+roots = [
+  # `std::sys::sync::{Mutex::lock_contended, RwLock::read_contended, RwLock::wake_writer_or_readers}`
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync6rwlock5futexNtB2_6RwLock14read_contended",
+  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync6rwlock5futexNtB2_6RwLock22wake_writer_or_readers",
+  # `std::sys::env::unix::getenv`
+  "_RNvNtNtNtCsiKaSbYLw9fL_3std3sys3env4unix6getenv",
+  # `std::os::fd::OwnedFd`/`BorrowedFd::try_clone_to_owned` & `std::fs::{File, OpenOptions}`
+  "_RNvMs0_NtNtNtCsiKaSbYLw9fL_3std2os2fd5ownedNtB5_10BorrowedFd18try_clone_to_owned",
+  "_RNvXsa_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Read4read",
+  "_RNvXsa_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Read13read_vectored",
+  "_RNvXsc_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Seek4seek",
+  "_RNvMs2_NtCsiKaSbYLw9fL_3std2fsNtB5_4File8metadata",
+  "_RNvMsj_NtCsiKaSbYLw9fL_3std2fsNtB5_11OpenOptions5__open",
+  # `std::io::stdio` additional `Stdout`/`Stdin`/`Stderr` `Write`/`Read` entry points
+  "_RNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE10write_coldBa_",
+  "_RNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write5write",
+  "_RNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write5write",
+  "_RNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write5write",
+  "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read4read",
+  "_RNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read13read_vectored",
+  "_RNvXs6_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_9StdinLockNtB7_4Read13read_vectored",
+  "_RNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_all",
+  "_RNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_all",
+  "_RNvNvNtNtCsiKaSbYLw9fL_3std2io5stdio6stderr8INSTANCE",
 ]
 
 # Disambiguate unreachable panic cleanup hook present in both `libpanic_abort` and `libpanic_unwind`.

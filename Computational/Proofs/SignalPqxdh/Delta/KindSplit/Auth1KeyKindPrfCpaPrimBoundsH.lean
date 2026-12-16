@@ -181,59 +181,6 @@ theorem prfHmac1KeyKindProgH_primBounded (S : Setup) (b : QueryBudget)
     (fun _ => A.1.run) b.q_total (authAdv_gameBound S b A) x).mono
     (prfHmac1KeyKindProgH_q_prim S b)
 
-/-- Stage-1 structural primitive cap of the hoisted `cpa` program. -/
-theorem aeadCpa1KeyKindProgH_eval1_primBounded (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (AuthAdversary S) b) (x) :
-    ((aeadCpa1KeyKindProgH S b).eval1 (fun _ => A.1.run) x b.q_total false).IsQueryBoundP
-      (fun q => isPrimQuery₀ q = true) (primQueryBudget S b) := by
-  have hTot := aeadCpa1KeyKindProgH_q_prim S b
-  unfold _root_.ReductionDsl.TwoStageCostedReduction.totalQueries at hTot
-  refine ((aeadCpa1KeyKindProgH S b).eval1_queryBound (fun q => isPrimQuery₀ q = true)
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight authPrim_hw authPrim_hU
-    (fun _ => A.1.run) x b.q_total false).mono ?_
-  generalize (aeadCpa1KeyKindProgH S b).init.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qInit at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).handlePre.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qPre at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).handlePost.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qPost at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).chDone.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qDone at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).resume.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qRes at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).finish.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qFin at hTot ⊢
-  have hMaxH : qPre ≤ max qPre qPost := le_max_left _ _
-  have hMulH := Nat.mul_le_mul_left b.q_total hMaxH
-  have hMaxDR : qDone ≤ max qDone qRes := le_max_left _ _
-  omega
-
-/-- Stage-2 structural primitive cap of the hoisted `cpa` program (any stage-1 midpoint). -/
-theorem aeadCpa1KeyKindProgH_eval2_primBounded (S : Setup) (b : QueryBudget) (m) (y) :
-    ((aeadCpa1KeyKindProgH S b).eval2 m y b.q_total false).IsQueryBoundP
-      (fun q => isPrimQuery₀ q = true) (primQueryBudget S b) := by
-  have hTot := aeadCpa1KeyKindProgH_q_prim S b
-  unfold _root_.ReductionDsl.TwoStageCostedReduction.totalQueries at hTot
-  refine ((aeadCpa1KeyKindProgH S b).eval2_queryBound (fun q => isPrimQuery₀ q = true)
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight authPrim_hw authPrim_hU
-    m y b.q_total false).mono ?_
-  generalize (aeadCpa1KeyKindProgH S b).init.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qInit at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).handlePre.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qPre at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).handlePost.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qPost at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).chDone.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qDone at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).resume.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qRes at hTot ⊢
-  generalize (aeadCpa1KeyKindProgH S b).finish.queries
-    authPrimIfacePrimQueryWeight samplerZeroQueryWeight = qFin at hTot ⊢
-  have hMaxH : qPost ≤ max qPre qPost := le_max_right _ _
-  have hMulH := Nat.mul_le_mul_left b.q_total hMaxH
-  have hMaxDR : qRes ≤ max qDone qRes := le_max_right _ _
-  omega
-
 end
 
 end Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfCpaPrimBoundsH

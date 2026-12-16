@@ -50,6 +50,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
   Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono_left sepConj_elim_right
@@ -215,7 +216,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
         DirOwn m.Block a.preKeyStorePtr
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa') ∗ Frame ⊢ Out)
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa') ∗ Frame ⊢ Out)
     (hok : ∀ chOt' chLr' chOpk' pa' sa' (rOut : MachineRegs),
       (match kyberUsedOpt with
        | none => chOt' = chKpkOt ∧ chLr' = chKpkLr ∧ chOpk' = chOpk
@@ -246,7 +247,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
           DirOwn m.Block a.preKeyStorePtr
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk' ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗
+          openatCap ∗ fsEntries dqFs entries ∗
           MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa' sa' ∗ Frame)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
           ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out)) :
@@ -267,7 +268,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr ∗
         DirOwn m.Block a.preKeyStorePtr
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗
+        openatCap ∗ fsEntries dqFs entries ∗
         MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa sa ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out) := by
@@ -488,7 +489,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
                     (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
                   DirOwn m.Block a.preKeyStorePtr
                     (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
-                  fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+                  openatCap ∗ fsEntries dqFs entries ∗ Frame)
                 hpl hctx hm ha hsp0 hf_le (by omega) ht40 (by bv_omega) hstack_err
                 rfl rfl rfl rfl hw22_0544 rfl rfl rfl
                 (simdV10To15Eq_upd (simdV10To15Eq_upd f_simd))

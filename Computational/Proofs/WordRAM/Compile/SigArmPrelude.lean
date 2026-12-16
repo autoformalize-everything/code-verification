@@ -16,15 +16,12 @@ public import Computational.Proofs.WordRAM.Compile.NatRangeCutTac
 import Computational.Proofs.WordRAM.Compile.NatRangeCutSplit
 
 /-!
-# Shared setup for the `NatRange` SOK arms of the sig handler (`SigArmPrelude`)
-
-Untrusted. The numeric side conditions `SigArmHyp` shared by every arm of
-`sigKeyInd1KeyKindAtomicProg`'s handler, `bits` evaluations, and the leaf macros (`sig_wleaf`,
-`sig_wleaf3`, `sig_sexpr`, `sig_uclose`) used by the `sok_split` arm theorems in `SigArmsSmall`,
-`SigArmsSess` and `SigRoArmS`.
+# Shared setup for the `NatRange` `SOK` arms of the sig handler (`SigArmPrelude`)
 -/
 
 public section
+
+set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.SigArmPrelude
 
@@ -34,18 +31,15 @@ open Computational.Proofs.WordRAM.Compile.NatRangePq (pbW pqOpHooks)
 open Computational.Proofs.WordRAM.Compile.NatRangeUnif (Shp.unif Ty.maxW)
 open Computational.Proofs.WordRAM.Compile.NatRangeDispatch (AOK tlSig_mapQuery_inl
   tlSig_mapQuery_inr_inl tlSig_mapQuery_inr_inr)
-open _root_.ReductionDsl (Ty Expr Comp pqAtomicSig)
+open Computational.Proofs.WordRAM.Compile.NatRangeCut (SOK sok_of_aok)
+open _root_.ReductionDsl (Ty Comp pqAtomicSig)
 open _root_.SignalPqxdh (Setup QueryBudget)
-open _root_.SignalPqxdh.Costed (pqAtomicOps pqKeyIndCodec pqSigAndDdhIface PB)
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (wrapBase2 wrapSim2 genOpkGdh2B corruptB testB revealB registerGdhB revealSpkB)
-open Computational.Proofs.SignalPqxdh.AtomicLift (finSidToNatExpr)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (atomicRNoneE finPairToNatE finTripleToNatE initPayToNatE accPayToNatE)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK (KeyIndKFuels keyIndKFuelsOfBudget fgSessCtrTy)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (aop)
+open _root_.SignalPqxdh.Costed (pqAtomicOps pqSigAndDdhIface PB)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK
+  (keyIndKFuelsOfBudget)
 
-/-- Numeric side conditions shared by every sig arm. -/
-structure SigArmHyp (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Nat) (S : Setup) (b : QueryBudget)
-    (Bp Np Bk Nk δ Bm Nm Kio : Nat) : Prop where
+structure SigArmHyp (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Nat) (S : Setup)
+    (b : QueryBudget) (Bp Np Bk Nk δ Bm Nm Kio : Nat) : Prop where
   hn : Nm < 2 ^ w
   hw1 : 1 < 2 ^ w
   hm : ∀ x B B', B ≤ B' → cap x B ≤ cap x B'
@@ -56,10 +50,9 @@ structure SigArmHyp (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Na
   hNk : Nk + δ + 100000 ≤ Nm
   hBN : 2048 * Bm ≤ Nm
   hBk0 : 65536 ≤ Bk
-  /-- Uniform caps, for types whose blob widths are at most `65536` bytes (an unrestricted `∀ t`
-  is unsatisfiable: `ioCap (.pbytes n) W` grows with `n`). -/
   hCM : ∀ t, Ty.maxW pbW t ≤ 65536 → Caps w t (Shp.unif cap Bm Nm t)
-  hL : ∀ k, k ≤ Kio → MainSecurity.Fits w (Computational.Proofs.WordRAM.Compile.Interface.opFitsK * w * (k + 1))
+  hL : ∀ k, k ≤ Kio →
+    MainSecurity.Fits w (Computational.Proofs.WordRAM.Compile.Interface.opFitsK * w * (k + 1))
   hKio : 100 * Bm ≤ Kio
   hBA : B_A ≤ Bk
   hBkNk : Bk ≤ Nk
@@ -74,8 +67,10 @@ structure SigArmHyp (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Na
   hkOff : (keyIndKFuelsOfBudget S b).kOff ≤ Nk
   hkFg : (keyIndKFuelsOfBudget S b).kFg ≤ Nk
   hkAvl : (keyIndKFuelsOfBudget S b).kAvl ≤ Nk
-  hAvlH : Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlHeightCap (keyIndKFuelsOfBudget S b).kAvl ≤ Nk
-  hAvl512 : Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlHeightCap (keyIndKFuelsOfBudget S b).kAvl ≤ 512
+  hAvlH : Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlHeightCap
+    (keyIndKFuelsOfBudget S b).kAvl ≤ Nk
+  hAvl512 : Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlHeightCap
+    (keyIndKFuelsOfBudget S b).kAvl ≤ 512
   hbAvl : _root_.ReductionDsl.bits (keyIndKFuelsOfBudget S b).kAvl ≤ 256
   hbNp : _root_.ReductionDsl.bits Np ≤ Bk
   hbNk : _root_.ReductionDsl.bits Nk ≤ Bk
@@ -100,18 +95,10 @@ theorem bits1569 : _root_.ReductionDsl.bits 1569 = 11 := by decide
 theorem sigF_len : SignalPqxdh.F_X25519.length = 32 := by decide
 theorem fitB_unit' (x : Shp (S := pqAtomicSig) Ty.unit) : fitB Ty.unit x = 0 := rfl
 
-open Computational.Proofs.WordRAM.Compile.NatRangeCut (SOK sok_of_aok)
-open Computational.Proofs.SignalPqxdh.AtomicLift (embedTy mapComp tlSigDdhKeyInd)
-open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs (sig1KeyActiveStTy S1ARS)
-
-section
-variable (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Nat) (S : Setup) (b : QueryBudget)
-  (Bp Np Bk Nk δ Bm Nm Kio : Nat)
-  (enc : (b : pqAtomicSig.Base) → pqAtomicSig.den b → List Bool)
-  (A : Computational.Proofs.WordRAM.Compile.Interface.AnsPred pqSigAndDdhIface)
-
-theorem leaf_of_aok (hH : (pqOpHooks cap).Sound enc)
-    (hS : (genIfHooks pqSigAndDdhIface cap B_A).SmpSound enc)
+theorem leaf_of_aok {w : Nat} {cap : pqAtomicSig.Base → Nat → Nat} {B_A : Nat}
+    {enc : (b : pqAtomicSig.Base) → pqAtomicSig.den b → List Bool}
+    {A : Computational.Proofs.WordRAM.Compile.Interface.AnsPred pqSigAndDdhIface}
+    (hH : (pqOpHooks cap).Sound enc) (hS : (genIfHooks pqSigAndDdhIface cap B_A).SmpSound enc)
     (hA : (genIfHooks pqSigAndDdhIface cap B_A).AnsSound enc A)
     {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {ε : AEnv Γ}
     {c : Comp pqAtomicOps pqSigAndDdhIface Γ t} {U : Shp t}
@@ -119,32 +106,45 @@ theorem leaf_of_aok (hH : (pqOpHooks cap).Sound enc)
   sok_of_aok _ _ hH hS hA h.1 h.2
 
 macro "sig_uclose" h:ident cap:ident Bm:ident Nm:ident : tactic => `(tactic| (
-  unif_close $cap ($h).hm ($h).hCM $Bm $Nm ($h).hL [fitB, Shp.unif, Shp.zero, Shp.max, List.length_replicate, ReductionDsl.Ty.ioCap, ReductionDsl.AtomicSort.ioCap, ReductionDsl.AtomicBaseUnif.cost, ReductionDsl.AtomicBaseUnif.sort, ofB, Computational.Proofs.SignalPqxdh.AtomicLift.embedTy, bits32, PNat.val_ofNat, MainSecurity.Fits, ReductionDsl.PTag.cod, ReductionDsl.PB, PNat.add_coe, PNat.one_coe, Nat.add_eq, Nat.succ_eq_add_one, sigF_len, fitB_unit', SignalPqxdh.Costed.PB, bits1, bits2, bits4, bits8, bits16, bits64, bits96, bits128, bits160, bits192, bits224, bits256, bits512, bits33, bits1568, bits1569]))
+  unif_close $cap ($h).hm ($h).hCM $Bm $Nm ($h).hL [fitB, Shp.unif, Shp.zero, Shp.max,
+    List.length_replicate, ReductionDsl.Ty.ioCap, ReductionDsl.AtomicSort.ioCap,
+    ReductionDsl.AtomicBaseUnif.cost, ReductionDsl.AtomicBaseUnif.sort, ofB,
+    Computational.Proofs.SignalPqxdh.AtomicLift.embedTy, bits32, PNat.val_ofNat,
+    MainSecurity.Fits, ReductionDsl.PTag.cod, ReductionDsl.PB, PNat.add_coe, PNat.one_coe,
+    Nat.add_eq, Nat.succ_eq_add_one, sigF_len, fitB_unit', SignalPqxdh.Costed.PB, bits1, bits2,
+    bits4, bits8, bits16, bits64, bits96, bits128, bits160, bits192, bits224, bits256, bits512,
+    bits33, bits1568, bits1569]))
+
 macro "sig_wleaf" h:ident cap:ident Bm:ident Nm:ident : tactic => `(tactic| (
-  apply leaf_of_aok (hH := by assumption) (hS := by assumption) (hA := by assumption)
-  unfold AOK
+  apply leaf_of_aok (hH := by assumption) (hS := by assumption) (hA := by assumption); unfold AOK
   try dsimp only [Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.gdhLift1Key]
   repeat erw [tlSig_mapQuery_inr_inl]
   repeat erw [tlSig_mapQuery_inr_inr]
   repeat erw [tlSig_mapQuery_inl]
   natr_go3l
   sig_uclose $h $cap $Bm $Nm))
+
 macro "sig_wleaf3" h:ident cap:ident Bm:ident Nm:ident : tactic => `(tactic| (
-  apply leaf_of_aok (hH := by assumption) (hS := by assumption) (hA := by assumption)
-  unfold AOK
+  apply leaf_of_aok (hH := by assumption) (hS := by assumption) (hA := by assumption); unfold AOK
   try dsimp only [Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.gdhLift1Key]
   repeat erw [tlSig_mapQuery_inr_inl]
   repeat erw [tlSig_mapQuery_inr_inr]
   repeat erw [tlSig_mapQuery_inl]
   try natr_go3l
-  try dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.exprRename, Computational.Proofs.SignalPqxdh.AtomicLift.liftRen, Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.ren1, Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1, Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren2]
-  try natr_go3l
-  sig_uclose $h $cap $Bm $Nm))
-macro "sig_sexpr" h:ident cap:ident Bm:ident Nm:ident : tactic => `(tactic| (
-  try simp only [Computational.Proofs.SignalPqxdh.AtomicLift.exprRename, Computational.Proofs.SignalPqxdh.AtomicLift.liftRen, Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.ren1, Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1]
+  try dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.exprRename,
+    Computational.Proofs.SignalPqxdh.AtomicLift.liftRen,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.ren1,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren2]
   try natr_go3l
   sig_uclose $h $cap $Bm $Nm))
 
-end
+macro "sig_sexpr" h:ident cap:ident Bm:ident Nm:ident : tactic => `(tactic| (
+  try simp only [Computational.Proofs.SignalPqxdh.AtomicLift.exprRename,
+    Computational.Proofs.SignalPqxdh.AtomicLift.liftRen,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.ren1,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1]
+  try natr_go3l
+  sig_uclose $h $cap $Bm $Nm))
 
 end Computational.Proofs.WordRAM.Compile.SigArmPrelude

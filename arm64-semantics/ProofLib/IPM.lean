@@ -9,17 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib.IPM.Core
-public import ProofLib.IPM.Memory
-public import ProofLib.IPM.Engine
-public import ProofLib.IPM.CoreOps
-public import ProofLib.IPM.Dsl
-public import ProofLib.IPM.Tactics
+public import ProofLib.IPM.CorePkg
+public import ProofLib.IPM.Arm64
+public meta import ProofLib.IPM.CorePkg
+public meta import ProofLib.IPM.Arm64
 
 /-!
 # Deterministic Iris Proof Mode Umbrella (`ProofLib.IPM`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
-- Re-exports the IPM core (`Core`, `Memory`, `Engine`, `CoreOps`), the structured keyword-clause
-  DSL (`Dsl`, `ipm <verb>`), and legacy `i*` tactics (`Tactics`) for backwards compatibility.
+- Re-exports the architecture-neutral IPM stack (`ProofLib.IPM.CorePkg`) together with the
+  AArch64 `AtomSep.SepProp` instantiation and registration (`ProofLib.IPM.Arm64`).
+  Architecture-neutral and non-ARM64 backends should import `ProofLib.IPM.CorePkg` directly.
 -/

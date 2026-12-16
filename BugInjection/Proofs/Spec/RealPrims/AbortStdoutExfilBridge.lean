@@ -97,13 +97,15 @@ theorem cliRunElf_eq_none_of_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
             exact hout_eq ▸ hmatch
           | step h1 _ =>
             have hrun : s.status = .Running := by cases h1 <;> assumption
-            rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+            rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
+              dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
         · exact False.elim hfalse
       | step hrun _ _ ih =>
         intro hst
         cases hst with
         | refl =>
-          rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+          rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
+            dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
         | step h1 hrest =>
           exact ih _ h1 hrest
     exact False.elim (hunmatched o (haux hruns hsteps))

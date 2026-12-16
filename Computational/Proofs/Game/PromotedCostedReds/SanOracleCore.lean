@@ -28,10 +28,11 @@ open Computational.Proofs.GameHop.CompDedup (afterCorrDedup countLe_dedupPrepend
 open CryptoGames (FSAEADScheme Party SMScheme)
 open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (GhostState Params PublicKey ShaCompress rootCreateChain)
+open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
+open CryptoGames.LibsignalSession (ChainKey GhostState Params PublicKey ShaCompress SignalMessage rootCreateChain)
 open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart lFS lFig8 ratchetKeyAdmissible)
 open CryptoGames.Ratchet.LibsignalSim (Fig8C Fig8St GhostChain SemHook SimCStateInv SimFig8C SimState fig8Clamp fsClampSim inReceiveOnlyEpoch onAcceptPure onAcceptPure_preserves_inv onAnswerPure onAnswerPure_preserves_inv semSendHook semSendHook_preserves_sC_inv simKDecryptFig8 simParseRecvC toGhost)
-open CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState chainSeedAt predictReceive)
+open CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState Kept chainSeedAt predictReceive)
 open CryptoGames.SM (RecvResult noAliceCorrWhileAliceBelowEpoch10 partyEnc)
 open CryptoGames.SM.Construction (Header)
 
@@ -45,8 +46,8 @@ section Sanitizer
 
 variable {Pt : Type} {ℓ : ℕ}
 
-@[expose] def sanRS (T : ℕ) (v : CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) :
-    CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256) :=
+@[expose] def sanRS (T : ℕ) (v : RatchetReceiverState (BitVec 256) (BitVec 256)) :
+    RatchetReceiverState (BitVec 256) (BitVec 256) :=
   { v with skippedKeys := v.skippedKeys.take T }
 
 /-- Enforces the ping-pong CKA state shape (`.pub` before a sending epoch, `.exp` before a
@@ -73,10 +74,8 @@ receiving epoch); acts as the identity under `Fig8CkaInv`. -/
   { fig with receive := fun st c => fig.receive (sanAt T lam c.1.1 st) c }
 
 @[expose] def fsSan {SS AD M C : Type} (T : ℕ)
-    (fs : FSAEADScheme (BitVec 256) SS
-      (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) AD M C) :
-    FSAEADScheme (BitVec 256) SS
-      (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256)) AD M C :=
+    (fs : FSAEADScheme (BitVec 256) SS (RatchetReceiverState (BitVec 256) (BitVec 256)) AD M C) :
+    FSAEADScheme (BitVec 256) SS (RatchetReceiverState (BitVec 256) (BitVec 256)) AD M C :=
   { fs with receive := fun v h c => fs.receive (sanRS T v) h c }
 
 @[expose] def fig8StTruncSkB (B_skip : ℕ) (st : Fig8St Pt) : Fig8St Pt :=
@@ -90,14 +89,14 @@ end Sanitizer
 section ClampedSeeds
 
 /-- `chainSeedAt` clamped to return `none` when more than `K` chain steps are needed. -/
-@[expose] def chainSeedAtB (K : ℕ) (F : ShaCompress) (ck : CryptoGames.LibsignalSession.ChainKey) (counter : BitVec 32) :
+@[expose] def chainSeedAtB (K : ℕ) (F : ShaCompress) (ck : ChainKey) (counter : BitVec 32) :
     Option (List (BitVec 8)) :=
   if K < counter.toNat - ck.index.toNat then none else chainSeedAt F ck counter
 
 @[expose] def snapshotMessageKeySeedB {PQ PQC : Type} (K : ℕ) (P : Params PQ PQC)
     (snaps : List (Party × ℕ × GhostState PQ))
     (Q : Party) (t : ℕ) (w : List (BitVec 8)) : Option (List (BitVec 8)) :=
-  match CryptoGames.LibsignalSession.SignalMessage.tryFrom P.codec w with
+  match SignalMessage.tryFrom P.codec w with
   | .error _ => none
   | .ok msg =>
     let Y := msg.senderRatchetKey
@@ -154,19 +153,21 @@ variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
   (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
   (lam : Pt)
 
+local notation "SimSt" => LibsignalToModularSchemeSimState PQ Pt ℓ
+
 abbrev figS (T : ℕ) :
     SMScheme (BitVec 256 × BitVec 256) (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ)
       (BitVec 256) (Fig8C Pt) :=
   fig8San T lam (lFig8 Dh encPt P.C P.codec ℓ encT
-    (fun R => if R == CryptoGames.Party.A then P.idA else P.idB) 25000 lam)
+    (fun R => if R == Party.A then P.idA else P.idB) 25000 lam)
 
 abbrev fsS (T : ℕ) :
-    FSAEADScheme (BitVec 256) (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-      (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
+    FSAEADScheme (BitVec 256) (RatchetSenderState (BitVec 256))
+      (RatchetReceiverState (BitVec 256) (BitVec 256))
       (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32) :=
-  fsSan T (lFS P.C P.codec ℓ encT (fun R => if R == CryptoGames.Party.A then P.idA else P.idB) 25000)
+  fsSan T (lFS P.C P.codec ℓ encT (fun R => if R == Party.A then P.idA else P.idB) 25000)
 
-@[expose] def evalCKS (T K B : ℕ) (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (Q : Party)
+@[expose] def evalCKS (T K B : ℕ) (sC : SimSt) (Q : Party)
     (w : List (BitVec 8)) (c c' : SimFig8C Pt) :
     Option (Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) :=
   (predictReceive (fig := fig8Clamp B (figS P Dh encPt encT lam T))
@@ -175,18 +176,17 @@ abbrev fsS (T : ℕ) :
 
 @[expose] def semFwdAnswerHookS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
-    (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
+    (sC : SimSt) (ex : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
     (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt) :
-    OracleComp T' (Option (RecvResult (Plain ℓ)) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) :=
+    OracleComp T' (Option (RecvResult (Plain ℓ)) × (SimSt × Ex)) :=
   let inT := sC.base.honest.any fun wc =>
     decide (wc.2 = c') && (sC.base.mir.inTransit Q.other wc.1).isSome
   (if inT then sh.onDl Q c' ex else sh.onIj Q c' ex) >>= fun (res, ex₁) =>
-    let sC₂ : LibsignalToModularSchemeSimState PQ Pt ℓ := match res with
+    let sC₂ : SimSt := match res with
       | some (.accepted _ _ _) =>
         { sC with
           kept := Function.update sC.kept Q
-            (CryptoGames.Ratchet.LibsignalSimC.Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) P Dh encPt encT lam T)
+            (Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) P Dh encPt encT lam T)
               (fs := fsS (ℓ := ℓ) P encT T) c' (sC.kept Q)) }
       | _ => sC
     let (rr, base') := onAnswerPure qep Q w isDel ci? Tpk pq' res sC.base
@@ -194,21 +194,20 @@ abbrev fsS (T : ℕ) :
 
 @[expose] def semResyncHookS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
-    (Q : Party) (w : List (BitVec 8)) (ci? : Option ℕ)
+    (sC : SimSt) (ex : Ex) (Q : Party) (w : List (BitVec 8)) (ci? : Option ℕ)
     (Tpk : PublicKey) (pq' : PQ) (c : SimFig8C Pt)
     (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) :
-    OracleComp T' (Option (RecvResult (Plain ℓ)) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) :=
+    OracleComp T' (Option (RecvResult (Plain ℓ)) × (SimSt × Ex)) :=
   match r with
   | none => return (some .rejected, (sC, ex))
   | some (t, i, (_, m')) => do
     let (res, ex₁) ← sh.onDl Q c ex
     match res with
     | some (.accepted _ _ _) =>
-      let sC₅ : LibsignalToModularSchemeSimState PQ Pt ℓ :=
+      let sC₅ : SimSt :=
         { sC with
           kept := Function.update sC.kept Q
-            (CryptoGames.Ratchet.LibsignalSimC.Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) P Dh encPt encT lam T)
+            (Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) P Dh encPt encT lam T)
               (fs := fsS (ℓ := ℓ) P encT T) c (sC.kept Q)) }
       let (rr, base') := onAcceptPure qep Q w true t i m' ci? Tpk pq' sC.base
       return (rr, ({ sC₅ with base := base' }, ex₁))
@@ -216,10 +215,9 @@ abbrev fsS (T : ℕ) :
 
 @[expose] def semFwdEvictHookS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
-    (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
+    (sC : SimSt) (ex : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
     (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt) :
-    OracleComp T' (Option (RecvResult (Plain ℓ)) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) :=
+    OracleComp T' (Option (RecvResult (Plain ℓ)) × (SimSt × Ex)) :=
   if isDel && !(sC.base.mir.safeInj 3) then do
     let ex₁ ← sh.onProbe Q c' ex
     return (some .rejected, (sC, ex₁))
@@ -228,11 +226,9 @@ abbrev fsS (T : ℕ) :
 
 @[expose] def semFwdHookS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep B : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
-    (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ)
-    (honestC : Option (SimFig8C Pt)) (c' : SimFig8C Pt) :
-    OracleComp T' (Option (RecvResult (Plain ℓ)) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) :=
+    (sC : SimSt) (ex : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
+    (Tpk : PublicKey) (pq' : PQ) (honestC : Option (SimFig8C Pt)) (c' : SimFig8C Pt) :
+    OracleComp T' (Option (RecvResult (Plain ℓ)) × (SimSt × Ex)) :=
   match honestC with
   | none => semFwdAnswerHookS P Dh encPt encT lam T sh qep sC ex Q w isDel ci? Tpk pq' c'
   | some c =>
@@ -248,9 +244,8 @@ abbrev fsS (T : ℕ) :
 
 @[expose] def semRecvHookS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep B : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex)
-    (Q : Party) (w : List (BitVec 8)) (isDel : Bool) :
-    OracleComp T' (Option (RecvResult (Plain ℓ)) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) := do
+    (sC : SimSt) (ex : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) :
+    OracleComp T' (Option (RecvResult (Plain ℓ)) × (SimSt × Ex)) := do
   let refuse :=
     sC.base.stopped || sC.base.mir.win ||
       (isDel && (sC.base.mir.inTransit Q.other w).isNone) ||
@@ -263,7 +258,7 @@ abbrev fsS (T : ℕ) :
     | none => return (some .rejected, (sC, ex))
     | some (pq', (i, (pk, (T?, lct)))) =>
       let honestC := (sC.base.honest.find? fun wc =>
-        wc.1 == w && CryptoGames.Party.senderOf wc.2.1.1 == Q.other).map (·.2)
+        wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2)
       let mkC (t : ℕ) (T : Option Pt) : SimFig8C Pt :=
         match honestC with
         | some c => if c.2.2.2 = lct.2.2 then c else ((t, T), lct)
@@ -273,8 +268,8 @@ abbrev fsS (T : ℕ) :
         let evicted := (honestC.map fun c => decide (c.1.1 ≠ sC.base.mir.epoch Q + 1)) == some true
         let saltEq := (honestC.map fun c => decide (c.2.2.2 = lct.2.2)) == some true
         let amb := inReceiveOnlyEpoch sC.base.mir Q ||
-          (Q == CryptoGames.Party.A && (sC.base.chains Q).any (·.key.isNone))
-        let sCAmb : LibsignalToModularSchemeSimState PQ Pt ℓ :=
+          (Q == Party.A && (sC.base.chains Q).any (·.key.isNone))
+        let sCAmb : SimSt :=
           { sC with base := if amb then { sC.base with amb := sC.base.amb + 1 } else sC.base }
         if evicted && saltEq then
           return (some .rejected, (sC, ex))
@@ -303,9 +298,8 @@ abbrev fsS (T : ℕ) :
 /-- Deduplicated corruption hook passing `fig8StTruncSkB B_skip fig8st` to `toGhost` while storing
 the untruncated `fig8st` in `Kept.ofSt`. -/
 @[expose] def semCorrHookTGB {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (sh : SemHook PQC Pt ℓ T' Ex) (B_skip : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex) (Q : Party) :
-    OracleComp T' (Option (GhostState PQ) × (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) := do
+    (sh : SemHook PQC Pt ℓ T' Ex) (B_skip : ℕ) (sC : SimSt) (ex : Ex) (Q : Party) :
+    OracleComp T' (Option (GhostState PQ) × (SimSt × Ex)) := do
   if sC.base.stopped || sC.base.mir.win || !(sC.base.mir.corrAllowed Q) ||
      inReceiveOnlyEpoch sC.base.mir Q || !(noAliceCorrWhileAliceBelowEpoch10 sC.base.mir Q) then
     return (none, (sC, ex))
@@ -315,19 +309,19 @@ the untruncated `fig8st` in `Kept.ofSt`. -/
     | none => return (none, (sC, ex₁))
     | some fig8st =>
       let chains' : Party → List GhostChain :=
-        if Q == CryptoGames.Party.B && sC.base.mir.epoch CryptoGames.Party.B == 0 then
+        if Q == Party.B && sC.base.mir.epoch Party.B == 0 then
           match fig8st.γ with
-          | .exp x => Function.update sC.base.chains CryptoGames.Party.A
-              ((sC.base.chains CryptoGames.Party.A).map fun g =>
+          | .exp x => Function.update sC.base.chains Party.A
+              ((sC.base.chains Party.A).map fun g =>
                 if g.key.isNone then { g with key := some (encT (Dh.dh x Dh.base)) } else g)
           | _ => sC.base.chains
         else sC.base.chains
       let base' : SimState PQ Pt ℓ :=
         { sC.base with mir := afterCorrDedup sC.base.mir Q, chains := chains' }
       let ghostOut := toGhost P { sC.base with chains := chains' } Q (fig8StTruncSkB B_skip fig8st)
-      let sC' : LibsignalToModularSchemeSimState PQ Pt ℓ :=
+      let sC' : SimSt :=
         { base := base'
-          kept := Function.update sC.kept Q (CryptoGames.Ratchet.LibsignalSimC.Kept.ofSt fig8st)
+          kept := Function.update sC.kept Q (Kept.ofSt fig8st)
           sent := sC.sent
           snaps := (Q, sC.base.mir.epoch Q, ghostOut) :: sC.snaps }
       return (some ghostOut, (sC', ex₁))
@@ -335,10 +329,10 @@ the untruncated `fig8st` in `Kept.ofSt`. -/
 @[expose] def semHandleHookDedupS {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T K B_skip : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (qep B : ℕ)
     (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex : Ex) :
+    (sC : SimSt) (ex : Ex) :
     OracleComp T'
       ((CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range t ×
-        (LibsignalToModularSchemeSimState PQ Pt ℓ × Ex)) :=
+        (SimSt × Ex)) :=
   match t with
   | .inl (.inl (.inl (.inl (Q, m, r)))) =>
     semSendHook P Dh encPt encT lam sh qep sC ex Q m none r
@@ -346,7 +340,7 @@ the untruncated `fig8st` in `Kept.ofSt`. -/
     semSendHook P Dh encPt encT lam sh qep sC ex Q m₀ (some m₁) r
   | .inl (.inl (.inr (Q, w))) => do
     let j? := sC.base.honest.reverse.findIdx? (fun wc =>
-      wc.1 == w && CryptoGames.Party.senderOf wc.2.1.1 == Q.other)
+      wc.1 == w && Party.senderOf wc.2.1.1 == Q.other)
     let (rr, (sC₁, ex₁)) ← semRecvHookS P Dh encPt encT decT lam T K sh qep B sC ex Q w true
     let ex₂ ← sh.onDeliverPost Q j? rr ex₁
     return (rr, (sC₁, ex₂))
@@ -364,235 +358,142 @@ section Preservation
 variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
   (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
   (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-  (lam : Pt)
+  (lam : Pt) {ι : Type} {T' : OracleSpec ι} {Ex : Type}
 
-theorem semFwdAnswerHookS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt)
-    (hInv : SimCStateInv L m sC₀) :
-    ∀ x ∈ support
-        (semFwdAnswerHookS P Dh encPt encT lam T sh qep sC₀ ex₀ Q w isDel ci? Tpk pq' c'),
+local notation "SimSt" => LibsignalToModularSchemeSimState PQ Pt ℓ
+
+private theorem mem_pure_inv {α β γ : Type} {P : β → Prop} {a : α} {b : β} {c : γ} (hb : P b)
+    {x : α × β × γ} (hx : x ∈ support (pure (a, b, c) : OracleComp T' _)) : P x.2.1 := by
+  simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx; exact hb
+
+private theorem mem_bind_pure_inv {α β γ δ : Type} {P : β → Prop} {m : OracleComp T' δ}
+    {a : α} {b : β} {f : δ → γ} (hb : P b)
+    {x : α × β × γ} (hx : x ∈ support (m >>= fun d => pure (a, b, f d))) : P x.2.1 := by
+  simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hx
+  obtain ⟨_, -, rfl⟩ := hx; exact hb
+
+private theorem semFwdAnswerHookS_preserves_sC_inv (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex)
+    (L m qep : ℕ) (sC₀ : SimSt) (ex₀ : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
+    (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt) (hInv : SimCStateInv L m sC₀) :
+    ∀ x ∈ support (semFwdAnswerHookS P Dh encPt encT lam T sh qep sC₀ ex₀ Q w isDel ci? Tpk pq' c'),
       SimCStateInv L m x.2.1 := by
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semFwdAnswerHookS at hx
+  rintro ⟨_, sC₁, _⟩ hx; unfold semFwdAnswerHookS at hx
   simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-  obtain ⟨⟨res, ex'⟩, -, _, rfl, _⟩ := hx
+  obtain ⟨⟨res, _⟩, -, _, rfl, _⟩ := hx
   refine ⟨onAnswerPure_preserves_inv qep L m Q w isDel ci? Tpk pq' res sC₀.base hInv.1, ?_, ?_⟩
-  · rcases res with _ | (_ | ⟨t, i, pm⟩) <;> exact hInv.2.1
-  · rcases res with _ | (_ | ⟨t, i, pm⟩) <;> exact hInv.2.2
+  · rcases res with _ | (_ | ⟨_, _, _⟩) <;> exact hInv.2.1
+  · rcases res with _ | (_ | ⟨_, _, _⟩) <;> exact hInv.2.2
 
 omit [DecidableEq Pt] in
-theorem semResyncHookS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (w : List (BitVec 8)) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
-    (c : SimFig8C Pt) (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ)))
-    (hInv : SimCStateInv L m sC₀) :
+private theorem semResyncHookS_preserves_sC_inv (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex)
+    (L m qep : ℕ) (sC₀ : SimSt) (ex₀ : Ex) (Q : Party) (w : List (BitVec 8)) (ci? : Option ℕ)
+    (Tpk : PublicKey) (pq' : PQ) (c : SimFig8C Pt)
+    (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) (hInv : SimCStateInv L m sC₀) :
     ∀ x ∈ support (semResyncHookS P Dh encPt encT lam T sh qep sC₀ ex₀ Q w ci? Tpk pq' c r),
       SimCStateInv L m x.2.1 := by
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semResyncHookS at hx
-  rcases r with _ | ⟨t, i, _, m'⟩
-  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨_, rfl, _⟩; exact hInv
-  · simp only [mem_support_bind_iff] at hx
-    obtain ⟨⟨res, ex'⟩, -, hx⟩ := hx
-    rcases res with _ | (_ | ⟨t', i', pm'⟩) <;>
-      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    · rcases hx with ⟨_, rfl, _⟩; exact hInv
-    · rcases hx with ⟨_, rfl, _⟩; exact hInv
-    · rcases hx with ⟨_, rfl, _⟩
-      exact ⟨onAcceptPure_preserves_inv qep L m Q w true t i m' ci? Tpk pq' sC₀.base hInv.1,
-        hInv.2.1, hInv.2.2⟩
+  intro x hx; unfold semResyncHookS at hx
+  rcases r with _ | ⟨t, i, _, m'⟩; · exact mem_pure_inv hInv hx
+  simp only [mem_support_bind_iff] at hx; obtain ⟨⟨res, _⟩, -, hx⟩ := hx
+  rcases res with _ | (_ | ⟨_, _, _⟩)
+  · exact mem_pure_inv hInv hx
+  · exact mem_pure_inv hInv hx
+  · exact mem_pure_inv ⟨onAcceptPure_preserves_inv qep L m Q w true t i m' ci? Tpk pq'
+      sC₀.base hInv.1, hInv.2.1, hInv.2.2⟩ hx
 
-theorem semFwdEvictHookS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (T : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (w : List (BitVec 8)) (isDel : Bool)
-    (Tpk : PublicKey) (pq' : PQ) (c' : SimFig8C Pt)
+private theorem semFwdHookS_preserves_sC_inv (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex)
+    (L m qep B : ℕ) (sC₀ : SimSt) (ex₀ : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
+    (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ) (honestC : Option (SimFig8C Pt)) (c' : SimFig8C Pt)
     (hInv : SimCStateInv L m sC₀) :
-    ∀ x ∈ support (semFwdEvictHookS P Dh encPt encT lam T sh qep sC₀ ex₀ Q w isDel Tpk pq' c'),
+    ∀ x ∈ support (semFwdHookS P Dh encPt encT lam T K sh qep B sC₀ ex₀ Q w isDel ci? Tpk pq' honestC c'),
       SimCStateInv L m x.2.1 := by
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semFwdEvictHookS at hx
-  split_ifs at hx
-  · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨_, -, _, rfl, _⟩ := hx; exact hInv
-  · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep
-      sC₀ ex₀ Q w isDel none Tpk pq' c' hInv _ hx
-
-theorem semFwdHookS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep B : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ)
-    (honestC : Option (SimFig8C Pt)) (c' : SimFig8C Pt)
-    (hInv : SimCStateInv L m sC₀) :
-    ∀ x ∈ support
-        (semFwdHookS P Dh encPt encT lam T K sh qep B sC₀ ex₀ Q w isDel ci? Tpk pq' honestC c'),
-      SimCStateInv L m x.2.1 := by
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semFwdHookS at hx
+  intro x hx; unfold semFwdHookS at hx
   rcases honestC with _ | c
-  · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep
-      sC₀ ex₀ Q w isDel ci? Tpk pq' c' hInv _ hx
-  · dsimp only [] at hx
-    split_ifs at hx
-    · rcases hev : evalCKS P Dh encPt encT lam T K B sC₀ Q w c c' with _ | r <;>
-        simp only [hev] at hx
-      · simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-        obtain ⟨_, -, _, rfl, _⟩ := hx; exact hInv
-      · exact semResyncHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep
-          sC₀ ex₀ Q w ci? Tpk pq' c r hInv _ hx
-    · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep
-        sC₀ ex₀ Q w isDel ci? Tpk pq' c' hInv _ hx
+  · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep sC₀ ex₀ Q w isDel ci? Tpk pq' c' hInv x hx
+  · dsimp only at hx; split_ifs at hx
+    · rcases hev : evalCKS P Dh encPt encT lam T K B sC₀ Q w c c' with _ | r <;> simp only [hev] at hx
+      · exact mem_bind_pure_inv hInv hx
+      · exact semResyncHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep sC₀ ex₀ Q w ci? Tpk pq' c r hInv x hx
+    · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep sC₀ ex₀ Q w isDel ci? Tpk pq' c' hInv x hx
 
-theorem semRecvHookS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep B : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (w : List (BitVec 8)) (isDel : Bool)
+private theorem semRecvHookS_preserves_sC_inv (T K : ℕ) (sh : SemHook PQC Pt ℓ T' Ex)
+    (L m qep B : ℕ) (sC₀ : SimSt) (ex₀ : Ex) (Q : Party) (w : List (BitVec 8)) (isDel : Bool)
     (hInv : SimCStateInv L m sC₀) :
     ∀ x ∈ support (semRecvHookS P Dh encPt encT decT lam T K sh qep B sC₀ ex₀ Q w isDel),
       SimCStateInv L m x.2.1 := by
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semRecvHookS at hx
-  by_cases href :
-      (sC₀.base.stopped || sC₀.base.mir.win ||
-        (isDel && (sC₀.base.mir.inTransit Q.other w).isNone) ||
-        (!isDel && ((sC₀.base.mir.inTransit Q.other w).isSome ||
-          !(sC₀.base.mir.safeInj 3) || !(ratchetKeyAdmissible P.codec decT encT w)))) = true
-  · simp only [href, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨_, rfl, _⟩; exact hInv
-  · simp only [href, Bool.false_eq_true, ↓reduceIte] at hx
-    rcases hparse : simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC₀.base.pq Q) w with
-      _ | ⟨pq', i, pk, T?, lct⟩ <;>
-      simp only [hparse] at hx
-    · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-      rcases hx with ⟨_, rfl, _⟩; exact hInv
-    · rcases hidx : (sC₀.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
-        simp only [hidx] at hx
-      · have hInvAmb : SimCStateInv L m
-            { sC₀ with base :=
-                if inReceiveOnlyEpoch sC₀.base.mir Q ||
-                  (Q == CryptoGames.Party.A && (sC₀.base.chains Q).any (·.key.isNone))
-                then { sC₀.base with amb := sC₀.base.amb + 1 } else sC₀.base } := by
-          refine ⟨?_, hInv.2.1, hInv.2.2⟩
-          split_ifs <;> exact hInv.1
-        by_cases hc1 :
-            ((((sC₀.base.honest.find? fun wc =>
-                wc.1 == w && CryptoGames.Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-              fun c => decide (c.1.1 ≠ sC₀.base.mir.epoch Q + 1)) == some true &&
-             (((sC₀.base.honest.find? fun wc =>
-                wc.1 == w && CryptoGames.Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-              fun c => decide (c.2.2.2 = lct.2.2)) == some true) = true
-        · simp only [hc1, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-          rcases hx with ⟨_, rfl, _⟩; exact hInv
-        · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at hx
-          by_cases hz : (T? == some 0) = true
-          · simp only [hz, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-            rcases hx with ⟨_, rfl, _⟩; exact hInv
-          · simp only [hz, Bool.false_eq_true, ↓reduceIte] at hx
-            by_cases hc2 :
-                (inReceiveOnlyEpoch sC₀.base.mir Q || decide (25000 < i - 1) ||
-                  decide (2 ^ 32 ≤ i)) = true
-            · simp only [hc2, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-              rcases hx with ⟨_, rfl, _⟩; exact hInvAmb
-            · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at hx
-              rcases hT : T? with _ | T₀ <;>
-                simp only [hT] at hx
-              · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-                rcases hx with ⟨_, rfl, _⟩; exact hInvAmb
-              · by_cases hev_b :
-                    ((((sC₀.base.honest.find? fun wc =>
-                        wc.1 == w && CryptoGames.Party.senderOf wc.2.1.1 == Q.other).map (·.2)).map
-                      fun c => decide (c.1.1 ≠ sC₀.base.mir.epoch Q + 1)) == some true) = true
-                · simp only [hev_b, ↓reduceIte] at hx
-                  exact semFwdEvictHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep
-                    _ ex₀ Q w isDel pk pq' _ hInvAmb _ hx
-                · simp only [hev_b, Bool.false_eq_true, ↓reduceIte] at hx
-                  exact semFwdHookS_preserves_sC_inv P Dh encPt encT lam T K sh L m qep B
-                    _ ex₀ Q w isDel none pk pq' _ _ hInvAmb _ hx
-      · by_cases hrej : ((sC₀.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects i = true
-        · simp only [hrej, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-          rcases hx with ⟨_, rfl, _⟩; exact hInv
-        · simp only [hrej, Bool.false_eq_true, ↓reduceIte] at hx
-          exact semFwdHookS_preserves_sC_inv P Dh encPt encT lam T K sh L m qep B
-            sC₀ ex₀ Q w isDel (some ci) pk pq' _ _ hInv _ hx
+  intro x hx; unfold semRecvHookS at hx; dsimp only at hx
+  split at hx; · exact mem_pure_inv hInv hx
+  rcases hparse : simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC₀.base.pq Q) w with
+    _ | ⟨pq', _, pk, T?, _⟩ <;> simp only [hparse] at hx
+  · exact mem_pure_inv hInv hx
+  rcases hidx : (sC₀.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;>
+    simp only [hidx] at hx
+  · have hAmb : SimCStateInv L m
+        { sC₀ with base :=
+            if inReceiveOnlyEpoch sC₀.base.mir Q || (Q == Party.A && (sC₀.base.chains Q).any (·.key.isNone))
+            then { sC₀.base with amb := sC₀.base.amb + 1 } else sC₀.base } :=
+      ⟨by split_ifs <;> exact hInv.1, hInv.2.1, hInv.2.2⟩
+    generalize ({ sC₀ with base :=
+      if inReceiveOnlyEpoch sC₀.base.mir Q || (Q == Party.A && (sC₀.base.chains Q).any (·.key.isNone))
+      then { sC₀.base with amb := sC₀.base.amb + 1 } else sC₀.base } : SimSt) = sCAmb at hAmb hx
+    split at hx; · exact mem_pure_inv hInv hx
+    split at hx; · exact mem_pure_inv hInv hx
+    split at hx; · exact mem_pure_inv hAmb hx
+    rcases hT : T? with _ | T₀ <;> simp only [hT] at hx; · exact mem_pure_inv hAmb hx
+    split at hx
+    · unfold semFwdEvictHookS at hx; split at hx
+      · exact mem_bind_pure_inv hAmb hx
+      · exact semFwdAnswerHookS_preserves_sC_inv P Dh encPt encT lam T sh L m qep _ ex₀ Q w isDel none pk pq' _ hAmb x hx
+    · exact semFwdHookS_preserves_sC_inv P Dh encPt encT lam T K sh L m qep B _ ex₀ Q w isDel none pk pq' _ _ hAmb x hx
+  · split at hx; · exact mem_pure_inv hInv hx
+    exact semFwdHookS_preserves_sC_inv P Dh encPt encT lam T K sh L m qep B sC₀ ex₀ Q w isDel (some ci) pk pq' _ _ hInv x hx
 
 omit [DecidableEq Pt] [Zero Pt] in
-theorem semCorrHookTGB_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
-    (sh : SemHook PQC Pt ℓ T' Ex) (B_skip L m : ℕ)
-    (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex) (Q : Party)
-    (hInv : SimCStateInv L (m + 1) sC₀) :
-    ∀ x ∈ support (semCorrHookTGB P Dh encT sh B_skip sC₀ ex₀ Q),
-      SimCStateInv L m x.2.1 := by
-  have hInv0 : SimCStateInv L m sC₀ := hInv.mono (Nat.le_succ m)
-  rintro ⟨_, sC₁, ex₁⟩ hx
-  unfold semCorrHookTGB at hx
-  by_cases href :
-      (sC₀.base.stopped || sC₀.base.mir.win || !(sC₀.base.mir.corrAllowed Q) ||
-       inReceiveOnlyEpoch sC₀.base.mir Q || !(noAliceCorrWhileAliceBelowEpoch10 sC₀.base.mir Q)) = true
-  · simp only [href, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    rcases hx with ⟨_, rfl, _⟩; exact hInv0
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff] at hx
-    obtain ⟨⟨res, ex'⟩, -, hx⟩ := hx
-    rcases res with _ | fig8st <;>
-      simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    · rcases hx with ⟨_, rfl, _⟩; exact hInv0
-    · rcases hx with ⟨_, rfl, _⟩
-      have hchA : ((if Q == CryptoGames.Party.B && sC₀.base.mir.epoch CryptoGames.Party.B == 0 then
-          match fig8st.γ with
-          | .exp x => Function.update sC₀.base.chains CryptoGames.Party.A
-              ((sC₀.base.chains CryptoGames.Party.A).map fun g =>
-                if g.key.isNone then { g with key := some (encT (Dh.dh x Dh.base)) } else g)
-          | _ => sC₀.base.chains
-        else sC₀.base.chains) .A).length ≤ 5 := by
-        split_ifs
-        · rcases fig8st.γ with _ | x <;> simp [Function.update, hInv0.1.2.2.2.2.1]
-        · exact hInv0.1.2.2.2.2.1
-      have hchB : ((if Q == CryptoGames.Party.B && sC₀.base.mir.epoch CryptoGames.Party.B == 0 then
-          match fig8st.γ with
-          | .exp x => Function.update sC₀.base.chains CryptoGames.Party.A
-              ((sC₀.base.chains CryptoGames.Party.A).map fun g =>
-                if g.key.isNone then { g with key := some (encT (Dh.dh x Dh.base)) } else g)
-          | _ => sC₀.base.chains
-        else sC₀.base.chains) .B).length ≤ 5 := by
-        split_ifs
-        · rcases fig8st.γ with _ | x <;> simp [Function.update, hInv0.1.2.2.2.2.2]
-        · exact hInv0.1.2.2.2.2.2
-      refine ⟨⟨hInv0.1.1, hInv0.1.2.1, hInv0.1.2.2.1, ?_, hchA, hchB⟩, hInv0.2.1, ?_⟩
-      · rcases hInv0.1.2.2.2.1 with ⟨U, hUlen, hCU, htrU⟩
-        refine ⟨U, hUlen, ?_, htrU⟩
-        dsimp only [afterCorrDedup, CryptoGames.SM.GameState.leak]
-        refine countLe_dedupPrepend hCU ?_
-        intro x hx
-        rcases List.mem_map.mp hx with ⟨r', hr', rfl⟩
-        exact htrU r' (List.mem_of_mem_filter hr')
-      · simp only [List.length_cons]; have := hInv.2.2; omega
+private theorem semCorrHookTGB_preserves_sC_inv (sh : SemHook PQC Pt ℓ T' Ex) (B_skip L m : ℕ)
+    (sC₀ : SimSt) (ex₀ : Ex) (Q : Party) (hInv : SimCStateInv L (m + 1) sC₀) :
+    ∀ x ∈ support (semCorrHookTGB P Dh encT sh B_skip sC₀ ex₀ Q), SimCStateInv L m x.2.1 := by
+  have hInv0 := hInv.mono (Nat.le_succ m)
+  intro x hx; unfold semCorrHookTGB at hx
+  split at hx; · exact mem_pure_inv hInv0 hx
+  simp only [mem_support_bind_iff] at hx; obtain ⟨⟨res, _⟩, -, hx⟩ := hx
+  rcases res with _ | fig8st; · exact mem_pure_inv hInv0 hx
+  refine mem_pure_inv ?_ hx
+  have hch : ∀ P', ((if Q == Party.B && sC₀.base.mir.epoch Party.B == 0
+      then match fig8st.γ with
+        | .exp x => Function.update sC₀.base.chains Party.A
+            ((sC₀.base.chains Party.A).map fun g =>
+              if g.key.isNone then { g with key := some (encT (Dh.dh x Dh.base)) } else g)
+        | _ => sC₀.base.chains
+      else sC₀.base.chains) P').length ≤ 5 := fun P' => by
+    split_ifs
+    · rcases fig8st.γ with _ | x <;> cases P' <;> simp [Function.update, hInv0.1.2.2.2.2.1, hInv0.1.2.2.2.2.2]
+    · cases P' <;> [exact hInv0.1.2.2.2.2.1; exact hInv0.1.2.2.2.2.2]
+  rcases hInv0.1.2.2.2.1 with ⟨U, hUlen, hCU, htrU⟩
+  exact ⟨⟨hInv0.1.1, hInv0.1.2.1, hInv0.1.2.2.1,
+    ⟨U, hUlen, countLe_dedupPrepend hCU fun _ hx => by
+      rcases List.mem_map.mp hx with ⟨r', hr', rfl⟩; exact htrU r' (List.mem_of_mem_filter hr'), htrU⟩,
+    hch .A, hch .B⟩, hInv0.2.1, by simp only [List.length_cons]; have := hInv.2.2; omega⟩
 
-theorem semHandleHookDedupS_preserves_sC_inv {ι : Type} {T' : OracleSpec ι} {Ex : Type}
+end Preservation
+
+theorem semHandleHookDedupS_preserves_sC_inv {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
+    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (lam : Pt) {ι : Type} {T' : OracleSpec ι} {Ex : Type}
     (T K B_skip : ℕ) (sh : SemHook PQC Pt ℓ T' Ex) (L m qep B : ℕ)
     (t : (CryptoGames.SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
     (sC₀ : LibsignalToModularSchemeSimState PQ Pt ℓ) (ex₀ : Ex)
     (hInv : SimCStateInv L (m + 1) sC₀) :
     ∀ x ∈ support (semHandleHookDedupS P Dh encPt encT decT lam T K B_skip sh qep B t sC₀ ex₀),
       SimCStateInv L m x.2.1 := by
-  have hInv0 : SimCStateInv L m sC₀ := hInv.mono (Nat.le_succ m)
+  have hInv0 := hInv.mono (Nat.le_succ m)
   rcases t with ((((⟨Q, m₀, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q)
   · exact semSendHook_preserves_sC_inv P Dh encPt encT lam sh L m qep sC₀ ex₀ Q m₀ none r hInv
   · exact semSendHook_preserves_sC_inv P Dh encPt encT lam sh L m qep sC₀ ex₀ Q m₀ (some m₁) r hInv
-  · rintro ⟨_, sC₁, ex₁⟩ hx
-    unfold semHandleHookDedupS at hx
+  · rintro ⟨_, sC₁, _⟩ hx; unfold semHandleHookDedupS at hx
     simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hx
-    obtain ⟨⟨rr, sC', ex'⟩, hrec, ex₂, -, _, rfl, rfl⟩ := hx
-    exact semRecvHookS_preserves_sC_inv P Dh encPt encT decT lam T K sh L m qep B
-      sC₀ ex₀ Q w true hInv0 (rr, sC₁, ex') hrec
-  · exact semRecvHookS_preserves_sC_inv P Dh encPt encT decT lam T K sh L m qep B
-      sC₀ ex₀ Q w false hInv0
+    obtain ⟨⟨rr, _, ex'⟩, hrec, _, -, _, rfl, rfl⟩ := hx
+    exact semRecvHookS_preserves_sC_inv P Dh encPt encT decT lam T K sh L m qep B sC₀ ex₀ Q w true hInv0 (rr, sC₁, ex') hrec
+  · exact semRecvHookS_preserves_sC_inv P Dh encPt encT decT lam T K sh L m qep B sC₀ ex₀ Q w false hInv0
   · exact semCorrHookTGB_preserves_sC_inv P Dh encT sh B_skip L m sC₀ ex₀ Q hInv
-
-end Preservation
 
 end Computational.Proofs.Game.PromotedCostedReds.SanOracleCore

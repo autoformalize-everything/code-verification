@@ -99,19 +99,26 @@ private theorem fin32_elim {P : BitVec 5 → Prop}
   | 28 => exact h28 | 29 => exact h29 | 30 => exact h30 | 31 => exact h31
   | _ + 32 => omega
 
+private theorem setSve_eq_rhs {OsExt VmExt : Type} {lhs s : CpuState OsExt VmExt}
+    {rb' : MachineRegs} {pc' : BitVec 64} {sve' : SveState}
+    (h : lhs = ((rb'.applyToState s).setSve sve').setPC pc') :
+    lhs = ((rb'.applyToState s).setSve lhs.sve).setPC pc' := by
+  subst h; rfl
+
 private theorem simdWrite128_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (rd : BitVec 5) (val : BitVec 128) :
     (s.writeVReg128 rd val).advancePC =
-      (((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setPC (pc + 4#64) := by
-  have h1 : ((MachineRegs.ofState s).writeVReg128 rd val).applyToState s = s.writeVReg128 rd val := by
-    rw [← MachineRegs.ofState_writeVReg128]
+      ((((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  have h1 : (((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setSve (s.sve.clearZHigh rd) =
+      s.writeVReg128 rd val := by
+    rw [← MachineRegs.ofState_writeVReg128, ← MachineRegs.applyToState_setSve]
     exact MachineRegs.applyToState_ofState (s.writeVReg128 rd val)
   rw [h1]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
 private theorem eq_setPC_of_advancePC {OsExt VmExt : Type} {pc : BitVec 64} {s lhs : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (rd : VReg) {val : BitVec 128} (h : lhs = (s.writeVReg128 rd val).advancePC) :
-    lhs = (((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setPC (pc + 4#64) :=
+    lhs = ((((MachineRegs.ofState s).writeVReg128 rd val).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) :=
   h.trans (simdWrite128_advancePC_sound hpc rd val)
 
 private theorem setPState_orFpsr_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
@@ -128,10 +135,10 @@ private theorem setPState_orFpsr_advancePC_sound {OsExt VmExt : Type} {pc : BitV
 private theorem writeVReg64_orFpsr_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (rd : BitVec 5) (val : BitVec 64) (flags : BitVec 32) :
     ((s.writeVReg64 rd val).orFpsr flags).advancePC =
-      ((((MachineRegs.ofState s).writeVReg64 rd val).orFpsr flags).applyToState s).setPC (pc + 4#64) := by
-  have h1 : (((MachineRegs.ofState s).writeVReg64 rd val).orFpsr flags).applyToState s =
+      (((((MachineRegs.ofState s).writeVReg64 rd val).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  have h1 : ((((MachineRegs.ofState s).writeVReg64 rd val).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd) =
       (s.writeVReg64 rd val).orFpsr flags := by
-    rw [← MachineRegs.ofState_writeVReg64, ← MachineRegs.ofState_orFpsr]
+    rw [← MachineRegs.ofState_writeVReg64, ← MachineRegs.ofState_orFpsr, ← MachineRegs.applyToState_setSve]
     exact MachineRegs.applyToState_ofState ((s.writeVReg64 rd val).orFpsr flags)
   rw [h1]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg64, CpuState.writeVReg128, CpuState.orFpsr, hpc]
@@ -139,10 +146,10 @@ private theorem writeVReg64_orFpsr_advancePC_sound {OsExt VmExt : Type} {pc : Bi
 private theorem writeVReg32_orFpsr_advancePC_sound {OsExt VmExt : Type} {pc : BitVec 64} {s : CpuState OsExt VmExt} (hpc : s.pc = pc)
     (rd : BitVec 5) (val : BitVec 32) (flags : BitVec 32) :
     ((s.writeVReg32 rd val).orFpsr flags).advancePC =
-      ((((MachineRegs.ofState s).writeVReg32 rd val).orFpsr flags).applyToState s).setPC (pc + 4#64) := by
-  have h1 : (((MachineRegs.ofState s).writeVReg32 rd val).orFpsr flags).applyToState s =
+      (((((MachineRegs.ofState s).writeVReg32 rd val).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd)).setPC (pc + 4#64) := by
+  have h1 : ((((MachineRegs.ofState s).writeVReg32 rd val).orFpsr flags).applyToState s).setSve (s.sve.clearZHigh rd) =
       (s.writeVReg32 rd val).orFpsr flags := by
-    rw [← MachineRegs.ofState_writeVReg32, ← MachineRegs.ofState_orFpsr]
+    rw [← MachineRegs.ofState_writeVReg32, ← MachineRegs.ofState_orFpsr, ← MachineRegs.applyToState_setSve]
     exact MachineRegs.applyToState_ofState ((s.writeVReg32 rd val).orFpsr flags)
   rw [h1]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg32, CpuState.writeVReg128, CpuState.orFpsr, hpc]
@@ -482,7 +489,9 @@ theorem evalSimdPermutePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : Bit
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdPermutePure? pc q size rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdPermute q size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdPermute q size rm opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdPermute q size rm opcode rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdPermutePure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -532,7 +541,9 @@ theorem evalSimdThreeDiffPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : B
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdThreeDiffPure? pc q u size rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdThreeDiff q u size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdThreeDiff q u size rm opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdThreeDiff q u size rm opcode rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   have hguard :
       (size == 3#2 || opcode == 9#4 || opcode == 11#4 ||
         opcode == 13#4 || opcode == 14#4 || opcode == 15#4) =
@@ -637,7 +648,9 @@ theorem evalSimdTblPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdTblPure? pc q rm len isTbx rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdTbl q rm len isTbx rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdTbl q rm len isTbx rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdTbl q rm len isTbx rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdTblPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -674,7 +687,9 @@ theorem evalSimdPmullPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVe
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdPmullPure? pc q is64 rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdPmull q is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdPmull q is64 rm rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdPmull q is64 rm rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdPmullPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -738,7 +753,9 @@ theorem evalAesPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalAesPure? pc op rd rn (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.aes op rd rn) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.aes op rd rn) s =
+      ((rb'.applyToState s).setSve (execInstPure (.aes op rd rn) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalAesPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -756,7 +773,9 @@ theorem evalCryptoSha2RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : B
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha2RegPure? pc opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoSha2Reg opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha2Reg opcode rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoSha2Reg opcode rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoSha2RegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -780,7 +799,9 @@ theorem evalCryptoSha3RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : B
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha3RegPure? pc opcode rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoSha3Reg opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha3Reg opcode rm rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoSha3Reg opcode rm rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoSha3RegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -804,7 +825,9 @@ theorem evalCryptoSha512Reg2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha512Reg2Pure? pc rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoSha512Reg2 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha512Reg2 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoSha512Reg2 rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoSha512Reg2Pure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -816,7 +839,9 @@ theorem evalCryptoSha512Reg3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha512Reg3Pure? pc opcode rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoSha512Reg3Pure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -830,7 +855,9 @@ theorem evalCryptoSha3FourRegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha3FourRegPure? pc isBcax rm ra rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoSha3FourReg isBcax rm ra rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha3FourReg isBcax rm ra rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoSha3FourReg isBcax rm ra rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoSha3FourRegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -842,7 +869,9 @@ theorem evalCryptoXarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVe
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoXarPure? pc rm imm6 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.cryptoXar rm imm6 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoXar rm imm6 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.cryptoXar rm imm6 rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalCryptoXarPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -854,7 +883,9 @@ theorem evalSimdFabdScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFabdScalarPure? pc is64 rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdFabdScalar is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFabdScalar is64 rm rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdFabdScalar is64 rm rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdFabdScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -872,7 +903,9 @@ theorem evalSimdIntToFpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdIntToFpScalarPure? pc unsigned is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdIntToFpScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdIntToFpScalar unsigned is64 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdIntToFpScalar unsigned is64 rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdIntToFpScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -890,7 +923,9 @@ theorem evalSimdFpToIntScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFpToIntScalarPure? pc unsigned is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdFpToIntScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFpToIntScalar unsigned is64 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdFpToIntScalar unsigned is64 rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdFpToIntScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]
@@ -908,7 +943,9 @@ theorem evalSimdFmulElem2sPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : 
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFmulElem2sPure? pc idx rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdFmulElem2s idx rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFmulElem2s idx rm rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdFmulElem2s idx rm rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdFmulElem2sPure?] at h
   simp only [MachineRegs.readVReg64_ofState, MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -921,7 +958,9 @@ theorem evalSimdFaddpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc :
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFaddpScalarPure? pc is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    execInstPure (.simdFaddpScalar is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFaddpScalar is64 rn rd) s =
+      ((rb'.applyToState s).setSve (execInstPure (.simdFaddpScalar is64 rn rd) s).sve).setPC nextPc := by
+  apply setSve_eq_rhs (sve' := s.sve.clearZHigh rd)
   dsimp only [evalSimdFaddpScalarPure?] at h
   simp only [MachineRegs.readVReg64_ofState, MachineRegs.readVReg128_ofState] at h
   dsimp (config := { proj := false }) only [execInstPure]

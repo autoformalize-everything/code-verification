@@ -1,14 +1,13 @@
 .lake/
-# Build output of the `arm64`, `prooflib`, `equivalence`, `formal-rfcs`, and standalone `CaseStudies/<Lib>`
+# Build output of the `arm64`, `prooflib`, `equivalence`, and standalone `CaseStudies/<Lib>`
 # Lake packages (`Arm64/lakefile.toml`, `ProofLib/lakefile.toml`, `Equivalence/lakefile.toml`,
-# `FormalRfcs/lakefile.lean`, `CaseStudies/*/lakefile.lean`); also matched by `.lake/` above.
+# `CaseStudies/*/lakefile.lean`); also matched by `.lake/` above.
 Arm64/.lake/
 Arm64/Testing/.lake/
 ProofLib/.lake/
 Equivalence/.lake/
 VerifiedLibraries/.lake/
 CaseStudies/*/.lake/
-FormalRfcs/.lake/
 build/
 __pycache__/
 *.pyc
@@ -25,12 +24,13 @@ __pycache__/
 !Arm64/Testing/ProcessE2E/bin/*.elf
 !Arm64/Testing/ElfLoaderDiff/bin/*.elf
 !Arm64/Testing/SyscallDiff/bin/*.elf
+!ProofLib/Arm64/Testing/V4/KcfiDemo/*.elf
+!ProofLib/Arm64/Testing/V4/KcfiDemo/*.bin
 
 # Compiler output regenerated from `<Pkg>/Implementation/` before every Lean build
 # (see `ensureRustExports` in `scripts/LakeExports.lean`).
 VerifiedLibraries/*/Generated/
 CaseStudies/*/Generated/
-FormalRfcs/*/*/Generated/
 
 # Marker written by `scripts/audit-snapshot`.
 .audit-snapshot

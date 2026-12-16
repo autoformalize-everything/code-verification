@@ -38,6 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches ReachesAt
   regsOwn StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   ptsToUninit_add sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc sepConj_mono_left sepConj_mono_right)
@@ -484,7 +485,7 @@ private def isTrustedIdentityPollAtomSpec {onExit : ProcessOutcome → Prop} {pl
     DirOwn m.Block (selfPtr + 40#64) (pl.atomAddr identitiesDirAtom.id) 10 dqPeers chPeers ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ IdentityKeyAt keyPtr dqKey ik ∗
-    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     PollReadyBoolResultOwn m.Block sretPtr
       ((evalPeerIdentity entries chPeers nameBytes).map fun peerOpt => match peerOpt with | none => true | some known => known == ik) ∗
@@ -492,7 +493,7 @@ private def isTrustedIdentityPollAtomSpec {onExit : ProcessOutcome → Prop} {pl
     DirOwn m.Block (selfPtr + 40#64) (pl.atomAddr identitiesDirAtom.id) 10 dqPeers chPeers ∗
     ptsTo (addrPtr + 8#64) dqAddr (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗
     ptsTo namePtr dqAddr nameBytes ∗ IdentityKeyAt keyPtr dqKey ik ∗
-    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    ptsTo (pl.atomAddr identitiesDirAtom.id) dqIdDir identitiesDirBytes ∗ openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
 local macro "sync_ws " a:term "," n:term : tactic => `(tactic| refine step_ws $a $n (by sep_frame; exact Entails.rfl) (ws_len ‹_›) fun _ => ?_)

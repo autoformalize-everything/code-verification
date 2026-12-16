@@ -1,4 +1,4 @@
-# Translation configuration for `CaseStudies/Hashbrown/Implementation` (`rust-obj2lean`).
+# Translation configuration for `CaseStudies/Hashbrown/Implementation` (`elf2lean`).
 #
 # Extracts and links the `hashbrown-verified` wrapper crate together with upstream
 # `hashbrown` v0.17.1 (`default-features = false`, zero external dependencies).

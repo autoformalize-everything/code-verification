@@ -21,12 +21,9 @@ import BugInjection.Proofs.Computational.Tier1a.FastPEParams
 /-!
 # Certified `send` Divergence & Domain Lemmas (`SendMutPure`)
 
-Image-free (`0` `Symbolic.*` imports) `OtrMutOps` definitions, `aliceSt0`
-`smDom` proofs, and certified `decide +kernel` wire-divergence lemmas against
-`cleanAliceSend0Pair.2` for all three remaining Tier 1a `send` bugs:
-1. `Historical/WrongReceiverUks` (`wrongReceiverOtrOps`)
-2. `Historical/WrongSenderUks` (`wrongSenderOtrOps`)
-3. `Natural/Bug18` (`bug18OtrOps`)
+Image-free (`0` `Symbolic.*`) `OtrMutOps` definitions and certified
+`decide +kernel` wire-divergence lemmas against `cleanAliceSend0Pair.2` for
+`WrongReceiverUks`, `WrongSenderUks`, and `Bug18`.
 -/
 
 @[expose] public section
@@ -35,63 +32,39 @@ set_option autoImplicit false
 
 namespace BugInjection.Proofs.Computational.Tier1a.SendMutPure
 
-open CryptoGames.LibsignalSession (
-  IdentityKey OutgoingTripleRatchet PublicKey ShaCompress SignalMessage
-)
+open CryptoGames.LibsignalSession (OutgoingTripleRatchet ShaCompress SignalMessage)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (spqrV1)
 open CryptoVerification.E2E (firstMessageBody wirePrekey)
 open CryptoVerification.SignalSession (realCrypto realPqxdhPrims)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad)
-open BugInjection.Proofs.Computational.Tier1a.OtrEncryptMutant (
-  OtrMutOps otrEncryptPureOf
-)
-open BugInjection.Proofs.Computational.Tier1a.Bug18ChainKey (
-  bug18MessageKeys bug18NextChainKey
-)
+open BugInjection.Proofs.Computational.Tier1a.OtrEncryptMutant (OtrMutOps otrEncryptPureOf)
+open BugInjection.Proofs.Computational.Tier1a.Bug18ChainKey (bug18MessageKeys bug18NextChainKey)
 open BugInjection.Proofs.Computational.Tier1a.SignalMsgNewWiring (
   aliceOtr0Fast aliceOtr0Fast_eq aliceSendAddrs0_eq_partyAddrsAB
 )
-open BugInjection.Proofs.Computational.Tier1a.SingleCallExec (
-  aliceOtr0 aliceSendAddrs0
-)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkem (
-  mlkem768Hybrid mlkem768Hybrid_eq
-)
+open BugInjection.Proofs.Computational.Tier1a.SingleCallExec (aliceOtr0 aliceSendAddrs0)
+open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkem (mlkem768Hybrid mlkem768Hybrid_eq)
 open BugInjection.Proofs.Computational.Tier1a.Witnesses (
   aliceInit0Pair cleanAliceSend0Pair helloBobBytes sendCoins0
 )
 
-/-! ## 1. `OtrMutOps` Instances for `WrongReceiverUks`, `WrongSenderUks`, `Bug18` -/
-
-/-- `OtrMutOps` for `Historical/WrongReceiverUks`: drops addresses (`none`)
-and restricts `smDom` to non-empty `ct` and `pqMsg`. -/
 def wrongReceiverOtrOps (F : ShaCompress) : OtrMutOps F where
   smNew := fun ver macKey _addrs srk ctr pctr ct lik rik pq =>
-    (SignalMessage.new F protoSignalCodec ver macKey none srk ctr pctr ct
-      lik rik pq, none)
+    (SignalMessage.new F protoSignalCodec ver macKey none srk ctr pctr ct lik rik pq, none)
   smDom := fun _ _ _ _ _ _ ct _ _ pq => ct.length ≠ 0 ∧ pq.length ≠ 0
 
-/-- `OtrMutOps` for `Historical/WrongSenderUks`: keeps only the 18-byte
-recipient address (`addrs.map (·.drop 18)`), restricting `smDom` to
-non-empty `ct`, non-empty `pqMsg`, and `addrs.isSome = true`. -/
 def wrongSenderOtrOps (F : ShaCompress) : OtrMutOps F where
   smNew := fun ver macKey addrs srk ctr pctr ct lik rik pq =>
-    let recipOnly := addrs.map (·.drop 18)
-    (SignalMessage.new F protoSignalCodec ver macKey recipOnly srk ctr pctr ct
-      lik rik pq, recipOnly)
+    let r := addrs.map (·.drop 18)
+    (SignalMessage.new F protoSignalCodec ver macKey r srk ctr pctr ct lik rik pq, r)
   smDom := fun _ _ addrs _ _ _ ct _ _ pq =>
     ct.length ≠ 0 ∧ pq.length ≠ 0 ∧ addrs.isSome = true
 
-/-- `OtrMutOps` for `Natural/Bug18`: swapped HMAC arguments in both
-`ChainKey::message_keys` and `ChainKey::next_chain_key`. -/
 def bug18OtrOps (F : ShaCompress) : OtrMutOps F where
   ckMessageKeys := bug18MessageKeys F
   ckNextChainKey := bug18NextChainKey F
 
-/-! ## 2. Certified Fast `aliceSt0` Wire-Divergence Proofs -/
-
-/-- Evaluable `aliceSt0` `send` wire output for any computable `OtrMutOps`. -/
 noncomputable def aliceSt0SendWireFastOf
     (mkOps : ∀ F : ShaCompress, OtrMutOps F) : Option (List (BitVec 8)) :=
   match aliceOtr0Fast with
@@ -102,90 +75,72 @@ noncomputable def aliceSt0SendWireFastOf
         (coinsTapePad sendCoins0.toList) with
     | .error _ => none
     | .ok ((sm, _), _) =>
-      some (wirePrekey :: firstMessageBody aliceInit0Pair.1
-        aliceInit0Pair.2.session sm)
+      some (wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session sm)
 
-theorem aliceSt0_send_ops_ne_clean
-    (mkOps : ∀ F : ShaCompress, OtrMutOps F)
+private theorem aliceSt0_send_ops_ne_clean (mkOps : ∀ F : ShaCompress, OtrMutOps F)
     {smMut : SignalMessage} {outAddrs : Option (List (BitVec 8))}
     {otrMut : OutgoingTripleRatchet (List (BitVec 8))}
-    (heval : otrEncryptPureOf (mkOps realCrypto.F) realPqxdhPrims.K
-      aliceOtr0 helloBobBytes aliceSendAddrs0
-      (coinsTapePad sendCoins0.toList) = .ok ((smMut, outAddrs), otrMut))
-    (hne : (aliceSt0SendWireFastOf mkOps == some cleanAliceSend0Pair.2) =
-      false) :
+    (heval : otrEncryptPureOf (mkOps realCrypto.F) realPqxdhPrims.K aliceOtr0 helloBobBytes
+      aliceSendAddrs0 (coinsTapePad sendCoins0.toList) = .ok ((smMut, outAddrs), otrMut))
+    (hne : (aliceSt0SendWireFastOf mkOps == some cleanAliceSend0Pair.2) = false) :
     wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session
       smMut ≠ cleanAliceSend0Pair.2 := by
-  have heq_fast :
-      aliceSt0SendWireFastOf mkOps =
-        some (wirePrekey :: firstMessageBody aliceInit0Pair.1
-          aliceInit0Pair.2.session smMut) := by
+  have hf : aliceSt0SendWireFastOf mkOps =
+      some (wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session smMut) := by
     unfold aliceSt0SendWireFastOf
     rw [aliceOtr0Fast_eq, ← aliceSendAddrs0_eq_partyAddrsAB,
       FastPEParams.sha256CompressFast_eq, mlkem768Hybrid_eq]
     dsimp only
     change (match otrEncryptPureOf (mkOps realCrypto.F) realPqxdhPrims.K
-        aliceOtr0 helloBobBytes aliceSendAddrs0
-        (coinsTapePad sendCoins0.toList) with
+        aliceOtr0 helloBobBytes aliceSendAddrs0 (coinsTapePad sendCoins0.toList) with
       | .error _ => none
       | .ok ((sm, _), _) =>
-        some (wirePrekey :: firstMessageBody aliceInit0Pair.1
-          aliceInit0Pair.2.session sm)) = _
+        some (wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session sm)) = _
     rw [heval]
-  intro hEq
-  rw [heq_fast, hEq, beq_self_eq_true] at hne
-  exact Bool.noConfusion hne
+  intro hEq; rw [hf, hEq, beq_self_eq_true] at hne; exact Bool.noConfusion hne
 
-theorem wrongReceiver_aliceSt0_send_fast_ne :
-    (aliceSt0SendWireFastOf wrongReceiverOtrOps ==
-      some cleanAliceSend0Pair.2) = false := by
+private theorem wrongReceiver_fast_ne :
+    (aliceSt0SendWireFastOf wrongReceiverOtrOps == some cleanAliceSend0Pair.2) = false := by
   decide +kernel
 
-theorem wrongSender_aliceSt0_send_fast_ne :
-    (aliceSt0SendWireFastOf wrongSenderOtrOps ==
-      some cleanAliceSend0Pair.2) = false := by
+private theorem wrongSender_fast_ne :
+    (aliceSt0SendWireFastOf wrongSenderOtrOps == some cleanAliceSend0Pair.2) = false := by
   decide +kernel
 
-theorem bug18_aliceSt0_send_fast_ne :
-    (aliceSt0SendWireFastOf bug18OtrOps ==
-      some cleanAliceSend0Pair.2) = false := by
+private theorem bug18_fast_ne :
+    (aliceSt0SendWireFastOf bug18OtrOps == some cleanAliceSend0Pair.2) = false := by
   decide +kernel
 
 theorem wrongReceiver_aliceSt0_send_ne_clean
     {smMut : SignalMessage} {outAddrs : Option (List (BitVec 8))}
     {otrMut : OutgoingTripleRatchet (List (BitVec 8))}
-    (heval : otrEncryptPureOf (wrongReceiverOtrOps realCrypto.F)
-      realPqxdhPrims.K aliceOtr0 helloBobBytes aliceSendAddrs0
-      (coinsTapePad sendCoins0.toList) = .ok ((smMut, outAddrs), otrMut)) :
+    (heval : otrEncryptPureOf (wrongReceiverOtrOps realCrypto.F) realPqxdhPrims.K aliceOtr0
+      helloBobBytes aliceSendAddrs0 (coinsTapePad sendCoins0.toList) =
+      .ok ((smMut, outAddrs), otrMut)) :
     wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session
       smMut ≠ cleanAliceSend0Pair.2 :=
-  aliceSt0_send_ops_ne_clean wrongReceiverOtrOps heval
-    wrongReceiver_aliceSt0_send_fast_ne
+  aliceSt0_send_ops_ne_clean wrongReceiverOtrOps heval wrongReceiver_fast_ne
 
 theorem wrongSender_aliceSt0_send_ne_clean
     {smMut : SignalMessage} {outAddrs : Option (List (BitVec 8))}
     {otrMut : OutgoingTripleRatchet (List (BitVec 8))}
-    (heval : otrEncryptPureOf (wrongSenderOtrOps realCrypto.F)
-      realPqxdhPrims.K aliceOtr0 helloBobBytes aliceSendAddrs0
-      (coinsTapePad sendCoins0.toList) = .ok ((smMut, outAddrs), otrMut)) :
+    (heval : otrEncryptPureOf (wrongSenderOtrOps realCrypto.F) realPqxdhPrims.K aliceOtr0
+      helloBobBytes aliceSendAddrs0 (coinsTapePad sendCoins0.toList) =
+      .ok ((smMut, outAddrs), otrMut)) :
     wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session
       smMut ≠ cleanAliceSend0Pair.2 :=
-  aliceSt0_send_ops_ne_clean wrongSenderOtrOps heval
-    wrongSender_aliceSt0_send_fast_ne
+  aliceSt0_send_ops_ne_clean wrongSenderOtrOps heval wrongSender_fast_ne
 
 theorem bug18_aliceSt0_send_ne_clean
     {smMut : SignalMessage} {outAddrs : Option (List (BitVec 8))}
     {otrMut : OutgoingTripleRatchet (List (BitVec 8))}
-    (heval : otrEncryptPureOf (bug18OtrOps realCrypto.F)
-      realPqxdhPrims.K aliceOtr0 helloBobBytes aliceSendAddrs0
-      (coinsTapePad sendCoins0.toList) = .ok ((smMut, outAddrs), otrMut)) :
+    (heval : otrEncryptPureOf (bug18OtrOps realCrypto.F) realPqxdhPrims.K aliceOtr0
+      helloBobBytes aliceSendAddrs0 (coinsTapePad sendCoins0.toList) =
+      .ok ((smMut, outAddrs), otrMut)) :
     wirePrekey :: firstMessageBody aliceInit0Pair.1 aliceInit0Pair.2.session
       smMut ≠ cleanAliceSend0Pair.2 :=
-  aliceSt0_send_ops_ne_clean bug18OtrOps heval bug18_aliceSt0_send_fast_ne
+  aliceSt0_send_ops_ne_clean bug18OtrOps heval bug18_fast_ne
 
-/-! ## 3. Certified `aliceSt0` Non-Empty `ct`, `pqMsg`, & `addrs` Domain Facts -/
-
-/-- Check that `spqrV1.send` on `aliceOtr0` produces a non-empty `pqrMsg`. -/
 noncomputable def aliceOtr0SpqrMsgNonEmptyFast : Bool :=
   match aliceOtr0Fast with
   | none => false
@@ -195,9 +150,8 @@ noncomputable def aliceOtr0SpqrMsgNonEmptyFast : Bool :=
     | none => false
     | some (_, _, msg) => !msg.isEmpty
 
-theorem aliceOtr0SpqrMsgNonEmptyFast_true :
-    aliceOtr0SpqrMsgNonEmptyFast = true := by
-  decide +kernel
+private theorem aliceOtr0SpqrMsgNonEmptyFast_true :
+    aliceOtr0SpqrMsgNonEmptyFast = true := by decide +kernel
 
 theorem aliceOtr0_spqr_msg_ne_nil {sState : List (BitVec 8)}
     {pqrKey : CryptoGames.HKDF.Salt} {msg : List (BitVec 8)}
@@ -206,19 +160,13 @@ theorem aliceOtr0_spqr_msg_ne_nil {sState : List (BitVec 8)}
     msg.length ≠ 0 := by
   have h := aliceOtr0SpqrMsgNonEmptyFast_true
   unfold aliceOtr0SpqrMsgNonEmptyFast at h
-  rw [aliceOtr0Fast_eq, FastPEParams.sha256CompressFast_eq,
-    mlkem768Hybrid_eq] at h
+  rw [aliceOtr0Fast_eq, FastPEParams.sha256CompressFast_eq, mlkem768Hybrid_eq] at h
   dsimp only at h
   change (match (spqrV1 realCrypto.F realPqxdhPrims.K).send aliceOtr0.pqrState
       (coinsTapePad sendCoins0.toList) with
     | none => false
     | some (_, _, msg) => !msg.isEmpty) = true at h
-  rw [hs] at h
-  dsimp only at h
-  intro h0
-  cases hmsg : msg with
-  | nil => rw [hmsg] at h; cases h
-  | cons _ _ => rw [hmsg] at h0; cases h0
+  rw [hs] at h; intro h0; cases msg <;> simp_all
 
 theorem aliceSendAddrs0_isSome : aliceSendAddrs0.isSome = true := by
   rw [aliceSendAddrs0_eq_partyAddrsAB]; decide

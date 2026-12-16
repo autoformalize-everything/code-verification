@@ -27,31 +27,27 @@ use crate::lift::{IrFn, Op, PureOp, Term};
 use crate::monadic_emit;
 use crate::pure_emit;
 use anyhow::{Context, Result};
-use rust_obj2lean::untrusted_dwarf::DwarfObject;
+use elf2lean::untrusted_dwarf::DwarfObject;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Default 9 production `*Atoms.lean` suites for `--census-default`.
+pub use crate::cfg_census::{
+    CfgCensusReport, CfgDomInfo, CfgGraph, CfgMetricsCore, CohortCfgSummary, FloatBranchStats,
+    FnCfgCensusRecord, JoinHintKind, JoinHintTargetClass, M2_PROMOTION_THRESHOLD_PCT,
+    M4_JOIN_GAP_THRESHOLD_PCT, ManualJoinHintRecord, ManualJoinHintSummary, NaturalLoopMetrics,
+    StructureVerdict, UnstructuredReason, analyze_atom_cfg, analyze_cfg_graph,
+    analyze_float_branches, analyze_suite_cfg_str, compute_cfg_dom, discover_atoms_in_dir,
+    format_cfg_census_markdown, run_cfg_census, scan_manual_join_hints, summarize_cohort,
+};
+
+/// Default 5 production `*Atoms.lean` suites for `--census-default`.
 pub const DEFAULT_CENSUS_SUITES: &[(&str, &str)] = &[
-    ("rfc3339", "CaseStudies/FormalRfcsRfc3339/Generated/CTimestampAtoms.lean"),
     ("zlib", "CaseStudies/Zlib/Generated/ZlibAtoms.lean"),
     ("ryu", "CaseStudies/Ryu/Generated/RyuAtoms.lean"),
     ("hashbrown", "CaseStudies/Hashbrown/Generated/HashbrownAtoms.lean"),
     ("jemalloc", "CaseStudies/Jemalloc/Generated/JemallocAtoms.lean"),
-    (
-        "curve25519-base",
-        "CaseStudies/Curve25519NeonEquiv/Generated/Curve25519BaselineAtoms.lean",
-    ),
-    (
-        "curve25519-opt",
-        "CaseStudies/Curve25519NeonEquiv/Generated/Curve25519OptimizedAtoms.lean",
-    ),
-    (
-        "curve25519-sopt",
-        "CaseStudies/Curve25519NeonEquiv/Generated/Curve25519SerialOptAtoms.lean",
-    ),
     ("musl", "VerifiedLibraries/Musl/Generated/MuslAtoms.lean"),
 ];
 
@@ -1044,7 +1040,6 @@ fn classify_lifted_ir(
     let high_opts = HighEmitOptions {
         hints: &default_hints,
         emit_lenses: false,
-        rodata: None,
         typed_calls: false,
     };
     let high_kind = if high_emit::emit_high_section(ident, ir, &high_opts).is_ok() {
@@ -3224,5 +3219,380 @@ namespace SynthW75
             records[1].lift_blockers,
             BTreeSet::from([LiftBlocker::FpScalarVector])
         );
+    }
+
+    fn make_cfg(
+        block_insns: &[usize],
+        succs: &[&[usize]],
+        exits: &[usize],
+        colds: &[usize],
+    ) -> CfgGraph {
+        let n = block_insns.len();
+        let mut is_exit = vec![false; n];
+        let mut is_cold = vec![false; n];
+        for &e in exits {
+            is_exit[e] = true;
+        }
+        for &c in colds {
+            is_cold[c] = true;
+        }
+        CfgGraph {
+            entry: 0,
+            block_insns: block_insns.to_vec(),
+            succs: succs.iter().map(|s| s.to_vec()).collect(),
+            is_exit,
+            is_cold,
+        }
+    }
+
+    #[test]
+    fn cfg_census_structured_diamond_and_chained_path_explosion() {
+        // 5 chained if/else diamonds: 0 -> {1,2} -> 3 -> {4,5} -> 6 -> {7,8} -> 9 -> {10,11} -> 12 -> {13,14} -> 15
+        let mut insns = vec![2usize; 16];
+        insns[0] = 4;
+        let succs: Vec<Vec<usize>> = (0..16)
+            .map(|b| match b {
+                0 | 3 | 6 | 9 | 12 => vec![b + 1, b + 2],
+                1 | 2 => vec![3],
+                4 | 5 => vec![6],
+                7 | 8 => vec![9],
+                10 | 11 => vec![12],
+                13 | 14 => vec![15],
+                _ => vec![],
+            })
+            .collect();
+        let mut is_exit = vec![false; 16];
+        is_exit[15] = true;
+        let cfg = CfgGraph {
+            entry: 0,
+            block_insns: insns,
+            succs,
+            is_exit,
+            is_cold: vec![false; 16],
+        };
+        let m = analyze_cfg_graph(&cfg);
+        assert!(!m.is_irreducible);
+        assert_eq!(m.loops.len(), 0);
+        assert_eq!(m.structure, StructureVerdict::Structured);
+        // 5 join blocks: 3, 6, 9, 12, 15.
+        assert_eq!(m.multi_pred_non_header_count, 5);
+        // M5: headers-only has 2^5 = 32 paths; headers + multi-pred collapses each diamond to 2 paths.
+        assert_eq!(m.paths_hdr_max, 32);
+        assert_eq!(m.paths_both_max, 2);
+        assert_eq!(m.paths_both_sum, 11); // 5 diamonds * 2 paths + 1 final exit block (1 path)
+    }
+
+    #[test]
+    fn cfg_census_structured_single_exit_and_early_return_loops() {
+        // 1. Standard while loop: 0 -> 1; 1 -> {2, 3}; 2 -> 1; 3 (ret)
+        let cfg = make_cfg(&[3, 4, 10, 2], &[&[1], &[2, 3], &[1], &[]], &[3], &[]);
+        let m = analyze_cfg_graph(&cfg);
+        assert!(!m.is_irreducible);
+        assert_eq!(m.loops.len(), 1);
+        assert_eq!(m.loops[0].header, 1);
+        assert_eq!(m.loops[0].body_insns, 14);
+        assert_eq!(m.loops[0].exit_count, 1);
+        assert_eq!(m.structure, StructureVerdict::Structured);
+
+        // 2. Multi-exit loop with 2 private early-return tails (no node splitting needed):
+        //    0 -> 1; 1 -> {2, 4}; 2 -> {1, 3}; 3 (ret1); 4 (ret2)
+        let cfg_early = make_cfg(
+            &[2, 3, 8, 2, 2],
+            &[&[1], &[2, 4], &[1, 3], &[], &[]],
+            &[3, 4],
+            &[],
+        );
+        let me = analyze_cfg_graph(&cfg_early);
+        assert_eq!(me.loops.len(), 1);
+        assert_eq!(me.loops[0].exit_count, 2);
+        assert_eq!(me.structure, StructureVerdict::Structured);
+
+        // 3. Multi-exit loop with 2 private pre-break blocks converging at a single Join (Pattern C):
+        //    0 -> 1; 1 -> {2, 3}; 2 -> {1, 4}; 3 -> 5; 4 -> 5; 5 (ret)
+        let cfg_pat_c = make_cfg(
+            &[2, 3, 5, 2, 2, 4],
+            &[&[1], &[2, 3], &[1, 4], &[5], &[5], &[]],
+            &[5],
+            &[],
+        );
+        let mc = analyze_cfg_graph(&cfg_pat_c);
+        assert_eq!(mc.loops.len(), 1);
+        assert_eq!(mc.loops[0].exit_count, 2);
+        assert_eq!(mc.structure, StructureVerdict::Structured);
+        assert_eq!(mc.multi_pred_non_header_count, 1); // block 5
+    }
+
+    #[test]
+    fn cfg_census_multi_exit_loop_unstructured_and_epilogue_sensitivity() {
+        // 1. Multi-exit loop where one exit is a shared error block (block 4, 2 preds) and the
+        //    other exit (block 5, 1 pred) is a pure early `ret`: expressible without node
+        //    splitting (`if (!c1) { B5; return; } ... break;` followed by `B4; return;`).
+        let cfg_one_shared = make_cfg(
+            &[2, 3, 4, 5, 2, 3],
+            &[&[1], &[2, 5], &[3, 4], &[1, 4], &[], &[]],
+            &[4, 5],
+            &[],
+        );
+        let m1 = analyze_cfg_graph(&cfg_one_shared);
+        assert_eq!(m1.loops.len(), 1);
+        assert_eq!(m1.loops[0].exit_count, 2);
+        assert_eq!(m1.structure, StructureVerdict::Structured);
+
+        // 2. Multi-exit loop with TWO shared pure-`ret` exits (blocks 4 and 5 each have 2 preds):
+        //    strict M2 rejects (`MultiExitLoop`), while duplicating shared `ret` epilogues allows it.
+        //    0 -> 1; 1 -> {2, 5}; 2 -> {3, 4}; 3 -> {6, 4}; 6 -> {1, 5}; 4 (ret_err); 5 (ret_ok)
+        let cfg_two_shared_ret = make_cfg(
+            &[2, 3, 4, 5, 2, 3, 2],
+            &[&[1], &[2, 5], &[3, 4], &[6, 4], &[], &[], &[1, 5]],
+            &[4, 5],
+            &[],
+        );
+        let m2 = analyze_cfg_graph(&cfg_two_shared_ret);
+        assert!(!m2.is_irreducible);
+        assert_eq!(m2.loops.len(), 1);
+        assert_eq!(m2.loops[0].exit_count, 2);
+        assert_eq!(
+            m2.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::MultiExitLoop)
+        );
+        assert!(m2.structure_dup_ret_epilogue);
+
+        // 3. Multi-exit loop where shared exit block 4 AND exit block 5 both continue to a
+        //    post-loop join (block 6): unstructured even if `ret` epilogues can be duplicated.
+        //    0 -> 1; 1 -> {2, 5}; 2 -> {3, 4}; 3 -> {1, 4}; 4 -> 6; 5 -> 6; 6 (ret)
+        let cfg_two_join = make_cfg(
+            &[2, 3, 4, 5, 2, 3, 2],
+            &[&[1], &[2, 5], &[3, 4], &[1, 4], &[6], &[6], &[]],
+            &[6],
+            &[],
+        );
+        let m3 = analyze_cfg_graph(&cfg_two_join);
+        assert_eq!(m3.loops.len(), 1);
+        assert_eq!(m3.loops[0].exit_count, 2);
+        assert_eq!(
+            m3.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::MultiExitLoop)
+        );
+
+        // 4. Nested loop with `break 'outer` (crossing 2 loops):
+        //    0 -> 1 (outer); 1 -> {2, 6}; 2 (inner) -> {3, 4}; 3 -> {2, 6}; 4 -> 1; 6 (ret)
+        let cfg_nested_break = make_cfg(
+            &[2, 3, 4, 5, 3, 1, 2],
+            &[&[1], &[2, 6], &[3, 4], &[2, 6], &[1], &[], &[]],
+            &[6],
+            &[],
+        );
+        let mn = analyze_cfg_graph(&cfg_nested_break);
+        assert!(!mn.is_irreducible);
+        assert_eq!(mn.loops.len(), 2);
+        assert_eq!(
+            mn.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::MultiExitLoop)
+        );
+    }
+
+    #[test]
+    fn cfg_census_jump_threaded_vs_early_return_chain() {
+        // 1. Jump-threaded acyclic diamond (Pattern A) feeding non-epilogue continuation 6 -> {7, 8} -> 9:
+        //    0 -> {1, 2}; 1 -> {3, 4}; 2 -> {4, 5}; 3 -> 6; 4 -> 6; 5 -> 6; 6 -> {7, 8}; 7 -> 9; 8 -> 9; 9 (ret)
+        let cfg_jt = make_cfg(
+            &[2, 3, 3, 2, 4, 2, 2, 2, 2, 2],
+            &[&[1, 2], &[3, 4], &[4, 5], &[6], &[6], &[6], &[7, 8], &[9], &[9], &[]],
+            &[9],
+            &[],
+        );
+        let m_jt = analyze_cfg_graph(&cfg_jt);
+        assert!(!m_jt.is_irreducible);
+        assert_eq!(
+            m_jt.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::JumpThreadedBranch)
+        );
+        assert!(!m_jt.structure_dup_ret_epilogue);
+        assert_eq!(m_jt.multi_pred_non_header_count, 3); // blocks 4, 6, 9
+
+        // 2. Pattern B' (shared error block that rejoins Merge instead of returning):
+        //    0 -> {1, 3}; 1 -> {2, 3}; 2 -> 4; 3 -> 4; 4 (ret)
+        let cfg_b_prime = make_cfg(
+            &[2, 2, 2, 3, 2],
+            &[&[1, 3], &[2, 3], &[4], &[4], &[]],
+            &[4],
+            &[],
+        );
+        let m_bp = analyze_cfg_graph(&cfg_b_prime);
+        assert!(!m_bp.is_irreducible);
+        assert_eq!(
+            m_bp.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::JumpThreadedBranch)
+        );
+
+        // 3. Pattern B (early-return chain falling through to shared Err):
+        //    0 -> {1, 3}; 1 -> {2, 3}; 2 (ret_ok); 3 (ret_err)
+        //    Expressible as `if (c0) { if (c1) { B2; ret; } } Err; ret;` with zero node splitting!
+        let cfg_b = make_cfg(
+            &[2, 2, 2, 3],
+            &[&[1, 3], &[2, 3], &[], &[]],
+            &[2, 3],
+            &[],
+        );
+        let m_b = analyze_cfg_graph(&cfg_b);
+        assert_eq!(m_b.structure, StructureVerdict::Structured);
+
+        // 4. Shared cold panic target does NOT break structuredness (treated as `Term.unreachable`):
+        //    0 -> {1, 4(cold)}; 1 -> {2, 4(cold)}; 2 -> 3; 3 (ret); 4 (cold)
+        let cfg_cold = make_cfg(
+            &[2, 2, 2, 2, 3],
+            &[&[1, 4], &[2, 4], &[3], &[], &[]],
+            &[3],
+            &[4],
+        );
+        let m_cold = analyze_cfg_graph(&cfg_cold);
+        assert_eq!(m_cold.structure, StructureVerdict::Structured);
+        assert_eq!(m_cold.multi_pred_non_header_count, 0);
+        assert_eq!(m_cold.paths_hdr_max, 1);
+    }
+
+    #[test]
+    fn cfg_census_irreducible_and_switch_fallthrough() {
+        // 1. Classic 2-entry irreducible loop: 0 -> {1, 2}; 1 -> 2; 2 -> {1, 3}; 3 (ret)
+        let cfg_irred = make_cfg(
+            &[2, 5, 6, 2],
+            &[&[1, 2], &[2], &[1, 3], &[]],
+            &[3],
+            &[],
+        );
+        let m_irred = analyze_cfg_graph(&cfg_irred);
+        assert!(m_irred.is_irreducible);
+        assert_eq!(m_irred.irreducible_scc_count, 1);
+        assert_eq!(
+            m_irred.structure,
+            StructureVerdict::Unstructured(UnstructuredReason::Irreducible)
+        );
+        // M5 must terminate cleanly even on irreducible CFGs.
+        assert!(m_irred.paths_hdr_max >= 1);
+        assert!(m_irred.paths_both_max >= 1);
+
+        // 2. Irreducible inner cycle nested inside an outer natural loop:
+        //    0 -> 1; 1 -> {2, 3}; 2 -> 3; 3 -> {2, 1, 4}; 4 (ret)
+        let cfg_nested_irred = make_cfg(
+            &[2, 3, 4, 5, 2],
+            &[&[1], &[2, 3], &[3], &[2, 1, 4], &[]],
+            &[4],
+            &[],
+        );
+        let m_ni = analyze_cfg_graph(&cfg_nested_irred);
+        assert!(m_ni.is_irreducible);
+        assert_eq!(m_ni.irreducible_scc_count, 1);
+
+        // 3. Clean 3-way switch (structured) vs switch with fallthrough (unstructured):
+        let cfg_sw_clean = make_cfg(
+            &[3, 2, 2, 2, 2],
+            &[&[1, 2, 3], &[4], &[4], &[4], &[]],
+            &[4],
+            &[],
+        );
+        assert_eq!(
+            analyze_cfg_graph(&cfg_sw_clean).structure,
+            StructureVerdict::Structured
+        );
+        let cfg_sw_fallthrough = make_cfg(
+            &[3, 2, 2, 2, 2],
+            &[&[1, 2, 3], &[2], &[4], &[4], &[]],
+            &[4],
+            &[],
+        );
+        assert_eq!(
+            analyze_cfg_graph(&cfg_sw_fallthrough).structure,
+            StructureVerdict::Unstructured(UnstructuredReason::JumpThreadedBranch)
+        );
+    }
+
+    #[test]
+    fn cfg_census_float_branch_detection_and_overwrite() {
+        // Encode:
+        //   0x00: fcmp d0, d1    (0x1e61_2000)
+        //   0x04: b.eq +0x10     (0x5400_0080 -> target 0x14)
+        //   0x08: b.gt +0x0c     (0x5400_006c -> target 0x14, cross-block FP NZCV!)
+        //   0x0c: cmp x0, x1     (0xeb01_001f -> overwrites NZCV with int!)
+        //   0x10: b.ne +0x04     (0x5400_0021 -> NOT a float branch!)
+        //   0x14: ret            (0xd65f_03c0)
+        let words: [u32; 6] = [
+            0x1e61_2000,
+            0x5400_0080,
+            0x5400_006c,
+            0xeb01_001f,
+            0x5400_0021,
+            0xd65f_03c0,
+        ];
+        let mut bytes = Vec::with_capacity(words.len() * 4);
+        for w in words {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        let rodata = RodataStore::default();
+        let raw = fn_lift::extract_raw_cfg(&bytes, &[], &rodata, 0);
+        let f = analyze_float_branches(&raw, &bytes);
+        assert_eq!(f.fcmp_insns, 1);
+        assert_eq!(f.fcmp_f64, 1);
+        assert_eq!(f.fcmp_f32, 0);
+        assert_eq!(f.total_bcond, 3);
+        // Both b.eq (same block) and b.gt (fallthrough block) read FP NZCV; b.ne reads int NZCV.
+        assert_eq!(f.float_bcond, 2);
+        assert_eq!(f.float_bcond_f64, 2);
+    }
+
+    #[test]
+    fn cfg_census_manual_join_hint_classification() {
+        let tmp = std::env::temp_dir().join(format!(
+            "arm64_decompile_cfg_census_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let proofs_dir = tmp.join("Proofs");
+        let gen_dir = tmp.join("Generated");
+        fs::create_dir_all(&proofs_dir).unwrap();
+        fs::create_dir_all(&gen_dir).unwrap();
+
+        // Synthetic Decomp.lean for `widgetIR`:
+        //   0 -> 1 (loop header)
+        //   1 -> {2, 4} (2 = body branch, 4 = exit)
+        //   2 -> {3, 4} (3 = single-pred body block -> 1; 4 = multi-pred non-header join!)
+        //   3 -> 1
+        //   4 -> ret
+        let decomp_src = r#"
+@[expose] def widget_ir_0 : BasicBlock :=
+  { params := [], ops := [], term := .jump 1 [] }
+@[expose] def widget_ir_1 : BasicBlock :=
+  { params := [], ops := [], term := .condBr (.flags .EQ 0) 2 [] 4 [] }
+@[expose] def widget_ir_2 : BasicBlock :=
+  { params := [], ops := [], term := .condBr (.flags .NE 0) 3 [] 4 [] }
+@[expose] def widget_ir_3 : BasicBlock :=
+  { params := [], ops := [], term := .jump 1 [] }
+@[expose] def widget_ir_4 : BasicBlock :=
+  { params := [], ops := [], term := .ret [0] }
+"#;
+        fs::write(gen_dir.join("WidgetDecomp.lean"), decomp_src).unwrap();
+
+        let proof_src = r#"
+private theorem blk1_loop :
+    P ⊢ VDec.V2.wpBlock onExit cfg widgetIR allocaBase post 1 [] tailPost := by sorry
+private theorem blk4_join :
+    P ⊢ wpBlock onExit cfg widgetIR allocaBase post 4 [] tailPost := by sorry
+private theorem blk3_arm :
+    P ⊢ wpBlock onExit cfg widgetIR allocaBase post 3 [] tailPost := by sorry
+"#;
+        fs::write(proofs_dir.join("Widget.lean"), proof_src).unwrap();
+
+        let summary = scan_manual_join_hints(
+            &[("synth".to_string(), tmp.clone())],
+            &[gen_dir.clone()],
+        );
+        let _ = fs::remove_dir_all(&tmp);
+
+        assert_eq!(summary.decomp_irs_indexed, 1);
+        assert_eq!(summary.total_non_entry_hints, 3);
+        assert_eq!(summary.resolved_non_entry_hints, 3);
+        assert_eq!(summary.on_loop_header, 1); // block 1
+        assert_eq!(summary.on_multi_pred_non_header, 1); // block 4
+        assert_eq!(summary.on_single_pred_non_header, 1); // block 3
+        assert_eq!(summary.single_pred_from_branch_arm, 1);
     }
 }

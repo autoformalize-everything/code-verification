@@ -30,9 +30,9 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r ptsTo ptsToU32 ptsToU64 ptsToUninit
-  ptsTo_append ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn sepConj_assoc
-  sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_mono
-  sepExists_sepConj_left)
+  ptsTo_append ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_elim_left pure_sepConj_intro_left
+  regsOwn sepConj_assoc sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro
+  sepExists_mono sepExists_sepConj_left)
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.RustStd (FmtWriteVtable defaultFmtFlags fmtWriteStrSpec fmtWriteStrSpec_frameX16
   fmtWriteStrSpec_frameX30 formatterBytes formatterBytes_length rNvNtCs2kXltWtc1W_4core3fmt5writeAtom)
@@ -45,31 +45,53 @@ open LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2 (fmtBytesArgSpec fmtBytesArgSp
 attribute [local simp] fmtWriteStrSpec_frameX16 fmtWriteStrSpec_frameX30
   fmtBytesArgSpec_frameX16 fmtBytesArgSpec_frameX30
 
+private abbrev fmtWriteAtom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
+
 /-! ## 1. Low-Level Bit & Stack-Formatter Helpers -/
+
 private theorem fw_off_64 (s : BitVec 64) : s + 48#64 + 16#64 = s + 64#64 := by rw [BitVec.add_assoc]; rfl
 private theorem fw_off_80 (s : BitVec 64) : s + 64#64 + 16#64 = s + 80#64 := by rw [BitVec.add_assoc]; rfl
 private theorem fw_off_96 (s : BitVec 64) : s + 80#64 + 16#64 = s + 96#64 := by rw [BitVec.add_assoc]; rfl
+
 private theorem bit0_b64_false_of_align8 {p : BitVec 64} (h : p.toNat % 8 = 0) : p.getLsbD 0 = false := by
   simp [BitVec.getLsbD, Nat.testBit_zero]; omega
+
 private theorem bit0_odd_true {n : Nat} (hn : n < 2 ^ 63) :
     (BitVec.truncate 32 (BitVec.ofNat 64 (2 * n + 1))).getLsbD 0 = true ∧
       (BitVec.ofNat 64 (2 * n + 1)).getLsbD 0 = true := by
   have h64 : (BitVec.ofNat 64 (2 * n + 1)).getLsbD 0 = true := by
     simp [BitVec.getLsbD, Nat.testBit_zero, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   exact ⟨by rw [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, h64]; decide, h64⟩
+
 private theorem lsr1_odd_ofNat64 {n : Nat} (hn : n < 2 ^ 63) :
     BitVec.ofNat 64 (2 * n + 1) >>> 1 = BitVec.ofNat 64 n := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64), Nat.shiftRight_eq_div_pow,
-    show 2 ^ 1 = 2 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]; omega
+    show 2 ^ 1 = 2 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
+  omega
+
 private theorem bit0_true_of_trunc32_one {x : BitVec 64} (h : x.truncate 32 = 1#32) :
     (x.truncate 32).getLsbD 0 = true ∧ x.getLsbD 0 = true := by
   have h1 : (x.truncate 32).getLsbD 0 = true := by rw [h]; decide
   exact ⟨h1, by rwa [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth] at h1⟩
+
 private theorem bit0_false_of_trunc32_zero {x : BitVec 64} (h : x.truncate 32 = 0#32) :
     (x.truncate 32).getLsbD 0 = false ∧ x.getLsbD 0 = false := by
   have h1 : (x.truncate 32).getLsbD 0 = false := by rw [h]; decide
   exact ⟨h1, by rwa [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth] at h1⟩
+
+private theorem tag_zext_ne_zero {tag : BitVec 8} (hne : tag ≠ 0#8)
+    (h : (BitVec.zeroExtend 64 tag == 0#64) = true) : False := by
+  have ht := congrArg BitVec.toNat (eq_of_beq h)
+  simp only [BitVec.toNat_setWidth, BitVec.zeroExtend_eq_setWidth,
+    Nat.mod_eq_of_lt (by have := tag.isLt; omega : tag.toNat < 2 ^ 64)] at ht
+  exact hne (BitVec.eq_of_toNat_eq ht)
+
+private theorem fmt_flags_word :
+    BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) &&&
+      0xffffffff0000ffff#64 ||| 0x60000000#64)) = 0x60000020#64 := by decide
+
 private theorem merge_stack_formatter (s dataPtr vtablePtr : BitVec 64) :
     (ptsTo (s + 8#64) .full (leBytes64 dataPtr) ∗
       ptsTo (s + 16#64) .full (leBytes64 vtablePtr ++ leBytes64 0x60000020#64)) =
@@ -87,14 +109,28 @@ private theorem step_reclaim_formatter {onExit : ProcessOutcome → Prop} {pc : 
     (hcont : Reaches onExit pc (C ∗ Regs ∗ ptsToUninit s 32 ∗ Rest) post) :
     Reaches onExit pc (C ∗ Regs ∗ P) post := by
   have h24 : (ptsToUninit s 8 ∗
-      ptsTo (s + 8#64) .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16)) ⊢ |==> ptsToUninit s 32 := by
+      ptsTo (s + 8#64) .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16)) ⊢
+      |==> ptsToUninit s 32 := by
     refine Entails.trans (sepConj_mono_right _ (ptsTo_uninit_of_full _ _)) (Entails.trans (bupd_frame_l _ _) ?_)
-    rw [formatterBytes_length, ← ptsToUninit_add (by decide : 8 + 24 ≤ 2 ^ 64)]; exact Entails.rfl
+    rw [formatterBytes_length, ← ptsToUninit_add (by decide : 8 + 24 ≤ 2 ^ 64)]
+    exact Entails.rfl
   refine Reaches.bupd_left (Q := C ∗ Regs ∗ ptsToUninit s 32 ∗ Rest) ?_ hcont
   refine Entails.trans (sepConj_mono_right C (sepConj_mono_right Regs hperm)) ?_
   refine Entails.trans (sepConj_mono_right C (sepConj_mono_right Regs ?_))
     (Entails.trans (sepConj_mono_right C (bupd_frame_l Regs _)) (bupd_frame_l C _))
-  rw [← sepConj_assoc]; exact Entails.trans (sepConj_mono_left Rest h24) (bupd_frame_r _ _)
+  rw [← sepConj_assoc]
+  exact Entails.trans (sepConj_mono_left Rest h24) (bupd_frame_r _ _)
+
+private theorem reaches_pull_exists_pure {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {α : Type} {φ : α → Prop} {F : α → SepProp} {P A : SepProp} {post : BitVec 64 → SepProp}
+    (hperm : P ⊢ (∃ₛ x : α, ⌜φ x⌝ ∗ F x) ∗ A)
+    (hk : ∀ x : α, φ x → Reaches onExit pc (A ∗ F x) post) :
+    Reaches onExit pc P post := by
+  refine Reaches.mono_pre (P' := ∃ₛ x : α, ⌜φ x⌝ ∗ (A ∗ F x)) ?_
+    (Reaches.exists_left fun x => Reaches.pure_left (hk x))
+  refine Entails.trans hperm ?_
+  rw [sepExists_sepConj_left]
+  exact sepExists_mono fun _ => by sep_perm
 
 /-! ## 2. Inline-String & Single-Callback `[0xc0, 0x00]` `core::fmt::write` -/
 
@@ -123,7 +159,7 @@ theorem fmt_write_inline_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") ctx
       (fmtWriteInlineStrSpec vt dataPtr strPtr sdq bs s) := by
   rw [hplPh.sym_fmt_write]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl :=
+  have hcode : ctx ⊢ CodeAtomLoaded fmtWriteAtom pl :=
     Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk4; sep_cancel)
   let cap := 112 + vt.stackNeed
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [fmtWriteInlineStrSpec]
@@ -134,7 +170,8 @@ theorem fmt_write_inline_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ ptsTo strPtr sdq bs ∗ vt.recv dataPtr s false))
     (by sep_perm) (Reaches.pure_left ?_)
   rintro ⟨hx0, hx1, hx2, hx3, hlen_lt, hstr_bnd⟩
-  sym_stack_alloc 112; sym_steps 10; simp only [fw_off_64, fw_off_80, fw_off_96]; rw [hx0, hx1, hx2, hx3]
+  sym_stack_alloc 112; sym_steps 10
+  simp only [fw_off_64, fw_off_80, fw_off_96]; rw [hx0, hx1, hx2, hx3]
   have hb0 := bit0_odd_true hlen_lt
   sym_branch htbnz
   · have hvt_slot_align : (vt.vtablePtr + 24#64).toNat % 8 = 0 := vt.slot_align
@@ -142,7 +179,7 @@ theorem fmt_write_inline_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     sym_steps 11; norm_regs; sym_stack_free; rw [lsr1_odd_ofNat64 hlen_lt]
     rw [show ∀ A B C : SepProp, StackBelow rb.sp cap ∗ A ∗ B ∗ C = A ∗ B ∗ (StackBelow rb.sp cap ∗ C)
       from fun _ _ _ => by sep_perm]
-    refine step_atom_jump_br (atom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom) (pl := pl) (off := 0x188)
+    refine step_atom_jump_br (atom := fmtWriteAtom) (pl := pl) (off := 0x188)
       (rn := .gpr 3#5) (entry := vt.writeStrFn)
       (R := ptsTo (vt.vtablePtr + 24#64) .discarded (leBytes64 vt.writeStrFn))
       (Qpost := (fmtWriteInlineStrSpec vt dataPtr strPtr sdq bs s).post rb) (rb0 := rb) (cap := cap)
@@ -246,7 +283,7 @@ theorem fmt_write_one_cb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (fmtWriteOneCbSpec argStackNeed argRes preRecv postRecv dataPtr vtablePtr templatePtr tdq
         argsPtr valPtr fmtFn adq) := by
   rw [hplPh.sym_fmt_write]
-  have hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl :=
+  have hcode : ctx ⊢ CodeAtomLoaded fmtWriteAtom pl :=
     Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk4; sep_cancel)
   let cap := 112 + argStackNeed
   have hsplit2 : ptsTo templatePtr tdq [0xc0#8, 0x00#8] =
@@ -268,15 +305,13 @@ theorem fmt_write_one_cb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     apply Reaches.with_ctx_ptsTo_discarded hvt_slot
     sym_steps 1; sym_branch hcbz0; sym_steps 6; norm_regs; sym_branch htbnz7
     sym_steps 1; sym_branch hbeq80; sym_steps 1; sym_branch hbeqc0; sym_steps 5
-    rw [show BitVec.zeroExtend 64 (BitVec.truncate 32
-      (BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) &&& 0xffffffff0000ffff#64 ||| 0x60000000#64)) =
-      0x60000020#64 by decide]
+    rw [fmt_flags_word]
     have hsp_sub : (rb.sp - 112#64).toNat = rb.sp.toNat - 112 :=
       BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)
     have hsp_lt : rb.sp.toNat < 2 ^ 64 := rb.sp.isLt
     have hfmt_toNat : ((rb.sp - 112#64) + 8#64).toNat = rb.sp.toNat - 112 + 8 := by
       rw [BitVec.toNat_add, hsp_sub, Nat.mod_eq_of_lt (by change (rb.sp.toNat - 112) + 8 < 2 ^ 64; omega)]; rfl
-    refine step_atom_call_blr (atom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom) (pl := pl) (off := 0x5c)
+    refine step_atom_call_blr (atom := fmtWriteAtom) (pl := pl) (off := 0x5c)
       (rn := .gpr 8#5) (entry := fmtFn)
       (R := ptsToUninit (rb.sp - 112#64) 8 ∗ OneCbSaved rb vtablePtr writeStrFn templatePtr tdq argsPtr valPtr fmtFn adq)
       (cap := cap - 112)
@@ -291,22 +326,19 @@ theorem fmt_write_one_cb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (StackBelow (rb.sp - 112#64) (cap - 112) ∗ argRes ∗
           (∃ₛ failed : Bool, ⌜rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ postRecv failed) ∗
           OneCbSaved rb vtablePtr writeStrFn templatePtr tdq argsPtr valPtr fmtFn adq) (by sep_perm) ?_
-      refine Reaches.mono_pre (P' :=
-        ∃ₛ failed : Bool, ⌜rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-          (ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗ ptsToUninit (rb.sp - 112#64) 32 ∗
-            OneCbSaved rb vtablePtr writeStrFn templatePtr tdq argsPtr valPtr fmtFn adq ∗ argRes ∗ postRecv failed))
-        (by
-          refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ (∃ₛ failed : Bool,
-            ⌜rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ postRecv failed) ∗ _) ?_
-          rw [sepExists_sepConj_left]; refine sepExists_mono fun _ => by sep_perm) ?_
-      refine Reaches.exists_left fun failed => Reaches.pure_left fun hw0_1 => ?_
-      rcases rb1 with ⟨x0_1, x1_1, x2_1, x3_1, x4_1, x5_1, x6_1, x7_1, x8_1, x9_1, x10_1, x11_1, x12_1, x13_1, x14_1,
-        x15_1, x16_1, x17_1, x18_1, x19_1, x20_1, x21_1, x22_1, x23_1, x24_1, x25_1, x26_1, x27_1, x28_1, x29_1, x30_1,
-        sp_1, pst_1, fpsr_1, ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
-         v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31⟩⟩
-      rcases hcs1 with ⟨_, _, _, hx22_1, _, _, _, _, hx27_1, hx28_1, _, hsp1, hd8_1, hd9_1, hd10_1, hd11_1, hd12_1, hd13_1, hd14_1, hd15_1⟩
-      dsimp only at hx22_1 hx27_1 hx28_1 hsp1 hd8_1 hd9_1 hd10_1 hd11_1 hd12_1 hd13_1 hd14_1 hd15_1 hw0_1
-      subst hx22_1 hx27_1 hx28_1 hsp1; dsimp only [OneCbSaved, CalleeSlots5]
+      refine reaches_pull_exists_pure
+        (φ := fun failed => rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)) (F := postRecv)
+        (A := ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
+          ptsToUninit (rb.sp - 112#64) 32 ∗
+          OneCbSaved rb vtablePtr writeStrFn templatePtr tdq argsPtr valPtr fmtFn adq ∗ argRes)
+        (by sep_perm) fun failed hw0_1 => ?_
+      rcases hcs1 with ⟨_, _, _, hx22_1, _, _, _, _, hx27_1, hx28_1, _, hsp1,
+        hd8_1, hd9_1, hd10_1, hd11_1, hd12_1, hd13_1, hd14_1, hd15_1⟩
+      dsimp only at hx22_1 hx27_1 hx28_1 hsp1 hd8_1 hd9_1 hd10_1 hd11_1 hd12_1 hd13_1 hd14_1 hd15_1
+      have hrb1 : rb1 =
+          { rb1 with x22 := templatePtr + 1#64, x27 := rb.x27, x28 := rb.x28, sp := rb.sp - 112#64 } := by
+        cases rb1; dsimp only at hx22_1 hx27_1 hx28_1 hsp1; subst hx22_1 hx27_1 hx28_1 hsp1; rfl
+      rw [hrb1]; dsimp only [OneCbSaved, CalleeSlots5]
       cases failed
       · sym_branch htbnz_ok
         · exfalso; simp only [(bit0_false_of_trunc32_zero hw0_1).2] at htbnz_ok; cases htbnz_ok
@@ -317,16 +349,16 @@ theorem fmt_write_one_cb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           exact ret_one_cb (vtablePtr := vtablePtr) (writeStrFn := writeStrFn) true (by rfl) (by sep_perm) (by sym_ret)
         · exfalso; simp only [(bit0_true_of_trunc32_one hw0_1).2] at htbnz_err; cases htbnz_err
 
-/-! ## 3. Compositional Byte-Tracking Multi-Argument `core::fmt::write` Loop -/
-/-- Loop register invariant across `core::fmt::write` format-template steps (`σ = List (BitVec 8)`). -/
-structure FmtBytesRegs {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb rb_m : MachineRegs)
+/-! ## 3. Generic Multi-Argument `core::fmt::write` Loop & Byte-Tracking Specializations -/
+
+/-- Generic loop register invariant across `core::fmt::write` format-template steps. -/
+structure FmtLoopRegs (vtablePtr writeStrFn : BitVec 64) (rb rb_m : MachineRegs)
     (dataPtr argsPtr : BitVec 64) (idx : Nat) : Prop where
   sp_eq : rb_m.sp = rb.sp - 112#64
   x19_eq : rb_m.x19 = argsPtr
   x20_eq : rb_m.x20 = dataPtr
-  x21_eq : rb_m.x21 = vt.vtablePtr
-  x24_eq : rb_m.x24 = vt.writeStrFn
+  x21_eq : rb_m.x21 = vtablePtr
+  x24_eq : rb_m.x24 = writeStrFn
   x25_eq : rb_m.x25 = BitVec.ofNat 64 idx
   x26_eq : rb_m.x26 = 0x60000020#64
   x27_eq : rb_m.x27 = rb.x27
@@ -340,10 +372,9 @@ structure FmtBytesRegs {onExit : ProcessOutcome → Prop} {ctx : SepProp}
   d14_eq : rb_m.simd.v14.truncate 64 = rb.simd.v14.truncate 64
   d15_eq : rb_m.simd.v15.truncate 64 = rb.simd.v15.truncate 64
 
-/-- Step helper preserving `FmtBytesRegs` across non-clobbering instructions and calls. -/
-theorem FmtBytesRegs.step {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {vt : FmtWriteVtable onExit ctx (List (BitVec 8))} {rb r1 r2 : MachineRegs}
-    {dataPtr argsPtr : BitVec 64} {idx : Nat} (h : FmtBytesRegs vt rb r1 dataPtr argsPtr idx)
+/-- Step helper preserving `FmtLoopRegs` across non-clobbering instructions. -/
+theorem FmtLoopRegs.step {vtablePtr writeStrFn : BitVec 64} {rb r1 r2 : MachineRegs}
+    {dataPtr argsPtr : BitVec 64} {idx : Nat} (h : FmtLoopRegs vtablePtr writeStrFn rb r1 dataPtr argsPtr idx)
     (hsp : r2.sp = r1.sp := by rfl) (h19 : r2.x19 = r1.x19 := by rfl) (h20 : r2.x20 = r1.x20 := by rfl)
     (h21 : r2.x21 = r1.x21 := by rfl) (h24 : r2.x24 = r1.x24 := by rfl) (h25 : r2.x25 = r1.x25 := by rfl)
     (h26 : r2.x26 = r1.x26 := by rfl) (h27 : r2.x27 = r1.x27 := by rfl) (h28 : r2.x28 = r1.x28 := by rfl)
@@ -355,95 +386,92 @@ theorem FmtBytesRegs.step {onExit : ProcessOutcome → Prop} {ctx : SepProp}
     (hd13 : r2.simd.v13.truncate 64 = r1.simd.v13.truncate 64 := by rfl)
     (hd14 : r2.simd.v14.truncate 64 = r1.simd.v14.truncate 64 := by rfl)
     (hd15 : r2.simd.v15.truncate 64 = r1.simd.v15.truncate 64 := by rfl) :
-    FmtBytesRegs vt rb r2 dataPtr argsPtr idx :=
+    FmtLoopRegs vtablePtr writeStrFn rb r2 dataPtr argsPtr idx :=
   ⟨hsp.trans h.sp_eq, h19.trans h.x19_eq, h20.trans h.x20_eq, h21.trans h.x21_eq, h24.trans h.x24_eq,
    h25.trans h.x25_eq, h26.trans h.x26_eq, h27.trans h.x27_eq, h28.trans h.x28_eq, hd8.trans h.d8_eq,
    hd9.trans h.d9_eq, hd10.trans h.d10_eq, hd11.trans h.d11_eq, hd12.trans h.d12_eq,
    hd13.trans h.d13_eq, hd14.trans h.d14_eq, hd15.trans h.d15_eq⟩
 
-/-- Saved callee registers + vtable slot inside `core::fmt::write`. -/
-abbrev FmtBytesCallee {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) : SepProp :=
-  CalleeSlots5 rb ∗ ptsTo (vt.vtablePtr + 24#64) .discarded (leBytes64 vt.writeStrFn)
+private theorem FmtLoopRegs.of_csp {vtablePtr writeStrFn : BitVec 64} {rb r1 r2 : MachineRegs}
+    {dataPtr argsPtr : BitVec 64} {idx : Nat} (h : FmtLoopRegs vtablePtr writeStrFn rb r1 dataPtr argsPtr idx)
+    (hcsp : CalleeSavedPreserved r1 r2) :
+    FmtLoopRegs vtablePtr writeStrFn rb r2 dataPtr argsPtr idx := by
+  rcases hcsp with ⟨h19, h20, h21, _, _, h24, h25, h26, h27, h28, _, hsp, d8, d9, d10, d11, d12, d13, d14, d15⟩
+  exact h.step hsp h19 h20 h21 h24 h25 h26 h27 h28 d8 d9 d10 d11 d12 d13 d14 d15
 
-/-- Spatial frame across `core::fmt::write` loop iterations (`σ = List (BitVec 8)`). -/
-abbrev FmtBytesFrame {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) (cap : Nat)
-    (invRes : SepProp) (dataPtr : BitVec 64) (s : List (BitVec 8)) (failed : Bool) : SepProp :=
+abbrev FmtLoopCallee (vtablePtr writeStrFn : BitVec 64) (rb : MachineRegs) : SepProp :=
+  CalleeSlots5 rb ∗ ptsTo (vtablePtr + 24#64) .discarded (leBytes64 writeStrFn)
+
+abbrev FmtLoopFrame (vtablePtr writeStrFn : BitVec 64) (rb : MachineRegs) (cap : Nat)
+    (invRes curRecv : SepProp) : SepProp :=
   StackBelow (rb.sp - 112#64) (cap - 112) ∗ ptsToUninit (rb.sp - 112#64) 32 ∗
-  FmtBytesCallee vt rb ∗ invRes ∗ vt.recv dataPtr s failed
+  FmtLoopCallee vtablePtr writeStrFn rb ∗ invRes ∗ curRecv
 
-/-- Return postcondition of `core::fmt::write` tracking exact byte output `targetBs` on success. -/
-abbrev FmtBytesPost {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) (cap : Nat)
-    (invRes : SepProp) (dataPtr : BitVec 64) (targetBs : List (BitVec 8)) : BitVec 64 → SepProp :=
+abbrev FmtLoopPost (rb : MachineRegs) (cap : Nat) (invRes : SepProp)
+    (postTail : BitVec 32 → SepProp) : BitVec 64 → SepProp :=
   fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-    regsOwn rb' ∗ StackBelow rb.sp cap ∗ invRes ∗
-    ∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-      ⌜(failed = false → s' = targetBs) ∧
-        rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-      vt.recv dataPtr s' failed
+    regsOwn rb' ∗ StackBelow rb.sp cap ∗ invRes ∗ postTail (rb'.x0.truncate 32)
 
-private theorem fmt_bytes_at_198 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
-    (rb rb_m : MachineRegs) (cap : Nat) (invRes : SepProp) (dataPtr argsPtr : BitVec 64)
-    (s targetBs : List (BitVec 8)) (idx : Nat) (failed : Bool)
-    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat)
-    (hcap112 : 112 ≤ cap) (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
-    (hregs : FmtBytesRegs vt rb rb_m dataPtr argsPtr idx)
-    (hs_ok : failed = false → s = targetBs)
-    (hw0 : rb_m.x0.truncate 32 = (if failed then 1#32 else 0#32)) :
+/-- Generic `write_str` contract returning a boolean error bit in `w0`. -/
+@[expose] def fmtLoopWriteStrSpec (wsStackNeed : Nat) (preRecv : SepProp)
+    (postRecv : Bool → SepProp) (dataPtr strPtr : BitVec 64) (sdq : Dfrac)
+    (bs : List (BitVec 8)) : AbiSpec where
+  stackNeed := wsStackNeed
+  pre := fun rb =>
+    ⌜rb.x0 = dataPtr ∧ rb.x1 = strPtr ∧ rb.x2 = BitVec.ofNat 64 bs.length ∧
+      strPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo strPtr sdq bs ∗ preRecv
+  post := fun _ rb' =>
+    ptsTo strPtr sdq bs ∗ ∃ₛ failed : Bool,
+      ⌜rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ postRecv failed
+
+#derive_abi_frames fmtLoopWriteStrSpec
+
+theorem fmt_loop_at_198 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb rb_m : MachineRegs) (cap : Nat) (invRes curRecv : SepProp)
+    (postTail : BitVec 32 → SepProp) (dataPtr argsPtr : BitVec 64) (idx : Nat)
+    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat) (hcap112 : 112 ≤ cap)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hregs : FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr idx)
+    (hpack : curRecv ⊢ postTail (rb_m.x0.truncate 32)) :
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 408#64)
-      (ctx ∗ regsOwn rb_m ∗ FmtBytesFrame vt rb cap invRes dataPtr s failed)
-      (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
+      (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes curRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
   have _ := hsp; have _ := hcode
   rcases hregs with ⟨hsp_m, _, _, _, _, _, _, hx27, hx28, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
-  have hpack : (ptsTo (vt.vtablePtr + 24#64) .discarded (leBytes64 vt.writeStrFn) ∗
-      vt.recv dataPtr s failed) ⊢
-      ∃ₛ failed' : Bool, ∃ₛ s' : List (BitVec 8),
-        ⌜(failed' = false → s' = targetBs) ∧
-          rb_m.x0.truncate 32 = (if failed' then 1#32 else 0#32)⌝ ∗
-        vt.recv dataPtr s' failed' :=
-    Entails.trans (sepConj_elim_right _ _)
-      (Entails.trans (pure_sepConj_intro_left ⟨hs_ok, hw0⟩ Entails.rfl)
-        (Entails.trans (sepExists_intro (fun s' =>
-            ⌜(failed = false → s' = targetBs) ∧
-              rb_m.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-            vt.recv dataPtr s' failed) s)
-          (sepExists_intro (fun f => ∃ₛ s',
-            ⌜(f = false → s' = targetBs) ∧
-              rb_m.x0.truncate 32 = (if f then 1#32 else 0#32)⌝ ∗
-            vt.recv dataPtr s' f) failed)))
-  rcases rb_m with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20,
-    x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, sp, pstate, fpsr, ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9,
-     v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31⟩⟩
-  dsimp only [FmtBytesFrame, FmtBytesCallee, FmtBytesPost] at hsp_m hx27 hx28 hd8 hd9 hd10 hd11 hd12 hd13 hd14 hd15 hpack ⊢
-  subst hsp_m hx27 hx28
+  have hpack' : (ptsTo (vtablePtr + 24#64) .discarded (leBytes64 writeStrFn) ∗ curRecv) ⊢
+      postTail (rb_m.x0.truncate 32) := Entails.trans (sepConj_elim_right _ _) hpack
+  have hrb_m : rb_m = { rb_m with sp := rb.sp - 112#64, x27 := rb.x27, x28 := rb.x28 } := by
+    cases rb_m; dsimp only at hsp_m hx27 hx28; subst hsp_m hx27 hx28; rfl
+  dsimp only [FmtLoopFrame, FmtLoopCallee, FmtLoopPost]
   refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (Q2 :=
     StackBelow (rb.sp - 112#64) (cap - 112) ∗ ptsToUninit (rb.sp - 112#64) 32 ∗ CalleeSlots5 rb ∗ invRes ∗
-    ∃ₛ failed' : Bool, ∃ₛ s' : List (BitVec 8),
-      ⌜(failed' = false → s' = targetBs) ∧
-        x0.truncate 32 = (if failed' then 1#32 else 0#32)⌝ ∗
-      vt.recv dataPtr s' failed') ?_)) ?_
+    postTail (rb_m.x0.truncate 32)) ?_)) ?_
   · refine Entails.trans (by sep_perm : _ ⊢ StackBelow (rb.sp - 112#64) (cap - 112) ∗
       ptsToUninit (rb.sp - 112#64) 32 ∗ CalleeSlots5 rb ∗ invRes ∗
-      (ptsTo (vt.vtablePtr + 24#64) .discarded (leBytes64 vt.writeStrFn) ∗ vt.recv dataPtr s failed)) ?_
-    sep_cancel; exact hpack
-  · dsimp only [CalleeSlots5]; sym_steps 6; norm_regs; sym_stack_free; sym_ret
+      (ptsTo (vtablePtr + 24#64) .discarded (leBytes64 writeStrFn) ∗ curRecv)) ?_
+    sep_cancel; exact hpack'
+  · conv => arg 3; arg 2; arg 1; rw [hrb_m]
+    dsimp only [CalleeSlots5]; sym_steps 6; norm_regs; sym_stack_free; sym_ret
 
 /-- Offset step `+ 1` along a format template atom. -/
 theorem add_off_1 (base : BitVec 64) (off : Nat) :
-    (base + BitVec.ofNat 64 off) + 1#64 = base + BitVec.ofNat 64 (off + 1) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    (base + BitVec.ofNat 64 off) + 1#64 = base + BitVec.ofNat 64 (off + 1) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
 /-- Offset step `+ 1 + len` along a format template atom. -/
 theorem add_off_lit (base : BitVec 64) (off len : Nat) :
     ((base + BitVec.ofNat 64 off) + 1#64) + BitVec.ofNat 64 len = base + BitVec.ofNat 64 (off + 1 + len) := by
   rw [add_off_1, BitVec.add_assoc, ← BitVec.ofNat_add]
+
 /-- Non-wrapping slice bound for a literal run inside a 48-bit placed rodata atom. -/
 theorem rodata_off_lit_bnd {base : BitVec 64} {size off len : Nat}
     (hb48 : base.toNat + size ≤ 2 ^ 48) (hsub : off + 1 + len ≤ size) :
     ((base + BitVec.ofNat 64 off) + 1#64).toNat + len ≤ 2 ^ 64 := by
   rw [add_off_1, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : off + 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : base.toNat + (off + 1) < 2 ^ 64)]; omega
+    Nat.mod_eq_of_lt (by omega : off + 1 < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : base.toNat + (off + 1) < 2 ^ 64)]
+  omega
 
 private theorem bit7_lt128_false {n : Nat} (hn : n < 128) :
     (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 8 n))).getLsbD 7 = false ∧
@@ -456,9 +484,10 @@ private theorem bit7_lt128_false {n : Nat} (hn : n < 128) :
 
 private theorem shl4_ofNat64 {idx : Nat} (h : 16 * idx < 2 ^ 64) :
     BitVec.ofNat 64 idx <<< 4 = BitVec.ofNat 64 (16 * idx) := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64), Nat.shiftLeft_eq, show 2 ^ 4 = 16 from rfl,
-    Nat.mul_comm, Nat.mod_eq_of_lt h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64),
+    Nat.shiftLeft_eq, show 2 ^ 4 = 16 from rfl, Nat.mul_comm, Nat.mod_eq_of_lt h,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem mov_w_u8_eq (n : Nat) (hn : n < 256) :
     BitVec.zeroExtend 64 (BitVec.truncate 32
@@ -468,6 +497,301 @@ private theorem mov_w_u8_eq (n : Nat) (hn : n < 256) :
   simp [BitVec.truncate_eq_setWidth, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
 
 set_option maxRecDepth 4000 in
+theorem fmt_loop_lit_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb rb_m : MachineRegs) (cap wsStackNeed : Nat) (invRes preRecv : SepProp)
+    (stepRecv : Bool → SepProp) (postTail : BitVec 32 → SepProp)
+    (dataPtr argsPtr curPtr : BitVec 64) (litBs : List (BitVec 8)) (idx : Nat)
+    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat) (hcap112 : 112 ≤ cap)
+    (hcap_ws : wsStackNeed ≤ cap - 112)
+    (hlen_hi : litBs.length < 128) (hlit_bnd : (curPtr + 1#64).toNat + litBs.length ≤ 2 ^ 64)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hlit : ctx ⊢ ptsTo (curPtr + 1#64) .discarded litBs)
+    (hws : AbiCallOk onExit writeStrFn ctx
+      (fmtLoopWriteStrSpec wsStackNeed preRecv stepRecv dataPtr (curPtr + 1#64) .discarded litBs))
+    (hx2 : rb_m.x2 = curPtr) (hx8 : rb_m.x8 = BitVec.zeroExtend 64 (BitVec.ofNat 8 litBs.length))
+    (hregs : FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr idx)
+    (hk_err : stepRecv true ⊢ postTail 1#32)
+    (hk : ∀ rb_n : MachineRegs, rb_n.x22 = (curPtr + 1#64) + BitVec.ofNat 64 litBs.length →
+      FmtLoopRegs vtablePtr writeStrFn rb rb_n dataPtr argsPtr idx →
+      Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
+        (ctx ∗ regsOwn rb_n ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes (stepRecv false))
+        (FmtLoopPost rb cap invRes postTail)) :
+    Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
+      (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes preRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
+  have hsp_sub : (rb.sp - 112#64).toNat = rb.sp.toNat - 112 :=
+    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)
+  have _hb7_1 := (bit7_lt128_false hlen_hi).1; have _hb7_2 := (bit7_lt128_false hlen_hi).2
+  have hrbm : rb_m =
+      { rb_m with x2 := curPtr, x8 := BitVec.zeroExtend 64 (BitVec.ofNat 8 litBs.length),
+                  x20 := dataPtr, x24 := writeStrFn, sp := rb.sp - 112#64 } := by
+    have e1 := hx2; have e2 := hx8; have e3 := hregs.x20_eq; have e4 := hregs.x24_eq; have e5 := hregs.sp_eq
+    cases rb_m; dsimp only at e1 e2 e3 e4 e5; subst e1 e2 e3 e4 e5; rfl
+  rw [hrbm] at hregs ⊢
+  sym_step; sym_branch _htbnz7; sym_steps 4; rw [mov_w_u8_eq litBs.length (by omega)]
+  apply Reaches.with_ctx_ptsTo_discarded hlit
+  refine step_atom_call_blr (atom := fmtWriteAtom) (pl := pl) (off := 0x8c)
+    (rn := .gpr 24#5) (entry := writeStrFn)
+    (R := ptsToUninit (rb.sp - 112#64) 32 ∗ FmtLoopCallee vtablePtr writeStrFn rb ∗ invRes) (cap := cap - 112)
+    (fmtLoopWriteStrSpec_frameX30 wsStackNeed preRecv stepRecv dataPtr (curPtr + 1#64) .discarded litBs)
+    ?_ hcode (by decide) (by decide) (by decide) (by decide) (by decide) rfl (by dsimp only; omega) hcap_ws hws ?_
+  · dsimp only [FmtLoopFrame, fmtLoopWriteStrSpec]
+    exact intro_pure_in_tail_pre ⟨rfl, rfl, rfl, hlit_bnd⟩ (by sep_perm)
+  · intro rb2 hcs2; dsimp only [fmtLoopWriteStrSpec]
+    have hregs2 := hregs.step.of_csp hcs2
+    have hx22_2 := hcs2.x22_eq; have hx23_2 := hcs2.x23_eq
+    dsimp only at hx22_2 hx23_2
+    refine reaches_drop_discarded (curPtr + 1#64) litBs
+      (R := (∃ₛ failed : Bool, ⌜rb2.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ stepRecv failed) ∗
+        (ctx ∗ regsOwn rb2 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
+          ptsToUninit (rb.sp - 112#64) 32 ∗ FmtLoopCallee vtablePtr writeStrFn rb ∗ invRes)) (by sep_perm) ?_
+    refine reaches_pull_exists_pure
+      (φ := fun failed => rb2.x0.truncate 32 = (if failed then 1#32 else 0#32)) (F := stepRecv)
+      (A := ctx ∗ regsOwn rb2 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
+        ptsToUninit (rb.sp - 112#64) 32 ∗ FmtLoopCallee vtablePtr writeStrFn rb ∗ invRes)
+      (by sep_perm) fun failed hw0_2 => ?_
+    refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb2 ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes (stepRecv failed))
+      (by dsimp only [FmtLoopFrame]; sep_perm) ?_
+    cases failed
+    · sym_branch htbnz_ok
+      · exfalso; simp only [(bit0_false_of_trunc32_zero hw0_2).2] at htbnz_ok; cases htbnz_ok
+      · sym_steps 2; refine hk _ ?_ hregs2.step; dsimp only; rw [hx22_2, hx23_2]
+    · sym_branch htbnz_err
+      · sym_steps 1; norm_regs
+        exact fmt_loop_at_198 vtablePtr writeStrFn rb _ cap invRes (stepRecv true) postTail
+          dataPtr argsPtr idx hsp hsp_bound hcap112 hcode hregs2.step hk_err
+      · exfalso; simp only [(bit0_true_of_trunc32_one hw0_2).2] at htbnz_err; cases htbnz_err
+
+set_option maxRecDepth 4000 in
+theorem fmt_loop_arg_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb rb_m : MachineRegs) (cap argStackNeed : Nat)
+    (invRes argRes restRes slotRest preRecv : SepProp) (stepRecv : Bool → SepProp)
+    (postTail : BitVec 32 → SepProp) (dataPtr argsPtr curPtr valPtr fmtFn : BitVec 64)
+    (adq : Dfrac) (idx : Nat)
+    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat) (hcap112 : 112 ≤ cap)
+    (hcap_arg : argStackNeed ≤ cap - 112) (hidx_lt : 16 * idx < 2 ^ 64)
+    (_hslot_align : (argsPtr + BitVec.ofNat 64 (16 * idx)).toNat % 8 = 0)
+    (hslot_eq : invRes =
+      (ptsTo (argsPtr + BitVec.ofNat 64 (16 * idx)) adq (leBytes64 valPtr ++ leBytes64 fmtFn) ∗ slotRest))
+    (hres_eq : invRes = (argRes ∗ restRes))
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hfmt_fn : ∀ (fmtPtr : BitVec 64), fmtPtr.toNat % 8 = 0 → fmtPtr.toNat + 24 ≤ 2 ^ 64 →
+      AbiCallOk onExit fmtFn ctx
+        (fmtOneCbArgSpec argStackNeed argRes preRecv stepRecv valPtr fmtPtr dataPtr vtablePtr))
+    (hx2 : rb_m.x2 = curPtr) (hx8 : rb_m.x8 = 0xc0#64)
+    (hregs : FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr idx)
+    (hk_err : stepRecv true ⊢ postTail 1#32)
+    (hk : ∀ rb_n : MachineRegs, rb_n.x22 = curPtr + 1#64 →
+      FmtLoopRegs vtablePtr writeStrFn rb rb_n dataPtr argsPtr (idx + 1) →
+      Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
+        (ctx ∗ regsOwn rb_n ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes (stepRecv false))
+        (FmtLoopPost rb cap invRes postTail)) :
+    Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
+      (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes preRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
+  have hsp_sub : (rb.sp - 112#64).toNat = rb.sp.toNat - 112 :=
+    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)
+  have _hsp_lt : rb.sp.toNat < 2 ^ 64 := rb.sp.isLt
+  have _hfmt_toNat : ((rb.sp - 112#64) + 8#64).toNat = rb.sp.toNat - 112 + 8 := by
+    rw [BitVec.toNat_add, hsp_sub, Nat.mod_eq_of_lt (by change (rb.sp.toNat - 112) + 8 < 2 ^ 64; omega)]; rfl
+  have hrbm : rb_m =
+      { rb_m with x2 := curPtr, x8 := 0xc0#64, x19 := argsPtr, x20 := dataPtr,
+                  x21 := vtablePtr, x25 := BitVec.ofNat 64 idx, x26 := 0x60000020#64, sp := rb.sp - 112#64 } := by
+    have e1 := hx2; have e2 := hx8; have e3 := hregs.x19_eq; have e4 := hregs.x20_eq
+    have e5 := hregs.x21_eq; have e6 := hregs.x25_eq; have e7 := hregs.x26_eq; have e8 := hregs.sp_eq
+    cases rb_m; dsimp only at e1 e2 e3 e4 e5 e6 e7 e8; subst e1 e2 e3 e4 e5 e6 e7 e8; rfl
+  rw [hrbm] at hregs ⊢
+  sym_step; sym_branch _htbnz7; sym_step; sym_branch _hbeq80; sym_step; sym_branch _hbeqc0
+  (conv => arg 3; dsimp only [FmtLoopFrame]; rw [hslot_eq])
+  sym_steps 4; rw [shl4_ofNat64 hidx_lt]; sym_step
+  refine step_atom_call_blr (atom := fmtWriteAtom) (pl := pl) (off := 0x5c)
+    (rn := .gpr 8#5) (entry := fmtFn)
+    (R := ptsToUninit (rb.sp - 112#64) 8 ∗ FmtLoopCallee vtablePtr writeStrFn rb ∗ restRes) (cap := cap - 112)
+    (fmtOneCbArgSpec_frameX30 argStackNeed argRes preRecv stepRecv valPtr ((rb.sp - 112#64) + 8#64) dataPtr vtablePtr)
+    ?_ hcode (by decide) (by decide) (by decide) (by decide) (by decide) rfl (by dsimp only; omega) hcap_arg
+    (hfmt_fn ((rb.sp - 112#64) + 8#64) (by omega) (by omega)) ?_
+  · dsimp only [fmtOneCbArgSpec]; rw [← merge_stack_formatter (rb.sp - 112#64) dataPtr vtablePtr]
+    refine intro_pure_in_tail_pre ⟨rfl, rfl⟩ ?_
+    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
+      (ptsTo (argsPtr + BitVec.ofNat 64 (16 * idx)) adq (leBytes64 valPtr ++ leBytes64 fmtFn) ∗ slotRest) ∗ _) ?_
+    rw [← hslot_eq, hres_eq]; sep_perm
+  · intro rb1 hcs1; dsimp only [fmtOneCbArgSpec]
+    have hregs1 := hregs.step.of_csp hcs1
+    have hx22_1 := hcs1.x22_eq; dsimp only at hx22_1
+    refine step_reclaim_formatter (rb.sp - 112#64) dataPtr vtablePtr
+      (StackBelow (rb.sp - 112#64) (cap - 112) ∗ invRes ∗
+        (∃ₛ failed : Bool, ⌜rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ stepRecv failed) ∗
+        FmtLoopCallee vtablePtr writeStrFn rb) (by rw [hres_eq]; sep_perm) ?_
+    refine reaches_pull_exists_pure
+      (φ := fun failed => rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)) (F := stepRecv)
+      (A := ctx ∗ regsOwn rb1 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
+        ptsToUninit (rb.sp - 112#64) 32 ∗ FmtLoopCallee vtablePtr writeStrFn rb ∗ invRes)
+      (by sep_perm) fun failed hw0_1 => ?_
+    refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb1 ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes (stepRecv failed))
+      (by dsimp only [FmtLoopFrame]; sep_perm) ?_
+    cases failed
+    · sym_branch htbnz_ok
+      · exfalso; simp only [(bit0_false_of_trunc32_zero hw0_1).2] at htbnz_ok; cases htbnz_ok
+      · sym_step
+        exact hk _ hx22_1
+          { hregs1 with x25_eq := by dsimp only; rw [hregs1.x25_eq, ← BitVec.ofNat_add] }
+    · sym_branch htbnz_err
+      · sym_steps 1; norm_regs
+        exact fmt_loop_at_198 vtablePtr writeStrFn rb _ cap invRes (stepRecv true) postTail
+          dataPtr argsPtr idx hsp hsp_bound hcap112 hcode hregs1.step hk_err
+      · exfalso; simp only [(bit0_true_of_trunc32_one hw0_1).2] at htbnz_err; cases htbnz_err
+
+theorem fmt_loop_step_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb rb_m : MachineRegs) (cap : Nat) (invRes curRecv : SepProp)
+    (postTail : BitVec 32 → SepProp) (dataPtr argsPtr : BitVec 64)
+    (atom : ObjDataAtom) (off idx : Nat) (tag : BitVec 8) (htag_ne : tag ≠ 0#8)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (htag : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded [tag])
+    (hx22 : rb_m.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 off)
+    (hregs : FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr idx)
+    (hk : ∀ rb_n : MachineRegs, rb_n.x2 = pl.atomAddr atom.id + BitVec.ofNat 64 off →
+      rb_n.x8 = BitVec.zeroExtend 64 tag → FmtLoopRegs vtablePtr writeStrFn rb rb_n dataPtr argsPtr idx →
+      Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
+        (ctx ∗ regsOwn rb_n ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes curRecv)
+        (FmtLoopPost rb cap invRes postTail)) :
+    Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
+      (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes curRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
+  have _ := hcode
+  apply Reaches.with_ctx_ptsTo_discarded htag
+  rw [show rb_m = { rb_m with x22 := pl.atomAddr atom.id + BitVec.ofNat 64 off } by
+    have e1 := hx22; cases rb_m; dsimp only at e1; subst e1; rfl]
+  sym_steps 2; sym_branch hcbz
+  · exact (tag_zext_ne_zero htag_ne hcbz).elim
+  · exact Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_right _ _)))
+      (hk _ rfl rfl hregs.step)
+
+theorem fmt_loop_end_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb rb_m : MachineRegs) (cap : Nat) (invRes curRecv : SepProp)
+    (postTail : BitVec 32 → SepProp) (dataPtr argsPtr : BitVec 64)
+    (atom : ObjDataAtom) (off idx : Nat)
+    (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 112 ≤ rb.sp.toNat) (hcap112 : 112 ≤ cap)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (hnul : ctx ⊢ ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded [0x00#8])
+    (hx22 : rb_m.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 off)
+    (hregs : FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr idx)
+    (hpack : curRecv ⊢ postTail 0#32) :
+    Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
+      (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes curRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
+  apply Reaches.with_ctx_ptsTo_discarded hnul
+  rw [show rb_m = { rb_m with x22 := pl.atomAddr atom.id + BitVec.ofNat 64 off } by
+    have e1 := hx22; cases rb_m; dsimp only at e1; subst e1; rfl]
+  sym_steps 2; sym_branch _hcbz; sym_steps 2; norm_regs
+  exact Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_right _ _)))
+    (fmt_loop_at_198 vtablePtr writeStrFn rb _ cap invRes curRecv postTail
+      dataPtr argsPtr idx hsp hsp_bound hcap112 hcode hregs.step hpack)
+
+theorem fmt_loop_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (vtablePtr writeStrFn : BitVec 64)
+    (rb : MachineRegs) (cap : Nat) (invRes preRecv : SepProp) (postTail : BitVec 32 → SepProp)
+    (dataPtr tplPtr argsPtr : BitVec 64) (firstTag : BitVec 8)
+    (hsp : rb.sp.toNat % 16 = 0) (hcap112 : 112 ≤ cap)
+    (hargs_align : argsPtr.toNat % 8 = 0) (htag_ne : firstTag ≠ 0#8)
+    (hvt_align : (vtablePtr + 24#64).toNat % 8 = 0)
+    (hvt_slot : ctx ⊢ ptsTo (vtablePtr + 24#64) .discarded (leBytes64 writeStrFn))
+    (hx0 : rb.x0 = dataPtr) (hx1 : rb.x1 = vtablePtr) (hx2 : rb.x2 = tplPtr) (hx3 : rb.x3 = argsPtr)
+    (hcode : ctx ⊢ CodeAtomLoaded rNvNtCs2kXltWtc1W_4core3fmt5writeAtom pl)
+    (htag : ctx ⊢ ptsTo tplPtr .discarded [firstTag])
+    (hk : ∀ (rb_m : MachineRegs), 112 ≤ rb.sp.toNat →
+      rb_m.x2 = tplPtr → rb_m.x8 = BitVec.zeroExtend 64 firstTag →
+      FmtLoopRegs vtablePtr writeStrFn rb rb_m dataPtr argsPtr 0 →
+      Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
+        (ctx ∗ regsOwn rb_m ∗ FmtLoopFrame vtablePtr writeStrFn rb cap invRes preRecv)
+        (FmtLoopPost rb cap invRes postTail)) :
+    Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id)
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ preRecv)
+      (FmtLoopPost rb cap invRes postTail) := by
+  have _ := hsp; have _ := hvt_align
+  sym_stack_alloc 112; sym_steps 10
+  simp only [fw_off_64, fw_off_80, fw_off_96]; rw [hx0, hx1, hx2, hx3]
+  sym_branch htbnz_align
+  · exfalso; simp only [bit0_b64_false_of_align8 hargs_align] at htbnz_align; cases htbnz_align
+  · apply Reaches.with_ctx_ptsTo_discarded hvt_slot; apply Reaches.with_ctx_ptsTo_discarded htag
+    sym_steps 1; sym_branch hcbz0
+    · exact (tag_zext_ne_zero htag_ne hcbz0).elim
+    · sym_steps 5; rw [fmt_flags_word]
+      refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+        (hk _ hsp_bound rfl rfl
+          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+      dsimp only [FmtLoopFrame, FmtLoopCallee, CalleeSlots5]
+      exact Entails.trans (by sep_perm : _ ⊢ ptsTo tplPtr .discarded [firstTag] ∗ _) (sepConj_elim_right _ _)
+
+/-- Loop register invariant across `core::fmt::write` format-template steps (`σ = List (BitVec 8)`). -/
+abbrev FmtBytesRegs {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb rb_m : MachineRegs)
+    (dataPtr argsPtr : BitVec 64) (idx : Nat) : Prop :=
+  FmtLoopRegs vt.vtablePtr vt.writeStrFn rb rb_m dataPtr argsPtr idx
+
+abbrev FmtBytesCallee {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) : SepProp :=
+  FmtLoopCallee vt.vtablePtr vt.writeStrFn rb
+
+abbrev FmtBytesFrame {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) (cap : Nat)
+    (invRes : SepProp) (dataPtr : BitVec 64) (s : List (BitVec 8)) (failed : Bool) : SepProp :=
+  FmtLoopFrame vt.vtablePtr vt.writeStrFn rb cap invRes (vt.recv dataPtr s failed)
+
+abbrev FmtBytesTail {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (dataPtr : BitVec 64)
+    (targetBs : List (BitVec 8)) (w0 : BitVec 32) : SepProp :=
+  ∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
+    ⌜(failed = false → s' = targetBs) ∧ w0 = (if failed then 1#32 else 0#32)⌝ ∗
+    vt.recv dataPtr s' failed
+
+abbrev FmtBytesPost {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (rb : MachineRegs) (cap : Nat)
+    (invRes : SepProp) (dataPtr : BitVec 64) (targetBs : List (BitVec 8)) : BitVec 64 → SepProp :=
+  FmtLoopPost rb cap invRes (FmtBytesTail vt dataPtr targetBs)
+
+private theorem fmtBytesTail_intro_err {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (dataPtr : BitVec 64)
+    (targetBs : List (BitVec 8)) (φ : List (BitVec 8) → Prop) :
+    (∃ₛ s' : List (BitVec 8), ⌜φ s'⌝ ∗ vt.recv dataPtr s' true) ⊢
+      FmtBytesTail vt dataPtr targetBs 1#32 :=
+  Entails.trans
+    (sepExists_mono fun s' => pure_sepConj_elim_left fun _ =>
+      pure_sepConj_intro_left ⟨(fun h => by cases h), rfl⟩ Entails.rfl)
+    (sepExists_intro (fun f => ∃ₛ s',
+      ⌜(f = false → s' = targetBs) ∧ (1#32 : BitVec 32) = (if f then 1#32 else 0#32)⌝ ∗
+      vt.recv dataPtr s' f) true)
+
+private theorem swap_exists_pure_w0 {w0 P_w0 : BitVec 32} {φ : List (BitVec 8) → Prop}
+    {R : List (BitVec 8) → SepProp} :
+    (∃ₛ s' : List (BitVec 8), ⌜φ s' ∧ w0 = P_w0⌝ ∗ R s') ⊢
+      ⌜w0 = P_w0⌝ ∗ ∃ₛ s' : List (BitVec 8), ⌜φ s'⌝ ∗ R s' :=
+  AtomSep.sepExists_elim fun s' => pure_sepConj_elim_left fun ⟨h1, h2⟩ =>
+    pure_sepConj_intro_left h2
+      (Entails.trans (pure_sepConj_intro_left h1 Entails.rfl)
+        (sepExists_intro (fun s' => ⌜φ s'⌝ ∗ R s') s'))
+
+private theorem reaches_bytes_step_cont {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx : SepProp} (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
+    {rb rb_n : MachineRegs} {cap : Nat} {invRes : SepProp} {dataPtr : BitVec 64}
+    {targetBs sNext : List (BitVec 8)} {φ : List (BitVec 8) → Prop}
+    (hnext : ∀ s', φ s' → s' = sNext)
+    (hk : Reaches onExit pc (ctx ∗ regsOwn rb_n ∗ FmtBytesFrame vt rb cap invRes dataPtr sNext false)
+      (FmtBytesPost vt rb cap invRes dataPtr targetBs)) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb_n ∗ FmtLoopFrame vt.vtablePtr vt.writeStrFn rb cap invRes
+        (∃ₛ s' : List (BitVec 8), ⌜φ s'⌝ ∗ vt.recv dataPtr s' false))
+      (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
+  refine reaches_pull_exists_pure (φ := φ) (F := fun s' => vt.recv dataPtr s' false)
+    (A := ctx ∗ regsOwn rb_n ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
+      ptsToUninit (rb.sp - 112#64) 32 ∗ FmtLoopCallee vt.vtablePtr vt.writeStrFn rb ∗ invRes)
+    (by dsimp only [FmtLoopFrame]; sep_perm) fun s' hφ => ?_
+  rw [hnext s' hφ]
+  exact Reaches.mono_pre (by dsimp only [FmtBytesFrame, FmtLoopFrame]; sep_perm) hk
+
 /-- Step a `< 0x80` literal run from `+0x74` (`+116`) to `+0x68` (`+104`) in `core::fmt::write`. -/
 theorem fmt_bytes_lit_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
@@ -489,68 +813,21 @@ theorem fmt_bytes_lit_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
       (ctx ∗ regsOwn rb_m ∗ FmtBytesFrame vt rb cap invRes dataPtr s false)
       (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
-  have hsp_sub : (rb.sp - 112#64).toNat = rb.sp.toNat - 112 :=
-    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)
-  have hb7_1 := (bit7_lt128_false hlen_hi).1
-  have hb7_2 := (bit7_lt128_false hlen_hi).2
-  rw [show rb_m =
-      { rb_m with x2 := curPtr, x8 := BitVec.zeroExtend 64 (BitVec.ofNat 8 litBs.length),
-                  x20 := dataPtr, x24 := vt.writeStrFn, sp := rb.sp - 112#64 } by
-    have e1 := hx2; have e2 := hx8; have e3 := hregs.x20_eq; have e4 := hregs.x24_eq; have e5 := hregs.sp_eq
-    cases rb_m; dsimp only at e1 e2 e3 e4 e5; subst e1 e2 e3 e4 e5; rfl]
-  sym_step; sym_branch htbnz7; sym_steps 4; rw [mov_w_u8_eq litBs.length (by omega)]
-  apply Reaches.with_ctx_ptsTo_discarded hlit
-  refine step_atom_call_blr (atom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom) (pl := pl) (off := 0x8c)
-    (rn := .gpr 24#5) (entry := vt.writeStrFn)
-    (R := ptsToUninit (rb.sp - 112#64) 32 ∗ FmtBytesCallee vt rb ∗ invRes) (cap := cap - 112)
-    (fmtWriteStrSpec_frameX30 vt.stackNeed vt.recv vt.onWrite dataPtr (curPtr + 1#64) .discarded litBs s)
-    ?_ hcode (by decide) (by decide) (by decide) (by decide) (by decide) rfl (by dsimp only; omega) hcap_vt
-    (vt.hwrite_str dataPtr (curPtr + 1#64) .discarded litBs s) ?_
-  · dsimp only [FmtBytesFrame, fmtWriteStrSpec]
-    exact intro_pure_in_tail_pre ⟨rfl, rfl, rfl, hlit_bnd⟩ (by sep_perm)
-  · intro rb2 hcs2; dsimp only [fmtWriteStrSpec]
-    rcases hcs2 with ⟨hx19_2, hx20_2, hx21_2, hx22_2, hx23_2, hx24_2, hx25_2, hx26_2, hx27_2, hx28_2, _, hsp2,
-      hd8_2, hd9_2, hd10_2, hd11_2, hd12_2, hd13_2, hd14_2, hd15_2⟩
-    dsimp only at hx19_2 hx20_2 hx21_2 hx22_2 hx23_2 hx24_2 hx25_2 hx26_2 hx27_2 hx28_2 hsp2
-    dsimp only at hd8_2 hd9_2 hd10_2 hd11_2 hd12_2 hd13_2 hd14_2 hd15_2
-    refine reaches_drop_discarded (curPtr + 1#64) litBs
-      (R := (∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-          ⌜vt.onWrite s litBs s' failed ∧ rb2.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-          vt.recv dataPtr s' failed) ∗
-        (ctx ∗ regsOwn rb2 ∗ StackBelow (rb.sp - 112#64) (cap - 112) ∗
-          ptsToUninit (rb.sp - 112#64) 32 ∗ FmtBytesCallee vt rb ∗ invRes)) (by sep_perm) ?_
-    refine Reaches.mono_pre (P' :=
-      ∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-        ⌜vt.onWrite s litBs s' failed ∧ rb2.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-        (ctx ∗ regsOwn rb2 ∗ FmtBytesFrame vt rb cap invRes dataPtr s' failed))
-      (by
-        rw [sepExists_sepConj_left]; refine sepExists_mono fun _ => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_mono fun _ => by dsimp only [FmtBytesFrame]; sep_perm) ?_
-    refine Reaches.exists_left fun failed => Reaches.exists_left fun s' =>
-      Reaches.pure_left fun ⟨hw, hw0_2⟩ => ?_
-    have hregs2 : FmtBytesRegs vt rb rb2 dataPtr argsPtr idx :=
-      ⟨hsp2, hx19_2.trans hregs.x19_eq, hx20_2, hx21_2.trans hregs.x21_eq, hx24_2,
-       hx25_2.trans hregs.x25_eq, hx26_2.trans hregs.x26_eq, hx27_2.trans hregs.x27_eq,
-       hx28_2.trans hregs.x28_eq, hd8_2.trans hregs.d8_eq, hd9_2.trans hregs.d9_eq,
-       hd10_2.trans hregs.d10_eq, hd11_2.trans hregs.d11_eq, hd12_2.trans hregs.d12_eq,
-       hd13_2.trans hregs.d13_eq, hd14_2.trans hregs.d14_eq, hd15_2.trans hregs.d15_eq⟩
-    cases failed
-    · have hs'_eq : s' = s ++ litBs := happend s litBs s' hw
-      subst hs'_eq
-      sym_branch htbnz_ok
-      · exfalso; simp only [(bit0_false_of_trunc32_zero hw0_2).2] at htbnz_ok; cases htbnz_ok
-      · sym_steps 2; refine hk _ ?_ ?_
-        · dsimp only; rw [hx22_2, hx23_2]
-        · exact hregs2.step
-    · sym_branch htbnz_err
-      · sym_steps 1; norm_regs
-        refine fmt_bytes_at_198 vt rb _ cap invRes dataPtr argsPtr s' targetBs idx true hsp hsp_bound hcap112 hcode ?_ ?_ ?_
-        · exact hregs2.step
-        · intro h; cases h
-        · rfl
-      · exfalso; simp only [(bit0_true_of_trunc32_one hw0_2).2] at htbnz_err; cases htbnz_err
+  let stepRecv := fun f => ∃ₛ s' : List (BitVec 8), ⌜vt.onWrite s litBs s' f⌝ ∗ vt.recv dataPtr s' f
+  have hws : AbiCallOk onExit vt.writeStrFn ctx
+      (fmtLoopWriteStrSpec vt.stackNeed (vt.recv dataPtr s false) stepRecv
+        dataPtr (curPtr + 1#64) .discarded litBs) :=
+    AbiCallOk.conseq
+      (spec := fmtWriteStrSpec vt.stackNeed vt.recv vt.onWrite dataPtr (curPtr + 1#64) .discarded litBs s)
+      (Nat.le_refl _) (fun _ => Entails.rfl)
+      (fun _ _ => sepConj_mono_right _ (sepExists_mono fun _ => swap_exists_pure_w0))
+      (vt.hwrite_str dataPtr (curPtr + 1#64) .discarded litBs s)
+  exact fmt_loop_lit_at_74 vt.vtablePtr vt.writeStrFn rb rb_m cap vt.stackNeed invRes
+    (vt.recv dataPtr s false) stepRecv (FmtBytesTail vt dataPtr targetBs)
+    dataPtr argsPtr curPtr litBs idx hsp hsp_bound hcap112 hcap_vt hlen_hi hlit_bnd hcode hlit
+    hws hx2 hx8 hregs (fmtBytesTail_intro_err vt dataPtr targetBs _) fun rb_n hx22_n hregs_n =>
+      reaches_bytes_step_cont vt (fun s' hw => happend s litBs s' hw) (hk rb_n hx22_n hregs_n)
 
-set_option maxRecDepth 4000 in
 /-- Step a `0xc0` default-placeholder argument from `+0x74` (`+116`) to `+0x68` (`+104`). -/
 theorem fmt_bytes_arg_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
@@ -576,84 +853,23 @@ theorem fmt_bytes_arg_at_74 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 116#64)
       (ctx ∗ regsOwn rb_m ∗ FmtBytesFrame vt rb cap invRes dataPtr s false)
       (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
-  have hsp_sub : (rb.sp - 112#64).toNat = rb.sp.toNat - 112 :=
-    BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)
-  have hsp_lt : rb.sp.toNat < 2 ^ 64 := rb.sp.isLt
-  have hfmt_toNat : ((rb.sp - 112#64) + 8#64).toNat = rb.sp.toNat - 112 + 8 := by
-    rw [BitVec.toNat_add, hsp_sub, Nat.mod_eq_of_lt (by change (rb.sp.toNat - 112) + 8 < 2 ^ 64; omega)]; rfl
-  rw [show rb_m =
-      { rb_m with x2 := curPtr, x8 := 0xc0#64, x19 := argsPtr, x20 := dataPtr,
-                  x21 := vt.vtablePtr, x25 := BitVec.ofNat 64 idx, x26 := 0x60000020#64, sp := rb.sp - 112#64 } by
-    have e1 := hx2; have e2 := hx8; have e3 := hregs.x19_eq; have e4 := hregs.x20_eq
-    have e5 := hregs.x21_eq; have e6 := hregs.x25_eq; have e7 := hregs.x26_eq; have e8 := hregs.sp_eq
-    cases rb_m; dsimp only at e1 e2 e3 e4 e5 e6 e7 e8; subst e1 e2 e3 e4 e5 e6 e7 e8; rfl]
-  sym_step; sym_branch htbnz7; sym_step; sym_branch hbeq80; sym_step; sym_branch hbeqc0
-  (conv => arg 3; dsimp only [FmtBytesFrame]; rw [hslot_eq])
-  sym_steps 4; rw [shl4_ofNat64 hidx_lt]; sym_step
-  refine step_atom_call_blr (atom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom) (pl := pl) (off := 0x5c)
-    (rn := .gpr 8#5) (entry := fmtFn)
-    (R := ptsToUninit (rb.sp - 112#64) 8 ∗ FmtBytesCallee vt rb ∗ restRes) (cap := cap - 112)
-    (fmtBytesArgSpec_frameX30 vt argStackNeed argRes argBytes valPtr ((rb.sp - 112#64) + 8#64) dataPtr s)
-    ?_ hcode (by decide) (by decide) (by decide) (by decide) (by decide) rfl (by dsimp only; omega) hcap_arg
-    (hfmt_fn ((rb.sp - 112#64) + 8#64) (by omega) (by omega)) ?_
-  · dsimp only [fmtBytesArgSpec]; rw [← merge_stack_formatter (rb.sp - 112#64) dataPtr vt.vtablePtr]
-    refine intro_pure_in_tail_pre ⟨rfl, rfl⟩ ?_
-    refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢
-      (ptsTo (argsPtr + BitVec.ofNat 64 (16 * idx)) adq (leBytes64 valPtr ++ leBytes64 fmtFn) ∗ slotRest) ∗ _) ?_
-    rw [← hslot_eq, hres_eq]; sep_perm
-  · intro rb1 hcs1; dsimp only [fmtBytesArgSpec]
-    refine step_reclaim_formatter (rb.sp - 112#64) dataPtr vt.vtablePtr
-      (StackBelow (rb.sp - 112#64) (cap - 112) ∗ invRes ∗
-        (∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-          ⌜(failed = false → s' = s ++ argBytes) ∧
-            rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-          vt.recv dataPtr s' failed) ∗ FmtBytesCallee vt rb)
-      (by rw [hres_eq]; sep_perm) ?_
-    rcases hcs1 with ⟨hx19_1, hx20_1, hx21_1, hx22_1, _, hx24_1, hx25_1, hx26_1, hx27_1, hx28_1, _, hsp1,
-      hd8_1, hd9_1, hd10_1, hd11_1, hd12_1, hd13_1, hd14_1, hd15_1⟩
-    dsimp only at hx19_1 hx20_1 hx21_1 hx22_1 hx24_1 hx25_1 hx26_1 hx27_1 hx28_1 hsp1
-    dsimp only at hd8_1 hd9_1 hd10_1 hd11_1 hd12_1 hd13_1 hd14_1 hd15_1
-    refine Reaches.mono_pre (P' :=
-      ∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-        ⌜(failed = false → s' = s ++ argBytes) ∧
-          rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-        (ctx ∗ regsOwn rb1 ∗ FmtBytesFrame vt rb cap invRes dataPtr s' failed))
-      (by
-        refine Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ (∃ₛ failed : Bool, ∃ₛ s' : List (BitVec 8),
-          ⌜(failed = false → s' = s ++ argBytes) ∧
-            rb1.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
-          vt.recv dataPtr s' failed) ∗ _) ?_
-        rw [sepExists_sepConj_left]; refine sepExists_mono fun _ => ?_
-        rw [sepExists_sepConj_left]; refine sepExists_mono fun _ => by dsimp only [FmtBytesFrame]; sep_perm) ?_
-    refine Reaches.exists_left fun failed => Reaches.exists_left fun s' =>
-      Reaches.pure_left fun ⟨hs'_ok, hw0_1⟩ => ?_
-    have hregs1 : FmtBytesRegs vt rb rb1 dataPtr argsPtr idx :=
-      ⟨hsp1, hx19_1, hx20_1, hx21_1, hx24_1.trans hregs.x24_eq, hx25_1, hx26_1,
-       hx27_1.trans hregs.x27_eq, hx28_1.trans hregs.x28_eq, hd8_1.trans hregs.d8_eq,
-       hd9_1.trans hregs.d9_eq, hd10_1.trans hregs.d10_eq, hd11_1.trans hregs.d11_eq,
-       hd12_1.trans hregs.d12_eq, hd13_1.trans hregs.d13_eq, hd14_1.trans hregs.d14_eq,
-       hd15_1.trans hregs.d15_eq⟩
-    cases failed
-    · have hs'_eq : s' = s ++ argBytes := hs'_ok rfl
-      subst hs'_eq
-      sym_branch htbnz_ok
-      · exfalso; simp only [(bit0_false_of_trunc32_zero hw0_1).2] at htbnz_ok; cases htbnz_ok
-      · sym_step; refine hk _ ?_ ?_
-        · dsimp only; exact hx22_1
-        · exact ⟨hsp1, hx19_1, hx20_1, hx21_1, hx24_1.trans hregs.x24_eq,
-            by dsimp only; rw [hx25_1, ← BitVec.ofNat_add], hx26_1, hx27_1.trans hregs.x27_eq,
-            hx28_1.trans hregs.x28_eq, hd8_1.trans hregs.d8_eq, hd9_1.trans hregs.d9_eq,
-            hd10_1.trans hregs.d10_eq, hd11_1.trans hregs.d11_eq, hd12_1.trans hregs.d12_eq,
-            hd13_1.trans hregs.d13_eq, hd14_1.trans hregs.d14_eq, hd15_1.trans hregs.d15_eq⟩
-    · sym_branch htbnz_err
-      · sym_steps 1; norm_regs
-        refine fmt_bytes_at_198 vt rb _ cap invRes dataPtr argsPtr s' targetBs idx true hsp hsp_bound hcap112 hcode ?_ ?_ ?_
-        · exact hregs1.step
-        · intro h; cases h
-        · rfl
-      · exfalso; simp only [(bit0_true_of_trunc32_one hw0_1).2] at htbnz_err; cases htbnz_err
+  let stepRecv := fun f => ∃ₛ s' : List (BitVec 8), ⌜f = false → s' = s ++ argBytes⌝ ∗ vt.recv dataPtr s' f
+  have hfn : ∀ (fmtPtr : BitVec 64), fmtPtr.toNat % 8 = 0 → fmtPtr.toNat + 24 ≤ 2 ^ 64 →
+      AbiCallOk onExit fmtFn ctx
+        (fmtOneCbArgSpec argStackNeed argRes (vt.recv dataPtr s false) stepRecv
+          valPtr fmtPtr dataPtr vt.vtablePtr) := fun fmtPtr hfa hfb =>
+    AbiCallOk.conseq
+      (spec := fmtBytesArgSpec vt argStackNeed argRes argBytes valPtr fmtPtr dataPtr s)
+      (Nat.le_refl _) (fun _ => Entails.rfl)
+      (fun _ _ => sepConj_mono_right _ (sepConj_mono_right _ (sepExists_mono fun _ => swap_exists_pure_w0)))
+      (hfmt_fn fmtPtr hfa hfb)
+  exact fmt_loop_arg_at_74 vt.vtablePtr vt.writeStrFn rb rb_m cap argStackNeed invRes argRes restRes
+    slotRest (vt.recv dataPtr s false) stepRecv (FmtBytesTail vt dataPtr targetBs)
+    dataPtr argsPtr curPtr valPtr fmtFn adq idx hsp hsp_bound hcap112 hcap_arg hidx_lt hslot_align
+    hslot_eq hres_eq hcode hfn hx2 hx8 hregs (fmtBytesTail_intro_err vt dataPtr targetBs _)
+    fun rb_n hx22_n hregs_n =>
+      reaches_bytes_step_cont vt (fun _ hs => hs rfl) (hk rb_n hx22_n hregs_n)
 
-/-- Read a non-zero tag byte at `+0x68` (`+104`) and advance to `+0x74` (`+116`). -/
 theorem fmt_bytes_step_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
     (rb rb_m : MachineRegs) (cap : Nat) (invRes : SepProp) (dataPtr argsPtr : BitVec 64)
@@ -670,20 +886,10 @@ theorem fmt_bytes_step_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         (FmtBytesPost vt rb cap invRes dataPtr targetBs)) :
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
       (ctx ∗ regsOwn rb_m ∗ FmtBytesFrame vt rb cap invRes dataPtr s false)
-      (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
-  apply Reaches.with_ctx_ptsTo_discarded htag
-  rw [show rb_m = { rb_m with x22 := pl.atomAddr atom.id + BitVec.ofNat 64 off } by
-    have e1 := hx22; cases rb_m; dsimp only at e1; subst e1; rfl]
-  sym_steps 2; sym_branch hcbz
-  · exfalso
-    have ht := congrArg BitVec.toNat (eq_of_beq hcbz)
-    simp only [BitVec.toNat_setWidth, BitVec.zeroExtend_eq_setWidth,
-      Nat.mod_eq_of_lt (by have := tag.isLt; omega : tag.toNat < 2 ^ 64)] at ht
-    exact htag_ne (BitVec.eq_of_toNat_eq ht)
-  · refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_right _ _))) ?_
-    exact hk _ rfl rfl (by exact hregs.step)
+      (FmtBytesPost vt rb cap invRes dataPtr targetBs) :=
+  fmt_loop_step_68 vt.vtablePtr vt.writeStrFn rb rb_m cap invRes (vt.recv dataPtr s false)
+    (FmtBytesTail vt dataPtr targetBs) dataPtr argsPtr atom off idx tag htag_ne hcode htag hx22 hregs hk
 
-/-- Read the terminating `0x00#8` tag at `+0x68` (`+104`) and return `w0 = 0` via `+0x198`. -/
 theorem fmt_bytes_end_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
     (rb rb_m : MachineRegs) (cap : Nat) (invRes : SepProp) (dataPtr argsPtr : BitVec 64)
@@ -696,18 +902,17 @@ theorem fmt_bytes_end_68 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hregs : FmtBytesRegs vt rb rb_m dataPtr argsPtr idx) :
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id + 104#64)
       (ctx ∗ regsOwn rb_m ∗ FmtBytesFrame vt rb cap invRes dataPtr s false)
-      (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
-  apply Reaches.with_ctx_ptsTo_discarded hnul
-  rw [show rb_m = { rb_m with x22 := pl.atomAddr atom.id + BitVec.ofNat 64 off } by
-    have e1 := hx22; cases rb_m; dsimp only at e1; subst e1; rfl]
-  sym_steps 2; sym_branch hcbz; sym_steps 2; norm_regs
-  refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_right _ _))) ?_
-  refine fmt_bytes_at_198 vt rb _ cap invRes dataPtr argsPtr s targetBs idx false hsp hsp_bound hcap112 hcode ?_ ?_ ?_
-  · exact hregs.step
-  · intro _; exact hfinal
-  · rfl
+      (FmtBytesPost vt rb cap invRes dataPtr targetBs) :=
+  fmt_loop_end_68 vt.vtablePtr vt.writeStrFn rb rb_m cap invRes (vt.recv dataPtr s false)
+    (FmtBytesTail vt dataPtr targetBs) dataPtr argsPtr atom off idx hsp hsp_bound hcap112 hcode hnul
+    hx22 hregs
+    (Entails.trans (pure_sepConj_intro_left ⟨fun _ => hfinal, rfl⟩ Entails.rfl)
+      (Entails.trans (sepExists_intro (fun s' =>
+          ⌜(false = false → s' = targetBs) ∧ (0#32 : BitVec 32) = 0#32⌝ ∗ vt.recv dataPtr s' false) s)
+        (sepExists_intro (fun f => ∃ₛ s',
+          ⌜(f = false → s' = targetBs) ∧ (0#32 : BitVec 32) = (if f then 1#32 else 0#32)⌝ ∗
+          vt.recv dataPtr s' f) false)))
 
-/-- Enter `core::fmt::write` on a multi-argument template whose first tag byte is `firstTag ≠ 0`. -/
 theorem fmt_bytes_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (vt : FmtWriteVtable onExit ctx (List (BitVec 8)))
     (rb : MachineRegs) (cap : Nat) (invRes : SepProp) (dataPtr tplPtr argsPtr : BitVec 64)
@@ -725,27 +930,10 @@ theorem fmt_bytes_entry {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (FmtBytesPost vt rb cap invRes dataPtr targetBs)) :
     Reaches onExit (pl.atomAddr rNvNtCs2kXltWtc1W_4core3fmt5writeAtom.id)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ vt.recv dataPtr s false)
-      (FmtBytesPost vt rb cap invRes dataPtr targetBs) := by
-  sym_stack_alloc 112; sym_steps 10; simp only [fw_off_64, fw_off_80, fw_off_96]; rw [hx0, hx1, hx2, hx3]
-  sym_branch htbnz_align
-  · exfalso; simp only [bit0_b64_false_of_align8 hargs_align] at htbnz_align; cases htbnz_align
-  · have hvt_slot_align : (vt.vtablePtr + 24#64).toNat % 8 = 0 := vt.slot_align
-    apply Reaches.with_ctx_ptsTo_discarded vt.hvtable_slot; apply Reaches.with_ctx_ptsTo_discarded htag
-    sym_steps 1; sym_branch hcbz0
-    · exfalso
-      have ht := congrArg BitVec.toNat (eq_of_beq hcbz0)
-      simp only [BitVec.toNat_setWidth, BitVec.zeroExtend_eq_setWidth,
-        Nat.mod_eq_of_lt (by have := firstTag.isLt; omega : firstTag.toNat < 2 ^ 64)] at ht
-      exact htag_ne (BitVec.eq_of_toNat_eq ht)
-    · sym_steps 5
-      rw [show BitVec.zeroExtend 64 (BitVec.truncate 32
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) &&& 0xffffffff0000ffff#64 ||| 0x60000000#64)) =
-        0x60000020#64 by decide]
-      refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-        (hk _ hsp_bound rfl rfl
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-      dsimp only [FmtBytesFrame, FmtBytesCallee, CalleeSlots5]
-      exact Entails.trans (by sep_perm : _ ⊢ ptsTo tplPtr .discarded [firstTag] ∗ _) (sepConj_elim_right _ _)
+      (FmtBytesPost vt rb cap invRes dataPtr targetBs) :=
+  fmt_loop_entry vt.vtablePtr vt.writeStrFn rb cap invRes (vt.recv dataPtr s false)
+    (FmtBytesTail vt dataPtr targetBs) dataPtr tplPtr argsPtr firstTag hsp hcap112 hargs_align
+    htag_ne vt.slot_align vt.hvtable_slot hx0 hx1 hx2 hx3 hcode htag hk
 
 /-! ## 4. `core::panic::Location` Unpacking -/
 

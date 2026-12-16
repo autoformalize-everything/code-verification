@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnLift
-public import ProofLib.VDec.Lift.LeafCore
+public import ProofLib.VDec.IR.WP
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Core Invariants, Frame Partition Separation, & Symbolic Runs (`VDec.Lift.FnCore`)
@@ -35,6 +36,66 @@ set_option autoImplicit false
 namespace VDec.Lift
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
+
+/-! ## 0. Shared Callee-Env, De Bruijn, GPR, & PC-Offset Helpers -/
+
+/-- Empty callee environment for functions with no calls and no symbol relocations. -/
+@[expose] def emptyCalleeEnv : CalleeEnv where
+  symAddr := fun _ => 0#64
+  hasCall := fun _ _ => False
+
+theorem envGet_cons_succ (v : Val) (env : List Val) (n id : Nat) (h : id < n) :
+    envGet (v :: env) (toDeBruijn (n + 1) id) = envGet env (toDeBruijn n id) := by
+  have heq : toDeBruijn (n + 1) id = toDeBruijn n id + 1 := by unfold toDeBruijn; omega
+  rw [heq]
+
+theorem envGet_cons_zero (v : Val) (env : List Val) (n : Nat) :
+    envGet (v :: env) (toDeBruijn (n + 1) n) = v := by
+  have heq : toDeBruijn (n + 1) n = 0 := by unfold toDeBruijn; omega
+  rw [heq]
+
+@[elab_as_elim]
+theorem fin32_elim {P : BitVec 5 → Prop}
+    (h0  : P 0#5)  (h1  : P 1#5)  (h2  : P 2#5)  (h3  : P 3#5)
+    (h4  : P 4#5)  (h5  : P 5#5)  (h6  : P 6#5)  (h7  : P 7#5)
+    (h8  : P 8#5)  (h9  : P 9#5)  (h10 : P 10#5) (h11 : P 11#5)
+    (h12 : P 12#5) (h13 : P 13#5) (h14 : P 14#5) (h15 : P 15#5)
+    (h16 : P 16#5) (h17 : P 17#5) (h18 : P 18#5) (h19 : P 19#5)
+    (h20 : P 20#5) (h21 : P 21#5) (h22 : P 22#5) (h23 : P 23#5)
+    (h24 : P 24#5) (h25 : P 25#5) (h26 : P 26#5) (h27 : P 27#5)
+    (h28 : P 28#5) (h29 : P 29#5) (h30 : P 30#5) (h31 : P 31#5)
+    (idx : BitVec 5) : P idx := by
+  rcases idx with ⟨⟨n, hn⟩⟩
+  match n with
+  | 0  => exact h0  | 1  => exact h1  | 2  => exact h2  | 3  => exact h3
+  | 4  => exact h4  | 5  => exact h5  | 6  => exact h6  | 7  => exact h7
+  | 8  => exact h8  | 9  => exact h9  | 10 => exact h10 | 11 => exact h11
+  | 12 => exact h12 | 13 => exact h13 | 14 => exact h14 | 15 => exact h15
+  | 16 => exact h16 | 17 => exact h17 | 18 => exact h18 | 19 => exact h19
+  | 20 => exact h20 | 21 => exact h21 | 22 => exact h22 | 23 => exact h23
+  | 24 => exact h24 | 25 => exact h25 | 26 => exact h26 | 27 => exact h27
+  | 28 => exact h28 | 29 => exact h29 | 30 => exact h30 | 31 => exact h31
+  | _ + 32 => omega
+
+theorem readGpr_writeGpr_same (rb : MachineRegs) (idx : BitVec 5) (val : BitVec 64)
+    (h31 : idx.toNat < 31) :
+    (rb.writeGpr idx val).readGpr idx = val := by
+  cases idx using fin32_elim <;> first | rfl | (exfalso; revert h31; decide)
+
+theorem readGpr_writeGpr_ne (rb : MachineRegs) (i j : BitVec 5) (val : BitVec 64)
+    (hne : i ≠ j) :
+    (rb.writeGpr i val).readGpr j = rb.readGpr j := by
+  cases i using fin32_elim <;> cases j using fin32_elim <;>
+    first | rfl | exact absurd rfl hne
+
+theorem writeGpr_pstate (rb : MachineRegs) (idx : BitVec 5) (val : BitVec 64) :
+    (rb.writeGpr idx val).pstate = rb.pstate := by
+  cases idx using fin32_elim <;> rfl
+
+theorem atomOff_add4 (base : BitVec 64) (off : Nat) :
+    (base + BitVec.ofNat 64 off) + 4#64 = base + BitVec.ofNat 64 (off + 4) := by
+  rw [BitVec.add_assoc]; congr 1
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
 
 /-! ## 1. Callee-Saved Register Helpers -/
 

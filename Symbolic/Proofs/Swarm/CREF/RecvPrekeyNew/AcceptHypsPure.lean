@@ -9,12 +9,18 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.Cli.PureCRel -- proof-setup: allow-public-import
+public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
+public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.MatchedPrefix -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.PQGamma -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
-public import Symbolic.Proofs.Swarm.CREF.OpkRelC -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.BobRecBaseKeyMono -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.SpqrBytesDefs
+import Symbolic.Proofs.Swarm.CREF.ModelBridge
+import Symbolic.Proofs.Swarm.CREF.ModelSplit
+import Symbolic.Proofs.Swarm.CREF.Opk
 import Symbolic.Proofs.Swarm.CREF.Prelude
+import Symbolic.Proofs.Swarm.CREF.Xpl.InvCommon
+import Symbolic.Proofs.Swarm.CREF.Xpl.StepsMix
 
 /-!
 # Pure Pre-Key Accept Hypotheses
@@ -26,8 +32,155 @@ Defines `RecvAcceptContractPure`, `CReadyPure`, and `RpkAcceptHypsPure` over `Pu
 public section
 
 set_option autoImplicit false
-
 cref_hide_foreign_instances
+
+namespace Symbolic.Swarm.CREF
+
+cref_open
+open DY DY.Libsignal DY.Libsignal.TripleRatchet DY.Libsignal.PQXDH
+open DY.Libsignal.Composed DY.Libsignal.Composed.Refinement DY.Libsignal.HwEvents
+open CryptoProofLib.Refinement (ExternInterpretation)
+
+/-- One-time pre-key relation over `Clean` explanations: if `r.withOpk = true` and `used = false`,
+no `Clean` explanation `(g, ms)` of `acc` logs Bob's `OPKUsed` for `setupPublic r 8`. -/
+@[expose] def COpkRelC (interpretation : ExternInterpretation) (r : ProtocolSetup)
+    (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
+    (used : Bool) (acc : List MachineEvent) : Prop :=
+  r.withOpk = true → used = false → ∀ g ms, Clean interpretation r S who ok g ms acc →
+    opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false
+
+section Clean
+variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
+  {who : List Participant} {ok : Nat → Bool} {used used' : Bool}
+  {acc blk : List MachineEvent}
+
+theorem cOpkRelC_nil : COpkRelC interpretation r S who ok used [] := by
+  intro _ _ g ms hc
+  obtain ⟨_, ⟨_, hs, ⟨_, hanc, _⟩, _⟩, _, _, _, hF⟩ := hc.1.1
+  have hvis_nil : runVis r ms = [] := by
+    cases h : runVis r ms with | nil => rfl | cons _ _ => rw [h] at hF; cases hF
+  have hrm_nil : (runMoves ms (setupTrace r)).2 = [] := by
+    have hsplit := runVis_append r [] ms; rw [List.nil_append, hvis_nil] at hsplit
+    exact (List.append_eq_nil_iff.mp hsplit.symm).2
+  have hF_ms : List.Forall₂ (EventMatchesEntry interpretation r S g) []
+      (runMoves ms (setupTrace r)).2 := by rw [hrm_nil]; exact .nil
+  have htr : runTraceMoves r ms = (runMoves ms (setupTrace r)).1 := by
+    simpa [runTrace_nil] using runTrace_append r [] ms
+  rw [htr, opkUsedB_runMoves_eq_of_forall₂ r.bob (setupPublic r 8) ms (setupTrace r) []
+    (xpl_movesFrom_of ms (setupTrace r) hs hanc) hF_ms (Or.inl fun _ he => nomatch he)]
+  exact opkUsedB_setupTrace r r.bob (setupPublic r 8)
+
+theorem COpkRelC.apply (h : COpkRelC interpretation r S who ok used acc)
+    (hw : r.withOpk = true) (hu : used = false) {g : Ghost} {ms : List Move}
+    (hc : Clean interpretation r S who ok g ms acc) :
+    opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false :=
+  h hw hu g ms hc
+
+private theorem cOpkRelC_transfer (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false)
+    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (hcond : (∀ e ∈ blk, eventKind e ≠ .accept) ∨
+      (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) :
+    COpkRelC interpretation r S who ok used' (acc ++ blk) := by
+  intro hw hu' g ms hc
+  obtain ⟨ms₀, δ, rfl, hpre, hmatch⟩ := matchedPrefix_split hc.1.1 hhead
+  rw [opkUsedB_xplBlock_eq r.bob (setupPublic r 8) ⟨hpre, hc.1.1.2.1, hmatch⟩ hcond]
+  exact hopk hw (hused hu') g ms₀ (clean_prefix (matchedPrefix_length_eq hpre) hc)
+
+theorem cOpkRelC_of_no_accept' (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false)
+    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
+    COpkRelC interpretation r S who ok used' (acc ++ blk) :=
+  cOpkRelC_transfer hopk hused hhead (Or.inl hnoacc)
+
+theorem cOpkRelC_of_no_accept (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false)
+    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (_hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
+      ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
+    (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
+    COpkRelC interpretation r S who ok used' (acc ++ blk) :=
+  cOpkRelC_transfer hopk hused hhead (Or.inl hnoacc)
+
+theorem cOpkRelC_of_no_opkNamed_recv (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false)
+    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (_hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
+      ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
+    (hnoopk : ∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true) :
+    COpkRelC interpretation r S who ok used' (acc ++ blk) :=
+  cOpkRelC_transfer hopk hused hhead (Or.inr hnoopk)
+
+theorem cOpkRelC_of_exists {b d pt : HwBytes} (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false)
+    (_hreach : ∀ g ms,
+      MatchedPrefix interpretation r S who g ms (acc ++ [.recv b, .rng d, .accept pt]) →
+      ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
+    (hex : ¬ OpkNamed r b true ∨ ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n, kh.opk = none ∧
+        List.Forall₂ (EventMatchesEntry interpretation r S g₀) [.recv b, .rng d, .accept pt]
+          ((Move.bobStart b' a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis (runTraceMoves r ms₀))) :
+    COpkRelC interpretation r S who ok used' (acc ++ [.recv b, .rng d, .accept pt]) := by
+  have hnot : ¬ OpkNamed r b true := by
+    rcases hex with h | ⟨g₀, ms₀, b', a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, n, hnone, hm⟩
+    · exact h
+    · rw [xpl_vis_eq, exposures_nil_of_not_leakKind rfl (by rintro ⟨⟩), List.append_nil] at hm
+      dsimp only [xpl_ownVis, bobVis] at hm
+      rw [show bobOpkPk b' kh (runTraceMoves r ms₀) = none by unfold bobOpkPk; rw [hnone]; rfl,
+        Option.toList_none, List.append_nil] at hm
+      cases hm with
+      | cons he₀ _ =>
+        obtain ⟨_, hlay⟩ := he₀; dsimp only [eventBytes] at hlay
+        rcases hrec : received (runTraceMoves r ms₀) [mh.ek, mh.ct, mh.msg] with
+          _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
+        · rw [hrec] at hlay; exact False.elim hlay
+        · rw [hrec] at hlay; exact False.elim hlay
+        · rw [hrec] at hlay; exact False.elim hlay
+        · rw [hrec] at hlay; exact not_opkNamed_true_of_opkNamed_false hlay.2
+        · have hlen := List.length_filterMap_le (runTraceMoves r ms₀).getMessageSentAt
+            [mh.ek, mh.ct, mh.msg]
+          change (received (runTraceMoves r ms₀) [mh.ek, mh.ct, mh.msg]).length ≤ 3 at hlen
+          rw [hrec] at hlen; contradiction
+        · rw [hrec] at hlay; exact False.elim hlay
+  refine cOpkRelC_transfer hopk hused (fun e he => ?_) (Or.inr fun b' hb' => ?_)
+  · simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at he; subst he; exact Or.inl rfl
+  · simp only [List.mem_cons, MachineEvent.recv.injEq, reduceCtorEq, List.not_mem_nil,
+      or_false] at hb'
+    exact hb' ▸ hnot
+
+end Clean
+
+end Symbolic.Swarm.CREF
+
+namespace DY.Libsignal.HwEvents
+
+/-- Decoded `[len_state: u64 LE][len_msg: u64 LE][state][msg]` result buffer of session entry
+points. -/
+structure StateAndMessage where
+  state : HwBytes
+  message : HwBytes
+
+end DY.Libsignal.HwEvents
+
+namespace DY.Libsignal.Composed.Refinement
+
+open DY DY.Comparse
+open CryptoProofLib.Refinement (ExternInterpretation)
+
+/-- Every parsed pre-key wire message carries Alice's identity key (`DEV-PQS-IDENTITY`). -/
+@[expose] def HonestIdentity (interpretation : ExternInterpretation) (r : ProtocolSetup) (b : HwBytes) : Prop :=
+  ∀ p, parsePreKeyWire b = some p → p.identityKey.take 33 = ecKey (pubBytes interpretation (secretBytes r 0))
+
+/-- Event-block index of `opk_removed` in `session_recv_prekey`. -/
+abbrev opkRemovedIdx : Nat := 42
+
+/-- Event-block index of `kyber_used` in `session_recv_prekey`. -/
+abbrev kyberUsedIdx : Nat := 0
+
+/-- Serialized session record with `previous = []` (`DEV-C-PREV`). -/
+@[expose] def SingleSession (rec : HwBytes) : Prop := ∃ rr, rec = recordBytes rr ∧ rr.previous = []
+
+end DY.Libsignal.Composed.Refinement
 
 namespace Symbolic.Swarm.CREF.CliPure
 
@@ -95,16 +248,6 @@ theorem rpk_accept_sendsFit (b d pt : HwBytes) : TR.SendsFit [.recv b, .rng d, .
   intro m hm
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
   rcases hm with h | h | h <;> cases h
-
-theorem rpk_pureCPrevRel_append {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms : List Move} {p : Participant} {rr₀ : RecordRec} {ps : List HwBytes}
-    (hc : PureCRecRel interpretation r S g ms p (recordBytes rr₀)) (h0 : rr₀.previous = []) (hne : ps ≠ []) :
-    PureCPrevRel interpretation r S g ms p (recordBytes { rr₀ with previous := ps }) := by
-  refine ⟨{ rr₀ with previous := ps }, rfl, hne, ?_⟩
-  have hnil : ({ { rr₀ with previous := ps } with previous := [] } : RecordRec) = rr₀ := by
-    cases rr₀; subst h0; rfl
-  rw [hnil]
-  exact hc
 
 theorem rpk_pureCRecRelH_mono {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g₁ g₂ : Ghost} {ms₁ ms₂ : List Move} {p : Participant} {b : HwBytes}

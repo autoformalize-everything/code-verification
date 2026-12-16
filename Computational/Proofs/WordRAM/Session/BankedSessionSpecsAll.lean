@@ -24,19 +24,15 @@ import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
 import Computational.Proofs.WordRAM.Session.AbstractBoundCollapse
 import Computational.Proofs.WordRAM.Session.AbstractBridge
+import Computational.Proofs.WordRAM.Session.BankedRegimeS1Close
+import Computational.Proofs.WordRAM.Session.BankedRegimeS2TwoStage
+import Computational.Proofs.WordRAM.Session.BankedRegimeS4Close
+import Computational.Proofs.WordRAM.Session.BankedRegimeStage34Sess
 import Computational.Proofs.WordRAM.Session.BankedSessionChainGuard
 import Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsFig8
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS1Close
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS1SpkLeakExtra
 import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1LSalt
 import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1PubWire
 import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1SlotSW
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2TwoStageAdvClose
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2TwoStageCoinClose
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4Asm
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4DelivForgeSlack
-import Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4SessSlack
 import Computational.Proofs.WordRAM.Session.DynIdsTransducers
 import Computational.Proofs.WordRAM.Session.DynSessionLinkClosed
 import Computational.Proofs.WordRAM.Session.SessionAllPrimCap
@@ -104,6 +100,19 @@ open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (PrefixSes
 open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (lawful_bitCodecPt lawful_publicKey)
 open Computational.Proofs.WordRAM.Session.AbstractBoundCollapse (ramTime_mono ramWidthOK_mono)
 open Computational.Proofs.WordRAM.Session.AbstractBridge (ramWidthOK_sessionRAMTimeMax_of_timeH)
+open Computational.Proofs.WordRAM.Session.BankedRegimeS1Close
+  (dynEpoch0Red_s1Spec_closed_budget dynHop2PrfRedK_s1Spec_closed_budget
+   dynHop2PrgRedK_s1Spec_closed_budget dynSessionRAMRedsTight_s1PhaseSpecs_closed_at
+   dynSpkLeakRed_s1Spec_closed_budget dynUniformStartRed_s1Spec_closed_budget)
+open Computational.Proofs.WordRAM.Session.BankedRegimeS2TwoStage
+  (s2TwoStage_multiRedAuth_closed s2TwoStage_multiRed_closed
+   s2TwoStage_prgRedAuth_closed s2TwoStage_prgRedZero_closed)
+open Computational.Proofs.WordRAM.Session.BankedRegimeS4Close
+  (dynOuterDF_phaseSpecs_closed dynSessionRAMRedsTight_fig8_phaseSpecs)
+open Computational.Proofs.WordRAM.Session.BankedRegimeStage34Sess
+  (dynSimDeliverForge_sessAdv1Spec_closed_budget
+   dynSimDeliverForge_sessAdv1Spec_closed_of_slack_at
+   dynSimFig8_sessAdv1Spec_closed_budget dynSimFig8_sessAdv1Spec_closed_of_slack_at)
 open Computational.Proofs.WordRAM.Session.BankedSessionChain (SessEntryPhaseSpecsAt)
 open Computational.Proofs.WordRAM.Session.BankedSessionChainGuard (primCapGuard_of_fixed_width)
 open Computational.Proofs.WordRAM.Session.BankedSessionChainTight (DynSessionChainTightInLeafClasses
@@ -112,30 +121,12 @@ open Computational.Proofs.WordRAM.Session.BankedSessionChainTight (DynSessionCha
   sessionPrefixChainInLeafClasses_tight_of_env_and_phaseSpecs sessionRedsPhaseSpecs_mono_ansSess)
 open Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ (sessAllPrimCap_le_spkOpCapTight)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (SessionRedsPhaseSpecs sessAllPrimCap)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsFig8
-  (dynSessionRAMRedsTight_fig8_phaseSpecs)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS1Close
-  (dynEpoch0Red_s1Spec_closed_budget dynHop2PrfRedK_s1Spec_closed_budget
-   dynHop2PrgRedK_s1Spec_closed_budget dynSessionRAMRedsTight_s1PhaseSpecs_closed_at
-   dynUniformStartRed_s1Spec_closed_budget)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS1SpkLeakExtra
-  (dynSpkLeakRed_s1Spec_closed_budget)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1LSalt
   (dynFsLSaltRed_sessAdv1Spec)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1PubWire
   (dynSessionRAMRedsTight_lWireRed_sessAdv1Spec dynSessionRAMRedsTight_pubRed_sessAdv1Spec)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2Adv1SlotSW
   (dynFsSlotSaltRed_sessAdv1Spec dynFsSlotWireRed_sessAdv1Spec)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2TwoStageAdvClose
-  (s2TwoStage_multiRedAuth_closed s2TwoStage_multiRed_closed)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS2TwoStageCoinClose
-  (s2TwoStage_prgRedAuth_closed s2TwoStage_prgRedZero_closed)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4Asm (dynOuterDF_phaseSpecs_closed)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4DelivForgeSlack
-  (dynSimDeliverForge_sessAdv1Spec_closed_budget
-   dynSimDeliverForge_sessAdv1Spec_closed_of_slack_at)
-open Computational.Proofs.WordRAM.Session.BankedSessionSpecsS4SessSlack
-  (dynSimFig8_sessAdv1Spec_closed_budget dynSimFig8_sessAdv1Spec_closed_of_slack_at)
 open Computational.Proofs.WordRAM.Session.DynIdsTransducers (dynFig8XS)
 open Computational.Proofs.WordRAM.Session.DynSessionLinkClosed (hSessFam_of_tightPrefixChain
   sessionSecureAbstract_of_tightDynChain)

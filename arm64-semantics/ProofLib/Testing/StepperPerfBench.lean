@@ -470,6 +470,133 @@ theorem test_sym_call_20_atom_frame_carve_scaling
   sym_stack_free
   sym_ret
 
+/-! ## 6. `norm_regs` / `normMachineRegsCore` `Expr.proj` Struct-Update & `Elab.async` Cache Tests -/
+
+set_option maxHeartbeats 80000 in
+/-- `norm_regs` on `{ rb with x0 := v0, sp := rb.sp - 16#64 }` skips untouched `Expr.proj` fields
+    in `O(1)` even in a crowded `Bool`-hypothesis context and canonicalizes them to named
+    `MachineRegs.*` projections. -/
+theorem test_norm_regs_struct_with_expr_proj_gpr
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
+    (rb : MachineRegs) (v0 : BitVec 64)
+    (h1 h2 h3 h4 h5 h6 h7 h8 : BitVec 64)
+    (hb1 : (h1 == 0#64) = false) (hb2 : (h2 == 0#64) = false)
+    (hb3 : (h3 == 0#64) = false) (hb4 : (h4 == 0#64) = false)
+    (hb5 : (h5 == 0#64) = false) (hb6 : (h6 == 0#64) = false)
+    (hb7 : (h7 == 0#64) = false) (hb8 : (h8 == 0#64) = false)
+    (post : BitVec 64 → SepProp)
+    (hgoal : Reaches onExit pc
+      (regsOwn (MachineRegs.mk
+        v0 rb.x1 rb.x2 rb.x3 rb.x4 rb.x5 rb.x6 rb.x7
+        rb.x8 rb.x9 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15
+        rb.x16 rb.x17 rb.x18 rb.x19 rb.x20 rb.x21 rb.x22 rb.x23
+        rb.x24 rb.x25 rb.x26 rb.x27 rb.x28 rb.x29 rb.x30
+        (rb.sp - 16#64) rb.pstate rb.fpsr
+        (SimdRegs.mk
+          rb.simd.v0 rb.simd.v1 rb.simd.v2 rb.simd.v3
+          rb.simd.v4 rb.simd.v5 rb.simd.v6 rb.simd.v7
+          rb.simd.v8 rb.simd.v9 rb.simd.v10 rb.simd.v11
+          rb.simd.v12 rb.simd.v13 rb.simd.v14 rb.simd.v15
+          rb.simd.v16 rb.simd.v17 rb.simd.v18 rb.simd.v19
+          rb.simd.v20 rb.simd.v21 rb.simd.v22 rb.simd.v23
+          rb.simd.v24 rb.simd.v25 rb.simd.v26 rb.simd.v27
+          rb.simd.v28 rb.simd.v29 rb.simd.v30 rb.simd.v31))) post) :
+    Reaches onExit pc (regsOwn { rb with x0 := v0, sp := rb.sp - 16#64 }) post := by
+  have _ : True := by
+    have _ := hb1; have _ := hb2; have _ := hb3; have _ := hb4
+    have _ := hb5; have _ := hb6; have _ := hb7; have _ := hb8
+    trivial
+  norm_regs
+  exact hgoal
+
+set_option maxHeartbeats 80000 in
+/-- `norm_regs` on nested `{ rb with simd := { rb.simd with v0 := w0 } }` skips all 65 untouched
+    `MachineRegs`/`SimdRegs` `Expr.proj` fields without invoking `simp` on untouched slots. -/
+theorem test_norm_regs_struct_with_expr_proj_simd
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
+    (rb : MachineRegs) (w0 : BitVec 128)
+    (post : BitVec 64 → SepProp)
+    (hgoal : Reaches onExit pc
+      (regsOwn (MachineRegs.mk
+        rb.x0 rb.x1 rb.x2 rb.x3 rb.x4 rb.x5 rb.x6 rb.x7
+        rb.x8 rb.x9 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15
+        rb.x16 rb.x17 rb.x18 rb.x19 rb.x20 rb.x21 rb.x22 rb.x23
+        rb.x24 rb.x25 rb.x26 rb.x27 rb.x28 rb.x29 rb.x30
+        rb.sp rb.pstate rb.fpsr
+        (SimdRegs.mk
+          w0 rb.simd.v1 rb.simd.v2 rb.simd.v3
+          rb.simd.v4 rb.simd.v5 rb.simd.v6 rb.simd.v7
+          rb.simd.v8 rb.simd.v9 rb.simd.v10 rb.simd.v11
+          rb.simd.v12 rb.simd.v13 rb.simd.v14 rb.simd.v15
+          rb.simd.v16 rb.simd.v17 rb.simd.v18 rb.simd.v19
+          rb.simd.v20 rb.simd.v21 rb.simd.v22 rb.simd.v23
+          rb.simd.v24 rb.simd.v25 rb.simd.v26 rb.simd.v27
+          rb.simd.v28 rb.simd.v29 rb.simd.v30 rb.simd.v31))) post) :
+    Reaches onExit pc (regsOwn { rb with simd := { rb.simd with v0 := w0 } }) post := by
+  norm_regs
+  exact hgoal
+
+set_option maxHeartbeats 80000 in
+/-- `norm_regs` also peels and normalizes `{ rb.writeReg64 (.gpr 0) v0 with x1 := v1 }` where
+    `Expr.proj` nodes wrap a `MachineRegs.writeReg64` update. -/
+theorem test_norm_regs_struct_with_over_writeReg64
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
+    (rb : MachineRegs) (v0 v1 : BitVec 64)
+    (post : BitVec 64 → SepProp)
+    (hgoal : Reaches onExit pc
+      (regsOwn (MachineRegs.mk
+        v0 v1 rb.x2 rb.x3 rb.x4 rb.x5 rb.x6 rb.x7
+        rb.x8 rb.x9 rb.x10 rb.x11 rb.x12 rb.x13 rb.x14 rb.x15
+        rb.x16 rb.x17 rb.x18 rb.x19 rb.x20 rb.x21 rb.x22 rb.x23
+        rb.x24 rb.x25 rb.x26 rb.x27 rb.x28 rb.x29 rb.x30
+        rb.sp rb.pstate rb.fpsr
+        (SimdRegs.mk
+          rb.simd.v0 rb.simd.v1 rb.simd.v2 rb.simd.v3
+          rb.simd.v4 rb.simd.v5 rb.simd.v6 rb.simd.v7
+          rb.simd.v8 rb.simd.v9 rb.simd.v10 rb.simd.v11
+          rb.simd.v12 rb.simd.v13 rb.simd.v14 rb.simd.v15
+          rb.simd.v16 rb.simd.v17 rb.simd.v18 rb.simd.v19
+          rb.simd.v20 rb.simd.v21 rb.simd.v22 rb.simd.v23
+          rb.simd.v24 rb.simd.v25 rb.simd.v26 rb.simd.v27
+          rb.simd.v28 rb.simd.v29 rb.simd.v30 rb.simd.v31))) post) :
+    Reaches onExit pc (regsOwn { rb.writeReg64 (.gpr 0) v0 with x1 := v1 }) post := by
+  norm_regs
+  exact hgoal
+
+-- Negative test: `norm_regs` rejects non-`Reaches` goals with a clear diagnostic.
+/--
+error: norm_regs: expected `Reaches onExit pc P post` goal, got:
+  True
+-/
+#guard_msgs in
+theorem test_norm_regs_neg_not_reaches : True := by
+  norm_regs
+
+-- Negative test: `norm_regs` rejects `Reaches` goals without a `regsOwn` atom.
+/--
+error: norm_regs: no `regsOwn <rb>` found in spatial precondition
+-/
+#guard_msgs in
+theorem test_norm_regs_neg_no_regsOwn
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
+    (post : BitVec 64 → SepProp) :
+    Reaches onExit pc emp post := by
+  norm_regs
+
+/--
+info: 'AtomSep.Testing.StepperPerfBench.test_norm_regs_struct_with_expr_proj_gpr' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms test_norm_regs_struct_with_expr_proj_gpr
+
+/--
+info: 'AtomSep.Testing.StepperPerfBench.test_norm_regs_struct_with_over_writeReg64' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms test_norm_regs_struct_with_over_writeReg64
+
 end AtomSep.Testing.StepperPerfBench
 
 end

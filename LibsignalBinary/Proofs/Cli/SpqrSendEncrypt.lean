@@ -839,12 +839,6 @@ private theorem otr_encrypt_15c_to_350 {onExit : ProcessOutcome → Prop} {pl : 
       show (selfPtr + 0x98#64) + 0x20#64 = selfPtr + 0xb8#64 by bv_omega]
     sep_rw [h30_split, h38_m, hck98_split]; exact Entails.rfl) ?_
   sym_steps to 0x178
-  have hw_lo : AtomSep.Pure.writeSlice ((keyToBytes32 otr.senderChainKey.key).take 16) 0
-      (leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 0)) = leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 0) := by
-    simp [AtomSep.Pure.writeSlice]
-  have hw_hi : AtomSep.Pure.writeSlice ((keyToBytes32 otr.senderChainKey.key).drop 16) 0
-      (leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 16)) = leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 16) := by
-    simp [AtomSep.Pure.writeSlice, holdKey32]
   have hnextCkPack : (ptsTo (selfPtr + 0x98#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 0)) ∗
       ptsTo (selfPtr + 0xa8#64) .full (leBytes128 (word128OfBytesLE (keyToBytes32 nextCk.key) 16)) ∗
       ptsToU32 (selfPtr + 0xb8#64) .full nextCk.index) ⊢ ChainKeyAt (selfPtr + 0x98#64) .full nextCk := by
@@ -855,7 +849,7 @@ private theorem otr_encrypt_15c_to_350 {onExit : ProcessOutcome → Prop} {pl : 
       show (selfPtr + 0x98#64) + 16#64 = selfPtr + 0xa8#64 by bv_omega, leBytes128_pair_32 hnextKey32'] at hm
     sep_rw [hm.symm]; unfold ChainKeyAt; rw [show (selfPtr + 0x98#64) + 0x20#64 = selfPtr + 0xb8#64 by bv_omega]
     exact pure_sepConj_intro_left (by bv_omega) Entails.rfl
-  refine Reaches.mono_pre (by rw [hw_lo, hw_hi]; sep_rw [hnextCkPack]; exact Entails.rfl) ?_
+  refine Reaches.mono_pre (by sep_rw [hnextCkPack]; exact Entails.rfl) ?_
   have h_after_old : ∀ (rbJ : MachineRegs),
       rbJ.sp = sp1 - 544#64 → rbJ.x29 = sp1 → rbJ.x19 = sretPtr → rbJ.x21 = msgPtr → rbJ.x24 = selfPtr →
       rbJ.x25 = BitVec.ofNat 64 outLen → rbJ.x26 = outPtr → rbJ.x27 = BitVec.ofNat 64 smCap →

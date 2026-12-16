@@ -15,8 +15,7 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness
 /-!
 # Satisfiability and Non-Vacuity for Directory-Opaque `keygen` Witnesses
 
-**Checked by Lean.** Bug-injection non-vacuity infrastructure outside every promoted headline's
-trusted base. Provides:
+Bug-injection non-vacuity infrastructure outside every promoted headline's trusted base. Provides:
 1. Kernel-reducible `Decidable` instances for `ValidCliAddress`, `ValidAddressPair`,
    and `KeygenSetupWF` (complementing `instDecidableCoinsFreshKeygen` in `Statement.lean`);
 2. `real_prims_admissible_keygen_witness : RealPrimsAdmissibleKg`, lifting the closed real-primitive

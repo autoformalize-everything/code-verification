@@ -16,7 +16,7 @@ public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRG.CostedTa
 public import Computational.Proofs.SpecLemmas.Reductions.Primitives.PRF.CostedTables
 import Computational.Proofs.ReductionDsl.Notation
 import Computational.Proofs.ReductionDsl.Size
-public import LibsignalBinary.Proofs.CryptoGames.Ratchet.RootKdfProofDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 
 /-!
 # Costed Root-KDF Step Reduction

@@ -83,9 +83,9 @@ theorem checkClockGettimeOutcome_sound (s : State) (ret : BitVec 64) (outBytes :
     (h : checkClockGettimeOutcome s ret outBytes = true) :
     execClockGettimeRel s (buildClockGettimePost s ret outBytes) := by
   unfold checkClockGettimeOutcome at h
-  unfold execClockGettimeRel buildClockGettimePost
-  dsimp only at h ⊢
-  by_cases hclk : (s.readReg32 Reg.x0).toNat > 7
+  unfold execClockGettimeRel AsmCore.execClockGettimeRel buildClockGettimePost
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
+  by_cases hclk : ((s.readReg64 Reg.x0).truncate 32).toNat > 7
   · simp only [hclk, ↓reduceIte] at h; cases h
   · simp only [hclk, ↓reduceIte] at h ⊢
     cases hcw : !s.mem.canWrite (s.readReg64 Reg.x1) 16
@@ -106,7 +106,7 @@ theorem checkClockGettimeOutcome_sound (s : State) (ret : BitVec 64) (outBytes :
       · simp only [hret, ↓reduceIte] at h; cases h
     · simp only [hcw, ↓reduceIte] at h ⊢
       have hret : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-      rw [hret]
+      rw [hret]; rfl
 
 /-! ## 2. `getrandom` Relational Checker -/
 
@@ -146,10 +146,11 @@ theorem checkGetrandomOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Li
     (h : checkGetrandomOutcome s ret outBytes = true) :
     execGetrandomRel s (buildGetrandomPost s ret outBytes) := by
   unfold checkGetrandomOutcome at h
-  unfold execGetrandomRel buildGetrandomPost
-  dsimp only at h ⊢
-  cases hf : (((s.readReg32 Reg.x2) &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
-      ((s.readReg32 Reg.x2) &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE))
+  unfold execGetrandomRel AsmCore.execGetrandomRel buildGetrandomPost
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  cases hf : (((s.readReg64 Reg.x2).truncate 32 &&& ~~~GRND_KNOWN_MASK) != 0#32 ||
+      ((s.readReg64 Reg.x2).truncate 32 &&& (GRND_RANDOM ||| GRND_INSECURE)) == (GRND_RANDOM ||| GRND_INSECURE))
   · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h ⊢
     by_cases hmax : (s.readReg64 Reg.x1).toNat > MAX_RW_COUNT
     · simp only [hmax, ↓reduceIte] at h; cases h
@@ -159,24 +160,24 @@ theorem checkGetrandomOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Li
         cases hcw : !s.mem.canWrite (s.readReg64 Reg.x0) (s.readReg64 Reg.x1).toNat
         · simp only [hcw, Bool.false_eq_true, ↓reduceIte] at h ⊢
           simp only [Bool.and_eq_true, beq_iff_eq] at h
-          exact ⟨outBytes, h.2, by rw [h.1]⟩
+          exact ⟨outBytes, h.2, by rw [h.1]; rfl⟩
         · simp only [hcw, ↓reduceIte] at h ⊢
           cases hcw1 : !s.mem.canWrite (s.readReg64 Reg.x0) 1
           · simp only [hcw1, Bool.false_eq_true, ↓reduceIte] at h
           · simp only [hcw1, ↓reduceIte] at h ⊢
             have hret : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-            rw [hret]
+            rw [hret]; rfl
       · simp only [hz, ↓reduceIte, Bool.true_or] at h ⊢
         cases hlim : !decide ((s.readReg64 Reg.x0).toNat ≤ USER_VA_LIMIT)
         · simp only [hlim, Bool.false_eq_true, ↓reduceIte] at h ⊢
           have hret : ret = 0#64 := by simpa [beq_iff_eq] using h
-          rw [hret]
+          rw [hret]; rfl
         · simp only [hlim, ↓reduceIte] at h ⊢
           have hret : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-          rw [hret]
+          rw [hret]; rfl
   · simp only [hf, ↓reduceIte] at h ⊢
     have hret : ret = -EINVAL := by simpa [beq_iff_eq] using h
-    rw [hret]
+    rw [hret]; rfl
 
 /-! ## 3. `sched_getaffinity` Relational Checker -/
 
@@ -229,22 +230,23 @@ theorem checkSchedGetaffinityOutcome_sound (s : State) (ret : BitVec 64)
     (h : checkSchedGetaffinityOutcome s ret outBytes = true) :
     execSchedGetaffinityRel s (buildSchedGetaffinityPost s ret outBytes) := by
   unfold checkSchedGetaffinityOutcome at h
-  unfold execSchedGetaffinityRel buildSchedGetaffinityPost
-  dsimp only at h ⊢
-  cases hlen : ((s.readReg32 Reg.x1 * 8#32) == 0#32 || (s.readReg32 Reg.x1 &&& 7#32) != 0#32)
+  unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel buildSchedGetaffinityPost
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
+  cases hlen : (((s.readReg64 Reg.x1).truncate 32 * 8#32) == 0#32 || ((s.readReg64 Reg.x1).truncate 32 &&& 7#32) != 0#32)
   · simp only [hlen, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
-    have hmulGe1 : ¬ (s.readReg32 Reg.x1 * 8#32).toNat < 1 := by
+    have hmulGe1 : ¬ ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat < 1 := by
       simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, bne_eq_false_iff_eq] at hlen
-      have hne : (s.readReg32 Reg.x1 * 8#32).toNat ≠ 0 := fun h0 =>
+      have hne : ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat ≠ 0 := fun h0 =>
         hlen.1 (BitVec.eq_of_toNat_eq (by simpa using h0))
       omega
     cases heinv : (ret == -EINVAL)
     · simp only [heinv, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
       cases henom : (ret == -ENOMEM)
       · simp only [henom, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
-        cases hpidNeg : (s.readReg32 Reg.x0).slt 0#32
+        cases hpidNeg : ((s.readReg64 Reg.x0).truncate 32).slt 0#32
         · simp only [hpidNeg, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
-          cases hpidBad : (s.readReg32 Reg.x0 != 0#32 && s.readReg32 Reg.x0 != 1#32)
+          cases hpidBad : ((s.readReg64 Reg.x0).truncate 32 != 0#32 && (s.readReg64 Reg.x0).truncate 32 != 1#32)
           · simp only [hpidBad, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
             cases heperm : (ret == -EPERM)
             · simp only [heperm, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
@@ -258,14 +260,14 @@ theorem checkSchedGetaffinityOutcome_sound (s : State) (ret : BitVec 64)
                 refine Or.inr ?_
                 refine Or.inr ?_
                 have hcpusz : ((ret.toNat * 8 + 63) / 64) * 8 = ret.toNat := by omega
-                have hretlen : min (s.readReg32 Reg.x1).toNat (((ret.toNat * 8 + 63) / 64) * 8) = ret.toNat := by
+                have hretlen : min ((s.readReg64 Reg.x1).truncate 32).toNat (((ret.toNat * 8 + 63) / 64) * 8) = ret.toNat := by
                   omega
                 have hguard : (!decide ((s.readReg64 Reg.x2).toNat + ret.toNat ≤ USER_VA_LIMIT) ||
                     !s.mem.canWrite (s.readReg64 Reg.x2) ret.toNat) = false := by
                   simp [hlim, hcw]
                 simp only [hretlen, hguard, Bool.false_eq_true, ↓reduceIte]
                 refine ⟨decodeLE64List outBytes, ?_⟩
-                rw [henc, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+                rw [henc, BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl
               · simp only [hefault, ↓reduceIte] at h ⊢
                 have hretEq : ret = EFAULT_RET := by simpa [beq_iff_eq] using hefault
                 simp only [Bool.and_eq_true] at h
@@ -274,34 +276,34 @@ theorem checkSchedGetaffinityOutcome_sound (s : State) (ret : BitVec 64)
                 refine Or.inr ?_
                 refine Or.inr ?_
                 have hcpusz : ((1 + 63) / 64) * 8 = 8 := rfl
-                simp only [hcpusz, h.1, h.2, ↓reduceIte, hretEq]
+                simp only [hcpusz, h.1, h.2, ↓reduceIte, hretEq]; rfl
             · simp only [heperm, Bool.true_or, ↓reduceIte] at h ⊢
               have hretEq : ret = -EPERM := by simpa [beq_iff_eq] using heperm
               refine ⟨1, by omega, by omega, ?_⟩
               simp only [hmulGe1, ↓reduceIte]
               refine Or.inr ?_
               simp only [hretEq]
-              exact Or.inl trivial
+              exact Or.inl rfl
           · simp only [hpidBad, ↓reduceIte] at h; cases h
         · simp only [hpidNeg, Bool.true_or, ↓reduceIte] at h ⊢
           have hretEq : ret = -ESRCH := by simpa [beq_iff_eq] using h
           refine ⟨1, by omega, by omega, ?_⟩
           simp only [hmulGe1, ↓reduceIte]
           refine Or.inr ?_
-          simp only [hretEq]
+          simp only [hretEq]; rfl
       · simp only [henom, Bool.true_or, ↓reduceIte] at h ⊢
         have hretEq : ret = -ENOMEM := by simpa [beq_iff_eq] using henom
         refine ⟨1, by omega, by omega, ?_⟩
         simp only [hmulGe1, ↓reduceIte, hretEq]
-        exact Or.inl trivial
+        exact Or.inl rfl
     · simp only [heinv, Bool.true_or, ↓reduceIte] at h ⊢
       have hretEq : ret = -EINVAL := by simpa [beq_iff_eq] using heinv
-      have hlt8192 : (s.readReg32 Reg.x1 * 8#32).toNat < 8192 := by simpa [decide_eq_true_eq] using h
+      have hlt8192 : ((s.readReg64 Reg.x1).truncate 32 * 8#32).toNat < 8192 := by simpa [decide_eq_true_eq] using h
       refine ⟨8192, by omega, by omega, ?_⟩
-      simp only [hlt8192, ↓reduceIte, hretEq]
+      simp only [hlt8192, ↓reduceIte, hretEq]; rfl
   · simp only [hlen, ↓reduceIte, Bool.true_or] at h ⊢
     have hretEq : ret = -EINVAL := by simpa [beq_iff_eq] using h
-    rw [hretEq]
+    rw [hretEq]; rfl
 
 /-! ## 4. Non-Fixed `mmap` Relational Checker -/
 
@@ -336,8 +338,9 @@ theorem checkMmapOutcome_sound (s : State) (ret : BitVec 64)
     (h : checkMmapOutcome s ret = true) :
     execMmapRel s (buildMmapPost s ret) := by
   unfold checkMmapOutcome at h
-  unfold execMmapRel buildMmapPost
-  dsimp only at h ⊢
+  unfold execMmapRel AsmCore.execMmapRel buildMmapPost
+  dsimp only [arm64Abi, arm64Args] at h ⊢
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   cases hbad : ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE) ||
       (s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON &&
         s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_STACK) ||
@@ -358,7 +361,7 @@ theorem checkMmapOutcome_sound (s : State) (ret : BitVec 64)
     · simp only [hlen, hnotFixed, Bool.false_eq_true, ↓reduceIte] at h ⊢
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
       exact Or.inl ⟨ret, ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2⟩, rfl⟩
-    · simp only [↓reduceIte]
+    · simp only [↓reduceIte]; rfl
   · simp only [hbad, ↓reduceIte] at h; cases h
 
 /-! ## 5. `mremap` Relational Checker -/
@@ -400,19 +403,29 @@ def checkMremapOutcome (s : State) (ret : BitVec 64) : Bool :=
     else if ret == EFAULT_RET then
       true
     else if flags == 0#64 then
+      let isStackVma := s.os.isStackByte oldAddr
       if decide (newAligned ≤ oldAligned) then
         ret == oldAddr
       else if !decide (oldAddr.toNat + newAligned ≤ USER_VA_LIMIT) ||
           !s.mem.canMap (oldAddr + BitVec.ofNat 64 oldAligned) (newAligned - oldAligned) then
         false
+      else if s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+          (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned)) then
+        false
       else
         decide (newAligned ≤ s.physMemAvail + oldAligned) && ret == oldAddr
     else
-      let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
-      decide (0 < newAligned) && newAligned % PAGE_SIZE == 0 &&
-      decide (MMAP_MIN_ADDR ≤ ret.toNat) && ret.toNat % PAGE_SIZE == 0 &&
-      decide (ret.toNat + newAligned ≤ USER_VA_LIMIT) && mUnmapped.canMap ret newAligned &&
-      decide (newAligned ≤ s.physMemAvail + oldAligned)
+      let isStackVma := s.os.isStackByte oldAddr
+      if decide (oldAligned < newAligned) &&
+          (s.os.rlimitAsExceeded (newAligned - oldAligned) ||
+            (!isStackVma && s.os.rlimitDataExceeded (newAligned - oldAligned))) then
+        false
+      else
+        let mUnmapped := s.mem.unmapNonFrozen oldAddr oldAligned
+        decide (0 < newAligned) && newAligned % PAGE_SIZE == 0 &&
+        decide (MMAP_MIN_ADDR ≤ ret.toNat) && ret.toNat % PAGE_SIZE == 0 &&
+        decide (ret.toNat + newAligned ≤ USER_VA_LIMIT) && mUnmapped.canMap ret newAligned &&
+        decide (newAligned ≤ s.physMemAvail + oldAligned)
 
 /-- Construct the candidate `execMremapRel` post-state for `ret`. -/
 def buildMremapPost (s : State) (ret : BitVec 64) : State :=
@@ -426,26 +439,47 @@ def buildMremapPost (s : State) (ret : BitVec 64) : State :=
   else
     let oldAligned := pageAlignUp oldLen
     let newAligned := pageAlignUp newLen
+    let isStackVma := s.os.isStackByte oldAddr
     if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) ||
         s.mem.canMap oldAddr oldAligned || ret == EFAULT_RET then
       (s.writeReg64 Reg.x0 ret).advancePC
     else if flags == 0#64 then
-      let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
-      (((s.setMem mem').setPhysMemAvail
-        (s.physMemAvail + oldAligned - newAligned)).writeReg64
-        Reg.x0 oldAddr).advancePC
+      if decide (newAligned ≤ oldAligned) then
+        let shrink := oldAligned - newAligned
+        let shrinkData := s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) shrink
+        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+        let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+          (s.os.totalVm - shrink) (s.os.dataVm - shrinkData)).clearStackRange (oldAddr + BitVec.ofNat 64 newAligned) shrink
+        applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' oldAddr)
+      else
+        let delta := newAligned - oldAligned
+        let dataDelta := if isStackVma then 0 else delta
+        let mem' := s.mem.remapRw oldAddr oldAligned oldAddr newAligned
+        let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+          (s.os.totalVm + delta) (s.os.dataVm + dataDelta)).remapStackRange oldAddr oldAligned oldAddr newAligned isStackVma
+        applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' oldAddr)
     else
+      let newTotal :=
+        if decide (oldAligned ≤ newAligned) then s.os.totalVm + (newAligned - oldAligned)
+        else s.os.totalVm - (oldAligned - newAligned)
+      let newData :=
+        if decide (oldAligned ≤ newAligned) then
+          s.os.dataVm + (if isStackVma then 0 else newAligned - oldAligned)
+        else
+          s.os.dataVm - s.mem.countDataRw s.os.isStackByte (oldAddr + BitVec.ofNat 64 newAligned) (oldAligned - newAligned)
       let mem' := s.mem.remapRw oldAddr oldAligned ret newAligned
-      (((s.setMem mem').setPhysMemAvail
-        (s.physMemAvail + oldAligned - newAligned)).writeReg64
-        Reg.x0 ret).advancePC
+      let os' := ((s.os.setPhysMemAvail (s.os.physMemAvail + oldAligned - newAligned)).setVmAccounting
+        newTotal newData).remapStackRange oldAddr oldAligned ret newAligned isStackVma
+      applySyscallResult s (AsmCore.SyscallResult.retVal mem' os' ret)
 
 theorem checkMremapOutcome_sound (s : State) (ret : BitVec 64)
     (h : checkMremapOutcome s ret = true) :
     execMremapRel s (buildMremapPost s ret) := by
   unfold checkMremapOutcome at h
-  unfold execMremapRel buildMremapPost
-  dsimp only at h ⊢
+  unfold execMremapRel AsmCore.execMremapRel buildMremapPost
+  dsimp only [arm64Abi, arm64Args] at h ⊢
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl,
+      show s.os.physMemAvail = s.physMemAvail from rfl]
   cases hfl : (s.readReg64 Reg.x3 != 0#64 && s.readReg64 Reg.x3 != MREMAP_MAYMOVE)
   · simp only [hfl, Bool.false_eq_true, ↓reduceIte] at h ⊢
     cases hbad : ((untaggedAddr (s.readReg64 Reg.x0)).toNat % PAGE_SIZE != 0 ||
@@ -477,10 +511,16 @@ theorem checkMremapOutcome_sound (s : State) (ret : BitVec 64)
                       refine Or.inr ?_
                       cases hfl0 : (s.readReg64 Reg.x3 == 0#64)
                       · simp only [hfl0, Bool.false_eq_true, ↓reduceIte] at h ⊢
-                        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-                        rcases h with ⟨⟨⟨⟨⟨⟨hpos, hmod⟩, hlo⟩, hrmod⟩, hrlim⟩, hcanMap⟩, hphys⟩
-                        refine Or.inl ⟨ret, ⟨hpos, hmod, hlo, hrmod, hrlim, hcanMap⟩, ?_⟩
-                        simp only [hphys, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                        cases hrlim : (decide (pageAlignUp (s.readReg64 Reg.x1).toNat < pageAlignUp (s.readReg64 Reg.x2).toNat) &&
+                            (s.os.rlimitAsExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat) ||
+                              (!s.os.isStackByte (untaggedAddr (s.readReg64 Reg.x0)) &&
+                                s.os.rlimitDataExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat))))
+                        · simp only [hrlim, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                          simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+                          rcases h with ⟨⟨⟨⟨⟨⟨hpos, hmod⟩, hlo⟩, hrmod⟩, hrlim⟩, hcanMap⟩, hphys⟩
+                          refine Or.inl ⟨ret, ⟨hpos, hmod, hlo, hrmod, hrlim, hcanMap⟩, ?_⟩
+                          simp only [hphys, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                        · simp only [hrlim, ↓reduceIte] at h; cases h
                       · simp only [hfl0, ↓reduceIte] at h ⊢
                         cases hle : decide (pageAlignUp (s.readReg64 Reg.x2).toNat ≤
                             pageAlignUp (s.readReg64 Reg.x1).toNat)
@@ -492,18 +532,23 @@ theorem checkMremapOutcome_sound (s : State) (ret : BitVec 64)
                                 (pageAlignUp (s.readReg64 Reg.x2).toNat -
                                   pageAlignUp (s.readReg64 Reg.x1).toNat))
                           · simp only [hgrow, Bool.false_eq_true, ↓reduceIte] at h ⊢
-                            simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-                            simp only [h.1, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                            cases hrlim : (s.os.rlimitAsExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat) ||
+                                (!s.os.isStackByte (untaggedAddr (s.readReg64 Reg.x0)) &&
+                                  s.os.rlimitDataExceeded (pageAlignUp (s.readReg64 Reg.x2).toNat - pageAlignUp (s.readReg64 Reg.x1).toNat)))
+                            · simp only [hrlim, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                              simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+                              simp only [h.1, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                            · simp only [hrlim, ↓reduceIte] at h; cases h
                           · simp only [hgrow, ↓reduceIte] at h; cases h
                         · simp only [↓reduceIte]
                     · simp only [hef, ↓reduceIte] at h ⊢
                       have hretEq : ret = EFAULT_RET := by simpa [beq_iff_eq] using hef
-                      exact Or.inl (by rw [hretEq])
+                      exact Or.inl (by rw [hretEq]; rfl)
                   · simp only [hanon, ↓reduceIte] at h; cases h
                 · simp only [hrw, ↓reduceIte] at h; cases h
               · simp only [hcm, ↓reduceIte, Bool.true_or] at h ⊢
                 have hretEq : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-                rw [hretEq]
+                rw [hretEq]; rfl
             · simp only [hfroz, ↓reduceIte] at h; cases h
           · simp only [hlim, ↓reduceIte, Bool.true_or] at h ⊢
             cases hstart : (!decide ((untaggedAddr (s.readReg64 Reg.x0)).toNat < USER_VA_LIMIT) ||
@@ -514,23 +559,23 @@ theorem checkMremapOutcome_sound (s : State) (ret : BitVec 64)
                 cases hltSz : decide (pageAlignUp (s.readReg64 Reg.x2).toNat < pageAlignUp (s.readReg64 Reg.x1).toNat)
                 · simp only [hltSz, Bool.false_eq_true, ↓reduceIte] at h ⊢
                   have hretEq : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-                  rw [hretEq]
+                  rw [hretEq]; rfl
                 · simp only [hltSz, ↓reduceIte] at h ⊢
                   have hretEq : ret = -EINVAL := by simpa [beq_iff_eq] using h
-                  rw [hretEq]
+                  rw [hretEq]; rfl
               · simp only [heqSz, ↓reduceIte] at h ⊢
                 have hretEq : ret = untaggedAddr (s.readReg64 Reg.x0) := by simpa [beq_iff_eq] using h
-                rw [hretEq]
+                rw [hretEq]; rfl
             · simp only [hstart, ↓reduceIte] at h ⊢
               have hretEq : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
-              rw [hretEq]
+              rw [hretEq]; rfl
         · simp only [henom, ↓reduceIte] at h ⊢
           have hretEq : ret = -ENOMEM := by simpa [beq_iff_eq] using henom
-          exact Or.inl (by rw [hretEq])
+          exact Or.inl (by rw [hretEq]; rfl)
       · simp only [hold0, ↓reduceIte] at h; cases h
     · simp only [hbad, ↓reduceIte, Bool.true_or] at h ⊢
       have hretEq : ret = -EINVAL := by simpa [beq_iff_eq] using h
-      rw [hretEq]
+      rw [hretEq]; rfl
   · simp only [hfl, ↓reduceIte] at h; cases h
 
 /-! ## 6. Unified Relational Checker & Master Soundness Theorem -/

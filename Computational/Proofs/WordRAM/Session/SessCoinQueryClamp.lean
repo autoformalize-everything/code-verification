@@ -15,18 +15,11 @@ public import Computational.Proofs.WordRAM.Session.SpkHop2PtEqKit  -- proof-setu
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
 
 /-!
-# Coin query-code clamp (`Session/SessCoinQueryClamp`, #22)
+# Coin query-code clamp (`Session/SessCoinQueryClamp`)
 
-**Not trusted.** Proof-side only.
-
-* `compReq_reSampAsm_clamp_eq` / `compileComp_reSampAsm_clamp_eq` / `compileRedB_reSampAsm_clamp_eq`:
-  generic congruence of `compileRedB` onto `clampQueryCode U qc` for any assembled
-  `reSampEC f (asmExtCodeC sc qc mc)` under `RedQueriesIn (U · = true)`.
-* `liftSessCoinBaseRed_queriesIn_small`: `RedOps sessSmallHmacOpB R` gives
-  `RedQueriesIn coinSmallTag (liftSessCoinBaseRed … R)`.
-* `queriesIn_unqueryPtEqC_of`: `unqueryPtEqC` preserves every `QueriesIn U`.
-* `hop2Coin_redQueriesIn_small`: the full Hop-2 coin chain
-  `unqueryPtEqR ∘ reSampR f ∘ liftSessCoinBaseRed` from `RedOps spkCapOpB R`.
+**Not trusted.** Proof-side only. Congruence of `compReq` / `compileComp` / `compileRedB` under
+`clampQueryCode U qc`, plus `RedQueriesIn coinSmallTag` transfers across `liftSessCoinBaseRed` and
+`unqueryPtEqR`.
 -/
 
 public section
@@ -41,34 +34,34 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open ReductionDsl (Comp CostedReduction GameCodec Iface Ops Sig Ty atomicSessionOps atomicSig
   coinOnlyIface)
 open SessionPrim (sessPrimSpec)
-open Computational.Proofs.ReductionDsl.OpQuery (liftC)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps RedOps)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC compileComp compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
-open Computational.Proofs.WordRAM.Compile.CompileRed (RedCode compilePhase)
-open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB)
-open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (CompMapCfmCode QueryCode SampCode
-  asmExtCodeC)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono queriesIn_liftC)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn queriesIn_reSampC reSampC reSampI reSampR)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (clampQueryCode sessSmallHmacOpB)
-open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (coinEmb dropSamplePtC isSamplePt
-  liftSessCoinBaseRed noSamp ptStblC reSampEC sessCoinBaseIface sessCoinPtIface sessTblC
-  withAtomicSmp withBaseSmp)
-open Computational.Proofs.WordRAM.Session.SessCoinCapsOps (redOps_sessSmallHmacOpB_of_spkCapOpB)
-open Computational.Proofs.WordRAM.Session.SessCoinQueryCaps (coinSmallTag)
-open Computational.Proofs.WordRAM.Session.SpkHop2PtEqKit (PtEqTagWit mkPtEqRet unqueryPtEqC
-  unqueryPtEqR)
-open Computational.Proofs.WordRAM.Session.SpkWidthCapOps (spkCapOpB)
 
 namespace Computational.Proofs.WordRAM.Session.SessCoinQueryClamp
 
-/-! ## §1. Generic `ExtCodeC` congruences (local copies of `Fig8PhaseCodecs` private helpers) -/
+open Compile.CodeSizeDepth (CompOps RedOps)
+open Compile.CompCompile (ExtCodeC compileComp compLen compReq)
+open Compile.CompCompileOn (QueriesIn)
+open Compile.CompileRed (RedCode compilePhase)
+open Compile.CompileSim (compileRedB)
+open Compile.CompileSimOn (RedQueriesIn)
+open Compile.ExprCompile (ExtCode)
+open Compile.ExtAssembleC (CompMapCfmCode QueryCode SampCode asmExtCodeC)
+open Compile.LiftOpsOn (CompOps.mono queriesIn_liftC)
+open Compile.ReSamp (SampFn queriesIn_reSampC reSampI reSampR)
+open Session.Fig8PhaseCodecs (clampQueryCode sessSmallHmacOpB)
+open Session.LiftCompileSessPt (coinEmb dropSamplePtC isSamplePt liftSessCoinBaseRed noSamp
+  ptStblC reSampEC sessCoinBaseIface sessCoinPtIface sessTblC withAtomicSmp withBaseSmp)
+open Session.SessCoinCapsOps (redOps_sessSmallHmacOpB_of_spkCapOpB)
+open Session.SessCoinQueryCaps (coinSmallTag)
+open Session.SpkHop2PtEqKit (PtEqTagWit mkPtEqRet unqueryPtEqC unqueryPtEqR)
+open Session.SpkWidthCapOps (spkCapOpB)
 
-private theorem compReq_ec_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (E : ExtCode O) (EC₁ EC₂ : ExtCodeC O I)
+/-! ## §1. Generic `ExtCodeC` clamp congruences -/
+
+section ClampCongr
+
+variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+
+private theorem compReq_ec_eq (E : ExtCode O) (EC₁ EC₂ : ExtCodeC O I)
     (hite : EC₁.iteReq = EC₂.iteReq) (hopt : EC₁.caseOptReq = EC₂.caseOptReq)
     (hsum : EC₁.caseSumReq = EC₂.caseSumReq) (hsmp : EC₁.sampleReq = EC₂.sampleReq)
     (hqry : EC₁.queryReq = EC₂.queryReq) (hitr : EC₁.iterReq = EC₂.iterReq)
@@ -76,47 +69,12 @@ private theorem compReq_ec_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec 
     (hmap : EC₁.mapMReq = EC₂.mapMReq) (hcfm : EC₁.consumeFirstMReq = EC₂.consumeFirstMReq)
     (hfld : EC₁.foldMReq = EC₂.foldMReq) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t),
-      compReq E EC₁ cm = compReq E EC₂ cm
-  | _, _, .ret _ => rfl
-  | _, _, .sample _ _ => by dsimp only [compReq]; rw [hsmp]
-  | _, _, .query _ _ => by dsimp only [compReq]; rw [hqry]
-  | _, _, .bind c k => by
-      dsimp only [compReq]
-      rw [compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld c,
-        compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld k]
-  | _, _, .ite _ c d => by
-      dsimp only [compReq]
-      rw [hite, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld c,
-        compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld d]
-  | _, _, .caseOpt _ n s => by
-      dsimp only [compReq]
-      rw [hopt, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld n,
-        compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld s]
-  | _, _, .caseSum _ l r => by
-      dsimp only [compReq]
-      rw [hsum, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld l,
-        compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld r]
-  | _, _, .iter _ _ b => by
-      dsimp only [compReq]
-      rw [hitr, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld b]
-  | _, _, .findM _ _ p => by
-      dsimp only [compReq]
-      rw [hfnd, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld p]
-  | _, _, .anyM _ _ p => by
-      dsimp only [compReq]
-      rw [hany, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld p]
-  | _, _, .mapM _ _ f => by
-      dsimp only [compReq]
-      rw [hmap, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld f]
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [compReq]
-      rw [hcfm, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld p]
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [compReq]
-      rw [hfld, compReq_ec_eq E EC₁ EC₂ hite hopt hsum hsmp hqry hitr hfnd hany hmap hcfm hfld f]
+      compReq E EC₁ cm = compReq E EC₂ cm := by
+  intro Γ t cm
+  induction cm <;> simp only [compReq, *]
 
-private theorem compileComp_ec_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (w : ℕ) (E : ExtCode O) (EC₁ EC₂ : ExtCodeC O I) (U : I.Tag → Prop)
+private theorem compileComp_ec_eq (w : ℕ) (E : ExtCode O) (EC₁ EC₂ : ExtCodeC O I)
+    (U : I.Tag → Prop)
     (hite : EC₁.ite = EC₂.ite ∧ EC₁.iteLen = EC₂.iteLen)
     (hopt : EC₁.caseOpt = EC₂.caseOpt ∧ EC₁.caseOptLen = EC₂.caseOptLen)
     (hsum : EC₁.caseSum = EC₂.caseSum ∧ EC₁.caseSumLen = EC₂.caseSumLen)
@@ -130,85 +88,28 @@ private theorem compileComp_ec_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleS
     (hfld : EC₁.foldM = EC₂.foldM ∧ EC₁.foldMLen = EC₂.foldMLen) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t),
       QueriesIn U cm →
-      compLen E EC₁ cm = compLen E EC₂ cm ∧ compileComp w E EC₁ cm = compileComp w E EC₂ cm
-  | _, _, .ret _, _ => ⟨rfl, rfl⟩
-  | _, _, .sample _ _, _ =>
-      ⟨by dsimp only [compLen, compileComp.compLen]; rw [hsmp.2],
-       by dsimp only [compileComp]; rw [hsmp.1]⟩
-  | _, _, .query g _, hU => by
+      compLen E EC₁ cm = compLen E EC₂ cm ∧ compileComp w E EC₁ cm = compileComp w E EC₂ cm := by
+  intro Γ t cm hU
+  induction cm with
+  | ret _ => exact ⟨rfl, rfl⟩
+  | sample _ _ => exact ⟨by simp only [compLen, compileComp.compLen, hsmp.2],
+      by simp only [compileComp, hsmp.1]⟩
+  | query g _ =>
       obtain ⟨hq, hql⟩ := hqry g hU
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hql],
-        by dsimp only [compileComp]; rw [hq]⟩
-  | _, _, .bind c k, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld c h.1
-      obtain ⟨hl2, hc2⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld k h.2
+      exact ⟨by simp only [compLen, compileComp.compLen, hql], by simp only [compileComp, hq]⟩
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      obtain ⟨hl1, hc1⟩ := ih1 hU.1; obtain ⟨hl2, hc2⟩ := ih2 hU.2
       dsimp only [compLen] at hl1 hl2
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hl1, hl2],
-        by dsimp only [compileComp]; rw [hl1, hl2, hc1, hc2]⟩
-  | _, _, .ite _ c d, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld c h.1
-      obtain ⟨hl2, hc2⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld d h.2
-      dsimp only [compLen] at hl1 hl2
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hite.2, hl1, hl2],
-        by dsimp only [compileComp]; rw [hite.1, hl1, hl2, hc1, hc2]⟩
-  | _, _, .caseOpt _ n s, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld n h.1
-      obtain ⟨hl2, hc2⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld s h.2
-      dsimp only [compLen] at hl1 hl2
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hopt.2, hl1, hl2],
-        by dsimp only [compileComp]; rw [hopt.1, hl1, hl2, hc1, hc2]⟩
-  | _, _, .caseSum _ l r, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld l h.1
-      obtain ⟨hl2, hc2⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld r h.2
-      dsimp only [compLen] at hl1 hl2
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hsum.2, hl1, hl2],
-        by dsimp only [compileComp]; rw [hsum.1, hl1, hl2, hc1, hc2]⟩
-  | _, _, .iter _ _ b, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld b h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hitr.2, hl1],
-        by dsimp only [compileComp]; rw [hitr.1, hl1, hc1]⟩
-  | _, _, .findM _ _ p, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld p h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hfnd.2, hl1],
-        by dsimp only [compileComp]; rw [hfnd.1, hl1, hc1]⟩
-  | _, _, .anyM _ _ p, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld p h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hany.2, hl1],
-        by dsimp only [compileComp]; rw [hany.1, hl1, hc1]⟩
-  | _, _, .mapM _ _ f, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld f h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hmap.2, hl1],
-        by dsimp only [compileComp]; rw [hmap.1, hl1, hc1]⟩
-  | _, _, .consumeFirstM _ _ p _, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld p h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hcfm.2, hl1],
-        by dsimp only [compileComp]; rw [hcfm.1, hl1, hc1]⟩
-  | _, _, .foldM _ _ _ f, h => by
-      obtain ⟨hl1, hc1⟩ := compileComp_ec_eq w E EC₁ EC₂ U hite hopt hsum hsmp hqry hitr hfnd
-        hany hmap hcfm hfld f h
-      dsimp only [compLen] at hl1
-      exact ⟨by dsimp only [compLen, compileComp.compLen]; rw [hfld.2, hl1],
-        by dsimp only [compileComp]; rw [hfld.1, hl1, hc1]⟩
+      exact ⟨by simp only [compLen, compileComp.compLen, hite.2, hopt.2, hsum.2, hl1, hl2],
+        by simp only [compileComp, hite.1, hopt.1, hsum.1, hl1, hl2, hc1, hc2]⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
+      obtain ⟨hl1, hc1⟩ := ih hU; dsimp only [compLen] at hl1
+      exact ⟨by simp only [compLen, compileComp.compLen, hitr.2, hfnd.2, hany.2, hmap.2, hcfm.2,
+          hfld.2, hl1],
+        by simp only [compileComp, hitr.1, hfnd.1, hany.1, hmap.1, hcfm.1, hfld.1, hl1, hc1]⟩
 
-/-! ## §2. Clamp congruence for assembled re-sampled codes -/
+end ClampCongr
 
 /-- `compReq` agrees identically under `clampQueryCode U qc`. -/
 theorem compReq_reSampAsm_clamp_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
@@ -217,7 +118,8 @@ theorem compReq_reSampAsm_clamp_eq {S : Sig} {O : Ops S} {ι : Type} {T : Oracle
     (cm : Comp O (reSampI J f) Γ t) :
     compReq E (reSampEC f (asmExtCodeC (O := O) sc qc mc)) cm =
       compReq E (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc)) cm :=
-  compReq_ec_eq (I := reSampI J f) E (reSampEC f (asmExtCodeC (O := O) sc qc mc))
+  compReq_ec_eq (I := reSampI J f) E
+    (reSampEC f (asmExtCodeC (O := O) sc qc mc))
     (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc))
     rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl cm
 
@@ -230,14 +132,14 @@ theorem compileComp_reSampAsm_clamp_eq {S : Sig} {O : Ops S} {ι : Type} {T : Or
       compLen E (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc)) cm ∧
     compileComp w E (reSampEC f (asmExtCodeC (O := O) sc qc mc)) cm =
       compileComp w E (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc)) cm :=
-  compileComp_ec_eq (I := reSampI J f) w E (reSampEC f (asmExtCodeC (O := O) sc qc mc))
-    (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc)) (fun g => U g = true)
+  compileComp_ec_eq (I := reSampI J f) w E
+    (reSampEC f (asmExtCodeC (O := O) sc qc mc))
+    (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc))
+    (fun g => U g = true)
     ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
     (fun g hU => by
-      dsimp only [reSampEC, asmExtCodeC,
-        Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles.mkExtCodeC, clampQueryCode]
-      simp only [hU, ↓reduceIte]
-      exact ⟨trivial, trivial⟩)
+      dsimp only [reSampEC, asmExtCodeC, Compile.CodeSizeCompHoles.mkExtCodeC, clampQueryCode]
+      simp only [hU, ↓reduceIte]; exact ⟨trivial, trivial⟩)
     ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ cm h
 
 /-- Under `RedQueriesIn (U · = true) R`, `compileRedB` agrees under the clamp. -/
@@ -249,13 +151,12 @@ theorem compileRedB_reSampAsm_clamp_eq {S : Sig} {O : Ops S} {ι : Type} {T : Or
     (hU : RedQueriesIn (I := reSampI J f) (fun g => U g = true) R) :
     compileRedB B w E (reSampEC f (asmExtCodeC (O := O) sc qc mc)) R rc =
       compileRedB B w E (reSampEC f (asmExtCodeC (O := O) sc (clampQueryCode U qc) mc)) R rc := by
-  have hi := (compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.init hU.init).2
-  have hh := (compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.handle hU.handle).2
-  have hf := (compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.finish hU.finish).2
   dsimp only [compileRedB, compilePhase]
-  rw [hi, hh, hf]
+  rw [(compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.init hU.init).2,
+    (compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.handle hU.handle).2,
+    (compileComp_reSampAsm_clamp_eq w f U sc qc mc E R.finish hU.finish).2]
 
-/-! ## §3. `coinSmallTag` from `sessSmallHmacOpB` across the coin lift -/
+/-! ## §2. `coinSmallTag` across coin lift and `unqueryPtEqC` -/
 
 private theorem queriesIn_all_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {U : I.Tag → Prop} (hU : ∀ g, U g) :
@@ -264,16 +165,13 @@ private theorem queriesIn_all_local {S : Sig} {O : Ops S} {ι : Type} {T : Oracl
   | _, _, .query g _ => hU g
   | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
       ⟨queriesIn_all_local hU c, queriesIn_all_local hU k⟩
-  | _, _, .iter _ _ body | _, _, .findM _ _ body | _, _, .anyM _ _ body | _, _, .mapM _ _ body
-  | _, _, .consumeFirstM _ _ body _ | _, _, .foldM _ _ _ body =>
-      queriesIn_all_local hU body
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => queriesIn_all_local hU b
 
 private theorem queriesIn_dropSamplePtC_local {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι}
-    {J : Iface (atomicSig ℓ Pt) T}
-    {U : J.Tag → Prop} :
+    {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T} {U : J.Tag → Prop} :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (cm : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp J) Γ t)
       (hno : noSamp isSamplePt cm = true),
@@ -320,14 +218,11 @@ theorem liftSessCoinBaseRed_queriesIn_small {ℓ : ℕ} {Pt : Type} [DecidableEq
     queriesIn_dropSamplePtC_local (J := sessCoinPtIface ℓ Pt C K Dh encPt encT decT lam)
       _ _ (hlift R.finish h.2.2)⟩
 
-/-! ## §4. `unqueryPtEqC` preserves `QueriesIn U` -/
-
 private theorem queriesIn_mkPtEqRet_any {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
     {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T} {U : J.Tag → Prop}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {td tc : Ty (atomicSig ℓ Pt)}
-    (hp : PtEqTagWit td tc)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {td tc : Ty (atomicSig ℓ Pt)} (hp : PtEqTagWit td tc)
     (e : ReductionDsl.Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ td) :
     QueriesIn U (mkPtEqRet (J := J) hp e) := by
   rcases hp with ⟨rfl, rfl⟩; trivial
@@ -354,10 +249,7 @@ theorem queriesIn_unqueryPtEqC_of {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero
   | _, _, .mapM _ _ b, h | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h =>
       queriesIn_unqueryPtEqC_of ptEqTag? b h
 
-/-! ## §5. Full Hop-2 coin chain -/
-
-/-- `RedOps spkCapOpB R` gives `RedQueriesIn coinSmallTag` on
-`unqueryPtEqR ptEqTag? (reSampR f (liftSessCoinBaseRed … R))`. -/
+/-- `RedOps spkCapOpB R` gives `RedQueriesIn coinSmallTag` on the Hop-2 coin chain. -/
 theorem hop2Coin_redQueriesIn_small {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}

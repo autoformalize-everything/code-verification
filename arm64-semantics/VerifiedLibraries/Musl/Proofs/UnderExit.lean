@@ -10,37 +10,53 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
+import ProofLib.Sep.Tactics
 
 /-!
 # Musl `_Exit` Proof (`VerifiedLibraries.Musl.Proofs.UnderExit`)
 
-Verifies `exit_exitAtom` (`_Exit`: `sxtw x9, w0; mov w8, #94; mov x0, x9; svc #0`) via
-`SYS_exit_group` (`94`), providing both a direct `Reaches` theorem (`under_exit_reaches`) for
-arbitrary continuations `post` and a non-returning `@[fn_spec "_Exit"]` `AbiCallOk` contract
-(`under_exit_sym_ok`) with `post := fun _ _ => ⌜False⌝`.
+Verifies `exit_exitAtom` (`_Exit`: `sxtw x9, w0; mov w8, #94; mov x0, x9; svc #0`) directly via
+`sym_steps` + `step_atom_svc_exit_group_noReloc`, providing both `under_exit_reaches` for arbitrary
+continuations `post` and the non-returning `@[fn_spec "_Exit"]` contract `under_exit_sym_ok`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace VerifiedLibraries.Musl
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
+
+private theorem sxtw_mask_eq_signExtend (x : BitVec 64) :
+    x &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
+      (if x.getLsbD 31 = true then 0xffffffffffffffff#64 else 0#64) &&&
+        ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) =
+      (x.truncate 32).signExtend 64 := by
+  have hMask : BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) = 0x00000000ffffffff#64 := rfl
+  rw [hMask]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have hMaskBit : ∀ j, j < 64 → (0x00000000ffffffff#64).getLsbD j = decide (j < 32) := by
+    decide
+  have hAllOnes : ∀ j, j < 64 → (0xffffffffffffffff#64).getLsbD j = true := by decide
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not,
+    BitVec.getLsbD_signExtend, BitVec.truncate, BitVec.getLsbD_setWidth,
+    BitVec.msb_eq_getLsbD_last, hMaskBit i hi, hi, decide_true, Bool.true_and]
+  by_cases hlt : i < 32
+  · simp [hlt]
+  · cases h31 : x.getLsbD 31 <;> simp [hlt, hAllOnes i hi]
+
+public section
 
 /-- Non-returning AAPCS64 contract for `_Exit(status)`: consumes the process output streams and
     filesystem state together with the pure `onExit` obligation for `(rb.x0.truncate 32).signExtend 64`,
     establishing `post := fun _ _ => ⌜False⌝`. -/
-def underExitSpec (onExit : ProcessOutcome → Prop)
+@[expose] def underExitSpec (onExit : ProcessOutcome → Prop)
     (outBytes errBytes : List (BitVec 8))
     (dq : Dfrac) (entries : FsPath → Option FsEntry) : AbiSpec where
   stackNeed := 0
   pre := fun rb =>
     ⌜∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none,
                stdout := outBytes,
                stderr := errBytes,
@@ -62,7 +78,7 @@ theorem under_exit_reaches {onExit : ProcessOutcome → Prop}
     {post : BitVec 64 → SepProp}
     (hctx : ctx ⊢ CodeAtomLoaded exit_exitAtom pl)
     (hexit : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
                signal := none,
                stdout := outBytes,
                stderr := errBytes,
@@ -72,15 +88,10 @@ theorem under_exit_reaches {onExit : ProcessOutcome → Prop}
         fsEntries dq entries ∗ R)
       post := by
   sym_steps
-  have hsxtw :
-      rb.x0 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-        (if rb.x0.getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) =
-      (rb.x0.truncate 32).signExtend 64 := sbfm64_sxtw rb.x0
-  rw [hsxtw]
-  refine step_atom_svc_exit_group_noReloc (off := 0x0c) hctx (hnr := rfl) (hexit := ?_)
-  intro fs hfs
-  exact hexit fs hfs
+  exact step_atom_svc_exit_group_noReloc (off := 0x0c) hctx (hnr := rfl) (hexit := fun fs hfs => by
+    dsimp only []
+    rw [sxtw_mask_eq_signExtend]
+    exact hexit fs hfs)
 
 /-- `exit_exitAtom` satisfies the non-returning `underExitSpec`. -/
 theorem under_exit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -92,20 +103,17 @@ theorem under_exit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [underExitSpec]
-  have hperm :
-      (CodeAtomLoaded exit_exitAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp 0 ∗
-        (⌜∀ fs : FsState, fs.entries = entries →
-            onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
-                     signal := none, stdout := outBytes, stderr := errBytes, fs := fs }⌝ ∗
-          stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries)) ⊢
-      (⌜∀ fs : FsState, fs.entries = entries →
-          onExit { exitCode := (rb.x0.truncate 32).signExtend 64,
-                   signal := none, stdout := outBytes, stderr := errBytes, fs := fs }⌝ ∗
-        (CodeAtomLoaded exit_exitAtom pl ∗ regsOwn rb ∗ stdoutStream outBytes ∗
-          stderrStream errBytes ∗ fsEntries dq entries ∗ StackBelow rb.sp 0)) := by
-    sep_perm
-  refine Reaches.mono_pre hperm (Reaches.pure_left fun hexit => ?_)
-  exact under_exit_reaches Entails.rfl hexit
+  refine Reaches.mono_pre (P' :=
+    ⌜∀ fs : FsState, fs.entries = entries →
+      onExit { exitCode := (rb.x0.truncate 32).signExtend 64 &&& 0xff#64,
+               signal := none,
+               stdout := outBytes,
+               stderr := errBytes,
+               fs := fs }⌝ ∗
+    (CodeAtomLoaded exit_exitAtom pl ∗ regsOwn rb ∗ stdoutStream outBytes ∗
+      stderrStream errBytes ∗ fsEntries dq entries ∗ StackBelow rb.sp 0)) (by sep_perm) ?_
+  refine Reaches.pure_left fun hexit => ?_
+  exact under_exit_reaches (Entails.refl _) hexit
 
 @[fn_spec "_Exit"]
 theorem under_exit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -118,6 +126,6 @@ theorem under_exit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   rw [hsym]
   exact under_exit_atom_ok onExit pl outBytes errBytes dq entries
 
-end VerifiedLibraries.Musl
-
 end
+
+end VerifiedLibraries.Musl

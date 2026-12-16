@@ -10,6 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.Logic
+public import ProofLib.Specs.AllocatorCore
+import ProofLib.IPM.Arm64
 
 /-!
 # Compositional Heap Allocator Interface (`ProofLib.Specs.Allocator`)
@@ -250,23 +252,10 @@ theorem reclaim_vec_prefix (a : AllocIface) {ptr : BitVec 64} {bs : List (BitVec
       ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
       a.AllocBlock ptr cap) ⊢
       |==> (ptsToUninit ptr cap ∗ a.AllocBlock ptr cap) := by
-  have h1 :
-      (ptsTo ptr .full bs ∗
-        (ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
-          a.AllocBlock ptr cap)) ⊢
-      |==> (ptsToUninit ptr bs.length ∗
-        (ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
-          a.AllocBlock ptr cap)) :=
-    Entails.trans
-      (sepConj_mono_left _ (ptsTo_uninit_of_full ptr bs))
-      (bupd_frame_r (ptsToUninit ptr bs.length) _)
-  refine Entails.trans h1 (bupd_mono ?_)
   rw [← sepConj_assoc]
-  have hadd_le : bs.length + (cap - bs.length) ≤ 2 ^ 64 := by omega
-  rw [← ptsToUninit_add hadd_le]
-  have heq : bs.length + (cap - bs.length) = cap := by omega
-  rw [heq]
-  exact Entails.rfl
+  exact Entails.trans
+    (sepConj_mono_left _ (AtomSep.IPM.ptsTo_reclaim_vec_prefix (L := AtomSep.IPM.instIpmLogicAtomSep) hle hbound))
+    (bupd_frame_r _ _)
 
 end AllocIface
 

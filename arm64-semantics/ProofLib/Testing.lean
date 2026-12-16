@@ -10,9 +10,11 @@ limitations under the License.
 module
 
 public import ProofLib.Testing.SealingTests
+public import ProofLib.Testing.ExecAtProgTests
 public import ProofLib.Testing.Wave0Tests
 public import ProofLib.Testing.FastElfCodecTest
 public import ProofLib.Testing.FastDataBytesSortedTest
+public import ProofLib.Testing.FastStringPlacementTest
 public import ProofLib.Testing.P5TacticsTest
 public import ProofLib.Testing.VmBrkMadviseTests
 public import ProofLib.Testing.AxiomAudit
@@ -24,6 +26,9 @@ public import ProofLib.Testing.ProstCodecTest
 public import ProofLib.Testing.RustReprTest
 public import ProofLib.Testing.SubAtomSimdStackStopTest
 public import ProofLib.Testing.PartialLoopTests
+public import ProofLib.Testing.OomPartialAdequacyTests
+public import ProofLib.Testing.ReactiveServerTests
+public import ProofLib.Testing.ReactiveServerEffTests
 public import ProofLib.Testing.SepFrameScalingTests
 public import ProofLib.Testing.Compat
 public import ProofLib.Testing.VmGib2DisjointTests
@@ -48,6 +53,9 @@ public import ProofLib.Testing.ListSliceSolverTest
 public import ProofLib.Testing.NatAlgebraSolverTest
 public import ProofLib.Testing.CondAndListSumSolverTest
 public import ProofLib.Testing.EncCursorSolverTest
+public import ProofLib.Testing.BoundSolveTest
+public import ProofLib.Testing.BitSchemaTest
+public import ProofLib.Testing.SupportSolveTest
 public import ProofLib.Testing.VDec.AtomicsFramesTests
 public import ProofLib.Testing.VDec.Smoke
 public import ProofLib.Testing.VDec.FnLiftTests
@@ -74,7 +82,6 @@ public import ProofLib.Testing.VDec.BroadLangTests
 public import ProofLib.Testing.VDec.Wave1RetroTests
 public import ProofLib.Testing.VDec.LiftCeilingU1U3U6Tests
 public import ProofLib.Testing.VDec.GenericNeonLd1Tests
-public import ProofLib.Testing.VDec.MonoReuseTests
 public import ProofLib.Testing.VDec.FrameRelaxTests
 public import ProofLib.Testing.VDec.StackProbeLoopTests
 public import ProofLib.Testing.VDec.CallPreserveDAndUndefTests
@@ -98,10 +105,19 @@ public import ProofLib.Testing.AbiFlavorTests
 public import ProofLib.Testing.OsPortableModelTests
 public import ProofLib.Testing.IpmTests
 public import ProofLib.Testing.IpmDslTests
+public import ProofLib.Testing.IpmV3UpgradesTest
+public import ProofLib.Testing.IpmSplitAndSideGoalPerfTests
+public import ProofLib.Testing.BvV3Wave2Tests
 public import ProofLib.Testing.AbiV2Tests
 public import ProofLib.Testing.VDec.VDecV2Tests
 public import ProofLib.Testing.Effects.Specs
 public import ProofLib.Testing.Effects.Soundness
+public import ProofLib.Testing.Effects.FootprintSoundness
+public import ProofLib.Testing.Effects.NonDitSoundness
+public import ProofLib.Testing.Effects.SyscallEffectsSoundness
+public import ProofLib.Testing.Effects.SubroutineCtTests
+public import ProofLib.Testing.Effects.LeakCorpusTests
+public import ProofLib.Testing.Effects.DitXmlRegression
 public import ProofLib.Testing.Effects.DitProofs
 public import ProofLib.Testing.Effects.CtUpperProof
 public import ProofLib.Testing.Effects.CatEquivProof
@@ -109,6 +125,38 @@ public import ProofLib.Testing.Effects.ResourcesTest
 public import ProofLib.Testing.PlacementTransportTests
 public import ProofLib.Testing.BitOpsLimbsTests
 public import ProofLib.Testing.StackFrameBvSolvePerfTests
+public import ProofLib.Testing.BvSolveRflPerfTests
+public import ProofLib.Testing.SliceAndStepperPerfTests
+public import ProofLib.Testing.SymCallPerfTests
+public import ProofLib.Testing.CodeWordTreeReuseFixtures
+public import ProofLib.Testing.StepperWtreeAddrPerfTests
+public import ProofLib.Testing.VDecBvChunkPerfTests
+public import ProofLib.Arm64.Testing.V4.LiftabilityTests
+public import ProofLib.Arm64.Testing.V4.Arm64V4ArchTests
+public import ProofLib.Arm64.Testing.V4.Arm64L1Tests
+public import ProofLib.Arm64.Testing.V4.EmitterAlignmentTests
+public import ProofLib.Arm64.Testing.V4.Arm64CtUpperProofTests
+public import ProofLib.Arm64.Testing.V4.Arm64AllocBridgeTests
+public import ProofLib.Arm64.Testing.V4.RealAtomV4Tests
+public import ProofLib.Arm64.Testing.V4.Pilots.MicroPilot
+public import ProofLib.Arm64.Testing.V4.Pilots.SmallPilot
+public import ProofLib.Arm64.Testing.V4.Pilots.CtPilot
+public import ProofLib.Arm64.Testing.V4.Arm64PrologueAtomicTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgeExtTests
+public import ProofLib.Arm64.Testing.V4.Arm64AtomBridgePartialLoopTests
+public import ProofLib.Arm64.Testing.V4.Arm64V4BridgeExtTests
+public import ProofLib.Arm64.Testing.V4.AtomBridgeDirectEmitTests
+public import ProofLib.Arm64.Testing.V4.KcfiPrototypeTests
+public import ProofLib.Arm64.Testing.V4.Arm64ErasedBridgesTests
+public import ProofLib.Arm64.Testing.V4.ShallowCookbookTests
+public import ProofLib.Arm64.Testing.V4.ErasedStepAllocaArm64Tests
+public import ProofLib.Arm64.Testing.V4.Arm64RawFp64Tests
+public import ProofLib.Arm64.Testing.V5.UnitTests
+public import ProofLib.Arm64.Testing.V5.VevalIter1Tests
+public import ProofLib.Arm64.Testing.V5.VevalIter2Tests
+public import ProofLib.Arm64.Testing.V5.VevalIter3Tests
+public import ProofLib.Arm64.Testing.FastExec.UnitTests
 
 /-!
 # ProofLib Regression & Soundness Test Umbrella (`ProofLib.Testing`)

@@ -34,17 +34,6 @@ namespace CryptoVerification.SpqrV1Sync.Codec
 
 open CryptoVerification.LibsignalSpqrV1 hiding WireType DecodeErr decodeVarint encodeVarint
 open CryptoGames.LibsignalSession (ShaCompress)
-/-- `Authenticator::from_pb ∘ into_pb = id`. -/
-@[expose] def AuOk (Au : AuthApi) : Prop := ∀ a, Au.from_pb (Au.into_pb a) = a
-
-/-- `PolyEncoder::from_pb ∘ into_pb = Ok`. -/
-@[expose] def EncOk (P : PolyApi) (e : P.PolyEncoder) : Prop :=
-  P.encoder_from_pb (P.encoder_into_pb e) = .ok (.ok e)
-
-/-- `PolyDecoder::from_pb ∘ into_pb = Ok`, and `into_pb` writes `pts_needed = n`. -/
-@[expose] def DecOk (P : PolyApi) (n : Nat) (d : P.PolyDecoder) : Prop :=
-  P.decoder_from_pb (P.decoder_into_pb d) = .ok (.ok d) ∧
-    (P.decoder_into_pb d).ptsNeeded = BitVec.ofNat 32 n
 
 private theorem encoderFromPbStateDecode_ok {P : PolyApi} {e : P.PolyEncoder}
     (he : EncOk P e) :
@@ -143,9 +132,6 @@ theorem fromPb_intoPb_ekKeysUnsampled {Au : AuthApi} (hAu : AuOk Au)
   rcases s with ⟨epoch, auth⟩
   simp [Unchunked.SendEk.KeysUnsampled.into_pb, Unchunked.SendEk.KeysUnsampled.from_pb, hAu auth]
 
-@[expose] def UcOk.ekHeaderSent {Au : AuthApi} (s : Unchunked.SendEk.HeaderSent Au) : Prop :=
-  s.dk.length = DECAPSULATION_KEY_SIZE ∧ s.ek.length = ENCAPSULATION_KEY_SIZE
-
 theorem fromPb_intoPb_ekHeaderSent {Au : AuthApi} (hAu : AuOk Au)
     (s : Unchunked.SendEk.HeaderSent Au)
     (h : UcOk.ekHeaderSent s) :
@@ -155,18 +141,12 @@ theorem fromPb_intoPb_ekHeaderSent {Au : AuthApi} (hAu : AuOk Au)
   simp [Unchunked.SendEk.HeaderSent.into_pb, Unchunked.SendEk.HeaderSent.from_pb,
     hdk, hek, hAu auth]
 
-@[expose] def UcOk.ekEkSent {Au : AuthApi} (s : Unchunked.SendEk.EkSent Au) : Prop :=
-  s.dk.length = DECAPSULATION_KEY_SIZE
-
 theorem fromPb_intoPb_ekEkSent {Au : AuthApi} (hAu : AuOk Au) (s : Unchunked.SendEk.EkSent Au)
     (h : UcOk.ekEkSent s) :
     Unchunked.SendEk.EkSent.from_pb Au s.into_pb = .ok s := by
   rcases s with ⟨epoch, auth, dk⟩
   have hdk : dk.length = DECAPSULATION_KEY_SIZE := h
   simp [Unchunked.SendEk.EkSent.into_pb, Unchunked.SendEk.EkSent.from_pb, hdk, hAu auth]
-
-@[expose] def UcOk.ekEkSentCt1Received {Au : AuthApi} (s : Unchunked.SendEk.EkSentCt1Received Au) : Prop :=
-  s.dk.length = DECAPSULATION_KEY_SIZE ∧ s.ct1.length = CIPHERTEXT1_SIZE
 
 theorem fromPb_intoPb_ekEkSentCt1Received {Au : AuthApi} (hAu : AuOk Au)
     (s : Unchunked.SendEk.EkSentCt1Received Au)
@@ -184,9 +164,6 @@ theorem fromPb_intoPb_ctNoHeaderReceived {Au : AuthApi} (hAu : AuOk Au)
   simp [Unchunked.SendCt.NoHeaderReceived.into_pb, Unchunked.SendCt.NoHeaderReceived.from_pb,
     hAu auth]
 
-@[expose] def UcOk.ctHeaderReceived {Au : AuthApi} (s : Unchunked.SendCt.HeaderReceived Au) : Prop :=
-  s.hdr.length = HEADER_SIZE
-
 theorem fromPb_intoPb_ctHeaderReceived {Au : AuthApi} (hAu : AuOk Au)
     (s : Unchunked.SendCt.HeaderReceived Au)
     (h : UcOk.ctHeaderReceived s) :
@@ -196,11 +173,6 @@ theorem fromPb_intoPb_ctHeaderReceived {Au : AuthApi} (hAu : AuOk Au)
   simp [Unchunked.SendCt.HeaderReceived.into_pb, Unchunked.SendCt.HeaderReceived.from_pb,
     hhdr, hAu auth]
 
-@[expose] def UcOk.ctCt1Sent {Au : AuthApi} (s : Unchunked.SendCt.Ct1Sent Au) : Prop :=
-  s.hdr.length = HEADER_SIZE ∧
-    s.es.length = ENCAPSULATION_STATE_SIZE ∧
-    s.ct1.length = CIPHERTEXT1_SIZE
-
 theorem fromPb_intoPb_ctCt1Sent {Au : AuthApi} (hAu : AuOk Au) (s : Unchunked.SendCt.Ct1Sent Au)
     (h : UcOk.ctCt1Sent s) :
     Unchunked.SendCt.Ct1Sent.from_pb Au s.into_pb = .ok s := by
@@ -208,11 +180,6 @@ theorem fromPb_intoPb_ctCt1Sent {Au : AuthApi} (hAu : AuOk Au) (s : Unchunked.Se
   rcases h with ⟨hhdr, hes, hct1⟩
   simp [Unchunked.SendCt.Ct1Sent.into_pb, Unchunked.SendCt.Ct1Sent.from_pb,
     hhdr, hes, hct1, hAu auth]
-
-@[expose] def UcOk.ctCt1SentEkReceived {Au : AuthApi} (s : Unchunked.SendCt.Ct1SentEkReceived Au) : Prop :=
-  s.es.length = ENCAPSULATION_STATE_SIZE ∧
-    s.ct1.length = CIPHERTEXT1_SIZE ∧
-    s.ek.length = ENCAPSULATION_KEY_SIZE
 
 theorem fromPb_intoPb_ctCt1SentEkReceived {Au : AuthApi} (hAu : AuOk Au)
     (s : Unchunked.SendCt.Ct1SentEkReceived Au)
@@ -236,9 +203,6 @@ theorem fromPb_intoPb_keysUnsampled {Au : AuthApi} (hAu : AuOk Au)
     simp [Chunked.SendEk.KeysUnsampled.into_pb, Chunked.SendEk.KeysUnsampled.from_pb,
       fromPb_intoPb_ekKeysUnsampled hAu uc, Bind.bind, Except.bind]
 
-@[expose] def ChOk.keysSampled {P : PolyApi} {Au : AuthApi} (s : Chunked.SendEk.KeysSampled P Au) : Prop :=
-  UcOk.ekHeaderSent s.uc ∧ EncOk P s.sending_hdr
-
 theorem fromPb_intoPb_keysSampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendEk.KeysSampled P Au)
     (h : ChOk.keysSampled s) :
@@ -249,9 +213,6 @@ theorem fromPb_intoPb_keysSampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     simp [Chunked.SendEk.KeysSampled.into_pb, Chunked.SendEk.KeysSampled.from_pb,
       fromPb_intoPb_ekHeaderSent hAu uc huc, encoderFromPbStateDecode_ok henc,
       Bind.bind, Except.bind]
-
-@[expose] def ChOk.headerSent {P : PolyApi} {Au : AuthApi} (s : Chunked.SendEk.HeaderSent P Au) : Prop :=
-  UcOk.ekEkSent s.uc ∧ EncOk P s.sending_ek ∧ DecOk P 480 s.receiving_ct1
 
 theorem fromPb_intoPb_headerSent {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendEk.HeaderSent P Au)
@@ -265,9 +226,6 @@ theorem fromPb_intoPb_headerSent {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
       encoderFromPbStateDecode_ok henc, decoderFromPbStateDecode_ok hdec,
       Bind.bind, Except.bind]
 
-@[expose] def ChOk.ct1Received {P : PolyApi} {Au : AuthApi} (s : Chunked.SendEk.Ct1Received P Au) : Prop :=
-  UcOk.ekEkSentCt1Received s.uc ∧ EncOk P s.sending_ek
-
 theorem fromPb_intoPb_ct1Received {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendEk.Ct1Received P Au)
     (h : ChOk.ct1Received s) :
@@ -278,10 +236,6 @@ theorem fromPb_intoPb_ct1Received {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     simp [Chunked.SendEk.Ct1Received.into_pb, Chunked.SendEk.Ct1Received.from_pb,
       fromPb_intoPb_ekEkSentCt1Received hAu uc huc, encoderFromPbStateDecode_ok henc,
       Bind.bind, Except.bind]
-
-@[expose] def ChOk.ekSentCt1Received {P : PolyApi} {Au : AuthApi}
-    (s : Chunked.SendEk.EkSentCt1Received P Au) : Prop :=
-  UcOk.ekEkSentCt1Received s.uc ∧ DecOk P 80 s.receiving_ct2
 
 theorem fromPb_intoPb_ekSentCt1Received {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendEk.EkSentCt1Received P Au)
@@ -295,10 +249,6 @@ theorem fromPb_intoPb_ekSentCt1Received {P : PolyApi} {Au : AuthApi} (hAu : AuOk
       fromPb_intoPb_ekEkSentCt1Received hAu uc huc, decoderFromPbStateDecode_ok hdec,
       Bind.bind, Except.bind]
 
-@[expose] def ChOk.noHeaderReceived {P : PolyApi} {Au : AuthApi}
-    (s : Chunked.SendCt.NoHeaderReceived P Au) : Prop :=
-  DecOk P 48 s.receiving_hdr
-
 theorem fromPb_intoPb_noHeaderReceived {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.NoHeaderReceived P Au)
     (h : ChOk.noHeaderReceived s) :
@@ -310,10 +260,6 @@ theorem fromPb_intoPb_noHeaderReceived {P : PolyApi} {Au : AuthApi} (hAu : AuOk 
       hdec.2, HEADER_SIZE, AUTHENTICATOR_MACSIZE,
       fromPb_intoPb_ctNoHeaderReceived hAu uc, decoderFromPbStateDecode_ok hdec,
       Bind.bind, Except.bind]
-
-@[expose] def ChOk.headerReceived {P : PolyApi} {Au : AuthApi}
-    (s : Chunked.SendCt.HeaderReceived P Au) : Prop :=
-  UcOk.ctHeaderReceived s.uc ∧ DecOk P 576 s.receiving_ek
 
 theorem fromPb_intoPb_headerReceived {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.HeaderReceived P Au)
@@ -327,9 +273,6 @@ theorem fromPb_intoPb_headerReceived {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au
       fromPb_intoPb_ctHeaderReceived hAu uc huc, decoderFromPbStateDecode_ok hdec,
       Bind.bind, Except.bind]
 
-@[expose] def ChOk.ct1Sampled {P : PolyApi} {Au : AuthApi} (s : Chunked.SendCt.Ct1Sampled P Au) : Prop :=
-  UcOk.ctCt1Sent s.uc ∧ EncOk P s.sending_ct1 ∧ DecOk P 576 s.receiving_ek
-
 theorem fromPb_intoPb_ct1Sampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.Ct1Sampled P Au)
     (h : ChOk.ct1Sampled s) :
@@ -342,10 +285,6 @@ theorem fromPb_intoPb_ct1Sampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
       fromPb_intoPb_ctCt1Sent hAu uc huc, encoderFromPbStateDecode_ok henc,
       decoderFromPbStateDecode_ok hdec, Bind.bind, Except.bind]
 
-@[expose] def ChOk.ekReceivedCt1Sampled {P : PolyApi} {Au : AuthApi}
-    (s : Chunked.SendCt.EkReceivedCt1Sampled P Au) : Prop :=
-  UcOk.ctCt1SentEkReceived s.uc ∧ EncOk P s.sending_ct1
-
 theorem fromPb_intoPb_ekReceivedCt1Sampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.EkReceivedCt1Sampled P Au)
     (h : ChOk.ekReceivedCt1Sampled s) :
@@ -356,10 +295,6 @@ theorem fromPb_intoPb_ekReceivedCt1Sampled {P : PolyApi} {Au : AuthApi} (hAu : A
     simp [Chunked.SendCt.EkReceivedCt1Sampled.into_pb, Chunked.SendCt.EkReceivedCt1Sampled.from_pb,
       fromPb_intoPb_ctCt1SentEkReceived hAu uc huc, encoderFromPbStateDecode_ok henc,
       Bind.bind, Except.bind]
-
-@[expose] def ChOk.ct1Acknowledged {P : PolyApi} {Au : AuthApi}
-    (s : Chunked.SendCt.Ct1Acknowledged P Au) : Prop :=
-  UcOk.ctCt1Sent s.uc ∧ DecOk P 576 s.receiving_ek
 
 theorem fromPb_intoPb_ct1Acknowledged {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.Ct1Acknowledged P Au)
@@ -372,9 +307,6 @@ theorem fromPb_intoPb_ct1Acknowledged {P : PolyApi} {Au : AuthApi} (hAu : AuOk A
       hdec.2, ENCAPSULATION_KEY_SIZE,
       fromPb_intoPb_ctCt1Sent hAu uc huc, decoderFromPbStateDecode_ok hdec,
       Bind.bind, Except.bind]
-
-@[expose] def ChOk.ct2Sampled {P : PolyApi} {Au : AuthApi} (s : Chunked.SendCt.Ct2Sampled P Au) : Prop :=
-  EncOk P s.sending_ct2
 
 theorem fromPb_intoPb_ct2Sampled {P : PolyApi} {Au : AuthApi} (hAu : AuOk Au)
     (s : Chunked.SendCt.Ct2Sampled P Au)

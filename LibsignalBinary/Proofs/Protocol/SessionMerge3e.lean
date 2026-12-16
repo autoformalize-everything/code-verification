@@ -13,17 +13,17 @@ public import ProofLib
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Protocol.DefsSpecsWire
 public import LibsignalBinary.Proofs.Protocol.SessionMerge1a -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Protocol.SessionMerge1
 import LibsignalBinary.Proofs.Protocol.SessionMerge2a
+import LibsignalBinary.Proofs.Protocol.SessionMerge3a
 import LibsignalBinary.Proofs.Protocol.SessionMerge3b
-import LibsignalBinary.Proofs.Protocol.SessionMerge3d
 
 /-!
 # Sub-Slice Byte-Peek, Split & Empty-`Vec` Helpers (`Protocol.SessionMerge3e`)
 
 Proves `ptsTo_sub_cons_u8`, `ptsTo_sub_last_u8`, `pack_empty_vec_u8`, `ptsTo_pair64_split`,
-and shared stack/cursor helpers reused across `Chain::merge`, `SessionStructure::merge_field`,
+and shared cursor-advance helpers reused across `Chain::merge`, `SessionStructure::merge_field`,
 and `SessionRecord::deserialize`, for [LibsignalBinary](../../../README.md).
 -/
 
@@ -34,24 +34,18 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.SessionMerge3e
 
 open Arm64 (leBytes64)
-open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp Dfrac Entails
-  ptsTo ptsToU8 ptsToU64 ptsToUninit Reaches
+  SepProp Dfrac Entails ptsTo ptsToU8 ptsToU64
   ptsTo_append sepExists_intro pure_sepConj_intro_left
 )
 open CryptoVerification.LibsignalProtoCodec (decodeVarint decodeKey)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
-open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (SliceRefOwn)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProstBufCursorOwn)
 open LibsignalBinary.Proofs.Protocol.SessionMerge1a (PROTO_LEN_CAP)
-open LibsignalBinary.Proofs.Protocol.SessionMerge2a (uninit_split ptsTo_cons_u8 ptsTo_last_u8)
-open LibsignalBinary.Proofs.Protocol.SessionMerge3b (
-  proto_cap_lt64 sub_ptr_bound reaches_forget_sliceRef
-)
-open LibsignalBinary.Proofs.Protocol.SessionMerge3d (
-  fast1_cursor_advance slice_varint_cursor_advance
-)
+open LibsignalBinary.Proofs.Protocol.SessionMerge1 (drop_chain)
+open LibsignalBinary.Proofs.Protocol.SessionMerge2a (ptsTo_cons_u8 ptsTo_last_u8)
+open LibsignalBinary.Proofs.Protocol.SessionMerge3a (decodeVarint_len_drop)
+open LibsignalBinary.Proofs.Protocol.SessionMerge3b (proto_cap_lt64 sub_ptr_bound)
 
 theorem signExtend64_lsb63_eq (b : BitVec 8) :
     (b.signExtend 64).getLsbD 63 = b[7] := by revert b; decide
@@ -70,19 +64,6 @@ theorem ptsTo_split_at_drop {dataPtr : BitVec 64} {dq : Dfrac} {bs cur : List (B
   have h := ptsTo_append (addr := dataPtr) (dq := dq)
     (bs1 := bs.take (bs.length - cur.length)) (bs2 := cur) (by rw [htl]; omega)
   rwa [← htd, htl] at h
-
-theorem reaches_forget_cursor {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P F : SepProp} (bufPtrPtr slicePtr dPtr : BitVec 64) (cur : List (BitVec 8))
-    {post : BitVec 64 → SepProp}
-    (hextract : P ⊢ ProstBufCursorOwn bufPtrPtr slicePtr dPtr cur ∗ F)
-    (hk : Reaches onExit pc (ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ F) post) :
-    Reaches onExit pc P post := by
-  have hent : ProstBufCursorOwn bufPtrPtr slicePtr dPtr cur ⊢
-      SliceRefOwn slicePtr dPtr cur.length ∗ ptsToU64 bufPtrPtr .full slicePtr := by
-    unfold ProstBufCursorOwn SliceRefOwn; exact AtomSep.pure_sepConj_elim_left fun _ => by sep_frame
-  refine Reaches.mono_pre (Entails.trans hextract (AtomSep.sepConj_mono_left F hent))
-    (reaches_forget_sliceRef slicePtr dPtr cur.length (by sep_frame; exact Entails.rfl)
-      (Reaches.mono_pre (by sep_frame) hk))
 
 theorem ptsTo_sub_cons_u8 {dataPtr : BitVec 64} {dq : Dfrac} {bs rest : List (BitVec 8)}
     {b0 : BitVec 8} (hbs_cap : bs.length ≤ PROTO_LEN_CAP)
@@ -134,7 +115,7 @@ theorem fast1_cursor_advance_u64 {bufPtrPtr slicePtr dataPtr : BitVec 64}
      ptsToU64 (slicePtr + 8#64) .full (BitVec.ofNat 64 (rest.length + 1) - 1#64)) ⊢
       ProstBufCursorOwn bufPtrPtr slicePtr
         (dataPtr + BitVec.ofNat 64 (bs.length - rest.length)) rest := by
-  obtain ⟨_, hr_le, hr_drop, _⟩ := fast1_cursor_advance hbs_cap hbp8 hsl16 hbnd hcur_le hdrop
+  obtain ⟨hr_le, hr_drop⟩ := drop_chain (next := rest) hcur_le hdrop (by simp) (by simp)
   have hbs_lt64 := proto_cap_lt64 hbs_cap; have hr_bd := sub_ptr_bound hbs_lt64 hbnd hr_le
   simp only [List.length_cons] at hcur_le
   have hl : BitVec.ofNat 64 (rest.length + 1) - 1#64 = BitVec.ofNat 64 rest.length := by
@@ -161,10 +142,14 @@ theorem slice_varint_cursor_advance_u64 {bufPtrPtr slicePtr dataPtr key : BitVec
        (BitVec.ofNat 64 (rest.length + 1) - BitVec.ofNat 64 (rest.length + 1 - bs1.length))) ⊢
       ProstBufCursorOwn bufPtrPtr slicePtr
         (dataPtr + BitVec.ofNat 64 (bs.length - bs1.length)) bs1 := by
-  obtain ⟨hnlt, hlt_bs1, hbs1_le, hbs1_drop, _⟩ :=
-    slice_varint_cursor_advance hbs_cap hbp8 hsl16 hbnd hcur_le hdrop hdv
-  have hbs_lt64 := proto_cap_lt64 hbs_cap; have hbs1_bd := sub_ptr_bound hbs_lt64 hbnd hbs1_le
-  simp only [List.length_cons] at hnlt hlt_bs1 hcur_le
+  have hbs_lt64 := proto_cap_lt64 hbs_cap
+  obtain ⟨_, hbs1_lt, hbs1_drop0⟩ := decodeVarint_len_drop hdv
+  obtain ⟨hbs1_le, hbs1_drop⟩ := drop_chain hcur_le hdrop (Nat.le_of_lt hbs1_lt) hbs1_drop0
+  have hbs1_bd := sub_ptr_bound hbs_lt64 hbnd hbs1_le
+  simp only [List.length_cons] at hbs1_lt hcur_le
+  have hnlt : ¬ (BitVec.ofNat 64 (rest.length + 1) < BitVec.ofNat 64 (rest.length + 1 - bs1.length)) := by
+    rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
   have hl : BitVec.ofNat 64 (rest.length + 1) - BitVec.ofNat 64 (rest.length + 1 - bs1.length) =
       BitVec.ofNat 64 bs1.length := by
     apply BitVec.eq_of_toNat_eq
@@ -173,14 +158,6 @@ theorem slice_varint_cursor_advance_u64 {bufPtrPtr slicePtr dataPtr key : BitVec
   refine ⟨hnlt, hbs1_le, hbs1_drop, ?_⟩
   rw [show bs.length - (rest.length + 1) + (rest.length + 1 - bs1.length) = bs.length - bs1.length by omega, hl]
   exact pure_sepConj_intro_left ⟨hbp8, hsl16, hbs1_bd⟩ (by sep_frame)
-
-theorem ule64_ofNat_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (BitVec.ofNat 64 a ≤ BitVec.ofNat 64 b) ↔ a ≤ b := by
-  rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
-
-theorem ult64_ofNat_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (BitVec.ofNat 64 a < BitVec.ofNat 64 b) ↔ a < b := by
-  rw [BitVec.lt_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
 theorem pack_empty_vec_u8 (block : BitVec 64 → Nat → SepProp) (p : BitVec 64)
     (hbd : p.toNat + 24 ≤ 2 ^ 64) :
@@ -199,40 +176,6 @@ theorem ptsTo_pair64_split (p : BitVec 64) (v1 v2 : BitVec 64) (_hbd : p.toNat +
     (by simp [leBytes64])
   rwa [show (leBytes64 v1).length = 8 by simp] at h
 
-theorem uninit160_8_24_128 (sp0 : BitVec 64) (hbd : sp0.toNat + 160 ≤ 2 ^ 64) :
-    ptsToUninit sp0 160 =
-      (ptsToUninit sp0 8 ∗ ptsToUninit (sp0 + 8#64) 24 ∗ ptsToUninit (sp0 + 32#64) 128) := by
-  have h0 : ptsToUninit sp0 160 = ptsToUninit (sp0 + 0#64) (160 - 0) := by rw [BitVec.add_zero]
-  rw [h0, uninit_split sp0 0 8 160 (by omega) (by omega),
-      uninit_split sp0 8 24 160 (by omega) (by omega), BitVec.add_zero]
-
-theorem uninit160_16_8_136 (sp0 : BitVec 64) (hbd : sp0.toNat + 160 ≤ 2 ^ 64) :
-    ptsToUninit sp0 160 =
-      (ptsToUninit sp0 16 ∗ ptsToUninit (sp0 + 16#64) 8 ∗ ptsToUninit (sp0 + 24#64) 136) := by
-  have h0 : ptsToUninit sp0 160 = ptsToUninit (sp0 + 0#64) (160 - 0) := by rw [BitVec.add_zero]
-  rw [h0, uninit_split sp0 0 16 160 (by omega) (by omega),
-      uninit_split sp0 16 8 160 (by omega) (by omega), BitVec.add_zero]
-
-theorem uninit160_8_16_32_104 (sp0 : BitVec 64) (hbd : sp0.toNat + 160 ≤ 2 ^ 64) :
-    ptsToUninit sp0 160 =
-      (ptsToUninit sp0 8 ∗ ptsToUninit (sp0 + 8#64) 16 ∗
-       ptsToUninit (sp0 + 24#64) 32 ∗ ptsToUninit (sp0 + 56#64) 104) := by
-  have h0 : ptsToUninit sp0 160 = ptsToUninit (sp0 + 0#64) (160 - 0) := by rw [BitVec.add_zero]
-  rw [h0, uninit_split sp0 0 8 160 (by omega) (by omega),
-      uninit_split sp0 8 16 160 (by omega) (by omega),
-      uninit_split sp0 24 32 160 (by omega) (by omega), BitVec.add_zero]
-
-theorem uninit160_8_8_1_1_38_104 (sp0 : BitVec 64) (hbd : sp0.toNat + 160 ≤ 2 ^ 64) :
-    ptsToUninit sp0 160 =
-      (ptsToUninit sp0 8 ∗ ptsToUninit (sp0 + 8#64) 8 ∗ ptsToUninit (sp0 + 16#64) 1 ∗
-       ptsToUninit (sp0 + 17#64) 1 ∗ ptsToUninit (sp0 + 18#64) 38 ∗ ptsToUninit (sp0 + 56#64) 104) := by
-  have h0 : ptsToUninit sp0 160 = ptsToUninit (sp0 + 0#64) (160 - 0) := by rw [BitVec.add_zero]
-  rw [h0, uninit_split sp0 0 8 160 (by omega) (by omega),
-      uninit_split sp0 8 8 160 (by omega) (by omega),
-      uninit_split sp0 16 1 160 (by omega) (by omega),
-      uninit_split sp0 17 1 160 (by omega) (by omega),
-      uninit_split sp0 18 38 160 (by omega) (by omega), BitVec.add_zero]
-
 theorem ptsTo_join_wt_tail38 (p : BitVec 64) (kw : BitVec 64) (b0 b1 : BitVec 8)
     (tail38 : List (BitVec 8)) (ht38 : tail38.length = 38) :
     (ptsTo p .full (leBytes64 kw) ∗ ptsTo (p + 8#64) .full [b0] ∗
@@ -246,27 +189,6 @@ theorem ptsTo_join_wt_tail38 (p : BitVec 64) (kw : BitVec 64) (b0 b1 : BitVec 8)
   rw [show (p + 8#64) + 1#64 = p + 9#64 by bv_omega] at h2
   rw [show (leBytes64 kw).length = 8 by simp] at h3
   rw [h1, h2]; exact h3
-
-theorem ptsTo_join_16_32 (p kw w2 : BitVec 64) (tail32 : List (BitVec 8)) (ht32 : tail32.length = 32) :
-    (ptsTo p .full (leBytes64 kw ++ leBytes64 w2) ∗ ptsTo (p + 16#64) .full tail32) =
-    ptsTo p .full (leBytes64 kw ++ (leBytes64 w2 ++ tail32)) := by
-  have h := (ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 kw ++ leBytes64 w2)
-    (bs2 := tail32) (by simp [leBytes64, ht32])).symm
-  rw [show (leBytes64 kw ++ leBytes64 w2).length = 16 by simp [leBytes64]] at h
-  simpa [List.append_assoc] using h
-
-theorem sub_bv_of_ge {n : Nat} {x : BitVec 64} (hn : n < 2 ^ 64) (hge : ¬ n < x.toNat) :
-    BitVec.ofNat 64 n - x = BitVec.ofNat 64 (n - x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simp only [BitVec.toNat_ofNat]; omega)]
-  simp only [BitVec.toNat_ofNat]; omega
-
-theorem len_ge11_of_hbhi10 {b0 : BitVec 8} {rest : List (BitVec 8)}
-    (hlt64 : (b0 :: rest).length < 2 ^ 64) (h : 10#64 < BitVec.ofNat 64 (rest.length + 1)) :
-    11 ≤ (b0 :: rest).length := by
-  rw [BitVec.lt_def, show (10#64 : BitVec 64).toNat = 10 from rfl, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by simpa using hlt64)] at h
-  simp; omega
 
 theorem pack_cursor_u64 {bufPtrPtr slicePtr dPtr : BitVec 64} {cur : List (BitVec 8)}
     (hbp8 : bufPtrPtr.toNat + 8 ≤ 2 ^ 64) (hsl16 : slicePtr.toNat + 16 ≤ 2 ^ 64)

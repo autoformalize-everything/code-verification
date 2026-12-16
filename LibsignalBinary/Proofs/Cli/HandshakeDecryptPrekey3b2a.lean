@@ -48,6 +48,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
   Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_assoc sepConj_mono
@@ -147,7 +148,7 @@ theorem mdp_save_id_from_3508 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           DirOwn m.Block (a.identityStorePtr + 40#64)
             (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName pm.identityKey.publicKey.serialize) ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa2 sa2 ∗ Rest) post) :
     let spF := rb0.sp - 0xcf0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x3508#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗
@@ -177,7 +178,7 @@ theorem mdp_save_id_from_3508 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         CliAddressOwn m.Block a.remoteAddrPtr dqR rName rDev ∗
         DirOwn m.Block (a.identityStorePtr + 40#64)
           (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Rest) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa ∗ Rest) post := by
   intro spF
   have hfut_bnd : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
   have hsp_bnd : spF.toNat + 0xc80 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega

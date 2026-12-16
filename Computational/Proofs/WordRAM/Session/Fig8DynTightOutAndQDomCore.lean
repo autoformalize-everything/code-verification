@@ -52,12 +52,10 @@ import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs
 import Computational.Proofs.WordRAM.Session.Fig8PhaseCost
 import Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK
 import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
+import Computational.Proofs.WordRAM.Session.Fig8RegimeSimPrng
 import Computational.Proofs.WordRAM.Session.Fig8SimAssembler
 import Computational.Proofs.WordRAM.Session.Fig8SimBridge
 import Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka
-import Computational.Proofs.WordRAM.Session.Fig8SimPrngHooks
-import Computational.Proofs.WordRAM.Session.Fig8SimPrngOps
-import Computational.Proofs.WordRAM.Session.Fig8SimPrngPriv
 import Computational.Proofs.WordRAM.Session.Fig8WireBij
 import Computational.Proofs.WordRAM.Session.KitLiftRe
 import Computational.Proofs.WordRAM.Session.LiftReC
@@ -205,13 +203,11 @@ open Computational.Proofs.WordRAM.Session.Fig8ProtoLen (optBytesLen signalMsgPar
 open Computational.Proofs.WordRAM.Session.Fig8SimAssembler (fig8QinOf fig8QinOf_hQin)
 open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound)
 open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka (ckaCertAns prngCertAns)
-open Computational.Proofs.WordRAM.Session.Fig8SimPrngHooks (healEpoch_le_of_admissible
-  opt_tL_le_of_admissible prngCtOK prngHsOK prngMB prngPsOK)
-open Computational.Proofs.WordRAM.Session.Fig8SimPrngOps (fig8QinOf_valFitsW
-  fig8SplitIn_sessOK_prngQC fits_prngBmax_head prngBmax prngBmax_eq prngMCap prngMOutCap prngRawCap
-  prngRrMsgOK prngRsvCost prngRsvOK prngSsvOK q_le_prngBmax sessOK_withValFitsW)
-open Computational.Proofs.WordRAM.Session.Fig8SimPrngPriv (prngHandleOutOK
-  prng_adaptR_match_and_outBound redPRNGPriv_coreHandle_sessOK redPRNGPriv_coreInit_sessOK)
+open Computational.Proofs.WordRAM.Session.Fig8RegimeSimPrng (fig8QinOf_valFitsW
+  fig8SplitIn_sessOK_prngQC fits_prngBmax_head healEpoch_le_of_admissible opt_tL_le_of_admissible
+  prngBmax prngBmax_eq prngCtOK prngHandleOutOK prngHsOK prngMB prngMCap prngMOutCap prngPsOK
+  prngRawCap prngRrMsgOK prngRsvCost prngRsvOK prngSsvOK prng_adaptR_match_and_outBound
+  q_le_prngBmax redPRNGPriv_coreHandle_sessOK redPRNGPriv_coreInit_sessOK sessOK_withValFitsW)
 open Computational.Proofs.WordRAM.Session.Fig8SimResidualInst (fig8CertAns)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaWireBij fig8OfQ fig8SmWireBij fig8ToQ
   prngWireBij)

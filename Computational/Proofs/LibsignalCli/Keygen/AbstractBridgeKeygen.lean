@@ -33,7 +33,7 @@ import Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
 import Computational.Proofs.WordRAM.Form1.Composition.SessionMixtureBound
 import Computational.Proofs.WordRAM.Session.AbstractBoundCollapse
-import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip
+import LibsignalBinary.UntrustedSpecs.Crypto.Aes256
 
 /-!
 # Abstract Word-RAM Headline Bridge for the `keygen`-Backed PQXDH CLI
@@ -283,7 +283,7 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
     Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses.encaps1SucceedsOn64ByteHeaderAndSeeds_of_eq_mlkem768Incremental
       (K := Wp.Q.K) rfl
   have hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x :=
-    LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip.aes256Dec_aes256Enc
+    LibsignalBinary.UntrustedSpecs.Crypto.Aes256.aes256Dec_aes256Enc
   have hRun0 := hCoupled run₀ hCli₀ hKg₀ hDir₀ δ_kem hKemBin δ_spqr hSpqrKem
   obtain ⟨_hQ_ki, _hQ_sm, hTel⟩ := hComp X Wp hK_tot hP x25519Dh x25519EncPt x25519EncT x25519DecT
     qep hℓ

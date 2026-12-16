@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public meta import Lean
 public import ProofLib.VDec.V2.WP
 public import ProofLib.VDec.V2.SoundGeneric
 public import ProofLib.VDec.Lift.FnSound
@@ -1227,10 +1228,8 @@ private theorem valsMatchRetLocs_validRets {rb' : MachineRegs} {retRegs : List (
     · rw [← h1.1, List.take_left]; exact h1.2
     · rw [← h1.1, List.drop_left]; exact h2.2.2
 
-/-- **Core VDec V2 Soundness Theorem**: lifts a single IPM-native `FnV2Ok` proof directly
-    into persistent `FnSpecAt` without any manual `CalleeAbiEnv`, `FnAbiBridge`, `AbiSpec`,
-    `FrameX16/30`, or `veneerAt` boilerplate. -/
-theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private theorem liftFn_sound_core_with (allocaInv : (AllocaId → BitVec 64) → Prop)
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
@@ -1239,7 +1238,17 @@ theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (hdec : checkFnDecompiledGotAt atom m hints fn spec.sig.flavor = true)
     (hchkSpec : checkFnCallSpec m hints fn spec.sig = true)
     (hweak : ∀ p ∈ m.symSigs, pl.isUndefWeakTarget p.1 = false)
-    (hok : FnV2Ok onExit
+    (hinv_build : ∀ (sp0 : BitVec 64),
+      let lay' : FrameLayout := { hints.layout with maxCalleeStack := spec.sig.stackNeed - hints.layout.frameSize }
+      lay'.checkValid = true →
+      lay'.allAllocasNonNull = true →
+      fn.allocas = lay'.allocaSizes →
+      lay'.frameSize + lay'.maxCalleeStack ≤ sp0.toNat →
+      sp0.toNat % 16 = 0 →
+      (∀ (i sz : Nat), lay'.allocaSizes[i]? = some sz →
+        (allocaBaseOf lay' sp0 i).toNat + sz ≤ USER_VA_LIMIT) →
+      allocaInv (allocaBaseOf lay' sp0))
+    (hok : FnV2OkWith allocaInv onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) spec := by
@@ -1301,14 +1310,11 @@ theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         sp0.toNat % 16 = 0 →
         (∀ (i sz : Nat), hints'.layout.allocaSizes[i]? = some sz →
           (allocaBaseOf hints'.layout sp0 i).toNat + sz ≤ USER_VA_LIMIT) →
-        AllocaBaseBoundsOk fn.allocas (allocaBaseOf hints'.layout sp0) := by
-      intro sp0 hvalid hcap _ hva i sz hi
-      rw [hallocEq] at hi
-      have hnn0 : hints'.layout.allAllocasNonNull = true := hnonnull
-      let ⟨_, hnn⟩ := allocaBaseOf_nonNull hvalid hnn0 hcap hi
-      exact ⟨hnn, hva i sz hi⟩
+        allocaInv (allocaBaseOf hints'.layout sp0) :=
+      fun sp0 hvalid hcap hsp_align hva =>
+        hinv_build sp0 hvalid hnonnull hallocEq hcap hsp_align hva
     have hirOk : ∀ sp0 : BitVec 64,
-        VDec.IR.IRFnOkWith (AllocaBaseBoundsOk fn.allocas) fn callees (irSpec sp0) := by
+        VDec.IR.IRFnOkWith allocaInv fn callees (irSpec sp0) := by
       intro sp0 allocaBase args hab
       simp only [irSpec, VDec.IR.IRReaches, sepConj_assoc]
       refine VDec.IR.IRReaches.pure_left fun hmatch => ?_
@@ -1344,7 +1350,7 @@ theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     have hcallAddr : ∀ _ : BitVec 64,
         CalleeAddrOk onExit ctx hints'.layout.maxCalleeStack callees.hasCallAddr spec.sig.flavor :=
       fun _ => v2CalleeEnv_calleeAddrOk
-    have habi := liftFnAtom_sound_tail_gotAt_sp_on (fun _ => AllocaBaseBoundsOk fn.allocas)
+    have habi := liftFnAtom_sound_tail_gotAt_sp_on (fun _ => allocaInv)
       atom m hints' fn (fun _ => callees) irSpec bridgeAbi entryBin
       hctx hgotOk hdec' hall64' hentry' hcallees hbridge hinv hirOk hcallAddr
     refine fnSpecAt_of_abiCallOk ?_
@@ -1360,9 +1366,312 @@ theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     rw [sepConj_left_comm ctx (regsOwn rb), sepConj_left_comm ctx (StackBelow rb.sp cap)]
     exact Entails.rfl
 
+/-- **Core VDec V2 Soundness Theorem**: lifts a single IPM-native `FnV2Ok` proof directly
+    into persistent `FnSpecAt` without any manual `CalleeAbiEnv`, `FnAbiBridge`, `AbiSpec`,
+    `FrameX16/30`, or `veneerAt` boilerplate. -/
+theorem liftFn_sound_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hven : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hgot : ctx ⊢ GotSlotsLoaded m.gotTargets pl)
+    (hdec : checkFnDecompiledGotAt atom m hints fn spec.sig.flavor = true)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true)
+    (hweak : ∀ p ∈ m.symSigs, pl.isUndefWeakTarget p.1 = false)
+    (hok : FnV2Ok onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec) :
+    ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) spec :=
+  liftFn_sound_core_with (AllocaBaseBoundsOk fn.allocas)
+    atom m hints fn spec hctx hven hgot hdec hchkSpec hweak
+    (fun sp0 hvalid hnn hallocEq hcap _ hva i sz hi => by
+      rw [hallocEq] at hi
+      let ⟨_, hnn'⟩ := allocaBaseOf_nonNull hvalid hnn hcap hi
+      exact ⟨hnn', hva i sz hi⟩)
+    hok
+
+/-- **Exact Mod-16 Per-Alloca Core VDec V2 Soundness Theorem**: lifts an IPM-native
+    `FnV2OkMod16` proof (supplying `AllocaBaseBoundsMod16Ok fn.allocas hints.layout.allocaOffs ab`)
+    directly into persistent `FnSpecAt`. -/
+theorem liftFn_sound_core_mod16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hven : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hgot : ctx ⊢ GotSlotsLoaded m.gotTargets pl)
+    (hdec : checkFnDecompiledGotAt atom m hints fn spec.sig.flavor = true)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true)
+    (hweak : ∀ p ∈ m.symSigs, pl.isUndefWeakTarget p.1 = false)
+    (hok : FnV2OkMod16 hints.layout.allocaOffs onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec) :
+    ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) spec :=
+  liftFn_sound_core_with (AllocaBaseBoundsMod16Ok fn.allocas hints.layout.allocaOffs)
+    atom m hints fn spec hctx hven hgot hdec hchkSpec hweak
+    (fun sp0 hvalid hnn hallocEq hcap hsp_align hva => by
+      refine ⟨fun i sz hi => ?_,
+        allocaBaseOf_mod16 hvalid (Nat.le_trans (Nat.le_add_right _ _) hcap) hsp_align⟩
+      rw [hallocEq] at hi
+      let ⟨_, hnn'⟩ := allocaBaseOf_nonNull hvalid hnn hcap hi
+      exact ⟨hnn', hva i sz hi⟩)
+    hok
+
+end VDec.V2
+end
+
+public meta section
+
+set_option autoImplicit false
+
+namespace VDec.V2
+
+open Lean Meta Elab Tactic
+
+private def v2ChkSpecBaseDecls : Array Name := #[
+  ``AtomSep.ABI.V2.GenericCallSpec.sig,
+  ``AtomSep.ABI.V2.CallSpec.fn0, ``AtomSep.ABI.V2.CallSpec.fn1, ``AtomSep.ABI.V2.CallSpec.fn2,
+  ``AtomSep.ABI.V2.CallSpec.fn3, ``AtomSep.ABI.V2.CallSpec.fn4, ``AtomSep.ABI.V2.CallSpec.fn5,
+  ``AtomSep.ABI.V2.CallSpec.fn6, ``AtomSep.ABI.V2.CallSpec.fn7, ``AtomSep.ABI.V2.CallSpec.fn8,
+  ``AtomSep.ABI.V2.CallSpec.fn0_void, ``AtomSep.ABI.V2.CallSpec.fn1_void, ``AtomSep.ABI.V2.CallSpec.fn2_void,
+  ``AtomSep.ABI.V2.CallSpec.fn3_void, ``AtomSep.ABI.V2.CallSpec.fn4_void, ``AtomSep.ABI.V2.CallSpec.fn5_void,
+  ``AtomSep.ABI.V2.CallSpec.fn6_void, ``AtomSep.ABI.V2.CallSpec.fn7_void, ``AtomSep.ABI.V2.CallSpec.fn8_void,
+  ``AtomSep.ABI.V2.CallSpec.fn0_pair, ``AtomSep.ABI.V2.CallSpec.fn1_pair, ``AtomSep.ABI.V2.CallSpec.fn2_pair,
+  ``AtomSep.ABI.V2.CallSpec.fn3_pair, ``AtomSep.ABI.V2.CallSpec.fn4_pair,
+  ``AtomSep.ABI.V2.CallSpec.sret0, ``AtomSep.ABI.V2.CallSpec.sret1, ``AtomSep.ABI.V2.CallSpec.sret2,
+  ``AtomSep.ABI.V2.CallSpec.sret3, ``AtomSep.ABI.V2.CallSpec.sret4,
+  ``AtomSep.ABI.V2.CallSpec.fn_v1, ``AtomSep.ABI.V2.CallSpec.fn_v2,
+  ``AtomSep.ABI.V2.CallSpec.fn_x1_v1, ``AtomSep.ABI.V2.CallSpec.fn_x2_v1,
+  ``AtomSep.ABI.V2.CallSpec.fn_x1_v1_pair,
+  ``AtomSep.ABI.V2.CallSpec.fn_v1_ret_v1, ``AtomSep.ABI.V2.CallSpec.fn_v2_ret_v1,
+  ``AtomSep.ABI.V2.CallSpec.fn_x1_v1_ret_v1,
+  ``AtomSep.ABI.V2.CallSpec.fn_v1_void, ``AtomSep.ABI.V2.CallSpec.fn_x1_v1_void,
+  ``AtomSep.ABI.V2.CallSpec.ofAbiSpec, ``AtomSep.ABI.V2.CallSpec.toAbiSpec,
+  ``AtomSep.ABI.V2.CallSpec.frame,
+  ``AtomSep.ABI.V2.CallSig.c, ``AtomSep.ABI.V2.CallSig.sret, ``AtomSep.ABI.V2.CallSig.mixed,
+  ``AtomSep.ABI.V2.CallSig.argLocs, ``AtomSep.ABI.V2.CallSig.retLocs,
+  ``AtomSep.ABI.V2.CallSig.stackNeed, ``AtomSep.ABI.V2.CallSig.flavor,
+  ``AtomSep.AbiSpec.stackNeed, ``AtomSep.AbiSpec.frame
+]
+
+private def isV2SpecDef (env : Environment) (nm : Name) : Bool :=
+  match env.find? nm with
+  | some (.defnInfo d) =>
+    let retHead := d.type.getForallBody.getAppFn.constName?.getD .anonymous
+    retHead == ``AtomSep.ABI.V2.CallSpec ||
+    retHead == ``AtomSep.ABI.V2.GenericCallSpec ||
+    retHead == ``AtomSep.AbiSpec ||
+    retHead == ``AtomSep.ABI.V2.CallSig
+  | _ => false
+
+/-- Simplify only `sigExpr` by unfolding `CallSpec`/`GenericCallSpec`/`AbiSpec`/`CallSig`
+    combinators and up to 4 hops of user spec definitions (never touching `m`, `hints`, `fn`,
+    or `SepProp`). -/
+private def dsimpSigExprOnly (sigExpr : Expr) : MetaM Expr := do
+  let env ← getEnv
+  let mut unfoldSet : NameSet := {}
+  for nm in v2ChkSpecBaseDecls do
+    if env.contains nm then
+      unfoldSet := unfoldSet.insert nm
+  let mut frontier : Array Expr := #[sigExpr]
+  for _ in [0:4] do
+    let mut next : Array Expr := #[]
+    for cur in frontier do
+      for nm in cur.getUsedConstants do
+        if !unfoldSet.contains nm && isV2SpecDef env nm then
+          unfoldSet := unfoldSet.insert nm
+          if let some (.defnInfo d) := env.find? nm then
+            next := next.push d.value
+    frontier := next
+    if frontier.isEmpty then break
+  let mut thms : SimpTheorems := {}
+  for nm in unfoldSet do
+    thms ← thms.addDeclToUnfold nm
+  let simpCtx ← Simp.mkContext { zetaDelta := true, dsimp := true }
+    (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+  try
+    let (e', _) ← Lean.Meta.dsimp sigExpr simpCtx
+    return e'
+  catch _ =>
+    return sigExpr
+
+/-- Replace any closed `VDec.Lift.FrameLayout.frameSize ...` (application or `.proj`)
+    subexpressions in `e` with their reduced `Nat` numeral so `omega` can reason over symbolic
+    `stackNeed`. -/
+private def evalClosedFrameSizes (e : Expr) : MetaM Expr :=
+  Meta.transform e (pre := fun sub => do
+    let isFrameSize := match sub with
+      | .proj ``VDec.Lift.FrameLayout 0 _ => true
+      | _ =>
+        match sub.getAppFnArgs with
+        | (``VDec.Lift.FrameLayout.frameSize, #[_]) => true
+        | _ => false
+    if isFrameSize && !sub.hasFVar && !sub.hasMVar then
+      let r ← whnf sub
+      if r.rawNatLit?.isSome then
+        return .done r
+    return .continue)
+
+/-- Recursively split top-level `And` conjunctions without touching `Eq` or `Nat.le`. -/
+private partial def splitAndGoals (g : MVarId) : MetaM (List MVarId) := do
+  let ty ← g.withContext do instantiateMVars (← g.getType)
+  if ty.isAppOfArity ``And 2 then
+    let [g1, g2] ← g.apply (mkConst ``And.intro) | return [g]
+    return (← splitAndGoals g1) ++ (← splitAndGoals g2)
+  return [g]
+
+/-- Close a symbolic-`stackNeed` `checkFnCallSpec` / `checkFnCallSpecShape` goal after `sigExpr`
+    has already been simplified. -/
+private def closeSymbolicChkSpec (g : MVarId) : TacticM Unit := do
+  let gs0 ← evalTacticAt
+    (← `(tactic| simp only [VDec.V2.checkFnCallSpec,
+                    AtomSep.ABI.V2.CallSig.stackNeed, AtomSep.ABI.V2.CallSig.argLocs,
+                    AtomSep.ABI.V2.CallSig.retLocs, AtomSep.ABI.V2.CallSig.flavor,
+                    Bool.and_eq_true, decide_eq_true_eq])) g
+  let mut gs : List MVarId := []
+  for g0 in gs0 do
+    gs := gs ++ (← splitAndGoals g0)
+  let mut remaining : List MVarId := []
+  for sub in gs do
+    let subTy ← sub.withContext do instantiateMVars (← sub.getType)
+    let closed ← do
+      let saved ← saveState
+      try
+        let rem ← evalTacticAt (← `(tactic| decide)) sub
+        if rem.isEmpty then Pure.pure true
+        else restoreState saved; Pure.pure false
+      catch _ =>
+        restoreState saved; Pure.pure false
+    if closed then continue
+    let closedAlloca ← do
+      let saved ← saveState
+      try
+        let [gZero] ← evalTacticAt
+          (← `(tactic| refine VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ ?_))
+          sub
+          | do restoreState saved; Pure.pure false
+        let rem ← evalTacticAt (← `(tactic| decide)) gZero
+        if rem.isEmpty then Pure.pure true
+        else restoreState saved; Pure.pure false
+      catch _ =>
+        restoreState saved; Pure.pure false
+    if closedAlloca then continue
+    let closedAllocaPos ← do
+      let saved ← saveState
+      try
+        let [gPos] ← evalTacticAt
+          (← `(tactic| refine VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_pos _ ?_))
+          sub
+          | do restoreState saved; Pure.pure false
+        let gPos ← gPos.withContext do
+          let ty' ← evalClosedFrameSizes (← instantiateMVars (← gPos.getType))
+          gPos.replaceTargetDefEq ty'
+        let rem ← evalTacticAt (← `(tactic| omega)) gPos
+        if rem.isEmpty then Pure.pure true
+        else restoreState saved; Pure.pure false
+      catch _ =>
+        restoreState saved; Pure.pure false
+    if closedAllocaPos then continue
+    let subNorm ← sub.withContext do
+      let ty' ← evalClosedFrameSizes subTy
+      if ty' != subTy then sub.replaceTargetDefEq ty' else Pure.pure sub
+    let closedOmega ← do
+      let saved ← saveState
+      try
+        let rem ← evalTacticAt
+          (← `(tactic| first
+            | omega
+            | (simp only [VDec.V2.checkFnCallSpec, VDec.V2.checkFnCallSpecShape,
+                VDec.Lift.FrameLayout.allAllocasNonNull, Nat.max_def,
+                Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] <;>
+              (repeat' split) <;>
+              first | decide | omega)))
+          subNorm
+        if rem.isEmpty then Pure.pure true
+        else restoreState saved; Pure.pure false
+      catch _ =>
+        restoreState saved; Pure.pure false
+    if !closedOmega then
+      remaining := remaining ++ [subNorm]
+  if !remaining.isEmpty then
+    let mut msgs : List MessageData := []
+    for r in remaining do
+      let ty ← r.withContext do instantiateMVars (← r.getType)
+      msgs := msgs ++ [m!"  • {ty}"]
+    throwError "v2_chk_spec: failed to discharge {remaining.length} subgoal(s):\n{MessageData.joinSep msgs "\n"}"
+
+/-- Default `hchkSpec` closer: projects `spec.sig` through `CallSpec`/`AbiSpec`/`CallSig`
+    combinators and user spec definitions (up to 4 hops, never unfolding `m`/`hints`/`fn`/`SepProp`),
+    then discharges by `decide` or symbolic-`stackNeed` `omega`. -/
+elab "v2_chk_spec" : tactic => do
+  let g0 ← getMainGoal
+  -- Fast path: direct `decide` for ground goals with no free variables in `sigExpr`.
+  let savedFast ← saveState
+  try
+    let rem ← evalTacticAt (← `(tactic| decide)) g0
+    if rem.isEmpty then
+      replaceMainGoal []
+      return
+    restoreState savedFast
+  catch _ =>
+    restoreState savedFast
+  let g ← g0.withContext do
+    let ty ← instantiateMVars (← g0.getType)
+    match ty.getAppFnArgs with
+    | (``Eq, #[tyBool, lhs, rhs]) =>
+      match lhs.getAppFnArgs with
+      | (``VDec.V2.checkFnCallSpec, #[m, hints, fn, sigExpr]) =>
+        let sigExpr' ← dsimpSigExprOnly sigExpr
+        if sigExpr' != sigExpr then
+          let newLhs := mkApp4 (mkConst ``VDec.V2.checkFnCallSpec) m hints fn sigExpr'
+          let newTy := mkApp3 (mkConst ``Eq [Level.succ Level.zero]) tyBool newLhs rhs
+          g0.replaceTargetDefEq newTy
+        else
+          Pure.pure g0
+      | (``VDec.V2.checkFnCallSpecShape, #[m, hints, fn, argLocs, retLocs]) =>
+        let argLocs' ← dsimpSigExprOnly argLocs
+        let retLocs' ← dsimpSigExprOnly retLocs
+        if argLocs' != argLocs || retLocs' != retLocs then
+          let newLhs := mkApp5 (mkConst ``VDec.V2.checkFnCallSpecShape) m hints fn argLocs' retLocs'
+          let newTy := mkApp3 (mkConst ``Eq [Level.succ Level.zero]) tyBool newLhs rhs
+          g0.replaceTargetDefEq newTy
+        else
+          Pure.pure g0
+      | _ => Pure.pure g0
+    | _ => Pure.pure g0
+  replaceMainGoal [g]
+  let savedDec ← saveState
+  try
+    let rem ← evalTacticAt (← `(tactic| decide)) g
+    if rem.isEmpty then
+      replaceMainGoal []
+      return
+    restoreState savedDec
+  catch _ =>
+    restoreState savedDec
+  try
+    closeSymbolicChkSpec g
+    replaceMainGoal []
+  catch _ =>
+    let rem ← evalTacticAt
+      (← `(tactic| (simp only [VDec.V2.checkFnCallSpec, VDec.V2.checkFnCallSpecShape,
+          Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] <;> omega))) g
+    replaceMainGoal rem
+
+end VDec.V2
+end
+
+public section
+
+set_option autoImplicit false
+
+namespace VDec.V2
+
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.IPM AtomSep.ObjLink AtomSep.ABI.V2
+  VDec.IR VDec.Lift
+
 /-- Canonical VDec V2 lifting theorem: turns a single `FnV2Ok` proof into
     `(CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl ∗ GotSlotsLoaded m.gotTargets pl ∗ extraCtx) ⊢ FnSpecAt ... spec`.
-    Automates `hchkSpec` and `hstrong` by `decide` in the standard case. -/
+    Automates `hchkSpec` and `hstrong` by `v2_chk_spec` / `decide +kernel` in the standard case. -/
 theorem liftFn_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
     {extraCtx : SepProp} [SepPersistent extraCtx]
@@ -1371,8 +1680,8 @@ theorem liftFn_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       (CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl ∗ GotSlotsLoaded m.gotTargets pl ∗ extraCtx)
       fn spec)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     (CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl ∗ GotSlotsLoaded m.gotTargets pl ∗ extraCtx) ⊢
       FnSpecAt onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) spec :=
   liftFn_sound_core atom m hints fn spec
@@ -1387,12 +1696,12 @@ theorem liftFn_sound_direct {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     {extraCtx : SepProp} [SepPersistent extraCtx]
     (hdec : checkFnDecompiledGotAt atom m hints fn spec.sig.flavor = true)
     (hnoVen : ∀ off, pl.veneerAt atom.id off = none)
-    (hnoGot : m.gotTargets = [] := by decide)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       (CodeAtomLoaded atom pl ∗ extraCtx) fn spec)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     (CodeAtomLoaded atom pl ∗ extraCtx) ⊢
       FnSpecAt onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff) spec := by
   have hctx_to_full : (CodeAtomLoaded atom pl ∗ extraCtx) ⊢
@@ -1420,8 +1729,8 @@ theorem liftFn_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       (CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl ∗ GotSlotsLoaded m.gotTargets pl ∗ extraCtx)
       fn spec)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id + BitVec.ofNat 64 m.entryOff)
       (CodeAtomLoaded atom pl ∗ AtomVeneersLoaded atom pl ∗ GotSlotsLoaded m.gotTargets pl ∗ extraCtx)
       spec.toAbiSpec spec.sig.flavor :=
@@ -1432,7 +1741,7 @@ theorem liftFn_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 theorem checkFnDecompiledGotAt_of_checkFnDecompiled {atom : CodeAtom} {m : FnMachCFG}
     {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor}
     (hdec : checkFnDecompiled atom m hints fn flavor = true)
-    (hentry0 : m.entryOff = 0 := by decide) :
+    (hentry0 : m.entryOff = 0 := by decide +kernel) :
     checkFnDecompiledGotAt atom m hints fn flavor = true := by
   unfold checkFnDecompiled at hdec
   unfold checkFnDecompiledGotAt
@@ -1449,7 +1758,7 @@ theorem checkFnDecompiledGotAt_of_checkFnDecompiled {atom : CodeAtom} {m : FnMac
 theorem checkFnDecompiledGotAt_of_checkFnDecompiledGot {atom : CodeAtom} {m : FnMachCFG}
     {hints : FnHints} {fn : IRFn} {flavor : AbiFlavor}
     (hdec : checkFnDecompiledGot atom m hints fn flavor = true)
-    (hentry0 : m.entryOff = 0 := by decide) :
+    (hentry0 : m.entryOff = 0 := by decide +kernel) :
     checkFnDecompiledGotAt atom m hints fn flavor = true := by
   unfold checkFnDecompiledGot at hdec
   unfold checkFnDecompiledGotAt
@@ -1473,10 +1782,10 @@ theorem liftFn_sound_decompiled {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec := by
   have hgot : ctx ⊢ GotSlotsLoaded m.gotTargets pl := by
     rw [hnoGot]; unfold GotSlotsLoaded; exact affine_elim ctx
@@ -1496,11 +1805,11 @@ theorem liftFn_sound_decompiled_noRelocs {onExit : ProcessOutcome → Prop} {pl 
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hrel : atom.relocs = [] := by decide)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hrel : atom.relocs = [] := by decide +kernel)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec :=
   liftFn_sound_decompiled atom m hints fn spec hcode
     (Entails.trans (affine_elim ctx) (atomVeneersLoaded_of_noRelocs hrel))
@@ -1517,11 +1826,11 @@ theorem liftFn_sound_decompiled_noCallRelocs {onExit : ProcessOutcome → Prop} 
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
     (hnoCall : atom.relocs.all (fun r => decide (r.kind ≠ .call26 ∧ r.kind ≠ .jump26)) = true :=
-      by decide)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+      by decide +kernel)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec :=
   liftFn_sound_decompiled atom m hints fn spec hcode
     (Entails.trans (affine_elim ctx) (atomVeneersLoaded_of_noCallRelocs hnoCall))
@@ -1537,10 +1846,10 @@ theorem liftFn_abiCallOk_decompiled {onExit : ProcessOutcome → Prop} {pl : Lin
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled atom m hints fn spec hcode hven hdec hok hnoGot hentry0 hchkSpec hstrong)
@@ -1554,11 +1863,11 @@ theorem liftFn_abiCallOk_decompiled_noRelocs {onExit : ProcessOutcome → Prop} 
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hrel : atom.relocs = [] := by decide)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hrel : atom.relocs = [] := by decide +kernel)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled_noRelocs atom m hints fn spec hcode hdec hok hrel hnoGot hentry0
@@ -1574,11 +1883,11 @@ theorem liftFn_abiCallOk_decompiled_noCallRelocs {onExit : ProcessOutcome → Pr
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
     (hnoCall : atom.relocs.all (fun r => decide (r.kind ≠ .call26 ∧ r.kind ≠ .jump26)) = true :=
-      by decide)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+      by decide +kernel)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled_noCallRelocs atom m hints fn spec hcode hdec hok hnoCall hnoGot hentry0
@@ -1597,10 +1906,10 @@ theorem liftFn_sound_decompiled_deadBlocks {onExit : ProcessOutcome → Prop} {p
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx (fn.markDeadBlocks deadBlocks) spec)
-    (hnoGot : (m.markDeadBlocks deadBlocks).gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hnoGot : (m.markDeadBlocks deadBlocks).gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec :=
   liftFn_sound_decompiled atom (m.markDeadBlocks deadBlocks) hints (fn.markDeadBlocks deadBlocks)
     spec hcode hven (checkFnDecompiled_markDeadBlocks deadBlocks hdec) hok
@@ -1617,10 +1926,10 @@ theorem liftFn_abiCallOk_decompiled_deadBlocks {onExit : ProcessOutcome → Prop
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx (fn.markDeadBlocks deadBlocks) spec)
-    (hnoGot : (m.markDeadBlocks deadBlocks).gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hnoGot : (m.markDeadBlocks deadBlocks).gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled_deadBlocks atom m hints fn spec deadBlocks hcode hven hdec hok
@@ -1642,8 +1951,8 @@ theorem liftFn_sound_decompiled_withMaxCalleeStack {onExit : ProcessOutcome → 
       ctx fn spec)
     (hstack : spec.sig.stackNeed = hints.layout.frameSize + maxCalleeStack :=
       by dsimp only; omega)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
     (hnonnull : ({ hints.layout with maxCalleeStack := maxCalleeStack } : FrameLayout).allAllocasNonNull = true :=
       by first
         | decide
@@ -1652,7 +1961,7 @@ theorem liftFn_sound_decompiled_withMaxCalleeStack {onExit : ProcessOutcome → 
         | exact FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega))
     (hchkShape : checkFnCallSpecShape m hints fn spec.sig.argLocs spec.sig.retLocs = true :=
       by dsimp only [CallSig.c, CallSig.sret, CallSig.mixed]; decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec := by
   let hints' : FnHints := { hints with layout := { hints.layout with maxCalleeStack := maxCalleeStack } }
   have hsub : spec.sig.stackNeed - hints'.layout.frameSize = maxCalleeStack := by
@@ -1686,8 +1995,8 @@ theorem liftFn_abiCallOk_decompiled_withMaxCalleeStack {onExit : ProcessOutcome 
       ctx fn spec)
     (hstack : spec.sig.stackNeed = hints.layout.frameSize + maxCalleeStack :=
       by dsimp only; omega)
-    (hnoGot : m.gotTargets = [] := by decide)
-    (hentry0 : m.entryOff = 0 := by decide)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
     (hnonnull : ({ hints.layout with maxCalleeStack := maxCalleeStack } : FrameLayout).allAllocasNonNull = true :=
       by first
         | decide
@@ -1696,7 +2005,7 @@ theorem liftFn_abiCallOk_decompiled_withMaxCalleeStack {onExit : ProcessOutcome 
         | exact FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega))
     (hchkShape : checkFnCallSpecShape m hints fn spec.sig.argLocs spec.sig.retLocs = true :=
       by dsimp only [CallSig.c, CallSig.sret, CallSig.mixed]; decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled_withMaxCalleeStack atom m hints fn spec maxCalleeStack
@@ -1714,9 +2023,9 @@ theorem liftFn_sound_decompiled_got {onExit : ProcessOutcome → Prop} {pl : Lin
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec := by
   have hcore := liftFn_sound_core atom m hints fn spec hcode hven hgot
     (checkFnDecompiledGotAt_of_checkFnDecompiledGot hdec hentry0)
@@ -1735,12 +2044,95 @@ theorem liftFn_abiCallOk_decompiled_got {onExit : ProcessOutcome → Prop} {pl :
     (hok : FnV2Ok onExit
       (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
       ctx fn spec)
-    (hentry0 : m.entryOff = 0 := by decide)
-    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by decide)
-    (hstrong : allSigsStrong m.symSigs = true := by decide) :
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
   abiCallOk_of_fnSpecAt
     (liftFn_sound_decompiled_got atom m hints fn spec hcode hven hgot hdec hok
       hentry0 hchkSpec hstrong)
+
+/-- Mod-16 per-alloca `arm64-decompile` V2 soundness wrapper supplying
+    `AllocaBaseBoundsMod16Ok fn.allocas hints.layout.allocaOffs allocaBase`. -/
+theorem liftFn_sound_decompiled_mod16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hven : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn spec.sig.flavor = true)
+    (hok : FnV2OkMod16 hints.layout.allocaOffs onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
+    ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec := by
+  have hgot : ctx ⊢ GotSlotsLoaded m.gotTargets pl := by
+    rw [hnoGot]; unfold GotSlotsLoaded; exact affine_elim ctx
+  have hcore := liftFn_sound_core_mod16 atom m hints fn spec hcode hven hgot
+    (checkFnDecompiledGotAt_of_checkFnDecompiled hdec hentry0)
+    hchkSpec (allSigsStrong_ok hstrong) hok
+  rw [hentry0, show (BitVec.ofNat 64 0) = 0#64 from rfl, BitVec.add_zero] at hcore
+  exact hcore
+
+/-- Relocation-free leaf-function mod-16 per-alloca `arm64-decompile` V2 soundness wrapper. -/
+theorem liftFn_sound_decompiled_noRelocs_mod16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn spec.sig.flavor = true)
+    (hok : FnV2OkMod16 hints.layout.allocaOffs onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec)
+    (hrel : atom.relocs = [] := by decide +kernel)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
+    ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec :=
+  liftFn_sound_decompiled_mod16 atom m hints fn spec hcode
+    (Entails.trans (affine_elim ctx) (atomVeneersLoaded_of_noRelocs hrel))
+    hdec hok hnoGot hentry0 hchkSpec hstrong
+
+/-- Export a mod-16 per-alloca `arm64-decompile` V2 proof directly to V1 `AbiCallOk`. -/
+theorem liftFn_abiCallOk_decompiled_mod16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hven : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn spec.sig.flavor = true)
+    (hok : FnV2OkMod16 hints.layout.allocaOffs onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec)
+    (hnoGot : m.gotTargets = [] := by decide +kernel)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx spec.toAbiSpec spec.sig.flavor :=
+  abiCallOk_of_fnSpecAt
+    (liftFn_sound_decompiled_mod16 atom m hints fn spec hcode hven hdec hok
+      hnoGot hentry0 hchkSpec hstrong)
+
+/-- GOT-aware mod-16 per-alloca `arm64-decompile` V2 soundness wrapper. -/
+theorem liftFn_sound_decompiled_got_mod16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn) (spec : CallSpec)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hven : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hgot : ctx ⊢ GotSlotsLoaded m.gotTargets pl)
+    (hdec : checkFnDecompiledGot atom m hints fn spec.sig.flavor = true)
+    (hok : FnV2OkMod16 hints.layout.allocaOffs onExit
+      (CallCfg.ofFn pl m hints (spec.sig.stackNeed - hints.layout.frameSize) spec.sig.flavor)
+      ctx fn spec)
+    (hentry0 : m.entryOff = 0 := by decide +kernel)
+    (hchkSpec : checkFnCallSpec m hints fn spec.sig = true := by v2_chk_spec)
+    (hstrong : allSigsStrong m.symSigs = true := by decide +kernel) :
+    ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id) spec := by
+  have hcore := liftFn_sound_core_mod16 atom m hints fn spec hcode hven hgot
+    (checkFnDecompiledGotAt_of_checkFnDecompiledGot hdec hentry0)
+    hchkSpec (allSigsStrong_ok hstrong) hok
+  rw [hentry0, show (BitVec.ofNat 64 0) = 0#64 from rfl, BitVec.add_zero] at hcore
+  exact hcore
 
 end VDec.V2

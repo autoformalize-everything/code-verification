@@ -134,53 +134,6 @@ theorem cliHandshakeContracts_of_try_dom_ok {onExit : ProcessOutcome → Prop} {
       (hdec_phys pm.serialized.length) (hdec_slots pm.serialized.length) hdec_stack
       ⟨AtomSep.emp, by rw [sepConj_emp]; exact habort ent⟩ hmlkem
 
-/-- Assembles `CliHandshakeContracts` over any `hops` whose domains refine `handshakeInitDom` and
-`handshakeDecPrekeyDom`. -/
-theorem cliHandshakeContracts_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (m : MallocngIface onExit pl) (hpool : HandshakeSmallPool onExit pl ctx m)
-    (F : ShaCompress) (K : MlKem)
-    (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps) (hops : CliHrmModelOps)
-    (abortEnv : SepProp) {abortPre : SepProp}
-    (hpl : CliHrmPlacement pl) (hndef_mc : pl.undefWeak "memcpy" = false := by rfl)
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hinit : ctx ⊢ CliHandshakeInitCodeCtx pl)
-    (htryCtx : ctx ⊢ CliTryDecryptCodeCtx pl) (hm : ctx ⊢ m.Ctx)
-    (hproto : CliExtProtocol onExit pl ctx m F K pops abortPre)
-    (hs : CliExtStoresSpqr onExit pl ctx m F K pops sops abortPre)
-    (habort : ∀ curEntries, abortEnv ∗ fsEntries .full curEntries ⊢ abortPre := by
-      intro curEntries; exact sepExists_intro (fun c => abortEnv ∗ fsEntries .full c) curEntries)
-    (hinit_dom : ∀ ent rn rd ln ld c1 c2 c3 bdl tp,
-      hops.initDom ent rn rd ln ld c1 c2 c3 bdl tp →
-      handshakeInitDom F K pops sops ent rn rd ln ld c1 c2 c3 bdl tp)
-    (hdec_dom : ∀ ent pm0 rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp,
-      hops.decPrekeyDom ent pm0 rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp →
-      handshakeDecPrekeyDom F K pops sops ent pm0 rn rd ln ld c1 c2 c3 c4 c5 c6 c7 tp)
-    (hinit_eval : hops.initEval = handshakeInitEval F K pops sops := by rfl)
-    (hdec_eval : hops.decPrekeyEval = handshakeDecPrekeyEval F K pops sops := by rfl)
-    (hinit_phys : handshakeInitPhys pops sops ≤ hops.initPhys)
-    (hinit_slots : handshakeInitSlots pops sops ≤ hops.initSlots)
-    (hinit_stack : handshakeInitStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack)
-    (hdec_phys : ∀ n, handshakeDecPrekeyPhys pops sops n ≤ hops.hrmPhys n)
-    (hdec_slots : ∀ n, handshakeDecPrekeySlots pops sops n ≤ hops.hrmSlots n)
-    (hdec_stack : handshakeDecPrekeyStack m pops sops ≤ hops.hrmStack)
-    (hevict : pops.dhRatchetEvict = true := by rfl)
-    (hcommit : pops.commitSpqrState = true := by rfl)
-    (hmlkem : pops.allowMlKem := by trivial)
-    (htry : ∀ sretP stateP senderP receiverP smP nextP dS dR dSm dTp sd0 sm0 smA
-        mT sT sNm sDv rNm rDv tp pA sA,
-      AbiCallOk onExit (pl.atomAddr tryDecryptWithStateAtom.id) ctx
-        (tryDecryptWithStateSpec m F K pops abortPre sretP stateP senderP receiverP
-          smP nextP dS dR dSm dTp sd0 sm0 smA mT sT sNm sDv rNm rDv tp pA sA) :=
-      fun sretP stateP senderP receiverP smP nextP dS dR dSm dTp sd0 sm0 smA
-          mT sT sNm sDv rNm rDv tp pA sA =>
-        try_decrypt_with_state_of_sdeps m F K pops sops abortPre hpl hndef_mc hctx htryCtx hm hproto hs
-          sretP stateP senderP receiverP smP nextP dS dR dSm dTp sd0 sm0 smA
-          mT sT sNm sDv rNm rDv tp pA sA hevict hcommit hmlkem) :
-    CliHandshakeContracts onExit pl ctx m hops abortEnv :=
-  cliHandshakeContracts_of_try_dom_ok m hpool F K pops sops hops abortEnv
-    hpl hctx hinit hm hproto hs htry habort hinit_dom hdec_dom hinit_eval hdec_eval
-    hinit_phys hinit_slots hinit_stack hdec_phys hdec_slots hdec_stack hmlkem
-
 /-- Assembles `CliHandshakeContracts` at exact `handshakeInitDom` and `handshakeDecPrekeyDom`. -/
 theorem cliHandshakeContracts_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

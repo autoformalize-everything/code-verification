@@ -11,15 +11,13 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.Leaves.VmWaitDummy
-import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
+import VerifiedLibraries.MuslRust.Proofs.V4.VmSyscallsV4
 
 /-!
 # Musl `munmap` Proof (`VerifiedLibraries.MuslRust.Proofs.Leaves.Munmap`)
 
-Verifies `munmapAtom` (`munmap(addr, len)`) against `munmapSpec P refund` (`stackNeed := 64`),
-composing `vm_wait_sym_ok` (`bl __vm_wait` at `+0x14`), `Reaches.step_sys_munmap_in_ctx`
-(`svc #0` at `+0x24`), and `syscall_ret_sym_fast_ok` (`bl __syscall_ret` at `+0x28`).
+Verifies `munmapAtom` (`munmap(addr, len)`) via ProofLib V4 (`munmap_v4_generic`) against
+`munmapSpec P refund` (`stackNeed := 64`).
 -/
 
 set_option autoImplicit false
@@ -32,104 +30,7 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
-
-private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
-    {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)
-    {post : BitVec 64 → SepProp}
-    (hk :
-      (CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord)) →
-      (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post)
-    (hoff_align : off % 4 = 0 := by decide)
-    (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
-    (hnone : relocSiteAt atom.relocs off = none := by decide)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hw : Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by decide) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post := by
-  have hw0 :=
-    codeAtomLoaded_word_noReloc (atom := atom) (pl := pl) hoff_align hoff_bound hnone halign_atom
-  have hpure : (CodeAtomLoaded atom pl ∗ Q) ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ :=
-    Entails.trans (sepConj_elim_left _ Q) (Entails.trans hw0 (sepConj_elim_left _ _))
-  have hcode :
-      CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord) := by
-    rw [← hw]
-    exact Entails.trans hw0 (sepConj_elim_right _ _)
-  exact Reaches.assert_pure hpure (hk hcode)
-
-private theorem reaches_perm_svc {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P R rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hperm : ctx ∗ regsOwn rb ∗ rest ⊢ ctx ∗ regsOwn rb ∗ P ∗ R)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post :=
-  Reaches.mono_pre hperm h
-
-private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
-    {rest : SepProp} :
-    (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (⌜φ⌝ ∗ rest)) ⊢
-    (⌜φ⌝ ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ rest)) := by
-  sep_perm
-
-private theorem munmapCtx_entails_vm_wait (pl : LinkPlacement) :
-    (CodeAtomLoaded munmapAtom pl ∗ CodeAtomLoaded vm_waitAtom pl ∗
-      CodeAtomLoaded syscall_retAtom pl) ⊢
-    CodeAtomLoaded vm_waitAtom pl :=
-  Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
-
-private theorem munmapCtx_entails_ret (pl : LinkPlacement) :
-    (CodeAtomLoaded munmapAtom pl ∗ CodeAtomLoaded vm_waitAtom pl ∗
-      CodeAtomLoaded syscall_retAtom pl) ⊢
-    CodeAtomLoaded syscall_retAtom pl :=
-  Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)
-
-private theorem munmap_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (P : SepProp) (refund : Nat)
-    (calleeCtx : SepProp) [SepPersistent calleeCtx]
-    (hvw : AbiCallOk onExit (pl.symAddr "__vm_wait")
-      (CodeAtomLoaded munmapAtom pl ∗ calleeCtx) dummyNoopSpec)
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded munmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hndef_vw : pl.undefWeak "__vm_wait" = false)
-    (hven_vw : pl.veneerAt munmapAtom.id 0x14 = none)
-    (hven_ret : pl.veneerAt munmapAtom.id 0x28 = none)
-    (rb : MachineRegs) (hsp : rb.sp.toNat % 16 = 0)
-    (hpg : rb.x0.toNat % PAGE_SIZE = 0)
-    (hlen_pos : 0 < rb.x1.toNat)
-    (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-    (hreg : MunmapRegion P rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund) :
-    Reaches onExit (pl.atomAddr munmapAtom.id)
-      ((CodeAtomLoaded munmapAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 64 ∗ P)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ (munmapSpec P refund).post rb rb') := by
-  dsimp only [munmapSpec]
-  sym_stack_alloc 32
-  sym_steps
-  sym_call hvw
-  sym_steps
-  refine with_atom_svc_word munmapAtom 0x24 fun hcode halign => ?_
-  refine reaches_perm_svc (P := P)
-    (R := calleeCtx ∗ StackBelow (rb.sp - 32#64) 32 ∗
-      ptsTo (rb.sp - 32#64 + 16#64) .full (leBytes64 rb.x19 ++ leBytes64 rb.x20) ∗
-      ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30))
-    (by sep_perm) ?_
-  apply Reaches.step_sys_munmap_in_ctx (P := P) (refund := refund) hcode halign
-  · rfl
-  · exact hpg
-  · exact hlen_pos
-  · exact hlim
-  · exact hreg
-  rw [atomAddr_add_off_add4]
-  have h0_lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
-  sym_call hret
-  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-  intro hx0
-  rw [hx0]
-  sym_steps
-  sym_stack_free
-  sym_ret
+open VerifiedLibraries.MuslRust.V4
 
 /-- `munmapAtom` satisfies `munmapSpec P refund`. -/
 theorem munmap_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -143,19 +44,23 @@ theorem munmap_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (CodeAtomLoaded munmapAtom pl ∗ CodeAtomLoaded vm_waitAtom pl ∗
         CodeAtomLoaded syscall_retAtom pl)
       (munmapSpec P refund) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [munmapSpec]
-  apply Reaches.mono_pre extract_pre_pure
-  apply Reaches.pure_left
-  rintro ⟨hpg, hlen_pos, hlim, hreg⟩
-  exact munmap_atom_ok_aux onExit pl P refund
-    (CodeAtomLoaded vm_waitAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (AbiCallOk.mono_ctx (munmapCtx_entails_vm_wait pl)
-      (vm_wait_sym_ok hsym_vw))
-    (AbiCallOk.mono_ctx (munmapCtx_entails_ret pl)
-      (syscall_ret_sym_fast_ok hsym_ret))
-    hndef_vw hven_vw hven_ret rb hsp hpg hlen_pos hlim hreg
+  refine munmap_v4_generic pl (munmapSpec P refund)
+    (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
+      rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      MunmapRegion P rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
+    (preR := fun _ => P)
+    (postR := fun _ => physMem refund)
+    hsym_vw hndef_vw hsym_ret hven_vw hven_ret (Nat.le_refl _)
+    (fun _ => by dsimp only [munmapSpec]; exact Entails.refl _)
+    (fun _ ⟨_, _, _, hreg⟩ => MunmapRegion.sepNoTpidr hreg)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => by dsimp only [munmapSpec]; exact Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨hpg, hlen_pos, hlim, hreg⟩ hx8 hx0 hx1 => by
+      have hstep := Reaches.step_sys_munmap (onExit := onExit) (pc := pc0) (rb := rb)
+        (P := P) (refund := refund) hpc hx8
+        (by rw [hx0]; exact hpg) (by rw [hx1]; exact hlen_pos)
+        (by rw [hx0, hx1]; exact hlim) (by rw [hx0, hx1]; exact hreg)
+      exact Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun _ => by sep_perm) hstep))
 
 @[fn_spec "munmap"]
 theorem munmap_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

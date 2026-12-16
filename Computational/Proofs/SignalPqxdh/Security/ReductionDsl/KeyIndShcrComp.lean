@@ -25,7 +25,10 @@ public section
 set_option autoImplicit false
 
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.FgGapDh
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh.LegacyCosted
 open OracleSpec OracleComp RoKem
 
@@ -57,17 +60,15 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT} [Ext Γ₁
 
 theorem onBase_eval (sV : Var Γ₁ shcrStTy) (h : KeyIndShCrState S) (sIdx : Nat) (chosen : Bytes)
     (hs : env.get (Ext.wk sV) = shcrStToVal h sIdx chosen)
-    (br : (g : Var (keyIndStateTy :: Δ) keyIndStateTy) →
-      Comp pqxdhOps pqPrimIface (keyIndStateTy :: Δ) RS)
+    (br : (g : Var (keyIndStateTy :: Δ) keyIndStateTy) → Comp pqxdhOps pqPrimIface (keyIndStateTy :: Δ) RS)
     (m : StateT (KeyIndState S) (OracleComp PrimBaseSpec) KeyIndResponse)
     (hbr : (br .zero).eval (.cons (keyIndStateToVal h.base) env) = encRS <$> m.run h.base) :
     (onBase sV br).eval env = encSCS sIdx chosen <$> (liftShCrBasePrim (S := S) m).run h := by
   unfold onBase
-  simp only [bindV, letV_eval, Comp.eval, Expr.eval, v, Ext.step_wk', Env.get_succ',
-    hs, scBase, scUpd, scMk, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, shcrStToVal]
+  simp only [bindV, letV_eval, Comp.eval, Expr.eval, v, Ext.step_wk', Env.get_succ', hs,
+    scBase, scUpd, scMk, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, shcrStToVal]
   rw [hbr]
-  simp only [liftShCrBasePrim, StateT.run, map_eq_bind_pure_comp, bind_assoc, Function.comp_def,
-    pure_bind]
+  simp only [liftShCrBasePrim, StateT.run, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
   rfl
 
 @[expose] def preCheckFullPrim (S : Setup) (sid : SessionId S) (u : Nat) (bundle : PreKeyBundleInput)
@@ -80,20 +81,19 @@ theorem onBase_eval (sV : Var Γ₁ shcrStTy) (h : KeyIndShCrState S) (sIdx : Na
       if !koskOk then return none
       else return some p
 
-theorem preCheckFullPrim_snd (S : Setup) (sid : SessionId S) (u : Fin S.N_id)
-    (bundle : PreKeyBundleInput) (st : KeyIndState S) :
-    Option.map Prod.snd <$> preCheckFullPrim S sid u.val bundle st =
-      preCheckKeyIndPrim S sid u bundle st := by
+theorem preCheckFullPrim_snd (S : Setup) (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput)
+    (st : KeyIndState S) :
+    Option.map Prod.snd <$> preCheckFullPrim S sid u.val bundle st = preCheckKeyIndPrim S sid u bundle st := by
   unfold preCheckFullPrim preCheckKeyIndPrim
   split_ifs
   · simp
-  · split
-    · rename_i h; simp [h]
-    · rename_i p h
-      obtain ⟨k, e⟩ := p
-      simp only [h, map_eq_bind_pure_comp, bind_assoc, Function.comp_def]
-      refine bind_congr fun ok => ?_
-      cases ok <;> simp
+  split
+  · rename_i h
+    simp [h]
+  · rename_i p h
+    obtain ⟨_, _⟩ := p
+    simp only [h, map_eq_bind_pure_comp, bind_assoc, Function.comp_def]
+    refine bind_congr fun ok => by cases ok <;> simp
 
 section Comp2
 variable {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] (env : Env Δ)
@@ -110,86 +110,73 @@ theorem checkSigsC_eval (buV : Var Γ₂ preKeyBundleTy) (b : PreKeyBundleInput)
   simp only [preKeyBundleToVal, bundleV]
   rw [decPrin_enc, List.take_of_length_le hp]
 
-theorem preCheckC_eval (hB : KeyIndListsBounded s K) (sidV : Var Γ₂ sessionIdTy)
-    (sid : SessionId S) (hsid : env.get (Ext.wk sidV) = sessionIdToVal sid)
-    (uV : Var Γ₃ .nat) (u : Nat) (hu : env.get (Ext.wk uV) = u)
-    (buV : Var Γ₄ preKeyBundleTy) (b : PreKeyBundleInput)
-    (hb : env.get (Ext.wk buV) = preKeyBundleToVal b) :
+theorem preCheckC_eval (hB : KeyIndListsBounded s K) (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S)
+    (hsid : env.get (Ext.wk sidV) = sessionIdToVal sid) (uV : Var Γ₃ .nat) (u : Nat) (hu : env.get (Ext.wk uV) = u)
+    (buV : Var Γ₄ preKeyBundleTy) (b : PreKeyBundleInput) (hb : env.get (Ext.wk buV) = preKeyBundleToVal b) :
     (preCheckC S K st sidV uV buV).eval env =
       Option.map (Prod.map id principalEntryToVal) <$> preCheckFullPrim S sid u b s := by
   unfold preCheckC preCheckFullPrim
   simp only [bindV, caseOptV, Comp.eval, koskBundleOkC_eval]
-  core_simp [hs, hsid, hu, hb, List.take_of_length_le, hB.principals_le, hB.sessions_le,
-    hB.advKeys_le, decPrin_enc, decSpks_enc, decOpks_enc']
-  rw [decPrin_enc, decSpks_enc, decOpks_enc', preKeyBundleToVal, valToPreKeyBundle,
-    bundleOfV_bundleV]
-  try simp only [List.take_of_length_le hB.principals_le]
-  try simp only [List.take_of_length_le hB.spkBundles_le]
-  try simp only [List.take_of_length_le hB.opkEntries_le]
-  try simp only [List.take_of_length_le hB.advKeys_le]
+  core_simp [hs, hsid, hu, hb, List.take_of_length_le, hB.principals_le, hB.sessions_le, hB.advKeys_le, decPrin_enc,
+    decSpks_enc, decOpks_enc']
+  rw [decPrin_enc, decSpks_enc, decOpks_enc', preKeyBundleToVal, valToPreKeyBundle, bundleOfV_bundleV]
+  (try simp only [List.take_of_length_le hB.principals_le])
+  (try simp only [List.take_of_length_le hB.spkBundles_le])
+  (try simp only [List.take_of_length_le hB.opkEntries_le])
+  (try simp only [List.take_of_length_le hB.advKeys_le])
   split_ifs
   · simp
-  · simp only [Prod.map, id]
-    generalize s.principals.find? (fun x => x.1 == u) = o
-    rcases o with _ | ⟨k, e⟩
-    · simp
-    · simp only [Option.map_some, map_eq_bind_pure_comp, bind_assoc, Function.comp_def]
-      refine bind_congr fun ok => ?_
-      cases ok <;> simp
+  simp only [Prod.map, id]
+  generalize s.principals.find? (fun x => x.1 == u) = o
+  rcases o with _ | ⟨_, _⟩
+  · simp
+  simp only [Option.map_some, map_eq_bind_pure_comp, bind_assoc, Function.comp_def]
+  refine bind_congr fun ok => by cases ok <;> simp
 
 set_option maxHeartbeats 1000000 in
 theorem initFinishC_eval {Γ₅ Γ₆ : List PT} [Ext Γ₅ Δ] [Ext Γ₆ Δ] (hB : KeyIndListsBounded s K)
-    (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S)
-    (hsid : env.get (Ext.wk sidV) = sessionIdToVal sid) (buV : Var Γ₃ preKeyBundleTy)
-    (b : PreKeyBundleInput) (hb : env.get (Ext.wk buV) = preKeyBundleToVal b)
+    (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S) (hsid : env.get (Ext.wk sidV) = sessionIdToVal sid)
+    (buV : Var Γ₃ preKeyBundleTy) (b : PreKeyBundleInput) (hb : env.get (Ext.wk buV) = preKeyBundleToVal b)
     (uEV : Var Γ₄ (.prod .nat principalEntryTy)) (k : Nat) (e : PrincipalEntry)
     (huE : env.get (Ext.wk uEV) = (k, principalEntryToVal e)) (ekV : Var Γ₅ (B 32)) (ek : Bytes)
     (hek : env.get (Ext.wk ekV) = ek) (scV : Var Γ₆ (.prod (B 32) (B 1568))) (ss ct : Bytes)
     (hsc : env.get (Ext.wk scV) = (ss, ct)) :
-    (initFinishC true S K st sidV buV uEV ekV scV).eval env =
-      encFin s <$> finishKeyIndBasePrim S sid b e ek ss ct s := by
+    (initFinishC true S K st sidV buV uEV ekV scV).eval env = encFin s <$>
+    finishKeyIndBasePrim S sid b e ek ss ct s := by
   unfold initFinishC
-  simp only [bindV, letV, caseOptV, Comp.eval, hkdfOrRoC_eval, honestPeerC_eval, checkProvC_eval,
-    findHonestC_eval]
-  core_simp [hs, hsid, hb, huE, hek, hsc, List.take_of_length_le, hB.principals_le,
-    hB.sessions_le, hB.roCache_le, hB.spkBundles_le,
-    decPrin_enc, decSpks_enc, decOpks_enc, decRo_enc, evalHkdfOrRoK_eq, checkProvK_eq]
+  simp only [bindV, letV, caseOptV, Comp.eval, hkdfOrRoC_eval, honestPeerC_eval, checkProvC_eval, findHonestC_eval]
+  core_simp [hs, hsid, hb, huE, hek, hsc, List.take_of_length_le, hB.principals_le, hB.sessions_le, hB.roCache_le,
+    hB.spkBundles_le, decPrin_enc, decSpks_enc, decOpks_enc, decRo_enc, evalHkdfOrRoK_eq, checkProvK_eq]
   erw [hb]
   rw [decPrin_enc, decSpks_enc, decOpks_enc', decRo_enc]
-  core_simp [partnerC, preKeyBundleToVal, bundleV, evalHkdfOrRoK_eq, hB.roCache_le, checkProvK_eq,
-    hB.spkBundles_le]
+  core_simp [partnerC, preKeyBundleToVal, bundleV, evalHkdfOrRoK_eq, hB.roCache_le, checkProvK_eq, hB.spkBundles_le]
   erw [hek, huE]
-  have hR : (s.respSessions.map keyIndRespEntryToVal).length ≤ K := by
-    simpa using hB.respSessions_le
-  try simp only [List.take_of_length_le hB.principals_le]
-  try simp only [List.take_of_length_le hR]
-  try rw [checkProvK_eq S K _ _ _ _ hB.principals_le hB.spkBundles_le hB.opkEntries_le]
+  have hR : (s.respSessions.map keyIndRespEntryToVal).length ≤ K := by simpa using hB.respSessions_le
+  (try simp only [List.take_of_length_le hB.principals_le])
+  (try simp only [List.take_of_length_le hR])
+  (try rw [checkProvK_eq S K _ _ _ _ hB.principals_le hB.spkBundles_le hB.opkEntries_le])
   simp only [valToPreKeyBundle, bundleOfV, finishKeyIndBasePrim]
-  obtain ⟨ikB, spkId, spkB, spkSig, opkB, pqspkId, pqspkB, pqspkSig⟩ := b
-  rcases opkB with _ | ⟨oid, opk⟩ <;>
-  simp [keyIndPartnerPrim, buildSecrets, map_eq_bind_pure_comp] <;>
-  refine bind_congr fun a => bind_congr fun a1 => bind_congr fun a2 => bind_congr fun a3 => ?_ <;>
-  refine bind_congr fun a4 => ?_ <;>
-  refine bind_congr fun dr => bind_congr fun hp => bind_congr fun pv => ?_ <;>
-  refine bind_congr2 ?_ fun fd => ?_
+  obtain ⟨_, _, _, _, opkB, _, _, _⟩ := b
+  rcases opkB with _ | ⟨_, _⟩ <;>
+    simp [keyIndPartnerPrim, buildSecrets, map_eq_bind_pure_comp] <;>
+    refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
+      bind_congr fun _ => bind_congr fun hp => bind_congr fun _ => bind_congr2 ?_ fun fd => ?_
   all_goals first
     | (rw [take_minK, List.take_of_length_le hB.respSessions_le]
        refine congrArg (fun p => findMPrim p _) (funext fun r => ?_)
-       refine bind_congr fun b1 => bind_congr fun b2 => bind_congr fun b3 => bind_congr fun b4 => ?_
-       refine bind_congr fun b5 => bind_congr fun b6 => bind_congr fun b7 => ?_
+       refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
+         bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
        cases hr : r.opkPk? <;> simp [hdrV])
     | (rcases fd with _ | r
        · simp
-         refine bind_congr fun d => ?_
+         refine bind_congr fun _ => ?_
          rw [map_eq_bind_pure_comp]
          refine bind_congr fun h => ?_
-         cases h <;> cases hp <;>
-           simp [encFin, keyIndSessionEntryToVal, keyIndRespToVal, keyIndRenc, hdrV, drKeyV]
+         cases h <;> cases hp <;> simp [encFin, keyIndSessionEntryToVal, keyIndRespToVal, keyIndRenc, hdrV, drKeyV]
        · simp
          rw [map_eq_bind_pure_comp]
          refine bind_congr fun h => ?_
-         cases h <;> cases hp <;>
-           simp [encFin, keyIndSessionEntryToVal, keyIndRespToVal, keyIndRenc, hdrV, drKeyV])
+         cases h <;> cases hp <;> simp [encFin, keyIndSessionEntryToVal, keyIndRespToVal, keyIndRenc, hdrV, drKeyV])
 
 end Comp2
 

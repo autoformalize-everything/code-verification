@@ -424,6 +424,162 @@ fn scan_raw_blocks(
         .collect()
 }
 
+/// Raw decoded basic block for decode-independent CFG analysis (covers 100% of compiled AArch64
+/// atoms regardless of whether `fn_lift` supports every instruction in the function).
+#[derive(Debug, Clone)]
+pub struct RawMachBlock {
+    pub start_off: usize,
+    pub end_off: usize,
+    pub insns: usize,
+    pub succs: Vec<usize>,
+    pub is_exit: bool,
+    pub is_cold: bool,
+    pub is_jump_table: bool,
+    pub is_unresolved_br: bool,
+}
+
+/// Raw basic-block CFG extracted directly from AArch64 machine code + relocations + `.rodata`
+/// jump-table recovery, with zero synthetic block splitting.
+#[derive(Debug, Clone)]
+pub struct RawMachCfg {
+    pub entry: usize,
+    pub blocks: Vec<RawMachBlock>,
+}
+
+/// Extract a reachable basic-block CFG directly from raw AArch64 instruction bytes, relocations,
+/// and `.rodata` jump-table recovery without requiring full `fn_lift` instruction coverage.
+pub fn extract_raw_cfg(
+    bytes: &[u8],
+    relocs: &[ParsedReloc],
+    rodata: &RodataStore,
+    entry_off: usize,
+) -> RawMachCfg {
+    let n = bytes.len();
+    if n < 4 || n % 4 != 0 || entry_off >= n || entry_off % 4 != 0 {
+        return RawMachCfg {
+            entry: 0,
+            blocks: Vec::new(),
+        };
+    }
+    let mut reloc_map: BTreeMap<usize, &ParsedReloc> = BTreeMap::new();
+    for r in relocs {
+        reloc_map.insert(r.offset, r);
+    }
+    let recovered_jt = recover_jump_tables(bytes, &reloc_map, rodata);
+    let stack_probes = find_stack_probe_loops(bytes, &reloc_map, &recovered_jt);
+    let treat_b0_as_self_tail =
+        entry_off == 0 && entry_allocates_frame(bytes, &reloc_map, &stack_probes);
+    let empty_set: BTreeSet<TargetRef> = BTreeSet::new();
+    let spans = scan_raw_blocks(
+        bytes,
+        &reloc_map,
+        &empty_set,
+        &empty_set,
+        &recovered_jt,
+        &stack_probes,
+        entry_off,
+        treat_b0_as_self_tail,
+    );
+    let mut off_to_bid: BTreeMap<usize, usize> = BTreeMap::new();
+    for (bid, &(start_off, _, _)) in spans.iter().enumerate() {
+        off_to_bid.insert(start_off, bid);
+    }
+    let entry = off_to_bid.get(&entry_off).copied().unwrap_or(0);
+    let word_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+    let is_ret = |w: u32| (w & 0xffff_fc1f) == 0xd65f_0000;
+    let is_br = |w: u32| (w & 0xffff_fc1f) == 0xd61f_0000;
+
+    let mut blocks = Vec::with_capacity(spans.len());
+    for &(start_off, end_off, is_cold) in &spans {
+        let insns = (end_off.saturating_sub(start_off)) / 4;
+        let last_off = end_off.saturating_sub(4);
+        let mut succs = Vec::new();
+        let mut is_exit = false;
+        let mut is_jump_table = false;
+        let mut is_unresolved_br = false;
+
+        if !is_cold && end_off > start_off {
+            let w = word_at(last_off);
+            let push_unique = |succs: &mut Vec<usize>, tgt: usize| {
+                if !succs.contains(&tgt) {
+                    succs.push(tgt);
+                }
+            };
+            if last_off >= 12 && stack_probes.contains_key(&(last_off - 12)) {
+                if let Some(&fbid) = off_to_bid.get(&end_off) {
+                    push_unique(&mut succs, fbid);
+                } else {
+                    is_exit = true;
+                }
+            } else if let Some(r) = reloc_map.get(&last_off) {
+                match r.kind {
+                    RelocKind::Jump26 => {
+                        is_exit = true;
+                    }
+                    _ => {
+                        if let Some(&fbid) = off_to_bid.get(&end_off) {
+                            push_unique(&mut succs, fbid);
+                        } else {
+                            is_exit = true;
+                        }
+                    }
+                }
+            } else if let Some(cases) = recovered_jt.jump_tables.get(&last_off) {
+                is_jump_table = true;
+                for &(_, tgt) in cases {
+                    if let Some(&tbid) = off_to_bid.get(&tgt) {
+                        push_unique(&mut succs, tbid);
+                    }
+                }
+            } else if is_ret(w) {
+                is_exit = true;
+            } else if is_br(w) {
+                is_exit = true;
+                is_unresolved_br = true;
+            } else if let Some((tgt, is_cond)) = raw_branch_info(last_off, w) {
+                let is_self_tail = !is_cond
+                    && tgt == 0
+                    && entry_off == 0
+                    && last_off > 0
+                    && treat_b0_as_self_tail;
+                if is_self_tail {
+                    is_exit = true;
+                } else {
+                    if let Some(&tbid) = off_to_bid.get(&tgt) {
+                        push_unique(&mut succs, tbid);
+                    } else {
+                        is_exit = true;
+                    }
+                    if is_cond {
+                        if let Some(&fbid) = off_to_bid.get(&end_off) {
+                            push_unique(&mut succs, fbid);
+                        } else {
+                            is_exit = true;
+                        }
+                    }
+                }
+            } else if let Some(&fbid) = off_to_bid.get(&end_off) {
+                push_unique(&mut succs, fbid);
+            } else {
+                is_exit = true;
+            }
+        }
+
+        blocks.push(RawMachBlock {
+            start_off,
+            end_off,
+            insns,
+            succs,
+            is_exit,
+            is_cold,
+            is_jump_table,
+            is_unresolved_br,
+        });
+    }
+
+    RawMachCfg { entry, blocks }
+}
+
 /// Return `(reads_nzcv, writes_nzcv)` for a machine instruction.
 /// Used by synthetic block splitting so splits are only inserted where NZCV is dead.
 fn inst_nzcv_effects(mi: &FnMachInst) -> (bool, bool) {

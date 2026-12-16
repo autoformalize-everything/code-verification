@@ -554,37 +554,6 @@ abbrev simDeliverForgeClampSanQTrackHalted {PQ Pt : Type} [DecidableEq Pt] [Zero
   simDeliverForgeClampSanTrackHalted P K ℓ Dh encPt encT decT lam
     qep (2 ^ 32) (50000 * q) (25001 * q + 25000) (25000 * q) A
 
-private theorem mem_support_semDrawSendCoins_none {PQC Pt : Type} [DecidableEq Pt]
-    [SampleableType PQC] {ℓ : ℕ} (rq : PQC) :
-    (rq, (none : Option (BitVec 256))) ∈
-      support (semDrawSendCoins (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) none) := by
-  have hmem_unif : rq ∈ support ($ᵗ PQC : ProbComp PQC) := by
-    rw [OracleComp.mem_support_iff_prEvent_ne_zero]
-    intro h0
-    exact (SampleableType.prEvent_uniformSample_eq_zero_iff (fun y => y = rq)).mp h0 rq rfl
-  have hsupp_lift : ∀ (mx : ProbComp PQC),
-      rq ∈ support mx →
-      rq ∈ support (liftM mx :
-        OracleComp (unifSpec + CryptoGames.SM.specDF (CryptoGames.Ratchet.LibsignalSim.SimFig8St Pt)
-          (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256)
-          (CryptoGames.Ratchet.LibsignalSim.SimFig8C Pt)) PQC) := by
-    intro mx hmx
-    change rq ∈ support (liftComp mx _)
-    induction mx using OracleComp.inductionOn with
-    | pure a =>
-      simp only [support_pure, Set.mem_singleton_iff] at hmx
-      subst hmx
-      simp only [liftComp_pure, support_pure, Set.mem_singleton_iff]
-    | query_bind t k ih =>
-      rw [mem_support_bind_iff] at hmx
-      obtain ⟨u, _, hk⟩ := hmx
-      simp only [liftComp_bind, liftComp_query, OracleQuery.cont_query, id_map,
-        OracleQuery.input_query, mem_support_bind_iff]
-      exact ⟨u, OracleComp.mem_support_query _ u, ih u hk⟩
-  dsimp only [semDrawSendCoins, deliverForgeSemHook]
-  simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
-  exact ⟨rq, hsupp_lift ($ᵗ PQC) hmem_unif, rfl⟩
-
 private theorem mem_support_semSendHook_deliverForge {PQ PQC Pt : Type} [DecidableEq Pt]
     [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
@@ -620,34 +589,38 @@ private theorem mem_support_semSendHook_deliverForge {PQ PQC Pt : Type} [Decidab
       (deliverForgeSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ)) r) := by
     cases r with
     | none =>
-      have hrc0 := hrc_none rfl
-      subst hrc0
-      exact mem_support_semDrawSendCoins_none (PQC := PQC) (Pt := Pt) (ℓ := ℓ) rq
+      cases hrc_none rfl
+      have hmem_unif : rq ∈ support ($ᵗ PQC : ProbComp PQC) := by
+        rw [OracleComp.mem_support_iff_prEvent_ne_zero]
+        exact fun h0 => (SampleableType.prEvent_uniformSample_eq_zero_iff (· = rq)).mp h0 rq rfl
+      have hlift : ∀ (mx : ProbComp PQC), rq ∈ support mx →
+          rq ∈ support (liftM mx :
+            AdversaryCompDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt) PQC) := by
+        intro mx hmx; change rq ∈ support (liftComp mx _)
+        induction mx using OracleComp.inductionOn with
+        | pure a => simp only [support_pure, Set.mem_singleton_iff] at hmx; subst hmx; simp
+        | query_bind t k ih =>
+          rw [mem_support_bind_iff] at hmx; obtain ⟨u, _, hk⟩ := hmx
+          simp only [liftComp_bind, liftComp_query, OracleQuery.cont_query, id_map,
+            OracleQuery.input_query, mem_support_bind_iff]
+          exact ⟨u, OracleComp.mem_support_query _ u, ih u hk⟩
+      simp only [semDrawSendCoins, deliverForgeSemHook, mem_support_bind_iff, support_pure,
+        Set.mem_singleton_iff]
+      exact ⟨rq, hlift ($ᵗ PQC) hmem_unif, rfl⟩
     | some rq₀ =>
-      obtain ⟨hrq, hrc⟩ := hrc_some rq₀ rfl
-      subst hrq
+      obtain ⟨rfl, hrc⟩ := hrc_some rq₀ rfl
       rw [map_eq_bind_pure_comp] at hrc
-      simp only [Function.comp_def, mem_support_bind_iff, support_pure,
-        Set.mem_singleton_iff] at hrc
+      simp only [Function.comp_def, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hrc
       obtain ⟨rc₀, hrc₀, rfl⟩ := hrc
-      dsimp only [semDrawSendCoins, deliverForgeSemHook]
-      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
+      simp only [semDrawSendCoins, deliverForgeSemHook, mem_support_bind_iff, support_pure,
+        Set.mem_singleton_iff]
       exact ⟨rc₀, hrc₀, rfl⟩
-  dsimp only [semSendHook]
-  simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, hep, mem_support_bind_iff]
-  refine ⟨(rq, rc), hdraw, ?_⟩
-  dsimp only [deliverForgeSemHook]
-  refine ⟨(ex, ex), by simp only [support_pure, Set.mem_singleton_iff], ?_⟩
-  simp only [hpub, mem_support_bind_iff]
-  refine ⟨(some c, c :: ex), ?_, ?_⟩
-  · cases chal with
-    | none =>
-      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
-      exact ⟨some c, hres, rfl⟩
-    | some m₁ =>
-      simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]
-      exact ⟨some c, hres, rfl⟩
-  · simp only [support_pure, Set.mem_singleton_iff]
+  simp only [semSendHook, h1, h2, Bool.false_eq_true, ↓reduceIte, hep, mem_support_bind_iff]
+  refine ⟨(rq, rc), hdraw, (ex, ex), by simp [deliverForgeSemHook], ?_⟩
+  simp only [deliverForgeSemHook, hpub, mem_support_bind_iff]
+  refine ⟨(some c, c :: ex), ?_, by simp⟩
+  cases chal <;>
+    (simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff]; exact ⟨some c, hres, rfl⟩)
 
 theorem semSendTrackHalted_support {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] {ℓ : ℕ}
     (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -666,62 +639,35 @@ theorem semSendTrackHalted_support {PQ Pt : Type} [DecidableEq Pt] [Zero Pt] {�
       tr_out = stepKemFailSend P.C.F K tr Q rq) := by
   dsimp only [semSendTrackHalted] at hmem
   by_cases h1 : (sC.base.stopped || sC.base.mir.win || !(noBobSendInEpoch0 sC.base.mir Q)) = true
-  · simp only [h1, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hmem
-    injection hmem with hrr hp
-    injection hp with hs htr
-    injection hs with hsC hex
-    exact Or.inl ⟨hrr, hsC, hex, Or.inl htr⟩
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hmem
-    rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁
-    · simp only [hep, support_pure, Set.mem_singleton_iff] at hmem
-      injection hmem with hrr hp
-      injection hp with hs htr
-      injection hs with hsC hex
-      exact Or.inl ⟨hrr, hsC, hex, Or.inl htr⟩
-    · simp only [hep] at hmem
-      by_cases h2 : (chal.isSome && !(s₁.safeCh 3 Q)) = true
-      · simp only [h2, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hmem
-        injection hmem with hrr hp
-        injection hp with hs htr
-        injection hs with hsC hex
-        exact Or.inl ⟨hrr, hsC, hex, Or.inl htr⟩
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff] at hmem
-        obtain ⟨rq, hrq, hmem⟩ := hmem
-        by_cases hcand : (stepKemFailSend P.C.F K tr Q rq).cand.isSome = true
-        · simp only [hcand, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hmem
-          injection hmem with hrr hp
-          injection hp with hs htr
-          injection hs with hsC hex
-          exact Or.inl ⟨hrr, hsC, hex, Or.inr ⟨rq, htr⟩⟩
-        · simp only [hcand, Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff] at hmem
-          obtain ⟨rc, hrc, hmem⟩ := hmem
-          set pn := if s₁.epoch Q ≠ sC.base.mir.epoch Q then
-            BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
-          rcases hpub : mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩
-          · simp only [hpub, support_pure, Set.mem_singleton_iff] at hmem
-            injection hmem with hrr hp
-            injection hp with hs htr
-            injection hs with hsC hex
-            exact Or.inl ⟨hrr, hsC, hex, Or.inr ⟨rq, htr⟩⟩
-          · simp only [hpub, mem_support_bind_iff] at hmem
-            obtain ⟨res, hres, hmem⟩ := hmem
-            rcases res with _ | c
-            · simp only [support_pure, Set.mem_singleton_iff] at hmem
-              injection hmem with hrr hp
-              injection hp with hs htr
-              injection hs with hsC hex
-              exact Or.inl ⟨hrr, hsC, hex, Or.inr ⟨rq, htr⟩⟩
-            · simp only [support_pure, Set.mem_singleton_iff] at hmem
-              injection hmem with hrr hp
-              injection hp with hs htr
-              injection hs with hsC hex
-              subst hrr; subst hsC; subst hex
-              refine Or.inr ⟨rq, ?_, htr⟩
-              exact mem_support_semSendHook_deliverForge P Dh encPt encT lam qep sC ex Q m₀
-                chal r s₁ rq rc pq' pub c h1 hep h2
-                (by rintro rfl; simp only [support_pure, Set.mem_singleton_iff] at hrc; exact hrc)
-                (by rintro rq₀ rfl; simp only [support_pure, Set.mem_singleton_iff] at hrq
-                    exact ⟨hrq, hrc⟩)
-                hpub hres
+  · simp only [h1, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inl hmem.2.2⟩
+  simp only [h1, Bool.false_eq_true, ↓reduceIte] at hmem
+  rcases hep : sC.base.mir.epMgmt 3 qep Q r.isSome with _ | s₁ <;> simp only [hep] at hmem
+  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inl hmem.2.2⟩
+  by_cases h2 : (chal.isSome && !(s₁.safeCh 3 Q)) = true
+  · simp only [h2, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inl hmem.2.2⟩
+  simp only [h2, Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff] at hmem
+  obtain ⟨rq, hrq, hmem⟩ := hmem
+  by_cases hcand : (stepKemFailSend P.C.F K tr Q rq).cand.isSome = true
+  · simp only [hcand, ↓reduceIte, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inr ⟨rq, hmem.2.2⟩⟩
+  simp only [hcand, Bool.false_eq_true, ↓reduceIte, mem_support_bind_iff] at hmem
+  obtain ⟨rc, hrc, hmem⟩ := hmem
+  set pn := if s₁.epoch Q ≠ sC.base.mir.epoch Q then
+    BitVec.ofNat 32 (sC.base.mir.idx Q - 1) else sC.base.pn Q
+  rcases hpub : mkPub (P := P) sC.base Q rq pn with _ | ⟨pq', pub⟩ <;> simp only [hpub] at hmem
+  · simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+    exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inr ⟨rq, hmem.2.2⟩⟩
+  rw [mem_support_bind_iff] at hmem; obtain ⟨res, hres, hmem⟩ := hmem
+  rcases res with _ | c <;> simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+  · exact Or.inl ⟨hmem.1, hmem.2.1.1, hmem.2.1.2, Or.inr ⟨rq, hmem.2.2⟩⟩
+  · rcases hmem with ⟨rfl, ⟨rfl, rfl⟩, htr⟩
+    exact Or.inr ⟨rq, mem_support_semSendHook_deliverForge P Dh encPt encT lam qep
+      sC ex Q m₀ chal r s₁ rq rc pq' pub c h1 hep h2
+      (by rintro rfl; simp only [support_pure, Set.mem_singleton_iff] at hrc; exact hrc)
+      (by rintro rq₀ rfl; simp only [support_pure, Set.mem_singleton_iff] at hrq; exact ⟨hrq, hrc⟩)
+      hpub hres, htr⟩
 
 end Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase

@@ -511,7 +511,7 @@ open Symbolic.BugInjection.Proofs.CliExec.FastElfSymtab
    resolveCliElfAddrs_of_fastCheck resolveCliElfAddrs_of_fastCheckAt)
 
 def permToExpr (p : Arm64.Perm) : Expr :=
-  mkAppN (Lean.mkConst ``Arm64.Perm.mk)
+  mkAppN (Lean.mkConst ``AsmCore.Perm.mk)
     #[toExpr p.r, toExpr p.w, toExpr p.x]
 
 def regionToExpr (r : Arm64.Snapshot.Region) : TermElabM Expr := do
@@ -521,7 +521,7 @@ def regionToExpr (r : Arm64.Snapshot.Region) : TermElabM Expr := do
       acc := acc.push (UInt8.ofNat b.toNat)
     return acc
   let bytesExpr ← Arm64.IncludeBytes.elabBytes ba
-  return mkAppN (Lean.mkConst ``Arm64.Snapshot.Region.mk)
+  return mkAppN (Lean.mkConst ``AsmCore.Snapshot.Region.mk)
     #[Arm64.IncludeBytes.bv64Expr r.start.toNat,
       permToExpr r.perm,
       bytesExpr,
@@ -542,7 +542,7 @@ def elfImageToExpr (img : Arm64.Process.ElfImage)
   let symsExpr := match symsExprOverride with
     | some e => e
     | none => Arm64.IncludeBytes.listExpr symTy (img.symbols.map symPairToExpr)
-  return mkAppN (Lean.mkConst ``Arm64.Process.ElfImage.mk)
+  return mkAppN (Lean.mkConst ``AsmCore.Process.ElfImage.mk)
     #[Arm64.IncludeBytes.bv64Expr img.entry.toNat,
       Arm64.IncludeBytes.bv64Expr img.phdrVaddr.toNat,
       mkNatLit img.phent,
@@ -551,25 +551,94 @@ def elfImageToExpr (img : Arm64.Process.ElfImage)
       Arm64.IncludeBytes.bv64Expr img.brkStart.toNat,
       symsExpr]
 
+/-- Unpack `len` little-endian bytes of `v : Nat` onto `acc` using divide-and-conquer shifts
+(`O(len log len)`), inverting `AsmCore.Process.FileBytes.encodeNatLE`. -/
+partial def pushNatLE (v len : Nat) (acc : ByteArray) : ByteArray :=
+  if len ≤ 8 then Id.run do
+    let mut out := acc
+    let mut x := v
+    for _ in [0:len] do
+      out := out.push (UInt8.ofNat (x &&& 0xff))
+      x := x >>> 8
+    return out
+  else
+    let half := len / 2
+    let shift := half * 8
+    let hi := v >>> shift
+    let lo := v - (hi <<< shift)
+    let out := pushNatLE lo half acc
+    pushNatLE hi (len - half) out
+
 /-- Extract a raw `ByteArray` from a `List (BitVec 8)` definition expression iteratively
-(handles `file_bytes%` flat `List.cons`, `IncludeBytes.cons16`, and chunked `_includeBytes` defs). -/
+(handles `file_bytes%` compact `FileBytes.{concat,unpack*}` trees, flat `List.cons`,
+`IncludeBytes.cons16`, and chunked `_includeBytes` defs). -/
 def extractByteArrayFromExpr (env : Environment) (e0 : Expr) : Except String ByteArray := do
   let mut cur := e0
   let mut acc := ByteArray.emptyWithCapacity (1536 * 1024)
+  let parseNatLit (arg : Expr) : Except String Nat :=
+    match arg with
+    | .lit (.natVal n) => .ok n
+    | _ =>
+      if arg.isAppOfArity ``OfNat.ofNat 3 then
+        match arg.appFn!.appArg! with
+        | .lit (.natVal n) => .ok n
+        | _ => .error s!"extractByteArrayFromExpr: non-literal OfNat nat {arg}"
+      else
+        .error s!"extractByteArrayFromExpr: non-literal nat {arg}"
   let parseBv8 (be : Expr) : Except String UInt8 :=
     if be.isAppOfArity ``BitVec.ofNat 2 then
-      let arg := be.appArg!
-      match arg with
-      | .lit (.natVal n) => .ok (UInt8.ofNat n)
-      | _ =>
-        if arg.isAppOfArity ``OfNat.ofNat 3 then
-          match arg.appFn!.appArg! with
-          | .lit (.natVal n) => .ok (UInt8.ofNat n)
-          | _ => .error s!"extractByteArrayFromExpr: non-literal OfNat byte {arg}"
-        else
-          .error s!"extractByteArrayFromExpr: non-literal BitVec.ofNat byte {arg}"
+      match parseNatLit be.appArg! with
+      | .ok n => .ok (UInt8.ofNat n)
+      | .error err => .error err
     else
       .error s!"extractByteArrayFromExpr: unexpected byte expr {be}"
+  let unpackSize? (nm : Name) : Option Nat :=
+    match nm with
+    | `AsmCore.Process.FileBytes.unpack8 => some 8
+    | `AsmCore.Process.FileBytes.unpack16 => some 16
+    | `AsmCore.Process.FileBytes.unpack32 => some 32
+    | `AsmCore.Process.FileBytes.unpack64 => some 64
+    | `AsmCore.Process.FileBytes.unpack128 => some 128
+    | `AsmCore.Process.FileBytes.unpack256 => some 256
+    | `AsmCore.Process.FileBytes.unpack512 => some 512
+    | `AsmCore.Process.FileBytes.unpack1024 => some 1024
+    | `AsmCore.Process.FileBytes.unpack2048 => some 2048
+    | `AsmCore.Process.FileBytes.unpack4096 => some 4096
+    | _ => none
+  let decodeBuilders (initStack : Array Expr) (a0 : ByteArray) : Except String ByteArray := do
+    let mut stack := initStack
+    let mut out := a0
+    let mut bsteps : Nat := 0
+    while !stack.isEmpty do
+      bsteps := bsteps + 1
+      if bsteps ≥ 2000000 then
+        throw "extractByteArrayFromExpr: exceeded FileBytes builder step bound"
+      let b := stack.back!
+      stack := stack.pop
+      match b with
+      | .const nm _ =>
+        match env.find? nm with
+        | some (.defnInfo val) => stack := stack.push val.value
+        | _ => throw s!"extractByteArrayFromExpr: cannot unfold FileBytes builder {nm}"
+      | _ =>
+        if b.isAppOfArity `AsmCore.Process.FileBytes.concat 2 then
+          let args := b.getAppArgs
+          stack := stack.push args[1]!
+          stack := stack.push args[0]!
+        else
+          match b.getAppFn with
+          | .const nm _ =>
+            match unpackSize? nm with
+            | some sz =>
+              let args := b.getAppArgs
+              if args.size == 1 then
+                let v ← parseNatLit args[0]!
+                out := pushNatLE v sz out
+              else
+                throw s!"extractByteArrayFromExpr: unexpected unpack arity {args.size} for {nm}"
+            | none => throw s!"extractByteArrayFromExpr: unexpected FileBytes builder {nm}"
+          | fn => throw s!"extractByteArrayFromExpr: unexpected FileBytes builder fn {fn}"
+    return out
   let mut steps : Nat := 0
   while steps < 20000000 do
     steps := steps + 1
@@ -591,8 +660,26 @@ def extractByteArrayFromExpr (env : Environment) (e0 : Expr) : Except String Byt
           let b ← parseBv8 args[i]!
           acc := acc.push b
         cur := args[16]!
+      else if cur.isAppOfArity `AsmCore.Process.FileBytes.concat 3 then
+        let args := cur.getAppArgs
+        acc ← decodeBuilders #[args[1]!, args[0]!] acc
+        cur := args[2]!
       else
-        throw s!"extractByteArrayFromExpr: unexpected list node {cur.getAppFn}"
+        match cur.getAppFn with
+        | .const nm _ =>
+          match unpackSize? nm with
+          | some sz =>
+            let args := cur.getAppArgs
+            if args.size == 2 then
+              let v ← parseNatLit args[0]!
+              acc := pushNatLE v sz acc
+              cur := args[1]!
+            else
+              throw s!"extractByteArrayFromExpr: unexpected list node {cur.getAppFn}"
+          | none =>
+            throw s!"extractByteArrayFromExpr: unexpected list node {cur.getAppFn}"
+        | _ =>
+          throw s!"extractByteArrayFromExpr: unexpected list node {cur.getAppFn}"
   throw "extractByteArrayFromExpr: exceeded step bound"
 
 /-- If `CryptoVerification.BugInjection.mutantCliElfBytes` is already in the environment and its
@@ -761,7 +848,7 @@ def parseMetaElfSummary (ba : ByteArray) : Except String MetaElfSummary := do
   }
 
 def metaSegToExpr (s : MetaSegDesc) : Expr :=
-  let permE := mkAppN (Lean.mkConst ``Arm64.Perm.mk)
+  let permE := mkAppN (Lean.mkConst ``AsmCore.Perm.mk)
     #[toExpr s.permR, toExpr s.permW, toExpr s.permX]
   mkAppN (Lean.mkConst ``AtomSep.Process.FastSegDesc.mk)
     #[Arm64.IncludeBytes.bv64Expr s.start,
@@ -793,9 +880,10 @@ def mkNatEqRefl (n : Nat) : Expr :=
   mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) (Lean.mkConst ``Nat) (mkNatLit n)
 
 /-- `elab_mutant_parse_certs <stem> from <bytesId> <imgId> <addrsId>`:
-Synthesizes independent kernel-checked certificate theorems (`<stem>_desc_ok`, per-256-KiB
-segment-chunk theorems, `<stem>_parse`, and `<stem>_resolveAddrs`) so Lean's kernel destroys its
-`m_whnf` cache between certificates and peak RSS stays near the single-pass floor. -/
+Synthesizes the public compiled ELF descriptor `<stem>_desc : FastElfCore.FastElfDesc` together
+with independent kernel-checked certificate theorems (`<stem>_desc_ok`, per-256-KiB segment-chunk
+theorems, `<stem>_parse`, and `<stem>_resolveAddrs`) so Lean's kernel destroys its `m_whnf` cache
+between certificates and peak RSS stays near the single-pass floor. -/
 syntax (name := elabMutantParseCertsCmd)
   "elab_mutant_parse_certs " ident " from " ident ident ident : command
 
@@ -825,7 +913,7 @@ def elabMutantParseCerts : CommandElab := fun stx => do
     let bytesE := Lean.mkConst bytesName
     let imgE := Lean.mkConst imgName
     let addrsE := Lean.mkConst addrsName
-    let imgSegsE := mkApp (Lean.mkConst ``Arm64.Process.ElfImage.segments) imgE
+    let imgSegsE := mkApp (Lean.mkConst ``AsmCore.Process.ElfImage.segments) imgE
     let descE := metaSummaryToDescExpr summary
     let eqTrue := mkEqReflTrue
     let bv8ListTy := mkApp (Lean.mkConst ``List [Level.zero]) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 8))
@@ -834,9 +922,16 @@ def elabMutantParseCerts : CommandElab := fun stx => do
         (mkApp2 (Lean.mkConst ``Prod [Level.zero, Level.zero])
           (Lean.mkConst ``String) (mkApp (Lean.mkConst ``BitVec) (mkNatLit 64)))
 
-    -- 1. Descriptor parse certificate (`fastCheckElfDesc bytes desc = true`)
+    -- 1. Public descriptor (`<stem>_desc : FastElfCore.FastElfDesc`) and parse certificate
+    --    (`fastCheckElfDesc bytes <stem>_desc = true`)
+    let descName := mkDeclName "desc"
+    let descTy := Lean.mkConst ``AtomSep.Process.FastElfDesc
+    liftTermElabM <| Lean.withExporting (isExporting := true) do
+      Lean.addAndCompile (.defnDecl (Lean.mkDefinitionValEx descName [] descTy descE
+        (.regular 0) .safe [descName]))
+    let descRef := Lean.mkConst descName
     let descOkName := mkDeclName "desc_ok"
-    let descOkTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``AtomSep.Process.fastCheckElfDesc) bytesE descE)
+    let descOkTy := mkBoolEqTrue (mkApp2 (Lean.mkConst ``AtomSep.Process.fastCheckElfDesc) bytesE descRef)
     liftTermElabM <| addDecl (.thmDecl {
       name := descOkName
       levelParams := []
@@ -936,7 +1031,7 @@ def elabMutantParseCerts : CommandElab := fun stx => do
       mkApp2 (Lean.mkConst ``Eq.refl [Level.one]) symListTy
         (mkApp (Lean.mkConst ``parseSymbolsOrEmpty) bytesE)
     let parsePrf := mkAppN (Lean.mkConst ``parse_of_desc_and_segs)
-      #[bytesE, descE, imgE, Lean.mkConst descOkName, eqTrue, hSymsRefl, segsEqPrf]
+      #[bytesE, descRef, imgE, Lean.mkConst descOkName, eqTrue, hSymsRefl, segsEqPrf]
     liftTermElabM <| addDecl (.thmDecl {
       name := parseName
       levelParams := []

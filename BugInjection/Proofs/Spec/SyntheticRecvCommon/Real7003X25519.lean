@@ -173,16 +173,6 @@ private theorem compSetupKeys7003_cert_at (i : Fin 6) :
   rcases (Bool.and_eq_true _ _).mp h12 with ⟨h1, h2⟩
   exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, of_decide_eq_true h3⟩
 
-theorem compLookupPub_eq_x25519Pubkey_of_secretIdx7003 {s : HwBytes} {i : Fin 6}
-    (h : compSecretIdx s = some i) :
-    compLookupPub s = x25519Pubkey s := by
-  obtain ⟨hsLen, hcl⟩ := compSecretIdx7003_some h
-  rcases compSetupKeys7003_cert_at i with ⟨_, _, hpub⟩
-  have h1 : compLookupPub s = compPubOfIdx i := congrArg compPubOfOpt h
-  have h2 : compPubOfIdx i = x25519 (compSecretOfIdx7003 i) x25519Basepoint :=
-    hpub.symm.trans (x25519Fast_eq (compSecretOfIdx7003 i) x25519Basepoint)
-  exact h1.trans (h2.trans ((congrArg (x25519 · x25519Basepoint) hcl.symm).trans (x25519_clamp hsLen)))
-
 /-! ## Certified Table-Accelerated `x25519PubFast7003` and `x25519DhFast7003` -/
 
 theorem compPubOfIdx7003_length (i : Fin 6) : (compPubOfIdx i).length = 32 := by

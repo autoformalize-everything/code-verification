@@ -21,6 +21,7 @@ import Computational.Proofs.WordRAM.Link.RelocCallUnit2
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Computational.Proofs.WordRAM.Session.MapsCongr
 import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
+import ProofLib.Solvers
 
 /-!
 # Bank-0 Adversary Loop & Whole-Program Flat 2-Stage Simulation (`FlatBank3AbortExecAdv`)
@@ -109,6 +110,24 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortExecR1 (FB3AR1Cal
   FB3AR1Exit FB3AR1Rel FB3AR1RunSt IsR1PreservedReg fb3aHonestW fb3aObsLiftImpl
   fb3aObsLift_none_deq fb3aR1Phase_deq fb3aR1Phase_safe fb3aRamExec_query_raw fb3aRamExec_rand_raw
   fb3aStage1QBufOK fb3aStepGlueBh fb3aStepGlueR1Mp)
+
+local notation:max "CReg " rA:arg => Fin (linkRegs rChain rA)
+local notation:max "CCfg " rA:arg => RAMCfg (linkRegs rChain rA)
+local notation:max "WBH " ℓ:arg Pt:arg S:arg => MPrimGA ℓ Pt + BhGA S ℓ
+local notation:max "WKI " ℓ:arg Pt:arg S:arg => MPrimGA ℓ Pt + keyIndSpec S
+local notation:max "OComp " sp:arg => OracleComp (unifSpec + sp)
+local notation:max "SimAns " sp:arg b:arg => simulateQ (restrictAnsAt (spec := sp) b)
+local notation:max "AnsBH " ℓ:arg Pt:arg S:arg =>
+  ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)
+local notation:max "AnsKI " ℓ:arg Pt:arg S:arg =>
+  ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (keyIndAnsBudget S)
+local notation:max "OCAnsKI " S:arg =>
+  OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S))
+local notation:max "DEqKI " S:arg =>
+  DEqS (advCoin (MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S)))
+local notation:max "BitPair " S:arg => BitCodec (Sigma (OracleSpec.Range S))
+
+attribute [local supp_simp] mem_support_bind_iff support_pure support_map Set.mem_singleton_iff
 
 /-! ## §1. Stub Execution, Catch-C Early-Abort, & Arithmetic Helpers -/
 
@@ -213,8 +232,7 @@ private theorem compileQueryStub_detNonQuery_gen {w r_A advQPC maxTime off k pc 
       regAPtr regALen regAOut regRetIdx advQPC k (pc, ptr, len, outR, outLen)))
     (c : RAMCfg (linkRegs rChain r_A)) (hpc : c.pc = off) (hFitK : Fits w k)
     (hTime : c.time + 5 ≤ maxTime) :
-    ∃ c' : RAMCfg (linkRegs rChain r_A),
-      DetNonQuery w prog maxTime c c' ∧ c'.pc = advQPC ∧
+    ∃ c' : RAMCfg (linkRegs rChain r_A), DetNonQuery w prog maxTime c c' ∧ c'.pc = advQPC ∧
       c'.data.mem = c.data.mem ∧ c'.queries = c.queries ∧ c'.touched = c.touched ∧
       c'.time = c.time + 5 ∧
       c'.data.regs regAPtr = c.data.regs (fA ptr) ∧ c'.data.regs regALen = c.data.regs (fA len) ∧
@@ -242,8 +260,7 @@ private theorem compileHaltStub_detNonQuery_gen {w r_A advHaltPC maxTime off pc 
     (hProg : ProgAt prog off (compileHaltStub (fA (r_R := rChain))
       regAPtr regALen advHaltPC (pc, ptr, len)))
     (c : RAMCfg (linkRegs rChain r_A)) (hpc : c.pc = off) (hTime : c.time + 3 ≤ maxTime) :
-    ∃ c' : RAMCfg (linkRegs rChain r_A),
-      DetNonQuery w prog maxTime c c' ∧ c'.pc = advHaltPC ∧
+    ∃ c' : RAMCfg (linkRegs rChain r_A), DetNonQuery w prog maxTime c c' ∧ c'.pc = advHaltPC ∧
       c'.data.mem = c.data.mem ∧ c'.queries = c.queries ∧ c'.touched = c.touched ∧
       c'.time = c.time + 3 ∧
       c'.data.regs regAPtr = c.data.regs (fA ptr) ∧ c'.data.regs regALen = c.data.regs (fA len) ∧
@@ -281,7 +298,7 @@ theorem fb3aSumUpdate_add {K : ℕ} (rem stepMax : Fin K → ℕ) (k₀ : Fin K)
 /-- Transport `some (out, c') ∈ supportHonest H (ramExec ...)` to
 `(out, ⟨c'.data, c'.touched⟩) ∈ supportHonest H (evalRAMPhase ...)` given `ramLoad = some c₀`. -/
 theorem fb3aMem_supportHonest_evalRAMPhase {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    [BitCodec spec.Domain] [BitPair spec]
     {H : (q : spec.Domain) → spec.Range q → Prop}
     {r w t : ℕ} {p : RAMProgram r} {snap : RAMSnapshot r} {bs : List Bool} {c₀ c' : RAMCfg r}
     {out : List Bool}
@@ -290,26 +307,26 @@ theorem fb3aMem_supportHonest_evalRAMPhase {ι : Type} {spec : OracleSpec ι}
     (out, (⟨c'.data, c'.touched⟩ : RAMSnapshot r)) ∈
       supportHonest H (evalRAMPhase (spec := spec) w RAMMacros.none p t snap bs) := by
   have hc0t : c₀.time = 0 := by
-    unfold ramLoad at hLoad; dsimp only at hLoad; split_ifs at hLoad; cases hLoad; rfl
+    simp only [ramLoad] at hLoad; split_ifs at hLoad; cases hLoad; rfl
   unfold evalRAMPhase ramRunPhase
   rw [hLoad]
   dsimp only
   rw [ramRunWithin_eq_ramExec w p t t c₀ (by omega)]
-  simp only [supportHonest, simulateQ_bind, mem_support_bind_iff]
-  exact ⟨some (out, c'), hMem, by simp⟩
+  simp only [supportHonest, simulateQ_bind]
+  supp_norm
+  exact ⟨some (out, c'), hMem, by simp only [simulateQ_pure]; supp_solve⟩
 
 /-- `ramLoad` on `BitCodec.encode () = []` always succeeds when `1 < 2 ^ w`, producing all-zero
 registers and memory with `pc = 0`, `time = 0`, `queries = 0`, `touched = {0}`. -/
 theorem fb3aRamLoad_unit_empty {r w : ℕ} (hw : 2 ≤ w) :
-    ∃ c₀ : RAMCfg r,
-      ramLoad w (RAMSnapshot.empty r) (BitCodec.encode ()) = some c₀ ∧
+    ∃ c₀ : RAMCfg r, ramLoad w (RAMSnapshot.empty r) (BitCodec.encode ()) = some c₀ ∧
       c₀.pc = 0 ∧ c₀.time = 0 ∧ c₀.queries = 0 ∧ c₀.touched = {0} ∧
       (∀ i : Fin r, c₀.data.regs i = 0) ∧ (∀ a : ℕ, c₀.data.mem a = 0) :=
   ramLoad_unit_empty hw
 
 /-- `evalRAMPhase` with `ramLoad = some c₀` unfolds directly to `ramExec >>= ...`. -/
 theorem fb3aEvalRAMPhase_eq_bind_ramExec {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    [BitCodec spec.Domain] [BitPair spec]
     {r w t : ℕ} {p : RAMProgram r} {snap : RAMSnapshot r} {bs : List Bool} {c₀ : RAMCfg r}
     (hLoad : ramLoad w snap bs = some c₀) :
     evalRAMPhase (spec := spec) w RAMMacros.none p t snap bs =
@@ -318,7 +335,7 @@ theorem fb3aEvalRAMPhase_eq_bind_ramExec {ι : Type} {spec : OracleSpec ι}
         | none => pure ([], RAMSnapshot.empty r)
         | some (out, c') => pure (out, ⟨c'.data, c'.touched⟩) := by
   have hc0t : c₀.time = 0 := by
-    unfold ramLoad at hLoad; dsimp only at hLoad; split_ifs at hLoad; cases hLoad; rfl
+    simp only [ramLoad] at hLoad; split_ifs at hLoad; cases hLoad; rfl
   unfold evalRAMPhase ramRunPhase
   rw [hLoad]; dsimp only; rw [ramRunWithin_eq_ramExec w p t t c₀ (by omega)]
   exact bind_congr fun o => by cases o <;> rfl
@@ -330,7 +347,7 @@ theorem fb3aEvalRAMPhase_eq_bind_ramExec {ι : Type} {spec : OracleSpec ι}
 
 /-- `evalOracleRAM` with `ramLoad = some c₀` unfolds directly to `fb3aDecOptBool dOut <$> ramExec`. -/
 theorem fb3aEvalOracleRAM_eq_map_ramExec {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+    [BitCodec spec.Domain] [BitPair spec]
     {r w t : ℕ} {p : RAMProgram r} {dOut : Bool} {c₀ : RAMCfg r}
     (hLoad : ramLoad w (RAMSnapshot.empty r) (BitCodec.encode ()) = some c₀) :
     evalOracleRAM (spec := spec) w RAMMacros.none p dOut t () =
@@ -387,10 +404,10 @@ section AdvStepSim
 (per-kind remaining counts `(rem : Fin K → ℕ)`, split-aware `stepMax`, `Inv_loop` on
 `supportAnsAt`, and `Inv_honest` on `supportHonest (fb3aHonestW w S ℓ Pt)`). -/
 structure FB3AStage1Spec {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : OracleSpec ι_T₁}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
     (w n0 : ℕ) (ans0 : G_in.Domain → ℕ) (nIO qTot S_R1 : ℕ)
-    (ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool)
+    (ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool)
     (R₁ : OracleRAMTransducer) where
   K : ℕ
   kindOf : G_in.Domain → Fin K
@@ -407,24 +424,21 @@ structure FB3AStage1Spec {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ 
   hOutDec : ∀ bs, ws₁.cOut.decodeOut bs = decodeOrDefault false bs
   hStepLe : ∀ gq : G_in.Domain, (BitCodec.encode gq).length ≤ n0 →
     stepFuel w R₁.tStep R₁.tStepK ws₁.game gq ≤ stepMax (kindOf gq)
-  hInitHalts : ∀ o ∈ supportAnsAt (spec := MPrimGA ℓ Pt + BhGA S ℓ)
-      (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
-      (ramRunPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) w RAMMacros.none R₁.initP R₁.tInit
+  hInitHalts : ∀ o ∈ supportAnsAt (spec := WBH ℓ Pt S) (AnsBH ℓ Pt S)
+      (ramRunPhase (spec := WBH ℓ Pt S) w RAMMacros.none R₁.initP R₁.tInit
         (RAMSnapshot.empty R₁.r) (BitCodec.encode ())),
     ∃ out c, o = some (out, c) ∧ c.time ≤ R₁.tInit ∧ c.queries ≤ qInit ∧
       (∀ a ∈ c.touched, a < S_R1) ∧ Inv_loop qTot counts ⟨c.data, c.touched⟩
-  hInitCanon : RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) w
+  hInitCanon : RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) w
     (fb3aStage1QBufOK (Pt := Pt) S ℓ nIO) R₁.initP R₁.tInit
-    (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
+    (AnsBH ℓ Pt S)
     (RAMSnapshot.empty R₁.r) (BitCodec.encode ())
   hHandle : ∀ (qRem' : ℕ) (rem : Fin K → ℕ) (snap : RAMSnapshot R₁.r) (gq : G_in.Domain),
     Inv_loop (qRem' + 1) rem snap → 0 < rem (kindOf gq) → (BitCodec.encode gq).length ≤ n0 →
-    (∀ o ∈ supportAnsAt (spec := MPrimGA ℓ Pt + BhGA S ℓ)
-        (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
-        (ramRunPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) w RAMMacros.none R₁.handleP
+    (∀ o ∈ supportAnsAt (spec := WBH ℓ Pt S) (AnsBH ℓ Pt S)
+        (ramRunPhase (spec := WBH ℓ Pt S) w RAMMacros.none R₁.handleP
           (stepFuel w R₁.tStep R₁.tStepK ws₁.game gq) snap (BitCodec.encode gq)),
-      ∃ out c, o = some (out, c) ∧
-        c.time ≤ stepFuel w R₁.tStep R₁.tStepK ws₁.game gq ∧
+      ∃ out c, o = some (out, c) ∧ c.time ≤ stepFuel w R₁.tStep R₁.tStepK ws₁.game gq ∧
         c.queries ≤ qKind (kindOf gq) ∧
         (∀ a ∈ c.touched, a < S_R1) ∧
         BitCodec.encode gq ++ out =
@@ -432,28 +446,27 @@ structure FB3AStage1Spec {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ 
         out.length ≤ ans0 gq ∧
         Inv_loop qRem' (Function.update rem (kindOf gq) (rem (kindOf gq) - 1))
           ⟨c.data, c.touched⟩) ∧
-    RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) w (fb3aStage1QBufOK (Pt := Pt) S ℓ nIO)
+    RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) w (fb3aStage1QBufOK (Pt := Pt) S ℓ nIO)
       R₁.handleP (stepFuel w R₁.tStep R₁.tStepK ws₁.game gq)
-      (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)) snap (BitCodec.encode gq)
+      (AnsBH ℓ Pt S) snap (BitCodec.encode gq)
   hFin : ∀ (qRem : ℕ) (rem : Fin K → ℕ) (snap : RAMSnapshot R₁.r) (bOut : Bool),
     Inv_loop qRem rem snap →
-    (∀ o ∈ supportAnsAt (spec := MPrimGA ℓ Pt + BhGA S ℓ)
-        (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
-        (ramRunPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) w RAMMacros.none R₁.finishP R₁.tFin
+    (∀ o ∈ supportAnsAt (spec := WBH ℓ Pt S) (AnsBH ℓ Pt S)
+        (ramRunPhase (spec := WBH ℓ Pt S) w RAMMacros.none R₁.finishP R₁.tFin
           snap (BitCodec.encode bOut)),
       ∃ out c, o = some (out, c) ∧ c.time ≤ R₁.tFin ∧ c.queries ≤ qFin ∧
         (∀ a ∈ c.touched, a < S_R1) ∧ ∃ y tail, BitCodec.decode (α := Bool) out = some (y, tail)) ∧
-    RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) w (fb3aStage1QBufOK (Pt := Pt) S ℓ nIO)
-      R₁.finishP R₁.tFin (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
+    RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) w (fb3aStage1QBufOK (Pt := Pt) S ℓ nIO)
+      R₁.finishP R₁.tFin (AnsBH ℓ Pt S)
       snap (BitCodec.encode bOut)
   hInitHonest : ∀ p₀ ∈ supportHonest (fb3aHonestW w S ℓ Pt)
-      (evalRAMPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) w RAMMacros.none R₁.initP R₁.tInit
+      (evalRAMPhase (spec := WBH ℓ Pt S) w RAMMacros.none R₁.initP R₁.tInit
         (RAMSnapshot.empty R₁.r) (BitCodec.encode ())),
     Inv_honest qTot counts p₀.2
   hHandleHonest : ∀ (qRem' : ℕ) (rem : Fin K → ℕ) (snap : RAMSnapshot R₁.r) (gq : G_in.Domain),
     Inv_honest (qRem' + 1) rem snap → 0 < rem (kindOf gq) → (BitCodec.encode gq).length ≤ n0 →
     ∀ p ∈ supportHonest (fb3aHonestW w S ℓ Pt)
-        (evalRAMPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) w RAMMacros.none R₁.handleP
+        (evalRAMPhase (spec := WBH ℓ Pt S) w RAMMacros.none R₁.handleP
           (stepFuel w R₁.tStep R₁.tStepK ws₁.game gq) snap (BitCodec.encode gq)),
       BitCodec.encode gq ++ p.1 =
         BitCodec.encode (⟨gq, ws₁.game.decR gq p.1⟩ : Σ q', G_in.Range q') ∧
@@ -633,12 +646,12 @@ structure Bank3AdvCtx where
 /-- Parametric single-step outcome for Bank-0 adversary `compileAdvUnit` (frame-polymorphic over
 all non-`fA` registers outside `{10, 11, 12, 13, 16}` and all memory `≥ C.advMemLim`). -/
 inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (C : Bank3AdvCtx) (ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ)
+    (C : Bank3AdvCtx) (ansB : (WKI ℓ Pt S).Domain → ℕ)
     (ans0 : G_in.Domain → ℕ) (T_A Q_A S_A maxTime_L fuel : ℕ)
-    (c_A : RAMCfg C.r_A) (c_L : RAMCfg (linkRegs rChain C.r_A)) : Prop where
-  | detStep (c_A' : RAMCfg C.r_A) (c_L' : RAMCfg (linkRegs rChain C.r_A))
+    (c_A : RAMCfg C.r_A) (c_L : CCfg C.r_A) : Prop where
+  | detStep (c_A' : RAMCfg C.r_A) (c_L' : CCfg C.r_A)
       (hExecA : ramExec (spec := G_in) C.w C.p_A T_A c_A =
         ramExec (spec := G_in) C.w C.p_A T_A c_A')
       (hDNQ : DetNonQuery C.w C.prog maxTime_L c_L c_L')
@@ -650,8 +663,7 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         C.p_A T_A ans0 fuel c_A')
       (hFitsA' : RAMDataFits C.w c_A'.data)
       (hFitsL' : RAMDataFits C.w c_L'.data)
-      (hLowRegs : ∀ rg : Fin (linkRegs rChain C.r_A), rg.val < 2198 →
-        c_L'.data.regs rg = c_L.data.regs rg)
+      (hLowRegs : ∀ rg : CReg C.r_A, rg.val < 2198 → c_L'.data.regs rg = c_L.data.regs rg)
       (hRegsA' : ∀ j : Fin C.r_A, c_L'.data.regs (fA j) = c_A'.data.regs j)
       (hMemIn' : ∀ addr < C.advMemLim, c_L'.data.mem addr = c_A'.data.mem addr)
       (hMemOut' : ∀ addr, C.advMemLim ≤ addr → c_L'.data.mem addr = c_L.data.mem addr)
@@ -659,9 +671,8 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
       (hTime' : c_L'.time = c_L.time + 1)
       (hTimeA : c_A'.time = c_A.time + 1 ∧ c_A'.time ≤ T_A)
       (hTouched : c_L'.touched ⊆ c_L.touched ∪ Finset.Ico 0 C.advMemLim)
-  | randStep (d s : Fin C.r_A)
-      (nextA : Fin (c_A.data.regs s + 1) → RAMCfg C.r_A)
-      (nextL : Fin (c_A.data.regs s + 1) → RAMCfg (linkRegs rChain C.r_A))
+  | randStep (d s : Fin C.r_A) (nextA : Fin (c_A.data.regs s + 1) → RAMCfg C.r_A)
+      (nextL : Fin (c_A.data.regs s + 1) → CCfg C.r_A)
       (hpL : C.prog[c_L.pc]? = some (.rand (fA d) (fA s)))
       (hRegS : c_L.data.regs (fA s) = c_A.data.regs s)
       (hFitS : Fits C.w (c_A.data.regs s))
@@ -672,19 +683,17 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         c_L.time + 1, c_L.queries, c_L.touched⟩)
       (hExecA : ramExec (spec := G_in) C.w C.p_A T_A c_A =
         (OracleSpec.query (spec := unifSpec + G_in) (.inl (c_A.data.regs s)) :
-          OracleComp (unifSpec + G_in) (Fin (c_A.data.regs s + 1))) >>= fun v =>
+          OComp G_in (Fin (c_A.data.regs s + 1))) >>= fun v =>
           ramExec (spec := G_in) C.w C.p_A T_A (nextA v))
-      (hSimL : simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S) ansB)
-          (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) C.w C.prog maxTime_L c_L) =
-        (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt (MPrimGA ℓ Pt + keyIndSpec S) ansB)
+      (hSimL : SimAns (WKI ℓ Pt S) ansB
+          (ramExec (spec := WKI ℓ Pt S) C.w C.prog maxTime_L c_L) =
+        (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt (WKI ℓ Pt S) ansB)
             (.inl (c_A.data.regs s)) :
-          OracleComp (unifSpec + MainSecurity.specAnsAt (MPrimGA ℓ Pt + keyIndSpec S) ansB)
+          OracleComp (unifSpec + MainSecurity.specAnsAt (WKI ℓ Pt S) ansB)
             (Fin (c_A.data.regs s + 1))) >>= fun v =>
-          simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S) ansB)
-            (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) C.w C.prog maxTime_L (nextL v)))
-      (hBr : ∀ v,
-        Fits C.w v.val ∧
-        ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0
+          SimAns (WKI ℓ Pt S) ansB
+            (ramExec (spec := WKI ℓ Pt S) C.w C.prog maxTime_L (nextL v)))
+      (hBr : ∀ v, Fits C.w v.val ∧ ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0
           (fun s => ∀ a ∈ s, a < C.advMemLim)
           (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) fuel (nextA v) ∧
         ramCanonQueriesWhere G_in C.w
@@ -695,8 +704,7 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         (nextL v).time = c_L.time + 1 ∧
         ((nextA v).time = c_A.time + 1 ∧ (nextA v).time ≤ T_A) ∧
         (nextL v).touched ⊆ c_L.touched)
-  | haltExit (out_A : List Bool) (y : Bool) (c_A_end : RAMCfg C.r_A)
-      (c_h : RAMCfg (linkRegs rChain C.r_A))
+  | haltExit (out_A : List Bool) (y : Bool) (c_A_end : RAMCfg C.r_A) (c_h : CCfg C.r_A)
       (hExecA : ramExec (spec := G_in) C.w C.p_A T_A c_A = pure (some (out_A, c_A_end)))
       (hDecY : ∀ dOut : Bool, decodeOrDefault dOut out_A = y)
       (hDNQ : DetNonQuery C.w C.prog maxTime_L c_L c_h)
@@ -704,7 +712,7 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
       (hFitsH : RAMDataFits C.w c_h.data)
       (hMemH : c_h.data.mem = c_L.data.mem)
       (hAEndData : c_A_end.data = c_A.data)
-      (hFrH : ∀ rg : Fin (linkRegs rChain C.r_A), rg ≠ regAPtr → rg ≠ regALen →
+      (hFrH : ∀ rg : CReg C.r_A, rg ≠ regAPtr → rg ≠ regALen →
         c_h.data.regs rg = c_L.data.regs rg)
       (hOutEq : unpackWords C.w c_h.data.mem (c_h.data.regs regAPtr) (c_h.data.regs regALen) = out_A)
       (hAPtrLt : c_h.data.regs regAPtr < C.advMemLim)
@@ -712,7 +720,7 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
       (hTouched : c_h.touched = c_L.touched)
   | queryExit (gq : G_in.Domain) (ptr len outR outLen : Fin C.r_A)
       (k : ℕ) (hk : k < (advQuerySitesAux 0 C.p_A).length)
-      (c_q : RAMCfg (linkRegs rChain C.r_A))
+      (c_q : CCfg C.r_A)
       (hpA : C.p_A[c_A.pc]? = some (.query ptr len outR outLen))
       (hpreA : c_A.time + (1 + wordsFor C.w (c_A.data.regs len)) ≤ T_A)
       (hFitsInA : Fits C.w (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len)))
@@ -723,8 +731,7 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
       (hpcQ : c_q.pc = C.advQPC)
       (hFitsQ : RAMDataFits C.w c_q.data)
       (hMemQ : c_q.data.mem = c_L.data.mem)
-      (hFrQ : ∀ rg : Fin (linkRegs rChain C.r_A),
-        rg ≠ regAPtr → rg ≠ regALen → rg ≠ regAOut → rg ≠ regRetIdx →
+      (hFrQ : ∀ rg : CReg C.r_A, rg ≠ regAPtr → rg ≠ regALen → rg ≠ regAOut → rg ≠ regRetIdx →
         c_q.data.regs rg = c_L.data.regs rg)
       (hUnpQ : unpackWords C.w c_q.data.mem (c_q.data.regs regAPtr) (c_q.data.regs regALen) =
         BitCodec.encode gq)
@@ -754,45 +761,157 @@ inductive Bank3AdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         Fits C.w (c_A.data.regs outR + ws.length) ∧
         (c_A.time < c_A_next.time ∧ c_A_next.time ≤ T_A) ∧
         c_A.data.regs outR + wordsFor C.w ((BitCodec.encode gq).length + out_R.length) ≤ C.advMemLim ∧
-        ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0
-          (fun s => ∀ a ∈ s, a < C.advMemLim)
+        ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < C.advMemLim)
           (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) fuel c_A_next ∧
         ramCanonQueriesWhere G_in C.w
           (fun rawLen bs => rawLen ≤ C.n0 ∧ ∃ gq' : G_in.Domain, bs = BitCodec.encode gq')
           C.p_A T_A ans0 fuel c_A_next ∧
         RAMDataFits C.w c_A_next.data ∧
-        ∀ (c_disp : RAMCfg (linkRegs rChain C.r_A)),
-          c_disp.pc = C.advDispPC →
-          RAMDataFits C.w c_disp.data →
+        ∀ (c_disp : CCfg C.r_A), c_disp.pc = C.advDispPC → RAMDataFits C.w c_disp.data →
           c_disp.data.regs regRetIdx = k →
           c_disp.data.regs regSrcB = bits.length →
           (∀ j : Fin C.r_A, c_disp.data.regs (fA j) = c_A.data.regs j) →
           c_disp.time + (2 * C.w + 2) ≤ maxTime_L →
-          ∃ c_n : RAMCfg (linkRegs rChain C.r_A),
-            DetNonQuery C.w C.prog maxTime_L c_disp c_n ∧
+          ∃ c_n : CCfg C.r_A, DetNonQuery C.w C.prog maxTime_L c_disp c_n ∧
             c_n.pc = C.advBasePC + c_A_next.pc ∧
             RAMDataFits C.w c_n.data ∧
             c_n.data.mem = c_disp.data.mem ∧
-            (∀ rg : Fin (linkRegs rChain C.r_A), rg.val < 2198 → rg.val ≠ 16 →
+            (∀ rg : CReg C.r_A, rg.val < 2198 → rg.val ≠ 16 →
               c_n.data.regs rg = c_disp.data.regs rg) ∧
             (∀ j : Fin C.r_A, c_n.data.regs (fA j) = c_A_next.data.regs j) ∧
             c_n.touched = c_disp.touched ∧
             c_n.time ≤ c_disp.time + (2 * C.w + 2))
 
-set_option maxHeartbeats 1600000 in
+private theorem bank3Adv_step_query {ι_in : Type} {G_in : OracleSpec ι_in}
+    [BitCodec G_in.Domain] [BitPair G_in]
+    {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    (C : Bank3AdvCtx) (ansB : (WKI ℓ Pt S).Domain → ℕ) (ans0 : G_in.Domain → ℕ)
+    (hDecEncG : ∀ gq : G_in.Domain,
+      1 ≤ (BitCodec.encode gq).length ∧ BitCodec.decode (BitCodec.encode gq) = some (gq, []))
+    {T_A Q_A S_A maxTime_L fuel : ℕ}
+    {c_A : RAMCfg C.r_A} {c_L : CCfg C.r_A}
+    (hHalts : ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < C.advMemLim)
+      (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) (fuel + 1) c_A)
+    (hCanon : ramCanonQueriesWhere G_in C.w
+      (fun rawLen bs => rawLen ≤ C.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
+      C.p_A T_A ans0 (fuel + 1) c_A)
+    (hFitsA : RAMDataFits C.w c_A.data) (hFitsL : RAMDataFits C.w c_L.data)
+    (hRegsA : ∀ j : Fin C.r_A, c_L.data.regs (fA j) = c_A.data.regs j)
+    (hMemIn : ∀ addr < C.advMemLim, c_L.data.mem addr = c_A.data.mem addr)
+    (hTime : c_L.time + 10 ≤ maxTime_L)
+    (hQStubsP : ProgAt C.prog (C.advBasePC + C.p_A.length + 1)
+      (compileQueryStubsAux (fA (r_R := rChain)) regAPtr regALen regAOut regRetIdx C.advQPC 0
+        (advQuerySitesAux 0 C.p_A)))
+    (hDispP : ProgAt C.prog C.advDispPC
+      (binTreeAux regRetIdx regTmp1 regSrcB (advDispFuel (advQuerySitesAux 0 C.p_A).length) 0
+        C.advDispPC (advDispLeaves (fA (r_R := rChain)) C.advBasePC (advQuerySitesAux 0 C.p_A))))
+    {ptr len outR outLen : Fin C.r_A} (hpc_lt : c_A.pc < C.p_A.length)
+    (hI : C.p_A[c_A.pc]'hpc_lt = .query ptr len outR outLen)
+    {k : ℕ} (hk : k < (advQuerySitesAux 0 C.p_A).length)
+    (hBodyAt : C.prog[c_L.pc]? = some (.jump ((C.advBasePC + C.p_A.length + 1) + 5 * k)))
+    (hSiteQ : (advQuerySitesAux 0 C.p_A)[k]'hk = (0 + c_A.pc, ptr, len, outR, outLen)) :
+    Bank3AdvStepOutcome (G_in := G_in) (S := S) (ℓ := ℓ) (Pt := Pt)
+      C ansB ans0 T_A Q_A S_A maxTime_L fuel c_A c_L := by
+  let qSites := advQuerySitesAux 0 C.p_A
+  let qStubsBase := C.advBasePC + C.p_A.length + 1
+  have hwLo := C.hw_lo; have hNoFault := hHalts.2.2.2.2.2 .fault
+  have hp_A : C.p_A[c_A.pc]? = some (.query ptr len outR outLen) := by rw [List.getElem?_eq_getElem hpc_lt, hI]
+  have hpre_A : c_A.time + (1 + wordsFor C.w (c_A.data.regs len)) ≤ T_A := by
+    by_contra hN; exact hNoFault (by simp [ramStepWithin, hp_A, ramInstrPreCost, hN, supportAnsAt])
+  have hFitsIn_A : Fits C.w (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len)) := by
+    by_contra hN; exact hNoFault (by simp [ramStepWithin, ramStep, hp_A, ramInstrPreCost, hpre_A, hN, supportAnsAt])
+  have hQPre := hHalts.2.2.2.2.1; unfold ramQueryPreOK at hQPre; simp only [hp_A] at hQPre
+  have hRangeIn : ∀ x ∈ Finset.Ico (c_A.data.regs ptr) (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len)), x < C.advMemLim :=
+    fun x hx => hQPre.2.2 x (Finset.mem_union_right _ hx)
+  cases hDec_A : BitCodec.decode (α := G_in.Domain) (unpackWords C.w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) with
+  | none => exfalso; exact hNoFault (by simp [ramStepWithin, ramStep, hp_A, ramInstrPreCost, hpre_A, hFitsIn_A, hDec_A, supportAnsAt])
+  | some p =>
+  rcases p with ⟨gq, rem⟩
+  have hCanonHere := hCanon.1; simp only [hp_A] at hCanonHere; obtain ⟨hRawLe, gq', hBsEq⟩ := hCanonHere (by omega)
+  have hGqEq : gq = gq' ∧ rem = [] := by
+    rw [hBsEq, (hDecEncG gq').2] at hDec_A; simp only [Option.some.injEq, Prod.mk.injEq] at hDec_A
+    exact ⟨hDec_A.1.symm, hDec_A.2.symm⟩
+  rcases hGqEq with ⟨rfl, rfl⟩
+  have hLenA_eq : c_A.data.regs len = (BitCodec.encode gq).length := by
+    have h := unpackWords_length (w := C.w) (by omega) c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)
+    rw [hBsEq] at h; exact h.symm
+  have hGqLen : (BitCodec.encode gq).length ≤ C.n0 := by rw [← hLenA_eq]; exact hRawLe
+  have hNwPos : 1 ≤ wordsFor C.w (c_A.data.regs len) := by
+    have h1 := (hDecEncG gq).1; rw [hLenA_eq]
+    simp only [wordsFor, show ¬ C.w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) (by omega)
+  have hSrcBankA : c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len) ≤ C.advMemLim := by
+    have := hRangeIn (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len) - 1) (Finset.mem_Ico.2 ⟨by omega, by omega⟩); omega
+  have hSitesLen : qSites.length ≤ C.p_A.length := advQuerySitesAux_length_le 0 C.p_A
+  have hFitK : Fits C.w k := by unfold Fits; dsimp only [qSites] at hSitesLen; have := C.hLenA; omega
+  let c_st : CCfg C.r_A := ⟨qStubsBase + 5 * k, c_L.data, c_L.time + 1, c_L.queries, c_L.touched⟩
+  have dJmp : DetNonQuery C.w C.prog maxTime_L c_L c_st := dnq_jump c_L hBodyAt (by omega)
+  have hQStubP := compileQueryStubsAux_progAt (fA (r_R := rChain)) regAPtr regALen regAOut regRetIdx C.advQPC qStubsBase 0 qSites hQStubsP k hk
+  rw [hSiteQ, Nat.zero_add] at hQStubP
+  obtain ⟨c_q, dStub, hpcQ, hmemQ, _, htcQ, htQ, hAPQ, hALQ, hAOQ, hRetQ, hFrQ⟩ :=
+    compileQueryStub_detNonQuery_gen (maxTime := maxTime_L) hQStubP c_st rfl hFitK (by dsimp [c_st]; omega)
+  rw [hRegsA ptr] at hAPQ; rw [hRegsA len] at hALQ; rw [hRegsA outR] at hAOQ
+  have hUnpQ : unpackWords C.w c_q.data.mem (c_q.data.regs regAPtr) (c_q.data.regs regALen) = BitCodec.encode gq := by
+    rw [hmemQ, hAPQ, hALQ]
+    exact (unpackWords_congr C.w (c_A.data.regs ptr) (c_A.data.regs len) fun j hj =>
+      hMemIn (c_A.data.regs ptr + j) (hRangeIn _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩))).trans hBsEq
+  refine .queryExit gq ptr len outR outLen k hk c_q hp_A hpre_A hFitsIn_A hDec_A hGqLen
+    (dJmp.trans dStub) hpcQ ((dJmp.trans dStub).preserves_ramDataFits hFitsL) hmemQ hFrQ
+    hUnpQ (hALQ.trans hLenA_eq) (by rw [hAPQ, hALQ]; exact hSrcBankA)
+    hAOQ hRetQ (by dsimp [c_st] at htQ; omega) htcQ fun ans out_R hEnc hOutLe => ?_
+  have hShortAns : ShortAnsAt G_in ans0 gq ans := by
+    change (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q')).length ≤ (BitCodec.encode gq).length + ans0 gq; rw [hEnc]; simp; omega
+  let bits := BitCodec.encode (⟨gq, ans⟩ : Σ q' : G_in.Domain, G_in.Range q')
+  let ws := packBits C.w bits; let nw := wordsFor C.w (c_A.data.regs len)
+  let c_A_next : RAMCfg C.r_A :=
+    { pc := c_A.pc + 1, data := ⟨Function.update c_A.data.regs outLen bits.length, writeWords c_A.data.mem (c_A.data.regs outR) ws⟩
+      time := c_A.time + 1 + nw + ws.length, queries := c_A.queries + 1
+      touched := c_A.touched ∪ Finset.Ico (c_A.data.regs ptr) (c_A.data.regs ptr + nw) ∪ Finset.Ico (c_A.data.regs outR) (c_A.data.regs outR + ws.length) }
+  obtain ⟨hF1, hF2, hTA, hMemNext, hHNext, hFitsNext⟩ :=
+    ramRunHaltsAt_query_ans hp_A hpre_A hFitsIn_A hDec_A hHalts hFitsA hShortAns
+  have hWsLen : ws.length = wordsFor C.w ((BitCodec.encode gq).length + out_R.length) := by
+    dsimp [ws, bits]; rw [packBits_length (by omega), hEnc, List.length_append]
+  have hWsPos : 1 ≤ ws.length := by
+    have h1 := (hDecEncG gq).1; rw [hWsLen]
+    simp only [wordsFor, show ¬ C.w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) (by omega)
+  have hMemOutA : ∀ x ∈ Finset.Ico (c_A.data.regs outR) (c_A.data.regs outR + ws.length), x < C.advMemLim :=
+    fun x hx => ramRunHaltsAt_memOK hHNext x (Finset.mem_union_right _ hx)
+  have hDstBankA : c_A.data.regs outR + wordsFor C.w ((BitCodec.encode gq).length + out_R.length) ≤ C.advMemLim := by
+    rw [← hWsLen]; have := hMemOutA (c_A.data.regs outR + ws.length - 1) (Finset.mem_Ico.2 ⟨by omega, by omega⟩); omega
+  refine ⟨hF1, hF2, ⟨by dsimp [c_A_next]; omega, hTA⟩, hDstBankA, hHNext, hCanon.2 (.next c_A_next) hMemNext, hFitsNext, ?_⟩
+  intro c_disp hpcD hFitsD hRetD hSrcBD hAdvRegD htD
+  have hFuelW : advDispFuel qSites.length ≤ C.w := advDispFuel_le_of_lt_pow (by omega) (lt_of_le_of_lt hSitesLen C.hLenA)
+  let leaves := advDispLeaves (fA (r_R := rChain)) C.advBasePC qSites
+  have hLeavesLen : leaves.length = qSites.length := by simp [leaves, advDispLeaves]
+  have hkLeaves : k < leaves.length := hLeavesLen ▸ hk
+  have hLeafEq : leaves[k]'hkLeaves = (fA outLen, C.advBasePC + (c_A.pc + 1)) := by
+    simp only [leaves, advDispLeaves, List.getElem_map, qSites, hSiteQ, Nat.zero_add, Nat.add_assoc]
+  obtain ⟨c_n, dBin, hpcN, hmemN, _, htcN, htN, hOutN, hFrN⟩ :=
+    binTreeAux_detNonQuery (w := C.w) (maxTime := maxTime_L) regRetIdx regTmp1 regSrcB ⟨sysReg_ne (by decide), sysReg_ne (by decide)⟩
+      (advDispFuel qSites.length) 0 C.advDispPC leaves k hkLeaves (by rw [hLeavesLen]; exact le_two_pow_advDispFuel _)
+      (by unfold Fits; rw [Nat.zero_add, hLeavesLen]; have := C.hLenA; omega) hDispP c_disp hpcD (by rw [hRetD]; omega) (by omega)
+  rw [hLeafEq] at hpcN hOutN hFrN
+  have hOutN' : c_n.data.regs (fA outLen) = bits.length := by
+    have hNeT1 : (fA (r_R := rChain) outLen : CReg C.r_A) ≠ regTmp1 := adv_ne_of_val (by fb3aAdv_reg_val)
+    simpa only [hNeT1, ↓reduceIte, hSrcBD] using hOutN
+  exact ⟨c_n, dBin, hpcN, dBin.preserves_ramDataFits hFitsD, hmemN,
+    fun rg hLo h16 => hFrN rg (adv_ne_of_val (by fb3aAdv_reg_val)) (adv_ne_of_val (by fb3aAdv_reg_val)),
+    fun j => by
+      dsimp only [c_A_next]; by_cases hEq : j = outLen; subst hEq; rw [Function.update_self]; exact hOutN'
+      rw [Function.update_of_ne hEq]; exact (hFrN _ (fun h => hEq (fA_injective h)) (adv_ne_of_val (by fb3aAdv_reg_val))).trans (hAdvRegD j),
+    htcN, by omega⟩
+
 /-- Parametric single-step Bank-0 `compileAdvUnit` simulation lemma shared by `FB3AParams` and
 `FlatModel1Params`. -/
 theorem bank3Adv_step {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (C : Bank3AdvCtx) (ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ)
+    (C : Bank3AdvCtx) (ansB : (WKI ℓ Pt S).Domain → ℕ)
     (ans0 : G_in.Domain → ℕ)
     (hDecEncG : ∀ gq : G_in.Domain,
       1 ≤ (BitCodec.encode gq).length ∧ BitCodec.decode (BitCodec.encode gq) = some (gq, []))
     {T_A Q_A S_A maxTime_L fuel : ℕ}
-    {c_A : RAMCfg C.r_A} {c_L : RAMCfg (linkRegs rChain C.r_A)}
-    (hHalts : ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0
-      (fun s => ∀ a ∈ s, a < C.advMemLim)
+    {c_A : RAMCfg C.r_A} {c_L : CCfg C.r_A}
+    (hHalts : ramRunHaltsAt G_in C.w C.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < C.advMemLim)
       (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) (fuel + 1) c_A)
     (hCanon : ramCanonQueriesWhere G_in C.w
       (fun rawLen bs => rawLen ≤ C.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
@@ -805,7 +924,7 @@ theorem bank3Adv_step {ι_in : Type} {G_in : OracleSpec ι_in}
     (hTime : c_L.time + 10 ≤ maxTime_L) :
     Bank3AdvStepOutcome (G_in := G_in) (S := S) (ℓ := ℓ) (Pt := Pt)
       C ansB ans0 T_A Q_A S_A maxTime_L fuel c_A c_L := by
-  let W₂ := MPrimGA ℓ Pt + keyIndSpec S
+  let W₂ := WKI ℓ Pt S
   have hwLo := C.hw_lo
   have hNoFault := hHalts.2.2.2.2.2 .fault
   have hAdvP := C.hAdvP
@@ -894,7 +1013,7 @@ theorem bank3Adv_step {ι_in : Type} {G_in : OracleSpec ι_in}
       have hp_A : C.p_A[c_A.pc]? = some (.rand d s) := by rw [List.getElem?_eq_getElem hpc_lt, hI]
       have hFitS : Fits C.w (c_A.data.regs s) := hFitsA.1 s
       let nextA : Fin (c_A.data.regs s + 1) → RAMCfg C.r_A := fun v => ⟨c_A.pc + 1, c_A.data.set d v.val, c_A.time + 1, c_A.queries, c_A.touched⟩
-      let nextL : Fin (c_A.data.regs s + 1) → RAMCfg (linkRegs rChain C.r_A) := fun v => ⟨c_L.pc + 1, c_L.data.set (fA d) v.val, c_L.time + 1, c_L.queries, c_L.touched⟩
+      let nextL : Fin (c_A.data.regs s + 1) → CCfg C.r_A := fun v => ⟨c_L.pc + 1, c_L.data.set (fA d) v.val, c_L.time + 1, c_L.queries, c_L.touched⟩
       refine .randStep d s nextA nextL hBodyAt (hRegsA s) hFitS (by omega) (fun _ => rfl) (fun _ => rfl)
         (fb3aRamExec_rand_raw (spec := G_in) C.w T_A c_A hp_A hStepTime1 hFitS)
         (simulateQ_ramExec_rand' (spec := W₂) (ansB := ansB) C.w maxTime_L c_L hBodyAt (hRegsA s) (by omega) hFitS) fun v => ?_
@@ -926,7 +1045,7 @@ theorem bank3Adv_step {ι_in : Type} {G_in : OracleSpec ι_in}
         rw [hNil] at hDecOut; simp [BitCodec.decode] at hDecOut
       have hNwPos : 1 ≤ nw := by dsimp [nw]; simp only [wordsFor, show ¬ C.w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) (by omega)
       have hPtrLt : c_A.data.regs ptr < C.advMemLim := hRangeIn (c_A.data.regs ptr) (Finset.mem_Ico.2 ⟨le_rfl, by omega⟩)
-      let c_st : RAMCfg (linkRegs rChain C.r_A) := ⟨hStubsBase + 3 * m, c_L.data, c_L.time + 1, c_L.queries, c_L.touched⟩
+      let c_st : CCfg C.r_A := ⟨hStubsBase + 3 * m, c_L.data, c_L.time + 1, c_L.queries, c_L.touched⟩
       have dJmp : DetNonQuery C.w C.prog maxTime_L c_L c_st := dnq_jump c_L hBodyAt (by omega)
       have hHStubP := compileHaltStubs_progAt (fA (r_R := rChain)) regAPtr regALen C.advHaltPC hStubsBase hSites hHStubsP m hm
       rw [hSiteH] at hHStubP
@@ -941,80 +1060,12 @@ theorem bank3Adv_step {ι_in : Type} {G_in : OracleSpec ι_in}
       rw [hI] at hBodyInstr; dsimp only at hBodyInstr
       obtain ⟨k, hk, hOutJmp, hSiteQ⟩ := hBodyInstr
       rw [hOutJmp, Nat.zero_add] at hBodyAt
-      have hp_A : C.p_A[c_A.pc]? = some (.query ptr len outR outLen) := by rw [List.getElem?_eq_getElem hpc_lt, hI]
-      have hpre_A : c_A.time + (1 + wordsFor C.w (c_A.data.regs len)) ≤ T_A := by by_contra hN; exact hNoFault (by simp [ramStepWithin, hp_A, ramInstrPreCost, hN, supportAnsAt])
-      have hFitsIn_A : Fits C.w (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len)) := by by_contra hN; exact hNoFault (by simp [ramStepWithin, ramStep, hp_A, ramInstrPreCost, hpre_A, hN, supportAnsAt])
-      have hQPre := hHalts.2.2.2.2.1; unfold ramQueryPreOK at hQPre; simp only [hp_A] at hQPre
-      have hRangeIn : ∀ x ∈ Finset.Ico (c_A.data.regs ptr) (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len)), x < C.advMemLim := fun x hx => hQPre.2.2 x (Finset.mem_union_right _ hx)
-      cases hDec_A : BitCodec.decode (α := G_in.Domain) (unpackWords C.w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) with
-      | none => exfalso; exact hNoFault (by simp [ramStepWithin, ramStep, hp_A, ramInstrPreCost, hpre_A, hFitsIn_A, hDec_A, supportAnsAt])
-      | some p =>
-      rcases p with ⟨gq, rem⟩
-      have hCanonHere := hCanon.1; simp only [hp_A] at hCanonHere; obtain ⟨hRawLe, gq', hBsEq⟩ := hCanonHere (by omega)
-      have hGqEq : gq = gq' ∧ rem = [] := by rw [hBsEq, (hDecEncG gq').2] at hDec_A; simp only [Option.some.injEq, Prod.mk.injEq] at hDec_A; exact ⟨hDec_A.1.symm, hDec_A.2.symm⟩
-      rcases hGqEq with ⟨rfl, rfl⟩
-      have hLenA_eq : c_A.data.regs len = (BitCodec.encode gq).length := by have h := unpackWords_length (w := C.w) (by omega) c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len); rw [hBsEq] at h; exact h.symm
-      have hGqLen : (BitCodec.encode gq).length ≤ C.n0 := by rw [← hLenA_eq]; exact hRawLe
-      have hNwPos : 1 ≤ wordsFor C.w (c_A.data.regs len) := by have h1 := (hDecEncG gq).1; rw [hLenA_eq]; simp only [wordsFor, show ¬ C.w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) (by omega)
-      have hSrcBankA : c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len) ≤ C.advMemLim := by have := hRangeIn (c_A.data.regs ptr + wordsFor C.w (c_A.data.regs len) - 1) (Finset.mem_Ico.2 ⟨by omega, by omega⟩); omega
-      have hSitesLen : qSites.length ≤ C.p_A.length := advQuerySitesAux_length_le 0 C.p_A
-      have hFitK : Fits C.w k := by unfold Fits; dsimp only [qSites] at hSitesLen; have := C.hLenA; omega
-      let c_st : RAMCfg (linkRegs rChain C.r_A) := ⟨qStubsBase + 5 * k, c_L.data, c_L.time + 1, c_L.queries, c_L.touched⟩
-      have dJmp : DetNonQuery C.w C.prog maxTime_L c_L c_st := dnq_jump c_L hBodyAt (by omega)
-      have hQStubP := compileQueryStubsAux_progAt (fA (r_R := rChain)) regAPtr regALen regAOut regRetIdx C.advQPC qStubsBase 0 qSites hQStubsP k hk
-      rw [hSiteQ, Nat.zero_add] at hQStubP
-      obtain ⟨c_q, dStub, hpcQ, hmemQ, _, htcQ, htQ, hAPQ, hALQ, hAOQ, hRetQ, hFrQ⟩ :=
-        compileQueryStub_detNonQuery_gen (maxTime := maxTime_L) hQStubP c_st rfl hFitK (by dsimp [c_st]; omega)
-      rw [hRegsA ptr] at hAPQ; rw [hRegsA len] at hALQ; rw [hRegsA outR] at hAOQ
-      have hUnpQ : unpackWords C.w c_q.data.mem (c_q.data.regs regAPtr) (c_q.data.regs regALen) = BitCodec.encode gq := by
-        rw [hmemQ, hAPQ, hALQ]
-        exact (unpackWords_congr C.w (c_A.data.regs ptr) (c_A.data.regs len) fun j hj => hMemIn (c_A.data.regs ptr + j) (hRangeIn _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩))).trans hBsEq
-      refine .queryExit gq ptr len outR outLen k hk c_q hp_A hpre_A hFitsIn_A hDec_A hGqLen
-        (dJmp.trans dStub) hpcQ ((dJmp.trans dStub).preserves_ramDataFits hFitsL) hmemQ hFrQ
-        hUnpQ (hALQ.trans hLenA_eq) (by rw [hAPQ, hALQ]; exact hSrcBankA)
-        hAOQ hRetQ (by dsimp [c_st] at htQ; omega) htcQ fun ans out_R hEnc hOutLe => ?_
-      have hShortAns : ShortAnsAt G_in ans0 gq ans := by
-        change (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q')).length ≤ (BitCodec.encode gq).length + ans0 gq; rw [hEnc]; simp; omega
-      let bits := BitCodec.encode (⟨gq, ans⟩ : Σ q' : G_in.Domain, G_in.Range q'); let ws := packBits C.w bits; let nw := wordsFor C.w (c_A.data.regs len)
-      let c_A_next : RAMCfg C.r_A :=
-        { pc := c_A.pc + 1, data := ⟨Function.update c_A.data.regs outLen bits.length, writeWords c_A.data.mem (c_A.data.regs outR) ws⟩
-          time := c_A.time + 1 + nw + ws.length, queries := c_A.queries + 1
-          touched := c_A.touched ∪ Finset.Ico (c_A.data.regs ptr) (c_A.data.regs ptr + nw) ∪ Finset.Ico (c_A.data.regs outR) (c_A.data.regs outR + ws.length) }
-      obtain ⟨hF1, hF2, hTA, hMemNext, hHNext, hFitsNext⟩ :=
-        ramRunHaltsAt_query_ans hp_A hpre_A hFitsIn_A hDec_A hHalts hFitsA hShortAns
-      have hWsLen : ws.length = wordsFor C.w ((BitCodec.encode gq).length + out_R.length) := by dsimp [ws, bits]; rw [packBits_length (by omega), hEnc, List.length_append]
-      have hWsPos : 1 ≤ ws.length := by have h1 := (hDecEncG gq).1; rw [hWsLen]; simp only [wordsFor, show ¬ C.w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) (by omega)
-      have hMemOutA : ∀ x ∈ Finset.Ico (c_A.data.regs outR) (c_A.data.regs outR + ws.length), x < C.advMemLim :=
-        fun x hx => ramRunHaltsAt_memOK hHNext x (Finset.mem_union_right _ hx)
-      have hDstBankA : c_A.data.regs outR + wordsFor C.w ((BitCodec.encode gq).length + out_R.length) ≤ C.advMemLim := by
-        rw [← hWsLen]; have := hMemOutA (c_A.data.regs outR + ws.length - 1) (Finset.mem_Ico.2 ⟨by omega, by omega⟩); omega
-      refine ⟨hF1, hF2, ⟨by dsimp [c_A_next]; omega, hTA⟩, hDstBankA, hHNext, hCanon.2 (.next c_A_next) hMemNext,
-        hFitsNext, ?_⟩
-      intro c_disp hpcD hFitsD hRetD hSrcBD hAdvRegD htD
-      have hFuelW : advDispFuel qSites.length ≤ C.w := advDispFuel_le_of_lt_pow (by omega) (lt_of_le_of_lt hSitesLen C.hLenA)
-      let leaves := advDispLeaves (fA (r_R := rChain)) C.advBasePC qSites
-      have hLeavesLen : leaves.length = qSites.length := by simp [leaves, advDispLeaves]
-      have hkLeaves : k < leaves.length := hLeavesLen ▸ hk
-      have hLeafEq : leaves[k]'hkLeaves = (fA outLen, C.advBasePC + (c_A.pc + 1)) := by
-        simp only [leaves, advDispLeaves, List.getElem_map, qSites, hSiteQ, Nat.zero_add, Nat.add_assoc]
-      obtain ⟨c_n, dBin, hpcN, hmemN, _, htcN, htN, hOutN, hFrN⟩ :=
-        binTreeAux_detNonQuery (w := C.w) (maxTime := maxTime_L) regRetIdx regTmp1 regSrcB ⟨sysReg_ne (by decide), sysReg_ne (by decide)⟩
-          (advDispFuel qSites.length) 0 C.advDispPC leaves k hkLeaves (by rw [hLeavesLen]; exact le_two_pow_advDispFuel _)
-          (by unfold Fits; rw [Nat.zero_add, hLeavesLen]; have := C.hLenA; omega) hDispP c_disp hpcD (by rw [hRetD]; omega) (by omega)
-      rw [hLeafEq] at hpcN hOutN hFrN
-      have hOutN' : c_n.data.regs (fA outLen) = bits.length := by
-        have hNeT1 : (fA (r_R := rChain) outLen : Fin (linkRegs rChain C.r_A)) ≠ regTmp1 := adv_ne_of_val (by fb3aAdv_reg_val)
-        simpa only [hNeT1, ↓reduceIte, hSrcBD] using hOutN
-      exact ⟨c_n, dBin, hpcN, dBin.preserves_ramDataFits hFitsD, hmemN,
-        fun rg hLo h16 => hFrN rg (adv_ne_of_val (by fb3aAdv_reg_val)) (adv_ne_of_val (by fb3aAdv_reg_val)),
-        fun j => by
-          dsimp only [c_A_next]; by_cases hEq : j = outLen; subst hEq; rw [Function.update_self]; exact hOutN'
-          rw [Function.update_of_ne hEq]; exact (hFrN _ (fun h => hEq (fA_injective h)) (adv_ne_of_val (by fb3aAdv_reg_val))).trans (hAdvRegD j),
-        htcN, by omega⟩
+      exact bank3Adv_step_query C ansB ans0 hDecEncG hHalts hCanon hFitsA hFitsL hRegsA hMemIn
+        hTime hQStubsP hDispP hpc_lt hI hk hBodyAt hSiteQ
 
 /-- Single-step classification outcome for Bank-0 adversary `A` (`compileAdvUnit`). -/
 inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     (P : FB3AParams) (ansK : KeyIndQuery S → ℕ) (ans0 : G_in.Domain → ℕ)
     (T_A Q_A S_A maxTime_L : ℕ)
@@ -1037,8 +1088,7 @@ inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
       (hTime' : c_L'.time = c_L.time + 1)
       (hTimeA : c_A'.time = c_A.time + 1 ∧ c_A'.time ≤ T_A)
       (hTouched : c_L'.touched ⊆ c_L.touched ∪ Finset.Ico 0 (bankSz P.w))
-  | randStep (d s : Fin P.r_A)
-      (nextA : Fin (c_A.data.regs s + 1) → RAMCfg P.r_A)
+  | randStep (d s : Fin P.r_A) (nextA : Fin (c_A.data.regs s + 1) → RAMCfg P.r_A)
       (nextL : Fin (c_A.data.regs s + 1) → RAMCfg P.regs)
       (hpL : P.prog[c_L.pc]? = some (.rand (fA d) (fA s)))
       (hRegS : c_L.data.regs (fA s) = c_A.data.regs s)
@@ -1048,21 +1098,20 @@ inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         c_L.time + 1, c_L.queries, c_L.touched⟩)
       (hExecA : ramExec (spec := G_in) P.w P.p_A T_A c_A =
         (OracleSpec.query (spec := unifSpec + G_in) (.inl (c_A.data.regs s)) :
-          OracleComp (unifSpec + G_in) (Fin (c_A.data.regs s + 1))) >>= fun v =>
+          OComp G_in (Fin (c_A.data.regs s + 1))) >>= fun v =>
           ramExec (spec := G_in) P.w P.p_A T_A (nextA v))
-      (hSimL : simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S)
+      (hSimL : simulateQ (restrictAnsAt (spec := WKI ℓ Pt S)
           (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) ansK))
-          (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w P.prog maxTime_L c_L) =
-        (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt (MPrimGA ℓ Pt + keyIndSpec S)
+          (ramExec (spec := WKI ℓ Pt S) P.w P.prog maxTime_L c_L) =
+        (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt (WKI ℓ Pt S)
             (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) ansK)) (.inl (c_A.data.regs s)) :
-          OracleComp (unifSpec + MainSecurity.specAnsAt (MPrimGA ℓ Pt + keyIndSpec S)
+          OracleComp (unifSpec + MainSecurity.specAnsAt (WKI ℓ Pt S)
             (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) ansK)) (Fin (c_A.data.regs s + 1))) >>=
           fun v =>
-          simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S)
+          simulateQ (restrictAnsAt (spec := WKI ℓ Pt S)
             (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) ansK))
-            (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w P.prog maxTime_L (nextL v)))
-      (hBr : ∀ v,
-        ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
+            (ramExec (spec := WKI ℓ Pt S) P.w P.prog maxTime_L (nextL v)))
+      (hBr : ∀ v, ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
           (fun s => ∀ a ∈ s, a < bankSz P.w)
           (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) fuel (nextA v) ∧
         ramCanonQueriesWhere G_in P.w
@@ -1124,8 +1173,7 @@ inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
         Fits P.w (c_A.data.regs outR + ws.length) ∧
         (c_A.time < c_A_next.time ∧ c_A_next.time ≤ T_A) ∧
         c_A.data.regs outR + wordsFor P.w ((BitCodec.encode gq).length + out_R1.length) ≤ bankSz P.w ∧
-        ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
-          (fun s => ∀ a ∈ s, a < bankSz P.w)
+        ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < bankSz P.w)
           (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) fuel c_A_next ∧
         ramCanonQueriesWhere G_in P.w
           (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq' : G_in.Domain, bs = BitCodec.encode gq')
@@ -1153,8 +1201,7 @@ inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
           (∀ addr < bankSz P.w, c_disp.data.mem addr =
             writeWords c_A.data.mem (c_A.data.regs outR) ws addr) →
           c_disp.time + (2 * P.w + 2) ≤ maxTime_L →
-          ∃ c_n : RAMCfg P.regs,
-            DetNonQuery P.w P.prog maxTime_L c_disp c_n ∧
+          ∃ c_n : RAMCfg P.regs, DetNonQuery P.w P.prog maxTime_L c_disp c_n ∧
             c_n.pc = P.advBasePC + c_A_next.pc ∧
             FB3AAdvRel P c_mp' snap1' snap2' caps' fuel_bh' c0' c1' qFuel1' c_A_next c_n ∧
             c_n.touched = c_disp.touched ∧
@@ -1162,7 +1209,7 @@ inductive FB3AAdvStepOutcome {ι_in : Type} {G_in : OracleSpec ι_in}
 
 /-- Single-step Bank-0 `compileAdvUnit` simulation lemma (thin wrapper over `bank3Adv_step`)! -/
 theorem fb3aAdv_step {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     (P : FB3AParams) (G : FB3AGeom P.w P.slotWords)
     (ansK : KeyIndQuery S → ℕ) (ans0 : G_in.Domain → ℕ)
@@ -1173,8 +1220,7 @@ theorem fb3aAdv_step {ι_in : Type} {G_in : OracleSpec ι_in}
     {fuel c_R1_mp : ℕ} {snap1 : RAMSnapshot P.R₁.r} {snap2 : RAMSnapshot P.R₂.r}
     {caps : SixCaps} {fuel_bh c0 c1 qFuel1 : ℕ}
     {c_A : RAMCfg P.r_A} {c_L : RAMCfg P.regs}
-    (hHalts : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
-      (fun s => ∀ a ∈ s, a < bankSz P.w)
+    (hHalts : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < bankSz P.w)
       (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) (fuel + 1) c_A)
     (hCanon : ramCanonQueriesWhere G_in P.w
       (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
@@ -1204,9 +1250,7 @@ theorem fb3aAdv_step {ι_in : Type} {G_in : OracleSpec ι_in}
       exact ⟨hH', hC', hFA', hRel.set_fA d hvFit (nextA v) (nextL v) (by rw [hNADef]) (by rw [hNLDef]),
         hpc', ht', htA, hTc'⟩
   | haltExit out_A y c_A_end c_h hEx hDecY dH hpcH hFH hMemH hAEnd hFrH hOutEq hAPtrLt htH hTcH =>
-      exact .haltExit out_A y c_A_end c_h hEx hDecY dH hpcH
-        (hRel.of_low_regs
-          (fun rg _ hN => by
+      exact .haltExit out_A y c_A_end c_h hEx hDecY dH hpcH (hRel.of_low_regs (fun rg _ hN => by
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hN
             exact hFrH rg (adv_ne_of_val (by fb3aAdv_reg_val)) (adv_ne_of_val (by fb3aAdv_reg_val)))
           hFH (fun _ _ => by rw [hMemH])
@@ -1259,7 +1303,7 @@ private theorem fb3aIsQueryBoundP_unif_step {ι : Type} {S : OracleSpec ι} {α 
   rw [hF0] at hqb; simpa using hqb
 
 private theorem fb3aIsQueryBoundP_query_pos {ι : Type} {G_in : OracleSpec ι} {α : Type}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {ansB : G_in.Domain → ℕ} {gq : G_in.Domain} {n : ℕ}
     {f : { a : G_in.Range gq // ShortAnsAt G_in ansB gq a } →
       OracleComp (unifSpec + MainSecurity.specAnsAt G_in ansB) α}
@@ -1275,7 +1319,7 @@ private theorem fb3aIsQueryBoundP_query_pos {ι : Type} {G_in : OracleSpec ι} {
   · exact hPos
 
 private theorem fb3aIsQueryBoundP_query_step {ι : Type} {G_in : OracleSpec ι} {α : Type}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {ansB : G_in.Domain → ℕ} {gq : G_in.Domain} {n : ℕ}
     {f : { a : G_in.Range gq // ShortAnsAt G_in ansB gq a } →
       OracleComp (unifSpec + MainSecurity.specAnsAt G_in ansB) α}
@@ -1296,7 +1340,7 @@ private theorem fb3aIsQueryBoundP_query_step {ι : Type} {G_in : OracleSpec ι} 
     rw [hF] at hqb; simpa [hp] using hqb
 
 private theorem fb3aAdv_query_qb_next {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {r_A w T_A : ℕ} {p_A : RAMProgram r_A} {ans0 : G_in.Domain → ℕ}
     {c_A : RAMCfg r_A} {gq : G_in.Domain} {rem0 : List Bool}
     {ptr len outR outLen : Fin r_A}
@@ -1314,9 +1358,9 @@ private theorem fb3aAdv_query_qb_next {ι_in : Type} {G_in : OracleSpec ι_in}
       (advQueryNext w c_A ptr len outR outLen
         (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q'))).time ≤ T_A)
     {p : G_in.Domain → Bool} {n : ℕ}
-    (hBnd : IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    (hBnd : IsQueryBoundP (SimAns G_in ans0
       (ramExec (spec := G_in) w p_A T_A c_A)) (fun t => liftPred p t = true) n) :
-    IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    IsQueryBoundP (SimAns G_in ans0
       (ramExec (spec := G_in) w p_A T_A (advQueryNext w c_A ptr len outR outLen
         (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q')))))
       (fun t => liftPred p t = true) (if p gq then n - 1 else n) := by
@@ -1335,20 +1379,20 @@ private theorem fb3aAdv_query_qb_next {ι_in : Type} {G_in : OracleSpec ι_in}
 `fb3aProg_obs_deq`. -/
 private abbrev fb3aStage1Tail {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : OracleSpec ι_T₁}
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-    (P : FB3AParams) (ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool)
-    (advComp : OracleComp (unifSpec + G_in) Bool) (qFuel : ℕ) (snap1 : RAMSnapshot P.R₁.r) :
-    OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) Bool :=
-  runRAMHandleLoop (W_chal := MPrimGA ℓ Pt + BhGA S ℓ) P.w RAMMacros.none P.R₁.handleP
+    (P : FB3AParams) (ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool)
+    (advComp : OComp G_in Bool) (qFuel : ℕ) (snap1 : RAMSnapshot P.R₁.r) :
+    OracleComp (unifSpec + (WBH ℓ Pt S)) Bool :=
+  runRAMHandleLoop (W_chal := WBH ℓ Pt S) P.w RAMMacros.none P.R₁.handleP
     (stepFuel P.w P.R₁.tStep P.R₁.tStepK ws₁.game) ws₁.game ws₁.cAOut advComp qFuel snap1 >>=
-    fun p => evalRAMPhase (spec := MPrimGA ℓ Pt + BhGA S ℓ) P.w RAMMacros.none P.R₁.finishP
+    fun p => evalRAMPhase (spec := WBH ℓ Pt S) P.w RAMMacros.none P.R₁.finishP
       P.R₁.tFin p.2 (ws₁.cAOut.encode p.1) >>= fun q => pure (ws₁.cOut.decodeOut q.1)
 
 /-- Observational interpreter evaluating a Stage-1 computation `comp` against `FB3AObsState`. -/
 private abbrev fb3aObsEval {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt)
-    (comp : OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) Bool) (st : FB3AObsState P) :
-    OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S)) Bool :=
+    (comp : OracleComp (unifSpec + (WBH ℓ Pt S)) Bool) (st : FB3AObsState P) :
+    OCAnsKI S Bool :=
   simulateQ (restrictAnsAt (spec := keyIndSpec S) (keyIndAnsBudget S))
     (((simulateQ (fb3aObsLiftImpl P MP)
       (simulateQ (simMPrimAdv ℓ Pt MP (BhGA S ℓ)) comp)).run st) >>= fb3aObsFinComp P S MP)
@@ -1356,8 +1400,8 @@ private abbrev fb3aObsEval {S : Setup} {ℓ : ℕ} {Pt : Type}
 private theorem fb3aObsEval_bind {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     {α : Type} (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt)
-    (mx : OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) α)
-    (k : α → OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) Bool) (st : FB3AObsState P) :
+    (mx : OracleComp (unifSpec + (WBH ℓ Pt S)) α)
+    (k : α → OracleComp (unifSpec + (WBH ℓ Pt S)) Bool) (st : FB3AObsState P) :
     fb3aObsEval P MP (mx >>= k) st =
       simulateQ (restrictAnsAt (spec := keyIndSpec S) (keyIndAnsBudget S))
         ((simulateQ (fb3aObsLiftImpl P MP)
@@ -1368,9 +1412,8 @@ private theorem fb3aObsEval_bind {S : Setup} {ℓ : ℕ} {Pt : Type}
 private theorem fb3aObsEval_none {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt)
-    (comp : OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) Bool) :
-    DEqS (advCoin (MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S)))
-      (pure false) (fb3aObsEval P MP comp none) := by
+    (comp : OracleComp (unifSpec + (WBH ℓ Pt S)) Bool) :
+    DEqKI S (pure false) (fb3aObsEval P MP comp none) := by
   dsimp only [fb3aObsEval]
   rw [simulateQ_bind]
   exact fb3aObsLift_none_deq P MP _ fun _ => by simp [fb3aObsFinComp]; exact DEqS.refl _
@@ -1378,10 +1421,9 @@ private theorem fb3aObsEval_none {S : Setup} {ℓ : ℕ} {Pt : Type}
 private theorem fb3aObsEval_unif {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (P : FB3AParams) (MP : ModelPrimBundle ℓ Pt) (u : ℕ)
-    (k : Fin (u + 1) → OracleComp (unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) Bool)
+    (k : Fin (u + 1) → OracleComp (unifSpec + (WBH ℓ Pt S)) Bool)
     (st : FB3AObsState P) :
-    fb3aObsEval P MP
-        ((liftM (OracleSpec.query (spec := unifSpec + (MPrimGA ℓ Pt + BhGA S ℓ)) (.inl u)) :
+    fb3aObsEval P MP ((liftM (OracleSpec.query (spec := unifSpec + (WBH ℓ Pt S)) (.inl u)) :
           OracleComp _ _) >>= k) st =
       (liftM (OracleSpec.query
           (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S)) (.inl u)) :
@@ -1396,10 +1438,10 @@ private theorem fb3aObsEval_unif {S : Setup} {ℓ : ℕ} {Pt : Type}
 private theorem fb3aStepGlueA_mul_succ (n0 nAns0 w q : ℕ) :
     fb3aStepGlueA n0 nAns0 w * (q + 1) =
       fb3aStepGlueA n0 nAns0 w * q + (42 * n0 + 21 * (n0 + nAns0) + 2 * w + 50) := by
-  unfold fb3aStepGlueA; ring
+  unfold fb3aStepGlueA; nat_ring
 
 private theorem fb3aAdv_kindNext {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {K r_A w T_A : ℕ} {p_A : RAMProgram r_A} {ans0 : G_in.Domain → ℕ}
     {kindOf : G_in.Domain → Fin K} {rem : Fin K → ℕ}
     {c_A : RAMCfg r_A} {gq : G_in.Domain} {rem0 : List Bool} {ptr len outR outLen : Fin r_A}
@@ -1414,11 +1456,10 @@ private theorem fb3aAdv_kindNext {ι_in : Type} {G_in : OracleSpec ι_in}
     (hCondA : Fits w (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q')).length ∧
       Fits w (c_A.data.regs outR + (packBits w (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q'))).length) ∧
       (advQueryNext w c_A ptr len outR outLen (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q'))).time ≤ T_A)
-    (hKindBnd : ∀ k : Fin K, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    (hKindBnd : ∀ k : Fin K, IsQueryBoundP (SimAns G_in ans0
       (ramExec (spec := G_in) w p_A T_A c_A))
       (fun t => liftPred (fun q' => decide (kindOf q' = k)) t = true) (rem k)) :
-    ∀ k' : Fin K, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
-      (ramExec (spec := G_in) w p_A T_A
+    ∀ k' : Fin K, IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) w p_A T_A
         (advQueryNext w c_A ptr len outR outLen (BitCodec.encode (⟨gq, ans⟩ : Σ q', G_in.Range q')))))
       (fun t => liftPred (fun q' => decide (kindOf q' = k')) t = true)
       (Function.update rem (kindOf gq) (rem (kindOf gq) - 1) k') := fun k' => by
@@ -1430,18 +1471,17 @@ private theorem fb3aAdv_kindNext {ι_in : Type} {G_in : OracleSpec ι_in}
 /-- Bundled static side conditions for Bank-0 adversary loop & whole-program flat 2-stage
 simulation (`fb3aProg_safe`, `fb3aProg_obs_deq`). -/
 structure FB3AProgEnv {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : OracleSpec ι_T₁}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     (P : FB3AParams) (G : FB3AGeom P.w P.slotWords)
     (ans0 : G_in.Domain → ℕ)
-    (ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool)
+    (ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool)
     (S_R1 S_R2 : ℕ)
     (S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁) : Prop where
   hAns0Le : ∀ gq, ans0 gq ≤ P.nAns0
   hSR1Le : S_R1 ≤ bankSz P.w
   hSR2Le : S_R2 ≤ bankSz P.w
-  hNE_W1 : ShortAnsNonemptyAt (MPrimGA ℓ Pt + BhGA S ℓ)
-    (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
+  hNE_W1 : ShortAnsNonemptyAt (WBH ℓ Pt S) (AnsBH ℓ Pt S)
   hDecEncG : ∀ gq : G_in.Domain,
     1 ≤ (BitCodec.encode gq).length ∧ BitCodec.decode (BitCodec.encode gq) = some (gq, [])
   hLenA : P.p_A.length < 2 ^ P.w
@@ -1463,11 +1503,11 @@ structure FB3AProgEnv {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : O
 section AdvLoopCommon
 
 variable {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : OracleSpec ι_T₁}
-  [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+  [BitCodec G_in.Domain] [BitPair G_in]
   {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
   {P : FB3AParams} {G : FB3AGeom P.w P.slotWords}
   {ans0 : G_in.Domain → ℕ}
-  {ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool}
+  {ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool}
   {S_R1 S_R2 : ℕ}
   {S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁}
 
@@ -1501,8 +1541,8 @@ private theorem fb3aAdvLoop_halt_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 
     (hAPtrLt : c_h.data.regs regAPtr < bankSz P.w)
     (hTcL : ∀ a ∈ c_L.touched, a < 4 * bankSz P.w) (htcH : c_h.touched = c_L.touched)
     (hTimeH : c_h.time + 10 ≤ maxTime_L) :
-    let W₁ := MPrimGA ℓ Pt + BhGA S ℓ
-    let ansW1 : W₁.Domain → ℕ := ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)
+    let W₁ := WBH ℓ Pt S
+    let ansW1 : W₁.Domain → ℕ := AnsBH ℓ Pt S
     ∃ (c1_fin0 : RAMCfg P.R₁.r) (c_f0 : RAMCfg P.regs),
       ramLoad P.w snap1 (BitCodec.encode y) = some c1_fin0 ∧
       DetNonQuery P.w P.prog maxTime_L c_h c_f0 ∧
@@ -1554,7 +1594,7 @@ private theorem fb3aAdvLoop_query_entry_prep (E : FB3AProgEnv P G ans0 ws₁ S_R
     (hFitsInA : Fits P.w (c_A.data.regs ptr + wordsFor P.w (c_A.data.regs len)))
     (hDecA : BitCodec.decode (α := G_in.Domain)
       (unpackWords P.w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) = some (gq, rem0))
-    (hKindBnd : ∀ k : Fin S1.K, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    (hKindBnd : ∀ k : Fin S1.K, IsQueryBoundP (SimAns G_in ans0
       (ramExec (spec := G_in) P.w P.p_A T_A c_A))
       (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (rem k))
     (hInv1 : S1.Inv_loop (qFuel' + 1) rem snap1) (hGqLen : (BitCodec.encode gq).length ≤ P.n0)
@@ -1565,8 +1605,8 @@ private theorem fb3aAdvLoop_query_entry_prep (E : FB3AProgEnv P G ans0 ws₁ S_R
     (hAOutQ : c_q.data.regs regAOut = c_A.data.regs outR) (hRetQ : c_q.data.regs regRetIdx = k)
     (hTcL : ∀ a ∈ c_L.touched, a < 4 * bankSz P.w) (htcQ : c_q.touched = c_L.touched)
     (hTimeQ : c_q.time + 42 * P.n0 + 27 ≤ maxTime_L) :
-    let W₁ := MPrimGA ℓ Pt + BhGA S ℓ
-    let ansW1 : W₁.Domain → ℕ := ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)
+    let W₁ := WBH ℓ Pt S
+    let ansW1 : W₁.Domain → ℕ := AnsBH ℓ Pt S
     let rem' := Function.update rem (S1.kindOf gq) (rem (S1.kindOf gq) - 1)
     let tH_R1 := stepFuel P.w P.R₁.tStep P.R₁.tStepK ws₁.game gq
     ∃ (c1_load : RAMCfg P.R₁.r) (c_h0 : RAMCfg P.regs),
@@ -1597,7 +1637,7 @@ private theorem fb3aAdvLoop_query_entry_prep (E : FB3AProgEnv P G ans0 ws₁ S_R
         P.R₁.handleP tH_R1 ansW1 tH_R1 c1_load ∧
       st.rel c1_load c_h0 ∧ (∀ a ∈ c_h0.touched, a < 4 * bankSz P.w) := by
   have hSlotGq : wordsFor P.w (c_q.data.regs regALen) + 1 ≤ P.slotWords := by
-    rw [hLenQ]; exact le_trans (Nat.add_le_add_right (wordsFor_mono P.w hGqLen) 1) E.hSlot0
+    rw [hLenQ]; have := wordsFor_mono P.w hGqLen; have := E.hSlot0; bound_solve
   have hAdvQ := advQSeg_det P G (maxTime := maxTime_L) snap1 c_q hpcQ hRelQ.1 hRelQ.2.1 hSrcBank
     hSlotGq hRelQ.memR1 (by rw [hLenQ]; omega)
   rw [hRelQ.fuel1] at hAdvQ; simp only [Nat.succ_ne_zero, ↓reduceIte] at hAdvQ
@@ -1664,8 +1704,7 @@ private theorem fb3aAdvLoop_qret_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 
       (∀ i : Fin P.R₁.r, c_disp.data.regs (fR (embStage fb3aJ0 P.hr₁ i)) = snap1'.data.regs i) →
       (∀ u < bankSz P.w, c_disp.data.mem (bankSz P.w + u) = snap1'.data.mem u) →
       (∀ j : Fin P.r_A, c_disp.data.regs (fA j) = c_A.data.regs j) →
-      (∀ addr < bankSz P.w, c_disp.data.mem addr =
-        writeWords c_A.data.mem (c_A.data.regs outR)
+      (∀ addr < bankSz P.w, c_disp.data.mem addr = writeWords c_A.data.mem (c_A.data.regs outR)
           (packBits P.w (BitCodec.encode (⟨gq, ans⟩ : Σ q' : G_in.Domain, G_in.Range q'))) addr) →
       c_disp.time + (2 * P.w + 2) ≤ maxTime_L →
       ∃ c_n : RAMCfg P.regs,
@@ -1732,7 +1771,7 @@ private theorem fb3aAdvLoop_qret_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 
   exact ⟨c_n, dRet.trans dBin, hpcN, hRelN, fun a ha => (hTcDisp a (htcN ▸ ha)).elim (hEx.hTc a) id, by omega⟩
 
 private theorem fb3aProg_boot_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
-    (ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ)
+    (ansB : (WKI ℓ Pt S).Domain → ℕ)
     (hAnsLe : ∀ q, ansB q ≤ ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (fun _ => 2 ^ 20) q)
     {T_R2_tot W_R2_tot maxTime_L : ℕ}
     (hKindChain : KindChainWithin (Pt := Pt) S ℓ P.w P.nIO P.qTot_bh_cap P.cnt0_cap P.cnt1_cap
@@ -1753,17 +1792,16 @@ private theorem fb3aProg_boot_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
       tI ≤ P.R₂.tInit ∧ tI ≤ T_R2_tot ∧ cI ≤ P.c_R2_cap ∧ wI ≤ W_R2_tot ∧
       ramLoad P.w (RAMSnapshot.empty P.R₂.r) (BitCodec.encode ()) = some c_R2_0 ∧
       c_R2_0.time = 0 ∧ RAMDataFits P.w c_R2_0.data ∧ FB3AR2Rel P caps₀ c_R2_0 c_boot ∧
-      ramRunHaltsAt (MPrimGA ℓ Pt + keyIndSpec S) P.w P.R₂.initP tI tI S_R2 ansB
+      ramRunHaltsAt (WKI ℓ Pt S) P.w P.R₂.initP tI tI S_R2 ansB
         (fun s => ∀ a ∈ s, a < bankSz P.w)
         (fun _ snap' => KindLoopWithin (Pt := Pt) S ℓ P.w P.nIO S_R2 P.R₂ P.qTot_bh_cap P.cnt0_cap
           P.cnt1_cap (T_R2_tot - tI) (P.c_R2_cap - cI) (W_R2_tot - wI) snap') tI c_R2_0 ∧
-      ramCanonQueriesWhere (MPrimGA ℓ Pt + keyIndSpec S) P.w
-        (fun _ qbs => match qbs with
+      ramCanonQueriesWhere (WKI ℓ Pt S) P.w (fun _ qbs => match qbs with
           | false :: _ => True
           | _ => ∃ kq : KeyIndQuery S, qbs = true :: BitCodec.encode kq)
         P.R₂.initP tI ansB tI c_R2_0 ∧
-      ramMPrimCountAt (MPrimGA ℓ Pt + keyIndSpec S) P.w P.R₂.initP tI ansB tI cI c_R2_0 ∧
-      ramMPrimWordsAt (MPrimGA ℓ Pt + keyIndSpec S) P.w P.R₂.initP tI ansB tI wI c_R2_0 := by
+      ramMPrimCountAt (WKI ℓ Pt S) P.w P.R₂.initP tI ansB tI cI c_R2_0 ∧
+      ramMPrimWordsAt (WKI ℓ Pt S) P.w P.R₂.initP tI ansB tI wI c_R2_0 := by
   intro caps₀
   have hwLo := G.hw_lo; have hBkGe := G.bank_ge_32
   obtain ⟨c_boot, dBoot, hpcB, htB, _, htcB, hmemB, hSysB, hFitsB, hBankB, hFuelB, hCap1B, hCap2B,
@@ -1801,8 +1839,8 @@ private theorem fb3aProg_r1Init_prep (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S
     (hMemOutR10 : ∀ addr, (addr < 2 * bankSz P.w ∨ 3 * bankSz P.w ≤ addr) →
       c_r1_0.data.mem addr = c_boot.data.mem addr)
     (hPresR10 : ∀ rg, IsR2PreservedReg P rg → c_r1_0.data.regs rg = c_boot.data.regs rg) :
-    let W₁ := MPrimGA ℓ Pt + BhGA S ℓ
-    let ansW1 : W₁.Domain → ℕ := ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)
+    let W₁ := WBH ℓ Pt S
+    let ansW1 : W₁.Domain → ℕ := AnsBH ℓ Pt S
     let st₁ : FB3AR1RunSt P :=
       ⟨P.c_R1_cap, ⟨c_R2_end.data, c_R2_end.touched⟩, caps₁, P.qTot_bh_cap, P.cnt0_cap, P.cnt1_cap,
        T_R2_rem, c_R2_rem, W_R2_rem⟩
@@ -1864,20 +1902,19 @@ end AdvLoopCommon
 emits `0` `MPrimGA` (`clsPredTwoSum 0`) queries along all `restrictAnsAt` paths. -/
 private theorem fb3aIsQueryBoundP_zero_mp_of_onlyBh {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     {r w maxTime Q S_mem : ℕ} {p : RAMProgram r}
-    {ansW : (MPrimGA ℓ Pt + BhGA S ℓ).Domain → ℕ}
+    {ansW : (WBH ℓ Pt S).Domain → ℕ}
     {memOK : Finset ℕ → Prop} {post : List Bool → RAMSnapshot r → Prop} :
     ∀ {fuel : ℕ} {c : RAMCfg r},
-      ramRunHaltsAt (MPrimGA ℓ Pt + BhGA S ℓ) w p maxTime Q S_mem ansW memOK post fuel c →
-      ramCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) w
+      ramRunHaltsAt (WBH ℓ Pt S) w p maxTime Q S_mem ansW memOK post fuel c →
+      ramCanonQueriesWhere (WBH ℓ Pt S) w
         (fun _ bs => match bs with | false :: _ => False | _ => True) p maxTime ansW fuel c →
       RAMDataFits w c.data →
-      IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + BhGA S ℓ) ansW)
-          (ramExec (spec := MPrimGA ℓ Pt + BhGA S ℓ) w p maxTime c))
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := WBH ℓ Pt S) ansW)
+          (ramExec (spec := WBH ℓ Pt S) w p maxTime c))
         (fun t => liftPred (clsPredTwoSum 0) t = true) 0
   | 0, _, hH, _, _ => False.elim hH
   | fuel + 1, c, hH, hCan, hFits => by
-      let W₁ := MPrimGA ℓ Pt + BhGA S ℓ
+      let W₁ := WBH ℓ Pt S
       have hNoFault : RAMStep.fault ∉ supportAnsAt (spec := W₁) ansW
           (ramStepWithin (spec := W₁) w RAMMacros.none maxTime p c) := hH.2.2.2.2.2 .fault
       cases hp : p[c.pc]? with
@@ -1955,19 +1992,17 @@ private theorem fb3aIsQueryBoundP_zero_mp_of_onlyBh {S : Setup} {ℓ : ℕ} {Pt 
 section AdvLoopDrivers
 
 variable {ι_in ι_T₁ : Type} {G_in : OracleSpec ι_in} {T₁ : OracleSpec ι_T₁}
-  [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+  [BitCodec G_in.Domain] [BitPair G_in]
   {S : Setup} {ℓ : ℕ} {Pt : Type}
 
-set_option maxHeartbeats 800000 in
 /-- Parametric Bank-0 adversary loop `SafeFromP` (`noHkdf : Bool`) lifting with per-kind
 split-aware time accounting and Catch-C early-abort safety (`sFuel1 = 0` or `out_R1.length > nAns0`
 → `abortPC`). -/
-private theorem fb3aAdvLoop_safe [BitCodec Pt]
-    {P : FB3AParams} {G : FB3AGeom P.w P.slotWords}
-    (ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ)
+private theorem fb3aAdvLoop_safe [BitCodec Pt] {P : FB3AParams} {G : FB3AGeom P.w P.slotWords}
+    (ansB : (WKI ℓ Pt S).Domain → ℕ)
     (hAnsLe : ∀ q, ansB q ≤ ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (fun _ : KeyIndQuery S => 2 ^ 20) q)
     {ans0 : G_in.Domain → ℕ}
-    {ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool}
+    {ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool}
     {S_R1 S_R2 : ℕ}
     {S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁}
     (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
@@ -1975,17 +2010,17 @@ private theorem fb3aAdvLoop_safe [BitCodec Pt]
     (hOnlyBhHandle : noHkdf = true →
       ∀ (qRem' : ℕ) (rem : Fin S1.K → ℕ) (snap : RAMSnapshot P.R₁.r) (gq : G_in.Domain),
         S1.Inv_loop (qRem' + 1) rem snap → 0 < rem (S1.kindOf gq) → (BitCodec.encode gq).length ≤ P.n0 →
-        RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) P.w
+        RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) P.w
           (fun _ bs => match bs with | false :: _ => False | _ => True)
           P.R₁.handleP (stepFuel P.w P.R₁.tStep P.R₁.tStepK ws₁.game gq)
-          (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)) snap (BitCodec.encode gq))
+          (AnsBH ℓ Pt S) snap (BitCodec.encode gq))
     (hOnlyBhFin : noHkdf = true →
       ∀ (qRem : ℕ) (rem : Fin S1.K → ℕ) (snap : RAMSnapshot P.R₁.r) (bOut : Bool),
         S1.Inv_loop qRem rem snap →
-        RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) P.w
+        RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) P.w
           (fun _ bs => match bs with | false :: _ => False | _ => True)
           P.R₁.finishP P.R₁.tFin
-          (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)) snap (BitCodec.encode bOut))
+          (AnsBH ℓ Pt S) snap (BitCodec.encode bOut))
     {T_A Q_A S_A maxTime_L : ℕ} :
     ∀ {fuel_A qFuel1 : ℕ} {st : FB3AR1RunSt P} {rem : Fin S1.K → ℕ}
       {snap1 : RAMSnapshot P.R₁.r} {c_A : RAMCfg P.r_A} {c_L : RAMCfg P.regs},
@@ -1995,7 +2030,7 @@ private theorem fb3aAdvLoop_safe [BitCodec Pt]
         (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
         P.p_A T_A ans0 fuel_A c_A →
       (∀ k : Fin S1.K, IsQueryBoundP
-        (simulateQ (restrictAnsAt (spec := G_in) ans0) (ramExec (spec := G_in) P.w P.p_A T_A c_A))
+        (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A c_A))
         (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (rem k)) →
       RAMDataFits P.w c_A.data → RAMDataFits P.w snap1.data → RAMDataFits P.w st.snap2.data →
       S1.Inv_loop qFuel1 rem snap1 → st.loopW S ℓ Pt S_R2 →
@@ -2023,7 +2058,7 @@ private theorem fb3aAdvLoop_safe [BitCodec Pt]
           refine SafeFromP.of_rand hpL hTimeL (by rw [hRegS]; exact hFitS) fun v => ?_
           let v' : Fin (c_A.data.regs s + 1) := ⟨v.val, by rw [← hRegS]; exact v.isLt⟩
           obtain ⟨hH', hC', hF', hRel', hpc', ht', htA, hTc'⟩ := hBr v'
-          have hKindV : ∀ k : Fin S1.K, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0)
+          have hKindV : ∀ k : Fin S1.K, IsQueryBoundP (SimAns G_in ans0
               (ramExec (spec := G_in) P.w P.p_A T_A (nextA v')))
               (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (rem k) := fun k => by
             have hk0 := hKindBnd k; rw [hExecA, simulateQ_bind, simulateQ_spec_query] at hk0
@@ -2103,7 +2138,6 @@ private theorem fb3aAdvLoop_safe [BitCodec Pt]
                       hFA' hEx.hFitsR1 hEx.hFitsS2 hEx.hPost.2.2.2 hEx.hLoop hNoLoopEx hRelN hpcN hTcN
                       (by dsimp only at htANext ⊢; rw [hc1t] at *; omega)
 
-set_option maxHeartbeats 800000 in
 /-- Bank-0 adversary loop `DEqS` simulation threading `Inv_honest` (via `fb3aR1Phase_deq`'s
 `supportHonest` witness) so neither `sFuel1 = 0`, `fbCapR1Mp = 0`, nor `out_R1.length > nAns0`
 ever fires! -/
@@ -2113,7 +2147,7 @@ private theorem fb3aAdvLoop_deq
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (MP : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP.P) (hSpqr : SpqrOutBounded MP.P)
     {ans0 : G_in.Domain → ℕ}
-    {ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool}
+    {ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool}
     {S_R1 S_R2 : ℕ}
     {S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁}
     (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
@@ -2125,9 +2159,9 @@ private theorem fb3aAdvLoop_deq
       ramCanonQueriesWhere G_in P.w
         (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
         P.p_A T_A ans0 fuel_A c_A →
-      IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0) (ramExec (spec := G_in) P.w P.p_A T_A c_A))
+      IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A c_A))
         (fun t => liftPred (fun _ => true) t = true) qFuel1 →
-      (∀ k : Fin S1.K, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0) (ramExec (spec := G_in) P.w P.p_A T_A c_A))
+      (∀ k : Fin S1.K, IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A c_A))
         (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (rem k)) →
       IsQueryBoundP (simulateQ (restrictHonest (fb3aHonestW P.w S ℓ Pt))
         (fb3aStage1Tail P ws₁ (fb3aDecOptBool dOut_A <$> ramExec (spec := G_in) P.w P.p_A T_A c_A) qFuel1 snap1))
@@ -2140,12 +2174,9 @@ private theorem fb3aAdvLoop_deq
       c_L.time + (T_A - c_A.time) + fb3aStepGlueA P.n0 P.nAns0 P.w * qFuel1 +
         2 * ((∑ k : Fin S1.K, rem k * S1.stepMax k) + P.R₁.tFin) +
         st.timeRem P + 22 * P.nIO + 240 ≤ maxTime_L →
-      DEqS (advCoin (MainSecurity.specAnsAt (keyIndSpec S) (keyIndAnsBudget S)))
-        (simulateQ (fb3aSimMPrimShort hPt MP hP hSpqr (keyIndSpec S) (keyIndAnsBudget S))
-          (decodeExecBool <$> simulateQ
-            (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S)
-              (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (keyIndAnsBudget S)))
-            (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w P.prog maxTime_L c_L)))
+      DEqKI S (simulateQ (fb3aSimMPrimShort hPt MP hP hSpqr (keyIndSpec S) (keyIndAnsBudget S))
+          (decodeExecBool <$> simulateQ (restrictAnsAt (spec := WKI ℓ Pt S) (AnsKI ℓ Pt S))
+            (ramExec (spec := WKI ℓ Pt S) P.w P.prog maxTime_L c_L)))
         (fb3aObsEval P MP
           (fb3aStage1Tail P ws₁ (fb3aDecOptBool dOut_A <$> ramExec (spec := G_in) P.w P.p_A T_A c_A) qFuel1 snap1)
           st.obs)
@@ -2153,7 +2184,7 @@ private theorem fb3aAdvLoop_deq
   | fuel_A + 1, qFuel1, st, rem, snap1, c_A, c_L,
       hHalts, hCanon, hTotBnd, hKindBnd, hMpBnd, hFitsA, hFitsS1, hFitsS2,
       hInv1, hHon1, hLoop2, hObs2, hRel, hpcL, hTcL, hTime => by
-      let W₁ := MPrimGA ℓ Pt + BhGA S ℓ; let ansK := keyIndAnsBudget S
+      let W₁ := WBH ℓ Pt S; let ansK := keyIndAnsBudget S
       let decA : Option (List Bool × RAMCfg P.r_A) → Bool := fb3aDecOptBool dOut_A
       have hTcSub : ∀ {t : Finset ℕ}, t ⊆ c_L.touched ∪ Finset.Ico 0 (bankSz P.w) →
           ∀ a ∈ t, a < 4 * bankSz P.w :=
@@ -2168,11 +2199,11 @@ private theorem fb3aAdvLoop_deq
       | randStep d s nextA nextL _ _ _ _ _ hExecA hSimL hBr =>
           rw [hSimL, map_bind, simulateQ_bind, simulateQ_spec_query, hExecA]
           dsimp only [fb3aStage1Tail]; rw [map_bind, fb3aRunRAMHandleLoop_query_inl, bind_assoc]
-          have hTotV : ∀ v, IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0) (ramExec (spec := G_in) P.w P.p_A T_A (nextA v)))
+          have hTotV : ∀ v, IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A (nextA v)))
               (fun t => liftPred (fun _ => true) t = true) qFuel1 := fun v => by
             have ht0 := hTotBnd; rw [hExecA, simulateQ_bind, simulateQ_spec_query] at ht0
             simp only [restrictAnsAt] at ht0; exact fb3aIsQueryBoundP_unif_step ht0 v
-          have hKindV : ∀ v (k : Fin S1.K), IsQueryBoundP (simulateQ (restrictAnsAt (spec := G_in) ans0) (ramExec (spec := G_in) P.w P.p_A T_A (nextA v)))
+          have hKindV : ∀ v (k : Fin S1.K), IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A (nextA v)))
               (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (rem k) := fun v k => by
             have hk0 := hKindBnd k; rw [hExecA, simulateQ_bind, simulateQ_spec_query] at hk0
             simp only [restrictAnsAt] at hk0; exact fb3aIsQueryBoundP_unif_step hk0 v
@@ -2186,7 +2217,7 @@ private theorem fb3aAdvLoop_deq
               (liftM (OracleSpec.query (spec := unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) (.inl (c_A.data.regs s))) :
                 OracleComp (unifSpec + MainSecurity.specAnsAt (keyIndSpec S) ansK) (unifSpec.Range (c_A.data.regs s))) := by
             have h := fb3aSimulateQ_simMPrimShort hPt MP hP hSpqr (W := keyIndSpec S) ansK
-              (liftM (OracleSpec.query (spec := unifSpec + (MPrimGA ℓ Pt + keyIndSpec S)) (.inl (c_A.data.regs s))))
+              (liftM (OracleSpec.query (spec := unifSpec + (WKI ℓ Pt S)) (.inl (c_A.data.regs s))))
             simpa [ansK, restrictAnsAt, simMPrimAdv] using h.symm
           rw [hSimUnif, fb3aObsEval_unif]
           refine DEqS.bind (DEqS.refl _) fun v => ?_
@@ -2201,7 +2232,7 @@ private theorem fb3aAdvLoop_deq
           dsimp only [fb3aStage1Tail] at hMpBnd ⊢; rw [hExecA, map_pure] at hMpBnd ⊢
           dsimp only [fb3aDecOptBool] at hMpBnd ⊢
           rw [hDecY dOut_A, fb3aRunRAMHandleLoop_pure, pure_bind] at hMpBnd ⊢; dsimp only at hMpBnd ⊢
-          let K_rest_fin : Option (List Bool × RAMCfg P.R₁.r) → OracleComp (unifSpec + W₁) Bool := fun o =>
+          let K_rest_fin : Option (List Bool × RAMCfg P.R₁.r) → OComp W₁ Bool := fun o =>
             (match o with | none => pure ([], RAMSnapshot.empty P.R₁.r) | some (out, c') => pure (out, ⟨c'.data, c'.touched⟩)) >>=
               fun q => pure (ws₁.cOut.decodeOut q.1)
           have hUnfoldFin : (evalRAMPhase (spec := W₁) P.w RAMMacros.none P.R₁.finishP P.R₁.tFin snap1 (ws₁.cAOut.encode y) >>=
@@ -2239,13 +2270,13 @@ private theorem fb3aAdvLoop_deq
               hpA hpreA hFitsInA hDecA hKindBnd hInv1 hGqLen hpcQ hRelQ hUnpQ hLenQ hSrcBank hAOutQ hRetQ hTcL htcQ (by omega)
           let tH_R1 := stepFuel P.w P.R₁.tStep P.R₁.tStepK ws₁.game gq
           rw [(dToQ.trans dAdvQ).ramExec_eq]
-          let contA : G_in.Range gq → OracleComp (unifSpec + G_in) Bool := fun a => decA <$>
+          let contA : G_in.Range gq → OComp G_in Bool := fun a => decA <$>
             (let bits := BitCodec.encode (⟨gq, a⟩ : Σ q' : G_in.Domain, G_in.Range q')
              let ws := packBits P.w bits; let cN := advQueryNext P.w c_A ptr len outR outLen bits
              if Fits P.w bits.length ∧ Fits P.w (c_A.data.regs outR + ws.length) ∧ cN.time ≤ T_A then
                ramExec (spec := G_in) P.w P.p_A T_A cN
              else pure none)
-          let K_rest_q : Option (List Bool × RAMCfg P.R₁.r) → OracleComp (unifSpec + W₁) Bool := fun o =>
+          let K_rest_q : Option (List Bool × RAMCfg P.R₁.r) → OComp W₁ Bool := fun o =>
             let (outBits, snap1') := match o with
               | none => ([], RAMSnapshot.empty P.R₁.r)
               | some (out, c') => (out, ⟨c'.data, c'.touched⟩)
@@ -2299,41 +2330,39 @@ private theorem fb3aAdvLoop_deq
 
 end AdvLoopDrivers
 
-set_option maxHeartbeats 800000 in
 /-- Whole-program `SafeFrom` certificate for `P.prog` starting from `ramLoad ... () = some c₀`
 (`bootSeg → r2InitSeg → r1InitSeg → advSeg → advHaltSeg → r1FinSeg → r1HaltSeg → r2FinSeg →
 finalHaltSeg`). -/
 theorem fb3aProg_safe {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     {P : FB3AParams} {G : FB3AGeom P.w P.slotWords}
-    (ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ)
+    (ansB : (WKI ℓ Pt S).Domain → ℕ)
     (hAnsLe : ∀ q, ansB q ≤ ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (fun _ : KeyIndQuery S => 2 ^ 20) q)
     {ans0 : G_in.Domain → ℕ} {ι_T₁ : Type} {T₁ : OracleSpec ι_T₁}
-    {ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool}
+    {ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool}
     {S_R1 S_R2 : ℕ}
     {S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁}
     (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
     {noHkdf : Bool}
-    (hOnlyBhInit : noHkdf = true →
-      RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) P.w
+    (hOnlyBhInit : noHkdf = true → RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) P.w
         (fun _ bs => match bs with | false :: _ => False | _ => True)
-        P.R₁.initP P.R₁.tInit (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ))
+        P.R₁.initP P.R₁.tInit (AnsBH ℓ Pt S)
         (RAMSnapshot.empty P.R₁.r) (BitCodec.encode ()))
     (hOnlyBhHandle : noHkdf = true →
       ∀ (qRem' : ℕ) (rem : Fin S1.K → ℕ) (snap : RAMSnapshot P.R₁.r) (gq : G_in.Domain),
         S1.Inv_loop (qRem' + 1) rem snap → 0 < rem (S1.kindOf gq) → (BitCodec.encode gq).length ≤ P.n0 →
-        RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) P.w
+        RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) P.w
           (fun _ bs => match bs with | false :: _ => False | _ => True)
           P.R₁.handleP (stepFuel P.w P.R₁.tStep P.R₁.tStepK ws₁.game gq)
-          (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)) snap (BitCodec.encode gq))
+          (AnsBH ℓ Pt S) snap (BitCodec.encode gq))
     (hOnlyBhFin : noHkdf = true →
       ∀ (qRem : ℕ) (rem : Fin S1.K → ℕ) (snap : RAMSnapshot P.R₁.r) (bOut : Bool),
         S1.Inv_loop qRem rem snap →
-        RAMPhaseCanonQueriesWhere (MPrimGA ℓ Pt + BhGA S ℓ) P.w
+        RAMPhaseCanonQueriesWhere (WBH ℓ Pt S) P.w
           (fun _ bs => match bs with | false :: _ => False | _ => True)
           P.R₁.finishP P.R₁.tFin
-          (ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) (bhAnsBudgetTight S ℓ)) snap (BitCodec.encode bOut))
+          (AnsBH ℓ Pt S) snap (BitCodec.encode bOut))
     {T_A Q_A S_A T_R2_tot W_R2_tot maxTime_L : ℕ}
     (hKindChain : KindChainWithin (Pt := Pt) S ℓ P.w P.nIO P.qTot_bh_cap P.cnt0_cap P.cnt1_cap
       S_R2 T_R2_tot P.c_R2_cap W_R2_tot P.R₂)
@@ -2341,14 +2370,12 @@ theorem fb3aProg_safe {ι_in : Type} {G_in : OracleSpec ι_in}
       KindNoHkdfChain S ℓ P.w P.nIO P.qTot_bh_cap P.cnt0_cap P.cnt1_cap ansB P.R₂)
     {c_A0 : RAMCfg P.r_A}
     (hLoadA0 : ramLoad P.w (RAMSnapshot.empty P.r_A) (BitCodec.encode ()) = some c_A0)
-    (hHaltsA0 : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
-      (fun s => ∀ a ∈ s, a < bankSz P.w)
+    (hHaltsA0 : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < bankSz P.w)
       (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) T_A c_A0)
     (hCanonA0 : ramCanonQueriesWhere G_in P.w
       (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
       P.p_A T_A ans0 T_A c_A0)
-    (hKindBnd0 : ∀ k : Fin S1.K, IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    (hKindBnd0 : ∀ k : Fin S1.K, IsQueryBoundP (SimAns G_in ans0
         (ramExec (spec := G_in) P.w P.p_A T_A c_A0))
       (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (S1.counts k))
     (hTime : T_A + fb3aStepGlueA P.n0 P.nAns0 P.w * P.qFuel1 +
@@ -2362,9 +2389,8 @@ theorem fb3aProg_safe {ι_in : Type} {G_in : OracleSpec ι_in}
     hCnt0B, hCnt1B, hEmb1B, hAdvRegB, htIDecl, htILe, hcILe, hwILe, hLoad20, hc20t, hF20, hRel20,
     hHI2, hCan2, hCnt2, hWds2⟩ :=
     fb3aProg_boot_prep E ansB hAnsLe (maxTime_L := maxTime_L) hKindChain hLoad₀ (by omega)
-  have hNoInitExec : noHkdf = true → NoMPrimHkdfFree
-      (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S) ansB)
-        (ramExec (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w P.R₂.initP tI c_R2_0)) := fun hNH => by
+  have hNoInitExec : noHkdf = true → NoMPrimHkdfFree (SimAns (WKI ℓ Pt S) ansB
+        (ramExec (spec := WKI ℓ Pt S) P.w P.R₂.initP tI c_R2_0)) := fun hNH => by
     have h1 := (hNoChain hNH).1
     rwa [fb3aSimulateQ_evalRAMPhase_eq_ramExec hLoad20 htIDecl hHI2, noMPrimHkdfFree_map_iff] at h1
   obtain ⟨_, _, _, _, hR2InitP, _⟩ := P.prog_segments
@@ -2377,8 +2403,8 @@ theorem fb3aProg_safe {ι_in : Type} {G_in : OracleSpec ι_in}
       have hNoLoop2_0 : noHkdf = true →
           KindNoHkdfLoop S ℓ P.w P.nIO ansB P.R₂ P.qTot_bh_cap P.cnt0_cap P.cnt1_cap ⟨c_R2_end.data, c_R2_end.touched⟩ := fun hNH => by
         have hMemEval20 : (out_R2, (⟨c_R2_end.data, c_R2_end.touched⟩ : RAMSnapshot P.R₂.r)) ∈
-            support (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S) ansB)
-              (evalRAMPhase (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w RAMMacros.none P.R₂.initP
+            support (SimAns (WKI ℓ Pt S) ansB
+              (evalRAMPhase (spec := WKI ℓ Pt S) P.w RAMMacros.none P.R₂.initP
                 P.R₂.tInit (RAMSnapshot.empty P.R₂.r) (BitCodec.encode ()))) := by
           rw [fb3aSimulateQ_evalRAMPhase_eq_ramExec hLoad20 htIDecl hHI2, support_map, Set.mem_image]
           exact ⟨some (out_R2, c_R2_end), hMem20, rfl⟩
@@ -2410,12 +2436,11 @@ theorem fb3aProg_safe {ι_in : Type} {G_in : OracleSpec ι_in}
             hRelAdv0 hpcAdv0' hEx.hTc
             (by dsimp only at htR10 hCap1Le; rw [hc10t] at *; rw [hc20t, htB] at htR10; rw [hcA0t]; omega)
 
-set_option maxHeartbeats 800000 in
 /-- Whole-program observational `deqOnAnsAt` theorem for `P.prog`, equating
 `simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) (evalOracleRAM P.w RAMMacros.none P.prog false maxTime_L ())`
 with `fb3aObsInitComp >>= StateT(fb3aObsLiftImpl) (simMPrimAdv (R₁.evalKernel A_ram)) >>= fb3aObsFinComp`! -/
 theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    [BitCodec G_in.Domain] [BitPair G_in]
     {S : Setup} {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     {P : FB3AParams} {G : FB3AGeom P.w P.slotWords}
@@ -2423,7 +2448,7 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
     (MP : ModelPrimBundle ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP.P)
     (hSpqr : SpqrOutBounded MP.P)
     {ans0 : G_in.Domain → ℕ} {ι_T₁ : Type} {T₁ : OracleSpec ι_T₁}
-    {ws₁ : TransducerWireSpec G_in (MPrimGA ℓ Pt + BhGA S ℓ) T₁ Unit Unit Bool Bool}
+    {ws₁ : TransducerWireSpec G_in (WBH ℓ Pt S) T₁ Unit Unit Bool Bool}
     {S_R1 S_R2 : ℕ}
     {S1 : FB3AStage1Spec S ℓ Pt P.w P.n0 ans0 P.nIO P.qFuel1 S_R1 ws₁ P.R₁}
     (E : FB3AProgEnv P G ans0 ws₁ S_R1 S_R2 S1)
@@ -2434,22 +2459,17 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
     (hObsChain : KindObsChain S ℓ MP P.w P.nIO P.qTot_bh_cap P.cnt0_cap P.cnt1_cap P.R₂)
     {c_A0 : RAMCfg P.r_A}
     (hLoadA0 : ramLoad P.w (RAMSnapshot.empty P.r_A) (BitCodec.encode ()) = some c_A0)
-    (hHaltsA0 : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0
-      (fun s => ∀ a ∈ s, a < bankSz P.w)
+    (hHaltsA0 : ramRunHaltsAt G_in P.w P.p_A T_A Q_A S_A ans0 (fun s => ∀ a ∈ s, a < bankSz P.w)
       (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) T_A c_A0)
     (hCanonA0 : ramCanonQueriesWhere G_in P.w
       (fun rawLen bs => rawLen ≤ P.n0 ∧ ∃ gq : G_in.Domain, bs = BitCodec.encode gq)
       P.p_A T_A ans0 T_A c_A0)
-    (hTotBnd0 : IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := G_in) ans0)
-        (ramExec (spec := G_in) P.w P.p_A T_A c_A0))
+    (hTotBnd0 : IsQueryBoundP (SimAns G_in ans0 (ramExec (spec := G_in) P.w P.p_A T_A c_A0))
       (fun t => liftPred (fun _ => true) t = true) P.qFuel1)
-    (hKindBnd0 : ∀ k : Fin S1.K, IsQueryBoundP
-      (simulateQ (restrictAnsAt (spec := G_in) ans0)
+    (hKindBnd0 : ∀ k : Fin S1.K, IsQueryBoundP (SimAns G_in ans0
         (ramExec (spec := G_in) P.w P.p_A T_A c_A0))
       (fun t => liftPred (fun gq => decide (S1.kindOf gq = k)) t = true) (S1.counts k))
-    (hMpKernel : IsQueryBoundP
-      (simulateQ (restrictHonest (fb3aHonestW P.w S ℓ Pt))
+    (hMpKernel : IsQueryBoundP (simulateQ (restrictHonest (fb3aHonestW P.w S ℓ Pt))
         (P.R₁.evalKernel P.w RAMMacros.none ws₁
           (fun _ => evalOracleRAM P.w RAMMacros.none P.p_A dOut_A T_A ()) () P.qFuel1))
       (fun t => liftPred (clsPredTwoSum 0) t = true) P.c_R1_cap)
@@ -2457,9 +2477,9 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
       2 * (P.R₁.tInit + (∑ k : Fin S1.K, S1.counts k * S1.stepMax k) + P.R₁.tFin) +
       fb3aStepGlueR1Mp * P.c_R1_cap + fb3aStepGlueBh P.nIO P.nAns1 * P.qTot_bh_cap +
       22 * P.nIO + 2 * T_R2_tot + 12 * P.c_R2_cap + 140 * P.q_tot_cap + 450 ≤ maxTime_L) :
-    let A_ram : Unit → OracleComp (unifSpec + G_in) Bool :=
+    let A_ram : Unit → OComp G_in Bool :=
       fun _ => evalOracleRAM P.w RAMMacros.none P.p_A dOut_A T_A ()
-    let B₁ : OracleComp (unifSpec + BhGA S ℓ) Bool :=
+    let B₁ : OComp (BhGA S ℓ) Bool :=
       simulateQ (simMPrimAdv ℓ Pt MP (BhGA S ℓ))
         (P.R₁.evalKernel P.w RAMMacros.none ws₁ A_ram () P.qFuel1)
     deqOnAnsAt (spec := keyIndSpec S) (keyIndAnsBudget S)
@@ -2468,8 +2488,8 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
       (fb3aObsInitComp P S MP >>= fun st₀ =>
         ((simulateQ (fb3aObsLiftImpl P MP) B₁).run st₀) >>= fb3aObsFinComp P S MP) := by
   intro A_ram B₁
-  let W₁ := MPrimGA ℓ Pt + BhGA S ℓ; let ansK := keyIndAnsBudget S
-  let ansB : (MPrimGA ℓ Pt + keyIndSpec S).Domain → ℕ :=
+  let W₁ := WBH ℓ Pt S; let ansK := keyIndAnsBudget S
+  let ansB : (WKI ℓ Pt S).Domain → ℕ :=
     ansBudgetSum (mprimAnsBudget ℓ (Pt := Pt)) ansK
   let caps₀ : SixCaps :=
     (P.c_R2_cap, P.q_ro_cap, P.q_send_cap, P.q_recv_cap, P.q_on_cap, P.q_tot_cap)
@@ -2500,9 +2520,8 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
     fun out_R2 c_R2_end c_r1_0 caps₁ hMemS hpcR10 hLoop2_0 hFS2_0 hRel2_0 _ _ hCap1Le htR10 hTcR10
         hMemOutR10 hPresR10 => by
       have hMemCap : some ((out_R2, (⟨c_R2_end.data, c_R2_end.touched⟩ : RAMSnapshot P.R₂.r)), caps₁) ∈
-          support (simulateQ (restrictAnsAt (spec := keyIndSpec S) ansK)
-            (fb3aRunPhaseCapMP P.n_ki MP
-              (evalRAMPhase (spec := MPrimGA ℓ Pt + keyIndSpec S) P.w RAMMacros.none P.R₂.initP
+          support (SimAns (keyIndSpec S) ansK (fb3aRunPhaseCapMP P.n_ki MP
+              (evalRAMPhase (spec := WKI ℓ Pt S) P.w RAMMacros.none P.R₂.initP
                 P.R₂.tInit (RAMSnapshot.empty P.R₂.r) (BitCodec.encode ())) caps₀)) := by
         rw [fb3aSimulateQ_restrictAnsAt_runPhaseCapMP P.n_ki hPt MP hP hSpqr ansK _ caps₀,
           fb3aSimulateQ_evalRAMPhase_eq_ramExec hLoad20 htIDecl hHI2_ansB, runRestrictedSixCaps_map,
@@ -2521,7 +2540,7 @@ theorem fb3aProg_obs_deq {ι_in : Type} {G_in : OracleSpec ι_in}
       obtain ⟨c_R1_0, hLoad10, hpcR10', hc10t, hF10, hR1InitH, hRel10⟩ :=
         fb3aProg_r1Init_prep E (T_R2_rem := T_R2_tot - tI) (c_R2_rem := P.c_R2_cap - cI)
           (W_R2_rem := W_R2_tot - wI) hmemB hCap1B hBhTotB hCnt0B hCnt1B hEmb1B hpcR10 hRel2_0 hMemOutR10 hPresR10
-      let K_rest_init : Option (List Bool × RAMCfg P.R₁.r) → OracleComp (unifSpec + W₁) Bool :=
+      let K_rest_init : Option (List Bool × RAMCfg P.R₁.r) → OComp W₁ Bool :=
         fun o => fb3aStage1Tail P ws₁ (fb3aDecOptBool dOut_A <$> ramExec (spec := G_in) P.w P.p_A T_A c_A0) P.qFuel1
           (match o with | none => RAMSnapshot.empty P.R₁.r | some (_, c') => ⟨c'.data, c'.touched⟩)
       have hKernEq : P.R₁.evalKernel P.w RAMMacros.none ws₁ A_ram () P.qFuel1 =

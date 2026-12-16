@@ -12,9 +12,9 @@ module
 import Computational.Proofs.E2E.BinaryHarnessCostedRedsV1
 public import Computational.Proofs.SpecLemmas.Game.StatementPq -- proof-setup: allow-public-import
 public import Computational.Proofs.LegacySpec.Reductions.Pqxdh.StatementPqReds
-public import LibsignalBinary.Proofs.SignalSession.PqStep -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.FSAEAD.Lazy -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionSMProofDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 import Computational.Proofs.ReductionDsl.SM.GameCosted
 import VCVio.EvalDist.Monad.Basic
 public import Computational.Proofs.SpecLemmas.Game.BhShallowHelpers -- proof-setup: allow-public-import

@@ -11,9 +11,8 @@ module
 
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder
-import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist
-import ToMathlib.MeasureTheory.DiscreteInstances
+import LibsignalBinary.UntrustedSpecs.Crypto.X25519
+import ToCslib.MeasureTheory.MeasurableSpace.Instances
 import VCVio.EvalDist.Monad.Measure
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -55,30 +54,15 @@ open ReductionDsl (Sig Ty Ops Samplers Iface Comp Expr OpsSizeHonest SampSizeHon
   AtomicUnifBase AtomicGroupOp AtomicPqxdhOp UniformSamplerTag atomicSig atomicSamplers)
 open VerifiedLibraries.Common (p25519 edOrderL fpAdd fpSub fpMul fpNeg fpInv recoverXEven
   leBytesToNat natToLeBytes EdPoint edZero edBasepoint edOnCurve edAdd edNeg edSmul)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.X25519Ref (montToEdwards isCanonicalX25519)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.MontgomeryLadder (
-  x25519Ladder_edToMontU edToMontU_edNeg_of_onCurve)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field (
-  fpNeg_mod_two_of_ne_zero)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards (
-  edOnCurve_x_lt edOnCurve_edZero edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd
-  edOnCurve_edNatSmul edAdd_comm edAdd_assoc edAdd_edZero edZero_edAdd edAdd_edNeg_self
-  edNeg_edZero edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_mul edNatSmul_add
-  edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edNatSmul_edOrderL_edBasepoint)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.PointCodec (
-  leBytesToNat_natToLeBytes_of_lt natToLeBytes_leBytesToNat)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.OrderPrimality (
-  edOrderL_prime edOrderL_odd)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Birational (
-  edToMontU edToMontU_lt edToMontU_edNeg edToMontU_edBasepoint edBasepoint_ne_edZero
-  montToEdwards_some_onCurve montToEdwards_some_ne_edZero montToEdwards_some_edToMontU
-  montToEdwards_edToMontU edNatSmul_edBasepoint_eq_edZero_iff
-  montToEdwards_eq_none_iff_raw montToEdwards_eq_some_iff)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist1 (
-  edToMontU_eq_zero_iff)
-open LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Twist (
-  genE edOnCurve_genE edNatSmul_eight_mul_edOrderL_genE genE_exact_order edOnCurve_exists_genE
-  edOnCurve_eq_of_edToMontU_eq edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (montToEdwards isCanonicalX25519)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (x25519Ladder_edToMontU edToMontU_edNeg_of_onCurve)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (fpNeg_mod_two_of_ne_zero)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOnCurve_x_lt edOnCurve_edZero edOnCurve_edBasepoint edOnCurve_edNeg edOnCurve_edAdd edOnCurve_edNatSmul edAdd_comm edAdd_assoc edAdd_edZero edZero_edAdd edAdd_edNeg_self edNeg_edZero edNatSmul edNatSmul_edZero edNatSmul_one edNatSmul_mul edNatSmul_add edSmul_eq_edNatSmul edOrderL_lt_two_pow_256 edNatSmul_edOrderL_edBasepoint)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (leBytesToNat_natToLeBytes_of_lt natToLeBytes_leBytesToNat)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edOrderL_prime edOrderL_odd)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edToMontU edToMontU_lt edToMontU_edNeg edToMontU_edBasepoint edBasepoint_ne_edZero montToEdwards_some_onCurve montToEdwards_some_ne_edZero montToEdwards_some_edToMontU montToEdwards_edToMontU edNatSmul_edBasepoint_eq_edZero_iff montToEdwards_eq_none_iff_raw montToEdwards_eq_some_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edToMontU_eq_zero_iff)
+open LibsignalBinary.UntrustedSpecs.Crypto.X25519 (genE edOnCurve_genE edNatSmul_eight_mul_edOrderL_genE genE_exact_order edOnCurve_exists_genE edOnCurve_eq_of_edToMontU_eq edNatSmul_gcd_eq_zero edNatSmul_two_eq_zero_iff)
 
 /-! ## 1. Numeric facts and `isX25519SubgroupKey` bridge -/
 

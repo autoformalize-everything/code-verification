@@ -29,6 +29,8 @@ pub(super) struct RecoveredJumpTables {
     pub(super) adr_anchors: BTreeMap<usize, usize>,
     /// `br` byte offset -> deduplicated `(k, tgt_off)` table entries.
     pub(super) jump_tables: BTreeMap<usize, Vec<(u64, usize)>>,
+    /// `br` byte offset -> dense V4 `Arm64SwitchTable` (`idx_loc` + ordered arm target offsets).
+    pub(super) v4_switch_tables: BTreeMap<u64, vdec_arm64::Arm64SwitchTable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -550,12 +552,13 @@ fn materialize_jump_table(
     add_shift: u8,
     add_ext: Option<ExtendType>,
     src: &TargetSrc,
-) -> Option<Vec<(u64, usize)>> {
+) -> Option<(Vec<(u64, usize)>, Vec<u64>)> {
     if add_shift >= 64 || anchor_off >= bytes_len || anchor_off % 4 != 0 {
         return None;
     }
     let mut seen_k = BTreeSet::new();
     let mut cases = Vec::new();
+    let mut dense = Vec::new();
     match src {
         TargetSrc::FromTable {
             target,
@@ -604,6 +607,7 @@ fn materialize_jump_table(
                 if tgt_u64 >= bytes_len as u64 || tgt_u64 % 4 != 0 {
                     return None;
                 }
+                dense.push(tgt_u64);
                 if seen_k.insert(k) {
                     cases.push((k, tgt_u64 as usize));
                 }
@@ -630,13 +634,18 @@ fn materialize_jump_table(
                 if tgt_u64 >= bytes_len as u64 || tgt_u64 % 4 != 0 {
                     return None;
                 }
+                dense.push(tgt_u64);
                 if seen_k.insert(k) {
                     cases.push((k, tgt_u64 as usize));
                 }
             }
         }
     }
-    if cases.is_empty() { None } else { Some(cases) }
+    if cases.is_empty() {
+        None
+    } else {
+        Some((cases, dense))
+    }
 }
 
 fn step_jt_inst(
@@ -1420,8 +1429,17 @@ pub(super) fn recover_jump_tables(
     reloc_map: &BTreeMap<usize, &ParsedReloc>,
     rodata: &RodataStore,
 ) -> RecoveredJumpTables {
+    recover_jump_tables_at(bytes, 0, reloc_map, rodata)
+}
+
+pub(super) fn recover_jump_tables_at(
+    bytes: &[u8],
+    entry_off: usize,
+    reloc_map: &BTreeMap<usize, &ParsedReloc>,
+    rodata: &RodataStore,
+) -> RecoveredJumpTables {
     let n = bytes.len();
-    if n == 0 || n % 4 != 0 {
+    if n == 0 || n % 4 != 0 || entry_off >= n || entry_off % 4 != 0 {
         return RecoveredJumpTables::default();
     }
     let word_at =
@@ -1473,7 +1491,10 @@ pub(super) fn recover_jump_tables(
     // Fixpoint loop so jump tables nested inside arms of an outer jump table are also discovered.
     for _pass in 0..8 {
         // 1. Partition into preliminary basic blocks (including already-discovered JT targets).
-        let mut leaders = BTreeSet::from([0usize]);
+        let mut leaders = BTreeSet::from([entry_off]);
+        if entry_off != 0 {
+            leaders.insert(0usize);
+        }
         for cases in recovered.jump_tables.values() {
             for &(_, tgt) in cases {
                 if tgt < n && tgt % 4 == 0 {
@@ -1524,7 +1545,9 @@ pub(super) fn recover_jump_tables(
 
         // 2. Forward dataflow with conditional-branch range refinement.
         let mut in_states: Vec<Option<JtState>> = vec![None; nb];
-        in_states[0] = Some(JtState::entry());
+        if let Some(&entry_bid) = off_to_bid.get(&entry_off) {
+            in_states[entry_bid] = Some(JtState::entry());
+        }
 
         let mut iter_guard = 0usize;
         let max_iters = (nb * 8).max(32);
@@ -1774,7 +1797,7 @@ pub(super) fn recover_jump_tables(
                             } = st.get_val(rn).clone()
                             {
                                 if !reloc_map.contains_key(&adr_off) {
-                                    if let Some(cases) = materialize_jump_table(
+                                    if let Some((cases, dense)) = materialize_jump_table(
                                         n,
                                         rodata,
                                         &rodata_reloc_offsets,
@@ -1783,6 +1806,17 @@ pub(super) fn recover_jump_tables(
                                         add_ext,
                                         &src,
                                     ) {
+                                        if let Some(idx_loc) = find_switch_idx_loc(
+                                            &insts, b_start, off, rn, adr_off, &src,
+                                        ) {
+                                            recovered.v4_switch_tables.insert(
+                                                off as u64,
+                                                vdec_arm64::Arm64SwitchTable {
+                                                    idx_loc,
+                                                    arms: dense,
+                                                },
+                                            );
+                                        }
                                         recovered.adr_anchors.insert(adr_off, anchor_off);
                                         recovered.jump_tables.insert(off, cases);
                                         found_new = true;
@@ -1802,6 +1836,305 @@ pub(super) fn recover_jump_tables(
     }
 
     recovered
+}
+
+/// Recover dense V4 switch tables (`br` byte offset -> `Arm64SwitchTable`) starting at `entry_off`
+/// for `arm64-decompile --v4`.
+pub fn recover_v4_jump_tables_at(
+    bytes: &[u8],
+    entry_off: usize,
+    reloc_map: &BTreeMap<usize, &ParsedReloc>,
+    rodata: &RodataStore,
+) -> BTreeMap<u64, vdec_arm64::Arm64SwitchTable> {
+    recover_jump_tables_at(bytes, entry_off, reloc_map, rodata).v4_switch_tables
+}
+
+/// Recover dense V4 switch tables (`br` byte offset -> `Arm64SwitchTable`) starting at offset `0`.
+pub fn recover_v4_jump_tables(
+    bytes: &[u8],
+    reloc_map: &BTreeMap<usize, &ParsedReloc>,
+    rodata: &RodataStore,
+) -> BTreeMap<u64, vdec_arm64::Arm64SwitchTable> {
+    recover_v4_jump_tables_at(bytes, 0, reloc_map, rodata)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SwitchTraceStage {
+    /// Tracing backwards from `br_reg` to the `add` combining the `adr` code anchor and offset/index.
+    TargetAdd(Reg),
+    /// Tracing backwards from the loaded table-offset register to the `ldr` reading `.rodata`.
+    TableLoad(Reg),
+    /// Tracing backwards from an indexed `.rodata` pointer register to its `add base, idx` computation.
+    IndexedPtr(Reg),
+}
+
+fn find_switch_idx_loc(
+    insts: &[Option<Instr>],
+    b_start: usize,
+    br_off: usize,
+    br_reg: Reg,
+    adr_off: usize,
+    src: &TargetSrc,
+) -> Option<vdec_arm64::Arm64Loc> {
+    let anchor_reg = insts
+        .get(adr_off / 4)
+        .and_then(|o| *o)
+        .and_then(|i| match i {
+            Instr::Adr { is_page: false, rd, .. } => Some(rd),
+            _ => None,
+        });
+
+    let mut written: BTreeSet<u8> = BTreeSet::new();
+    let mut stage = SwitchTraceStage::TargetAdd(br_reg);
+    let mut cur = br_off;
+
+    while cur > b_start {
+        cur -= 4;
+        let Some(inst) = insts[cur / 4] else {
+            break;
+        };
+
+        // Determine whether this instruction defines the register currently being traced.
+        match stage {
+            SwitchTraceStage::TargetAdd(tgt_reg) => {
+                if let Some(copy_src) = simple_gpr_copy_src(inst, tgt_reg) {
+                    stage = SwitchTraceStage::TargetAdd(copy_src);
+                } else if let Some((rd, rn, rm)) = add_reg_operands(inst)
+                    && rd == tgt_reg
+                {
+                    let off_reg = if Some(rn) == anchor_reg {
+                        rm
+                    } else if Some(rm) == anchor_reg {
+                        rn
+                    } else {
+                        rm
+                    };
+                    match src {
+                        TargetSrc::InlineIdx { .. } => {
+                            if let Reg::Gpr(idx_r) = off_reg
+                                && rd != Reg::Gpr(idx_r)
+                                && !written.contains(&idx_r)
+                            {
+                                return Some(vdec_arm64::Arm64Loc::X(idx_r));
+                            }
+                            return None;
+                        }
+                        TargetSrc::FromTable { .. } => {
+                            stage = SwitchTraceStage::TableLoad(off_reg);
+                        }
+                    }
+                } else if writes_reg(inst, tgt_reg) {
+                    return None;
+                }
+            }
+            SwitchTraceStage::TableLoad(load_reg) => {
+                if let Some(copy_src) = simple_gpr_copy_src(inst, load_reg) {
+                    stage = SwitchTraceStage::TableLoad(copy_src);
+                } else if let Instr::Ldr { rt, addr, .. } = inst
+                    && rt == load_reg
+                {
+                    match addr {
+                        AddrMode::RegOffset(_, Reg::Gpr(idx_r), _, _) => {
+                            if rt != Reg::Gpr(idx_r) && !written.contains(&idx_r) {
+                                return Some(vdec_arm64::Arm64Loc::X(idx_r));
+                            }
+                            return None;
+                        }
+                        AddrMode::Offset(base, 0) | AddrMode::UnscaledOffset(base, 0) => {
+                            stage = SwitchTraceStage::IndexedPtr(base);
+                        }
+                        _ => return None,
+                    }
+                } else if writes_reg(inst, load_reg) {
+                    return None;
+                }
+            }
+            SwitchTraceStage::IndexedPtr(ptr_reg) => {
+                if let Some(copy_src) = simple_gpr_copy_src(inst, ptr_reg) {
+                    stage = SwitchTraceStage::IndexedPtr(copy_src);
+                } else if let Some((rd, _rn, rm)) = add_reg_operands(inst)
+                    && rd == ptr_reg
+                {
+                    if let Reg::Gpr(idx_r) = rm
+                        && rd != Reg::Gpr(idx_r)
+                        && !written.contains(&idx_r)
+                    {
+                        return Some(vdec_arm64::Arm64Loc::X(idx_r));
+                    }
+                    return None;
+                } else if writes_reg(inst, ptr_reg) {
+                    return None;
+                }
+            }
+        }
+
+        record_written_gprs(inst, &mut written);
+    }
+    None
+}
+
+fn add_reg_operands(inst: Instr) -> Option<(Reg, Reg, Reg)> {
+    match inst {
+        Instr::AddSubShift {
+            op: AddSubOp::ADD | AddSubOp::ADDS,
+            rd,
+            rn,
+            rm,
+            ..
+        }
+        | Instr::AddSubExt {
+            op: AddSubOp::ADD | AddSubOp::ADDS,
+            rd,
+            rn,
+            rm,
+            ..
+        } => Some((rd, rn, rm)),
+        _ => None,
+    }
+}
+
+fn simple_gpr_copy_src(inst: Instr, dst: Reg) -> Option<Reg> {
+    match inst {
+        Instr::LogicalShift {
+            op: LogicalOp::ORR,
+            rd,
+            rn: Reg::Xzr,
+            rm,
+            amt: 0,
+            ..
+        } if rd == dst => Some(rm),
+        Instr::AddSubImm {
+            op: AddSubOp::ADD,
+            rd,
+            rn,
+            imm12: 0,
+            ..
+        } if rd == dst => Some(rn),
+        _ => None,
+    }
+}
+
+fn writes_reg(inst: Instr, target: Reg) -> bool {
+    let Reg::Gpr(t) = target else {
+        return false;
+    };
+    let mut s = BTreeSet::new();
+    record_written_gprs(inst, &mut s);
+    s.contains(&t)
+}
+
+fn record_addr_wb_gpr(addr: AddrMode, written: &mut BTreeSet<u8>) {
+    match addr {
+        AddrMode::PreIndex(Reg::Gpr(rn), _) | AddrMode::PostIndex(Reg::Gpr(rn), _) => {
+            written.insert(rn);
+        }
+        _ => {}
+    }
+}
+
+fn record_written_gprs(inst: Instr, written: &mut BTreeSet<u8>) {
+    let mut push = |r: Reg| {
+        if let Reg::Gpr(g) = r {
+            written.insert(g);
+        }
+    };
+    match inst {
+        Instr::Adr { rd, .. }
+        | Instr::AddSubImm { rd, .. }
+        | Instr::AddSubShift { rd, .. }
+        | Instr::AddSubExt { rd, .. }
+        | Instr::AddSubCarry { rd, .. }
+        | Instr::LogicalImm { rd, .. }
+        | Instr::LogicalShift { rd, .. }
+        | Instr::MoveWide { rd, .. }
+        | Instr::Bitfield { rd, .. }
+        | Instr::Extr { rd, .. }
+        | Instr::CondSelect { rd, .. }
+        | Instr::DataProc1 { rd, .. }
+        | Instr::DataProc2 { rd, .. }
+        | Instr::DataProc3 { rd, .. } => push(rd),
+        Instr::Ldr { rt, addr, .. } => {
+            push(rt);
+            record_addr_wb_gpr(addr, written);
+        }
+        Instr::Str { addr, .. } | Instr::Stp { addr, .. } => {
+            record_addr_wb_gpr(addr, written);
+        }
+        Instr::Ldp { rt1, rt2, addr, .. } => {
+            push(rt1);
+            push(rt2);
+            record_addr_wb_gpr(addr, written);
+        }
+        Instr::LdrSimd { addr, .. }
+        | Instr::StrSimd { addr, .. }
+        | Instr::LdpSimd { addr, .. }
+        | Instr::StpSimd { addr, .. } => {
+            record_addr_wb_gpr(addr, written);
+        }
+        Instr::LdarStlr {
+            is_load: true, rt, ..
+        }
+        | Instr::Ldapr { rt, .. }
+        | Instr::Ldxr { rt, .. }
+        | Instr::AtomicRmw { rt, .. } => push(rt),
+        Instr::Stxr { rs, .. } | Instr::Cas { rs, .. } => push(rs),
+        Instr::St1SinglePost { rn, .. } => push(rn),
+        Instr::SimdLdSt1Single { post_idx, rn, .. }
+        | Instr::SimdLdStSingle { post_idx, rn, .. }
+        | Instr::SimdLdSt1Multi { post_idx, rn, .. }
+        | Instr::SimdLdStMulti { post_idx, rn, .. }
+        | Instr::SimdLd1r { post_idx, rn, .. }
+        | Instr::SimdLd4r { post_idx, rn, .. } => {
+            if post_idx {
+                push(rn);
+            }
+        }
+        Instr::FmovGprVec { opcode, rd, .. } => {
+            if matches!(opcode, 0 | 1 | 4 | 5 | 6) && rd < 31 {
+                written.insert(rd);
+            }
+        }
+        Instr::SimdInsDup {
+            op: false,
+            imm4,
+            rd,
+            ..
+        } => {
+            if matches!(imm4, 0b0101 | 0b0111) && rd < 31 {
+                written.insert(rd);
+            }
+        }
+        Instr::Bl(_) | Instr::Blr(_) => {
+            written.extend(0..=30);
+        }
+        Instr::Nop
+        | Instr::CondCompareReg { .. }
+        | Instr::CondCompareImm { .. }
+        | Instr::Prfm { .. }
+        | Instr::PrfmLit { .. }
+        | Instr::SimdImmShift { .. }
+        | Instr::SimdInsDup { op: true, .. }
+        | Instr::SimdThreeSame { .. }
+        | Instr::SimdTwoRegMisc { .. }
+        | Instr::SimdAcrossLanes { .. }
+        | Instr::SimdPermute { .. }
+        | Instr::SimdExt { .. }
+        | Instr::SimdTbl { .. }
+        | Instr::SimdAddpScalar { .. }
+        | Instr::SimdDupScalar { .. }
+        | Instr::SimdShlScalar { .. }
+        | Instr::SimdPmull { .. }
+        | Instr::SimdThreeDiff { .. }
+        | Instr::Hint { .. }
+        | Instr::Barrier { .. }
+        | Instr::LdarStlr { is_load: false, .. }
+        | Instr::Ret(_)
+        | Instr::Br(_)
+        | Instr::B(_)
+        | Instr::BCond(_, _)
+        | Instr::Cbz { .. }
+        | Instr::Tbz { .. } => {}
+    }
 }
 
 #[cfg(test)]
@@ -2041,5 +2374,159 @@ mod tests {
             Some(&vec![(0, 0x1c), (1, 0x20), (2, 0x24), (3, 0x28)]),
             "exact-sized .rodata enum jump table should recover using table.len() bound"
         );
+    }
+
+    #[test]
+    fn v4_switch_rejects_self_overwriting_load_and_inline_add() {
+        // 1. Self-overwriting `FromTable` load: `ldrb w8, [x9, x8]; add x12, x12, x8, lsl #2; br x12`.
+        let load_overwrite: &[u32] = &[
+            0x3940_0008, // 0x00: ldrb w8, [x0]
+            0x9000_0009, // 0x04: adrp x9, #0 (reloc)
+            0x9100_0129, // 0x08: add x9, x9, #0 (reloc)
+            0x1000_008c, // 0x0c: adr x12, +16 -> 0x1c
+            0x3868_6928, // 0x10: ldrb w8, [x9, x8]  (clobbers selector x8)
+            0x8b08_098c, // 0x14: add x12, x12, x8, lsl #2
+            0xd61f_0180, // 0x18: br x12
+            0xd65f_03c0, // 0x1c: ret
+            0xd65f_03c0, // 0x20: ret
+            0xd65f_03c0, // 0x24: ret
+            0xd65f_03c0, // 0x28: ret
+        ];
+        let relocs = make_rodata_relocs(0x04, 0x08, "jt_self_ow");
+        let reloc_map: BTreeMap<usize, &ParsedReloc> =
+            relocs.iter().map(|r| (r.offset, r)).collect();
+        let mut rodata = RodataStore::default();
+        rodata.insert_rodata("jt_self_ow", vec![0, 1, 2, 3]);
+        let rec = recover_jump_tables(&words_to_bytes(load_overwrite), &reloc_map, &rodata);
+        assert!(rec.jump_tables.contains_key(&0x18));
+        assert!(
+            rec.v4_switch_tables.is_empty(),
+            "self-overwriting table load must not emit a V4 switch table: {:?}",
+            rec.v4_switch_tables
+        );
+
+        // 2. Self-overwriting `InlineIdx` add: `add x9, x12, x9, lsl #3; br x9`.
+        let inline_overwrite: &[u32] = &[
+            0xf100_093f, // 0x00: cmp x9, #2
+            0x5400_0148, // 0x04: b.hi +0x28 (-> 0x2c)
+            0x1000_006c, // 0x08: adr x12, +0x0c (-> 0x14)
+            0x8b09_0d89, // 0x0c: add x9, x12, x9, lsl #3 (clobbers selector x9)
+            0xd61f_0120, // 0x10: br x9
+            0xd280_0140, // 0x14: mov x0, #10
+            0xd65f_03c0, // 0x18: ret
+            0xd280_0280, // 0x1c: mov x0, #20
+            0xd65f_03c0, // 0x20: ret
+            0xd280_03c0, // 0x24: mov x0, #30
+            0xd65f_03c0, // 0x28: ret
+            0xd280_0000, // 0x2c: mov x0, #0
+            0xd65f_03c0, // 0x30: ret
+        ];
+        let rec2 = recover_jump_tables(
+            &words_to_bytes(inline_overwrite),
+            &BTreeMap::new(),
+            &RodataStore::default(),
+        );
+        assert!(rec2.jump_tables.contains_key(&0x10));
+        assert!(
+            rec2.v4_switch_tables.is_empty(),
+            "self-overwriting inline add must not emit a V4 switch table: {:?}",
+            rec2.v4_switch_tables
+        );
+    }
+
+    #[test]
+    fn v4_switch_ignores_unrelated_indexed_load_and_tracks_ldp_and_writeback_clobbers() {
+        let relocs = make_rodata_relocs(0x04, 0x08, "jt_defuse_tbl");
+        let reloc_map: BTreeMap<usize, &ParsedReloc> =
+            relocs.iter().map(|r| (r.offset, r)).collect();
+        let mut rodata = RodataStore::default();
+        rodata.insert_rodata("jt_defuse_tbl", vec![0, 1, 2, 3]);
+
+        // 1. Unrelated indexed load `ldrb w14, [x1, x2]` between table load and `add` must be ignored.
+        let with_unrelated: &[u32] = &[
+            0x3940_0008, // 0x00: ldrb w8, [x0]
+            0x9000_0009, // 0x04: adrp x9, #0 (reloc)
+            0x9100_0129, // 0x08: add x9, x9, #0 (reloc)
+            0x1000_00ac, // 0x0c: adr x12, +20 -> 0x20
+            0x3868_692d, // 0x10: ldrb w13, [x9, x8]
+            0x3862_682e, // 0x14: ldrb w14, [x1, x2] (unrelated)
+            0x8b0d_098c, // 0x18: add x12, x12, x13, lsl #2
+            0xd61f_0180, // 0x1c: br x12
+            0xd65f_03c0, // 0x20: ret
+            0xd65f_03c0, // 0x24: ret
+            0xd65f_03c0, // 0x28: ret
+            0xd65f_03c0, // 0x2c: ret
+        ];
+        let rec = recover_jump_tables(&words_to_bytes(with_unrelated), &reloc_map, &rodata);
+        let sw = rec
+            .v4_switch_tables
+            .get(&0x1c)
+            .expect("expected V4 switch table");
+        assert_eq!(sw.idx_loc, vdec_arm64::Arm64Loc::X(8));
+
+        // 2. `ldp x7, x8, [x0]` clobbering `x8` between table load and `br` must suppress V4 switch.
+        let with_ldp_clobber: &[u32] = &[
+            0x3940_0008, // 0x00: ldrb w8, [x0]
+            0x9000_0009, // 0x04: adrp x9, #0 (reloc)
+            0x9100_0129, // 0x08: add x9, x9, #0 (reloc)
+            0x1000_00ac, // 0x0c: adr x12, +20 -> 0x20
+            0x3868_692d, // 0x10: ldrb w13, [x9, x8]
+            0xa940_2007, // 0x14: ldp x7, x8, [x0] (clobbers x8)
+            0x8b0d_098c, // 0x18: add x12, x12, x13, lsl #2
+            0xd61f_0180, // 0x1c: br x12
+            0xd65f_03c0, // 0x20: ret
+            0xd65f_03c0, // 0x24: ret
+            0xd65f_03c0, // 0x28: ret
+            0xd65f_03c0, // 0x2c: ret
+        ];
+        let rec_ldp = recover_jump_tables(&words_to_bytes(with_ldp_clobber), &reloc_map, &rodata);
+        assert!(rec_ldp.v4_switch_tables.is_empty());
+
+        // 3. Post-index writeback `ldr x14, [x8], #8` clobbering `x8` must suppress V4 switch.
+        let with_wb_clobber: &[u32] = &[
+            0x3940_0008, // 0x00: ldrb w8, [x0]
+            0x9000_0009, // 0x04: adrp x9, #0 (reloc)
+            0x9100_0129, // 0x08: add x9, x9, #0 (reloc)
+            0x1000_00ac, // 0x0c: adr x12, +20 -> 0x20
+            0x3868_692d, // 0x10: ldrb w13, [x9, x8]
+            0xf840_850e, // 0x14: ldr x14, [x8], #8 (post-index writeback clobbers x8)
+            0x8b0d_098c, // 0x18: add x12, x12, x13, lsl #2
+            0xd61f_0180, // 0x1c: br x12
+            0xd65f_03c0, // 0x20: ret
+            0xd65f_03c0, // 0x24: ret
+            0xd65f_03c0, // 0x28: ret
+            0xd65f_03c0, // 0x2c: ret
+        ];
+        let rec_wb = recover_jump_tables(&words_to_bytes(with_wb_clobber), &reloc_map, &rodata);
+        assert!(rec_wb.v4_switch_tables.is_empty());
+    }
+
+    #[test]
+    fn v4_switch_recovers_from_nonzero_entry_offset() {
+        // Offset 0x00 is `ret`, so the switch starting at 0x04 is only reachable with `entry_off = 4`.
+        let words: &[u32] = &[
+            0xd65f_03c0, // 0x00: ret (unrelated stub)
+            0xf100_081f, // 0x04: cmp x0, #2
+            0x5400_0148, // 0x08: b.hi +0x28 (-> 0x30)
+            0x1000_0069, // 0x0c: adr x9, +0x0c (-> 0x18)
+            0x8b00_0d29, // 0x10: add x9, x9, x0, lsl #3
+            0xd61f_0120, // 0x14: br x9
+            0xd280_0140, // 0x18: mov x0, #10
+            0xd65f_03c0, // 0x1c: ret
+            0xd280_0280, // 0x20: mov x0, #20
+            0xd65f_03c0, // 0x24: ret
+            0xd280_03c0, // 0x28: mov x0, #30
+            0xd65f_03c0, // 0x2c: ret
+            0xd280_0000, // 0x30: mov x0, #0
+            0xd65f_03c0, // 0x34: ret
+        ];
+        let bytes = words_to_bytes(words);
+        let at_zero = recover_v4_jump_tables(&bytes, &BTreeMap::new(), &RodataStore::default());
+        assert!(at_zero.is_empty());
+        let at_four =
+            recover_v4_jump_tables_at(&bytes, 0x04, &BTreeMap::new(), &RodataStore::default());
+        let sw = at_four.get(&0x14).expect("expected switch table at 0x14");
+        assert_eq!(sw.idx_loc, vdec_arm64::Arm64Loc::X(0));
+        assert_eq!(sw.arms, vec![0x18, 0x20, 0x28]);
     }
 }

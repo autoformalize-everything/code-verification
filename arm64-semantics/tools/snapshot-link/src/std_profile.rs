@@ -34,7 +34,7 @@ use crate::link::{
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use object::{Object, ObjectSymbol};
-use rust_obj2lean::untrusted_driver;
+use elf2lean::untrusted_driver;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

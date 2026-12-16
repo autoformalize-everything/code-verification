@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.VDec.V2.WP
+public import ProofLib.VDec.V2.WPGeneric
+import AsmCore.Pure.Bytes
 
 /-!
 # Architecture-Parametric VDec V2 → `VDec.IR.WPGeneric` Soundness (`ProofLib.VDec.V2.SoundGeneric`)
@@ -29,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.V2
 
-open Arm64 AtomSep.IPM AtomSep.ABI.V2 VDec.IR
+open AsmCore AtomSep.IPM AtomSep.ABI.V2 VDec.IR
 
 /-! ## 0. World Compatibility Bridge (`V2WorldBridge`) -/
 
@@ -358,7 +359,7 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
           (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs1)
             (A.logic.ptsTo ((envGet env addrIdx).as64 + 8#64) dq bs2))
           (wpOpsG A envCtx cfg allocaBase rest
-            (.i64 (Arm64.word64OfBytesLE bs2 0) :: .i64 (Arm64.word64OfBytesLE bs1 0) :: env) K2)
+            (.i64 (AsmCore.word64OfBytesLE bs2 0) :: .i64 (AsmCore.word64OfBytesLE bs1 0) :: env) K2)
         refine wrap (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs1)
             (A.logic.sepConj (A.logic.ptsTo ((envGet env addrIdx).as64 + 8#64) dq bs2) W))
           (wpOpsW_step ?_)
@@ -372,7 +373,7 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
           A.logic.pure_sepConj_elim_left fun hlen => ?_
         let W := A.logic.sepImp (A.logic.ptsTo (envGet env addrIdx).as64 dq bs)
           (wpOpsG A envCtx cfg allocaBase rest
-            (.v128 ((Arm64.word64OfBytesLE bs 0).zeroExtend 128) :: env) K2)
+            (.v128 ((AsmCore.word64OfBytesLE bs 0).zeroExtend 128) :: env) K2)
         refine wrap (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs) W) (wpOpsW_step ?_)
         refine ⟨dq, bs, W, hlen, ?_, ?_⟩
         · rw [← B.entails_eq, ← B.sepConj_eq, ← B.ptsTo_eq]; exact A.logic.entails_rfl
@@ -383,7 +384,7 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
           A.logic.pure_sepConj_elim_left fun hlen => ?_
         let W := A.logic.sepImp (A.logic.ptsTo (envGet env addrIdx).as64 dq bs)
           (wpOpsG A envCtx cfg allocaBase rest
-            (.v128 (Arm64.word128OfBytesLE bs 0) :: env) K2)
+            (.v128 (AsmCore.word128OfBytesLE bs 0) :: env) K2)
         refine wrap (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs) W) (wpOpsW_step ?_)
         refine ⟨dq, bs, W, hlen, ?_, ?_⟩
         · rw [← B.entails_eq, ← B.sepConj_eq, ← B.ptsTo_eq]; exact A.logic.entails_rfl
@@ -396,7 +397,7 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
           (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs1)
             (A.logic.ptsTo ((envGet env addrIdx).as64 + 16#64) dq bs2))
           (wpOpsG A envCtx cfg allocaBase rest
-            (.v128 (Arm64.word128OfBytesLE bs2 0) :: .v128 (Arm64.word128OfBytesLE bs1 0) :: env) K2)
+            (.v128 (AsmCore.word128OfBytesLE bs2 0) :: .v128 (AsmCore.word128OfBytesLE bs1 0) :: env) K2)
         refine wrap (A.logic.sepConj (A.logic.ptsTo (envGet env addrIdx).as64 dq bs1)
             (A.logic.sepConj (A.logic.ptsTo ((envGet env addrIdx).as64 + 16#64) dq bs2) W))
           (wpOpsW_step ?_)

@@ -9,68 +9,26 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseData
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines0
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines1
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines2
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines3
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines4
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines5
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines6
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines7
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines8
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines9
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines10
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines11
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines12
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines13
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines14
-public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.BaseLines15
+public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
+public import BugInjection.Proofs.Binary.MutantParse
+public import GeneratedLean.BugInjectionMutant
 
-/-! Complete pre-elaborated `ElfFullSpecPlaced` (`pqSpec`) for `Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted` (Rule 2: image-free). -/
-
-@[expose] public section
-
-set_option autoImplicit false
+/-! Direct-ELF descriptor bundle (`pqSpec`) for `Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted`. -/
 
 namespace Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseFull
 
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced mkDepth3)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseData (baseHooks)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines0 (sub0)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines1 (sub1)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines2 (sub2)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines3 (sub3)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines4 (sub4)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines5 (sub5)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines6 (sub6)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines7 (sub7)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines8 (sub8)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines9 (sub9)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines10 (sub10)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines11 (sub11)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines12 (sub12)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines13 (sub13)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines14 (sub14)
-open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseLines15 (sub15)
+public section
 
-def pqSpec : ElfFullSpecPlaced :=
-  { entry := 0x241ad0#64 -- layout-bypass: concrete-mutant-trace-checkpoint
-    phdrVaddr := 0x200040#64 -- layout-bypass: concrete-mutant-trace-checkpoint
-    phnum := 9
-    brkStart := 0x356000#64 -- layout-bypass: concrete-mutant-trace-checkpoint
-    tokStorageAddr := 0x0#64
-    tokOnceAddr := 0x0#64
-    callocAddr := 0x0#64
-    callocSentinel := 0x0#64
-    mallocAddr := 0x0#64
-    mallocSentinel := 0x0#64
-    freeAddr := 0x0#64
-    freeSentinel := 0x0#64
-    hooks := baseHooks
-    baseLines := mkDepth3
-      (.branch sub0 sub8) (.branch sub1 sub9) (.branch sub2 sub10) (.branch sub3 sub11)
-      (.branch sub4 sub12) (.branch sub5 sub13) (.branch sub6 sub14) (.branch sub7 sub15) }
+set_option autoImplicit false
+
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced)
+open Symbolic.BugInjection.Disproofs.Impl.MutantParse (mutantCliElfDesc)
+open CryptoVerification.BugInjection (mutantCliElfBytes)
+
+@[expose] noncomputable def pqSpec : ElfFullSpecPlaced :=
+  { desc := mutantCliElfDesc
+    elfBytes := mutantCliElfBytes }
+
+end
 
 end Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.BaseFull

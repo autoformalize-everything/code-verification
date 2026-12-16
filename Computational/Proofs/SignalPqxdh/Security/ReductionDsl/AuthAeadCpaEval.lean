@@ -34,8 +34,12 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security.ReductionDsl.AuthAead
 
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
-open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl SignalPqxdh.Security.ReductionDsl.AuthPrf
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
+open SignalPqxdh SignalPqxdh.LegacyCosted SignalPqxdh.Security SignalPqxdh.Security.ReductionDsl
+open SignalPqxdh.Security.ReductionDsl.AuthPrf
 open OracleSpec OracleComp
 
 /-! ## Generalized one-query step -/
@@ -57,16 +61,7 @@ open OracleSpec OracleComp
 
 theorem stepCpaGen_true (S : Setup) (idx : Nat) (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     stepCpaGen S true idx q hst = stepMidCpa S idx q hst := by
-  cases q
-  case sendOPK u i b m0 m1 =>
-    simp only [stepCpaGen, stepMidCpa]
-    refine congrArg (· <$> _) (funext fun x => ?_)
-    rcases x with ⟨r, h⟩ | ⟨ad, m0', m1', p, h⟩ <;> rfl
-  case sendNoOPK u i b m0 m1 =>
-    simp only [stepCpaGen, stepMidCpa]
-    refine congrArg (· <$> _) (funext fun x => ?_)
-    rcases x with ⟨r, h⟩ | ⟨ad, m0', m1', p, h⟩ <;> rfl
-  all_goals rfl
+  cases q <;> rfl
 
 @[expose] def cpaPreEnc {S : Setup} (idx : Nat) :
     (AuthResponse × AuthHybridStateFixed S) ⊕
@@ -95,39 +90,21 @@ theorem stepCpaGen_true (S : Setup) (idx : Nat) (q : AuthQuery S) (hst : AuthHyb
 
 theorem stepCpaSlotGen_true (S : Setup) (idx : Nat) (q : AuthQuery S) (shst : CpaSlotSt S) :
     stepCpaSlotGen S true idx q shst = stepMidCpaSlot S idx q shst := by
-  cases q
-  case sendOPK u i b m0 m1 =>
-    simp only [stepCpaSlotGen, stepMidCpaSlot]
-    refine congrArg (· <$> _) (funext fun x => ?_)
-    rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> rfl
-  case sendNoOPK u i b m0 m1 =>
-    simp only [stepCpaSlotGen, stepMidCpaSlot]
-    refine congrArg (· <$> _) (funext fun x => ?_)
-    rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> rfl
-  all_goals rfl
+  cases q <;> rfl
 
-theorem stepCpaSlotGen_false (S : Setup) (idx : Nat) (q : AuthQuery S)
-    (shst : CpaSlotSt S) :
+theorem stepCpaSlotGen_false (S : Setup) (idx : Nat) (q : AuthQuery S) (shst : CpaSlotSt S) :
     stepCpaSlotGen S false idx q shst = Sum.inl <$> cpaStepCutoffSlotPrim idx S q shst := by
   cases q
-  case sendOPK u i b m0 m1 =>
-    simp only [stepCpaSlotGen, cpaStepCutoffSlotPrim, cpaSendSlotShOpk, cpaRunSendCutoffSlotPrim]
+  case sendOPK | sendNoOPK =>
+    simp only [stepCpaSlotGen, cpaStepCutoffSlotPrim, cpaSendSlotShOpk, cpaSendSlotShNoOpk, cpaRunSendCutoffSlotPrim]
     split
-    · simp only [map_pure]; rfl
+    · simp only [map_pure]
+      rfl
     · simp only [map_eq_bind_pure_comp, bind_assoc]
-      refine bind_congr fun x => ?_
-      rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> simp [cpaSendSlotCollapse]
-  case sendNoOPK u i b m0 m1 =>
-    simp only [stepCpaSlotGen, cpaStepCutoffSlotPrim, cpaSendSlotShNoOpk, cpaRunSendCutoffSlotPrim]
-    split
-    · simp only [map_pure]; rfl
-    · simp only [map_eq_bind_pure_comp, bind_assoc]
-      refine bind_congr fun x => ?_
-      rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> simp [cpaSendSlotCollapse]
+      exact bind_congr fun x => by rcases x with ⟨_, _⟩ | ⟨_, _, _, _, _⟩ <;> simp [cpaSendSlotCollapse]
   all_goals
     simp only [stepCpaSlotGen, cpaStepCutoffSlotPrim, map_eq_bind_pure_comp, bind_assoc]
-    refine bind_congr fun ⟨_, _⟩ => ?_
-    simp only [Function.comp_apply, pure_bind]
+    exact bind_congr fun ⟨_, _⟩ => by simp only [Function.comp_apply, pure_bind]
 
 @[expose] def cpaSlotPreEnc {S : Setup} (idx : Nat) :
     (AuthResponse × CpaSlotSt S) ⊕
@@ -143,9 +120,9 @@ section StepEval
 variable (S : Setup) (K : Nat)
 
 theorem cpaSlotInl_eval {Γ₁ Γ₂ Δ : List PT} (idxV : Var Γ₁ .nat) (nsV : Var Γ₂ .nat)
-    [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ)
-    (idx ns : Nat) (hi : Env.get env (h₁.wk idxV) = idx)
-    (hns : Env.get env (h₂.wk nsV) = ns) (m : Comp pqxdhOps pqPrimIface Δ RSF)
+    [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] (env : Env Δ) (idx ns : Nat)
+    (hi : Env.get env (h₁.wk idxV) = idx) (hns : Env.get env (h₂.wk nsV) = ns)
+    (m : Comp pqxdhOps pqPrimIface Δ RSF)
     (mx : OracleComp PrimBaseSpec (AuthResponse × AuthHybridStateFixed S))
     (hm : m.eval env = Prod.map authRespToVal authHybridStateFixedToVal <$> mx) :
     (bindV (wrapCpaSlot idxV nsV m) fun r => .ret (.inl (v r)) :
@@ -156,9 +133,21 @@ theorem cpaSlotInl_eval {Γ₁ Γ₂ Δ : List PT} (idxV : Var Γ₁ .nat) (nsV 
             ((Bytes × Bytes × Bytes) × (AuthCpaPausePayload S × CpaSlotSt S)))) := by
   simp only [wrapCpaSlot, bindV, v, Comp.eval, Expr.eval, Ext.step_wk, Env.get_succ, hm,
     hi, hns, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind]
-  refine bind_congr fun x => ?_
-  rcases x with ⟨r, h⟩
-  rfl
+  exact bind_congr fun ⟨_, _⟩ => rfl
+
+set_option hygiene false in
+local macro "cpa_other_arm" q:term:max ev:term:max : tactic => `(tactic| (
+  refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _ $ev).trans ?_
+  all_goals first | (rw [← stepAuthOtherPrim_cpa_eq S $q hst hI.inv.won rfl]; rfl) | rfl))
+
+set_option hygiene false in
+local macro "cpa_send_arm" ev:ident : tactic => `(tactic| (
+  rw [bindV_eval]
+  refine (congrArg (fun m => m >>= _) ($ev S K ap _ _ _ _ _ idx ns hst u i b m0 m1 ?_ ?_ ?_ ?_ hB)).trans ?_
+  all_goals first
+    | rfl
+    | (simp only [stepCpaSlotGen, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply, pure_bind];
+       exact bind_congr fun x => by rcases x with ⟨_, _⟩ | ⟨_, _, _, _, _⟩ <;> cases ap <;> rfl)))
 
 set_option maxHeartbeats 4000000 in
 theorem cpaStepC_slot_eval (ap : Bool) (idx n : Nat) (q : AuthQuery S) (shst : CpaSlotSt S)
@@ -167,57 +156,21 @@ theorem cpaStepC_slot_eval (ap : Bool) (idx n : Nat) (q : AuthQuery S) (shst : C
       cpaSlotPreEnc idx <$> stepCpaSlotGen S ap idx q shst := by
   rcases shst with ⟨ns, hst⟩
   have hB : AuthListsBounded K hst := hI.inv.bnd.mono (by omega)
-  have hIdeal : hst.toAuthHybridState.idealSessions.length ≤ K :=
-    Nat.le_trans hI.ideal_le (by omega)
+  have hIdeal : hst.toAuthHybridState.idealSessions.length ≤ K := Nat.le_trans hI.ideal_le (by omega)
   cases q <;>
     simp only [cpaStepC, cpaNonSendSlotC, letV, eval_letC, caseSumV, v, Comp.eval, Expr.eval,
       Ext.step_wk, Ext.refl_wk, Env.get_succ, Env.get_zero, authQueryToVal, authQenc]
-  case initPrin u =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (initPrinFixedB_eval S K _ _ _ hst u ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.initPrin u) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case corruptIK u =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (corruptFixedB_eval S K _ _ _ hst u ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.corruptIK u) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case genSPK u j =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (genSpkFixedB_eval S K _ _ _ hst u j ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.genSPK u j) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case genOPK u j o =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (genOpkFixedB_eval S K _ _ _ hst u j o ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.genOPK u j o) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case roQuery sec =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (roFixedB_eval S K _ _ _ hst sec ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.roQuery sec) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case roRootQuery rk dh =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (roRootFixedB_eval S K _ _ _ hst rk dh ?_ ?_ hB)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.roRootQuery rk dh) hst hI.inv.won rfl]; rfl)
-      | rfl
-  case registerKey sk =>
-    refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
-      (registerFixedB_eval S _ _ _ hst sk ?_ ?_)).trans ?_
-    all_goals first
-      | (rw [← stepAuthOtherPrim_cpa_eq S (.registerKey sk) hst hI.inv.won rfl]; rfl)
-      | rfl
+  case initPrin u => cpa_other_arm (.initPrin u) (initPrinFixedB_eval S K _ _ _ hst u ?_ ?_ hB)
+  case corruptIK u => cpa_other_arm (.corruptIK u) (corruptFixedB_eval S K _ _ _ hst u ?_ ?_ hB)
+  case genSPK u j => cpa_other_arm (.genSPK u j) (genSpkFixedB_eval S K _ _ _ hst u j ?_ ?_ hB)
+  case genOPK u j o => cpa_other_arm (.genOPK u j o) (genOpkFixedB_eval S K _ _ _ hst u j o ?_ ?_ hB)
+  case roQuery sec => cpa_other_arm (.roQuery sec) (roFixedB_eval S K _ _ _ hst sec ?_ ?_ hB)
+  case roRootQuery rk dh => cpa_other_arm (.roRootQuery rk dh) (roRootFixedB_eval S K _ _ _ hst rk dh ?_ ?_ hB)
+  case registerKey sk => cpa_other_arm (.registerKey sk) (registerFixedB_eval S _ _ _ hst sk ?_ ?_)
   case revealDhSecrets =>
     simp only [bindV, Comp.eval, Expr.eval, Env.get_succ, Env.get_zero, pure_bind]
-    simp [stepCpaSlotGen, stepAuthCpaNonSendPrim, stepAuthOtherPrim, cpaSlotPreEnc, aNone,
-      cpaSlotStToVal, Expr.eval, authRenc]
+    simp [stepCpaSlotGen, stepAuthCpaNonSendPrim, stepAuthOtherPrim, cpaSlotPreEnc, aNone, cpaSlotStToVal, Expr.eval,
+      authRenc]
   case recvOPK k j o msg =>
     refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
       (cpaRecvC_slot_eval_opk S K _ _ _ hst k j o msg ?_ ?_ hB hIdeal)).trans ?_
@@ -226,26 +179,8 @@ theorem cpaStepC_slot_eval (ap : Bool) (idx n : Nat) (q : AuthQuery S) (shst : C
     refine (cpaSlotInl_eval S _ _ _ idx ns ?_ ?_ _ _
       (cpaRecvC_slot_eval_noopk S K _ _ _ hst k j l msg ?_ ?_ hB hIdeal)).trans ?_
     all_goals rfl
-  case sendOPK u i b m0 m1 =>
-    rw [bindV_eval]
-    refine (congrArg (fun m => m >>= _)
-      (cpaSendSlotB_eval_opk S K ap _ _ _ _ _ idx ns hst u i b m0 m1 ?_ ?_ ?_ ?_ hB)).trans ?_
-    all_goals first
-      | rfl
-      | (simp only [stepCpaSlotGen, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply,
-           pure_bind]
-         refine bind_congr fun x => ?_
-         rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> cases ap <;> rfl)
-  case sendNoOPK u i b m0 m1 =>
-    rw [bindV_eval]
-    refine (congrArg (fun m => m >>= _)
-      (cpaSendSlotB_eval_noopk S K ap _ _ _ _ _ idx ns hst u i b m0 m1 ?_ ?_ ?_ ?_ hB)).trans ?_
-    all_goals first
-      | rfl
-      | (simp only [stepCpaSlotGen, map_eq_bind_pure_comp, bind_assoc, Function.comp_apply,
-           pure_bind]
-         refine bind_congr fun x => ?_
-         rcases x with ⟨r, sh⟩ | ⟨ad, m0', m1', p, sh⟩ <;> cases ap <;> rfl)
+  case sendOPK u i b m0 m1 => cpa_send_arm cpaSendSlotB_eval_opk
+  case sendNoOPK u i b m0 m1 => cpa_send_arm cpaSendSlotB_eval_noopk
 
 end StepEval
 

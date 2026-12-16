@@ -9,36 +9,28 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Kernel.Exit
 public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux Process Termination `exit` & `exit_group` Syscalls (`Arm64.Trusted.Syscalls.Kernel.Exit`)
 
-- **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
-- **Linux `7.3` Upstream Sources**:
-  - `kernel/exit.c:1094` (`SYSCALL_DEFINE1(exit, int, error_code)` -> `do_exit`)
-  - `kernel/exit.c:1138` (`SYSCALL_DEFINE1(exit_group, int, error_code)` -> `do_group_exit`)
-- **Purpose & Key Exports**: `SYS_EXIT` (`93`), `SYS_EXIT_GROUP` (`94`), and `execExit`.
+Linux AArch64 syscall numbers (`SYS_EXIT = 93`, `SYS_EXIT_GROUP = 94`) and `State`-level adapter
+delegating to `AsmCore.Syscalls.Kernel.Exit`.
 -/
 
 @[expose] public section
 
 namespace Arm64
 
-/-- Linux AArch64 `exit` syscall number (`__NR_exit = 93`, `include/uapi/asm-generic/unistd.h:258`, `kernel/exit.c:1094`). -/
+/-- Linux AArch64 `__NR_exit` (`93`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_EXIT : BitVec 64 := 93#64
 
-/-- Linux AArch64 `exit_group` syscall number (`__NR_exit_group = 94`, `include/uapi/asm-generic/unistd.h:260`, `kernel/exit.c:1138`). -/
+/-- Linux AArch64 `__NR_exit_group` (`94`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_EXIT_GROUP : BitVec 64 := 94#64
 
-/-- `exit(status)` (`__NR_exit = 93`, `kernel/exit.c:1094`) and `exit_group(status)`
-    (`__NR_exit_group = 94`, `kernel/exit.c:1138`).
-    - `[INTENTIONAL_SCOPE]`: In the single-threaded process model, `exit` and `exit_group` have
-      identical process-termination semantics (`execExit` stores the full 64-bit `X0` in `.Exited`,
-      and `ProcessOutcome.ofState` preserves `code` unmasked rather than masking with `0xff`, so
-      `X0 = 256` gives `exitCode = 256` where Linux reports status `0`; specifications constrain
-      the full 64-bit `exitCode`). -/
+/-- `exit(status)` (`SYS_EXIT = 93`) and `exit_group(status)` (`SYS_EXIT_GROUP = 94`). -/
 def execExit (s : State) : State :=
-  s.setStatus (.Exited (s.readReg64 Reg.x0))
+  applySyscallResult s (AsmCore.execExit arm64Abi (arm64Args s) s.mem s.os)
 
 end Arm64

@@ -36,6 +36,7 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
   ptsTo ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
@@ -209,7 +210,7 @@ local macro "free_empty_vec_cbz_cont" capV:ident bufV:ident paV:term:max saV:ter
       2 * DECIMAL_SLOTS + DIR_GET_SLOTS + putSlots ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗ BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 0#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length .full changed ∗ ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let growReq := 48 * rawVecGrowOneCap changed.length
     let putPhys := Nat.max (mallocPhysCost 192) (reallocPhysCost growReq)
@@ -220,7 +221,7 @@ local macro "free_empty_vec_cbz_cont" capV:ident bufV:ident paV:term:max saV:ter
      | some [] => PollReadyUnitResultOwn m.Block sretPtr true ∗ DirOwn m.Block selfPtr pathPtr dirBytes.length .full changed
      | some (_ :: _) => PollReadyUnitResultOwn m.Block sretPtr true ∗ DirOwn m.Block selfPtr pathPtr dirBytes.length .full (dirUpsert changed nm [])) ∗
     BoxedFuture16IdOwn m.Block pinBoxPtr selfPtr id 1#8 ∗ ptsTo pathPtr dqPath dirBytes ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗
+    openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (2 * DECIMAL_PHYS + DIR_GET_PHYS + putPhys))
       (slotsAvail - (2 * DECIMAL_SLOTS + DIR_GET_SLOTS + putSlots))
 
@@ -432,13 +433,13 @@ theorem one_time_pre_key_files_remove_pre_key_poll_atom_ok {onExit : ProcessOutc
     ptsToUninit sretPtr 368 ∗ BoxedFuture24AddrOwn m.Block pinBoxPtr selfPtr addrPtr 0#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗ ptsTo pathPtr dqPath dirBytes ∗
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
+    openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     LoadSessionPollResultOwn m.Block sretPtr
       (loadSessionRes sessDec entries dirBytes changed nameBytes devId) ∗
     BoxedFuture24AddrOwn m.Block pinBoxPtr selfPtr addrPtr 1#8 ∗
     DirOwn m.Block selfPtr pathPtr dirBytes.length dqDir changed ∗ ptsTo pathPtr dqPath dirBytes ∗
-    CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+    CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗ openatCap ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (ADDR_TEXT_PHYS + DIR_GET_PHYS + sessCodecPhys))
       (slotsAvail - (ADDR_TEXT_SLOTS + DIR_GET_SLOTS + sessCodecSlots))
 

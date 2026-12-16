@@ -14,14 +14,6 @@ public import Computational.Proofs.E2E.Dsl.LocalSessionStep -- proof-setup: allo
 public import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedPrefixCore -- proof-setup: allow-public-import
 public import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.ComposedKeyIndHop
-import Computational.Proofs.E2E.ComposedPrefixHelpers
-import Computational.Proofs.Game.PromotedCostedReds.AtomicOpsHonest
-import Computational.Proofs.GameHop.Advantage
-import Computational.Proofs.GameHop.GlobalHybrid
-import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
-import Computational.Proofs.ReductionDsl.SM.GameCosted
-import Computational.Proofs.ReductionDsl.Soundness
 
 /-!
 # Pure Driver Wrapper and Receive-Tail Oracle Bridge for `HaltedDrSessionSim`
@@ -81,8 +73,7 @@ open Computational.Proofs.E2E.Dsl.LocalSessionStep (corrTblOfListE instIkACorrTb
   liftTy (e2eDrvStateTy S ℓ)
 
 theorem drvTy_denote_eq (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type) :
-    (drvTy S ℓ Pt).denote = (e2eDrvStateTy S ℓ).denote :=
-  rfl
+    (drvTy S ℓ Pt).denote = (e2eDrvStateTy S ℓ).denote := rfl
 
 @[expose, reducible] def drvEnc {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     (σ : BHE2EDrvState S ℓ) : (drvTy S ℓ Pt).denote :=
@@ -100,9 +91,7 @@ theorem liftVal_e2eDrvStateEnc_eq {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type
   init k := initKemFailSessionTrack C.F Bytes k.2.2
   onSend _ P coins st :=
     let tr' := stepKemFailSend C.F K st.1 P coins
-    (tr'.cand.isSome,
-     ({ st.1 with cand := tr'.cand }, st.2),
-     fun ct => (tr', (ct, P) :: st.2))
+    (tr'.cand.isSome, ({ st.1 with cand := tr'.cand }, st.2), fun ct => (tr', (ct, P) :: st.2))
   onDeliver _ Q w res st :=
     let j? := st.2.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other)
     match res, j? with
@@ -111,8 +100,7 @@ theorem liftVal_e2eDrvStateEnc_eq {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type
 
 @[simp] theorem kemFailSessionTracker_init {ℓ : ℕ} (C : Crypto) (K : MlKem)
     (k : SampledSessionKey) :
-    (kemFailSessionTracker (ℓ := ℓ) C K).init k = initKemFailSessionTrack C.F Bytes k.2.2 :=
-  rfl
+    (kemFailSessionTracker (ℓ := ℓ) C K).init k = initKemFailSessionTrack C.F Bytes k.2.2 := rfl
 
 /-! ## Pure `e2eOps` driver preparation and post-step update -/
 
@@ -121,6 +109,11 @@ section PureDriverWrapper
 variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
   {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+
+local notation "EOps" => e2eOps ℓ P C K decT encT
+local notation "DrvT" => e2eDrvStateTy S ℓ
+local notation "InstT" => e2eModelInstTy S ℓ
+local notation "MetaT" => e2eInstMetaTy S ℓ
 
 @[expose, reducible] def prepLocalSmCtxTy (S : SignalPqxdh.Setup) (ℓ : ℕ) : Ty (e2eSig ℓ) :=
   .prod (e2eModelInstTy S ℓ) (.prod (e2eInstMetaTy S ℓ) .bool)
@@ -136,212 +129,149 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
   .prod (e2eDrvStateTy S ℓ)
     (.prod .nat (.prod (prepLocalSmCtxTy S ℓ) (.prod smQT (.prod (smRT GhostStT) (e2eGsTy ℓ)))))
 
-/-- Pre-step guard, instance lookup, early Bob-receive corruption update, and wire filter for `bhE2EStepLocalSmSessionTracked`. -/
+/-- Pre-step guard, instance lookup, early Bob-receive corruption update, and wire filter for
+`bhE2EStepLocalSmSessionTracked`. -/
 @[expose] def prepLocalSmE2EE (qStart nCorr nPrins : ℕ) :
-    Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
-  let s0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) := .fst .v0
-  let ix0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] .nat := .fst (.snd .v0)
-  let adv0 := Expr.fst (.fst (.snd (.snd s0)))
-  let insts0 := Expr.fst (.snd (.snd (.snd s0)))
-  let metas0 := Expr.fst (.snd (.snd (.snd (.snd s0))))
-  let early0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
-    .inl (.pair emptySmRespE s0)
-  .ite (.not (drvInstCleanDrvStateE qStart nCorr adv0 insts0 metas0 ix0))
+    Expr EOps [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
+  let s0 : Expr EOps [prepLocalSmInTy S ℓ] DrvT := .fst .v0
+  let ix0 : Expr EOps [prepLocalSmInTy S ℓ] .nat := .fst (.snd .v0)
+  let early0 : Expr EOps [prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) := .inl (.pair emptySmRespE s0)
+  .ite (.not (drvInstCleanDrvStateE qStart nCorr
+      (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
+      (.fst (.snd (.snd (.snd (.snd s0))))) ix0))
     early0
-    (.caseOpt (listGetOptE qStart insts0 ix0)
+    (.caseOpt (listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) ix0)
       early0
-      (let s1 : Expr (e2eOps ℓ P C K decT encT)
-           [e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) := .fst .v1
-       let ix1 : Expr (e2eOps ℓ P C K decT encT)
-           [e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ] .nat := .fst (.snd .v1)
-       let metas1 := Expr.fst (.snd (.snd (.snd (.snd s1))))
-       let early1 : Expr (e2eOps ℓ P C K decT encT)
-           [e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
+      (let s1 : Expr EOps [InstT, prepLocalSmInTy S ℓ] DrvT := .fst .v1
+       let ix1 : Expr EOps [InstT, prepLocalSmInTy S ℓ] .nat := .fst (.snd .v1)
+       let early1 : Expr EOps [InstT, prepLocalSmInTy S ℓ] (prepLocalSmOutTy S ℓ) :=
          .inl (.pair emptySmRespE s1)
-       .caseOpt (listGetOptE qStart metas1 ix1)
+       .caseOpt (listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1)
          early1
-         (let s2 : Expr (e2eOps ℓ P C K decT encT)
-              [e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) :=
-            .fst .v2
-          let base2 := Expr.fst s2
-          let cp2 := Expr.fst (.snd s2)
+         (let s2 : Expr EOps [MetaT, InstT, prepLocalSmInTy S ℓ] DrvT := .fst .v2
           .letE (instIkACorrListE nCorr nPrins (.fst .v1) (.fst (.fst (.snd .v1)))
-              cp2 (.fst base2))
-            (let s3 : Expr (e2eOps ℓ P C K decT encT)
-                 [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ]
-                 (e2eDrvStateTy S ℓ) := .fst .v3
+              (.fst (.snd s2)) (.fst (.fst s2)))
+            (let s3 : Expr EOps [.bool, MetaT, InstT, prepLocalSmInTy S ℓ] DrvT := .fst .v3
              let ix3 := Expr.fst (.snd .v3)
              let q3 := Expr.snd (.snd .v3)
-             let base3 := Expr.fst s3
-             let cp3 := Expr.fst (.snd s3)
-             let adv3 := Expr.fst (.snd (.snd s3))
-             let insts3 := Expr.fst (.snd (.snd (.snd s3)))
-             let metas3 := Expr.fst (.snd (.snd (.snd (.snd s3))))
-             let tail3 := Expr.snd (.snd (.snd (.snd (.snd s3))))
-             let early3 : Expr (e2eOps ℓ P C K decT encT) _ (prepLocalSmOutTy S ℓ) :=
-               .inl (.pair emptySmRespE s3)
+             let early3 : Expr EOps _ (prepLocalSmOutTy S ℓ) := .inl (.pair emptySmRespE s3)
              .ite (.and (.not (.fst .v1)) (.and (isBobRecvSmQueryE q3) .v0))
                (.inl (.pair emptySmRespE
-                 (.pair base3 (.pair cp3 (.pair adv3 (.pair insts3
-                   (.pair (listSetE qStart metas3 ix3 (setInstMetaAcceptE .v1 (.bool true)))
-                     tail3)))))))
+                 (.pair (.fst s3) (.pair (.fst (.snd s3)) (.pair (.fst (.snd (.snd s3)))
+                   (.pair (.fst (.snd (.snd (.snd s3))))
+                     (.pair (listSetE qStart (.fst (.snd (.snd (.snd (.snd s3))))) ix3
+                         (setInstMetaAcceptE .v1 (.bool true)))
+                       (.snd (.snd (.snd (.snd (.snd s3))))))))))))
                (.caseOpt (.snd (.snd (.snd (.snd (.snd .v2)))))
                  early3
-                 (let s4 : Expr (e2eOps ℓ P C K decT encT)
-                      [e2eGsTy ℓ, .bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, prepLocalSmInTy S ℓ]
-                      (e2eDrvStateTy S ℓ) := .fst .v4
-                  let q4 := Expr.snd (.snd .v4)
-                  let early4 : Expr (e2eOps ℓ P C K decT encT) _ (prepLocalSmOutTy S ℓ) :=
-                    .inl (.pair emptySmRespE s4)
-                  .caseOpt (filterLocalSmQueryE (.fst .v2) (.fst .v3) (.fst (.snd .v3)) q4)
-                    early4
+                 (let s4 : Expr EOps [e2eGsTy ℓ, .bool, MetaT, InstT, prepLocalSmInTy S ℓ] DrvT :=
+                    .fst .v4
+                  .caseOpt (filterLocalSmQueryE (.fst .v2) (.fst .v3) (.fst (.snd .v3)) (.snd (.snd .v4)))
+                    (.inl (.pair emptySmRespE s4))
                     (.inr (.pair .v1 (.pair .v0 (.pair .v4 (.pair .v3 .v2)))))))))))
 
 /-- Post-step metadata and session-list update for `bhE2EStepLocalSmSessionTracked`. -/
 @[expose] def finishLocalSmE2EE (qStart : ℕ) :
-    Expr (e2eOps ℓ P C K decT encT) [finishLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) :=
-  let in0 : Expr (e2eOps ℓ P C K decT encT) [finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v0
+    Expr EOps [finishLocalSmInTy S ℓ] DrvT :=
+  let in0 : Expr EOps [finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v0
   let ctx0 := Expr.fst (.snd (.snd in0))
-  let qf0 := Expr.fst (.snd (.snd (.snd in0)))
-  let resp0 := Expr.fst (.snd (.snd (.snd (.snd in0))))
   let im0 := Expr.fst (.snd ctx0)
-  let ikc0 := Expr.snd (.snd ctx0)
-  .letE (.ite (.and (.not (.fst im0)) (isBobAcceptSmRespE qf0 resp0))
-      (setInstMetaAcceptE im0 ikc0) im0)
-    (let in1 : Expr (e2eOps ℓ P C K decT encT)
-         [e2eInstMetaTy S ℓ, finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v1
+  .letE (.ite (.and (.not (.fst im0))
+      (isBobAcceptSmRespE (.fst (.snd (.snd (.snd in0)))) (.fst (.snd (.snd (.snd (.snd in0)))))))
+      (setInstMetaAcceptE im0 (.snd (.snd ctx0))) im0)
+    (let in1 : Expr EOps [MetaT, finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v1
      let s1 := Expr.fst in1
      let ix1 := Expr.fst (.snd in1)
-     let ctx1 := Expr.fst (.snd (.snd in1))
+     let d1 := Expr.fst (.fst (.snd (.snd in1)))
      let gs'1 := Expr.snd (.snd (.snd (.snd (.snd in1))))
-     let d1 := Expr.fst ctx1
-     let base1 := Expr.fst s1
-     let cp1 := Expr.fst (.snd s1)
-     let adv1 := Expr.fst (.snd (.snd s1))
-     let insts1 := Expr.fst (.snd (.snd (.snd s1)))
-     let metas1 := Expr.fst (.snd (.snd (.snd (.snd s1))))
-     let tail1 := Expr.snd (.snd (.snd (.snd (.snd s1))))
      let dEnc' := Expr.pair (.fst d1) (.pair (.fst (.snd d1))
        (.pair (.fst (.snd (.snd d1))) (.pair (.fst (.snd (.snd (.snd d1))))
          (.pair (.fst (.snd (.snd (.snd (.snd d1))))) (.some gs'1)))))
-     .pair base1 (.pair cp1 (.pair adv1
-       (.pair (listSetE qStart insts1 ix1 dEnc')
-         (.pair (listSetE qStart metas1 ix1 .v0) tail1)))))
+     .pair (.fst s1) (.pair (.fst (.snd s1)) (.pair (.fst (.snd (.snd s1)))
+       (.pair (listSetE qStart (.fst (.snd (.snd (.snd s1)))) ix1 dEnc')
+         (.pair (listSetE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1 .v0)
+           (.snd (.snd (.snd (.snd (.snd s1))))))))))
 
-@[local simp] private theorem size_v {O : Ops (e2eSig ℓ)} {Γ Δ : List (Ty (e2eSig ℓ))} [Ext Γ Δ]
-    {τ : Ty (e2eSig ℓ)} (x : Var Γ τ) : (v (O := O) (Δ := Δ) x).size = 1 := by
-  simp [v, Expr.size]
+section SizeHelpers
 
-@[local simp] private theorem size_eLet {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {τ υ : Ty (e2eSig ℓ)} (e : Expr O Γ τ) (k : Var (τ :: Γ) τ → Expr O (τ :: Γ) υ) :
-    (eLet e k).size = e.size + (k .zero).size + 1 := rfl
+variable {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
 
-@[local simp] private theorem size_eCaseOpt {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {τ υ : Ty (e2eSig ℓ)} (e : Expr O Γ (.opt τ)) (n : Expr O Γ υ)
-    (s : Var (τ :: Γ) τ → Expr O (τ :: Γ) υ) :
-    (eCaseOpt e n s).size = e.size + n.size + (s .zero).size + 1 := by
-  simp only [eCaseOpt, Expr.size]
-
-@[local simp] private theorem size_eCaseSum {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {α β υ : Ty (e2eSig ℓ)} (e : Expr O Γ (.sum α β))
+@[local simp] private theorem size_v {Δ : List (Ty (e2eSig ℓ))} [Ext Γ Δ] {τ : Ty (e2eSig ℓ)}
+    (x : Var Γ τ) : (v (O := O) (Δ := Δ) x).size = 1 := by simp [v, Expr.size]
+@[local simp] private theorem size_eLet {τ υ : Ty (e2eSig ℓ)} (e : Expr O Γ τ)
+    (k : Var (τ :: Γ) τ → Expr O (τ :: Γ) υ) : (eLet e k).size = e.size + (k .zero).size + 1 := rfl
+@[local simp] private theorem size_eCaseOpt {τ υ : Ty (e2eSig ℓ)} (e : Expr O Γ (.opt τ))
+    (n : Expr O Γ υ) (s : Var (τ :: Γ) τ → Expr O (τ :: Γ) υ) :
+    (eCaseOpt e n s).size = e.size + n.size + (s .zero).size + 1 := by simp only [eCaseOpt, Expr.size]
+@[local simp] private theorem size_eCaseSum {α β υ : Ty (e2eSig ℓ)} (e : Expr O Γ (.sum α β))
     (l : Var (α :: Γ) α → Expr O (α :: Γ) υ) (r : Var (β :: Γ) β → Expr O (β :: Γ) υ) :
-    (eCaseSum e l r).size = e.size + (l .zero).size + (r .zero).size + 1 := by
-  simp only [eCaseSum, Expr.size]
-
-@[local simp] private theorem size_eAny {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {τ : Ty (e2eSig ℓ)} (n : ℕ) (l : Expr O Γ (.list τ))
+    (eCaseSum e l r).size = e.size + (l .zero).size + (r .zero).size + 1 := by simp only [eCaseSum, Expr.size]
+@[local simp] private theorem size_eAny {τ : Ty (e2eSig ℓ)} (n : ℕ) (l : Expr O Γ (.list τ))
     (p : Var (τ :: Γ) τ → Expr O (τ :: Γ) .bool) :
-    (eAny n l p).size = l.size + (p .zero).size + bits n + 1 := by
-  simp only [eAny, Expr.size]
-
-@[local simp] private theorem size_pureOp_loc {Γ : List (Ty (e2eSig ℓ))} (o : E2EPureOp)
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ (o.dom ℓ)) :
+    (eAny n l p).size = l.size + (p .zero).size + bits n + 1 := by simp only [eAny, Expr.size]
+@[local simp] private theorem size_pureOp_loc (o : E2EPureOp) (e : Expr EOps Γ (o.dom ℓ)) :
     (e2ePureOp (P := P) (C := C) (K := K) (decT := decT) (encT := encT) o e).size =
       e.size + o.opSize + 1 := rfl
+@[local simp] private theorem size_var {S₀ : Sig} {O₀ : Ops S₀} {Γ₀ : List (Ty S₀)} {τ : Ty S₀}
+    (x : Var Γ₀ τ) : (Expr.var (O := O₀) x).size = 1 := rfl
 
-@[local simp] private theorem size_var {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {τ : Ty S₀}
-    (x : Var Γ τ) : (Expr.var (O := O) x).size = 1 := rfl
-
-private theorem size_orE {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (a b : Expr O Γ .bool) : (orE a b).size = a.size + b.size + 4 := by
+private theorem size_orE (a b : Expr O Γ .bool) : (orE a b).size = a.size + b.size + 4 := by
   simp only [orE, Expr.size]; omega
-
-private theorem size_isSomeE {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
-    (e : Expr O Γ (.opt t)) : (isSomeE e).size = e.size + 3 := by
-  simp only [isSomeE, Expr.size]
-
-private theorem size_emptySmRespE {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} :
-    (emptySmRespE (O := O) (Γ := Γ)).size = 5 := rfl
-
-private theorem size_listGetOptE {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {t : Ty (e2eSig ℓ)} (k : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat) :
-    (listGetOptE k lE iE).size ≤ lE.size + iE.size + bits k + 50 := by
+private theorem size_isSomeE {t : Ty (e2eSig ℓ)} (e : Expr O Γ (.opt t)) :
+    (isSomeE e).size = e.size + 3 := by simp only [isSomeE, Expr.size]
+private theorem size_emptySmRespE : (emptySmRespE (O := O) (Γ := Γ)).size = 5 := rfl
+private theorem size_listGetOptE {t : Ty (e2eSig ℓ)} (k : ℕ) (lE : Expr O Γ (.list t))
+    (iE : Expr O Γ .nat) : (listGetOptE k lE iE).size ≤ lE.size + iE.size + bits k + 50 := by
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
   simp only [listGetOptE, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0, hb1]; omega
-
-private theorem size_listSetE {O : Ops (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    {t : Ty (e2eSig ℓ)} (k : ℕ) (lE : Expr O Γ (.list t)) (iE : Expr O Γ .nat)
-    (valE : Expr O Γ t) :
+private theorem size_listSetE {t : Ty (e2eSig ℓ)} (k : ℕ) (lE : Expr O Γ (.list t))
+    (iE : Expr O Γ .nat) (valE : Expr O Γ t) :
     (listSetE k lE iE valE).size ≤ lE.size + iE.size + valE.size + bits k + 55 := by
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
   simp only [listSetE, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0, hb1]; omega
 
-private theorem size_drvInstCleanDrvStateE {Γ : List (Ty (e2eSig ℓ))} (qStart nCorr : ℕ)
-    (revE : Expr (e2eOps ℓ P C K decT encT) Γ _) (instsE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (instMetaE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (ixE : Expr (e2eOps ℓ P C K decT encT) Γ .nat) :
-    (drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      qStart nCorr revE instsE instMetaE ixE).size ≤
+private theorem size_drvInstCleanDrvStateE (qStart nCorr : ℕ)
+    (revE instsE instMetaE : Expr EOps Γ _) (ixE : Expr EOps Γ .nat) :
+    (drvInstCleanDrvStateE (S := S) qStart nCorr revE instsE instMetaE ixE).size ≤
       revE.size + instsE.size + instMetaE.size + ixE.size + 2 * bits qStart + bits nCorr + 200 := by
   have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
   unfold drvInstCleanDrvStateE respNotRevealedE
   simp only [listGetOptE, initPrinOptE, size_isSomeE, size_eLet, size_eCaseOpt, size_eCaseSum,
-    size_eAny, size_v, size_pureOp_loc, E2EPureOp.opSize, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    hb0, hb1]; omega
+    size_eAny, size_v, size_pureOp_loc, E2EPureOp.opSize, Expr.size, Expr.v0, Expr.v1, Expr.v2,
+    Expr.v3, hb0, hb1]; omega
 
-private theorem size_instIkACorrListE {Γ : List (Ty (e2eSig ℓ))} (nCorr nPrins : ℕ)
-    (sidE : Expr (e2eOps ℓ P C K decT encT) Γ _) (ikAPkE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (corrPrinsE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (prinsE : Expr (e2eOps ℓ P C K decT encT) Γ _) :
-    (instIkACorrListE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      nCorr nPrins sidE ikAPkE corrPrinsE prinsE).size ≤
+private theorem size_instIkACorrListE (nCorr nPrins : ℕ)
+    (sidE ikAPkE corrPrinsE prinsE : Expr EOps Γ _) :
+    (instIkACorrListE (S := S) nCorr nPrins sidE ikAPkE corrPrinsE prinsE).size ≤
       sidE.size + ikAPkE.size + corrPrinsE.size + prinsE.size + bits nCorr + bits nPrins + 95 := by
   unfold instIkACorrListE instIkACorrTblE corrTblOfListE
   simp only [initPrinOptE, size_eLet, size_eCaseOpt, size_eCaseSum, size_eAny, size_v,
     size_pureOp_loc, E2EPureOp.opSize, size_orE, Expr.size, Expr.v0, Expr.v1]; omega
 
-private theorem size_filterLocalSmQueryE {Γ : List (Ty (e2eSig ℓ))}
-    (bobAccE : Expr (e2eOps ℓ P C K decT encT) Γ .bool)
-    (sidE : Expr (e2eOps ℓ P C K decT encT) Γ _) (hdrE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (qE : Expr (e2eOps ℓ P C K decT encT) Γ smQT) :
-    (filterLocalSmQueryE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-      bobAccE sidE hdrE qE).size ≤
+private theorem size_filterLocalSmQueryE (bobAccE : Expr EOps Γ .bool)
+    (sidE hdrE : Expr EOps Γ _) (qE : Expr EOps Γ smQT) :
+    (filterLocalSmQueryE (S := S) bobAccE sidE hdrE qE).size ≤
       bobAccE.size + sidE.size + hdrE.size + qE.size + 450 := by
   unfold filterLocalSmQueryE
   simp only [initRegIdE, initPrinOptE, hdrEqE, optEqByE, isNoneE,
     hdrIkA, hdrEkA, hdrSpkId, hdrOpkId, hdrPqId, hdrKemCt,
-    size_eLet, size_eCaseSum, size_eCaseOpt, size_v, size_pureOp_loc, E2EPureOp.opSize, Expr.size]; omega
+    size_eLet, size_eCaseSum, size_eCaseOpt, size_v, size_pureOp_loc, E2EPureOp.opSize, Expr.size]
+  omega
 
-private theorem size_isBobRecvSmQueryE {Γ : List (Ty (e2eSig ℓ))}
-    (qE : Expr (e2eOps ℓ P C K decT encT) Γ smQT) :
-    (isBobRecvSmQueryE (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qE).size ≤
-      qE.size + 30 := by
+private theorem size_isBobRecvSmQueryE (qE : Expr EOps Γ smQT) :
+    (isBobRecvSmQueryE qE).size ≤ qE.size + 30 := by
   simp only [isBobRecvSmQueryE, size_eCaseSum, size_v, Expr.size]; omega
 
-private theorem size_isBobAcceptSmRespE {Γ : List (Ty (e2eSig ℓ))}
-    (qE : Expr (e2eOps ℓ P C K decT encT) Γ smQT)
-    (respE : Expr (e2eOps ℓ P C K decT encT) Γ (smRT GhostStT)) :
-    (isBobAcceptSmRespE (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qE respE).size ≤
-      qE.size + respE.size + 50 := by
+private theorem size_isBobAcceptSmRespE (qE : Expr EOps Γ smQT) (respE : Expr EOps Γ (smRT GhostStT)) :
+    (isBobAcceptSmRespE qE respE).size ≤ qE.size + respE.size + 50 := by
   simp only [isBobAcceptSmRespE, isBobRecvSmQueryE, size_eLet, size_eCaseSum, size_eCaseOpt,
     size_v, Expr.size]; omega
 
-private theorem size_setInstMetaAcceptE {Γ : List (Ty (e2eSig ℓ))}
-    (imE : Expr (e2eOps ℓ P C K decT encT) Γ _)
-    (ikACorrE : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
-    (setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K)
-      (decT := decT) (encT := encT) imE ikACorrE).size ≤ imE.size + ikACorrE.size + 15 := by
+private theorem size_setInstMetaAcceptE (imE : Expr EOps Γ MetaT) (ikACorrE : Expr EOps Γ .bool) :
+    (setInstMetaAcceptE imE ikACorrE).size ≤ imE.size + ikACorrE.size + 15 := by
   simp only [setInstMetaAcceptE, Expr.size]; omega
+
+end SizeHelpers
 
 attribute [local irreducible] emptySmRespE listGetOptE listSetE drvInstCleanDrvStateE
   instIkACorrListE isBobRecvSmQueryE isBobAcceptSmRespE setInstMetaAcceptE filterLocalSmQueryE
@@ -350,68 +280,53 @@ theorem prepLocalSmE2EE_size (qStart nCorr nPrins : ℕ) :
     (prepLocalSmE2EE (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) qStart nCorr nPrins).size ≤
       5 * bits qStart + 2 * bits nCorr + bits nPrins + 1150 := by
-  let InTy := prepLocalSmInTy S ℓ
-  let s0 : Expr (e2eOps ℓ P C K decT encT) [InTy] (e2eDrvStateTy S ℓ) := .fst .v0
-  let ix0 : Expr (e2eOps ℓ P C K decT encT) [InTy] .nat := .fst (.snd .v0)
-  let s1 : Expr (e2eOps ℓ P C K decT encT) [e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) :=
-    .fst .v1
-  let ix1 : Expr (e2eOps ℓ P C K decT encT) [e2eModelInstTy S ℓ, InTy] .nat := .fst (.snd .v1)
-  let s2 : Expr (e2eOps ℓ P C K decT encT)
-      [e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) := .fst .v2
-  let s3 : Expr (e2eOps ℓ P C K decT encT)
-      [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) := .fst .v3
-  let s4 : Expr (e2eOps ℓ P C K decT encT)
-      [e2eGsTy ℓ, .bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) :=
-    .fst .v4
-  have hcl := size_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nCorr
-    (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
-    (.fst (.snd (.snd (.snd (.snd s0))))) ix0
-  have hg1 := size_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) ix0
-  have hg2 := size_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1
-  have hik := size_instIkACorrListE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nCorr nPrins
-    (Γ := [e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy])
+  let InT := prepLocalSmInTy S ℓ
+  let s0 : Expr EOps [InT] DrvT := .fst .v0
+  let s1 : Expr EOps [InstT, InT] DrvT := .fst .v1
+  let s2 : Expr EOps [MetaT, InstT, InT] DrvT := .fst .v2
+  let s3 : Expr EOps [.bool, MetaT, InstT, InT] DrvT := .fst .v3
+  have hcl := size_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) qStart nCorr (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
+    (.fst (.snd (.snd (.snd (.snd s0))))) (.fst (.snd .v0))
+  have hg1 := size_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) (.fst (.snd .v0))
+  have hg2 := size_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) (.fst (.snd .v1))
+  have hik := size_instIkACorrListE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) nCorr nPrins (Γ := [MetaT, InstT, InT])
     (.fst .v1) (.fst (.fst (.snd .v1))) (.fst (.snd s2)) (.fst (.fst s2))
   have hbr := size_isBobRecvSmQueryE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-    (Γ := [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy]) (.snd (.snd .v3))
-  have hsm := size_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (Γ := [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy]) .v1 (.bool true)
+    (Γ := [.bool, MetaT, InstT, InT]) (.snd (.snd .v3))
+  have hsm := size_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (Γ := [.bool, MetaT, InstT, InT]) .v1 (.bool true)
   have hls := size_listSetE qStart (.fst (.snd (.snd (.snd (.snd s3))))) (.fst (.snd .v3))
     (setInstMetaAcceptE .v1 (.bool true))
-  have hfl := size_filterLocalSmQueryE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (Γ := [e2eGsTy ℓ, .bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy])
+  have hfl := size_filterLocalSmQueryE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (Γ := [e2eGsTy ℓ, .bool, MetaT, InstT, InT])
     (.fst .v2) (.fst .v3) (.fst (.snd .v3)) (.snd (.snd .v4))
   unfold prepLocalSmE2EE
-  dsimp only [InTy, s0, ix0, s1, ix1, s2, s3, s4] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
+  dsimp only [InT, s0, s1, s2, s3] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
   simp only [Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, size_var,
     size_emptySmRespE] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
   omega
 
 theorem finishLocalSmE2EE_size (qStart : ℕ) :
     (finishLocalSmE2EE (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
-      (decT := decT) (encT := encT) qStart).size ≤
-      2 * bits qStart + 330 := by
-  let InTy := finishLocalSmInTy S ℓ
-  let in0 : Expr (e2eOps ℓ P C K decT encT) [InTy] InTy := .v0
-  let ctx0 := Expr.fst (.snd (.snd in0))
-  let in1 : Expr (e2eOps ℓ P C K decT encT) [e2eInstMetaTy S ℓ, InTy] InTy := .v1
+      (decT := decT) (encT := encT) qStart).size ≤ 2 * bits qStart + 330 := by
+  let InT := finishLocalSmInTy S ℓ
+  let in0 : Expr EOps [InT] InT := .v0
+  let in1 : Expr EOps [MetaT, InT] InT := .v1
   let s1 := Expr.fst in1
   let d1 := Expr.fst (.fst (.snd (.snd in1)))
-  let gs'1 := Expr.snd (.snd (.snd (.snd (.snd in1))))
-  let dEnc' := Expr.pair (.fst d1) (.pair (.fst (.snd d1))
-    (.pair (.fst (.snd (.snd d1))) (.pair (.fst (.snd (.snd (.snd d1))))
-      (.pair (.fst (.snd (.snd (.snd (.snd d1))))) (.some gs'1)))))
+  let dEnc' := Expr.pair (.fst d1) (.pair (.fst (.snd d1)) (.pair (.fst (.snd (.snd d1)))
+    (.pair (.fst (.snd (.snd (.snd d1)))) (.pair (.fst (.snd (.snd (.snd (.snd d1)))))
+      (.some (.snd (.snd (.snd (.snd (.snd in1))))))))))
   have hiba := size_isBobAcceptSmRespE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
     (.fst (.snd (.snd (.snd in0)))) (.fst (.snd (.snd (.snd (.snd in0)))))
-  have hsm := size_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (.fst (.snd ctx0)) (.snd (.snd ctx0))
+  have hsm := size_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (.fst (.snd (.fst (.snd (.snd in0))))) (.snd (.snd (.fst (.snd (.snd in0)))))
   have hls1 := size_listSetE qStart (.fst (.snd (.snd (.snd s1)))) (.fst (.snd in1)) dEnc'
   have hls2 := size_listSetE qStart (.fst (.snd (.snd (.snd (.snd s1))))) (.fst (.snd in1)) .v0
   unfold finishLocalSmE2EE
-  dsimp only [InTy, in0, ctx0, in1, s1, d1, gs'1, dEnc'] at hiba hsm hls1 hls2 ⊢
+  dsimp only [InT, in0, in1, s1, d1, dEnc'] at hiba hsm hls1 hls2 ⊢
   simp only [Expr.size, Expr.v0, Expr.v1, size_var] at hiba hsm hls1 hls2 ⊢
   omega
 
@@ -419,68 +334,53 @@ theorem prepLocalSmE2EE_cost (qStart nCorr nPrins : ℕ) :
     (prepLocalSmE2EE (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) qStart nCorr nPrins).cost ≤
       150 * qStart + 160 * nCorr + 160 * nPrins + 8500 := by
-  let InTy := prepLocalSmInTy S ℓ
-  let s0 : Expr (e2eOps ℓ P C K decT encT) [InTy] (e2eDrvStateTy S ℓ) := .fst .v0
-  let ix0 : Expr (e2eOps ℓ P C K decT encT) [InTy] .nat := .fst (.snd .v0)
-  let s1 : Expr (e2eOps ℓ P C K decT encT) [e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) :=
-    .fst .v1
-  let ix1 : Expr (e2eOps ℓ P C K decT encT) [e2eModelInstTy S ℓ, InTy] .nat := .fst (.snd .v1)
-  let s2 : Expr (e2eOps ℓ P C K decT encT)
-      [e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) := .fst .v2
-  let s3 : Expr (e2eOps ℓ P C K decT encT)
-      [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) := .fst .v3
-  let s4 : Expr (e2eOps ℓ P C K decT encT)
-      [e2eGsTy ℓ, .bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy] (e2eDrvStateTy S ℓ) :=
-    .fst .v4
-  have hcl := cost_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) qStart nCorr
-    (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
-    (.fst (.snd (.snd (.snd (.snd s0))))) ix0
-  have hg1 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) ix0
-  have hg2 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) ix1
-  have hik := cost_instIkACorrListE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) nCorr nPrins
-    (Γ := [e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy])
+  let InT := prepLocalSmInTy S ℓ
+  let s0 : Expr EOps [InT] DrvT := .fst .v0
+  let s1 : Expr EOps [InstT, InT] DrvT := .fst .v1
+  let s2 : Expr EOps [MetaT, InstT, InT] DrvT := .fst .v2
+  let s3 : Expr EOps [.bool, MetaT, InstT, InT] DrvT := .fst .v3
+  have hcl := cost_drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) qStart nCorr (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
+    (.fst (.snd (.snd (.snd (.snd s0))))) (.fst (.snd .v0))
+  have hg1 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd s0)))) (.fst (.snd .v0))
+  have hg2 := cost_listGetOptE qStart (.fst (.snd (.snd (.snd (.snd s1))))) (.fst (.snd .v1))
+  have hik := cost_instIkACorrListE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) nCorr nPrins (Γ := [MetaT, InstT, InT])
     (.fst .v1) (.fst (.fst (.snd .v1))) (.fst (.snd s2)) (.fst (.fst s2))
   have hbr := cost_isBobRecvSmQueryE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-    (Γ := [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy]) (.snd (.snd .v3))
-  have hsm := cost_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (Γ := [.bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy]) .v1 (.bool true)
+    (Γ := [.bool, MetaT, InstT, InT]) (.snd (.snd .v3))
+  have hsm := cost_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (Γ := [.bool, MetaT, InstT, InT]) .v1 (.bool true)
   have hls := cost_listSetE qStart (.fst (.snd (.snd (.snd (.snd s3))))) (.fst (.snd .v3))
     (setInstMetaAcceptE .v1 (.bool true))
-  have hfl := cost_filterLocalSmQueryE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-    (Γ := [e2eGsTy ℓ, .bool, e2eInstMetaTy S ℓ, e2eModelInstTy S ℓ, InTy])
+  have hfl := cost_filterLocalSmQueryE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (Γ := [e2eGsTy ℓ, .bool, MetaT, InstT, InT])
     (.fst .v2) (.fst .v3) (.fst (.snd .v3)) (.snd (.snd .v4))
   unfold prepLocalSmE2EE
-  dsimp only [InTy, s0, ix0, s1, ix1, s2, s3, s4] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
+  dsimp only [InT, s0, s1, s2, s3] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
   simp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
     cost_emptySmRespE] at hcl hg1 hg2 hik hbr hsm hls hfl ⊢
   omega
 
 theorem finishLocalSmE2EE_cost (qStart : ℕ) :
     (finishLocalSmE2EE (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
-      (decT := decT) (encT := encT) qStart).cost ≤
-      60 * qStart + 250 := by
-  let InTy := finishLocalSmInTy S ℓ
-  let in0 : Expr (e2eOps ℓ P C K decT encT) [InTy] InTy := .v0
-  let ctx0 := Expr.fst (.snd (.snd in0))
-  let in1 : Expr (e2eOps ℓ P C K decT encT) [e2eInstMetaTy S ℓ, InTy] InTy := .v1
+      (decT := decT) (encT := encT) qStart).cost ≤ 60 * qStart + 250 := by
+  let InT := finishLocalSmInTy S ℓ
+  let in0 : Expr EOps [InT] InT := .v0
+  let in1 : Expr EOps [MetaT, InT] InT := .v1
   let s1 := Expr.fst in1
   let d1 := Expr.fst (.fst (.snd (.snd in1)))
-  let gs'1 := Expr.snd (.snd (.snd (.snd (.snd in1))))
-  let dEnc' := Expr.pair (.fst d1) (.pair (.fst (.snd d1))
-    (.pair (.fst (.snd (.snd d1))) (.pair (.fst (.snd (.snd (.snd d1))))
-      (.pair (.fst (.snd (.snd (.snd (.snd d1))))) (.some gs'1)))))
+  let dEnc' := Expr.pair (.fst d1) (.pair (.fst (.snd d1)) (.pair (.fst (.snd (.snd d1)))
+    (.pair (.fst (.snd (.snd (.snd d1)))) (.pair (.fst (.snd (.snd (.snd (.snd d1)))))
+      (.some (.snd (.snd (.snd (.snd (.snd in1))))))))))
   have hiba := cost_isBobAcceptSmRespE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
     (.fst (.snd (.snd (.snd in0)))) (.fst (.snd (.snd (.snd (.snd in0)))))
-  have hsm := cost_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (.fst (.snd ctx0)) (.snd (.snd ctx0))
+  have hsm := cost_setInstMetaAcceptE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+    (encT := encT) (.fst (.snd (.fst (.snd (.snd in0))))) (.snd (.snd (.fst (.snd (.snd in0)))))
   have hls1 := cost_listSetE qStart (.fst (.snd (.snd (.snd s1)))) (.fst (.snd in1)) dEnc'
   have hls2 := cost_listSetE qStart (.fst (.snd (.snd (.snd (.snd s1))))) (.fst (.snd in1)) .v0
   unfold finishLocalSmE2EE
-  dsimp only [InTy, in0, ctx0, in1, s1, d1, gs'1, dEnc'] at hiba hsm hls1 hls2 ⊢
+  dsimp only [InT, in0, in1, s1, d1, dEnc'] at hiba hsm hls1 hls2 ⊢
   simp only [Expr.cost, Expr.v0, Expr.v1] at hiba hsm hls1 hls2 ⊢
   omega
 
@@ -513,15 +413,13 @@ theorem prepLocalSmE2EE_eval (qStart nCorr nPrins : ℕ)
           | some gs, some q' =>
             .inr (e2eGsEnc gs,
                   (smQenc q', (e2eModelInstEnc d, (e2eInstMetaEnc im, bhE2EInstIkACorr σ d))))
-          | _, _ =>
-            .inl (packSmRespEnc (none, none, none), e2eDrvStateEnc σ)
-      | _, _ =>
-        .inl (packSmRespEnc (none, none, none), e2eDrvStateEnc σ) := by
+          | _, _ => .inl (packSmRespEnc (none, none, none), e2eDrvStateEnc σ)
+      | _, _ => .inl (packSmRespEnc (none, none, none), e2eDrvStateEnc σ) := by
   have hMetaLen : σ.instMeta.length ≤ qStart := hMeta.trans_le hInstLen
   have hInstMapLen : (σ.insts.map (e2eModelInstEnc (ℓ := ℓ))).length ≤ qStart := by simp [hInstLen]
   have hMetaMapLen : (σ.instMeta.map (e2eInstMetaEnc (ℓ := ℓ))).length ≤ qStart := by simp [hMetaLen]
   let ρ0 : Env [prepLocalSmInTy S ℓ] := .cons (e2eDrvStateEnc σ, (i, smQenc sq)) .nil
-  let s0 : Expr (e2eOps ℓ P C K decT encT) [prepLocalSmInTy S ℓ] (e2eDrvStateTy S ℓ) := .fst .v0
+  let s0 : Expr EOps [prepLocalSmInTy S ℓ] DrvT := .fst .v0
   have hclEval :
       (drvInstCleanDrvStateE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         qStart nCorr (.fst (.fst (.snd (.snd s0)))) (.fst (.snd (.snd (.snd s0))))
@@ -536,25 +434,22 @@ theorem prepLocalSmE2EE_eval (qStart nCorr nPrins : ℕ)
   · simp [hcl, eval_emptySmRespE, e2eDrvStateEnc]
   · simp only [hcl, Bool.false_eq_true, ↓reduceIte]
     rw [eval_listGetOptE qStart _ _ _ (by exact hInstMapLen)]
-    dsimp only [e2eDrvStateEnc, Expr.eval, env_get_zero, env_get_succ]
-    rw [List.getElem?_map]
+    dsimp only [e2eDrvStateEnc, Expr.eval, env_get_zero, env_get_succ]; rw [List.getElem?_map]
     cases hd : σ.insts[i]? with
     | none => simp [eval_emptySmRespE]
     | some d =>
-      dsimp only [Option.map]
-      rw [eval_listGetOptE qStart _ _ _ (by exact hMetaMapLen)]
-      dsimp only [e2eDrvStateEnc, Expr.eval, env_get_zero, env_get_succ]
-      rw [List.getElem?_map]
+      dsimp only [Option.map]; rw [eval_listGetOptE qStart _ _ _ (by exact hMetaMapLen)]
+      dsimp only [e2eDrvStateEnc, Expr.eval, env_get_zero, env_get_succ]; rw [List.getElem?_map]
       cases him : σ.instMeta[i]? with
       | none => simp [eval_emptySmRespE]
       | some im =>
         dsimp only [Option.map]
-        have hikEval :=
-          eval_instIkACorrListE (S := S) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
-            nCorr nPrins (Expr.var Var.zero.succ).fst (Expr.var Var.zero.succ).snd.fst.fst
-            (Expr.var Var.zero.succ.succ).fst.snd.fst (Expr.var Var.zero.succ.succ).fst.fst.fst
-            (.cons (e2eInstMetaEnc im) (.cons (e2eModelInstEnc d) ρ0))
-            σ d rfl rfl rfl rfl hCorrLen hPrinLen
+        have hikEval := eval_instIkACorrListE (S := S) (P := P) (C := C) (K := K) (decT := decT)
+          (encT := encT) nCorr nPrins (Expr.var Var.zero.succ).fst
+          (Expr.var Var.zero.succ).snd.fst.fst (Expr.var Var.zero.succ.succ).fst.snd.fst
+          (Expr.var Var.zero.succ.succ).fst.fst.fst
+          (.cons (e2eInstMetaEnc im) (.cons (e2eModelInstEnc d) ρ0))
+          σ d rfl rfl rfl rfl hCorrLen hPrinLen
         dsimp only [ρ0, e2eDrvStateEnc] at hikEval
         have hb0 : (e2eInstMetaEnc (ℓ := ℓ) im).1 = im.bobAccepted := rfl
         simp only [hikEval, eval_isBobRecvSmQueryVal, Expr.eval, env_get_zero, env_get_succ,
@@ -578,7 +473,7 @@ theorem prepLocalSmE2EE_eval (qStart nCorr nPrins : ℕ)
             simp only [Option.map, eval_filterLocalSmQueryVal, Expr.eval, env_get_zero,
               env_get_succ, hb0, hsidProj, hhdrProj, sidOfV_sidV, hdrOfV_hdrV, smQdec_smQenc,
               bhFilterLocalSmQuery_eq_bhFilterSmQuery, hfltEq]
-            cases hflt : bhFilterSmQuery d im sq <;> simp only [eval_emptySmRespE]
+            cases bhFilterSmQuery d im sq <;> simp only [eval_emptySmRespE]
 
 theorem finishLocalSmE2EE_eval (qStart : ℕ)
     (σ : BHE2EDrvState S ℓ) (i : ℕ) (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
@@ -601,7 +496,7 @@ theorem finishLocalSmE2EE_eval (qStart : ℕ)
   let ρ0 : Env [finishLocalSmInTy S ℓ] :=
     .cons (e2eDrvStateEnc σ, (i, ((e2eModelInstEnc d, (e2eInstMetaEnc im, ikACorr)),
       (smQenc q', (packSmRespEnc (bhPackSmResp q' r), e2eGsEnc gs'))))) .nil
-  let in0 : Expr (e2eOps ℓ P C K decT encT) [finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v0
+  let in0 : Expr EOps [finishLocalSmInTy S ℓ] (finishLocalSmInTy S ℓ) := .v0
   have haccEval :
       (isBobAcceptSmRespE (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
         (.fst (.snd (.snd (.snd in0)))) (.fst (.snd (.snd (.snd (.snd in0)))))).eval ρ0 =
@@ -620,11 +515,9 @@ theorem finishLocalSmE2EE_eval (qStart : ℕ)
       ((e2eModelInstEnc d).2.2.2.1, ((e2eModelInstEnc d).2.2.2.2.1, some (e2eGsEnc gs')))))) =
       e2eModelInstEnc { d with gs := some gs' } := rfl
   rw [hd', map_set_eq (e2eModelInstEnc (ℓ := ℓ)) σ.insts i { d with gs := some gs' }]
-  by_cases hacc : (!im.bobAccepted && bhIsBobAcceptSMResp q' r) = true
-  · simp only [hacc, ↓reduceIte]
+  by_cases hacc : (!im.bobAccepted && bhIsBobAcceptSMResp q' r) = true <;>
+    simp only [hacc, Bool.false_eq_true, ↓reduceIte] <;>
     rw [map_set_eq (e2eInstMetaEnc (ℓ := ℓ)) σ.instMeta i _]
-  · simp only [hacc, Bool.false_eq_true, ↓reduceIte]
-    rw [map_set_eq (e2eInstMetaEnc (ℓ := ℓ)) σ.instMeta i im]
 
 end PureDriverWrapper
 
@@ -672,23 +565,16 @@ end PureDriverWrapper
 
 theorem liftVal_packSmRespEnc_eq {ℓ : ℕ} {Pt : Type} (br : BHE2ESmResp ℓ) :
     liftVal (Pt := Pt) (packSmRespEnc br) = packAtomicSmRespEnc (Pt := Pt) br := by
-  rcases br with ⟨w, rr?, st?⟩
-  rcases rr? with _ | rr
+  rcases br with ⟨w, _ | (_ | ⟨_, _, m?⟩), st?⟩
   · cases w <;> cases st? <;> rfl
-  · rcases rr with _ | ⟨t, i, m?⟩
-    · cases w <;> cases st? <;> rfl
-    · cases m? <;> cases w <;> cases st? <;> rfl
+  · cases w <;> cases st? <;> rfl
+  · cases m? <;> cases w <;> cases st? <;> rfl
 
 theorem liftVal_smQenc_eq {ℓ : ℕ} {Pt : Type}
     (sq : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain) :
     liftVal (Pt := Pt) (smQenc (ℓ := ℓ) sq) =
       _root_.ReductionDsl.smQenc (ℓ := ℓ) (Pt := Pt) sq := by
-  rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _
-  · cases r <;> rfl
-  · cases r <;> rfl
-  · rfl
-  · rfl
-  · rfl
+  rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _ <;> first | (cases r <;> rfl) | rfl
 
 /-! ## Receive-tail oracle bridge -/
 
@@ -696,15 +582,13 @@ section RecvTailOracleBridge
 
 private theorem liftM_state_run {τ α : Type} (p : ProbComp α) (tr : τ) :
     (liftM p : StateT τ ProbComp α).run tr = (p >>= fun a => pure (a, tr)) := by
-  show StateT.run (StateT.lift p) tr = _
-  simp [StateT.run_lift]
+  show StateT.run (StateT.lift p) tr = _; simp [StateT.run_lift]
 
 private theorem liftStateT_run_state_loc {σ τ α : Type}
     (m : StateT σ ProbComp α) (s : σ) (tr : τ) :
     ((liftStateT m : StateT σ (StateT τ ProbComp) α).run s).run tr =
-      (m.run s >>= fun x => pure (x, tr)) := by
-  change (liftM (m.run s) : StateT τ ProbComp (α × σ)).run tr = _
-  exact liftM_state_run (m.run s) tr
+      (m.run s >>= fun x => pure (x, tr)) :=
+  liftM_state_run (m.run s) tr
 
 private theorem rawPure_run {τ α : Type} (f : τ → α × τ) (tr : τ) :
     StateT.run (σ := τ) (m := ProbComp) (fun s => pure (f s)) tr = pure (f tr) := rfl
@@ -713,24 +597,17 @@ private theorem deliverRM_smSchemeTrackState_eq {τ Key St Msg Coins RCoins C₀
     [DecidableEq Msg] [DecidableEq C₀] [SampleableType RCoins]
     (sm : SMSchemeR Key St Msg Coins RCoins C₀) (cfg : ConfigR St Msg C₀) (q : Party × C₀) :
     deliverRM (smSchemeTrackState (τ := τ) sm) cfg q = liftStateT (deliverR sm cfg q) := by
-  rcases q with ⟨P, c⟩
-  ext s tr
-  rw [liftStateT_run_state_loc]
+  rcases q with ⟨P, c⟩; ext s tr; rw [liftStateT_run_state_loc]
   unfold deliverRM deliverR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases s.win <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind]
   cases s.inTransit P.other c with
   | none => simp
-  | some r =>
-    dsimp only
-    simp only [StateT.run_bind, StateT.run_lift, liftM_state_run, bind_assoc, pure_bind]
+  | some _ =>
+    dsimp only; simp only [StateT.run_bind, StateT.run_lift, liftM_state_run, bind_assoc, pure_bind]
     congr 1; funext rc
-    cases sm.receive (s.st P) c rc with
-    | none => split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure]
-    | some x =>
-      rcases x with ⟨st', t', i', m'⟩
-      dsimp only
-      split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure]
+    rcases sm.receive (s.st P) c rc with _ | ⟨_, _, _, _⟩ <;>
+      (dsimp only; split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure])
 
 private theorem injectRM_smSchemeTrackState_eq {τ Key St Msg Coins RCoins C₀ : Type}
     [DecidableEq Msg] [DecidableEq C₀] [SampleableType RCoins]
@@ -738,21 +615,16 @@ private theorem injectRM_smSchemeTrackState_eq {τ Key St Msg Coins RCoins C₀ 
     (q : Party × C₀) :
     injectRM (smSchemeTrackState (τ := τ) sm) Δ qep cfg q =
       liftStateT (injectR sm Δ qep cfg q) := by
-  rcases q with ⟨P, c⟩
-  ext s tr
-  rw [liftStateT_run_state_loc]
+  rcases q with ⟨P, c⟩; ext s tr; rw [liftStateT_run_state_loc]
   unfold injectRM injectR smSchemeTrackState
   simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases (s.win || (s.inTransit P.other c).isSome || !(s.safeInj Δ) || !(cfg.injOK c)) <;>
     simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_pure, pure_bind, StateT.run_bind,
       StateT.run_lift, liftM_state_run, bind_assoc]
   congr 1; funext rc
-  cases sm.receive (s.st P) c rc with
-  | none => simp
-  | some x =>
-    rcases x with ⟨st', t', i', m'⟩
-    dsimp only
-    split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure]
+  rcases sm.receive (s.st P) c rc with _ | ⟨_, _, _, _⟩
+  · simp
+  · dsimp only; split_ifs <;> simp [StateT.run_map, StateT.run_set, StateT.run_pure]
 
 private theorem deliverRSessionTracked_kemFail_eq {ℓ : ℕ} {RCoins : Type} [SampleableType RCoins]
     (C : Crypto) (K : MlKem)
@@ -760,32 +632,23 @@ private theorem deliverRSessionTracked_kemFail_eq {ℓ : ℕ} {RCoins : Type} [S
     (cfg : ConfigR (GhostState Bytes) (Plain ℓ) Bytes) :
     deliverRSessionTracked (kemFailSessionTracker (ℓ := ℓ) C K) sm cfg =
       deliverRTrackHalted C.F K sm cfg := by
-  funext ⟨Q, w⟩
-  unfold deliverRSessionTracked deliverRTrackHalted
-  dsimp only
-  rw [deliverRM_smSchemeTrackState_eq]
-  ext s ⟨tr, hw⟩
-  unfold kemFailSessionTracker
+  funext ⟨Q, w⟩; unfold deliverRSessionTracked deliverRTrackHalted; dsimp only
+  rw [deliverRM_smSchemeTrackState_eq]; ext s ⟨tr, hw⟩; unfold kemFailSessionTracker
   simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, StateT.run_pure, rawPure_run,
     liftStateT_run_state_loc, bind_assoc, pure_bind]
   congr 1; funext ⟨res, s'⟩
-  cases res with
-  | none => simp
-  | some rr =>
-    cases rr
-    · simp
-    · have hpred :
-          (fun wp : Bytes × Party => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) =
-          (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) := by
-        funext wp
-        by_cases h : wp.1 = w
-        · subst h; simp
-        · rw [show @BEq.beq Bytes instBEqOfDecidableEq wp.1 w = false from decide_eq_false h,
-              beq_false_of_ne h]
-      rw [hpred]
-      cases List.findIdx? (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) hw.reverse with
-      | none => simp
-      | some j => rfl
+  rcases res with _ | (_ | ⟨_, _, _⟩)
+  · simp
+  · simp
+  · have hpred :
+        (fun wp : Bytes × Party => @BEq.beq Bytes instBEqOfDecidableEq wp.1 w && wp.2 == Q.other) =
+        (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) := by
+      funext wp; by_cases h : wp.1 = w
+      · subst h; simp
+      · rw [show @BEq.beq Bytes instBEqOfDecidableEq wp.1 w = false from decide_eq_false h,
+            beq_false_of_ne h]
+    rw [hpred]
+    cases List.findIdx? (fun wp : Bytes × Party => wp.1 == w && wp.2 == Q.other) hw.reverse <;> simp
 
 theorem oracleImplRSessionTracked_recvTail_eq_trackHalted {ℓ : ℕ} {RCoins : Type}
     [SampleableType RCoins] (C : Crypto) (K : MlKem)

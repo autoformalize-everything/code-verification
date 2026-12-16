@@ -21,9 +21,10 @@ import Computational.Proofs.CryptoGames.SM.Theorem12.Stage2L15Uni
 /-!
 # Theorem 12: privacy of the Fig. 8 SM scheme
 
-**Checked by Lean.** Proves `theorem12` (ACD19 §5.3.3, Lemmas 13–15), bounding the privacy
-advantage of the Fig. 8 SM scheme via the concrete reductions `redCKAPriv`, `redPRNGPriv`,
-`redFSPriv`, and `redFSPrivCoin` (`SM/Reductions.lean`).-/
+**Checked by Lean.** Proves `theorem12_stage2_mix` and `theorem12_stage2` (ACD19 §5.3.3,
+Lemmas 13–15), bounding the unified privacy advantage of the Fig. 8 SM scheme via the concrete
+reductions `redCKAPriv`, `redCKAPrivU`, `redPRNGPriv`, `redFSPrivUni`, and `redFSPrivUniCoin`.
+-/
 
 public section
 
@@ -31,25 +32,14 @@ open OracleComp OracleSpec ENNReal MeasureTheory CryptoGames.Lazy
 
 namespace CryptoGames.SM.Construction
 
-variable {KC Γ CCoins T I : Type} {KR Sig K : Type} {SS RS M E : Type}
-  [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K]
+/-! ### Generic probability helpers for `postPred` decomposition -/
 
-variable (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-  (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
-
-/-! ### Stage-2 switch-back privacy reductions (`redCKAPrivU`, `redFSPrivUni`, `redFSPrivUniCoin`) -/
-
-section Stage2SwitchBack
+section GenericPostPred
 
 private def postPred {β : Type} (p : β → Bool) (m : ProbComp (Bool × β)) : ProbComp Bool := do
   let x ← m
   if p x.2 then pure x.1 else $ᵗ Bool
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma evalDist_bind_apply_local {α β : Type} [MeasurableSpace β] [DiscreteMeasurableSpace β]
     (oa : ProbComp α) (f : α → ProbComp β) (s : Set β) :
     letI : MeasurableSpace α := ⊤
@@ -59,9 +49,6 @@ private lemma evalDist_bind_apply_local {α β : Type} [MeasurableSpace β] [Dis
   rw [evalDist_bind_of_discrete,
     Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable]
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma apply_le_add_boolDist_local (μ ν : Measure Bool) [IsProbabilityMeasure μ]
     [IsProbabilityMeasure ν] (v : Bool) : μ {v} ≤ ν {v} + μ.boolDist ν := by
   cases v
@@ -76,9 +63,6 @@ private lemma apply_le_add_boolDist_local (μ ν : Measure Bool) [IsProbabilityM
     exact (ENNReal.add_le_add_iff_right (measure_ne_top μ _)).1 this
   · exact Measure.apply_true_le_add_boolDist μ ν
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma boolDist_bind_le_lintegral_local {α : Type} (oa : ProbComp α)
     (f g : α → ProbComp Bool) :
     letI : MeasurableSpace α := ⊤
@@ -90,9 +74,6 @@ private lemma boolDist_bind_le_lintegral_local {α : Type} (oa : ProbComp α)
     ← lintegral_add_left Measurable.of_discrete]
   exact lintegral_mono fun a => apply_le_add_boolDist_local _ _ v
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma evalDist_postPred_or_add_coin {β : Type} (p₁ p₂ : β → Bool)
     (hdisj : ∀ c, ¬(p₁ c = true ∧ p₂ c = true)) (m : ProbComp (Bool × β)) (v : Bool) :
     𝒟[postPred (fun c => p₁ c || p₂ c) m] {v} + 𝒟[($ᵗ Bool : ProbComp Bool)] {v} =
@@ -105,105 +86,83 @@ private lemma evalDist_postPred_or_add_coin {β : Type} (p₁ p₂ : β → Bool
   unfold postPred
   rw [evalDist_bind_apply_local, evalDist_bind_apply_local, evalDist_bind_apply_local]
   conv_lhs => rw [hcoin]
-  rw [← lintegral_add_left Measurable.of_discrete,
-    ← lintegral_add_left Measurable.of_discrete]
+  rw [← lintegral_add_left Measurable.of_discrete, ← lintegral_add_left Measurable.of_discrete]
   refine lintegral_congr fun x => ?_
   dsimp only
   by_cases hp₁ : p₁ x.2 = true <;> by_cases hp₂ : p₂ x.2 = true
   · exact False.elim (hdisj x.2 ⟨hp₁, hp₂⟩)
-  · have hp₂f : p₂ x.2 = false := Bool.eq_false_iff.mpr hp₂
-    simp only [hp₁, hp₂f, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
-  · have hp₁f : p₁ x.2 = false := Bool.eq_false_iff.mpr hp₁
-    simp only [hp₁f, hp₂, Bool.false_or, Bool.false_eq_true, ↓reduceIte, add_comm]
-  · have hp₁f : p₁ x.2 = false := Bool.eq_false_iff.mpr hp₁
-    have hp₂f : p₂ x.2 = false := Bool.eq_false_iff.mpr hp₂
-    simp only [hp₁f, hp₂f, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+  · simp [hp₁, Bool.eq_false_iff.mpr hp₂]
+  · simp [Bool.eq_false_iff.mpr hp₁, hp₂, add_comm]
+  · simp [Bool.eq_false_iff.mpr hp₁, Bool.eq_false_iff.mpr hp₂]
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
-private lemma boolDist_postPred_or_le {β : Type} (p₁ p₂ : β → Bool)
-    (hdisj : ∀ c, ¬(p₁ c = true ∧ p₂ c = true))
-    (m₁ m₂ : ProbComp (Bool × β)) :
-    𝒟[postPred (fun c => p₁ c || p₂ c) m₁].boolDist
-        𝒟[postPred (fun c => p₁ c || p₂ c) m₂] ≤
-      𝒟[postPred p₁ m₁].boolDist 𝒟[postPred p₁ m₂] +
-        𝒟[postPred p₂ m₁].boolDist 𝒟[postPred p₂ m₂] := by
-  refine Measure.boolDist_le_of_apply_le _ _ fun v => ?_
-  set u := 𝒟[($ᵗ Bool : ProbComp Bool)] {v}
-  have hu : u ≠ ⊤ := measure_ne_top _ _
-  rw [← ENNReal.add_le_add_iff_right hu,
-    evalDist_postPred_or_add_coin p₁ p₂ hdisj m₁ v]
-  calc 𝒟[postPred p₁ m₁] {v} + 𝒟[postPred p₂ m₁] {v}
-      ≤ (𝒟[postPred p₁ m₂] {v} + 𝒟[postPred p₁ m₁].boolDist 𝒟[postPred p₁ m₂]) +
-          (𝒟[postPred p₂ m₂] {v} + 𝒟[postPred p₂ m₁].boolDist 𝒟[postPred p₂ m₂]) :=
-        add_le_add (apply_le_add_boolDist_local _ _ v) (apply_le_add_boolDist_local _ _ v)
-    _ = (𝒟[postPred p₁ m₂] {v} + 𝒟[postPred p₂ m₂] {v}) +
-          (𝒟[postPred p₁ m₁].boolDist 𝒟[postPred p₁ m₂] +
-            𝒟[postPred p₂ m₁].boolDist 𝒟[postPred p₂ m₂]) := by ring
-    _ = 𝒟[postPred (fun c => p₁ c || p₂ c) m₂] {v} +
-          (𝒟[postPred p₁ m₁].boolDist 𝒟[postPred p₁ m₂] +
-            𝒟[postPred p₂ m₁].boolDist 𝒟[postPred p₂ m₂]) + u := by
-        rw [← evalDist_postPred_or_add_coin p₁ p₂ hdisj m₂ v]; ring
-
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma boolDist_postPred_finset_le {β : Type} [DecidableEq β] [BEq β] [LawfulBEq β]
     (S : Finset β) (m₁ m₂ : ProbComp (Bool × β)) :
     𝒟[postPred (fun c => decide (c ∈ S)) m₁].boolDist
         𝒟[postPred (fun c => decide (c ∈ S)) m₂] ≤
-      ∑ b ∈ S, 𝒟[postPred (fun c => c == b) m₁].boolDist
-        𝒟[postPred (fun c => c == b) m₂] := by
+      ∑ b ∈ S, 𝒟[postPred (fun c => c == b) m₁].boolDist 𝒟[postPred (fun c => c == b) m₂] := by
   induction S using Finset.induction_on with
   | empty =>
     have h0 : ∀ m : ProbComp (Bool × β), 𝒟[postPred (fun c => decide (c ∈ (∅ : Finset β))) m] =
         𝒟[($ᵗ Bool : ProbComp Bool)] := fun m => by
       unfold postPred
       simp only [Finset.notMem_empty, decide_false, Bool.false_eq_true, ↓reduceIte]
-      exact OracleComp.evalDist_bind_const _ _
+      exact OracleComp.evalDist_bind_const m ($ᵗ Bool : ProbComp Bool)
     rw [h0 m₁, h0 m₂, Measure.boolDist_self, Finset.sum_empty]
   | @insert a s ha ih =>
-    have heq : (fun c : β => decide (c ∈ insert a s)) =
-        (fun c : β => (c == a) || decide (c ∈ s)) := by
-      ext c
-      apply Bool.eq_iff_iff.mpr
-      simp [Finset.mem_insert]
+    have heq : (fun c : β => decide (c ∈ insert a s)) = (fun c : β => (c == a) || decide (c ∈ s)) := by
+      funext c; apply Bool.eq_iff_iff.mpr; simp [Finset.mem_insert]
+    have hdisj : ∀ c : β, ¬((c == a) = true ∧ decide (c ∈ s) = true) := fun c ⟨h1, h2⟩ =>
+      ha ((beq_iff_eq.mp h1) ▸ decide_eq_true_eq.mp h2)
     rw [heq, Finset.sum_insert ha]
-    refine (boolDist_postPred_or_le (fun c => c == a) (fun c => decide (c ∈ s)) ?_ m₁ m₂).trans
-      (add_le_add le_rfl ih)
-    intro c ⟨h1, h2⟩
-    have hca : c = a := beq_iff_eq.mp h1
-    have hcs : c ∈ s := decide_eq_true_eq.mp h2
-    exact ha (hca ▸ hcs)
+    refine (Measure.boolDist_le_of_apply_le _ _ fun v => ?_).trans (add_le_add le_rfl ih)
+    set u := 𝒟[($ᵗ Bool : ProbComp Bool)] {v}
+    have hu : u ≠ ⊤ := measure_ne_top _ _
+    rw [← ENNReal.add_le_add_iff_right hu, evalDist_postPred_or_add_coin _ _ hdisj m₁ v]
+    calc 𝒟[postPred (fun c => c == a) m₁] {v} + 𝒟[postPred (fun c => decide (c ∈ s)) m₁] {v}
+        ≤ (𝒟[postPred (fun c => c == a) m₂] {v} +
+            𝒟[postPred (fun c => c == a) m₁].boolDist 𝒟[postPred (fun c => c == a) m₂]) +
+          (𝒟[postPred (fun c => decide (c ∈ s)) m₂] {v} +
+            𝒟[postPred (fun c => decide (c ∈ s)) m₁].boolDist
+              𝒟[postPred (fun c => decide (c ∈ s)) m₂]) :=
+          add_le_add (apply_le_add_boolDist_local _ _ v) (apply_le_add_boolDist_local _ _ v)
+      _ = (𝒟[postPred (fun c => c == a) m₂] {v} + 𝒟[postPred (fun c => decide (c ∈ s)) m₂] {v}) +
+          (𝒟[postPred (fun c => c == a) m₁].boolDist 𝒟[postPred (fun c => c == a) m₂] +
+            𝒟[postPred (fun c => decide (c ∈ s)) m₁].boolDist
+              𝒟[postPred (fun c => decide (c ∈ s)) m₂]) := by ring
+      _ = _ := by rw [← evalDist_postPred_or_add_coin _ _ hdisj m₂ v]; ring
 
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
 private lemma lastLeakGuessAdmissible_eq_decide_mem (Δ t : ℕ) (_hΔ : 0 < Δ) (c : Option ℕ) :
     lastLeakGuessAdmissible Δ c t = decide (c ∈ admissibleLastLeakGuesses Δ t) := by
   apply Bool.eq_iff_iff.mpr
   rw [decide_eq_true_eq]
-  constructor
-  · intro hv
-    unfold admissibleLastLeakGuesses
-    rcases hc : c with _ | l
-    · simp
-    · rw [hc] at hv
-      unfold lastLeakGuessAdmissible healedBy at hv
-      simp only [decide_eq_true_eq] at hv
-      simp only [Finset.mem_insert, reduceCtorEq, Finset.mem_image, Finset.mem_range,
-        Option.some.injEq, exists_eq_right, false_or]
-      omega
-  · intro hm
-    unfold admissibleLastLeakGuesses at hm
-    rcases c with _ | l
-    · rfl
-    · simp only [Finset.mem_insert, reduceCtorEq, Finset.mem_image, Finset.mem_range,
-        Option.some.injEq, exists_eq_right, false_or] at hm
-      unfold lastLeakGuessAdmissible healedBy
-      simp only [decide_eq_true_eq]
-      omega
+  cases c with
+  | none => simp [admissibleLastLeakGuesses, lastLeakGuessAdmissible, healedBy]
+  | some l =>
+    simp only [admissibleLastLeakGuesses, lastLeakGuessAdmissible, healedBy, decide_eq_true_eq,
+      Finset.mem_insert, reduceCtorEq, Finset.mem_image, Finset.mem_range, Option.some.injEq,
+      exists_eq_right, false_or]
+    omega
+
+private lemma canon_zero_eq_none {St Msg C : Type} (s : GameState St Msg C) :
+    canon 0 s = none := by
+  unfold canon
+  have hf : s.leaks.filter (fun l => decide (l < 0)) = [] :=
+    List.filter_eq_nil_iff.mpr fun _ _ => by simp
+  rw [hf]; rfl
+
+end GenericPostPred
+
+/-! ### Stage-2 switch-back privacy reductions (`redCKAPrivU`, `redFSPrivUni`, `redFSPrivUniCoin`) -/
+
+variable {KC Γ CCoins T I : Type} {KR Sig K : Type} {SS RS M E : Type}
+  [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
+  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
+  [SampleableType K]
+
+variable (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
+  (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (Δcka qep : ℕ)
+
+section Stage2SwitchBack
 
 omit [DecidableEq I] [Inhabited E]
   [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I] in
@@ -220,8 +179,7 @@ private lemma boolBias_mix_fsCoin_eq_lintegral {α β : Type} (oa : ProbComp α)
   let _ : MeasurableSpace α := ⊤
   have _ : DiscreteMeasurableSpace α := ⟨fun _ => trivial⟩
   let W : α → ProbComp Bool := fun o => do
-    let b ← $ᵗ Bool
-    let k ← $ᵗ K
+    let b ← $ᵗ Bool; let k ← $ᵗ K
     let (_, st) ← (simulateQ (PrivL15.fsFullImpl (fsFam o)) (C o)).run (FSAEAD.initState (fsFam o) k b)
     pure st.win
   have hgame : 𝒟[oa >>= fun o => FSAEAD.game (fsFam o)
@@ -229,17 +187,13 @@ private lemma boolBias_mix_fsCoin_eq_lintegral {α β : Type} (oa : ProbComp α)
           show FSAEAD.AdversaryComp SS RS (Header T) M E Bool from C o >>= fun _ => sampleT Bool)] =
       𝒟[(oa >>= W) >>= fun w => if w then pure true else ($ᵗ Bool : ProbComp Bool)] := by
     rw [bind_assoc]
-    refine evalDist_bind_congr oa _ _ fun o => ?_
-    refine DEq.evalDist_eq ?_
-    unfold FSAEAD.game W
-    simp only [bind_assoc, pure_bind]
+    refine evalDist_bind_congr oa _ _ fun o => DEq.evalDist_eq ?_
+    unfold FSAEAD.game W; simp only [bind_assoc, pure_bind]
     refine DEq.bind_right _ fun b => DEq.bind_right _ fun k => ?_
     simp only [simulateQ_bind, StateT.run_bind, bind_assoc]
-    refine DEq.bind_right _ fun z => PrivL15.DEq.of_evalDist_eq ?_
-    exact PrivL15.evalDist_coin_or_win (fsFam o) b z.2
+    exact DEq.bind_right _ fun z => PrivL15.DEq.of_evalDist_eq (PrivL15.evalDist_coin_or_win (fsFam o) b z.2)
   rw [hgame, PrivL15.boolBias_coin_or_win, evalDist_bind_apply_local]
-  refine lintegral_congr fun o => ?_
-  exact (PrivL15.advantage_bind_sampleT_bool (fs := fsFam o) (C o)).symm
+  exact lintegral_congr fun o => (PrivL15.advantage_bind_sampleT_bool (fs := fsFam o) (C o)).symm
 
 private lemma boolDist_branch_redPRNGPriv_game_le_local
     (tL : Option ℕ) (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E)
@@ -249,58 +203,16 @@ private lemma boolDist_branch_redPRNGPriv_game_le_local
       FSAEAD.advantage fs (redFSPrivCoin cka prng fs lam Δcka qep tL t A) := by
   rw [PrivL15.branch_true_eq_eager]
   simp only [PrivL15.simulateQ_redPRNGPriv]
-  rw [PrivL15.evalDist_swap_three, PrivL15.evalDist_game_redFSPriv,
-    PrivL15.advantage_redFSPrivCoin]
-  refine PrivL15.boolDist_le_of_closeBy ?_
-  refine PrivL15.closeBy_bind ($ᵗ Bool) fun b => ?_
-  refine PrivL15.closeBy_bind ($ᵗ K) fun k_fs => ?_
+  rw [PrivL15.evalDist_swap_three, PrivL15.evalDist_game_redFSPriv, PrivL15.advantage_redFSPrivCoin]
+  refine PrivL15.boolDist_le_of_closeBy <|
+    PrivL15.closeBy_bind ($ᵗ Bool) fun b => PrivL15.closeBy_bind ($ᵗ K) fun k_fs => ?_
   simp only [PrivL15.runHM_initPRNG_eq, PrivL15.runHM_initFS_eq, bind_assoc]
-  refine PrivL15.closeBy_bind ($ᵗ KR) fun kr => ?_
-  refine PrivL15.closeBy_bind ($ᵗ KC) fun kc => ?_
-  exact PrivL15.closeBy_init_after_keys cka prng fs lam Δcka qep tL t A hvalid b k_fs kr kc
-
-omit [DecidableEq T] [DecidableEq M] [DecidableEq E] [DecidableEq I] [Inhabited E]
-  [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I]
-  [SampleableType K] in
-private lemma canon_zero_eq_none {St Msg C : Type} (s : GameState St Msg C) :
-    canon 0 s = none := by
-  unfold canon
-  have hf : s.leaks.filter (fun l => decide (l < 0)) = [] := by
-    rw [List.filter_eq_nil_iff]
-    intro l _; simp
-  rw [hf]
-  rfl
-
-omit [DecidableEq I] [SampleableType I] [SampleableType K] in
-private lemma evalDist_postPred_rawReal_all
-    (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    𝒟[postPred (fun c => decide (c ∈ admissibleLastLeakGuesses (2 + Δcka) t))
-        (do
-          let b ← $ᵗ Bool
-          let p ← SM.run (scheme cka prng fs lam) (2 + Δcka) qep (Config.priv t) b A
-          pure (b == p.1, canon t p.2))] =
-      𝒟[privAllGame (scheme cka prng fs lam) (2 + Δcka) qep t A] := by
-  unfold postPred privAllGame
-  simp only [bind_assoc, pure_bind,
-    ← lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega)]
-
-omit [DecidableEq I] [SampleableType I] [SampleableType K] in
-private lemma evalDist_postPred_rawReal_at
-    (tL : Option ℕ) (t : ℕ) (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    𝒟[postPred (fun c => c == tL)
-        (do
-          let b ← $ᵗ Bool
-          let p ← SM.run (scheme cka prng fs lam) (2 + Δcka) qep (Config.priv t) b A
-          pure (b == p.1, canon t p.2))] =
-      𝒟[privGame (scheme cka prng fs lam) (2 + Δcka) qep tL t A] := by
-  unfold postPred privGame
-  simp only [bind_assoc, pure_bind, hvg, Bool.true_and]
+  exact PrivL15.closeBy_bind ($ᵗ KR) fun kr => PrivL15.closeBy_bind ($ᵗ KC) fun kc =>
+    PrivL15.closeBy_init_after_keys cka prng fs lam Δcka qep tL t A hvalid b k_fs kr kc
 
 private def rawUni (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
     ProbComp (Bool × Option ℕ) := do
-  let kc ← $ᵗ KC
-  let b ← $ᵗ Bool
+  let kc ← $ᵗ KC; let b ← $ᵗ Bool
   let r ← (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0))
     (runCKAUUni cka prng fs lam Δcka qep t b A)).run (CKA.initState cka kc false)
   match r.1 with
@@ -308,89 +220,39 @@ private def rawUni (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
   | some (b', es) => pure (b == b', if es.abort then some t else canon t es.g)
 
 omit [DecidableEq I] in
-private lemma evalDist_postPred_rawUni_all
-    (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    𝒟[postPred (fun c => decide (c ∈ admissibleLastLeakGuesses (2 + Δcka) t))
-        (rawUni cka prng fs lam Δcka qep t A)] =
-      𝒟[CKA.branch cka Δcka 0 false (redCKAPrivUUniAll cka prng fs lam Δcka qep t A)] := by
-  have hnot_mem : some t ∉ admissibleLastLeakGuesses (2 + Δcka) t := by
-    intro hm
-    have hv := (Bool.eq_iff_iff.mp (lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega) (some t))).mpr
-      (decide_eq_true hm)
-    unfold lastLeakGuessAdmissible healedBy at hv
-    simp only [decide_eq_true_eq] at hv
-    omega
+private lemma evalDist_postPred_rawUni_gen (t : ℕ) (A : SchemeAdversary Γ T Sig SS RS M CCoins E)
+    (pred : Option ℕ → Bool) (hpred_t : pred (some t) = false)
+    (out : Bool → Option (Bool × Engine.EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E)
+        (CKAUState T I K)) →
+      CKA.AdversaryComp Γ CCoins T I Bool)
+    (hout : ∀ b r os₁,
+      DEq (match r with
+          | none => $ᵗ Bool
+          | some (b', es) => if pred (if es.abort then some t else canon t es.g) then pure (b == b') else $ᵗ Bool)
+        (Prod.fst <$> (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0)) (out b r)).run os₁)) :
+    𝒟[postPred pred (rawUni cka prng fs lam Δcka qep t A)] =
+      𝒟[CKA.branch cka Δcka 0 false (show CKA.Adversary Γ CCoins T I from
+        show CKA.AdversaryComp Γ CCoins T I Bool from do
+          let b ← sampleT Bool
+          let r ← runCKAUUni cka prng fs lam Δcka qep t b A
+          out b r)] := by
   refine DEq.evalDist_eq ?_
-  unfold postPred rawUni
+  unfold postPred rawUni CKA.branch
   rw [bind_assoc]
-  unfold CKA.branch
   change DEq _ (do
     let kc ← $ᵗ KC
     Prod.fst <$> (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0))
-      (redCKAPrivUUniAll cka prng fs lam Δcka qep t A)).run (CKA.initState cka kc false))
+      (show CKA.AdversaryComp Γ CCoins T I Bool from do
+        let b ← sampleT Bool
+        let r ← runCKAUUni cka prng fs lam Δcka qep t b A
+        out b r)).run (CKA.initState cka kc false))
   refine DEq.bind_right ($ᵗ KC) fun kc => ?_
-  unfold redCKAPrivUUniAll
-  dsimp only
   simp only [simulateQ_bind, StateT.run_bind, bind_assoc, PrivL15.simulateQ_outerFull_sampleT,
     bind_map_left, map_bind]
   refine DEq.bind_right ($ᵗ Bool) fun b => DEq.bind_right _ fun ⟨r, os₁⟩ => ?_
   cases r with
-  | none =>
-    simp [hnot_mem, PrivL15.simulateQ_outerFull_sampleT]
-    exact DEq.refl _
-  | some bes =>
-    rcases bes with ⟨b', es⟩
-    cases hab : es.abort
-    · simp only [hab, Bool.false_eq_true, ↓reduceIte, pure_bind, privValidUni, Bool.not_false,
-        Bool.true_and, lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega)]
-      split <;> simp [PrivL15.simulateQ_outerFull_sampleT] <;> exact DEq.refl _
-    · simp [hab, hnot_mem, privValidUni, PrivL15.simulateQ_outerFull_sampleT]
-      exact DEq.refl _
-
-omit [DecidableEq I] in
-private lemma evalDist_postPred_rawUni_at
-    (tL : Option ℕ) (t : ℕ) (hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true)
-    (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
-    𝒟[postPred (fun c => c == tL)
-        (rawUni cka prng fs lam Δcka qep t A)] =
-      𝒟[CKA.branch cka Δcka 0 false (redCKAPrivUUniAt cka prng fs lam Δcka qep tL t A)] := by
-  have hne : some t ≠ tL := by
-    intro heq
-    rw [← heq] at hvg
-    unfold lastLeakGuessAdmissible healedBy at hvg
-    simp only [decide_eq_true_eq] at hvg
-    omega
-  refine DEq.evalDist_eq ?_
-  unfold postPred rawUni
-  rw [bind_assoc]
-  unfold CKA.branch
-  change DEq _ (do
-    let kc ← $ᵗ KC
-    Prod.fst <$> (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0))
-      (redCKAPrivUUniAt cka prng fs lam Δcka qep tL t A)).run (CKA.initState cka kc false))
-  refine DEq.bind_right ($ᵗ KC) fun kc => ?_
-  unfold redCKAPrivUUniAt
-  dsimp only
-  simp only [simulateQ_bind, StateT.run_bind, bind_assoc, PrivL15.simulateQ_outerFull_sampleT,
-    bind_map_left, map_bind]
-  refine DEq.bind_right ($ᵗ Bool) fun b => DEq.bind_right _ fun ⟨r, os₁⟩ => ?_
-  cases r with
-  | none =>
-    simp [hne, PrivL15.simulateQ_outerFull_sampleT]
-    exact DEq.refl _
-  | some bes =>
-    rcases bes with ⟨b', es⟩
-    have hpo := PrivL15.simulateQ_outerFull_privOut (CKA.oracleImpl cka Δcka 0) (2 + Δcka)
-      (Mode.mk false tL t).policy b b' es os₁
-    change Prod.fst <$> (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0))
-        (Engine.privOut (2 + Δcka) ⟨false, tL, t⟩ b b' es)).run os₁ = _ at hpo
-    rw [hpo]
-    unfold PrivL15.privOutP Mode.policy
-    cases hab : es.abort
-    · simp [hab, hvg]
-      exact DEq.refl _
-    · simp [hab, hne]
-      exact DEq.refl _
+  | none => simpa [hpred_t] using hout b none os₁
+  | some bes => simpa using hout b (some bes) os₁
 
 /-- Mixture (`oa : ProbComp α`) Stage-2 switch-back Theorem 12: bounds the unified epoch-`t`
 mixture privacy bias by one unified mixture FS-AEAD hop (`redFSPrivUni` + `2 * redFSPrivUniCoin`)
@@ -426,51 +288,31 @@ theorem theorem12_stage2_mix {α : Type} (hc : cka.Correct) (oa : ProbComp α)
     have hpriv0 : ∀ o, privAllGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep 0 (A o) =
         privGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep none 0 (A o) := fun o => by
       unfold privAllGame privGame
-      refine bind_congr fun b => bind_congr fun p => ?_
-      rcases p with ⟨b', s⟩
-      dsimp only
-      rw [canon_zero_eq_none s]
-      rfl
-    have hpol0 : polUni12 Δcka 0 = (Mode.mk false none 0).policy := by
-      unfold polUni12 Mode.policy; simp
+      exact bind_congr fun _ => bind_congr fun ⟨_, s⟩ => by dsimp only; rw [canon_zero_eq_none s]; rfl
+    have hpol0 : polUni12 Δcka 0 = (Mode.mk false none 0).policy := by unfold polUni12 Mode.policy; simp
     have hfs0 : ∀ o, redFSPrivUni cka prng (fsFam o) lam Δcka qep 0 (A o) =
         redFSPriv cka prng (fsFam o) lam Δcka qep none 0 (A o) := fun o => by
-      unfold redFSPrivUni redFSPriv runFSUni runFS
-      rw [hpol0]
+      unfold redFSPrivUni redFSPriv runFSUni runFS; rw [hpol0]
       refine bind_congr fun r => ?_
       cases r with
       | none => rfl
       | some bes =>
-        rcases bes with ⟨b', es⟩
-        have hv : privValidUni (2 + Δcka) 0 es = Engine.privValid (2 + Δcka) ⟨false, none, 0⟩ es := by
-          unfold privValidUni Engine.privValid
-          rw [canon_zero_eq_none es.g]
-          simp
+        have hv : privValidUni (2 + Δcka) 0 bes.2 = Engine.privValid (2 + Δcka) ⟨false, none, 0⟩ bes.2 := by
+          unfold privValidUni Engine.privValid; rw [canon_zero_eq_none bes.2.g]; simp
         simp [hv]
     have hfsc0 : ∀ o, redFSPrivUniCoin cka prng (fsFam o) lam Δcka qep 0 (A o) =
         redFSPrivCoin cka prng (fsFam o) lam Δcka qep none 0 (A o) := fun o => by
-      unfold redFSPrivUniCoin redFSPrivCoin runFSUni runFS
-      rw [hpol0]; rfl
-    rw [hadm0, Finset.sum_singleton]
-    simp_rw [hpriv0, hfs0, hfsc0]
-    set cT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) true
-      (redCKAPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set cF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) false
-      (redCKAPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set cUT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) true
-      (redCKAPrivU cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set cUF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) false
-      (redCKAPrivU cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true
-      (redPRNGPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false
-      (redPRNGPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set G := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o)
-      (redFSPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    set GC := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o)
-      (redFSPrivCoin cka prng (fsFam o) lam Δcka qep none 0 (A o))]
-    have h13 : 𝒟[oa >>= fun o =>
-        privGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep none 0 (A o)] = cF :=
+      unfold redFSPrivUniCoin redFSPrivCoin runFSUni runFS; rw [hpol0]; rfl
+    rw [hadm0, Finset.sum_singleton]; simp_rw [hpriv0, hfs0, hfsc0]
+    set cT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) true (redCKAPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set cF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) false (redCKAPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set cUT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) true (redCKAPrivU cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set cUF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch none) false (redCKAPrivU cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true (redPRNGPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false (redPRNGPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set G := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o) (redFSPriv cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    set GC := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o) (redFSPrivCoin cka prng (fsFam o) lam Δcka qep none 0 (A o))]
+    have h13 : 𝒟[oa >>= fun o => privGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep none 0 (A o)] = cF :=
       evalDist_bind_congr oa _ _ fun o =>
         (PrivL13.privGame_dEq_redCKAPriv cka prng (fsFam o) lam Δcka qep none 0 hc (A o)).evalDist_eq
     have h14 : cT = pF :=
@@ -489,26 +331,20 @@ theorem theorem12_stage2_mix {α : Type} (hc : cka.Correct) (oa : ProbComp α)
       rw [Measure.boolDist_comm]; exact boolBias_le_add_two_mul_boolDist cF cT
     have hp' : pF.boolBias ≤ pT.boolBias + 2 * pT.boolDist pF := by
       rw [Measure.boolDist_comm]; exact boolBias_le_add_two_mul_boolDist pF pT
-    have hg : pT.boolBias ≤ G.boolBias + 2 * pT.boolDist G :=
-      boolBias_le_add_two_mul_boolDist pT G
     rw [h13]
-    calc cF.boolBias
-        ≤ cT.boolBias + 2 * cT.boolDist cF := hc'
+    calc cF.boolBias ≤ cT.boolBias + 2 * cT.boolDist cF := hc'
       _ ≤ (pT.boolBias + 2 * pT.boolDist pF) + 2 * cT.boolDist cF := by
           rw [h14]; exact add_le_add hp' le_rfl
       _ ≤ ((G.boolBias + 2 * GC.boolBias) + 2 * pT.boolDist pF) + 2 * cT.boolDist cF := by
-          gcongr; exact hg.trans (add_le_add le_rfl (mul_le_mul_right h15 2))
+          gcongr; exact (boolBias_le_add_two_mul_boolDist pT G).trans
+            (add_le_add le_rfl (mul_le_mul_right h15 2))
       _ = (2 * cT.boolDist cF + 0 + 2 * pT.boolDist pF) + G.boolBias + 2 * GC.boolBias := by ring
       _ ≤ (2 * cT.boolDist cF + 2 * cUT.boolDist cUF + 2 * pT.boolDist pF) +
             G.boolBias + 2 * GC.boolBias := by gcongr; exact zero_le
-  · -- Case `0 < t`
-    set G0 := 𝒟[oa >>= fun o => privAllGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep t (A o)]
-    set GU := 𝒟[oa >>= fun o => CKA.branch cka Δcka 0 false
-      (redCKAPrivUUniAll cka prng (fsFam o) lam Δcka qep t (A o))]
-    set GFS := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o)
-      (redFSPrivUni cka prng (fsFam o) lam Δcka qep t (A o))]
-    set GFSC := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o)
-      (redFSPrivUniCoin cka prng (fsFam o) lam Δcka qep t (A o))]
+  · set G0 := 𝒟[oa >>= fun o => privAllGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep t (A o)]
+    set GU := 𝒟[oa >>= fun o => CKA.branch cka Δcka 0 false (redCKAPrivUUniAll cka prng (fsFam o) lam Δcka qep t (A o))]
+    set GFS := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o) (redFSPrivUni cka prng (fsFam o) lam Δcka qep t (A o))]
+    set GFSC := 𝒟[oa >>= fun o => FSAEAD.game (fsFam o) (redFSPrivUniCoin cka prng (fsFam o) lam Δcka qep t (A o))]
     have hGFSC : GFSC.boolBias =
         ∫⁻ o, FSAEAD.advantage (fsFam o)
           (redFSPrivUniCoin cka prng (fsFam o) lam Δcka qep t (A o)) ∂𝒟[oa] :=
@@ -522,114 +358,106 @@ theorem theorem12_stage2_mix {α : Type} (hc : cka.Correct) (oa : ProbComp α)
       let b ← $ᵗ Bool
       let p ← SM.run (scheme cka prng (fsFam o) lam) (2 + Δcka) qep (Config.priv t) b (A o)
       pure (b == p.1, canon t p.2)
-    let mUni : ProbComp (Bool × Option ℕ) := oa >>= fun o =>
-      rawUni cka prng (fsFam o) lam Δcka qep t (A o)
+    let mUni : ProbComp (Bool × Option ℕ) := oa >>= fun o => rawUni cka prng (fsFam o) lam Δcka qep t (A o)
     have hG0_eq : G0 = 𝒟[postPred (fun c => decide (c ∈ admissibleLastLeakGuesses (2 + Δcka) t)) mReal] := by
-      symm
-      unfold postPred mReal G0
-      rw [bind_assoc]
-      exact evalDist_bind_congr oa _ _ fun o =>
-        evalDist_postPred_rawReal_all cka prng (fsFam o) lam Δcka qep t (A o)
+      symm; unfold postPred mReal G0; rw [bind_assoc]
+      refine evalDist_bind_congr oa _ _ fun o => ?_
+      unfold privAllGame
+      simp only [bind_assoc, pure_bind, ← lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega)]
     have hGU_eq : GU = 𝒟[postPred (fun c => decide (c ∈ admissibleLastLeakGuesses (2 + Δcka) t)) mUni] := by
-      symm
-      unfold postPred mUni GU
-      rw [bind_assoc]
-      exact evalDist_bind_congr oa _ _ fun o =>
-        evalDist_postPred_rawUni_all cka prng (fsFam o) lam Δcka qep t (A o)
-    have hUnion : G0.boolDist GU ≤
-        ∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
-          𝒟[postPred (fun c => c == tL) mReal].boolDist
-            𝒟[postPred (fun c => c == tL) mUni] := by
-      rw [hG0_eq, hGU_eq]
-      exact boolDist_postPred_finset_le (admissibleLastLeakGuesses (2 + Δcka) t) mReal mUni
+      symm; unfold postPred mUni GU; rw [bind_assoc]
+      refine evalDist_bind_congr oa _ _ fun o => ?_
+      have hnm : decide (some t ∈ admissibleLastLeakGuesses (2 + Δcka) t) = false := by
+        rw [← lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega)]
+        unfold lastLeakGuessAdmissible healedBy; simp only [decide_eq_false_iff_not]; omega
+      exact evalDist_postPred_rawUni_gen cka prng (fsFam o) lam Δcka qep t (A o)
+        (fun c => decide (c ∈ admissibleLastLeakGuesses (2 + Δcka) t)) hnm
+        (fun b r => match r with
+          | none => sampleT Bool
+          | some (b', es) => if privValidUni (2 + Δcka) t es then pure (b == b') else sampleT Bool)
+        fun b r os₁ => by
+          cases r with
+          | none => simp [PrivL15.simulateQ_outerFull_sampleT]; exact DEq.refl _
+          | some bes =>
+            cases hab : bes.2.abort
+            · simp only [hab, Bool.false_eq_true, ↓reduceIte, privValidUni, Bool.not_false,
+                Bool.true_and, lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega)]
+              split <;> simp [PrivL15.simulateQ_outerFull_sampleT] <;> exact DEq.refl _
+            · simp [hab, hnm, privValidUni, PrivL15.simulateQ_outerFull_sampleT]; exact DEq.refl _
     have hPerTL : ∀ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
-        2 * (𝒟[postPred (fun c => c == tL) mReal].boolDist
-              𝒟[postPred (fun c => c == tL) mUni]) ≤
-          2 * (𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true
-                (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
-              𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false
-                (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))])
-            + 2 * (𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true
-                (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
-              𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false
-                (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))])
-            + 2 * (𝒟[oa >>= fun o => PRFPRNG.branch prng true
-                (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
-              𝒟[oa >>= fun o => PRFPRNG.branch prng false
-                (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]) := by
+        2 * (𝒟[postPred (fun c => c == tL) mReal].boolDist 𝒟[postPred (fun c => c == tL) mUni]) ≤
+          2 * (𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
+              𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))])
+            + 2 * (𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
+              𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))])
+            + 2 * (𝒟[oa >>= fun o => PRFPRNG.branch prng true (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))].boolDist
+              𝒟[oa >>= fun o => PRFPRNG.branch prng false (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]) := by
       intro tL htL
       have hvg : lastLeakGuessAdmissible (2 + Δcka) tL t = true := by
-        rw [lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega) tL]
-        exact decide_eq_true htL
-      set cT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true
-        (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
-      set cF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false
-        (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
-      set cUT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true
-        (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))]
-      set cUF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false
-        (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))]
-      set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true
-        (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
-      set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false
-        (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
+        rw [lastLeakGuessAdmissible_eq_decide_mem (2 + Δcka) t (by omega) tL]; exact decide_eq_true htL
+      set cT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
+      set cF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false (redCKAPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
+      set cUT := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) true (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))]
+      set cUF := 𝒟[oa >>= fun o => CKA.branch cka Δcka (healEpoch tL) false (redCKAPrivU cka prng (fsFam o) lam Δcka qep tL t (A o))]
+      set pT := 𝒟[oa >>= fun o => PRFPRNG.branch prng true (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
+      set pF := 𝒟[oa >>= fun o => PRFPRNG.branch prng false (redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o))]
       have hmR : 𝒟[postPred (fun c => c == tL) mReal] = cF := by
-        have hbindR : postPred (fun c => c == tL) mReal =
-            (oa >>= fun o => postPred (fun c => c == tL) (do
-              let b ← $ᵗ Bool
-              let p ← SM.run (scheme cka prng (fsFam o) lam) (2 + Δcka) qep (Config.priv t) b (A o)
-              pure (b == p.1, canon t p.2))) := by
-          unfold postPred mReal; rw [bind_assoc]
-        rw [hbindR]
+        unfold postPred mReal; rw [bind_assoc]
         refine evalDist_bind_congr oa _ _ fun o => ?_
-        rw [evalDist_postPred_rawReal_at cka prng (fsFam o) lam Δcka qep tL t hvg (A o)]
+        have h1 : 𝒟[(do
+            let b ← $ᵗ Bool
+            let p ← SM.run (scheme cka prng (fsFam o) lam) (2 + Δcka) qep (Config.priv t) b (A o)
+            pure (b == p.1, canon t p.2)) >>= fun x => if x.2 == tL then pure x.1 else $ᵗ Bool] =
+            𝒟[privGame (scheme cka prng (fsFam o) lam) (2 + Δcka) qep tL t (A o)] := by
+          unfold privGame; simp only [bind_assoc, pure_bind, hvg, Bool.true_and]
+        rw [h1]
         exact (PrivL13.privGame_dEq_redCKAPriv cka prng (fsFam o) lam Δcka qep tL t hc (A o)).evalDist_eq
       have hmU : 𝒟[postPred (fun c => c == tL) mUni] = cUF := by
-        have hbindU : postPred (fun c => c == tL) mUni =
-            (oa >>= fun o => postPred (fun c => c == tL)
-              (rawUni cka prng (fsFam o) lam Δcka qep t (A o))) := by
-          unfold postPred mUni; rw [bind_assoc]
-        rw [hbindU]
+        unfold postPred mUni; rw [bind_assoc]
         refine evalDist_bind_congr oa _ _ fun o => ?_
-        rw [evalDist_postPred_rawUni_at cka prng (fsFam o) lam Δcka qep tL t hvg (A o)]
-        exact (PrivL13U.branch_redCKAPrivUUniAt_dEq_redCKAPrivU_false cka prng (fsFam o) lam Δcka qep
-          hc tL t ht hvg (A o)).evalDist_eq
-      have h14 : cT = pF :=
-        evalDist_bind_congr oa _ _ fun o =>
-          (PrivL14.branch_redCKAPriv_dEq_redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o)).evalDist_eq
-      have h14U : cUT = pT :=
-        evalDist_bind_congr oa _ _ fun o =>
-          (branch_redCKAPrivU_true_dEq_redPRNGPriv_true cka prng (fsFam o) lam Δcka qep
-            tL t ht hvg (A o)).evalDist_eq
+        have hne : (some t == tL) = false := beq_false_of_ne fun heq => by
+          rw [← heq] at hvg; unfold lastLeakGuessAdmissible healedBy at hvg
+          simp only [decide_eq_true_eq] at hvg; omega
+        have h1 := evalDist_postPred_rawUni_gen cka prng (fsFam o) lam Δcka qep t (A o)
+          (fun c => c == tL) hne
+          (fun b r => match r with | none => sampleT Bool | some (b', es) => Engine.privOut (2 + Δcka) ⟨false, tL, t⟩ b b' es)
+          fun b r os₁ => by
+            cases r with
+            | none => simp [PrivL15.simulateQ_outerFull_sampleT]; exact DEq.refl _
+            | some bes =>
+              have hpo := PrivL15.simulateQ_outerFull_privOut (CKA.oracleImpl cka Δcka 0) (2 + Δcka)
+                (Mode.mk false tL t).policy b bes.1 bes.2 os₁
+              change Prod.fst <$> (simulateQ (PrivL15.outerFull (CKA.oracleImpl cka Δcka 0))
+                  (Engine.privOut (2 + Δcka) ⟨false, tL, t⟩ b bes.1 bes.2)).run os₁ = _ at hpo
+              rw [hpo]; unfold PrivL15.privOutP Mode.policy
+              cases hab : bes.2.abort <;> simp [hab, hvg, hne] <;> exact DEq.refl _
+        exact h1.trans (PrivL13U.branch_redCKAPrivUUniAt_dEq_redCKAPrivU_false cka prng (fsFam o)
+          lam Δcka qep hc tL t ht hvg (A o)).evalDist_eq
+      have h14 : cT = pF := evalDist_bind_congr oa _ _ fun o =>
+        (PrivL14.branch_redCKAPriv_dEq_redPRNGPriv cka prng (fsFam o) lam Δcka qep tL t (A o)).evalDist_eq
+      have h14U : cUT = pT := evalDist_bind_congr oa _ _ fun o =>
+        (branch_redCKAPrivU_true_dEq_redPRNGPriv_true cka prng (fsFam o) lam Δcka qep tL t ht hvg (A o)).evalDist_eq
       rw [hmR, hmU]
-      have htri : cF.boolDist cUF ≤ cT.boolDist cF + cUT.boolDist cUF + pT.boolDist pF := by
-        calc cF.boolDist cUF
-            ≤ cF.boolDist cT + cT.boolDist cUF := Measure.boolDist_triangle cF cT cUF
+      have htri : cF.boolDist cUF ≤ cT.boolDist cF + cUT.boolDist cUF + pT.boolDist pF :=
+        calc cF.boolDist cUF ≤ cF.boolDist cT + cT.boolDist cUF := Measure.boolDist_triangle cF cT cUF
           _ ≤ cF.boolDist cT + (cT.boolDist pT + pT.boolDist cUF) :=
               add_le_add le_rfl (Measure.boolDist_triangle cT pT cUF)
           _ = cT.boolDist cF + cUT.boolDist cUF + pT.boolDist pF := by
-              rw [Measure.boolDist_comm cF cT, h14, Measure.boolDist_comm pF pT, ← h14U]
-              ring
-      calc 2 * cF.boolDist cUF
-          ≤ 2 * (cT.boolDist cF + cUT.boolDist cUF + pT.boolDist pF) := by gcongr
+              rw [Measure.boolDist_comm cF cT, h14, Measure.boolDist_comm pF pT, ← h14U]; ring
+      calc 2 * cF.boolDist cUF ≤ 2 * (cT.boolDist cF + cUT.boolDist cUF + pT.boolDist pF) := by gcongr
         _ = 2 * cT.boolDist cF + 2 * cUT.boolDist cUF + 2 * pT.boolDist pF := by ring
-    have h0U : G0.boolBias ≤ GU.boolBias + 2 * G0.boolDist GU :=
-      boolBias_le_add_two_mul_boolDist G0 GU
-    have hUFS : GU.boolBias ≤ GFS.boolBias + 2 * GU.boolDist GFS :=
-      boolBias_le_add_two_mul_boolDist GU GFS
-    calc G0.boolBias
-        ≤ GU.boolBias + 2 * G0.boolDist GU := h0U
-      _ ≤ (GFS.boolBias + 2 * GFSC.boolBias) +
-            2 * ∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
-              𝒟[postPred (fun c => c == tL) mReal].boolDist
-                𝒟[postPred (fun c => c == tL) mUni] := by
-          refine add_le_add ?_ (by gcongr)
-          exact hUFS.trans (add_le_add le_rfl (by gcongr))
+    have hUnion : G0.boolDist GU ≤ ∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
+        𝒟[postPred (fun c => c == tL) mReal].boolDist 𝒟[postPred (fun c => c == tL) mUni] := by
+      rw [hG0_eq, hGU_eq]
+      exact boolDist_postPred_finset_le (admissibleLastLeakGuesses (2 + Δcka) t) mReal mUni
+    calc G0.boolBias ≤ GU.boolBias + 2 * G0.boolDist GU := boolBias_le_add_two_mul_boolDist G0 GU
+      _ ≤ (GFS.boolBias + 2 * GFSC.boolBias) + 2 * ∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
+            𝒟[postPred (fun c => c == tL) mReal].boolDist 𝒟[postPred (fun c => c == tL) mUni] :=
+          add_le_add ((boolBias_le_add_two_mul_boolDist GU GFS).trans (add_le_add le_rfl (by gcongr)))
+            (by gcongr)
       _ = (∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
-              2 * 𝒟[postPred (fun c => c == tL) mReal].boolDist
-                𝒟[postPred (fun c => c == tL) mUni]) +
-            GFS.boolBias + 2 * GFSC.boolBias := by
-          rw [Finset.mul_sum]; ring
+            2 * 𝒟[postPred (fun c => c == tL) mReal].boolDist 𝒟[postPred (fun c => c == tL) mUni]) +
+          GFS.boolBias + 2 * GFSC.boolBias := by rw [Finset.mul_sum]; ring
       _ ≤ _ := add_le_add (add_le_add (Finset.sum_le_sum hPerTL) le_rfl) le_rfl
 
 /-- Stage-2 switch-back Theorem 12: bounds the unified epoch-`t` privacy advantage
@@ -639,12 +467,9 @@ theorem theorem12_stage2 (hc : cka.Correct) (t : ℕ)
     (A : SchemeAdversary Γ T Sig SS RS M CCoins E) :
     privAllAdvantage (scheme cka prng fs lam) (2 + Δcka) qep t A ≤
       (∑ tL ∈ admissibleLastLeakGuesses (2 + Δcka) t,
-          (2 * CKA.advantage cka Δcka (healEpoch tL)
-              (redCKAPriv cka prng fs lam Δcka qep tL t A)
-            + 2 * CKA.advantage cka Δcka (healEpoch tL)
-              (redCKAPrivU cka prng fs lam Δcka qep tL t A)
-            + 2 * PRFPRNG.advantage prng
-              (redPRNGPriv cka prng fs lam Δcka qep tL t A)))
+          (2 * CKA.advantage cka Δcka (healEpoch tL) (redCKAPriv cka prng fs lam Δcka qep tL t A)
+            + 2 * CKA.advantage cka Δcka (healEpoch tL) (redCKAPrivU cka prng fs lam Δcka qep tL t A)
+            + 2 * PRFPRNG.advantage prng (redPRNGPriv cka prng fs lam Δcka qep tL t A)))
         + FSAEAD.advantage fs (redFSPrivUni cka prng fs lam Δcka qep t A)
         + 2 * FSAEAD.advantage fs (redFSPrivUniCoin cka prng fs lam Δcka qep t A) := by
   have h := theorem12_stage2_mix cka prng lam Δcka qep hc (pure ()) (fun _ => fs) t (fun _ => A)

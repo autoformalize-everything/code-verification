@@ -1,35 +1,546 @@
-# Declarative VDec decompilation configuration for `VerifiedLibraries/Musl`.
+# Copyright 2026 Google LLC
+#
+# All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Declarative ProofLib V4 (`Arm64AtomBridge`) decompilation configuration for
+# `VerifiedLibraries/Musl`. All generated `*V4.lean` certificates are emitted into
+# `.gitignore`d `VerifiedLibraries/Musl/Generated/` with zero committed V4 IR.
+#
+# Note: 8 remaining Musl atoms are temporarily excluded due to upstream
+# `arm64-decompile` / `Arm64AtomBridge` gaps documented in `Proofs/README.md`:
+# - Interleaved GOT relocations (`gotRefs` emitted as `dataRefs`): `libc_exit_fini`,
+#   `libc_start_init`, `start_c`, `init_tls`
+# - Atom-end noreturn `bl` (`Term.unreachable` without dead fallthrough block): `exit`,
+#   `libc_start_main_stage2`
+# - Exiting `SVC #0` (`checkArm64SvcExitingTerm` assert emission): `exit_exit`
+# - `tpidrOwn .full` call followed by `SVC #0` (`checkAtomNoTpidr` rejects `SVC #0`): `init_tp`
 
 base_dir = "../.."
 atoms = "Generated/MuslAtoms.lean"
 out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
+
+# --- No-op stubs & TLS/errno leaves ---
+
+[[fn]]
+atom = "init"
+fn_name = "initStub"
+args = []
+ret = []
+out = "InitStubV4.lean"
+
+[[fn]]
+atom = "init_ssp"
+fn_name = "initSspStub"
+args = []
+ret = []
+out = "InitSspStubV4.lean"
+
+[[fn]]
+atom = "funcs_on_exit"
+fn_name = "funcsOnExitStub"
+args = []
+ret = []
+out = "FuncsOnExitStubV4.lean"
+
+[[fn]]
+atom = "errno_location"
+fn_name = "errnoLocation"
+args = []
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "ErrnoLocationV4.lean"
+
+# --- Memory & string routines (MuslAtoms + canonical zero-relocation templates) ---
 
 [[fn]]
 atom = "memset"
-fn_name = "muslMemset"
-out = "MemsetDecomp.lean"
+fn_name = "memset"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemsetV4.lean"
 
 [[fn]]
-atom = "copy_tls"
-fn_name = "muslCopyTls"
-out = "CopyTlsDecomp.lean"
+atom = "memcpy"
+fn_name = "memcpy"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemcpyV4.lean"
 
 [[fn]]
-atom = "read"
-fn_name = "muslRead"
-out = "ReadDecomp.lean"
+atoms = "Proofs/MemmoveAtoms.lean"
+atom = "u_zigMemmove"
+fn_name = "zigMemmove"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemmoveV4.lean"
 
 [[fn]]
-atom = "write"
-fn_name = "muslWrite"
-out = "WriteDecomp.lean"
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "bcmpCanon"
+fn_name = "bcmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "BcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "memcmpCanon"
+fn_name = "memcmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "strlenCanon"
+fn_name = "strlen"
+args = ["x0"]
+ret = ["x0"]
+out = "StrlenV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "strnlenCanon"
+fn_name = "strnlen"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrnlenV4.lean"
+
+[[fn]]
+atoms = "Proofs/MemScanAtoms.lean"
+atom = "memchrCanon"
+fn_name = "memchr"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "MemchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCmpAtoms.lean"
+atom = "strcmpCanon"
+fn_name = "strcmp"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCmpAtoms.lean"
+atom = "strncmpCanon"
+fn_name = "strncmp"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "StrncmpV4.lean"
+
+[[fn]]
+atoms = "Proofs/BsearchAtoms.lean"
+atom = "bsearchCanon"
+fn_name = "bsearch"
+args = ["x0", "x1", "x2", "x3", "x4"]
+ret = ["x0"]
+indirect_sigs = ["default:2:1"]
+out = "BsearchV4.lean"
+
+# --- Syscall & stdio stack ---
+
+[[fn]]
+atom = "syscall_cp_c"
+fn_name = "syscallCpC"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = ["x0"]
+v4_no_tpidr = false
+v4_emit_with = false
+out = "SyscallCpCV4.lean"
+
+[[fn]]
+atom = "syscall_cp"
+fn_name = "syscallCp"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp_c" = [7, 1] }
+out = "SyscallCpV4.lean"
 
 [[fn]]
 atom = "syscall_ret"
-fn_name = "muslSyscallRet"
-out = "SyscallRetDecomp.lean"
+fn_name = "syscallRetFast"
+args = ["x0"]
+ret = ["x0"]
+v4_dead_offsets = [0x08]
+out = "SyscallRetFastV4.lean"
 
 [[fn]]
-atom = "exit"
-fn_name = "muslExit"
-out = "ExitDecomp.lean"
+atom = "syscall_ret"
+fn_name = "syscallRetFull"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "___errno_location" = [0, 1] }
+out = "SyscallRetFullV4.lean"
+
+[[fn]]
+atom = "read"
+fn_name = "read"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp" = [7, 1], "__syscall_ret" = [1, 1] }
+out = "ReadV4.lean"
+
+[[fn]]
+atom = "write"
+fn_name = "write"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "__syscall_cp" = [7, 1], "__syscall_ret" = [1, 1] }
+out = "WriteV4.lean"
+
+# --- CRT & TLS bootstrap ---
+
+[[fn]]
+atom = "copy_tls"
+fn_name = "copyTls"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "memcpy" = [3, 1] }
+out = "CopyTlsV4.lean"
+
+[[fn]]
+atom = "init_libc"
+fn_name = "initLibc"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "memset" = [3, 1], "__init_tls" = [1, 0], "__init_ssp" = [1, 0] }
+v4_callee_stacks = ["memset:16", "__init_tls:80", "__init_ssp:0"]
+v4_dead_offsets = [0x10c]
+out = "InitLibcV4.lean"
+
+[[fn]]
+atom = "libc_start_main"
+fn_name = "libcStartMain"
+args = ["x0", "x1", "x2", "x3", "x4", "x5"]
+ret = []
+call_sigs = { "__init_libc" = [2, 0] }
+indirect_sigs = ["tail-default:3"]
+out = "LibcStartMainV4.lean"
+
+# --- Musl 1.2.5 `strchr` & `__strchrnul` templates ---
+
+[[fn]]
+atoms = "Proofs/StrchrAtoms.lean"
+atom = "strchrCanon"
+fn_name = "strchr"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "__strchrnul" = [2, 1] }
+out = "StrchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrchrAtoms.lean"
+atom = "strchrnulCanon"
+fn_name = "strchrnul"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "strlen" = [1, 1] }
+out = "StrchrnulV4.lean"
+
+# --- Zig 0.17.1 / musl 1.2.5 `strcpy`, `strncpy`, `strrchr`, & `strstr` templates ---
+
+[[fn]]
+atoms = "Proofs/StrCopyAtoms.lean"
+atom = "strcpyCanon"
+fn_name = "strcpy"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrcpyV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrCopyAtoms.lean"
+atom = "strncpyCanon"
+fn_name = "strncpy"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+out = "StrncpyV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrSearchAtoms.lean"
+atom = "strrchrCanon"
+fn_name = "strrchr"
+args = ["x0", "x1"]
+ret = ["x0"]
+out = "StrrchrV4.lean"
+
+[[fn]]
+atoms = "Proofs/StrSearchAtoms.lean"
+atom = "strstrCanon"
+fn_name = "strstr"
+args = ["x0", "x1"]
+ret = ["x0"]
+call_sigs = { "atom:memFindCanonId" = [5, 0] }
+out = "StrstrV4.lean"
+
+# --- Musl 1.2.5 `snprintf` / `vsnprintf` / `vfprintf` / `printf_core` family ---
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "snprintfAtom"
+fn_name = "snprintf"
+out = "SnprintfTopV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 99
+v4_cc_table = "(arm64CallConvTableOf [(99, aapcs64CallConv 8 1 8 0 false), (14, snprintfCcC 4 1)])"
+v4_cc_entries = [
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 99, gpr_args = 8, gpr_rets = 1, v_args = 8, v_rets = 0, lean_expr = "(aapcs64CallConv 8 1 8 0 false)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 256
+v4_max_callee_stack = 1360
+v4_chunks = ["saved", "saved", "local:0:240"]
+v4_callees = [
+  { sym_id = 0, cc_id = 14, stack_need = 1360, sym = "vsnprintf" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "towriteAtom"
+fn_name = "towrite"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 11
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_dead_offsets = [0x38]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "sn_writeAtom"
+fn_name = "snWrite"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 64
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:8"]
+v4_dead_offsets = [0x90]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memcpy" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "fwritexAtom"
+fn_name = "fwritex"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved"]
+v4_dead_offsets = [0x44, 0x58, 0x80]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memcpy" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "pop_argAtom"
+fn_name = "popArg"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 3
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_dead_offsets = [0x24, 0x70, 0xa4, 0xe4, 0x124, 0x164, 0x1a4, 0x1e4, 0x23c, 0x280]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vfprintf:4", target_kind = "atom" },
+]
+v4_jump_tables_ext = [
+  { off = 12, table_sym_id = 0, entries = [96, 0, 16, 96, 96, 96, 32, 48, 64, 80, 96, 96, 96, 96, 96, 96, 112, 134] },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "pad_part_0Atom"
+fn_name = "padPart0"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 4
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 320
+v4_max_callee_stack = 48
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:256"]
+v4_dead_offsets = [0x50]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memset" },
+  { sym_id = 1, cc_id = 13, stack_need = 48, sym = "__fwritex" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "vfprintfAtom"
+fn_name = "vfprintf"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 13
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 416
+v4_max_callee_stack = 592
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "pad:16", "local:0:32", "local:1:40", "local:2:80", "local:3:160"]
+v4_dead_offsets = [0xb4, 0xc4, 0x154, 0x164]
+v4_callees = [
+  { sym_id = 0, cc_id = 15, stack_need = 592, target_kind = "atom", atom_name = "vfprintf:9" },
+  { sym_id = 1, cc_id = 11, stack_need = 0, sym = "__towrite" },
+]
+v4_ind_callees_ext = [
+  { off = 256, cc_id = 13, stack_need = 64 },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "vsnprintfAtom"
+fn_name = "vsnprintf"
+out = "SnprintfV4Certs.lean"
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 14
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 352
+v4_max_callee_stack = 1008
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "pad:8", "local:0:32", "local:1:24", "local:2:16", "local:3:232"]
+v4_dead_offsets = [0x20]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 0, sym = "memset" },
+  { sym_id = 1, cc_id = 13, stack_need = 1008, sym = "vfprintf" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vsnprintf:3", target_kind = "atom" },
+]
+
+[[fn]]
+atoms = "Proofs/Snprintf/Atoms.lean"
+atom = "printf_coreAtom"
+fn_name = "printfCore"
+out = "SnprintfPrintfCoreV4Certs.lean"
+shards = 4
+v4_mode = "synth"
+v4_no_tpidr = false
+v4_emit_with = false
+v4_cc_id = 15
+v4_cc_table = "snprintfCcTable"
+v4_cc_entries = [
+  { id = 3, gpr_args = 3, gpr_rets = 0, lean_expr = "(snprintfCcC 3 0)" },
+  { id = 4, gpr_args = 4, gpr_rets = 0, lean_expr = "(snprintfCcC 4 0)" },
+  { id = 11, gpr_args = 1, gpr_rets = 1, lean_expr = "(snprintfCcC 1 1)" },
+  { id = 13, gpr_args = 3, gpr_rets = 1, lean_expr = "(snprintfCcC 3 1)" },
+  { id = 14, gpr_args = 4, gpr_rets = 1, lean_expr = "(snprintfCcC 4 1)" },
+  { id = 15, gpr_args = 5, gpr_rets = 1, lean_expr = "(snprintfCcC 5 1)" },
+]
+extra_imports = ["VerifiedLibraries.Musl.Proofs.Snprintf.WpFast"]
+open = ["VerifiedLibraries.Musl.Snprintf"]
+v4_frame_size = 224
+v4_max_callee_stack = 368
+v4_chunks = ["saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "saved", "local:0:80", "local:1:8", "local:2:40"]
+v4_dead_offsets = [0x50, 0xf0, 0x12c, 0x154, 0x240, 0x294, 0x384, 0x3c0, 0x400, 0x41c, 0x434, 0x44c, 0x4cc, 0x4d4, 0x4f8, 0x508, 0x574, 0x5b0, 0x5c8, 0x614, 0x660, 0x71c, 0x7bc, 0x7dc, 0x828, 0x840, 0x990, 0x9bc, 0x9c8, 0xa24, 0xa74, 0xac8, 0xaf8, 0xb28]
+v4_callees = [
+  { sym_id = 0, cc_id = 13, stack_need = 48, sym = "__fwritex" },
+  { sym_id = 1, cc_id = 3, stack_need = 0, target_kind = "atom", atom_name = "vfprintf:3" },
+  { sym_id = 2, cc_id = 4, stack_need = 368, target_kind = "atom", atom_name = "vfprintf:5" },
+]
+v4_data_refs = [
+  { sym_id = 0, target_name = "vfprintf:13", target_kind = "atom" },
+  { sym_id = 1, target_name = "vfprintf:10", target_kind = "atom" },
+  { sym_id = 2, target_name = "vfprintf:14", target_kind = "atom" },
+  { sym_id = 3, target_name = "vfprintf:21", target_kind = "atom" },
+]
+v4_jump_tables_ext = [
+  { off = 1140, table_sym_id = 1, entries = [321, 332, 237, 332, 321, 321, 321, 332, 332, 332, 332, 332, 332, 332, 332, 332, 332, 332, 27, 332, 332, 332, 332, 20, 332, 332, 332, 332, 332, 332, 332, 332, 321, 332, 18, 98, 321, 321, 321, 332, 98, 332, 332, 332, 212, 31, 79, 58, 332, 332, 231, 332, 117, 332, 332, 20] },
+]

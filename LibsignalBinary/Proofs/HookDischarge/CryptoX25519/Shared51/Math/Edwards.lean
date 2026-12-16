@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Field -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards -- proof-setup: allow-public-import
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPointDefs
 
 /-!
 # Twisted Edwards Curve Completeness, Group Laws, & Extended Coordinates (`LibsignalBinary.Proofs.HookDischarge.CryptoX25519.Shared51.Math.Edwards`)
@@ -279,10 +280,7 @@ theorem edExtValid_edExtAdd {P Q : EdExtPoint}
   @LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards.edExtValid_edExtAdd P Q hP hQ
 /-! ## 5. Scalar Multiplication Homomorphism & Basepoint Order ($\ell B = \mathcal{O}$) -/
 
-/-- Peano scalar multiplication $[n]P$ on affine twisted Edwards points for arbitrary $n \in \mathbb{N}$. -/
-@[expose] def edNatSmul : Nat → EdPoint → EdPoint
-  | 0, _ => edZero
-  | n + 1, P => edAdd P (edNatSmul n P)
+export LibsignalBinary.UntrustedSpecs.Crypto.X25519 (edNatSmul)
 
 private theorem edNatSmul_eq :
     edNatSmul = LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards.edNatSmul := by

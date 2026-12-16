@@ -12,15 +12,20 @@ module
 public import ProofLib
 public import ProofLib.ABI.V2
 public import ProofLib.VDec.V2
+public import VerifiedLibraries.Mallocng
+public import VerifiedLibraries.RustStd
+public import VerifiedLibraries.MuslRust
+public import LibsignalBinary.Proofs.Runtime.Defs
+public import LibsignalBinary.Proofs.Wire.BytesDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.V2Bridge -- proof-setup: allow-public-import
 
 /-!
-# ProofLib V2 Interop & Spatial Helpers for `Wire` (`Wire.WireV2Defs`)
+# ProofLib V2 Interop, Spatial Helpers & Call Tactics for `Wire` (`Wire.WireV2Defs`)
 
 Re-exports the shared V2 live-veneer soundness wrapper and `AbiSpec` ↔ `CallSpec`
-adapters from `LibsignalBinary.Proofs.V2Bridge`, and provides:
-- Fast `ArgsMatchSig` unpackers (`argsMatch_c1`..`argsMatch_sret3`).
-- Shared alignment, `ptsToU64`, `ptsToUninit`, BitVec, and atomic `CallSpec` helpers for `Wire`.
+adapters from `LibsignalBinary.Proofs.V2Bridge`, and provides fast `ArgsMatchSig` unpackers,
+`liveVen` builders, shared alignment / `ptsToU64` / `ptsToUninit` / BitVec lemmas,
+and V2 atomic/allocator call helpers for `Wire`.
 -/
 
 set_option autoImplicit false
@@ -29,14 +34,21 @@ public section
 
 namespace LibsignalBinary.Proofs.Wire.WireV2Defs
 
-open Arm64 (leBytes64)
+open Arm64 (countLeadingZeros leBytes64)
+open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp Dfrac Entails
-  ptsTo ptsToU8 ptsToU64 ptsToUninit
+  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
+  ptsTo ptsToU8 ptsToU64 ptsToUninit pers_dup
   sepConj_mono pure_sepConj_intro_left pure_sepConj_elim_left
   bupd_mono bupd_sepConj ptsTo_uninit_of_full ptsToUninit_add
 )
-open AtomSep.ABI.V2 (RegLoc CallSpec)
+open AtomSep.ObjLink (LinkPlacement AtomId)
+open AtomSep.ABI.V2 (RegLoc CallSpec FnSpecAt)
+open VerifiedLibraries.Mallocng (freeBlockBudgetSpec)
+open VerifiedLibraries.RustStd (rustNoAllocShimSpec rdlAllocSpec)
+open VerifiedLibraries.MuslRust (memcpyUninitSpec)
+open LibsignalBinary.Proofs.Runtime.Defs (aarch64Ldadd8Spec aarch64Cas8AcqRelSpec)
+open LibsignalBinary.Proofs.Wire.BytesDefs (bytesMutOrigCapRepr bytesMutInlineData)
 open VDec.IR (Val)
 open VDec.V2 (ArgsMatchSig ArgsMatchLocs)
 
@@ -44,135 +56,121 @@ export LibsignalBinary.Proofs.V2Bridge (
   abiC abiSret fnSpecAt_of_abi liftFn_sound_liveVen liftFn_abi_liveVen
 )
 
-/-! ## 1. Fast `ArgsMatchSig` Unpackers (Zero `List.finRange` Boilerplate) -/
+/-! ## 1. Fast `ArgsMatchSig` Unpackers & Live-Veneer Builders -/
 
 private theorem argsMatchLocs_cons_gpr {l : RegLoc} {ls : List RegLoc} {v : Val} {vs : List Val}
     (hl : (∃ i, l = .x i) ∨ l = .sret) (h : ArgsMatchLocs (l :: ls) (v :: vs)) :
     (∃ x : BitVec 64, v = .i64 x) ∧ ArgsMatchLocs ls vs := by
   rcases hl with ⟨_, rfl⟩ | rfl <;> cases v <;> first | exact ⟨⟨_, rfl⟩, h.2⟩ | exact False.elim h.1
 
+private theorem argsMatchLocs_pop_x {i : Fin 8} {ls : List RegLoc} {args : List Val}
+    (h : ArgsMatchLocs (.x i :: ls) args) :
+    ∃ (x : BitVec 64) (rest : List Val), args = .i64 x :: rest ∧ ArgsMatchLocs ls rest := by
+  rcases args with _ | ⟨v, rest⟩; · cases h
+  obtain ⟨⟨x, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨i, rfl⟩) h
+  exact ⟨x, rest, rfl, h2⟩
+
+private theorem argsMatchLocs_pop_sret {ls : List RegLoc} {args : List Val}
+    (h : ArgsMatchLocs (.sret :: ls) args) :
+    ∃ (x : BitVec 64) (rest : List Val), args = .i64 x :: rest ∧ ArgsMatchLocs ls rest := by
+  rcases args with _ | ⟨v, rest⟩; · cases h
+  obtain ⟨⟨x, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inr rfl) h
+  exact ⟨x, rest, rfl, h2⟩
+
 private theorem argsMatchLocs_nil_iff {args : List Val} (h : ArgsMatchLocs [] args) : args = [] := by
   cases args with | nil => rfl | cons _ _ => exact False.elim h
 
-theorem argsMatch_c1 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 1 nRets stk) args) : ∃ a0 : BitVec 64, args = [.i64 a0] := by
-  have h1 : ArgsMatchLocs [.x 0] args := h
-  rcases args with _ | ⟨v0, rest⟩; · cases h1
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  rw [argsMatchLocs_nil_iff h2]; exact ⟨a0, rfl⟩
+theorem argsMatch_c1 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 1 nRets stk) args) :
+    ∃ a0 : BitVec 64, args = [.i64 a0] := by
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0] args)
+  rw [argsMatchLocs_nil_iff h1]; exact ⟨a0, rfl⟩
 
-theorem argsMatch_c2 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 2 nRets stk) args) : ∃ a0 a1 : BitVec 64, args = [.i64 a0, .i64 a1] := by
-  have h1 : ArgsMatchLocs [.x 0, .x 1] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, rest⟩⟩
-  · cases h1
-  · cases h1.2
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  obtain ⟨⟨a1, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  rw [argsMatchLocs_nil_iff h3]; exact ⟨a0, a1, rfl⟩
+theorem argsMatch_c2 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 2 nRets stk) args) :
+    ∃ a0 a1 : BitVec 64, args = [.i64 a0, .i64 a1] := by
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0, .x 1] args)
+  obtain ⟨a1, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  rw [argsMatchLocs_nil_iff h2]; exact ⟨a0, a1, rfl⟩
 
-theorem argsMatch_c3 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 3 nRets stk) args) :
+theorem argsMatch_c3 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 3 nRets stk) args) :
     ∃ a0 a1 a2 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2] := by
-  have h1 : ArgsMatchLocs [.x 0, .x 1, .x 2] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, rest⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  obtain ⟨⟨a1, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a2, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  rw [argsMatchLocs_nil_iff h4]; exact ⟨a0, a1, a2, rfl⟩
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0, .x 1, .x 2] args)
+  obtain ⟨a1, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a2, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  rw [argsMatchLocs_nil_iff h3]; exact ⟨a0, a1, a2, rfl⟩
 
-theorem argsMatch_c4 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 4 nRets stk) args) :
+theorem argsMatch_c4 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 4 nRets stk) args) :
     ∃ a0 a1 a2 a3 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2, .i64 a3] := by
-  have h1 : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, rest⟩⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  · cases h1.2.2.2
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  obtain ⟨⟨a1, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a2, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  obtain ⟨⟨a3, rfl⟩, h5⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h4
-  rw [argsMatchLocs_nil_iff h5]; exact ⟨a0, a1, a2, a3, rfl⟩
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3] args)
+  obtain ⟨a1, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a2, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  obtain ⟨a3, _, rfl, h4⟩ := argsMatchLocs_pop_x h3
+  rw [argsMatchLocs_nil_iff h4]; exact ⟨a0, a1, a2, a3, rfl⟩
 
-theorem argsMatch_c5 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 5 nRets stk) args) :
+theorem argsMatch_c5 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 5 nRets stk) args) :
     ∃ a0 a1 a2 a3 a4 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4] := by
-  have h1 : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3, .x 4] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, _ | ⟨v4, rest⟩⟩⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  · cases h1.2.2.2
-  · cases h1.2.2.2.2
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  obtain ⟨⟨a1, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a2, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  obtain ⟨⟨a3, rfl⟩, h5⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h4
-  obtain ⟨⟨a4, rfl⟩, h6⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h5
-  rw [argsMatchLocs_nil_iff h6]; exact ⟨a0, a1, a2, a3, a4, rfl⟩
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3, .x 4] args)
+  obtain ⟨a1, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a2, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  obtain ⟨a3, _, rfl, h4⟩ := argsMatchLocs_pop_x h3
+  obtain ⟨a4, _, rfl, h5⟩ := argsMatchLocs_pop_x h4
+  rw [argsMatchLocs_nil_iff h5]; exact ⟨a0, a1, a2, a3, a4, rfl⟩
 
-theorem argsMatch_c6 {nRets stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.c 6 nRets stk) args) :
+theorem argsMatch_c6 {nRets stk : Nat} {args : List Val} (h : ArgsMatchSig (.c 6 nRets stk) args) :
     ∃ a0 a1 a2 a3 a4 a5 : BitVec 64, args = [.i64 a0, .i64 a1, .i64 a2, .i64 a3, .i64 a4, .i64 a5] := by
-  have h1 : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3, .x 4, .x 5] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, _ | ⟨v4, _ | ⟨v5, rest⟩⟩⟩⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  · cases h1.2.2.2
-  · cases h1.2.2.2.2
-  · cases h1.2.2.2.2.2
-  obtain ⟨⟨a0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h1
-  obtain ⟨⟨a1, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a2, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  obtain ⟨⟨a3, rfl⟩, h5⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h4
-  obtain ⟨⟨a4, rfl⟩, h6⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h5
-  obtain ⟨⟨a5, rfl⟩, h7⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h6
-  rw [argsMatchLocs_nil_iff h7]; exact ⟨a0, a1, a2, a3, a4, a5, rfl⟩
+  obtain ⟨a0, _, rfl, h1⟩ := argsMatchLocs_pop_x (h : ArgsMatchLocs [.x 0, .x 1, .x 2, .x 3, .x 4, .x 5] args)
+  obtain ⟨a1, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a2, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  obtain ⟨a3, _, rfl, h4⟩ := argsMatchLocs_pop_x h3
+  obtain ⟨a4, _, rfl, h5⟩ := argsMatchLocs_pop_x h4
+  obtain ⟨a5, _, rfl, h6⟩ := argsMatchLocs_pop_x h5
+  rw [argsMatchLocs_nil_iff h6]; exact ⟨a0, a1, a2, a3, a4, a5, rfl⟩
 
-theorem argsMatch_sret1 {stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.sret 1 stk) args) : ∃ s0 a0 : BitVec 64, args = [.i64 s0, .i64 a0] := by
-  have h1 : ArgsMatchLocs [.sret, .x 0] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, rest⟩⟩
-  · cases h1
-  · cases h1.2
-  obtain ⟨⟨s0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inr rfl) h1
-  obtain ⟨⟨a0, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  rw [argsMatchLocs_nil_iff h3]; exact ⟨s0, a0, rfl⟩
+theorem argsMatch_sret1 {stk : Nat} {args : List Val} (h : ArgsMatchSig (.sret 1 stk) args) :
+    ∃ s0 a0 : BitVec 64, args = [.i64 s0, .i64 a0] := by
+  obtain ⟨s0, _, rfl, h1⟩ := argsMatchLocs_pop_sret (h : ArgsMatchLocs [.sret, .x 0] args)
+  obtain ⟨a0, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  rw [argsMatchLocs_nil_iff h2]; exact ⟨s0, a0, rfl⟩
 
-theorem argsMatch_sret2 {stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.sret 2 stk) args) : ∃ s0 a0 a1 : BitVec 64, args = [.i64 s0, .i64 a0, .i64 a1] := by
-  have h1 : ArgsMatchLocs [.sret, .x 0, .x 1] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, rest⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  obtain ⟨⟨s0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inr rfl) h1
-  obtain ⟨⟨a0, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a1, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  rw [argsMatchLocs_nil_iff h4]; exact ⟨s0, a0, a1, rfl⟩
+theorem argsMatch_sret2 {stk : Nat} {args : List Val} (h : ArgsMatchSig (.sret 2 stk) args) :
+    ∃ s0 a0 a1 : BitVec 64, args = [.i64 s0, .i64 a0, .i64 a1] := by
+  obtain ⟨s0, _, rfl, h1⟩ := argsMatchLocs_pop_sret (h : ArgsMatchLocs [.sret, .x 0, .x 1] args)
+  obtain ⟨a0, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a1, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  rw [argsMatchLocs_nil_iff h3]; exact ⟨s0, a0, a1, rfl⟩
 
-theorem argsMatch_sret3 {stk : Nat} {args : List Val}
-    (h : ArgsMatchSig (.sret 3 stk) args) :
+theorem argsMatch_sret3 {stk : Nat} {args : List Val} (h : ArgsMatchSig (.sret 3 stk) args) :
     ∃ s0 a0 a1 a2 : BitVec 64, args = [.i64 s0, .i64 a0, .i64 a1, .i64 a2] := by
-  have h1 : ArgsMatchLocs [.sret, .x 0, .x 1, .x 2] args := h
-  rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, rest⟩⟩⟩⟩
-  · cases h1
-  · cases h1.2
-  · cases h1.2.2
-  · cases h1.2.2.2
-  obtain ⟨⟨s0, rfl⟩, h2⟩ := argsMatchLocs_cons_gpr (.inr rfl) h1
-  obtain ⟨⟨a0, rfl⟩, h3⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h2
-  obtain ⟨⟨a1, rfl⟩, h4⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h3
-  obtain ⟨⟨a2, rfl⟩, h5⟩ := argsMatchLocs_cons_gpr (.inl ⟨_, rfl⟩) h4
-  rw [argsMatchLocs_nil_iff h5]; exact ⟨s0, a0, a1, a2, rfl⟩
+  obtain ⟨s0, _, rfl, h1⟩ := argsMatchLocs_pop_sret (h : ArgsMatchLocs [.sret, .x 0, .x 1, .x 2] args)
+  obtain ⟨a0, _, rfl, h2⟩ := argsMatchLocs_pop_x h1
+  obtain ⟨a1, _, rfl, h3⟩ := argsMatchLocs_pop_x h2
+  obtain ⟨a2, _, rfl, h4⟩ := argsMatchLocs_pop_x h3
+  rw [argsMatchLocs_nil_iff h4]; exact ⟨s0, a0, a1, a2, rfl⟩
+
+theorem liveVen_of_eq {pl : LinkPlacement} {id : AtomId} {live offs : List Nat}
+    (heq : live = offs) (h : ∀ off ∈ offs, pl.veneerAt id off = none) :
+    ∀ off ∈ live, pl.veneerAt id off = none := heq ▸ h
+
+theorem liveVen_nil {pl : LinkPlacement} {id : AtomId} :
+    ∀ off ∈ ([] : List Nat), pl.veneerAt id off = none := fun _ hm => nomatch hm
+
+theorem liveVen_cons {pl : LinkPlacement} {id : AtomId} {o : Nat} {os : List Nat}
+    (h1 : pl.veneerAt id o = none) (h2 : ∀ off ∈ os, pl.veneerAt id off = none) :
+    ∀ off ∈ o :: os, pl.veneerAt id off = none := fun _ hm => (List.mem_cons.mp hm).elim (· ▸ h1) (h2 _)
+
+macro "liveVen" "[" offs:term,* "]" "[" ps:term,* "]" : term => do
+  let body ← ps.getElems.foldrM (fun p acc => `(liveVen_cons $p $acc)) (← `(liveVen_nil))
+  `(liveVen_of_eq (offs := [$offs,*]) (by decide) $body)
 
 /-! ## 2. Shared Alignment, Spatial, & BitVec Helpers -/
+
+theorem persistent_dup5 {P Q1 Q2 Q3 Q4 Q5 : SepProp} [SepPersistent P]
+    (h1 : P ⊢ Q1) (h2 : P ⊢ Q2) (h3 : P ⊢ Q3) (h4 : P ⊢ Q4) (h5 : P ⊢ Q5) :
+    P ⊢ (Q1 ∗ Q2 ∗ Q3 ∗ Q4 ∗ Q5) := by
+  have hd : P ⊢ P ∗ P := Entails.of_eq (pers_dup P)
+  refine Entails.trans hd (Entails.trans (sepConj_mono h1 hd) ?_)
+  refine sepConj_mono Entails.rfl (Entails.trans (sepConj_mono h2 hd) ?_)
+  refine sepConj_mono Entails.rfl (Entails.trans (sepConj_mono h3 hd) ?_)
+  exact sepConj_mono Entails.rfl (sepConj_mono h4 h5)
 
 theorem isAligned_X64_of_mod8 {p : BitVec 64} (h : p.toNat % 8 = 0) :
     Arm64.MemWidth.X64.isAligned p = true := by
@@ -234,9 +232,21 @@ theorem shared_plus_mod8 {p : BitVec 64} {k : Nat} (hk : k % 8 = 0)
   have hklt : k < 2 ^ 64 := by omega
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hklt, Nat.mod_eq_of_lt hbnd]; omega
 
+theorem inline_data_zero_off_eq (cap : BitVec 64) :
+    (1#64 ||| ((let raw := 64#64 - BitVec.ofNat 64 (countLeadingZeros (cap >>> 10))
+      if decide (raw < 7#64) then raw else 7#64) <<< 2)) = bytesMutInlineData 0#64 cap := by
+  simp [bytesMutInlineData, bytesMutOrigCapRepr]
+
+theorem inline_data_off_eq (off cap : BitVec 64) :
+    ((1#64 ||| ((let raw := 64#64 - BitVec.ofNat 64 (countLeadingZeros (cap >>> 10))
+      if decide (raw < 7#64) then raw else 7#64) <<< 2)) + (off <<< 5)) = bytesMutInlineData off cap := by
+  simp [bytesMutInlineData, bytesMutOrigCapRepr]
+
 theorem entails_pure_and_left {P Q : Prop} {R : SepProp} :
     (⌜P ∧ Q⌝ ∗ R) ⊢ (⌜P⌝ ∗ R) :=
   pure_sepConj_elim_left fun h => pure_sepConj_intro_left h.1 Entails.rfl
+
+/-! ## 3. Shared V2 Atomic `CallSpec`s, `FnSpecAt` Adapters & Call Tactics -/
 
 /-- V2 `CallSpec` for `__aarch64_ldadd8_{rel,relax}(val : x0, ptr : x1)`. -/
 @[expose] def ldadd8CallSpec (lseAddr : BitVec 64) (dqLse : Dfrac)
@@ -264,5 +274,119 @@ theorem entails_pure_and_left {P Q : Prop} {R : SepProp} :
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU64 (CallSpec.a64 args 2) .full
       (if old0 == CallSpec.a64 args 0 then CallSpec.a64 args 1 else old0)
+
+macro "fnSpecAt_c" nArgs:term:max nRets:term:max h:term:max : term =>
+  `(LibsignalBinary.Proofs.V2Bridge.fnSpecAt_of_abi
+      (spec := LibsignalBinary.Proofs.V2Bridge.abiC $nArgs $nRets _)
+      (fun _ => AtomSep.Entails.rfl) (fun _ _ => AtomSep.Entails.rfl) $h)
+
+theorem fnSpecAt_ldadd {onExit : ProcessOutcome → Prop} {addr : BitVec 64} {ctx : SepProp}
+    [SepPersistent ctx] {lseAddr : BitVec 64} {dqLse : Dfrac} {lseFlag : BitVec 8} {old0 : BitVec 64}
+    (h : AbiCallOk onExit addr ctx (aarch64Ldadd8Spec lseAddr dqLse lseFlag old0)) :
+    ctx ⊢ FnSpecAt onExit addr (ldadd8CallSpec lseAddr dqLse lseFlag old0) :=
+  fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) h
+
+theorem fnSpecAt_cas {onExit : ProcessOutcome → Prop} {addr : BitVec 64} {ctx : SepProp}
+    [SepPersistent ctx] {lseAddr : BitVec 64} {dqLse : Dfrac} {lseFlag : BitVec 8} {old0 : BitVec 64}
+    (h : AbiCallOk onExit addr ctx (aarch64Cas8AcqRelSpec lseAddr dqLse lseFlag old0)) :
+    ctx ⊢ FnSpecAt onExit addr (cas8CallSpec lseAddr dqLse lseFlag old0) :=
+  fnSpecAt_of_abi (fun _ => Entails.rfl) (fun _ _ => entails_pure_and_left) h
+
+macro "v2_dsimp" "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| dsimp only [$ts,*, LibsignalBinary.Proofs.V2Bridge.abiC,
+      LibsignalBinary.Proofs.V2Bridge.abiSret, AtomSep.ABI.V2.CallSpec.a64,
+      AtomSep.ABI.V2.CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64,
+      VDec.V2.abiValsOfVals, VDec.V2.abiValOfVal, List.map,
+      VDec.IR.IRFn.markDeadBlocks, VDec.IR.allocasUninit])
+
+macro "v2_call_dsimp" "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| dsimp only [$ts,*, LibsignalBinary.Proofs.V2Bridge.abiC,
+      AtomSep.ABI.V2.CallSpec.a64, AtomSep.ABI.V2.CallSpec.listGetD,
+      AtomSep.ABI.V2.AbiVal.as64])
+
+macro "bv_bit_absurd" hbit:ident hbr:ident : tactic =>
+  `(tactic| (exfalso; rw [BitVec.getLsbD_eq_getElem (by omega)] at $hbit:ident; simp [$hbit:term] at $hbr:ident))
+
+macro "v2_call_shim" : tactic =>
+  `(tactic| (
+    wp_call (LibsignalBinary.Proofs.V2Bridge.abiC 0 0 VerifiedLibraries.RustStd.rustNoAllocShimSpec)
+    dsimp only [LibsignalBinary.Proofs.V2Bridge.abiC, VerifiedLibraries.RustStd.rustNoAllocShimSpec]
+    iSplitL []; · iPureIntro
+    iIntros _))
+
+macro "v2_call_ldadd" spec:ident "," hlse:ident hrc:ident "," hal:term ","
+    rv:ident hlse':ipat hrc':ipat : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  `(tactic| (
+    wp_call $spec
+    v2_call_dsimp [$specL, LibsignalBinary.Proofs.Wire.WireV2Defs.ldadd8CallSpec]
+    iSplitL [$hlse $hrc]
+    · iSplit; · exact $hal
+      iFrame
+    iIntros %$rv [hrv_p [$hlse' $hrc']]
+    iDestruct hrv_p as %hrv_p; rw [hrv_p]))
+
+macro "v2_call_cas" spec:ident "," hlse:ident hrc:ident "," hal:term ","
+    rv:ident hlse':ipat hrc':ipat : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  `(tactic| (
+    wp_call $spec
+    v2_call_dsimp [$specL, LibsignalBinary.Proofs.Wire.WireV2Defs.cas8CallSpec]
+    iSplitL [$hlse $hrc]
+    · iSplit; · exact $hal
+      iFrame
+    iIntros %$rv [hrv_p [$hlse' $hrc']]
+    iDestruct hrv_p as %hrv_p; rw [hrv_p]))
+
+macro "v2_call_dealloc" spec:ident "," hu:ident hblk:ident hheap:ident "," hnz:term ","
+    hheap':ipat : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  `(tactic| (
+    wp_call (LibsignalBinary.Proofs.V2Bridge.abiC 3 0 $spec)
+    · exact Nat.le_refl _
+    v2_call_dsimp [$specL, VerifiedLibraries.Mallocng.freeBlockBudgetSpec]
+    iSplitL [$hu $hblk $hheap]
+    · iSplit; · exact ⟨rfl, $hnz⟩
+      iFrame
+    iIntros $hheap'))
+
+macro "v2_tail_dealloc" spec:ident "," hints:ident "," hu:ident hblk:ident hheap:ident ","
+    hnz:term : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  let hintsL ← `(Lean.Parser.Tactic.simpLemma| $hints:term)
+  `(tactic| (
+    wp_tail_call (LibsignalBinary.Proofs.V2Bridge.abiC 3 0 $spec)
+    · dsimp only [$specL, VerifiedLibraries.Mallocng.freeBlockBudgetSpec,
+        LibsignalBinary.Proofs.V2Bridge.abiC, AtomSep.ABI.V2.CallSig.c, $hintsL]; omega
+    v2_call_dsimp [$specL, VerifiedLibraries.Mallocng.freeBlockBudgetSpec]
+    iSplitL [$hu $hblk $hheap]
+    · iSplit; · exact ⟨rfl, $hnz⟩
+      iFrame
+    iIntros %_ret hpost
+    iFrame))
+
+macro "v2_call_alloc" spec:ident "," hheap:ident "," hp:tacticSeq ","
+    ptr:ident hnz:ident hal:ident hva:ident h64:ident hu:ipat hblk:ipat hheap':ipat : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  `(tactic| (
+    wp_call (LibsignalBinary.Proofs.V2Bridge.abiC 2 1 $spec)
+    · exact Nat.le_refl _
+    v2_call_dsimp [$specL, VerifiedLibraries.RustStd.rdlAllocSpec]
+    iSplitL [$hheap]
+    · iSplit; · ($hp)
+      iFrame
+    iIntros %$ptr [hnew_p [$hu [$hblk $hheap']]]
+    iDestruct hnew_p as %hnew_p; rcases hnew_p with ⟨$hnz, $hal, $hva, $h64⟩))
+
+macro "v2_call_memcpy" spec:ident "," hsrc:ident hbuf:ident "," hp:tacticSeq ","
+    hdst:ipat hsrc':ipat : tactic => do
+  let specL ← `(Lean.Parser.Tactic.simpLemma| $spec:term)
+  `(tactic| (
+    wp_call (LibsignalBinary.Proofs.V2Bridge.abiC 3 1 $spec)
+    v2_call_dsimp [$specL, VerifiedLibraries.MuslRust.memcpyUninitSpec]
+    iSplitL [$hsrc $hbuf]
+    · iSplit; · ($hp)
+      iFrame
+    iIntros %_mc [$hdst [$hsrc' _]]))
 
 end LibsignalBinary.Proofs.Wire.WireV2Defs

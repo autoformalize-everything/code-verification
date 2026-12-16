@@ -62,7 +62,8 @@ open VDec.Lift (
   calleeEntryOk_abi calleeEntryOk_abi_atom calleeEntryOk_abi_sret
   abiCallSpec abiCallSpecSret
   checkFnDecompiled checkFnDecompiled_withMaxCalleeStack allBlockIn64_withMaxCalleeStack
-  liftFnAtom_sound_alloca_tail valsMatchEntryLocs valsMatchRetRegs
+  liftFnAtom_sound_tail_sp allocaBaseOf_nonNull_and_align8 allocaBaseOf_mod16
+  valsMatchEntryLocs valsMatchRetRegs
 )
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -79,8 +80,8 @@ open LibsignalBinary.Proofs.Spqr.Defs (
   SortedSetSliceOwn PolyDecoderOwn PolyEncoderOwn SpqrErrorOwn SpqrErrorBytesMatch MessageOwn
 )
 open LibsignalBinary.Proofs.Spqr.RelocOwn (
-  Relocatable add_ofNat_bound ptsToUninit_split2
-  relocatable_polyEncoderOwn relocatable_polyDecoderOwn relocatable_authenticatorOwn
+  Relocatable add_ofNat_bound
+  relocatable_polyEncoderOwn relocatable_authenticatorOwn
 )
 open LibsignalBinary.Proofs.Spqr.PolyBase (reclaim_byteVec_buf)
 open LibsignalBinary.Proofs.Spqr.ChainDefs (EpochSecretOwn)
@@ -89,7 +90,7 @@ open LibsignalBinary.Proofs.Spqr.StatesDefs (
   ChunkedEkReceivedCt1SampledOwn ChunkedCt2SampledOwn StatesOwn dropGlueSpec
 )
 open LibsignalBinary.Proofs.Spqr.StatesRecvDefs (
-  statesRecvAtom OptEpochSecretOwn StatesRecvResultOwn statesRecvSpec
+  statesRecvAtom StatesRecvResultOwn statesRecvSpec
 )
 open LibsignalBinary.Proofs.Spqr.StatesRecvArmHelpers (
   statesRecvMaxCalleeSN statesRecvStackNeed statesRecvPhysNeed statesRecvSlotsNeed
@@ -272,11 +273,31 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvDefs (
     (.atom keysSampledRecvCt1ChunkAtom.id 0, 4, 0),
     (.atom sendCt2EncoderAtom.id 0, 5, 1) ]
 
-private theorem le_max_r {x a b : Nat} (h : x ≤ b) : x ≤ Nat.max a b :=
-  Nat.le_trans h (Nat.le_max_right _ _)
+local macro "solve_max_sn" : tactic =>
+  `(tactic| (repeat first
+    | exact Nat.le_refl _
+    | exact Nat.le_max_left _ _
+    | exact Nat.le_max_right _ _
+    | exact Nat.le_trans (by decide : 0 ≤ 16) (Nat.le_max_left _ _)
+    | refine Nat.le_trans ?_ (Nat.le_max_right _ _)))
 
-private theorem le_max_l {x a b : Nat} (h : x ≤ a) : x ≤ Nat.max a b :=
-  Nat.le_trans h (Nat.le_max_left _ _)
+local macro "callee_sym " fn:ident "," id:num "," nm:term "," ac:num "," rc:num ","
+    hP:term "," hsig_at:term "," hnoVen:term "," hle_tail:term "," hok:term : tactic =>
+  `(tactic| (
+    cases $hP:term
+    exact ($fn (symSigs := _) (symId := $id) (symName := $nm)
+      (argCount := $ac) (retCount := $rc) (sretSyms := [1])
+      (hsig := $hsig_at $id (by decide)) (hnoVen := $hnoVen _)
+      (hok := $hok)).toTail $hle_tail))
+
+local macro "callee_atom " id:num "," atm:ident "," ac:num "," rc:num ","
+    hP:term "," hsig_at:term "," hnoVen:term "," hle_tail:term "," hok:term : tactic =>
+  `(tactic| (
+    cases $hP:term
+    exact (calleeEntryOk_abi_atom (symSigs := _) (symId := $id)
+      (calleeId := ($atm).id) (argCount := $ac) (retCount := $rc) (sretSyms := [1])
+      (hsig := $hsig_at $id (by decide)) (hnoVen := $hnoVen _)
+      (hok := $hok)).toTail $hle_tail))
 
 theorem statesRecvCalleeEnv_ok {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -292,221 +313,104 @@ theorem statesRecvCalleeEnv_ok {F : ShaCompress} {K : MlKem}
       (statesRecvMaxCalleeSN deps contracts)
       (0x10a0 + statesRecvMaxCalleeSN deps contracts)
       symSigs (statesRecvCalleeEnv deps contracts symSigs) [1] := by
-  have hsig_at : ∀ i (hi : i < 23),
-      symSigs[i]? = statesRecvSymSigsPrefix[i]? := by
-    intro i hi
-    have h1 := congrArg (fun l => l[i]?) hsigs
-    simpa [List.getElem?_take_of_lt hi] using h1
+  have hsig_at : ∀ i (hi : i < 23), symSigs[i]? = statesRecvSymSigsPrefix[i]? := fun i hi => by
+    simpa [List.getElem?_take_of_lt hi] using congrArg (fun l => l[i]?) hsigs
   have hle_tail : statesRecvMaxCalleeSN deps contracts ≤ 0x10a0 + statesRecvMaxCalleeSN deps contracts :=
     Nat.le_add_left _ _
   refine calleeAbiEnvTail_ofList fun i P hP => ?_
   dsimp only [statesRecvCalleeSpecs] at hP
   match i with
-  | 0 =>
-    cases hP
-    refine (calleeEntryOk_abi (symSigs := symSigs) (symId := 0) (symName := rustDeallocSym)
-      (argCount := 3) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 0 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, req, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [freeBlockNoRefundSpec, statesRecvMaxCalleeSN]; exact le_max_r (Nat.le_max_left _ _),
-          deps.dealloc_no_refund_ok ptr req pa sa⟩)).toTail hle_tail
-  | 1 =>
-    cases hP
-    refine (calleeEntryOk_abi_sret (symSigs := symSigs) (symId := 1)
-      (symName := spqrPolyDecoderDecodedMsgSym) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 1 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨sp, srp, dqD, dec, optM, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [polyDecoderDecodedMsgCallSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))),
-          deps.poly_decoded_msg_ok sp srp dqD dec optM pa sa⟩)).toTail hle_tail
-  | 2 =>
-    cases hP
-    refine (calleeEntryOk_abi (symSigs := symSigs) (symId := 2)
-      (symName := spqrPolyDecoderAddChunkSym) (argCount := 2) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 2 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨sp, cp, dqC, dec, dec', ch, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [polyDecoderAddChunkCallSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (Nat.le_max_left _ _)),
-          deps.poly_add_chunk_ok sp cp dqC dec dec' ch pa sa⟩)).toTail hle_tail
-  | 3 =>
-    cases hP
-    refine (calleeEntryOk_abi (symSigs := symSigs) (symId := 3)
-      (symName := extMemcpySym) (argCount := 3) (retCount := 1) (sretSyms := [1])
-      (hsig := hsig_at 3 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨dq, bs, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [memcpyUninitSpec, statesRecvMaxCalleeSN]; exact le_max_l (by decide : 0 ≤ 16),
-          deps.memcpy_ok dq bs⟩)).toTail hle_tail
-  | 4 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 4)
-      (calleeId := dropGlueSortedSet16Atom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 4 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, sets, pa, sa, h16, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))),
-          deps.drop_sorted_set16_ok ptr sets pa sa h16⟩)).toTail hle_tail
-  | 5 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 5)
-      (calleeId := dropGluePoly16Atom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 5 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ h => by
-        rcases h with ⟨ptr, pts, pa, sa, h16, heq⟩ | ⟨ptr, polys, pa, sa, h16, heq⟩
-        · exact ⟨_, heq, {},
-            by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))),
-            deps.drop_poly16_pts_ok ptr pts pa sa h16⟩
-        · exact ⟨_, heq, {},
-            by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))),
-            deps.drop_poly16_polys_ok ptr polys pa sa h16⟩)).toTail hle_tail
-  | 6 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 6)
-      (calleeId := dropGlueChunkedCt2SampledAtom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 6 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, st, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))),
-          deps.drop_chunked_ct2_sampled_ok ptr st pa sa⟩)).toTail hle_tail
-  | 7 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 7)
-      (calleeId := dropGlueChunkedEkRecvCt1SampledAtom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 7 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, st, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))),
-          deps.drop_chunked_ek_recv_ct1_sampled_ok ptr st pa sa⟩)).toTail hle_tail
-  | 8 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 8)
-      (calleeId := dropGlueChunkedHeaderSentAtom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 8 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, st, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))),
-          deps.drop_chunked_header_sent_ok ptr st pa sa⟩)).toTail hle_tail
-  | 9 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 9)
-      (calleeId := dropGlueChunkedCt1RecvAtom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 9 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, st, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))),
-          deps.drop_chunked_ct1_recv_ok ptr st pa sa⟩)).toTail hle_tail
-  | 10 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 10)
-      (calleeId := dropGlueChunkedEkSentCt1RecvAtom.id) (argCount := 1) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 10 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨ptr, st, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))),
-          deps.drop_chunked_ek_sent_ct1_recv_ok ptr st pa sa⟩)).toTail hle_tail
-  | 11 =>
-    cases hP
-    exact calleeEntryOkTail_data
-  | 12 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 12)
-      (calleeId := headerSentRecvCt1ChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 12 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [headerSentRecvCt1ChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))))))))))))),
-          contracts.hdr_sent_ok op sp cp dqC self ep ch res pa sa⟩)).toTail hle_tail
-  | 13 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 13)
-      (calleeId := ct1SentRecvEkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 13 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, evp, self, ep, ek, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ct1SentRecvEkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))))),
-          contracts.ct1_recv_ek_ok op sp evp self ep ek pa sa⟩)).toTail hle_tail
-  | 14 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 14)
-      (calleeId := ekRecvCt1SampledRecvCt1AckAtom.id) (argCount := 3) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 14 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, self, ep, res, dqL, lv, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ekRecvCt1SampledRecvCt1AckSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))))))))),
-          contracts.ek_recv_ack_ok op sp self ep res dqL lv pa sa⟩)).toTail hle_tail
-  | 15 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 15)
-      (calleeId := ct1RecvRecvCt2ChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 15 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ct1RecvRecvCt2ChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))))))))))))),
-          contracts.ct1_recv_ok op sp cp dqC self ep ch res pa sa⟩)).toTail hle_tail
-  | 16 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 16)
-      (calleeId := ct1SentEkRecvSendCt2Atom.id) (argCount := 2) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 16 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, self, res, dqL, lv, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ct1SentEkRecvSendCt2Spec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))))))),
-          contracts.send_ct2_ok op sp self res dqL lv pa sa⟩)).toTail hle_tail
-  | 17 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 17)
-      (calleeId := ct1AckRecvEkChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 17 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, dqL, lv, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ct1AckRecvEkChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))))))))),
-          contracts.ct1_ack_ok op sp cp dqC self ep ch dqL lv pa sa⟩)).toTail hle_tail
-  | 18 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 18)
-      (calleeId := ekSentCt1RecvRecvCt2ChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 18 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ekSentCt1RecvRecvCt2ChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_right _ _)))))))))))))))))))),
-          contracts.ek_sent_ct1_ok op sp cp dqC self ep ch pa sa⟩)).toTail hle_tail
-  | 19 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 19)
-      (calleeId := ct2SampledRecvNextEpochAtom.id) (argCount := 3) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 19 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, self, ep, res, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [ct2SampledRecvNextEpochSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))))),
-          contracts.ct2_next_ok op sp self ep res pa sa⟩)).toTail hle_tail
-  | 20 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 20)
-      (calleeId := noHdrRecvHdrChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 20 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [noHdrRecvHdrChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _))))))))))))))))),
-          contracts.no_hdr_ok op sp cp dqC self ep ch pa sa⟩)).toTail hle_tail
-  | 21 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 21)
-      (calleeId := keysSampledRecvCt1ChunkAtom.id) (argCount := 4) (retCount := 0) (sretSyms := [1])
-      (hsig := hsig_at 21 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [keysSampledRecvCt1ChunkSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))))))))))),
-          contracts.keys_sampled_ok op sp cp dqC self ep ch res pa sa⟩)).toTail hle_tail
-  | 22 =>
-    cases hP
-    refine (calleeEntryOk_abi_atom (symSigs := symSigs) (symId := 22)
-      (calleeId := sendCt2EncoderAtom.id) (argCount := 5) (retCount := 1) (sretSyms := [1])
-      (hsig := hsig_at 22 (by decide)) (hnoVen := hnoVen _)
-      (hok := fun _ ⟨op, c2p, mp, dq2, dqM, ct2, mac, enc, pa, sa, hc2, hmc, heq⟩ =>
-        ⟨_, heq, {},
-          by dsimp only [sendCt2EncoderSpec, statesRecvMaxCalleeSN]; exact le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (le_max_r (Nat.le_max_left _ _)))))))))))))),
-          contracts.send_ct2_enc_ok op c2p mp dq2 dqM ct2 mac enc pa sa hc2 hmc⟩)).toTail hle_tail
+  | 0 => callee_sym calleeEntryOk_abi, 0, rustDeallocSym, 3, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, req, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [freeBlockNoRefundSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.dealloc_no_refund_ok ptr req pa sa⟩)
+  | 1 => callee_sym calleeEntryOk_abi_sret, 1, spqrPolyDecoderDecodedMsgSym, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨sp, srp, dqD, dec, optM, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [polyDecoderDecodedMsgCallSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.poly_decoded_msg_ok sp srp dqD dec optM pa sa⟩)
+  | 2 => callee_sym calleeEntryOk_abi, 2, spqrPolyDecoderAddChunkSym, 2, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨sp, cp, dqC, dec, dec', ch, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [polyDecoderAddChunkCallSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.poly_add_chunk_ok sp cp dqC dec dec' ch pa sa⟩)
+  | 3 => callee_sym calleeEntryOk_abi, 3, extMemcpySym, 3, 1, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨dq, bs, heq⟩ => ⟨_, heq, {},
+        by dsimp only [memcpyUninitSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.memcpy_ok dq bs⟩)
+  | 4 => callee_atom 4, dropGlueSortedSet16Atom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, sets, pa, sa, h16, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_sorted_set16_ok ptr sets pa sa h16⟩)
+  | 5 => callee_atom 5, dropGluePoly16Atom, 1, 0, hP, hsig_at, hnoVen, hle_tail, (fun _ h => by
+      rcases h with ⟨ptr, pts, pa, sa, h16, heq⟩ | ⟨ptr, polys, pa, sa, h16, heq⟩
+      · exact ⟨_, heq, {}, by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+          deps.drop_poly16_pts_ok ptr pts pa sa h16⟩
+      · exact ⟨_, heq, {}, by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+          deps.drop_poly16_polys_ok ptr polys pa sa h16⟩)
+  | 6 => callee_atom 6, dropGlueChunkedCt2SampledAtom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, st, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_chunked_ct2_sampled_ok ptr st pa sa⟩)
+  | 7 => callee_atom 7, dropGlueChunkedEkRecvCt1SampledAtom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, st, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_chunked_ek_recv_ct1_sampled_ok ptr st pa sa⟩)
+  | 8 => callee_atom 8, dropGlueChunkedHeaderSentAtom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, st, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_chunked_header_sent_ok ptr st pa sa⟩)
+  | 9 => callee_atom 9, dropGlueChunkedCt1RecvAtom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, st, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_chunked_ct1_recv_ok ptr st pa sa⟩)
+  | 10 => callee_atom 10, dropGlueChunkedEkSentCt1RecvAtom, 1, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨ptr, st, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [dropGlueSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        deps.drop_chunked_ek_sent_ct1_recv_ok ptr st pa sa⟩)
+  | 11 => cases hP; exact calleeEntryOkTail_data
+  | 12 => callee_atom 12, headerSentRecvCt1ChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [headerSentRecvCt1ChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.hdr_sent_ok op sp cp dqC self ep ch res pa sa⟩)
+  | 13 => callee_atom 13, ct1SentRecvEkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, evp, self, ep, ek, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ct1SentRecvEkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ct1_recv_ek_ok op sp evp self ep ek pa sa⟩)
+  | 14 => callee_atom 14, ekRecvCt1SampledRecvCt1AckAtom, 3, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, self, ep, res, dqL, lv, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ekRecvCt1SampledRecvCt1AckSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ek_recv_ack_ok op sp self ep res dqL lv pa sa⟩)
+  | 15 => callee_atom 15, ct1RecvRecvCt2ChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ct1RecvRecvCt2ChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ct1_recv_ok op sp cp dqC self ep ch res pa sa⟩)
+  | 16 => callee_atom 16, ct1SentEkRecvSendCt2Atom, 2, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, self, res, dqL, lv, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ct1SentEkRecvSendCt2Spec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.send_ct2_ok op sp self res dqL lv pa sa⟩)
+  | 17 => callee_atom 17, ct1AckRecvEkChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, dqL, lv, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ct1AckRecvEkChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ct1_ack_ok op sp cp dqC self ep ch dqL lv pa sa⟩)
+  | 18 => callee_atom 18, ekSentCt1RecvRecvCt2ChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ekSentCt1RecvRecvCt2ChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ek_sent_ct1_ok op sp cp dqC self ep ch pa sa⟩)
+  | 19 => callee_atom 19, ct2SampledRecvNextEpochAtom, 3, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, self, ep, res, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [ct2SampledRecvNextEpochSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.ct2_next_ok op sp self ep res pa sa⟩)
+  | 20 => callee_atom 20, noHdrRecvHdrChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [noHdrRecvHdrChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.no_hdr_ok op sp cp dqC self ep ch pa sa⟩)
+  | 21 => callee_atom 21, keysSampledRecvCt1ChunkAtom, 4, 0, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, sp, cp, dqC, self, ep, ch, res, pa, sa, heq⟩ => ⟨_, heq, {},
+        by dsimp only [keysSampledRecvCt1ChunkSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.keys_sampled_ok op sp cp dqC self ep ch res pa sa⟩)
+  | 22 => callee_atom 22, sendCt2EncoderAtom, 5, 1, hP, hsig_at, hnoVen, hle_tail,
+      (fun _ ⟨op, c2p, mp, dq2, dqM, ct2, mac, enc, pa, sa, hc2, hmc, heq⟩ => ⟨_, heq, {},
+        by dsimp only [sendCt2EncoderSpec, statesRecvMaxCalleeSN]; solve_max_sn,
+        contracts.send_ct2_enc_ok op c2p mp dq2 dqM ct2 mac enc pa sa hc2 hmc⟩)
   | _ + 23 => cases hP
 
 /-! ## 2. Custom `[x0, x1, x2, v2, v3]` ABI Bridge & Lift Wrapper -/
@@ -517,7 +421,7 @@ theorem statesRecvCalleeEnv_ok {F : ShaCompress} {K : MlKem}
    (.vreg 2#5, .v128), (.vreg 3#5, .v128)]
 
 /-- Generic VDec lift for `statesRecvAtom` with `[x0, x1, x2, v2, v3]` entry locations,
-`4064`-byte alloca, tail calls, and `RODataAtomLoaded statesRecvJtAtom pl` framed into `pre`. -/
+`4064`-byte 16-byte-aligned alloca, tail calls, and `statesRecvJtAtom` framed into `pre`. -/
 theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -544,7 +448,7 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
     (hpre_args : ∀ rb, abiSpec.pre rb = abiSpec.pre { x0 := rb.x0, x1 := rb.x1, x2 := rb.x2 })
     (hpost_indep : ∀ rb rb', abiSpec.post rb rb' = abiSpec.post {} {})
     (hok : ∀ (ab : AllocaId → BitVec 64) (x0 x1 x2 : BitVec 64) (v2 v3 : BitVec 128),
-      AllocaBaseOk [4064] ab →
+      AllocaBaseOk [4064] ab → (ab 0).toNat % 16 = 0 →
       IRReaches fn (statesRecvCalleeEnv deps contracts cfg.symSigs) ab
         (fun _ => abiSpec.post {} {} ∗ ptsToUninit (ab 0) 4064 ∗ emp)
         fn.entry [.i64 x0, .i64 x1, .i64 x2, .v128 v2, .v128 v3]
@@ -552,6 +456,8 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
           abiSpec.pre { x0 := x0, x1 := x1, x2 := x2 } ∗
           ptsToUninit (ab 0) 4064 ∗ emp)
         (tailPost := fun _ => abiSpec.post {} {}))
+    (hallocasSizes : hints.layout.allocaSizes = [4064] := by decide)
+    (hallocaOffs : hints.layout.allocaOffs = [32] := by decide)
     (hsimd : cfg.symSimdSigs = [] := by decide) :
     AbiCallOk onExit (pl.atomAddr statesRecvAtom.id) ctx abiSpec := by
   have hcode : ctx ⊢ CodeAtomLoaded statesRecvAtom pl :=
@@ -566,7 +472,8 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
   let hints' : FnHints := { hints with layout := { hints.layout with maxCalleeStack := mcs } }
   let abiSpecJt : AbiSpec :=
     { stackNeed := abiSpec.stackNeed
-      pre := fun rb => ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes ∗ abiSpec.pre rb
+      pre := fun rb =>
+        ptsTo (pl.atomAddr statesRecvJtAtom.id) .discarded statesRecvJtAtom.bytes ∗ abiSpec.pre rb
       post := abiSpec.post }
   let irSpec : IRCallSpec :=
     { pre := fun args =>
@@ -588,7 +495,8 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
   have hbridge : FnAbiBridge hints' entryBin irSpec abiSpecJt :=
     { stackEq := by dsimp only [abiSpecJt, hints']; rw [hframe]; exact hstack
       pre_ok := fun rb0 => by
-        let args : List Val := [.i64 rb0.x0, .i64 rb0.x1, .i64 rb0.x2, .v128 rb0.simd.v2, .v128 rb0.simd.v3]
+        let args : List Val :=
+          [.i64 rb0.x0, .i64 rb0.x1, .i64 rb0.x2, .v128 rb0.simd.v2, .v128 rb0.simd.v3]
         refine Entails.trans ?_ (sepExists_intro _ args)
         have hmatch : valsMatchEntryLocs rb0 entryBin.ssaLocs args := by
           rw [hlocs]
@@ -602,9 +510,12 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
         dsimp only [abiSpecJt, irSpec]
         rw [hpost_indep rb0 rb']
         exact Entails.rfl }
-  have hir : VDec.IR.IRFnOkAlloca fn (statesRecvCalleeEnv deps contracts cfg.symSigs) irSpec := by
-    intro ab args hab
-    rw [hallocas] at hab ⊢
+  let inv : BitVec 64 → (AllocaId → BitVec 64) → Prop :=
+    fun _ ab => AllocaBaseOk [4064] ab ∧ (ab 0).toNat % 16 = 0
+  have hir : ∀ sp0,
+      VDec.IR.IRFnOkWith (inv sp0) fn (statesRecvCalleeEnv deps contracts cfg.symSigs) irSpec := by
+    intro _ ab args ⟨hab, h16⟩
+    rw [hallocas]
     dsimp only [allocasUninit]
     have hfalse : ∀ {vs : List Val}, irSpec.pre vs = ⌜False⌝ →
         IRReaches fn (statesRecvCalleeEnv deps contracts cfg.symSigs) ab
@@ -616,21 +527,40 @@ theorem statesRecv_lift_abi {F : ShaCompress} {K : MlKem}
     match args with
     | [.i64 x0, .i64 x1, .i64 x2, .v128 v2, .v128 v3] =>
       exact VDec.IR.IRReaches.conseq (by dsimp only [irSpec]; sep_perm)
-        (hok ab x0 x1 x2 v2 v3 hab)
+        (hok ab x0 x1 x2 v2 v3 hab h16)
     | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | _ :: _ :: _ :: _ :: _ :: _ :: _ =>
       exact hfalse (by simp [irSpec])
     | [.i32 _, _, _, _, _] | [.v128 _, _, _, _, _] | [.flags _, _, _, _, _]
     | [.i64 _, .i32 _, _, _, _] | [.i64 _, .v128 _, _, _, _] | [.i64 _, .flags _, _, _, _]
-    | [.i64 _, .i64 _, .i32 _, _, _] | [.i64 _, .i64 _, .v128 _, _, _] | [.i64 _, .i64 _, .flags _, _, _]
-    | [.i64 _, .i64 _, .i64 _, .i32 _, _] | [.i64 _, .i64 _, .i64 _, .i64 _, _] | [.i64 _, .i64 _, .i64 _, .flags _, _]
-    | [.i64 _, .i64 _, .i64 _, .v128 _, .i32 _] | [.i64 _, .i64 _, .i64 _, .v128 _, .i64 _] | [.i64 _, .i64 _, .i64 _, .v128 _, .flags _] =>
+    | [.i64 _, .i64 _, .i32 _, _, _] | [.i64 _, .i64 _, .v128 _, _, _]
+    | [.i64 _, .i64 _, .flags _, _, _]
+    | [.i64 _, .i64 _, .i64 _, .i32 _, _] | [.i64 _, .i64 _, .i64 _, .i64 _, _]
+    | [.i64 _, .i64 _, .i64 _, .flags _, _]
+    | [.i64 _, .i64 _, .i64 _, .v128 _, .i32 _] | [.i64 _, .i64 _, .i64 _, .v128 _, .i64 _]
+    | [.i64 _, .i64 _, .i64 _, .v128 _, .flags _] =>
       exact hfalse (by simp [irSpec])
   have habiJt : AbiCallOk onExit (pl.atomAddr statesRecvAtom.id) ctx abiSpecJt :=
-    liftFnAtom_sound_alloca_tail statesRecvAtom cfg hints' fn
-      (statesRecvCalleeEnv deps contracts cfg.symSigs) irSpec abiSpecJt entryBin
+    liftFnAtom_sound_tail_sp inv statesRecvAtom cfg hints' fn
+      (fun _ => statesRecvCalleeEnv deps contracts cfg.symSigs) (fun _ => irSpec) abiSpecJt entryBin
       hcode (checkFnDecompiled_withMaxCalleeStack mcs hdec)
-      (allBlockIn64_withMaxCalleeStack mcs hall64) hentryBin hcallees hbridge hir
-      (halign := halign) (hnonnull := hnonnull)
+      (allBlockIn64_withMaxCalleeStack mcs hall64) hentryBin
+      (fun sp0 => hcallees.toSp (sp0 - BitVec.ofNat 64 hints'.layout.frameSize) sp0)
+      hbridge.toSp
+      (fun sp0 hvalid hcap hsp_align hva_all => by
+        refine ⟨?_, ?_⟩
+        · have hs' : hints'.layout.allocaSizes = [4064] := hallocasSizes
+          rw [← hs']
+          intro i sz hi
+          let ⟨_, hnn, hal8⟩ :=
+            allocaBaseOf_nonNull_and_align8 hvalid halign hnonnull hcap hsp_align hi
+          exact ⟨hnn, hal8, hva_all i sz hi⟩
+        · have hmod :=
+            allocaBaseOf_mod16 hvalid (Nat.le_trans (Nat.le_add_right _ _) hcap) hsp_align
+          have hoff0 : hints'.layout.allocaOffs[0]? = some 32 := by
+            change hints.layout.allocaOffs[0]? = some 32; rw [hallocaOffs]; rfl
+          have hm0 := hmod 0 32 hoff0
+          omega)
+      hir
   intro rb cap hsp hneed
   have hdup : (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗ abiSpec.pre rb) ⊢
       (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp cap ∗ abiSpecJt.pre rb) := by
@@ -726,17 +656,7 @@ theorem statesRecvJtAtom_entry_eq :
       | 0 => 0x0000#16 | 1 => 0x012d#16 | 2 => 0x0089#16 | 3 => 0x00c0#16
       | 4 => 0x0024#16 | 5 => 0x015a#16 | 6 => 0x017b#16 | 7 => 0x00e7#16
       | 8 => 0x0237#16 | 9 => 0x0058#16 | _ => 0x019c#16
-  | 0, _ => by decide
-  | 1, _ => by decide
-  | 2, _ => by decide
-  | 3, _ => by decide
-  | 4, _ => by decide
-  | 5, _ => by decide
-  | 6, _ => by decide
-  | 7, _ => by decide
-  | 8, _ => by decide
-  | 9, _ => by decide
-  | 10, _ => by decide
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ => by decide
   | _ + 11, h => by omega
 
 /-- Pack `StatesRecvResultOwn (.error (.err (.epochOutOfRange ep)))` from `outPtr` writes. -/
@@ -844,11 +764,6 @@ theorem ptsTo_join_u128 (base : BitVec 64) {o1 o2 : BitVec 64} (w : BitVec 128) 
       ptsTo (base + o1) .full (leBytes128 w ++ bs) :=
   ptsTo_join_off base (bs1 := leBytes128 w) (bs2 := bs) (by simpa using ho) (by simpa using hlen)
 
-theorem ptsTo_to_ex (p : BitVec 64) (bs : List (BitVec 8)) (n : Nat) (h : bs.length = n) :
-    ptsTo p .full bs ⊢ ∃ₛ t : List (BitVec 8), ⌜t.length = n⌝ ∗ ptsTo p .full t :=
-  Entails.trans (pure_sepConj_intro_left h Entails.rfl)
-    (sepExists_intro (fun t : List (BitVec 8) => ⌜t.length = n⌝ ∗ ptsTo p .full t) bs)
-
 theorem ptsTo_discarded_elim (p : BitVec 64) (bs : List (BitVec 8)) :
     ptsTo p .discarded bs ⊢ emp := by
   rw [← emp_sepConj (ptsTo p .discarded bs)]
@@ -875,17 +790,26 @@ theorem slice_append_contig {α : Type} (bs : List α) {off1 n1 off2 n2 : Nat}
   subst ho
   rw [List.take_add, List.drop_drop]
 
-theorem slice_take_all {α : Type} (bs : List α) {n : Nat} (h : bs.length = n) :
-    (bs.drop 0).take n = bs := by
-  rw [List.drop_zero, List.take_of_length_le (by omega)]
+theorem hab_4064_bnd {ab : AllocaId → BitVec 64} (hab : AllocaBaseOk [4064] ab) :
+    (ab 0).toNat + 4064 ≤ 2 ^ 64 := by
+  have := (hab 0 4064 rfl).2.2
+  have : Arm64.USER_VA_LIMIT ≤ 2 ^ 64 := by decide
+  omega
 
-theorem leBytes64_word64_slice (bs : List (BitVec 8)) {off : Nat} (h : off + 8 ≤ bs.length) :
-    leBytes64 (word64OfBytesLE bs off) = (bs.drop off).take 8 :=
-  AtomSep.Pure.leBytes64_word64OfBytesLE h
+theorem hab_ab_bnd {ab : AllocaId → BitVec 64} (hab : AllocaBaseOk [4064] ab)
+    (off n : Nat) (h : off + n ≤ 4064) :
+    (ab 0 + BitVec.ofNat 64 off).toNat + n ≤ 2 ^ 64 :=
+  add_ofNat_bound (ptr := ab 0) (n1 := off) (n2 := n) (by have := hab_4064_bnd hab; omega)
 
-theorem leBytes128_word128_slice (bs : List (BitVec 8)) {off : Nat} (h : off + 16 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE bs off) = (bs.drop off).take 16 :=
-  AtomSep.Pure.leBytes128_word128OfBytesLE h
+theorem hab_ab_al8 {ab : AllocaId → BitVec 64} (hab : AllocaBaseOk [4064] ab)
+    (off : Nat) (h8 : off % 8 = 0) (hle : off < 4064) :
+    (ab 0 + BitVec.ofNat 64 off).toNat % 8 = 0 := by
+  have hal := (hab 0 4064 rfl).2.1
+  have hbnd := hab_4064_bnd hab
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : off < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : (ab 0).toNat + off < 2 ^ 64)]
+  omega
 
 /-- `MessageOwn` payload sub-predicate (`[ptr + 8 .. ptr + 0x30)`), keeping `MessageOwn`
 folded in postconditions while letting arms read `msg.epoch` at `ptr + 0`. -/
@@ -934,6 +858,24 @@ theorem messageOwn_of_split (ptr : BitVec 64) (dq : Dfrac) (msg : Message spqrPo
     (ptsToU64 ptr dq msg.epoch ∗ MessagePayloadOwn ptr dq msg.payload) ⊢ MessageOwn ptr dq msg :=
   pure_sepConj_intro_left hbnd Entails.rfl
 
+theorem messageOwn_close_chunk (ptr : BitVec 64) (dq : Dfrac) (msg : Message spqrPolyApi)
+    (tag : BitVec 8) (c : Chunk) (p0 p1 : List (BitVec 8))
+    (hbnd : ptr.toNat + 0x30 ≤ 2 ^ 64) (hp0 : p0.length = 1) (hp1 : p1.length = 4)
+    (hpay : (msg.payload = .hdr c ∧ tag = 1#8) ∨ (msg.payload = .ek c ∧ tag = 2#8) ∨
+      (msg.payload = .ekCt1Ack c ∧ tag = 3#8) ∨ (msg.payload = .ct1 c ∧ tag = 5#8) ∨
+      (msg.payload = .ct2 c ∧ tag = 6#8)) :
+    (ptsToU64 ptr dq msg.epoch ∗ ptsToU8 (ptr + 8#64) dq tag ∗
+      ptsTo (ptr + 9#64) dq p0 ∗ ChunkOwn (ptr + 0x0a#64) dq c ∗
+      ptsTo (ptr + 0x2c#64) dq p1) ⊢ MessageOwn ptr dq msg := by
+  dsimp only [MessageOwn]
+  rcases hpay with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> (
+    rw [h]
+    refine pure_sepConj_intro_left hbnd ?_
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepExists_intro _ p0))
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepExists_intro _ p1))
+    refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left ⟨hp0, hp1⟩ Entails.rfl))
+    sep_perm)
+
 /-- Right-associated 928-byte state payload written by `blk 163..165` (`EpilogueOut`). -/
 @[expose] def epilogueStateBytes
     (p1 p2 p3 p4 p5 p7 p10 p12 p34 p35 : BitVec 64)
@@ -953,11 +895,11 @@ theorem messageOwn_of_split (ptr : BitVec 64) (dq : Dfrac) (msg : Message spqrPo
   (leBytes64 p35 ++ (b880 ++ (leBytes64 p1 ++ (b496 ++ (b448 ++ leBytes64 w480))))))))))))))))))))))))))))))))))))))))
 
 theorem epilogueStateBytes_length
-    (p1 p2 p3 p4 p5 p7 p10 p12 p34 p35 : BitVec 64)
-    (p6 p8 p9 p11 p13 p14 p15 p16 p17 p18 p19 p20 : BitVec 128)
-    (p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 : BitVec 128)
-    (w400 w408 w416 w424 w480 : BitVec 64)
-    (b448 b496 b880 : List (BitVec 8))
+    {p1 p2 p3 p4 p5 p7 p10 p12 p34 p35 : BitVec 64}
+    {p6 p8 p9 p11 p13 p14 p15 p16 p17 p18 p19 p20 : BitVec 128}
+    {p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 : BitVec 128}
+    {w400 w408 w416 w424 w480 : BitVec 64}
+    {b448 b496 b880 : List (BitVec 8)}
     (h448 : b448.length = 32) (h496 : b496.length = 376) (h880 : b880.length = 16) :
     (epilogueStateBytes p1 p2 p3 p4 p5 p7 p10 p12 p34 p35
       p6 p8 p9 p11 p13 p14 p15 p16 p17 p18 p19 p20
@@ -993,57 +935,20 @@ theorem epilogueOut_to_raw
         ptsTo (outPtr + 0x3a0#64) .full (leBytes64 p36 ++ (leBytes64 p35 ++ b432)) := by
     rw [ptsTo_join_u64 outPtr p35 (by decide) (by omega),
         ptsTo_join_u64 outPtr p36 (by decide) (by simp [h432])]
-  have htail :
-      (ptsTo (outPtr + 0x378#64) .full b448 ∗ ptsToU64 (outPtr + 0x398#64) .full w480) =
-        ptsTo (outPtr + 0x378#64) .full (b448 ++ leBytes64 w480) :=
-    ptsTo_join_off outPtr (o1 := 0x378#64) (o2 := 0x398#64) (bs1 := b448) (bs2 := leBytes64 w480)
-      (by rw [h448]; decide) (by simp [h448])
-  rw [hopt]
-  congr 1
-  have h2 := ptsTo_join_off outPtr (o1 := 0x200#64) (o2 := 0x378#64) (bs1 := b496) (bs2 := b448 ++ leBytes64 w480)
-    (by rw [h496]; decide) (by simp [h496, h448])
-  have h3 := ptsTo_join_u64 outPtr p1 (o1 := 0x1f8#64) (o2 := 0x200#64)
-    (bs := b496 ++ (b448 ++ leBytes64 w480)) (by decide) (by simp [h496, h448])
-  have h4 := ptsTo_join_off outPtr (o1 := 0x1e8#64) (o2 := 0x1f8#64) (bs1 := b880)
-    (bs2 := leBytes64 p1 ++ (b496 ++ (b448 ++ leBytes64 w480)))
-    (by rw [h880]; decide) (by simp [h880, h496, h448])
-  rw [htail, h2, h3, h4,
-      ptsTo_join_u64 outPtr p35 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p34 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr w400 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr w416 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p33 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p32 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p31 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p30 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p29 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p28 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p27 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p26 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p25 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p24 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p23 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p22 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p20 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p19 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p18 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p17 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p16 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p15 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p14 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p13 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p12 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p11 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p10 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p9 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr w408 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p8 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p7 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u128 outPtr p6 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p5 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p2 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr w424 (by decide) (by simp [h880, h496, h448]),
-      ptsTo_join_u64 outPtr p4 (by decide) (by simp [h880, h496, h448])]
+  rw [hopt]; congr 1
+  have hlast : ptsToU64 (outPtr + 0x398#64) .full w480 =
+      ptsTo (outPtr + 0x398#64) .full (leBytes64 w480) := rfl
+  rw [hlast,
+      ptsTo_join_off outPtr (o1 := 0x378#64) (o2 := 0x398#64) (bs1 := b448) (bs2 := leBytes64 w480)
+        (by rw [h448]; decide) (by simp [h448]),
+      ptsTo_join_off outPtr (o1 := 0x200#64) (o2 := 0x378#64) (bs1 := b496)
+        (by rw [h496]; decide) (by simp [h496, h448]),
+      ptsTo_join_u64 outPtr p1 (by decide) (by simp [h496, h448]),
+      ptsTo_join_off outPtr (o1 := 0x1e8#64) (o2 := 0x1f8#64) (bs1 := b880)
+        (by rw [h880]; decide) (by simp [h880, h496, h448])]
+  repeat first
+    | rw [ptsTo_join_u64 outPtr _ (by decide) (by simp [h880, h496, h448])]
+    | rw [ptsTo_join_u128 outPtr _ (by decide) (by simp [h880, h496, h448])]
   change (ptsTo outPtr .full (leBytes64 p3) ∗ ptsTo (outPtr + 8#64) .full _) = _
   have hlen8 : BitVec.ofNat 64 (leBytes64 p3).length = 8#64 := by simp
   rw [← hlen8, ← ptsTo_append (by simp [h880, h496, h448])]
@@ -1063,15 +968,6 @@ theorem relocatable_chunkedCt2SampledOwn {F : ShaCompress}
   (relocatable_polyEncoderOwn block s.sending_ct2).seq (relocatable_unchunkedCt2SentOwn block s.uc)
     |>.bound_left
 
-theorem relocatable_headerReceivedPayload {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 0x1e0 (fun p =>
-      LibsignalBinary.Proofs.Spqr.StatesDefs.UnchunkedHeaderReceivedOwn block p .full s.uc ∗
-      PolyDecoderOwn block (p + 0x50#64) .full s.receiving_ek) :=
-  (StatesRecvArmHelpers.relocatable_unchunkedHeaderReceivedOwn block s.uc).seq
-    (relocatable_polyDecoderOwn block s.receiving_ek)
-
 /-- Open any `Relocatable sz P` predicate inside an `IRReaches` precondition into its flat
 `ptsTo ptr .full bs` (`bs.length = sz`) + pointer-independent heap ownership `H`. -/
 theorem ir_reloc_open {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
@@ -1089,173 +985,5 @@ theorem ir_reloc_open {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId → BitVe
   refine IRReaches.conseq (by sep_perm : _ ⊢ ⌜bs.length = sz ∧ ∀ dst, dst.toNat + sz ≤ 2 ^ 64 →
     (ptsTo dst .full bs ∗ H) ⊢ P dst⌝ ∗ (ptsTo ptr .full bs ∗ H ∗ rest)) ?_
   refine IRReaches.pure_left fun ⟨hlen, hrec⟩ => hk bs H hlen hrec
-
-/-- Pack `OptEpochSecretOwn none` at `outPtr + 0x3a0` when `p36 = vecNoneNicheWord`. -/
-theorem epilogue_optEs_none (block : BitVec 64 → Nat → SepProp)
-    (outPtr p35 : BitVec 64) (b432 : List (BitVec 8))
-    (hbnd : outPtr.toNat + 0x3c0 ≤ 2 ^ 64) (h432 : b432.length = 16) :
-    (ptsToU64 (outPtr + 0x3a0#64) .full vecNoneNicheWord ∗
-      ptsToU64 (outPtr + 0x3a8#64) .full p35 ∗
-      ptsTo (outPtr + 0x3b0#64) .full b432) ⊢
-      OptEpochSecretOwn block (outPtr + 0x3a0#64) .full none := by
-  unfold OptEpochSecretOwn
-  refine Entails.trans ?_ (sepExists_intro _ (leBytes64 p35 ++ b432))
-  have hbnd32 : (outPtr + 0x3a0#64).toNat + 0x20 ≤ 2 ^ 64 :=
-    add_ofNat_bound (ptr := outPtr) (n1 := 0x3a0) (n2 := 0x20) (by omega)
-  refine pure_sepConj_intro_left ⟨hbnd32, by simp [h432]⟩ ?_
-  have hjoin :
-      (ptsToU64 (outPtr + 0x3a8#64) .full p35 ∗ ptsTo (outPtr + 0x3b0#64) .full b432) =
-        ptsTo ((outPtr + 0x3a0#64) + 8#64) .full (leBytes64 p35 ++ b432) := by
-    rw [BitVec.add_assoc, (by decide : (0x3a0#64 : BitVec 64) + 8#64 = 0x3a8#64)]
-    exact ptsTo_join_u64 outPtr p35 (by decide) (by omega)
-  rw [hjoin]; exact Entails.rfl
-
-/-- Collapse `[outPtr + 0x378 .. outPtr + 0x3a0)` (`40` B) into a single existential byte slice. -/
-theorem epilogue_tail40 (outPtr w480 : BitVec 64) (b448 : List (BitVec 8)) (h448 : b448.length = 32) :
-    (ptsTo (outPtr + 0x378#64) .full b448 ∗ ptsToU64 (outPtr + 0x398#64) .full w480) ⊢
-      ∃ₛ tail40 : List (BitVec 8), ⌜tail40.length = 40⌝ ∗ ptsTo (outPtr + 0x378#64) .full tail40 := by
-  refine Entails.trans ?_ (sepExists_intro _ (b448 ++ leBytes64 w480))
-  refine pure_sepConj_intro_left (by simp [h448]) ?_
-  change (ptsTo (outPtr + 0x378#64) .full b448 ∗ ptsTo (outPtr + 0x398#64) .full (leBytes64 w480)) ⊢ _
-  rw [ptsTo_join_off outPtr (bs1 := b448) (bs2 := leBytes64 w480) (by rw [h448]; decide) (by simp [h448])]
-  exact Entails.rfl
-
-/-- Collapse `[outPtr + 0x200 .. outPtr + 0x3a0)` (`416` B) into a single existential byte slice. -/
-theorem epilogue_tail416 (outPtr w480 : BitVec 64) (b496 b448 : List (BitVec 8))
-    (h496 : b496.length = 376) (h448 : b448.length = 32) :
-    (ptsTo (outPtr + 0x200#64) .full b496 ∗ ptsTo (outPtr + 0x378#64) .full b448 ∗
-      ptsToU64 (outPtr + 0x398#64) .full w480) ⊢
-      ∃ₛ tail416 : List (BitVec 8), ⌜tail416.length = 416⌝ ∗ ptsTo (outPtr + 0x200#64) .full tail416 := by
-  refine Entails.trans ?_ (sepExists_intro _ (b496 ++ (b448 ++ leBytes64 w480)))
-  refine pure_sepConj_intro_left (by simp [h496, h448]) ?_
-  have h1 := ptsTo_join_off outPtr (o1 := 0x378#64) (o2 := 0x398#64) (bs1 := b448) (bs2 := leBytes64 w480)
-    (by rw [h448]; decide) (by simp [h448])
-  have h2 := ptsTo_join_off outPtr (o1 := 0x200#64) (o2 := 0x378#64) (bs1 := b496) (bs2 := b448 ++ leBytes64 w480)
-    (by rw [h496]; decide) (by simp [h496, h448])
-  change (ptsTo (outPtr + 0x200#64) .full b496 ∗ (ptsTo (outPtr + 0x378#64) .full b448 ∗
-    ptsTo (outPtr + 0x398#64) .full (leBytes64 w480))) ⊢ _
-  rw [h1, h2]; exact Entails.rfl
-
-/-- Collapse `[outPtr + 0x1e8 .. outPtr + 0x3a0)` (`440` B) into a single existential byte slice. -/
-theorem epilogue_tail440 (outPtr p1 w480 : BitVec 64) (b880 b496 b448 : List (BitVec 8))
-    (h880 : b880.length = 16) (h496 : b496.length = 376) (h448 : b448.length = 32) :
-    (ptsTo (outPtr + 0x1e8#64) .full b880 ∗ ptsToU64 (outPtr + 0x1f8#64) .full p1 ∗
-      ptsTo (outPtr + 0x200#64) .full b496 ∗ ptsTo (outPtr + 0x378#64) .full b448 ∗
-      ptsToU64 (outPtr + 0x398#64) .full w480) ⊢
-      ∃ₛ tail440 : List (BitVec 8), ⌜tail440.length = 440⌝ ∗ ptsTo (outPtr + 0x1e8#64) .full tail440 := by
-  have ht := epilogue_tail416 outPtr w480 b496 b448 h496 h448
-  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ ht)) ?_
-  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
-  refine sepExists_elim fun t416 => ?_
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜t416.length = 416⌝ ∗ (ptsTo (outPtr + 0x1e8#64) .full b880 ∗
-    ptsToU64 (outPtr + 0x1f8#64) .full p1 ∗ ptsTo (outPtr + 0x200#64) .full t416)) ?_
-  refine pure_sepConj_elim_left fun ht416 => ?_
-  refine Entails.trans ?_ (sepExists_intro _ (b880 ++ leBytes64 p1 ++ t416))
-  refine pure_sepConj_intro_left (by simp [h880, ht416]) ?_
-  rw [ptsTo_join_u64 outPtr p1 (by decide) (by omega),
-      ptsTo_join_off outPtr (bs1 := b880) (bs2 := leBytes64 p1 ++ t416) (by rw [h880]; decide) (by simp [h880, ht416]),
-      List.append_assoc]
-  exact Entails.rfl
-
-/-- Collapse `[outPtr + 0x1d0 .. outPtr + 0x3a0)` (`464` B) into a single existential byte slice. -/
-theorem epilogue_tail464 (outPtr w400 p34 p35 p1 w480 : BitVec 64) (b880 b496 b448 : List (BitVec 8))
-    (h880 : b880.length = 16) (h496 : b496.length = 376) (h448 : b448.length = 32) :
-    (ptsToU64 (outPtr + 0x1d0#64) .full w400 ∗ ptsToU64 (outPtr + 0x1d8#64) .full p34 ∗
-      ptsToU64 (outPtr + 0x1e0#64) .full p35 ∗ ptsTo (outPtr + 0x1e8#64) .full b880 ∗
-      ptsToU64 (outPtr + 0x1f8#64) .full p1 ∗ ptsTo (outPtr + 0x200#64) .full b496 ∗
-      ptsTo (outPtr + 0x378#64) .full b448 ∗ ptsToU64 (outPtr + 0x398#64) .full w480) ⊢
-      ∃ₛ tail464 : List (BitVec 8), ⌜tail464.length = 464⌝ ∗ ptsTo (outPtr + 0x1d0#64) .full tail464 := by
-  have ht := epilogue_tail440 outPtr p1 w480 b880 b496 b448 h880 h496 h448
-  refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ht))) ?_
-  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
-  refine sepExists_elim fun t440 => ?_
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜t440.length = 440⌝ ∗ (ptsToU64 (outPtr + 0x1d0#64) .full w400 ∗
-    ptsToU64 (outPtr + 0x1d8#64) .full p34 ∗ ptsToU64 (outPtr + 0x1e0#64) .full p35 ∗
-    ptsTo (outPtr + 0x1e8#64) .full t440)) ?_
-  refine pure_sepConj_elim_left fun ht440 => ?_
-  refine Entails.trans ?_ (sepExists_intro _ (leBytes64 w400 ++ leBytes64 p34 ++ leBytes64 p35 ++ t440))
-  refine pure_sepConj_intro_left (by simp [ht440]) ?_
-  rw [ptsTo_join_u64 outPtr p35 (by decide) (by omega),
-      ptsTo_join_u64 outPtr p34 (by decide) (by simp [ht440]),
-      ptsTo_join_u64 outPtr w400 (by decide) (by simp [ht440])]
-  simp only [List.append_assoc]; exact Entails.rfl
-
-/-- Collapse `[outPtr + 0x40 .. outPtr + 0x3a0)` (`864` B) into a single existential byte slice. -/
-theorem epilogue_tail864 (outPtr w408 p10 p12 w416 w400 p34 p35 p1 w480 : BitVec 64)
-    (p8 p9 p11 p13 p14 p15 p16 p17 p18 p19 p20 : BitVec 128)
-    (p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 : BitVec 128)
-    (b880 b496 b448 : List (BitVec 8))
-    (h880 : b880.length = 16) (h496 : b496.length = 376) (h448 : b448.length = 32) :
-    (ptsTo (outPtr + 0x40#64) .full (leBytes128 p8) ∗
-      ptsToU64 (outPtr + 0x50#64) .full w408 ∗ ptsTo (outPtr + 0x58#64) .full (leBytes128 p9) ∗
-      ptsToU64 (outPtr + 0x68#64) .full p10 ∗ ptsTo (outPtr + 0x70#64) .full (leBytes128 p11) ∗
-      ptsToU64 (outPtr + 0x80#64) .full p12 ∗ ptsTo (outPtr + 0x88#64) .full (leBytes128 p13) ∗
-      ptsTo (outPtr + 0x98#64) .full (leBytes128 p14) ∗ ptsTo (outPtr + 0xa8#64) .full (leBytes128 p15) ∗
-      ptsTo (outPtr + 0xb8#64) .full (leBytes128 p16) ∗ ptsTo (outPtr + 0xc8#64) .full (leBytes128 p17) ∗
-      ptsTo (outPtr + 0xd8#64) .full (leBytes128 p18) ∗ ptsTo (outPtr + 0xe8#64) .full (leBytes128 p19) ∗
-      ptsTo (outPtr + 0xf8#64) .full (leBytes128 p20) ∗
-      ptsTo (outPtr + 0x108#64) .full (leBytes128 p22) ∗ ptsTo (outPtr + 0x118#64) .full (leBytes128 p23) ∗
-      ptsTo (outPtr + 0x128#64) .full (leBytes128 p24) ∗ ptsTo (outPtr + 0x138#64) .full (leBytes128 p25) ∗
-      ptsTo (outPtr + 0x148#64) .full (leBytes128 p26) ∗ ptsTo (outPtr + 0x158#64) .full (leBytes128 p27) ∗
-      ptsTo (outPtr + 0x168#64) .full (leBytes128 p28) ∗ ptsTo (outPtr + 0x178#64) .full (leBytes128 p29) ∗
-      ptsTo (outPtr + 0x188#64) .full (leBytes128 p30) ∗ ptsTo (outPtr + 0x198#64) .full (leBytes128 p31) ∗
-      ptsTo (outPtr + 0x1a8#64) .full (leBytes128 p32) ∗ ptsTo (outPtr + 0x1b8#64) .full (leBytes128 p33) ∗
-      ptsToU64 (outPtr + 0x1c8#64) .full w416 ∗ ptsToU64 (outPtr + 0x1d0#64) .full w400 ∗
-      ptsToU64 (outPtr + 0x1d8#64) .full p34 ∗ ptsToU64 (outPtr + 0x1e0#64) .full p35 ∗
-      ptsTo (outPtr + 0x1e8#64) .full b880 ∗ ptsToU64 (outPtr + 0x1f8#64) .full p1 ∗
-      ptsTo (outPtr + 0x200#64) .full b496 ∗ ptsTo (outPtr + 0x378#64) .full b448 ∗
-      ptsToU64 (outPtr + 0x398#64) .full w480) ⊢
-      ∃ₛ tail864 : List (BitVec 8), ⌜tail864.length = 864⌝ ∗ ptsTo (outPtr + 0x40#64) .full tail864 := by
-  have ht := epilogue_tail464 outPtr w400 p34 p35 p1 w480 b880 b496 b448 h880 h496 h448
-  have h1 : ∀ {A B C : SepProp}, (A ⊢ B) → (C ∗ A ⊢ C ∗ B) := fun h => sepConj_mono_right _ h
-  refine Entails.trans (by
-    refine h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 (h1 ht))))))))))))))))))))))))))) ?_
-  simp only [AtomSep.sepExists_sepConj_right]
-  refine sepExists_elim fun t464 => ?_
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜t464.length = 464⌝ ∗
-    (ptsTo (outPtr + 0x40#64) .full (leBytes128 p8) ∗
-      ptsToU64 (outPtr + 0x50#64) .full w408 ∗ ptsTo (outPtr + 0x58#64) .full (leBytes128 p9) ∗
-      ptsToU64 (outPtr + 0x68#64) .full p10 ∗ ptsTo (outPtr + 0x70#64) .full (leBytes128 p11) ∗
-      ptsToU64 (outPtr + 0x80#64) .full p12 ∗ ptsTo (outPtr + 0x88#64) .full (leBytes128 p13) ∗
-      ptsTo (outPtr + 0x98#64) .full (leBytes128 p14) ∗ ptsTo (outPtr + 0xa8#64) .full (leBytes128 p15) ∗
-      ptsTo (outPtr + 0xb8#64) .full (leBytes128 p16) ∗ ptsTo (outPtr + 0xc8#64) .full (leBytes128 p17) ∗
-      ptsTo (outPtr + 0xd8#64) .full (leBytes128 p18) ∗ ptsTo (outPtr + 0xe8#64) .full (leBytes128 p19) ∗
-      ptsTo (outPtr + 0xf8#64) .full (leBytes128 p20) ∗
-      ptsTo (outPtr + 0x108#64) .full (leBytes128 p22) ∗ ptsTo (outPtr + 0x118#64) .full (leBytes128 p23) ∗
-      ptsTo (outPtr + 0x128#64) .full (leBytes128 p24) ∗ ptsTo (outPtr + 0x138#64) .full (leBytes128 p25) ∗
-      ptsTo (outPtr + 0x148#64) .full (leBytes128 p26) ∗ ptsTo (outPtr + 0x158#64) .full (leBytes128 p27) ∗
-      ptsTo (outPtr + 0x168#64) .full (leBytes128 p28) ∗ ptsTo (outPtr + 0x178#64) .full (leBytes128 p29) ∗
-      ptsTo (outPtr + 0x188#64) .full (leBytes128 p30) ∗ ptsTo (outPtr + 0x198#64) .full (leBytes128 p31) ∗
-      ptsTo (outPtr + 0x1a8#64) .full (leBytes128 p32) ∗ ptsTo (outPtr + 0x1b8#64) .full (leBytes128 p33) ∗
-      ptsToU64 (outPtr + 0x1c8#64) .full w416 ∗ ptsTo (outPtr + 0x1d0#64) .full t464)) ?_
-  refine pure_sepConj_elim_left fun ht464 => ?_
-  rw [ptsTo_join_u64 outPtr w416 (by decide) (by omega),
-      ptsTo_join_u128 outPtr p33 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p32 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p31 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p30 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p29 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p28 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p27 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p26 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p25 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p24 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p23 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p22 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p20 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p19 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p18 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p17 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p16 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p15 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p14 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p13 (by decide) (by simp [ht464]),
-      ptsTo_join_u64 outPtr p12 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p11 (by decide) (by simp [ht464]),
-      ptsTo_join_u64 outPtr p10 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p9 (by decide) (by simp [ht464]),
-      ptsTo_join_u64 outPtr w408 (by decide) (by simp [ht464]),
-      ptsTo_join_u128 outPtr p8 (by decide) (by simp [ht464])]
-  exact ptsTo_to_ex _ _ 864 (by simp [ht464])
 
 end LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase

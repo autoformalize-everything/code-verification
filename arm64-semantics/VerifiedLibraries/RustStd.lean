@@ -11,7 +11,9 @@ module
 
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.Decimal
+public import VerifiedLibraries.RustStd.Proofs.Pure.Hex
 public import VerifiedLibraries.RustStd.Proofs.Pure.DriftPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.DriftsortPure
 public import VerifiedLibraries.RustStd.Proofs.Pure.MemchrPure
 public import VerifiedLibraries.RustStd.Proofs.Pure.Memrchr
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
@@ -23,30 +25,132 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.SwissTableControl
 public import VerifiedLibraries.RustStd.Proofs.Pure.SwissTableControlOps
 public import VerifiedLibraries.RustStd.Proofs.Pure.SwissTableModel
 public import VerifiedLibraries.RustStd.Proofs.Pure.Utf8Pure
+public import VerifiedLibraries.RustStd.Proofs.Pure.Utf8LossyPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.UnicodePure
+public import VerifiedLibraries.RustStd.Proofs.Pure.CharEscapePure
+public import VerifiedLibraries.RustStd.Proofs.Pure.StrSearchPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.DoCountCharsPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.TwoWayNextMatchPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.SplitCharPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.SipHashPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.SwissTableRehashPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.VecDequePure
+public import VerifiedLibraries.RustStd.Proofs.Pure.BTreePure
 public import VerifiedLibraries.RustStd.Proofs.Pure.IterPure
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Float64
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecGrisu
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecDragon
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecDisplay
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltTables
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltTableProps
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltCore
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltRel
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltMono
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDyadic
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltFast
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltLemire
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimal
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimalSound
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
+public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltRne
 public import VerifiedLibraries.RustStd.Proofs.Focus
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Common
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
+public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Relax
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas8Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas8Relax
+public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 public import VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeaturesCtor
 public import VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeatures
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.Ldadd
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.CasSmall
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.CasSwp
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivContracts
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.U128DivRem
+public import VerifiedLibraries.RustStd.Proofs.CompilerBuiltins.DivTi3
 public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegral
+public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralAlt
+public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralSigned
+public import VerifiedLibraries.RustStd.Proofs.Fmt.PadIntegralZeroPad
 public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtInnerU64
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtInnerU64Gen
+public import VerifiedLibraries.RustStd.Proofs.Fmt.BoolDisplay
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DisplaySmall
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DisplaySigned
 public import VerifiedLibraries.RustStd.Proofs.Fmt.DisplayUsize
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DisplayUsizeAlt
 public import VerifiedLibraries.RustStd.Proofs.Fmt.DisplayU32
 public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtWrite
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtWriteGeneral
 public import VerifiedLibraries.RustStd.Proofs.Fmt.StrDisplay
+public import VerifiedLibraries.RustStd.Proofs.Fmt.StrDebug
+public import VerifiedLibraries.RustStd.Proofs.Fmt.WriteChar
+public import VerifiedLibraries.RustStd.Proofs.Fmt.LowerHexU64
+public import VerifiedLibraries.RustStd.Proofs.Fmt.HexFmt
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtDecimalU8
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtDecimalU16
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtDecimalU32
+public import VerifiedLibraries.RustStd.Proofs.Fmt.I32ToStringTemplate
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtNumParam
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtHexParam
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtHexU16U64Param
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtOctal
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FmtOctalU64
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugListSet
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugMapCore
+public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugMap
+public import VerifiedLibraries.RustStd.Proofs.Fmt.StringWriteTemplates
+public import VerifiedLibraries.RustStd.Proofs.Fmt.FormatInner
 public import VerifiedLibraries.RustStd.Proofs.Fmt.Memrchr
 public import VerifiedLibraries.RustStd.Proofs.Fmt.MemchrAligned
+public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignum
+public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragon
+public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecGrisu
+public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecParts
+public import VerifiedLibraries.RustStd.Proofs.Float.Flt2Dec
+public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltDecimal
+public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParse
+public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltLemire
+public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStr
 public import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8Base
 public import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8
+public import VerifiedLibraries.RustStd.Proofs.Str.CharCount
+public import VerifiedLibraries.RustStd.Proofs.Str.DoCountCharsBase
+public import VerifiedLibraries.RustStd.Proofs.Str.DoCountChars
+public import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNew
+public import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNextLoop
+public import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNext
+public import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNextMatchLoop
+public import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNextMatch
+public import VerifiedLibraries.RustStd.Proofs.Str.CharIsAssigned
+public import VerifiedLibraries.RustStd.Proofs.Str.CharEscape
+public import VerifiedLibraries.RustStd.Proofs.Str.SplitCharTemplate
+public import VerifiedLibraries.RustStd.Proofs.Str.StringRep
+public import VerifiedLibraries.RustStd.Proofs.Str.StringClone
+public import VerifiedLibraries.RustStd.Proofs.Str.StringDrop
+public import VerifiedLibraries.RustStd.Proofs.Str.StringFromCow
+public import VerifiedLibraries.RustStd.Proofs.Str.Utf8Chunks
+public import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8Lossy
+public import VerifiedLibraries.RustStd.Proofs.Detect.AtHwcap
+public import VerifiedLibraries.RustStd.Proofs.Detect.CacheInit
+public import VerifiedLibraries.RustStd.Proofs.Unicode.SkipSearch
+public import VerifiedLibraries.RustStd.Proofs.Unicode.CfLookupSlow
+public import VerifiedLibraries.RustStd.Proofs.Unicode.DefIgnLookupSlow
+public import VerifiedLibraries.RustStd.Proofs.Unicode.GraphemeLookupSlow
+public import VerifiedLibraries.RustStd.Proofs.Unicode.CnLookupSlow
 public import VerifiedLibraries.RustStd.Proofs.Sort.SqrtApprox
 public import VerifiedLibraries.RustStd.Proofs.Random.Getrandom
 public import VerifiedLibraries.RustStd.Proofs.Collections.SwissTableSimd
 public import VerifiedLibraries.RustStd.Proofs.Collections.SwissTableAt
+public import VerifiedLibraries.RustStd.Proofs.Collections.SipHashTemplates
+public import VerifiedLibraries.RustStd.Proofs.Collections.RawTableFindInsert
+public import VerifiedLibraries.RustStd.Proofs.Collections.RawTableRehashProbe
+public import VerifiedLibraries.RustStd.Proofs.Collections.RawTableRehash
+public import VerifiedLibraries.RustStd.Proofs.Collections.VecDequeGrowTemplates
+public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeAt
+public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeTemplates
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlShims
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RdlAllocZeroed
 public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
@@ -54,15 +158,39 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReserve
 public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReserveGen
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecOwn
 public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReservePool
+public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReserveAlloc
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecGrowOne
 public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecTemplates
 public import VerifiedLibraries.RustStd.Proofs.Containers.ElemRep
 public import VerifiedLibraries.RustStd.Proofs.Alloc.VecDropTemplates
+public import VerifiedLibraries.RustStd.Proofs.Alloc.ArcDropSlowTemplates
+public import VerifiedLibraries.RustStd.Proofs.Alloc.PoolExtra
+public import VerifiedLibraries.RustStd.Proofs.Alloc.BoxNewUninit
+public import VerifiedLibraries.RustStd.Proofs.Alloc.TryAllocateIn
+public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecGrowExactAmortized
+public import VerifiedLibraries.RustStd.Proofs.Alloc.VecU8Append
+public import VerifiedLibraries.RustStd.Proofs.Alloc.VecU8Resize
+public import VerifiedLibraries.RustStd.Proofs.Alloc.VecU8Clone
+public import VerifiedLibraries.RustStd.Proofs.Alloc.SpecFromElemU8
+public import VerifiedLibraries.RustStd.Proofs.Alloc.AllocShimTemplates
+public import VerifiedLibraries.RustStd.Proofs.Ffi.CString
+public import VerifiedLibraries.RustStd.Proofs.Ffi.CStrFromBytes
 public import VerifiedLibraries.RustStd.Proofs.Iter.Cursor
 public import VerifiedLibraries.RustStd.Proofs.Iter.LoopRules
 public import VerifiedLibraries.RustStd.Proofs.Iter.Outlined
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
+public import VerifiedLibraries.RustStd.Proofs.Sync.RwLock
+public import VerifiedLibraries.RustStd.Proofs.Sync.DropsAndContended
 public import VerifiedLibraries.RustStd.Proofs.Io.Error
+public import VerifiedLibraries.RustStd.Proofs.Io.CustomErrorCore
+public import VerifiedLibraries.RustStd.Proofs.Io.CustomError
+public import VerifiedLibraries.RustStd.Proofs.Io.CustomErrorTemplates
+public import VerifiedLibraries.RustStd.Proofs.Io.ErrorOsFunctions
+public import VerifiedLibraries.RustStd.Proofs.Io.Stderr
+public import VerifiedLibraries.RustStd.Proofs.Io.StdinRead
+public import VerifiedLibraries.RustStd.Proofs.Io.StdinReadVectored
+public import VerifiedLibraries.RustStd.Proofs.Io.StdoutBufWrite
+public import VerifiedLibraries.RustStd.Proofs.Io.StdoutWrite
 public import VerifiedLibraries.RustStd.Proofs.Io.ProbeRead
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndStep
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndRead
@@ -102,6 +230,12 @@ public import VerifiedLibraries.RustStd.Proofs.Rt.ShortBacktrace
 public import VerifiedLibraries.RustStd.Proofs.Env.ArgsOsBase
 public import VerifiedLibraries.RustStd.Proofs.Env.ArgsOsLoop
 public import VerifiedLibraries.RustStd.Proofs.Env.ArgsOs
+public import VerifiedLibraries.RustStd.Proofs.Env.GetenvClosure
+public import VerifiedLibraries.RustStd.Proofs.Env.GetenvCstr
+public import VerifiedLibraries.RustStd.Proofs.Env.Getenv
+public import VerifiedLibraries.RustStd.Proofs.Fs.FileOps
+public import VerifiedLibraries.RustStd.Proofs.Fs.Metadata
+public import VerifiedLibraries.RustStd.Proofs.Fs.Open
 public import VerifiedLibraries.RustStd.Proofs.IfaceBase
 public import VerifiedLibraries.RustStd.Proofs.Iface
 public import VerifiedLibraries.RustStd.Proofs.TableAllocBase
@@ -125,10 +259,24 @@ namespace VerifiedLibraries.RustStd
 
 set_option maxRecDepth 32768 in
 #check_fn_specs [
+  aarch64_cas1_acqAtom,
+  aarch64_cas1_acq_relAtom,
+  aarch64_cas2_acq_relAtom,
   aarch64_cas4_acqAtom,
+  aarch64_cas4_acq_relAtom,
+  aarch64_cas4_relaxAtom,
   aarch64_cas8_acqAtom,
+  aarch64_cas8_acq_relAtom,
   aarch64_cas8_relaxAtom,
+  aarch64_ldadd4_relAtom,
+  aarch64_ldadd8_relAtom,
+  aarch64_ldadd8_relaxAtom,
+  aarch64_swp4_acqAtom,
   aarch64_swp4_relAtom,
+  aarch64_swp8_acq_relAtom,
+  rNvNtNtCs2CEOJDvxtsK_17compiler_builtins3int19specialized_div_rem12u128_div_remAtom,
+  udivti3Atom,
+  divti3Atom,
   cb_aarch64_cpu_features_text_s0Atom,
   init_cpu_featuresAtom,
   init_cpu_features_constructor_isra_0Atom,
@@ -235,22 +383,160 @@ set_option maxRecDepth 32768 in
   rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write9write_allAtom,
   rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write9write_allAtom,
   rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write5flushAtom,
-  rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write5flushAtom
+  rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write5flushAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data13cn_planes_0_311lookup_slowAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data15grapheme_extend11lookup_slowAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slowAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data2cf11lookup_slowAtom,
+  rNvXsb_NtCs2kXltWtc1W_4core3fmtNtB5_9FormatterNtB5_5Write10write_charAtom,
+  rNvXsk_NtCs2kXltWtc1W_4core3fmtcNtB5_7Display3fmtAtom,
+  rNvXs6_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8LowerHex3fmtAtom,
+  rNvNtNtCs2kXltWtc1W_4core3str5count23char_count_general_caseAtom,
+  rNvMsu_NtNtCs2kXltWtc1W_4core3str7patternNtB5_11StrSearcher3newAtom,
+  -- `core::num::imp::flt2dec` & `core::fmt::float` (shortest `f64` Display)
+  rNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x408mul_pow2Atom,
+  rNvMs2_NtNtNtCs2kXltWtc1W_4core3num3imp6bignumNtB5_8Big32x4010mul_digitsAtom,
+  rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon9mul_pow10Atom,
+  rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy6dragon15format_shortestAtom,
+  rNvNtNtNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec8strategy5grisu19format_shortest_optAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core3num3imp7flt2dec17digits_to_dec_strAtom,
+  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter21write_formatted_partsAtom,
+  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter19pad_formatted_partsAtom,
+  rINvNtNtCs2kXltWtc1W_4core3fmt5float32float_to_decimal_common_shortestdEB6Atom,
+  rNvXs7_NtNtCs2kXltWtc1W_4core3fmt5floatdNtB7_7Display3fmtAtom,
+  -- `core::num::imp::dec2flt` (`f64::from_str`)
+  rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq5roundAtom,
+  rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq11right_shiftAtom,
+  rNvMs_NtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seqNtB4_10DecimalSeq10left_shiftAtom,
+  rNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt11decimal_seq17parse_decimal_seqAtom,
+  rNvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt5parse12parse_numberAtom,
+  rINvNtNtNtNtCs2kXltWtc1W_4core3num3imp7dec2flt6lemire13compute_floatdEBaAtom,
+  rNvXs2_NtNtCs2kXltWtc1W_4core3num11float_parsedNtNtNtB9_3str6traits7FromStr8from_strAtom,
+  -- `std_detect` AArch64 HWCAP
+  rNvXNtNtNtCs8QWq7jKUpUa_10std_detect6detect2os7aarch64NtB2_7AtHwcapINtNtCs2kXltWtc1W_4core7convert4FromNtNtB4_6auxvec6AuxVecE4fromAtom,
+  rNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache21detect_and_initializeAtom,
+  -- `core::str::count::do_count_chars`
+  rNvNtNtCs2kXltWtc1W_4core3str5count14do_count_charsAtom,
+  -- Primitive `core::fmt` `Display` / `Hex` / `Debug`
+  rNvXsg_NtCs2kXltWtc1W_4core3fmtbNtB5_7Display3fmtAtom,
+  rNvXNtNtNtCs2kXltWtc1W_4core3fmt3num3imphNtB6_7Display3fmtAtom,
+  rNvXs3_NtNtNtCs2kXltWtc1W_4core3fmt3num3imptNtB9_7Display3fmtAtom,
+  rNvXs4_NtNtNtCs2kXltWtc1W_4core3fmt3num3impsNtB9_7Display3fmtAtom,
+  rNvXs9_NtNtNtCs2kXltWtc1W_4core3fmt3num3implNtB9_7Display3fmtAtom,
+  rNvXse_NtNtNtCs2kXltWtc1W_4core3fmt3num3impxNtB9_7Display3fmtAtom,
+  rNvXs8_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_8UpperHex3fmtAtom,
+  rNvXsw_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_8UpperHex3fmtAtom,
+  rNvXsm_NtNtCs2kXltWtc1W_4core3fmt3numtNtB7_8LowerHex3fmtAtom,
+  rNvXsh_NtCs2kXltWtc1W_4core3fmteNtB5_5Debug3fmtAtom,
+  -- `core::fmt::builders` (`DebugList` / `DebugSet` / `DebugMap`)
+  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter10debug_listAtom,
+  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_setAtom,
+  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9debug_mapAtom,
+  rNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet5entryAtom,
+  rNvMs5_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_9DebugList6finishAtom,
+  rNvMs4_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugSet6finishAtom,
+  rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap3keyAtom,
+  rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5valueAtom,
+  rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap5entryAtom,
+  rNvMs6_NtNtCs2kXltWtc1W_4core3fmt8buildersNtB5_8DebugMap6finishAtom,
+  -- `alloc::fmt::format::format_inner`, `<String as fmt::Write>`, & `liballoc` `RawVecInner`
+  rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom,
+  rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom,
+  rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom,
+  rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write10write_charAtom,
+  rNvYNtNtCshlmZ2E5RoO1_5alloc6string6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_fmtB6Atom,
+  rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom,
+  -- `core::ffi::CStr::to_str` & `alloc::ffi::CString::{__from_vec_unchecked, new::SpecNewImpl::spec_new_impl}`
+  rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr6to_strAtom,
+  alloc_cstring_rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom,
+  rNvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB4_7CString19_from_vec_uncheckedAtom,
+  rNvXs0_NvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtBa_7CString3newReNtB5_11SpecNewImpl13spec_new_implAtom,
+  rNvXs_NvMs_NtNtCshlmZ2E5RoO1_5alloc3ffi5c_strNtB9_7CString3newRShNtB4_11SpecNewImpl13spec_new_implAtom,
+  -- `core::io::error` custom errors (`Repr::new_custom`, `get_os_functions`, `Custom::drop`, `CustomOwner::drop`, `custom_owner_from_box`, `Error::new::<&str>`)
+  rNvMs0_NtNtNtCs2kXltWtc1W_4core2io5error4reprNtB5_4Repr10new_customAtom,
+  rNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions16get_os_functionsAtom,
+  rNvXs9_NtNtCs2kXltWtc1W_4core2io5errorNtB5_6CustomNtNtNtB9_3ops4drop4Drop4dropAtom,
+  rNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4dropAtom,
+  rINvNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCs2kXltWtc1W_4core2io5error6CustomEB8Atom,
+  rINvNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB1h_6marker4SendNtB1N_4SyncEL_EB8Atom,
+  rNvNtNtCshlmZ2E5RoO1_5alloc2io5error21custom_owner_from_boxAtom,
+  rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBK_3BoxDNtNtB4_5error5ErrorNtNtB4_6marker4SendNtB1Q_4SyncEL_EINtNtB4_7convert4FromNtNtBM_6string6StringE4from11StringErrorECsiKaSbYLw9fL_3stdAtom,
+  rINvMNtNtCshlmZ2E5RoO1_5alloc2io5errorNtNtNtCs2kXltWtc1W_4core2io5error5Error3newReECsiKaSbYLw9fL_3stdAtom,
+  -- `core::unicode::white_space::lookup`, `<char>::is_assigned`, & `<char>::escape_debug_ext`
+  rNvNtNtNtCs2kXltWtc1W_4core7unicode12unicode_data11white_space6lookupAtom,
+  rNvMNtNtCs2kXltWtc1W_4core4char7methodsc11is_assignedAtom,
+  rNvMNtNtCs2kXltWtc1W_4core4char7methodsc16escape_debug_extAtom,
+  -- `core::fmt::num` `_fmt`, `LowerHex` (`u8`, `u32`), & `Octal` (`u8`, `u16`, `u32`, `u64`/`usize`)
+  rNvMs0_NtNtNtCs2kXltWtc1W_4core3fmt3num3imph4_fmtAtom,
+  rNvMs5_NtNtNtCs2kXltWtc1W_4core3fmt3num3impt4_fmtAtom,
+  rNvMsa_NtNtNtCs2kXltWtc1W_4core3fmt3num3impm4_fmtAtom,
+  rNvMsf_NtNtNtCs2kXltWtc1W_4core3fmt3num3impy4_fmtAtom,
+  rNvXse_NtNtCs2kXltWtc1W_4core3fmt3numhNtB7_8LowerHex3fmtAtom,
+  rNvXsu_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_8LowerHex3fmtAtom,
+  rNvXsc_NtNtCs2kXltWtc1W_4core3fmt3numhNtB7_5Octal3fmtAtom,
+  rNvXsk_NtNtCs2kXltWtc1W_4core3fmt3numtNtB7_5Octal3fmtAtom,
+  rNvXss_NtNtCs2kXltWtc1W_4core3fmt3nummNtB7_5Octal3fmtAtom,
+  rNvXs4_NtNtCs2kXltWtc1W_4core3fmt3numjNtB7_5Octal3fmtAtom,
+  -- `core::ffi::CStr::from_bytes_with_nul` & `core::io::error` extra helpers (`set_functions_inner`, `StringError`, `from_raw_os_error`)
+  rNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nulAtom,
+  rNvNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions13set_functions19set_functions_innerAtom,
+  rNvYNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBc_3BoxDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB11_6marker4SendNtB1x_4SyncEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCsiKaSbYLw9fL_3stdAtom,
+  rNvYNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBc_3BoxDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB11_6marker4SendNtB1x_4SyncEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeCsiKaSbYLw9fL_3stdAtom,
+  rNvYNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBc_3BoxDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB11_6marker4SendNtB1x_4SyncEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCsiKaSbYLw9fL_3stdAtom,
+  rNvYNtNvXsf_NtNtCshlmZ2E5RoO1_5alloc5boxed7convertINtBc_3BoxDNtNtCs2kXltWtc1W_4core5error5ErrorNtNtB11_6marker4SendNtB1x_4SyncEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idCsiKaSbYLw9fL_3stdAtom,
+  rNvYNCNvNvMNtNtCsiKaSbYLw9fL_3std2io5errorNtNtNtCs2kXltWtc1W_4core2io5error5Error17from_raw_os_error9FUNCTIONS0INtNtNtBK_3ops8function6FnOnceTlQNtNtBK_3fmt9FormatterEE9call_onceBdAtom,
+  -- `std::sys::sync` contended paths & `drop_glue`s
+  rwlockReadContendedAtom,
+  reentrantDropAtom,
+  mutexGuardDropAtom,
+  bufGuardDropAtom,
+  resSockAddrDropAtom,
+  threadIdExhaustedAtom,
+  mutexLockContendedAtom,
+  rwLockWakeAtom,
+  -- `std::os::fd::BorrowedFd::try_clone_to_owned` & `std::fs::{File, OpenOptions}`
+  rNvMs0_NtNtNtCsiKaSbYLw9fL_3std2os2fd5ownedNtB5_10BorrowedFd18try_clone_to_ownedAtom,
+  rNvXsa_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Read4readAtom,
+  rNvXsa_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Read13read_vectoredAtom,
+  rNvXsc_NtCsiKaSbYLw9fL_3std2fsNtB5_4FileNtNtB7_2io4Seek4seekAtom,
+  fileMetadataAtom,
+  fileOpenCAtom,
+  fileOpenClosureAtom,
+  runWithCstrFileAtom,
+  openOptionsOpenAtom,
+  -- `std::sys::env::unix::getenv`
+  rNCNvNtNtNtCsiKaSbYLw9fL_3std3sys3env4unix6getenv0B9Atom,
+  rINvNtNtNtCsiKaSbYLw9fL_3std3sys7helpers14small_c_string24run_with_cstr_allocatingINtNtCs2kXltWtc1W_4core6option6OptionNtNtNtB8_3ffi6os_str8OsStringEEB8Atom,
+  rNvNtNtNtCsiKaSbYLw9fL_3std3sys3env4unix6getenvAtom,
+  -- `std::io::stdio` additional `Stderr`/`Stdin`/`Stdout` entry points
+  std_fs_env_io_rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom,
+  rNvXsp_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StderrNtB7_5Write9write_allAtom,
+  rNvXso_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StderrNtB7_5Write9write_allAtom,
+  rNvXs3_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufreaderINtB5_9BufReaderNtNtB9_5stdio8StdinRawENtB9_4Read4readBbAtom,
+  rNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read4readAtom,
+  rNvXs3_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5StdinNtB7_4Read13read_vectoredAtom,
+  rNvXs6_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_9StdinLockNtB7_4Read13read_vectoredAtom,
+  std_fs_env_io_rNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE9flush_bufBaAtom,
+  rNvMs_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufwriterINtB4_9BufWriterNtNtB8_5stdio9StdoutRawE10write_coldBaAtom,
+  rNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write5writeAtom,
+  rNvXsf_NtNtCsiKaSbYLw9fL_3std2io5stdioRNtB5_6StdoutNtB7_5Write5writeAtom,
+  rNvXse_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_6StdoutNtB7_5Write5writeAtom
 ] ignoring [
   -- External `MuslRust` / `Mallocng` libc & allocator symbols
-  "read", "write", "memcpy", "memmove", "memset", "munmap", "strlen",
+  "read", "readv", "write", "lseek", "fstat", "getenv", "memcpy", "memmove", "memset", "munmap", "strlen", "bcmp",
   "malloc", "calloc", "free", "realloc", "posix_memalign",
-  "syscall", "fcntl", "open", "close", "dup", "pause", "gettid", "getrandom",
+  "syscall", "fcntl", "open", "close", "dup", "pause", "gettid", "getrandom", "getauxval",
   "pthread_self", "pthread_getattr_np", "pthread_attr_getguardsize",
   "pthread_attr_getstack", "pthread_attr_destroy", "__xpg_strerror_r",
   -- External binary-crate `rustc` allocator & panic shims (`alloc_shim`)
   "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc",
   "_RNvCs1njKG4L9aB3_7___rustc14___rust_realloc",
+  "_RNvCs1njKG4L9aB3_7___rustc19___rust_alloc_zeroed",
   "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2",
   "_RNvCs1njKG4L9aB3_7___rustc20___rust_panic_cleanup",
-  -- External `compiler_builtins` / `libunwind` symbols on unreached `Arc` / unwind paths
-  "__aarch64_ldadd8_rel", "__aarch64_ldadd8_relax", "_Unwind_Resume",
+  -- External `libunwind` symbol on unreached unwind paths
+  "_Unwind_Resume",
   -- Unextracted `libcore` / `liballoc` / `libstd` panic, OOM, contention & cold-error targets
   "_RNvNtCs2kXltWtc1W_4core9panicking5panic",
   "_RNvNtCs2kXltWtc1W_4core9panicking9panic_fmt",
@@ -260,23 +546,21 @@ set_option maxRecDepth 32768 in
   "_RNvNtCs2kXltWtc1W_4core9panicking19panic_cannot_unwind",
   "_RINvNtCs2kXltWtc1W_4core9panicking13assert_failedllECsiKaSbYLw9fL_3std",
   "_RINvNtCs2kXltWtc1W_4core9panicking13assert_failedssECsiKaSbYLw9fL_3std",
+  "_RINvNtCs2kXltWtc1W_4core9panicking13assert_failedyyEB4_",
+  "_RNvNtNtCs2kXltWtc1W_4core9panicking11panic_const23panic_const_div_by_zero",
   "_RNvNtNtCs2kXltWtc1W_4core5slice5index16slice_index_fail",
+  "_RNvNtCs2kXltWtc1W_4core3str16slice_error_fail",
   "_RNvNtCs2kXltWtc1W_4core6option13unwrap_failed",
   "_RNvNtCs2kXltWtc1W_4core6option13expect_failed",
   "_RNvNtCs2kXltWtc1W_4core6result13unwrap_failed",
-  "_RNvMs3_NtNtCs2kXltWtc1W_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul",
   "_RNvNtCs2kXltWtc1W_4core4cell22panic_already_borrowed",
   "_RNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count17is_zero_slow_path",
   "_RNvNtCshlmZ2E5RoO1_5alloc7raw_vec12handle_error",
   "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVecINtNtB7_3vec3VechEE8grow_oneCsiKaSbYLw9fL_3std",
+  "_RNvMs4_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB5_6RawVechE8grow_oneB7_",
   "_RNvNtCshlmZ2E5RoO1_5alloc5alloc18handle_alloc_error",
-  "_RNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended",
   "_RNvNtNtNtNtCsiKaSbYLw9fL_3std3sys12thread_local11destructors10linux_like8register",
   "_RNvMsn_NtCshlmZ2E5RoO1_5alloc4syncINtB5_3ArcINtNtNtNtCsiKaSbYLw9fL_3std4sync6poison5mutex5MutexINtNtB7_3vec3VechEEE9drop_slowBP_",
-  "_RNvXsd_NtNtCs2kXltWtc1W_4core2io5errorNtB5_11CustomOwnerNtNtNtB9_3ops4drop4Drop4drop",
-  "_RNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions16get_os_functions",
-  "_RNvNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions13set_functions19set_functions_inner",
-  "_RNvNtNtCs2kXltWtc1W_4core3str5count14do_count_chars",
   "_RNvMNtCshlmZ2E5RoO1_5alloc6stringNtB2_6String15from_utf8_lossy",
   "_RNvXsP_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringINtNtCs2kXltWtc1W_4core7convert4FromINtNtB7_6borrow3CoweEE4from"
 ]

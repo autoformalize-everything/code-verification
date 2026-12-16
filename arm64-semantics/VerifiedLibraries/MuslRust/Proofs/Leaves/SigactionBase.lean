@@ -11,25 +11,20 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
-import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
 
 /-!
 # `__libc_sigaction` & Signal Global Invariants (`VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionBase`)
 
-Verifies `libc_sigactionAtom` (`__libc_sigaction`, `424` bytes) and defines the mutable `.bss`
-invariant `MuslSigactionGlobals` (with `MuslSigactionGlobalsInv_init` and `muslSigactionGlobals_init`
-from zero-initialized `.bss` atoms `handler_setAtom`, `unmask_doneAtom`, `eintr_valid_flagAtom`):
-- LL/SC `ldaxr`/`stlxr` bitmask update on `handler_set` (`sym_stxr` + `exclFuel` induction),
-- one-time `SYS_rt_sigprocmask(SIG_UNBLOCK, ...)` when `libc.threaded == 0` and `unmask_done == 0`,
-- `dmb ish` + `__eintr_valid_flag = 1` when `!SA_RESTART`,
-- `struct k_sigaction` assembly (`SA_RESTORER`, `__restore_rt` / `__restore`, `memcpy` of `sa_mask`),
-- `SYS_rt_sigaction` (`query_null`, `query_old`, `set_null`, `set_old`) and `__syscall_ret`.
+Defines the mutable `.bss` invariant `MuslSigactionGlobals` (with `MuslSigactionGlobalsInv_init`
+and `muslSigactionGlobals_init` from zero-initialized `.bss` atoms `handler_setAtom`,
+`unmask_doneAtom`, `eintr_valid_flagAtom`), user-space `struct sigaction` validity predicates
+(`ValidMuslSignum`, `ValidMuslSigactionSet`, `muslWriteOldSigaction`), the seven `__libc_sigaction`
+`AbiSpec` contracts, and shared syscall/buffer-splitting helpers.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.MuslRust
 
@@ -43,7 +38,7 @@ open AtomSep.ObjLink
 
 /-- Pure value invariant on musl's `sigaction` `.bss` globals
     (`handler_set[0..1]`, `unmask_done`, `__eintr_valid_flag`). -/
-def MuslSigactionGlobalsInv (_hs0 _hs1 unmask eintr : BitVec 32) : Prop :=
+@[expose] def MuslSigactionGlobalsInv (_hs0 _hs1 unmask eintr : BitVec 32) : Prop :=
   (unmask = 0#32 ∨ unmask = 1#32) ∧ (eintr = 0#32 ∨ eintr = 1#32)
 
 theorem MuslSigactionGlobalsInv_init : MuslSigactionGlobalsInv 0#32 0#32 0#32 0#32 :=
@@ -52,7 +47,7 @@ theorem MuslSigactionGlobalsInv_init : MuslSigactionGlobalsInv 0#32 0#32 0#32 0#
 /-- Spatial ownership of musl's `sigaction` `.bss` globals (`handler_setAtom`,
     `unmask_doneAtom`, `eintr_valid_flagAtom`) together with `MuslSigactionGlobalsInv`
     and natural alignments (`8`-byte aligned `handler_set`, `4`-byte aligned flags). -/
-def MuslSigactionGlobals (pl : LinkPlacement) : SepProp :=
+@[expose] def MuslSigactionGlobals (pl : LinkPlacement) : SepProp :=
   ∃ₛ (hs0 hs1 unmask eintr : BitVec 32),
     ⌜MuslSigactionGlobalsInv hs0 hs1 unmask eintr ∧
       (pl.atomAddr handler_setAtom.id).toNat % 8 = 0 ∧
@@ -101,7 +96,7 @@ theorem muslSigactionGlobals_init (pl : LinkPlacement)
 
 /-- Valid changeable non-`SIGABRT` musl signal number (`1..31` or `35..64`, excluding `SIGABRT = 6`,
     `SIGKILL = 9`, `SIGSTOP = 19`, and musl-internal signals `32..34`). -/
-def ValidMuslSignum (signum : BitVec 32) : Prop :=
+@[expose] def ValidMuslSignum (signum : BitVec 32) : Prop :=
   1 ≤ signum.toNat ∧
   signum.toNat ≤ 64 ∧
   signum ≠ LINUX_SIGABRT ∧
@@ -113,7 +108,7 @@ def ValidMuslSignum (signum : BitVec 32) : Prop :=
     `actBs` is a 152-byte musl `struct sigaction` (`sa_handler` at `+0`, `sa_mask` at `+8`,
     `sa_flags` at `+0x88`), `signum` satisfies `ValidMuslSignum`, and `sa_handler` is
     `SIG_DFL` (`0`), `SIG_IGN` (`1`), or a custom handler on `SIGSEGV` (`11`) / `SIGBUS` (`7`). -/
-def ValidMuslSigactionSet (signum : BitVec 32) (actBs : List (BitVec 8)) : Prop :=
+@[expose] def ValidMuslSigactionSet (signum : BitVec 32) (actBs : List (BitVec 8)) : Prop :=
   actBs.length = 152 ∧
   ValidMuslSignum signum ∧
   (word64OfBytesLE actBs 0 = SIG_DFL ∨
@@ -123,7 +118,7 @@ def ValidMuslSigactionSet (signum : BitVec 32) (actBs : List (BitVec 8)) : Prop 
 
 /-- Write the kernel-returned `oldSa` fields (`sa_handler` at `+0`, `sa_mask[0..8)` at `+8`,
     `sa_flags` at `+0x88`) into an existing 152-byte musl `struct sigaction` buffer `oldBs`. -/
-def muslWriteOldSigaction (oldBs : List (BitVec 8)) (oldSa : SigAction) : List (BitVec 8) :=
+@[expose] def muslWriteOldSigaction (oldBs : List (BitVec 8)) (oldSa : SigAction) : List (BitVec 8) :=
   AtomSep.Pure.writeSlice
     (AtomSep.Pure.writeSlice oldBs 0 (leBytes64 oldSa.handler ++ leBytes64 oldSa.mask))
     0x88 (leBytes32 (oldSa.flags.truncate 32))
@@ -171,7 +166,7 @@ theorem ValidMuslSigactionSet.toKernel {signum : BitVec 32} {actBs : List (BitVe
 /-! ## 3. `__libc_sigaction` Specifications (`stackNeed := 144`) -/
 
 /-- Persistent code context required by `__libc_sigaction`. -/
-def libcSigactionCodeCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def libcSigactionCodeCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded libc_sigactionAtom pl ∗
   CodeAtomLoaded memcpyAtom pl ∗
   CodeAtomLoaded syscall_retAtom pl
@@ -182,7 +177,7 @@ instance instSepPersistentLibcSigactionCodeCtx (pl : LinkPlacement) :
   infer_instance
 
 /-- `__libc_sigaction(sig, NULL, NULL)` (`act = 0`, `oldact = 0`). -/
-def libcSigactionQueryNullSpec : AbiSpec where
+@[expose] def libcSigactionQueryNullSpec : AbiSpec where
   stackNeed := 144
   pre := fun rb =>
     ⌜ValidMuslSignum (rb.x0.truncate 32) ∧ rb.x1 = 0#64 ∧ rb.x2 = 0#64⌝
@@ -192,7 +187,7 @@ def libcSigactionQueryNullSpec : AbiSpec where
 #derive_abi_frames libcSigactionQueryNullSpec
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over uninitialized `oldact` slices (`+0..16` and `+0x88..0x8c`). -/
-def libcSigactionQueryOldUninitSpec : AbiSpec where
+@[expose] def libcSigactionQueryOldUninitSpec : AbiSpec where
   stackNeed := 144
   pre := fun rb =>
     ⌜ValidMuslSignum (rb.x0.truncate 32) ∧ rb.x1 = 0#64 ∧
@@ -208,7 +203,7 @@ def libcSigactionQueryOldUninitSpec : AbiSpec where
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over uninitialized `oldact` slices (`+0..16` and `+0x88..0x8c`)
     under exclusive kernel signal-disposition ownership `sigActionsOwn acts`. -/
-def libcSigactionQueryOldOwnUninitSpec (acts : BitVec 32 → SigAction) : AbiSpec where
+@[expose] def libcSigactionQueryOldOwnUninitSpec (acts : BitVec 32 → SigAction) : AbiSpec where
   stackNeed := 144
   pre := fun rb =>
     ⌜ValidMuslSignum (rb.x0.truncate 32) ∧ rb.x1 = 0#64 ∧
@@ -225,7 +220,7 @@ def libcSigactionQueryOldOwnUninitSpec (acts : BitVec 32 → SigAction) : AbiSpe
 #derive_abi_frames libcSigactionQueryOldOwnUninitSpec
 
 /-- `__libc_sigaction(sig, NULL, oldact)` over an initialized 152-byte `oldBs` buffer. -/
-def libcSigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
+@[expose] def libcSigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 144
   pre := fun rb =>
     ⌜ValidMuslSignum (rb.x0.truncate 32) ∧ rb.x1 = 0#64 ∧
@@ -239,7 +234,7 @@ def libcSigactionQueryOldSpec (oldBs : List (BitVec 8)) : AbiSpec where
 #derive_abi_frames libcSigactionQueryOldSpec
 
 /-- `__libc_sigaction(sig, act, NULL)` (`act ≠ 0`, `oldact = 0`). -/
-def libcSigactionSetNullSpec (pl : LinkPlacement)
+@[expose] def libcSigactionSetNullSpec (pl : LinkPlacement)
     (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
     (actBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 144
@@ -263,7 +258,7 @@ def libcSigactionSetNullSpec (pl : LinkPlacement)
 #derive_abi_frames libcSigactionSetNullSpec
 
 /-- `__libc_sigaction(sig, act, oldact)` (`act ≠ 0`, `oldact ≠ 0`) over uninitialized `oldact` slices. -/
-def libcSigactionSetOldUninitSpec (pl : LinkPlacement)
+@[expose] def libcSigactionSetOldUninitSpec (pl : LinkPlacement)
     (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
     (actBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 144
@@ -293,7 +288,7 @@ def libcSigactionSetOldUninitSpec (pl : LinkPlacement)
 #derive_abi_frames libcSigactionSetOldUninitSpec
 
 /-- `__libc_sigaction(sig, act, oldact)` (`act ≠ 0`, `oldact ≠ 0`) over a 152-byte `oldBs` buffer. -/
-def libcSigactionSetOldSpec (pl : LinkPlacement)
+@[expose] def libcSigactionSetOldSpec (pl : LinkPlacement)
     (dqThr dqAct : Dfrac) (thrByte : BitVec 8) (acts : BitVec 32 → SigAction)
     (actBs oldBs : List (BitVec 8)) : AbiSpec where
   stackNeed := 144
@@ -527,79 +522,6 @@ theorem merge_old_sigaction_buf (addr : BitVec 64) (oldBs : List (BitVec 8)) (ol
      ptsTo (addr + 16#64) .full ((oldBs.drop 16).take 120) ∗
      ptsTo (addr + 140#64) .full (oldBs.drop 140)) ⊢ _
   sep_perm
-
-private theorem truncate32_or_zeroExtend64 (a b : BitVec 32) :
-    BitVec.truncate 32 (BitVec.zeroExtend 64 a ||| BitVec.zeroExtend 64 b) = a ||| b := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  change ((a.setWidth 64 ||| b.setWidth 64).setWidth 32).getLsbD i = (a ||| b).getLsbD i
-  simp [hi]
-
-/-- Verify the LL/SC `ldaxr`/`orr`/`stlxr`/`cbnz`/`b 0x54` loop at `+0x80..+0x90` of
-    `libc_sigactionAtom`, atomically OR-ing `rb.x5.truncate 32` into `handler_set[0]`. -/
-theorem libc_sigaction_llsc_hs0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {rb : MachineRegs} {hs0 : BitVec 32} {R : SepProp} {post : BitVec 64 → SepProp}
-    (hhs_align : (pl.atomAddr handler_setAtom.id).toNat % 8 = 0)
-    (hcont : ∀ (x3' : BitVec 64),
-      Reaches onExit (pl.atomAddr libc_sigactionAtom.id + 84#64)
-        (libcSigactionCodeCtx pl ∗
-          regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id, x2 := 0#64, x3 := x3' } ∗
-          ptsToU32 (pl.atomAddr handler_setAtom.id) .full (rb.x5.truncate 32 ||| hs0) ∗ R)
-        post) :
-    Reaches onExit (pl.atomAddr libc_sigactionAtom.id + 128#64)
-      (libcSigactionCodeCtx pl ∗
-        regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id } ∗
-        ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗ R)
-      post := by
-  have hhs_align4 : (pl.atomAddr handler_setAtom.id).toNat % 4 = 0 := by omega
-  apply Reaches.intro_exclFuel
-  intro k
-  induction k generalizing rb with
-  | zero =>
-    have hpre :
-        (exclFuel 0 ∗ (libcSigactionCodeCtx pl ∗
-          regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id } ∗
-          ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗ R)) =
-        (libcSigactionCodeCtx pl ∗
-          regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id } ∗
-          ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗ exclFuel 0 ∗ R) := by ac_rfl
-    rw [hpre]
-    sym_steps 2
-    sym_stxr hk0
-    · sym_branch hcbnz
-      sym_steps 1
-      rw [truncate32_or_zeroExtend64]
-      norm_regs
-      refine Reaches.mono_pre ?_ (hcont ((rb.x5.truncate 32 ||| hs0).zeroExtend 64))
-      sep_frame
-    · omega
-  | succ k ih =>
-    have hpre :
-        (exclFuel (k + 1) ∗ (libcSigactionCodeCtx pl ∗
-          regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id } ∗
-          ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗ R)) =
-        (libcSigactionCodeCtx pl ∗
-          regsOwn { rb with x0 := pl.atomAddr handler_setAtom.id } ∗
-          ptsToU32 (pl.atomAddr handler_setAtom.id) .full hs0 ∗ exclFuel (k + 1) ∗ R) := by ac_rfl
-    rw [hpre]
-    sym_steps 2
-    sym_stxr hk
-    · sym_branch hcbnz
-      sym_steps 1
-      rw [truncate32_or_zeroExtend64]
-      norm_regs
-      refine Reaches.mono_pre ?_ (hcont ((rb.x5.truncate 32 ||| hs0).zeroExtend 64))
-      sep_frame
-    · sym_branch hcbnz
-      rw [Nat.add_sub_cancel, truncate32_or_zeroExtend64]
-      norm_regs
-      have hih := ih (rb := { rb with x2 := 1#64, x3 := (rb.x5.truncate 32 ||| hs0).zeroExtend 64 })
-        (fun x3' => by
-          norm_regs
-          exact hcont x3')
-      refine Reaches.mono_pre ?_ hih
-      dsimp only
-      sep_perm
 
 end VerifiedLibraries.MuslRust
 end

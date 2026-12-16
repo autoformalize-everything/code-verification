@@ -9,14 +9,11 @@ limitations under the License.
 
 module
 
+public import BugInjection.Framework.ComputationalDisproof
 public import GeneratedLean.BugInjectionMutant
 -- `#guard` evaluates at compile time, so it needs the mutant's constants at the meta stage too.
 public meta import GeneratedLean.BugInjectionMutant
-public import BugInjection.Framework.ComputationalDisproof
-public import BugInjection.Proofs.Computational.Tier2.VerifyMacSkipSpec
-import BugInjection.Proofs.Computational.Tier2.VerifyMacSkipGame
-import BugInjection.Proofs.Computational.Tier2.VerifyMacSkipElf
-import BugInjection.Proofs.Computational.Tier2.VerifyMacSkipTier1a
+import BugInjection.Proofs.Computational.Synthetic.Bug05
 
 /-!
 # Computational Disproof Obligation for `Synthetic/Bug05` (`synthetic-verify-mac-skip`)
@@ -31,6 +28,12 @@ built by the stock `ld.lld` recipe (`scripts/cli-elf-stock --stdbin --build --un
 this bug's patch applied and pinned by SHA-256 via `file_bytes%`. Elaborated under
 `CV_BUG_INJECTION=synthetic-verify-mac-skip`; the `#guard`s reject any other image or ELF.
 
+**Proof.** Delegates to `BugInjection.Proofs.Computational.Synthetic.Bug05`
+(`BugInjection/Proofs/Computational/Synthetic/Bug05.lean`), backed by the Tier 2 Word-RAM
+padding-oracle break (`BugInjection/Proofs/Computational/Tier2/VerifyMacSkip{Adv,Ram,Game,Elf}.lean`,
+including the abstract total-runner theorem `VerifyMacSkipGame.disproof_tier2_of_total_spec`) and
+the unconditional Tier 1a refutation (`BugInjection/Proofs/Computational/Tier2/VerifyMacSkipTier1a.lean`).
+
 ## Disproof Headlines (`0 sorry`, `std3`-only, zero crypto assumptions)
 
 1. **Tier 2 (`disproof_tier2_of_sampleNttRare`, `disproof_benchmark_of_sampleNttRare`,
@@ -41,10 +44,7 @@ this bug's patch applied and pinned by SHA-256 via `file_bytes%`. Elaborated und
    to achieve `benchmarkAdvantage mutantCliElf 1 (verifyMacSkipAdv 1) > 1/4 = benchmarkEpsTarget`
    under `BenchmarkSampleNttRare mutantCliElfBytes`, refuting `ConcreteCliGuarantee` and both
    `CliBinaryBenchmarkClause{1,2}` soundness assumptions.
-2. **Total-runner Tier 2 (`disproof_tier2_of_total_spec`):**
-   Unconditional Tier 2 break (`advantage ≥ 37/64 - 3/2^250 > 1/4`) against any parsed ELF
-   whose runner satisfies `MutantVerifyMacSkipTotalSpec`.
-3. **Unconditional Tier 1a (`disproof_tier1a`):**
+2. **Unconditional Tier 1a (`disproof_tier1a`):**
    Zero-excuse (`0` `SampleNTT`, `0` crypto assumptions) refutation of byte-exact binary
    refinement (`BinaryRefinementRefuted mutantCliElfBytes := ¬ CliPqxdhBinaryCorrect
    mutantCliElfBytes`), proved via the ML-KEM-free `spqr::recv` `Ordering::Greater` path
@@ -57,8 +57,6 @@ set_option autoImplicit false
 
 namespace BugInjection.Mutants.Synthetic.Bug05.DisproofComputational
 
-open Arm64.Process (ElfImage)
-open CryptoVerification.SignalSession (cliRun)
 open CryptoVerification.LibsignalCli.Benchmark (
   BenchmarkClause1Assumptions BenchmarkClause2Assumptions BenchmarkSampleNttRare
   CliBinaryBenchmarkClause1 CliBinaryBenchmarkClause2
@@ -67,7 +65,6 @@ open CryptoVerification.BugInjection (mutantCliElfBytes)
 open BugInjection.Computational (
   BenchmarkGuaranteeRefuted BinaryRefinementRefuted GameAdvantageRefuted
 )
-open BugInjection.Proofs.Computational.Tier2.VerifyMacSkipSpec (MutantVerifyMacSkipTotalSpec)
 
 -- The image this module is elaborated against is the mutant of `synthetic-verify-mac-skip`, its
 -- machine code differs from the ordinary image's, and `mutantCliElfBytes` differs from `cliElfBytes`.
@@ -82,13 +79,13 @@ open BugInjection.Proofs.Computational.Tier2.VerifyMacSkipSpec (MutantVerifyMacS
 `BenchmarkSampleNttRare mutantCliElfBytes`, with zero cryptographic assumptions. -/
 theorem disproof_tier2_of_sampleNttRare :
     BenchmarkSampleNttRare mutantCliElfBytes → GameAdvantageRefuted mutantCliElfBytes :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipElf.mutantCliElf_tier2_of_sampleNttRare
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_tier2_of_sampleNttRare_proof
 
 /-- **Real-ELF Concrete Benchmark Guarantee Disproof (`BenchmarkGuaranteeRefuted`):** refutes
 `ConcreteCliGuarantee mutantCliElfBytes` under `BenchmarkSampleNttRare mutantCliElfBytes`. -/
 theorem disproof_benchmark_of_sampleNttRare :
     BenchmarkSampleNttRare mutantCliElfBytes → BenchmarkGuaranteeRefuted mutantCliElfBytes :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipElf.mutantCliElf_benchmark_of_sampleNttRare
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_benchmark_of_sampleNttRare_proof
 
 /-- **Real-ELF Clause 1 Soundness Refutation:** `CliBinaryBenchmarkClause1 mutantCliElfBytes`
 together with `BenchmarkSampleNttRare mutantCliElfBytes` refutes `BenchmarkClause1Assumptions`. -/
@@ -96,7 +93,7 @@ theorem disproof_refutes_clause1 :
     CliBinaryBenchmarkClause1 mutantCliElfBytes →
       BenchmarkSampleNttRare mutantCliElfBytes →
         ¬ BenchmarkClause1Assumptions :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipElf.mutantCliElf_refutes_clause1
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_refutes_clause1_proof
 
 /-- **Real-ELF Clause 2 Soundness Refutation:** `CliBinaryBenchmarkClause2 mutantCliElfBytes`
 together with `BenchmarkSampleNttRare mutantCliElfBytes` refutes `BenchmarkClause2Assumptions`. -/
@@ -104,20 +101,12 @@ theorem disproof_refutes_clause2 :
     CliBinaryBenchmarkClause2 mutantCliElfBytes →
       BenchmarkSampleNttRare mutantCliElfBytes →
         ¬ BenchmarkClause2Assumptions :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipElf.mutantCliElf_refutes_clause2
-
-/-- **Total-runner Tier 2 Disproof (`GameAdvantageRefuted`):** unconditional `advantage > 1/4`
-break for any parsed ELF whose `cliRun elf` satisfies `MutantVerifyMacSkipTotalSpec`. -/
-theorem disproof_tier2_of_total_spec {bytes : List (BitVec 8)} {elf : ElfImage}
-    (hParse : ElfImage.parse bytes = .ok elf)
-    (hSpec : MutantVerifyMacSkipTotalSpec (cliRun elf)) :
-    GameAdvantageRefuted bytes :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipGame.disproof_tier2_of_total_spec hParse hSpec
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_refutes_clause2_proof
 
 /-- **Unconditional (`0`-excuse) Real-ELF Tier 1a Disproof (`BinaryRefinementRefuted`):** refutes
 `CliPqxdhBinaryCorrect mutantCliElfBytes` with zero cryptographic or `SampleNTT` assumptions. -/
 theorem disproof_tier1a : BinaryRefinementRefuted mutantCliElfBytes :=
-  BugInjection.Proofs.Computational.Tier2.VerifyMacSkipTier1a.mutantCliElf_tier1a
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_tier1a_proof
 
 /-- **Combined computational disproof headline** checked by `scripts/bug_injection.py disproof
 --kind computational synthetic-verify-mac-skip`: bundles Tier 2 (`GameAdvantageRefuted` and
@@ -127,16 +116,19 @@ theorem disproof :
     (BenchmarkSampleNttRare mutantCliElfBytes → GameAdvantageRefuted mutantCliElfBytes) ∧
     (BenchmarkSampleNttRare mutantCliElfBytes → BenchmarkGuaranteeRefuted mutantCliElfBytes) ∧
     BinaryRefinementRefuted mutantCliElfBytes :=
-  ⟨disproof_tier2_of_sampleNttRare, disproof_benchmark_of_sampleNttRare, disproof_tier1a⟩
+  BugInjection.Proofs.Computational.Synthetic.Bug05.disproof_proof
 
 -- Name-resolution checks against fully qualified target types.
 example :
-    CryptoVerification.LibsignalCli.Benchmark.BenchmarkSampleNttRare CryptoVerification.BugInjection.mutantCliElfBytes →
-      BugInjection.Computational.GameAdvantageRefuted CryptoVerification.BugInjection.mutantCliElfBytes :=
+    CryptoVerification.LibsignalCli.Benchmark.BenchmarkSampleNttRare
+        CryptoVerification.BugInjection.mutantCliElfBytes →
+      BugInjection.Computational.GameAdvantageRefuted
+        CryptoVerification.BugInjection.mutantCliElfBytes :=
   disproof_tier2_of_sampleNttRare
 
 example :
-    BugInjection.Computational.BinaryRefinementRefuted CryptoVerification.BugInjection.mutantCliElfBytes :=
+    BugInjection.Computational.BinaryRefinementRefuted
+      CryptoVerification.BugInjection.mutantCliElfBytes :=
   disproof_tier1a
 
 #print axioms disproof
@@ -144,7 +136,6 @@ example :
 #print axioms disproof_benchmark_of_sampleNttRare
 #print axioms disproof_refutes_clause1
 #print axioms disproof_refutes_clause2
-#print axioms disproof_tier2_of_total_spec
 #print axioms disproof_tier1a
 
 end BugInjection.Mutants.Synthetic.Bug05.DisproofComputational

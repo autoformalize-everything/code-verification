@@ -9,28 +9,11 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKem
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.Encaps1TotalDefs
 
 /-!
 # SPQR V1: ML-KEM first-step totality (`Encaps1Total`)
 
-**Checked by Lean.** No headline of `Computational/Theorems/` uses `Encaps1Total` (the composed
-SPQR V1 statements assume `E2E.Encaps1Total` in
-`Computational/Proofs/LegacySpec/Session/StatementComposed.lean`; see
-`Computational/docs/TRUSTED_BASE.md`).
+Re-exports `CryptoVerification.SpqrV1Sync.SendTotal.Encaps1Total` from
+`LibsignalBinary.UntrustedSpecs.SpqrV1.Encaps1TotalDefs`.
 -/
-
-public section
-
-set_option autoImplicit false
-set_option relaxedAutoImplicit false
-
-namespace CryptoVerification.SpqrV1Sync.SendTotal
-
-open CryptoVerification.LibsignalSpqrV1
-
-/-- `K.encaps1` succeeds on every 64-byte public-key header `hdr` and 32-byte randomness `rand`. -/
-@[expose] def Encaps1Total (K : MlKem) : Prop :=
-  ∀ (hdr : Bytes) (rand : List.Vector (BitVec 8) 32), hdr.length = 64 → (K.encaps1 hdr rand).isSome
-
-end CryptoVerification.SpqrV1Sync.SendTotal

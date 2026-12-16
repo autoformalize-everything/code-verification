@@ -24,7 +24,7 @@ namespace Computational.Proofs.WordRAM.Compile.InlineBlobEq
 open _root_.ReductionDsl (Sig Ty Ops Expr Env atomicSig atomicPureOps)
 open _root_.MainSecurity (BitCodec RAMMacros)
 open Interface (Repr)
-open ExprCompile (Gen ExtCode loopX)
+open ExprCompile (Gen ExtCode)
 open ExprCompileOn (ExtOKOn)
 open InlineOps (InlineOp InlineTbl withInlineE extOKOn_withInlineE_covers)
 open LoopBaseExt (loopBase)
@@ -32,7 +32,7 @@ open Templates.BlobEqW (BlobEqSpec codeBlobEq gen_blobEq atomicPureBlobEq?
   blobEqFin blobEqFin_detBT4 castDomProd)
 open MacroExt (opReq)
 open MacroWord.Ser (sEnc)
-open Touched.Basic (GenOKT ExtOKOnT genTouched_un InlineOp.OKT InlineTbl.OKT)
+open Touched.Basic (genTouched_un InlineOp.OKT InlineTbl.OKT)
 
 variable {S : Sig} {O : Ops S}
 
@@ -58,9 +58,6 @@ theorem blobEqTbl_covers (w : Nat) {enc : (b : S.Base) → S.den b → List Bool
 @[expose] def atomicBlobEqTbl (w ℓ : Nat) (Pt : Type) [BitCodec Pt] :
     InlineTbl (atomicPureOps ℓ Pt) :=
   blobEqTbl w (atomicPureBlobEq? ℓ Pt)
-
-theorem atomicBlobEqTbl_OK (w B ℓ : Nat) (Pt : Type) [BitCodec Pt] :
-    (atomicBlobEqTbl w ℓ Pt).OK w (@sEnc (atomicSig ℓ Pt) _) B := blobEqTbl_OK w B _
 
 private theorem repr_cast_prod {w hb hp x : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {mem : Nat → Nat} {t : Ty S} {b₁ b₂ : S.Base} (h : t = .prod (.base b₁) (.base b₂))
@@ -108,28 +105,5 @@ theorem inlineE_extOKOn {w B : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} (t : InlineTbl O) (hB : 28 ≤ B)
     (ht : t.OK w enc B) : ExtOKOn t.Covers w M enc B (inlineE t) :=
   extOKOn_withInlineE_covers _ t (loopBase_extOKOn hB) ht
-
-theorem loopBase_extOKOnT_of_search {w B : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} (hB : 28 ≤ B)
-    (hFindB : ∀ {Γ : List (Ty S)} {t : Ty S} (K : Nat) (l : Expr O Γ (.list t))
-      (q : Expr O (t :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat)
-      (gq : Gen) (lq rq : Nat) (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
-      GenOKT w M enc B ((loopBase O).findB K gl ll gq lq) ((loopBase O).findBLen K ll lq)
-        ((loopBase O).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty S)} {t : Ty S} (K : Nat) (l : Expr O Γ (.list t))
-      (q : Expr O (t :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat)
-      (gq : Gen) (lq rq : Nat) (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
-      GenOKT w M enc B ((loopBase O).anyB K gl ll gq lq) ((loopBase O).anyBLen K ll lq)
-        ((loopBase O).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
-    ExtOKOnT (fun _ => False) w M enc B (loopBase O) where
-  findB_ok := hFindB; anyB_ok := hAnyB
-  mapB_ok K l f _ _ _ _ _ _ _ _ hl hf := Templates.ListMap.gen_mapB_OKT K l f hl hf hB
-  foldrB_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf :=
-    Templates.ListMap.gen_foldrB_OKT K l z f hl hz hf (by omega)
-  op_ok _ _ _ _ _ _ h := h.elim
 
 end Computational.Proofs.WordRAM.Compile.InlineBlobEq

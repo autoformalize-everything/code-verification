@@ -10,23 +10,28 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedUnlink
+import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Core.V4.Tactics
+import ProofLib.Sep.Tactics
 
 /-! # Nested-Group Collapse Base Helpers & `get_meta` Prefix (`+0x304 .. +0x390`) -/
 
-@[expose] public section
+public section
 
 set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust ProofLib.V4 ProofLib.Arm64.V4
 
 /-! ## 1. Stack Requirement & Pure Parent-Slot / Bitfield Lemmas -/
 
 /-- Worst-case stack bytes required by `nontrivial_free` starting from size class `sc`:
     at most `49` frames of `32` bytes (`1568` bytes total) since every nested recursion
     strictly increases `sc` within `0 .. 47`. -/
-def nontrivialFreeStackNeed (sc : Nat) : Nat :=
+@[expose] def nontrivialFreeStackNeed (sc : Nat) : Nat :=
   if sc < 48 then (49 - sc) * 32 else 32
 
 theorem nontrivialFreeStackNeed_le_1568 (sc : Nat) :
@@ -73,6 +78,22 @@ theorem packMetaFlags_lo8_and1f_nf {lastIdx : Nat} (freeable : Bool) (sc mapPage
         (by decide : ∀ k : Fin 32, ¬(k.val < 5) → (133143986207#64 : BitVec 64).getLsbD k.val = false) ⟨i, hi32⟩ hi5
       simp only [hi32, decide_true, h31, hli, Bool.and_false]
     · simp only [hi32, decide_false, Bool.false_and, hli]
+
+theorem packMetaFlags_lo8_and1f_w32 {lastIdx : Nat} (freeable : Bool) (sc mapPages : Nat)
+    (hlast : lastIdx < 32) :
+    BitVec.zeroExtend 64
+      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 8 (Pure.packMetaFlags lastIdx freeable sc mapPages))) &&& 0x1f#32) =
+      BitVec.ofNat 64 lastIdx := by
+  have h := packMetaFlags_lo8_and1f_nf (lastIdx := lastIdx) freeable sc mapPages hlast
+  rw [← h]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.getLsbD_setWidth, BitVec.getLsbD_and, hi,
+    decide_true, Bool.true_and]
+  by_cases hi32 : i < 32
+  · have hmask : (0x1f#32 : BitVec 32).getLsbD i = (133143986207#64 : BitVec 64).getLsbD i :=
+      (by decide : ∀ k : Fin 32, (0x1f#32 : BitVec 32).getLsbD k.val = (133143986207#64 : BitVec 64).getLsbD k.val) ⟨i, hi32⟩
+    simp only [hi32, decide_true, Bool.true_and, hmask]
+  · simp only [hi32, decide_false, Bool.false_and]
 
 theorem packMetaFlags_lo16_ubfx6_nf (lastIdx : Nat) (freeable : Bool) {sc : Nat} (mapPages : Nat)
     (hsc : sc < 64) :
@@ -282,103 +303,345 @@ theorem allocMetaStateSep_secret_area_split {vg : VaGranularity} (pl : LinkPlace
   rw [hma_sp, hma_eq]
   ac_rfl
 
-/-! ## 2. Sub-Word Recombination & `get_meta` Prefix (`+0x304 .. +0x390`) -/
+/-! ## 2. V4 `get_meta` Prefix (`blk 49 -> blk 51 -> blk 55 -> blk 56 -> blk 57 -> blk 58 -> blk 59`) -/
 
-theorem reaches_recombine_mem {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {C R Mem Whole A B Frame : SepProp} {post : BitVec 64 → SepProp}
-    (heq : Whole = (A ∗ B))
-    (hsplit : Mem ⊢ (A ∗ B) ∗ Frame)
-    (h : Reaches onExit pc (C ∗ R ∗ Whole ∗ Frame) post) :
-    Reaches onExit pc (C ∗ R ∗ Mem) post := by
-  rw [heq] at h
-  exact Reaches.mono_pre (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl hsplit)) h
+theorem sub32_signed_lt_iff {a b : Nat} (ha : a < 2 ^ 31) (hb : b < 2 ^ 31) :
+    (((BitVec.ofNat 32 a - BitVec.ofNat 32 b).slt 0#32) !=
+      decide ((BitVec.ofNat 32 a).toInt - (BitVec.ofNat 32 b).toInt < -↑(2 ^ (32 - 1)) ∨
+        ↑(2 ^ (32 - 1)) ≤ (BitVec.ofNat 32 a).toInt - (BitVec.ofNat 32 b).toInt)) = decide (a < b) := by
+  have hta : (BitVec.ofNat 32 a).toInt = (a : Int) := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; split <;> omega
+  have htb : (BitVec.ofNat 32 b).toInt = (b : Int) := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; split <;> omega
+  have hnovf : decide ((BitVec.ofNat 32 a).toInt - (BitVec.ofNat 32 b).toInt < -↑(2 ^ (32 - 1)) ∨
+      ↑(2 ^ (32 - 1)) ≤ (BitVec.ofNat 32 a).toInt - (BitVec.ofNat 32 b).toInt) = false := by
+    rw [hta, htb]; apply decide_eq_false; omega
+  rw [hnovf, Bool.bne_false, BitVec.slt_eq_decide]
+  have hsub : (BitVec.ofNat 32 a - BitVec.ofNat 32 b).toInt < (0#32 : BitVec 32).toInt ↔ a < b := by
+    rw [BitVec.toInt_sub, hta, htb]; simp only [BitVec.toInt_zero, Int.bmod_def]; omega
+  exact decide_eq_decide.mpr hsub
 
-/-- Steps `+0x304 .. +0x390`: reads `g.groupAddr`, decodes parent IB header (`pidx`, `off16`),
-    computes `pg.groupAddr`, reads `pg.metaAddr`, verifies `pg.groupAddr` back-link,
-    `pidx ≤ pg.lastIdx`, and `(availMask | freedMask)[pidx] = 0`. -/
-theorem step_nested_get_meta_304a {vg : VaGranularity} {onExit : ProcessOutcome → Prop} {ctx F : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} {rb0 rb : MachineRegs} {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
-    {post : BitVec 64 → SepProp}
-    (hcode : ctx ⊢ CodeAtomLoaded nontrivial_freeAtom pl)
-    (hcs : NontrivialFreeCalleeSaved rb0 rb) (hx19 : rb.x19 = g.metaAddr)
+private theorem nf_v4_nested_blk56_to_59 {vg : VaGranularity}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {post : List Val → SepProp} {F : SepProp}
+    {pg : Pure.GroupDesc} {pidx : Nat} {gAddr offVal mAddr : BitVec 64}
+    (hpidx_le : pidx ≤ pg.lastIdx) (hlast32 : pg.lastIdx < 32)
+    (hmask : (pg.availMask ||| pg.freedMask).getLsbD pidx = false)
+    (hcont :
+      (groupSepAt vg pg ∗ F) ⊢
+      nfBlk envCtx cfg ab onExit post 59
+        [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
+         .int .w64 gAddr, .int .w64 offVal, .int .w64 mAddr]) :
+    (groupSepAt vg pg ∗ F) ⊢
+    nfBlk envCtx cfg ab onExit post 56
+      [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
+       .int .w64 gAddr, .int .w64 offVal, .int .w64 mAddr] := by
+  have hpidx32 : pidx < 32 := Nat.lt_of_le_of_lt hpidx_le hlast32
+  let pgFlags := Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages
+  obtain ⟨hpg_fl8, _⟩ := ptsToU64_lo8_lo16_eq (pg.metaAddr + 32#64) pgFlags
+  obtain ⟨PgRest, hpg_sep⟩ : ∃ R : SepProp, groupSepAt vg pg =
+      (ptsTo (pg.metaAddr + 32#64) .full [BitVec.truncate 8 pgFlags] ∗
+       ptsToU32 (pg.metaAddr + 24#64) .full pg.availMask ∗
+       ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗ R) := by
+    obtain ⟨MRest, hm⟩ : ∃ R : SepProp, groupMetaOnlySep pg =
+        (ptsTo (pg.metaAddr + 32#64) .full [BitVec.truncate 8 pgFlags] ∗
+         ptsToU32 (pg.metaAddr + 24#64) .full pg.availMask ∗
+         ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗ R) :=
+      ⟨ptsTo ((pg.metaAddr + 32#64) + 1#64) .full ((leBytes64 pgFlags).drop 1) ∗
+        ptsToU64 pg.metaAddr .full pg.prevMeta ∗ ptsToU64 (pg.metaAddr + 8#64) .full pg.nextMeta ∗
+        ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr,
+        by unfold groupMetaOnlySep; dsimp only [pgFlags]; rw [hpg_fl8]; ac_rfl⟩
+    refine ⟨MRest ∗ groupHdrOnlySep pg ∗ sepList (slotSep pg) pg.slots.zipIdx ∗ groupTailSepAt vg pg, ?_⟩
+    rw [groupSepAt_eq_parts pg, hm]; ac_rfl
+  -- blk 56 (+0x368): load `pg.lastIdx` byte, verify `pidx ≤ pg.lastIdx`
+  rw [hpg_sep]
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks2[20] rfl _ ?_
+  nf_pure
+  nf_pull (ptsTo (pg.metaAddr + 32#64) _ _)
+  refine ShallowHelpers.wpOps_load_u8_erased (addr := pg.metaAddr + 32#64) rfl ?_
+  refine wpOps_nfSkipPure _ _ ?_
+  dsimp only [nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool,
+    evalBinOp, evalCmpPred, evalOvfPred, W.bits]
+  simp only [Val.asInt_int]
+  have hgt_false :
+      (!((BitVec.truncate 32 (BitVec.ofNat 64 pidx) - BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx)) == 0#32) &&
+        !((BitVec.truncate 32 (BitVec.ofNat 64 pidx) - BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx)).slt 0#32 !=
+          decide ((BitVec.truncate 32 (BitVec.ofNat 64 pidx)).toInt - (BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx)).toInt < -↑(2 ^ (32 - 1)) ∨
+            ↑(2 ^ (32 - 1)) ≤ (BitVec.truncate 32 (BitVec.ofNat 64 pidx)).toInt - (BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx)).toInt))) = false := by
+    have htr_a : BitVec.truncate 32 (BitVec.ofNat 64 pidx) = BitVec.ofNat 32 pidx := by
+      apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate, Nat.mod_eq_of_lt (show pidx < 2 ^ 32 by omega)]
+    have htr_b : BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx) = BitVec.ofNat 32 pg.lastIdx := by
+      apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate, Nat.mod_eq_of_lt (show pg.lastIdx < 2 ^ 32 by omega)]
+    rw [htr_a, htr_b, sub32_signed_lt_iff (by omega) (by omega)]
+    by_cases heq : pidx = pg.lastIdx
+    · rw [heq, BitVec.sub_self]; rfl
+    · rw [decide_eq_true (by omega)]; simp
+  have hpg_last_and : BitVec.zeroExtend 64
+      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 8 pgFlags)) &&& 0x1f#32) =
+      BitVec.ofNat 64 pg.lastIdx := packMetaFlags_lo8_and1f_w32 pg.freeable pg.sc pg.mapPages hlast32
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
+      .int .w64 gAddr, .int .w64 offVal, .int .w64 mAddr])
+    (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool]
+        rw [hpg_last_and]; exact hgt_false) rfl ?_)
+  -- blk 57 (+0x378): load `pg.availMask`, check bit `pidx` is 0
+  have hav_pidx : pg.availMask.getLsbD pidx = false ∧ pg.freedMask.getLsbD pidx = false := by
+    rw [BitVec.getLsbD_or, Bool.or_eq_false_iff] at hmask; exact hmask
+  have htr_pidx : ((BitVec.ofNat 64 pidx).truncate 32).toNat % 32 = pidx :=
+    (by decide : ∀ k : Fin 32, ((BitVec.ofNat 64 k.val).truncate 32).toNat % 32 = k.val) ⟨pidx, hpidx32⟩
+  have hlsr_zero : ∀ m : BitVec 32, m.getLsbD pidx = false →
+      (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 m) >>> ((BitVec.truncate 32 (BitVec.ofNat 64 pidx)).toNat % 32)) &&& 1#64) = 0#64 := by
+    intro m hm
+    rw [htr_pidx]
+    have htm : BitVec.truncate 32 (BitVec.zeroExtend 64 m) = m := by apply BitVec.eq_of_toNat_eq; simp
+    rw [htm]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    by_cases hi0 : i = 0
+    · subst hi0; simp [BitVec.zeroExtend, hm]
+    · have h1 := getLsbD_ofNat_false_nf (w := 64) (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
+        (Nat.pow_le_pow_right (by decide : 0 < 2) (show 1 ≤ i by omega)))
+      simp [h1]
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks2[21] rfl _ ?_
+  nf_pure
+  nf_pull (ptsToU32 (pg.metaAddr + 24#64) _ _)
+  refine ShallowHelpers.wpOps_load_u32_erased (addr := pg.metaAddr + 24#64) rfl ?_
+  nf_pure
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
+      .int .w64 gAddr, .int .w64 offVal, .int .w64 mAddr])
+    (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool]
+        rw [hlsr_zero pg.availMask hav_pidx.1]; rfl) rfl ?_)
+  -- blk 58 (+0x384): load `pg.freedMask`, check bit `pidx` is 0 -> blk 59
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[0] rfl _ ?_
+  nf_pure
+  nf_pull (ptsToU32 (pg.metaAddr + 28#64) _ _)
+  refine ShallowHelpers.wpOps_load_u32_erased (addr := pg.metaAddr + 28#64) rfl ?_
+  nf_pure
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
+      .int .w64 gAddr, .int .w64 offVal, .int .w64 mAddr])
+    (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool]
+        rw [hlsr_zero pg.freedMask hav_pidx.2]; rfl) rfl ?_)
+  refine Entails.trans ?_ hcont
+  rw [hpg_sep]; sep_perm
+
+private theorem wpOps_nfSkipPure_eq {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {P : SepProp} {k : List Val → SepProp} {ops ops' : List Op} {env env' : List Val}
+    (hEq : nfSkipPure envCtx.symAddr ab cfg.tlsBase ops env = (ops', env'))
+    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops' env' k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
+  refine wpOps_nfSkipPure _ _ ?_
+  rw [hEq]; exact h
+
+private theorem nf_v4_nested_blk55_to_56
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {post : List Val → SepProp} {F : SepProp}
+    {pgMeta pgGroup gGroup gMeta : BitVec 64} {pidx off16 : Nat}
+    (hoff16_lt : off16 < 65536)
+    (hcaddr_eq : pgGroup + BitVec.ofNat 64 (16 + 16 * off16) = gGroup)
+    (hcont :
+      (ptsToU64 pgGroup .full pgMeta ∗ ptsToU64 (pgMeta + 16#64) .full pgGroup ∗ F) ⊢
+      nfBlk envCtx cfg ab onExit post 56
+        [.int .w64 pgMeta, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 gGroup,
+         .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 gMeta]) :
+    (ptsToU64 pgGroup .full pgMeta ∗ ptsToU64 (pgMeta + 16#64) .full pgGroup ∗ F) ⊢
+    nfBlk envCtx cfg ab onExit post 55
+      [.int .w64 (BitVec.ofNat 64 pidx), .int .w64 gGroup,
+       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 gMeta] := by
+  have hsh_off : BitVec.signExtend 64 (BitVec.truncate 32
+      (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)) <<< 4))) =
+      BitVec.ofNat 64 (16 * off16) := by
+    have h64 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)) = BitVec.ofNat 32 off16 := by
+      apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hoff16_lt, Nat.mod_eq_of_lt (show off16 < 2 ^ 32 by omega)]
+    have hlsl : (BitVec.ofNat 32 off16) <<< 4 = BitVec.ofNat 32 (16 * off16) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show off16 < 2 ^ 32 by omega),
+        Nat.shiftLeft_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
+      omega
+    have htz : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (16 * off16))) = BitVec.ofNat 32 (16 * off16) := by
+      apply BitVec.eq_of_toNat_eq; simp
+    rw [h64, hlsl, htz]
+    have hb31 : (BitVec.ofNat 32 (16 * off16)).msb = false := by
+      rw [BitVec.msb_eq_false_iff_two_mul_lt, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
+      omega
+    rw [BitVec.signExtend_eq_setWidth_of_msb_false hb31]
+    apply BitVec.eq_of_toNat_eq
+    simp [Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
+  have hg_plus_x0 : gGroup + (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)) = pgGroup := by
+    rw [← hcaddr_eq]
+    have hd : BitVec.ofNat 64 (16 + 16 * off16) + (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)) = 0#64 := by
+      have h1 : (16#64 : BitVec 64) + 0xfffffffffffffff0#64 = 0#64 := by
+        apply BitVec.eq_of_toNat_eq; simp
+      rw [BitVec.ofNat_add, BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.add_assoc (BitVec.ofNat 64 (16 * off16)),
+          BitVec.add_comm (BitVec.ofNat 64 (16 * off16)) 0xfffffffffffffff0#64, BitVec.add_assoc 0xfffffffffffffff0#64,
+          ← BitVec.sub_eq_add_neg, BitVec.sub_self, BitVec.add_zero]
+      exact h1
+    rw [BitVec.add_assoc, hd, BitVec.add_zero]
+  have h4mod : (4#32 : BitVec 32).toNat % 32 = 4 := by decide
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks2[19] rfl _ ?_
+  let off64 := BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)
+  let initEnv : List Val := [.int .w64 gMeta, .int .w64 off64, .int .w64 gGroup, .int .w64 (BitVec.ofNat 64 pidx)]
+  have hSkip1 : nfSkipPure envCtx.symAddr ab cfg.tlsBase (V4.nfFnBlocks2[19]).ops initEnv =
+      ((V4.nfFnBlocks2[19]).ops.drop 10,
+       [.int .w64 pgGroup, .int .w64 pgGroup,
+        .int .w64 (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)),
+        .int .w64 (BitVec.ofNat 64 (16 * off16)),
+        .int .w32 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4))),
+        .int .w64 0xfffffffffffffff0#64,
+        .int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4)),
+        .int .w32 (BitVec.truncate 32 off64 <<< 4),
+        .int .w32 4#32,
+        .int .w32 (BitVec.truncate 32 off64)] ++ initEnv) := by
+    simp only [V4.nfFnBlocks2, V4.nontrivialFreeFn, List.getElem_take,
+      List.getElem_cons_zero, List.getElem_cons_succ, List.drop]
+    dsimp only [initEnv, nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
+      evalBinOp, W.bits, List.cons_append, List.nil_append]
+    simp only [Val.asInt_int, h4mod]
+    dsimp only [off64]
+    simp only [hsh_off, hg_plus_x0]
+  refine wpOps_nfSkipPure_eq (ops' := (V4.nfFnBlocks2[19]).ops.drop 10) hSkip1 ?_
+  simp only [V4.nfFnBlocks2, V4.nontrivialFreeFn, List.getElem_take,
+    List.getElem_cons_zero, List.getElem_cons_succ, List.drop, List.cons_append, List.nil_append]
+  refine ShallowHelpers.wpOps_load_u64_erased (addr := pgGroup) rfl ?_
+  refine wpOps_nfSkipPure_eq (ops' := (V4.nfFnBlocks2[19]).ops.drop 13)
+    (env' := [.int .w64 (pgMeta + 16#64), .int .w64 16#64, .int .w64 pgMeta,
+      .int .w64 pgGroup, .int .w64 pgGroup,
+      .int .w64 (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)),
+      .int .w64 (BitVec.ofNat 64 (16 * off16)),
+      .int .w32 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4))),
+      .int .w64 0xfffffffffffffff0#64,
+      .int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4)),
+      .int .w32 (BitVec.truncate 32 off64 <<< 4),
+      .int .w32 4#32,
+      .int .w32 (BitVec.truncate 32 off64)] ++ initEnv)
+    (by simp only [V4.nfFnBlocks2, V4.nontrivialFreeFn, List.getElem_take,
+          List.getElem_cons_zero, List.getElem_cons_succ, List.drop]
+        dsimp only [initEnv, nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
+          evalBinOp, W.bits, List.cons_append, List.nil_append]
+        simp only [Val.asInt_int]) ?_
+  simp only [V4.nfFnBlocks2, V4.nontrivialFreeFn, List.getElem_take,
+    List.getElem_cons_zero, List.getElem_cons_succ, List.drop, List.cons_append, List.nil_append]
+  nf_pull (ptsToU64 (pgMeta + 16#64) _ _)
+  refine ShallowHelpers.wpOps_load_u64_erased (addr := pgMeta + 16#64) rfl ?_
+  refine wpOps_nfSkipPure_eq (ops' := [])
+    (env' := [.bool false,
+      .bool (evalOvfPred .subS .w64 pgGroup pgGroup),
+      .bool (pgGroup.ule pgGroup),
+      .bool true,
+      .bool ((0#64 : BitVec 64).slt 0#64),
+      .int .w64 0#64,
+      .int .w64 0#64,
+      .int .w64 pgGroup,
+      .int .w64 (pgMeta + 16#64), .int .w64 16#64, .int .w64 pgMeta,
+      .int .w64 pgGroup, .int .w64 pgGroup,
+      .int .w64 (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)),
+      .int .w64 (BitVec.ofNat 64 (16 * off16)),
+      .int .w32 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4))),
+      .int .w64 0xfffffffffffffff0#64,
+      .int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 off64 <<< 4)),
+      .int .w32 (BitVec.truncate 32 off64 <<< 4),
+      .int .w32 4#32,
+      .int .w32 (BitVec.truncate 32 off64)] ++ initEnv)
+    (by dsimp only [initEnv, nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD,
+          evalBinOp, evalCmpPred, W.bits, Val.asBool, List.cons_append, List.nil_append]
+        simp only [Val.asInt_int, BitVec.sub_self, beq_self_eq_true, Bool.not_true]) ?_
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    (args' := [.int .w64 pgMeta, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 gGroup,
+      .int .w64 off64, .int .w64 gMeta]) rfl rfl ?_)
+  exact Entails.trans (by sep_perm) hcont
+
+private theorem nf_v4_nested_blk51_to_55
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {post : List Val → SepProp} {F : SepProp}
+    {gGroup gMeta : BitVec 64} {pidx off16 : Nat}
+    (hpidx32 : pidx < 32)
+    (hcont :
+      (ptsTo (gGroup - 4#64) .full [0#8] ∗
+       ptsTo (gGroup - 3#64) .full [(BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ∗
+       ptsToU16 (gGroup - 2#64) .full (BitVec.ofNat 16 off16) ∗ F) ⊢
+      nfBlk envCtx cfg ab onExit post 55
+        [.int .w64 (BitVec.ofNat 64 pidx), .int .w64 gGroup,
+         .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 gMeta]) :
+    (ptsTo (gGroup - 4#64) .full [0#8] ∗
+     ptsTo (gGroup - 3#64) .full [(BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ∗
+     ptsToU16 (gGroup - 2#64) .full (BitVec.ofNat 16 off16) ∗ F) ⊢
+    nfBlk envCtx cfg ab onExit post 51 [.int .w64 gGroup, .int .w64 gMeta] := by
+  have hm4_eq : gGroup + 0xfffffffffffffffc#64 = gGroup - 4#64 := by bv_omega
+  have hm3_eq : gGroup + 0xfffffffffffffffd#64 = gGroup - 3#64 := by bv_omega
+  have hm2_eq : gGroup + 0xfffffffffffffffe#64 = gGroup - 2#64 := by bv_omega
+  have hb3_pidx : BitVec.zeroExtend 64
+      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 8 (pidx % 32) ||| 0xc0#8)) &&& 0x1f#32) =
+      BitVec.ofNat 64 pidx := by
+    rw [Nat.mod_eq_of_lt hpidx32]
+    exact (by decide : ∀ k : Fin 32,
+      BitVec.zeroExtend 64
+        (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 8 k.val ||| 0xc0#8)) &&& 0x1f#32) =
+        BitVec.ofNat 64 k.val) ⟨pidx, hpidx32⟩
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks2[15] rfl _ ?_
+  nf_pure
+  refine ShallowHelpers.wpOps_load_u8_erased (addr := gGroup - 4#64) (by simp [envGet, hm4_eq]) ?_
+  nf_pure
+  nf_pull (ptsTo (gGroup - 3#64) _ _)
+  refine ShallowHelpers.wpOps_load_u8_erased (addr := gGroup - 3#64) (by simp [envGet, hm3_eq]) ?_
+  nf_pure
+  nf_pull (ptsToU16 (gGroup - 2#64) _ _)
+  refine ShallowHelpers.wpOps_load_u16_erased (addr := gGroup - 2#64) (by simp [envGet, hm2_eq]) ?_
+  nf_pure
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_true_eq
+    (args' := [.int .w64 (BitVec.ofNat 64 pidx), .int .w64 gGroup,
+      .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 gMeta])
+    (by simp [envGet, Val.asBool])
+    (by dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]; rw [hb3_pidx]) ?_)
+  exact Entails.trans (by sep_perm) hcont
+
+/-- V4 cut-point `blk 49` (`+0x304 .. +0x390` -> `blk 59`): reads `g.groupAddr`, decodes parent IB
+    header (`pidx`, `off16`), computes `pg.groupAddr`, reads `pg.metaAddr`, verifies `pg.groupAddr`
+    back-link, `pidx ≤ pg.lastIdx`, and `(availMask | freedMask)[pidx] = 0`. -/
+theorem nf_v4_nested_get_meta_blk49 {vg : VaGranularity}
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+    {post : List Val → SepProp} {F : SepProp}
+    {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
     (hctx : NestedCollapseCtx st0 stMid g)
-    (hm_al : g.metaAddr.toNat % 8 = 0) (hm_lim : g.metaAddr.toNat + 40 ≤ USER_VA_LIMIT)
-    (hcont : ∀ rbMid : MachineRegs, NontrivialFreeCalleeSaved rb0 rbMid →
-      rbMid.x0 = (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr →
-      rbMid.x1 = BitVec.ofNat 64 hctx.pidx →
-      rbMid.x3 = g.groupAddr →
-      rbMid.x4 = BitVec.zeroExtend 64 (BitVec.ofNat 16
-        (hctx.pidx * ((stMid.groups[hctx.pPosMid]'hctx.hpMid).stride / 16) + hctx.poff)) →
-      rbMid.x19 = g.metaAddr →
-      Reaches onExit (pl.atomAddr nontrivial_freeAtom.id + 0x390#64)
-        (ctx ∗ regsOwn rbMid ∗
-          groupSepAt vg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
-          sepList (groupSepAt vg) stMid.groups ∗ F) post) :
-    Reaches onExit (pl.atomAddr nontrivial_freeAtom.id + 0x304#64)
-      (ctx ∗ regsOwn rb ∗
-        groupSepAt vg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
-        sepList (groupSepAt vg) stMid.groups ∗ F) post := by
-  have hlim64 : USER_VA_LIMIT < 2 ^ 64 := by decide
+    (hcont :
+      (groupSepAt vg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
+        sepList (groupSepAt vg) stMid.groups ∗ F) ⊢
+      nfBlk envCtx cfg ab onExit post 59
+        [.int .w64 (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr,
+         .int .w64 (BitVec.ofNat 64 hctx.pidx),
+         .int .w64 g.groupAddr,
+         .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16
+           (hctx.pidx * ((stMid.groups[hctx.pPosMid]'hctx.hpMid).stride / 16) + hctx.poff))),
+         .int .w64 g.metaAddr]) :
+    (groupSepAt vg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
+      sepList (groupSepAt vg) stMid.groups ∗ F) ⊢
+    nfBlk envCtx cfg ab onExit post 49 [.int .w64 g.metaAddr] := by
   let gZero : Pure.GroupDesc := { g with prevMeta := 0#64, nextMeta := 0#64 }
   let pg := stMid.groups[hctx.pPosMid]'hctx.hpMid
   let pidx := hctx.pidx
   let poff := hctx.poff
   let baseOff := pidx * (pg.stride / 16)
   let off16 := baseOff + poff
-  obtain ⟨hpidx_le, hpidx32, _, _, _, hoff16_lt, h16_lim, hcaddr_eq, _, _, _, _⟩ := nested_parent_geom hctx
+  obtain ⟨hpidx_le, hpidx32, _, _, _, hoff16_lt, _, hcaddr_eq, _, _, _, _⟩ := nested_parent_geom hctx
   change pidx ≤ pg.lastIdx at hpidx_le
   change off16 < 65536 at hoff16_lt
   change pg.groupAddr + BitVec.ofNat 64 (16 + 16 * off16) = g.groupAddr at hcaddr_eq
-  have hlim_val : USER_VA_LIMIT = 2 ^ 48 := rfl
-  obtain ⟨ma_pg, _, k_pg, hk_pg, hpgm_eq, _, hma_pg_al, hma_pg_lim, hma_pg_ns⟩ := hctx.hma_pg
-  have hns101 : ma_pg.carvedSlots ≤ 101 := hma_pg_ns
-  have hpgm_tn : pg.metaAddr.toNat = ma_pg.base.toNat + (24 + 40 * k_pg) := by
-    change (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr.toNat = _
-    rw [hpgm_eq, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 24 + 40 * k_pg < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  have hpgm_al : pg.metaAddr.toNat % 8 = 0 := by rw [hpgm_tn]; omega
-  have hpgm_lim : pg.metaAddr.toNat + 40 ≤ USER_VA_LIMIT := by rw [hpgm_tn]; omega
-  obtain ⟨⟨hm16_al, hm16_bnd8⟩, _⟩ := meta_off16_32_align hm_al hm_lim
-  have hm16_b : (g.metaAddr + 16#64).toNat + 8 ≤ 2 ^ 64 := by omega
-  obtain ⟨⟨hpgm16_al, hpgm16_b16⟩, ⟨hpgm32_al, hpgm32_b8⟩⟩ := meta_off16_32_align hpgm_al hpgm_lim
-  have hpgm16_b8 : (pg.metaAddr + 16#64).toNat + 8 ≤ 2 ^ 64 := by omega
-  have hpgm24_al4 : (pg.metaAddr + 24#64).toNat % 4 = 0 ∧ (pg.metaAddr + 24#64).toNat + 4 ≤ 2 ^ 64 := by
-    have ht : (pg.metaAddr + 24#64).toNat = pg.metaAddr.toNat + 24 := by
-      rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt (by change pg.metaAddr.toNat + 24 < 2 ^ 64; omega)
-    rw [ht]; exact ⟨by omega, by omega⟩
-  obtain ⟨_, _, _, _, hpgm28_al4, hpgm28_b4⟩ := metaAddr_off_bounds hpgm_al hpgm_lim
-  have hpgm32_b1 : (pg.metaAddr + 32#64).toNat + 1 ≤ 2 ^ 64 := by omega
-  have hpgg_al16_raw : pg.groupAddr.toNat % 16 = 0 := hctx.hpg_g_al16
-  have hpgg_lim_raw : pg.groupAddr.toNat + 12 + (pg.lastIdx + 1) * pg.stride ≤ USER_VA_LIMIT := hctx.hpg_g_lim
-  have hpgg_ne0 : 0 < pg.groupAddr.toNat := Nat.pos_of_ne_zero fun h0 => hctx.hpg_g_ne (BitVec.eq_of_toNat_eq h0)
-  have hg_ge32 : 32 ≤ g.groupAddr.toNat := by
-    rw [← hcaddr_eq, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 16 + 16 * off16 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : pg.groupAddr.toNat + (16 + 16 * off16) < 2 ^ 64)]
-    omega
-  have hg_lt_lim : g.groupAddr.toNat < USER_VA_LIMIT := by have := hctx.hg_lim; omega
-  have hg_m4_b : (g.groupAddr - 4#64).toNat + 1 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 4 ≤ g.groupAddr.toNat; omega))]
-    change (g.groupAddr.toNat - 4) + 1 ≤ 2 ^ 64; omega
-  have hg_m3_b : (g.groupAddr - 3#64).toNat + 1 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 3 ≤ g.groupAddr.toNat; omega))]
-    change (g.groupAddr.toNat - 3) + 1 ≤ 2 ^ 64; omega
-  have hg_m2_al : (g.groupAddr - 2#64).toNat % 2 = 0 ∧ (g.groupAddr - 2#64).toNat + 2 ≤ 2 ^ 64 := by
-    have hal16 := hctx.hg_al16
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 2 ≤ g.groupAddr.toNat; omega))]
-    change (g.groupAddr.toNat - 2) % 2 = 0 ∧ (g.groupAddr.toNat - 2) + 2 ≤ 2 ^ 64
-    exact ⟨by omega, by omega⟩
-  have hpgg_al8 : pg.groupAddr.toNat % 8 = 0 ∧ pg.groupAddr.toNat + 8 ≤ 2 ^ 64 := ⟨by omega, by omega⟩
-  -- Expose `g.groupAddr` from `groupSepAt vg gZero` and parent IB header + `pg` fields from `sepList (groupSepAt vg) stMid.groups`:
   obtain ⟨hsp_pg, _⟩ := sepList_pos_split (groupSepAt vg) stMid.groups hctx.hpMid pg
   obtain ⟨PgRest, hpg_slot_sep⟩ : ∃ PgRest : SepProp, groupSepAt vg pg =
-      (ptsTo (g.groupAddr - 4#64) .full
-         ([0#8, (BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ++ leBytes16 (BitVec.ofNat 16 off16)) ∗
+      (ptsTo (g.groupAddr - 4#64) .full [0#8] ∗
+       ptsTo (g.groupAddr - 3#64) .full [(BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ∗
+       ptsToU16 (g.groupAddr - 2#64) .full (BitVec.ofNat 16 off16) ∗
        ptsToU64 pg.groupAddr .full pg.metaAddr ∗
-       ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
-       ptsToU32 (pg.metaAddr + 24#64) .full pg.availMask ∗
-       ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗
-       ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages) ∗ PgRest) := by
+       ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗ PgRest) := by
     obtain ⟨SlRest, hsl_sep⟩ : ∃ R : SepProp, slotSep pg (.nestedGroup g.groupId g.nestedBytes poff, pidx) =
         (ptsTo (g.groupAddr - 4#64) .full
            ([0#8, (BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ++ leBytes16 (BitVec.ofNat 16 off16)) ∗ R) := by
@@ -386,17 +649,17 @@ theorem step_nested_get_meta_304a {vg : VaGranularity} {onExit : ProcessOutcome 
       rw [nestedSlotPrefixSep_expose_hdr (pg.slotAddr pidx) pidx baseOff poff, ← hctx.hcaddr, sepConj_assoc]
       exact ⟨_, rfl⟩
     obtain ⟨MetaRest, hmeta_sep⟩ : ∃ R : SepProp, groupMetaOnlySep pg =
-        (ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
-         ptsToU32 (pg.metaAddr + 24#64) .full pg.availMask ∗
-         ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗
-         ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages) ∗ R) :=
-      ⟨ptsToU64 pg.metaAddr .full pg.prevMeta ∗ ptsToU64 (pg.metaAddr + 8#64) .full pg.nextMeta,
+        (ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗ R) :=
+      ⟨ptsToU64 pg.metaAddr .full pg.prevMeta ∗ ptsToU64 (pg.metaAddr + 8#64) .full pg.nextMeta ∗
+        ptsToU32 (pg.metaAddr + 24#64) .full pg.availMask ∗ ptsToU32 (pg.metaAddr + 28#64) .full pg.freedMask ∗
+        ptsToU64 (pg.metaAddr + 32#64) .full (Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages),
         by unfold groupMetaOnlySep; ac_rfl⟩
     obtain ⟨HdrRest, hhdr_sep⟩ : ∃ R : SepProp, groupHdrOnlySep pg =
         (ptsToU64 pg.groupAddr .full pg.metaAddr ∗ R) := by
       unfold groupHdrOnlySep; exact ⟨_, rfl⟩
     refine ⟨SlRest ∗ MetaRest ∗ HdrRest ∗ sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pidx) ∗ groupTailSepAt vg pg, ?_⟩
-    rw [groupSepAt_extract_slot pg pidx hctx.hpidx, hctx.hpg_slot, hsl_sep, hmeta_sep, hhdr_sep]
+    rw [groupSepAt_extract_slot pg pidx hctx.hpidx, hctx.hpg_slot, hsl_sep, nestedHdr_split4 g.groupAddr _ _,
+        hmeta_sep, hhdr_sep]
     ac_rfl
   obtain ⟨GzRest, hgZero_sep⟩ : ∃ GzRest : SepProp, groupSepAt vg gZero =
       (ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗ GzRest) := by
@@ -408,130 +671,43 @@ theorem step_nested_get_meta_304a {vg : VaGranularity} {onExit : ProcessOutcome 
         by unfold groupMetaOnlySep; dsimp only [gZero]; ac_rfl⟩
     refine ⟨GzMetaRest ∗ groupHdrOnlySep gZero ∗ sepList (slotSep gZero) gZero.slots.zipIdx ∗ groupTailSepAt vg gZero, ?_⟩
     rw [groupSepAt_eq_parts gZero, hgz_meta]; ac_rfl
-  let pgFlags := Pure.packMetaFlags pg.lastIdx pg.freeable pg.sc pg.mapPages
-  obtain ⟨hpg_fl8, _⟩ := ptsToU64_lo8_lo16_eq (pg.metaAddr + 32#64) pgFlags
-  dsimp only [pgFlags] at hpg_fl8
   have hg_and15 : g.groupAddr &&& 0xf#64 = 0#64 := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_and, show (0xf#64 : BitVec 64).toNat = 2 ^ 4 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod, show 2 ^ 4 = 16 from rfl, hctx.hg_al16]
     rfl
-  have hb3_pidx : BitVec.zeroExtend 64
-      (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 8 (pidx % 32) ||| 0xc0#8) &&& 133143986207#64)) =
-      BitVec.ofNat 64 pidx := by
-    rw [Nat.mod_eq_of_lt hpidx32]
-    exact (by decide : ∀ k : Fin 32,
-      BitVec.zeroExtend 64 (BitVec.truncate 32
-        (BitVec.zeroExtend 64 (BitVec.ofNat 8 k.val ||| 0xc0#8) &&& 133143986207#64)) =
-        BitVec.ofNat 64 k.val) ⟨pidx, hpidx32⟩
-  have hite_ubfm :
-      (if (BitfieldOp.UBFM == BitfieldOp.UBFM && decide True) = true then
-        BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16) <<< 4))
-      else
-        BitVec.zeroExtend 64 (BitVec.truncate 32
-          ((BitVec.zeroExtend 64 (BitVec.ofNat 16 off16) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 28 - 1)) <<< 4))) =
-      BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16) <<< 4)) := rfl
-  have hsh_off : BitVec.signExtend 64 (BitVec.truncate 32
-      (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16) <<< 4)))) =
-      BitVec.ofNat 64 (16 * off16) := by
-    have h64 : BitVec.zeroExtend 64 (BitVec.ofNat 16 off16) = BitVec.ofNat 64 off16 := by
-      apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hoff16_lt, Nat.mod_eq_of_lt (show off16 < 2 ^ 64 by omega)]
-    have hlsl : (BitVec.ofNat 64 off16) <<< 4 = BitVec.ofNat 64 (16 * off16) := by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show off16 < 2 ^ 64 by omega),
-        Nat.shiftLeft_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 64 by omega)]
-      omega
-    have htr1 : (BitVec.ofNat 64 (16 * off16)).truncate 32 = BitVec.ofNat 32 (16 * off16) := by
-      apply BitVec.eq_of_toNat_eq
-      simp [Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
-    have htz : (BitVec.zeroExtend 64 (BitVec.ofNat 32 (16 * off16))).truncate 32 = BitVec.ofNat 32 (16 * off16) := by
-      apply BitVec.eq_of_toNat_eq; simp
-    rw [h64, hlsl, htr1, htz]
-    have hb31 : (BitVec.ofNat 32 (16 * off16)).msb = false := by
-      rw [BitVec.msb_eq_false_iff_two_mul_lt, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
-      omega
-    rw [BitVec.signExtend_eq_setWidth_of_msb_false hb31]
-    apply BitVec.eq_of_toNat_eq
-    simp [Nat.mod_eq_of_lt (show 16 * off16 < 2 ^ 32 by omega)]
-  have hg_plus_x0 : g.groupAddr + (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)) = pg.groupAddr := by
-    rw [← hcaddr_eq]
-    have hd : BitVec.ofNat 64 (16 + 16 * off16) + (0xfffffffffffffff0#64 - BitVec.ofNat 64 (16 * off16)) = 0#64 := by
-      bv_omega
-    rw [BitVec.add_assoc, hd, BitVec.add_zero]
-  have hrefold : ∀ rbF : MachineRegs,
-      (ctx ∗ regsOwn rbF ∗
-        ptsTo (g.metaAddr + 16#64) .full (leBytes64 g.groupAddr) ∗ GzRest ∗
-        ptsTo (g.groupAddr - 4#64) .full [0#8] ∗
-        ptsTo (g.groupAddr - 3#64) .full [BitVec.ofNat 8 (pidx % 32) ||| 0xc0#8] ∗
-        ptsTo (g.groupAddr - 2#64) .full (leBytes16 (BitVec.ofNat 16 off16)) ∗
-        ptsTo pg.groupAddr .full (leBytes64 pg.metaAddr) ∗
-        ptsTo (pg.metaAddr + 16#64) .full (leBytes64 pg.groupAddr) ∗
-        ptsTo (pg.metaAddr + 24#64) .full (leBytes32 pg.availMask) ∗
-        ptsTo (pg.metaAddr + 28#64) .full (leBytes32 pg.freedMask) ∗
-        ptsTo (pg.metaAddr + 32#64) .full (leBytes64 pgFlags) ∗ PgRest ∗
-        sepList (groupSepAt vg) (Pure.eraseAt stMid.groups hctx.pPosMid) ∗ F) ⊢
-      (ctx ∗ regsOwn rbF ∗ groupSepAt vg gZero ∗ sepList (groupSepAt vg) stMid.groups ∗ F) := by
-    intro rbF
-    rw [hgZero_sep, hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl,
-        hpg_slot_sep, nestedHdr_split4 g.groupAddr _ _]
-    unfold ptsToU64 ptsToU32 ptsToU16
-    sep_frame
-  -- Step `+0x304 .. +0x38c`:
-  rw [hgZero_sep, hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl, hpg_slot_sep,
-      nestedHdr_split4 g.groupAddr _ _,
-      show rb = { etaRegs rb with x19 := g.metaAddr } by
-        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
-  unfold ptsToU64 at hpg_fl8
-  unfold ptsToU64 ptsToU32 ptsToU16
-  sym_steps 2
-  rw [hg_and15]
-  sym_step
-  sym_steps 9
-  rw [hite_ubfm, hsh_off, hb3_pidx, hg_plus_x0]
-  sym_steps 4
-  have hpidx_not_gt : (BitVec.slt (BitVec.truncate 32 (BitVec.ofNat 64 pg.lastIdx))
-      (BitVec.truncate 32 (BitVec.ofNat 64 pidx))) = false := by
-    have := hctx.hpg_last32
-    exact (by decide : ∀ (a b : Fin 32), a.val ≤ b.val →
-      BitVec.slt (BitVec.truncate 32 (BitVec.ofNat 64 b.val))
-        (BitVec.truncate 32 (BitVec.ofNat 64 a.val)) = false) ⟨pidx, hpidx32⟩ ⟨pg.lastIdx, this⟩ hpidx_le
-  have hav_pidx : pg.availMask.getLsbD pidx = false ∧ pg.freedMask.getLsbD pidx = false := by
-    have hm := hctx.hpg_mask_false
-    rw [BitVec.getLsbD_or, Bool.or_eq_false_iff] at hm; exact hm
-  have htr_pidx : ((BitVec.ofNat 64 pidx).truncate 32).toNat % 32 = pidx :=
-    (by decide : ∀ k : Fin 32, ((BitVec.ofNat 64 k.val).truncate 32).toNat % 32 = k.val) ⟨pidx, hpidx32⟩
-  have hlsr_false : ∀ m : BitVec 32, m.getLsbD pidx = false →
-      BitVec.getLsbD (BitVec.zeroExtend 64 (m >>> pidx)) 0 = false ∧
-        (BitVec.zeroExtend 64 (m >>> pidx) &&& 1#64) = 0#64 := by
-    intro m hm
-    refine ⟨by simp [BitVec.zeroExtend, hm], ?_⟩
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    by_cases hi0 : i = 0
-    · subst hi0; simp [BitVec.zeroExtend, hm]
-    · have h1 := getLsbD_ofNat_false_nf (w := 64) (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
-        (Nat.pow_le_pow_right (by decide : 0 < 2) (show 1 ≤ i by omega)))
-      simp [h1]
-  rw [hpg_fl8]
-  sym_steps 2
-  rw [packMetaFlags_lo8_and1f_nf pg.freeable pg.sc pg.mapPages hctx.hpg_last32]
-  sym_step
-  sym_branch hgt
-  · exfalso; rw [hpidx_not_gt] at hgt; exact Bool.noConfusion hgt
-  · refine reaches_recombine_mem hpg_fl8 (by sep_frame; exact Entails.refl _) ?_
-    sym_steps 2
-    rw [htr_pidx]
-    sym_branch htbnz1
-    · exfalso
-      simp [hav_pidx.1] at htbnz1
-    · sym_steps 2
-      rw [htr_pidx]
-      sym_branch htbnz2
-      · exfalso
-        simp [hav_pidx.2] at htbnz2
-      · refine reaches_with_regs_u ?_; intro rbMid
-        exact Reaches.mono_pre (by sep_frame) (Reaches.mono_pre (hrefold rbMid)
-          (hcont rbMid (cs_eta hcs) rfl rfl rfl rfl rfl))
+  -- blk 49 (+0x304) -> blk 51 -> blk 55 -> blk 56 -> blk 59:
+  change (groupSepAt vg gZero ∗ sepList (groupSepAt vg) stMid.groups ∗ F) ⊢ _
+  rw [hgZero_sep]
+  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks2[13] rfl _ ?_
+  nf_pure
+  nf_pull (ptsToU64 (g.metaAddr + 16#64) _ _)
+  refine ShallowHelpers.wpOps_load_u64_erased (addr := g.metaAddr + 16#64) rfl ?_
+  nf_pure
+  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_true_eq
+    (args' := [.int .w64 g.groupAddr, .int .w64 g.metaAddr])
+    (by simp [envGet, Val.asBool, hg_and15]) rfl ?_)
+  refine Entails.trans (Q := ptsTo (g.groupAddr - 4#64) .full [0#8] ∗
+      ptsTo (g.groupAddr - 3#64) .full [(BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ∗
+      ptsToU16 (g.groupAddr - 2#64) .full (BitVec.ofNat 16 off16) ∗
+      (ptsToU64 pg.groupAddr .full pg.metaAddr ∗ ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
+        PgRest ∗ groupSepAt vg gZero ∗ sepList (groupSepAt vg) (Pure.eraseAt stMid.groups hctx.pPosMid) ∗ F))
+    (by rw [hgZero_sep, hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl, hpg_slot_sep]; sep_perm) ?_
+  refine nf_v4_nested_blk51_to_55 hpidx32 ?_
+  refine Entails.trans (Q := ptsToU64 pg.groupAddr .full pg.metaAddr ∗
+      ptsToU64 (pg.metaAddr + 16#64) .full pg.groupAddr ∗
+      (ptsTo (g.groupAddr - 4#64) .full [0#8] ∗
+       ptsTo (g.groupAddr - 3#64) .full [(BitVec.ofNat 8 (pidx % 32)) ||| 0xc0#8] ∗
+       ptsToU16 (g.groupAddr - 2#64) .full (BitVec.ofNat 16 off16) ∗
+       PgRest ∗ groupSepAt vg gZero ∗ sepList (groupSepAt vg) (Pure.eraseAt stMid.groups hctx.pPosMid) ∗ F))
+    (by sep_perm) ?_
+  refine nf_v4_nested_blk55_to_56 hoff16_lt hcaddr_eq ?_
+  refine Entails.trans (Q := groupSepAt vg pg ∗
+      (groupSepAt vg gZero ∗ sepList (groupSepAt vg) (Pure.eraseAt stMid.groups hctx.pPosMid) ∗ F))
+    (by rw [hpg_slot_sep]; sep_perm) ?_
+  refine nf_v4_nested_blk56_to_59 hpidx_le hctx.hpg_last32 hctx.hpg_mask_false ?_
+  refine Entails.trans ?_ hcont
+  rw [hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl]; sep_perm
 
 end VerifiedLibraries.Mallocng
 

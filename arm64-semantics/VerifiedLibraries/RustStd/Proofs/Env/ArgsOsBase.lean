@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib
+public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.Mallocng.Proofs.Pure.Model
 
 /-!
@@ -150,27 +151,13 @@ theorem max_arg_strlen_le_max_malloc_req :
 
 /-! ## 2. Padded C-String & `argv` Pointer-Array Predicates -/
 
-/-- NUL-terminated C string `s` (`0#8 ∉ s`) at `ptr` followed by `pad` (`7 ≤ pad.length`),
-    accommodating word-at-a-time `ldr` reads inside `strlen`. -/
-def cstrPaddedPtsTo (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) : SepProp :=
-  ⌜ptr ≠ 0#64 ∧ 0#8 ∉ s ∧ 7 ≤ pad.length ∧ ptr.toNat + s.length + 1 + pad.length ≤ 2 ^ 64⌝ ∗
-  ptsTo ptr dq (s ++ [0#8] ++ pad)
-
-instance instSepPersistentCstrPaddedPtsTo_discarded (ptr : BitVec 64) (s pad : List (BitVec 8)) :
-    SepPersistent (cstrPaddedPtsTo ptr .discarded s pad) := by
-  unfold cstrPaddedPtsTo; infer_instance
-
-/-- `strlen(ptr) -> usize` contract over `cstrPaddedPtsTo`. -/
-def strlenPaddedSpec (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) : AbiSpec where
-  stackNeed := 0
-  pre := fun rb =>
-    ⌜rb.x0 = ptr⌝ ∗
-    cstrPaddedPtsTo ptr dq s pad
-  post := fun _ rb' =>
-    ⌜rb'.x0 = BitVec.ofNat 64 s.length⌝ ∗
-    cstrPaddedPtsTo ptr dq s pad
-
-#derive_abi_frames strlenPaddedSpec
+export VerifiedLibraries.MuslRust (
+  cstrPaddedPtsTo
+  instSepPersistentCstrPaddedPtsTo_discarded
+  strlenPaddedSpec
+  strlenPaddedSpec_frameX16
+  strlenPaddedSpec_frameX30
+)
 
 /-- Ownership of a contiguous `argv` pointer array at `argvPtr` (`dqArr`) together with persistent
     `.discarded` NUL-terminated padded C-strings for each `arg ∈ args`. -/

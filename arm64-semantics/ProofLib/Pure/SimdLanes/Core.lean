@@ -9,13 +9,13 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure
+public import AsmCore.Pure
 public import ProofLib.Pure.Bytes
 
 /-!
 # Pure 128-Bit SIMD Lane Extraction, Packing, & LE Memory Bridges (`ProofLib.Pure.SimdLanes.Core`)
 
-- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `Arm64.Trusted.Pure` +
+- **Layer / Role**: Untrusted pure proof library (`ProofLib.Pure`, `Init` + `AsmCore.Pure` +
   `ProofLib.Pure.Bytes` only, enforced by `pure-import-boundary`).
 - **Purpose**: `BitVec 128` lane extraction (`lane{8,16,32,64}`, `sLane*`), extensionality,
   packing (`ofFn*`, `lanes*`, `ofLanes*`), and 16-byte little-endian memory bridges to

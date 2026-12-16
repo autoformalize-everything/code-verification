@@ -196,7 +196,7 @@ theorem evalPure_simdUshr8h (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
   rw [hlhs]; refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
   rw [lane16_mapSimdLanes, lane16_simdUshr8h]
   apply BitVec.eq_of_getElem_eq; intro k hk
-  simp [BitVec.zeroExtend, show (32 - (immh ++ immb).toNat) + k < 128 by omega]
+  simp [-BitVec.toNat_append, BitVec.zeroExtend, show (32 - (immh ++ immb).toNat) + k < 128 by omega]
 
 theorem evalPure_simdShl4s (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
     (rn rd : VReg) (rb : MachineRegs) (sh : Nat)
@@ -220,8 +220,8 @@ theorem evalPure_simdShl4s (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
   apply BitVec.eq_of_getLsbD_eq; intro k hk
   rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft]
   by_cases hks : k < (immh ++ immb).toNat - 32
-  · simp [hk, hks]
-  · simp [BitVec.zeroExtend, hk, hks, show k < 128 by omega,
+  · simp [-BitVec.toNat_append, hk, hks]
+  · simp [-BitVec.toNat_append, BitVec.zeroExtend, hk, hks, show k < 128 by omega,
       show k - ((immh ++ immb).toNat - 32) < 128 by omega]
 
 theorem evalPure_simdUshr4s (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
@@ -244,7 +244,7 @@ theorem evalPure_simdUshr4s (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
   rw [hlhs]; refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
   rw [lane32_mapSimdLanes, lane32_simdUshr4s]
   apply BitVec.eq_of_getElem_eq; intro k hk
-  simp [BitVec.zeroExtend, show (64 - (immh ++ immb).toNat) + k < 128 by omega]
+  simp [-BitVec.toNat_append, BitVec.zeroExtend, show (64 - (immh ++ immb).toNat) + k < 128 by omega]
 
 theorem evalPure_simdShl2d (pc : BitVec 64) (immh : BitVec 4) (immb : BitVec 3)
     (rn rd : VReg) (rb : MachineRegs) (sh : Nat)
@@ -310,9 +310,8 @@ private theorem pack8_eq_dup64 (h16 : BitVec 16) :
       show (6 : Fin 8).val = 6 from rfl, show (7 : Fin 8).val = 7 from rfl,
       Nat.reduceMul, Nat.reduceAdd, hk, decide_true, Bool.true_and]
     repeat rw [BitVec.getLsbD_append]
-    try simp only [Nat.reduceAdd]
     repeat (split_ifs <;> try omega)
-    all_goals exact congrArg h16.getLsbD (by omega)
+    exact congrArg h16.getLsbD (by omega)
   )
 
 private theorem not_dup64_eq_dup8_not (h16 : BitVec 16) :
@@ -513,7 +512,6 @@ theorem evalPure_simdFneg2d (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
       show 64 + k - 64 = k by omega, show k + 64 - 64 = k by omega, show k < 128 by omega,
       decide_true, decide_false, Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false,
       Bool.not_false, Bool.false_or, Bool.or_false]
-    try rw [Nat.add_comm 64 k]
 
 set_option linter.unusedSimpArgs false in
 theorem evalPure_simdRev64_4s (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
@@ -536,8 +534,8 @@ theorem evalPure_simdRev64_4s (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs)
     simp [getLsbD_0xffffffff_64, hk,
       show k < 64 by omega, show 32 + k < 64 by omega,
       show ¬ (32 + k < 32) by omega, show ¬ (64 + k < 64) by omega,
-      show ¬ (96 + k < 64) by omega, show 96 + k - 64 = 32 + k by omega]
-    try exact congrArg (rb.readVReg128 rn).getLsbD (by omega)
+      show ¬ (96 + k < 64) by omega, show 96 + k - 64 = 32 + k by omega,
+      show 64 + (32 + k) = 96 + k by omega]
   )
 
 theorem evalPure_simdXtn4h (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :

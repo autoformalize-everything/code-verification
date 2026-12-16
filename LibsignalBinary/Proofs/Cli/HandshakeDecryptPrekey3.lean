@@ -61,6 +61,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono_left pure_sepConj_intro_left sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -584,7 +585,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
       DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr ∗
       DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
       DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-      CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries
+      CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries
     refine Reaches.mono_pre (by dsimp only [StoresRest, MdpInvBase, paC, saC, spF]; sep_perm)
       (mdp_ver_mismatch_1db4 m a hp (rb0 := rb0) (rb := rbClone) (rem := rem) (pa := paC) (sa := saC)
         (dqCt := dqCt) (pm := pm) (innerAddrs := innerAddrs) (prev := prev) (sd := sd) (pko20 := pko20)
@@ -635,7 +636,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
       DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chKpkOt ∗
       DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chKpkLr ∗
       DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk ∗
-      DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ fdCredit 1 ∗ FsTry
+      DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ FsTry
     refine Reaches.mono_pre (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hsplit_abort)) ?_
     refine Reaches.mono_pre (by dsimp only [TryFrame, MdpInvBase, resTry, paC, saC, spF]; sep_perm)
       (mdp_try_decrypt_at_1c68 m a hp htry (rb0 := rb0) (rb := rbClone) (rem := rem) (pa := paC) (sa := saC)
@@ -708,7 +709,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
           DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 .full chOt' ∗
           DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 .full chLr' ∗
           DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 .full chOpk' ∗
-          CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries
+          CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries
         refine Reaches.mono_pre (by dsimp only [KpkFrame, SessFrame]; sep_perm)
           (mdp_store_session_from_03c0 m a hs (Frame := SessFrame) (Out := Out) (rb0 := rb0) (rb := r03c0)
             (rem := rem) (pa := pa3) (sa := sa3) (dqR := dqR) (rName := rName) (rDev := rDev) (chSess := chSess)

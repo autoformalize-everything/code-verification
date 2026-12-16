@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Deterministic AArch64-to-LowIR decompiler emitting MachCFG, LeafHints, lifted IRFn,
+# Deterministic AArch64-to-LowIR decompiler emitting FnMachCFG, FnHints, lifted IRFn,
 # and kernel-checked `decide +kernel` translation certificates for `ProofLib.VDec.Lift`.
 
 [lib]
@@ -18,10 +18,12 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+elf2lean = { path = "../elf2lean" }
 gimli = { version = "0.32", default-features = false, features = ["read", "std"] }
-object = "0.36"
+object = { version = "0.39", default-features = false, features = ["read", "std"] }
 regex = "1"
-rust-obj2lean = { path = "../rust-obj2lean" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
+toml = "1"
+vdec-arm64 = { path = "../vdec/vdec-arm64" }
+vdec-core = { path = "../vdec/vdec-core" }

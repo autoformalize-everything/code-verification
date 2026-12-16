@@ -15,7 +15,7 @@ public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip --
 public import LibsignalBinary.Specifications.CryptoGames.SM.LibsignalGame
 import Computational.Proofs.CryptoGames.SM.LibsignalGameProofDefs
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatements
-import LibsignalBinary.Proofs.ProtoCodecRoundTrip
+import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 
 /-!
 # Restricted `SignalMessage` wire round trip at prost's codec
@@ -31,6 +31,7 @@ public section
 open CryptoVerification.LibsignalProtoCodec
 
 open CryptoGames CryptoGames.LibsignalSession
+open LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec (protoSignalCodec_roundTrip)
 
 theorem publicKey_deserialize_serialize (pk : PublicKey) :
     PublicKey.deserialize pk.serialize = .ok pk := by

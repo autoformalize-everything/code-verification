@@ -106,70 +106,41 @@ theorem outerHLay_of_nodes {ℓ w n C_R N : ℕ} {Pt : Type} [BitCodec Pt] [Deci
   refine ⟨⟨by decide, ?_, ?_⟩, ⟨by decide, ?_, ?_⟩, ⟨by decide, ?_, ?_⟩, ?_⟩ <;>
     simp only [f, E_sess, EC_re, outerFB, outerHB, outerDst] <;> omega
 
-/-! ## §2. Generic `hLay` from source node bounds (`C_R = 32`) -/
+/-! ## §2. `QueryR 32` for the lifted `outerDFParams` query codes -/
 
-/-- **Generic `OuterDF` `hLay`** from source node bounds `≤ fig8SrcNodes`. -/
-theorem outerHLay_of_srcNodes {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w) {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)}
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)) (hqc : QueryR 32
-      (reSampQC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w (pos_of_ramWordWindow hWin)) qc))
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd rIn aIn aOut out)
-    (hSrc : SrcNodesLe R₀ fig8SrcNodes) :
-    let hw0 : 0 < w := pos_of_ramWordWindow hWin
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
-    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
-    sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n :=
-  outerHLay_of_nodes (n := n) (N := 32 * fig8SrcNodes) hWin (by decide) fig8SrcNodes_fits32 qc hqc R₀
-    (by
-      obtain ⟨hI, hH, hF⟩ := fig8_lifted_compNodes_le (K := K) (decT := decT)
-        (W := W) (pos_of_ramWordWindow hWin) R₀
-      exact ⟨hI.trans (Nat.mul_le_mul_left 32 hSrc.1), hH.trans (Nat.mul_le_mul_left 32 hSrc.2.1),
-        hF.trans (Nat.mul_le_mul_left 32 hSrc.2.2)⟩)
+section OpCapQueryR
 
-/-! ## §3. `QueryR 32` for the lifted `outerDFParams` query codes -/
+variable {ℓ w C_R : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {capOp : SessionPrim.SessOp → ℕ} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
 
 /-- `QueryR C_R` (`3 ≤ C_R`) for `ckaSessQueryCode_opCap`. -/
-theorem ckaOpCap_queryR {ℓ w C_R capChal : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hw0 : 0 < w) (hC : 3 ≤ C_R) {capOp : SessionPrim.SessOp → ℕ}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} : QueryR C_R
-      (reSampQC (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0)
-        (ckaSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)) :=
+theorem ckaOpCap_queryR {capChal : ℕ} [Inhabited Pt] (hw0 : 0 < w) (hC : 3 ≤ C_R) : QueryR C_R
+    (reSampQC (sessReSampFn ℓ Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) w hw0)
+      (ckaSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)) :=
   mkSessQueryCodeOfChal_opCap_queryR hw0 hC _ _ fun _ => hC
 
 /-- `QueryR C_R` (`3 ≤ C_R`) for `prngSessQueryCode_opCap`. -/
-theorem prngOpCap_queryR {ℓ w C_R capChal : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) (hC : 3 ≤ C_R) {capOp : SessionPrim.SessOp → ℕ}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} : QueryR C_R (reSampQC
-        (sessReSampFn ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0)
-        (prngSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)) :=
+theorem prngOpCap_queryR {capChal : ℕ} (hw0 : 0 < w) (hC : 3 ≤ C_R) : QueryR C_R (reSampQC
+    (sessReSampFn ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0)
+    (prngSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)) :=
   mkSessQueryCodeOfChal_opCap_queryR hw0 hC _ _ fun _ => hC
 
 /-- `QueryR C_R` (`3 ≤ C_R`) for `fsSessQueryCode_opCap`. -/
-theorem fsOpCap_queryR {ℓ w C_R capNat : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) (hC : 3 ≤ C_R) {capOp : SessionPrim.SessOp → ℕ} {capTag : FSAEADTag → ℕ}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} : QueryR C_R (reSampQC
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0)
-        (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capTag capNat)) where
+theorem fsOpCap_queryR {capNat : ℕ} (hw0 : 0 < w) (hC : 3 ≤ C_R) {capTag : FSAEADTag → ℕ} :
+    QueryR C_R (reSampQC
+      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0)
+      (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capTag capNat)) where
   req_le g :=
     (fsSessQueryCode_tight_queryR (capPrim := match sessOpOfBaseTag g with | some o => capOp o | none => 0)
       (capTag := capTag) (capNat := capNat) hw0 hC).req_le g
 
-/-! ## §4. Source node bounds from `sessionCostedReductionsBounded` (any bundle) -/
+end OpCapQueryR
+
+/-! ## §3. Source node bounds from `sessionCostedReductionsBounded` (any bundle) -/
 
 section OfBounds
 
@@ -182,24 +153,13 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (hB : sessionCostedReductionsBounded ℓ C K idA idB Dh encPt encT decT lam qep q R)
 include hWin hW hB
 
-theorem challSimDF_srcNodes_of_bounds : SrcNodesLe R.challSimDF fig8SrcNodes :=
-  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW hB.2.2.2.2.2.2.2.1
-
 theorem B_fs_srcNodes_of_bounds2 (t : ℕ) (ht : t ∈ Finset.Ico 2 (qep + 1 + 2)) (j : ℕ)
     (hj : j < q) (stage la : Bool) : SrcNodesLe (R.B_fs stage la j (some (t - 2)) t) fig8SrcNodes :=
-  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    ((hB.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la)
+  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((hB.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la)
 
 theorem B_fs_srcNodes_of_bounds3 (t : ℕ) (ht : t ∈ Finset.Ico 3 (qep + 1 + 2)) (j : ℕ)
     (hj : j < q) (stage la : Bool) : SrcNodesLe (R.B_fs stage la j (some (t - 3)) t) fig8SrcNodes :=
-  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    ((hB.2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la)
-
-theorem B_cka_u_srcNodes_of_bounds (tL : Option ℕ)
-    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    SrcNodesLe (R.B_cka_u tL par) fig8SrcNodes :=
-  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
-    (hB.2.2.2.2.2.2.2.2.2.2.1 tL htL par).1
+  compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW ((hB.2.2.2.2.2.2.2.2.2.1 t ht).2.2 j hj stage la)
 
 theorem B_fs_u_srcNodes_of_bounds (tL : Option ℕ)
     (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) (t : ℕ)
@@ -210,88 +170,36 @@ theorem B_fs_u_srcNodes_of_bounds (tL : Option ℕ)
 
 end OfBounds
 
-/-! ## §5. Per-family `hLay` at the `outerDFParams` frame -/
+/-! ## §4. `v1SessionRedsHaltedClamped` `challSimDF` `hLay` -/
 
-/-- The `hLay` obligation of `OuterDFDeliverForgeLift.dfSimPkg_to_natCodecHolesRB` at the
-`outerDFParams` frame (`outerFB` / `outerHB` / `outerDst`). -/
-abbrev OuterHLayAt (ℓ w n : ℕ) {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} (W : OracleSpec ιW)
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) G Cd
-      rIn aIn aOut out) : Prop :=
-  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-  let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
-  sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n
-
-section HLay
-
-variable {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ℓ : ℕ} {C : Crypto} {K : MlKem} {idA idB : IdentityKey} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-  {w n qep q : ℕ} (hWin : RAMWordWindow w)
-  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-  {R : SessionCostedReductions Pt ℓ C K idA idB Dh encPt encT decT lam}
-  (hB : sessionCostedReductionsBounded ℓ C K idA idB Dh encPt encT decT lam qep q R)
-include hWin hW hB
-
-/-- `hLay` at the `outerDFParams` frame for `R.challSimDF`. -/
-theorem challSimDF_hLay_of_bounds [Inhabited Pt] :
-    OuterHLayAt ℓ w n (pos_of_ramWordWindow hWin) (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
-      (dfSessQueryCode_opCap w (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat)
-      (R.challSimDF) :=
-  outerHLay_of_srcNodes (n := n) hWin _
+/-- `hLay` at the `outerDFParams` frame for `(v1SessionRedsHaltedClamped …).challSimDF`. -/
+theorem v1Clamped_challSimDF_hLay {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {ℓ : ℕ} (C : Crypto) (K : MlKem) (idA idB : IdentityKey)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (lam : Pt) {w n qep q : ℕ} (hWin : RAMWordWindow w)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) [Inhabited Pt] :
+    let hw0 := pos_of_ramWordWindow hWin
+    let f := sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w hw0
+    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
+    let EC_re := reSampEC f (sessBaseExtCodeC w hw0
+      (dfSessQueryCode_opCap w hw0 (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat))
+    let R_re := reSampR f (liftSessBaseRed ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam
+      (fig8SmIfaceDF ℓ Pt) (fig8ToSessOps K decT
+        (v1SessionRedsHaltedClamped ℓ C K idA idB Dh encPt encT decT lam qep q).challSimDF))
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.init) ∧
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.handle) ∧
+    LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_sess EC_re R_re.finish) ∧
+    sessQueryMaxF8 ℓ n + 4 ≤ outerHB ℓ n := by
+  have hSrc : SrcNodesLe
+      (v1SessionRedsHaltedClamped ℓ C K idA idB Dh encPt encT decT lam qep q).challSimDF fig8SrcNodes :=
+    compNodes_phases_le_fig8SrcNodes_of_le le_rfl hWin hW
+      (v1SessionRedsHaltedClamped_bounded ℓ C K idA idB Dh encPt encT decT lam qep q).2.2.2.2.2.2.2.1
+  obtain ⟨hI, hH, hF⟩ := fig8_lifted_compNodes_le (K := K) (decT := decT) (W := Fig8DFG Pt ℓ)
+    (pos_of_ramWordWindow hWin) _
+  exact outerHLay_of_nodes (n := n) (N := 32 * fig8SrcNodes) hWin (by decide) fig8SrcNodes_fits32 _
     (dfSessQueryCode_opCap_queryR (pos_of_ramWordWindow hWin) (by decide) _ _) _
-    (challSimDF_srcNodes_of_bounds hWin hW hB)
-
-/-- `hLay` at the `outerDFParams` frame for `R.B_cka_u tL par`. -/
-theorem B_cka_u_hLay_of_bounds [Inhabited Pt] (tL : Option ℕ)
-    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    OuterHLayAt ℓ w n (pos_of_ramWordWindow hWin) (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)
-      (ckaSessQueryCode_opCap w (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) ckaPrngAnsCap)
-      (R.B_cka_u tL par) :=
-  outerHLay_of_srcNodes (n := n) hWin _ (ckaOpCap_queryR _ (by decide)) _
-    (B_cka_u_srcNodes_of_bounds hWin hW hB tL htL par)
-
-end HLay
-
-/-! ## §6. Instances at `v1SessionRedsHaltedClamped` -/
-
-section V1
-
-variable {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {ℓ : ℕ} (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
-  (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-  {w n qep q : ℕ} (hWin : RAMWordWindow w)
-  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-include hWin hW
-
-/-- `challSimDF_hLay_of_bounds` at the clamped headline bundle. -/
-theorem v1Clamped_challSimDF_hLay [Inhabited Pt] :
-    OuterHLayAt ℓ w n (pos_of_ramWordWindow hWin) (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
-      (dfSessQueryCode_opCap w (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) (fig8DFAnsCap ℓ q n) fig8CapNat)
-      ((v1SessionRedsHaltedClamped ℓ C K idA idB Dh encPt encT decT lam qep q).challSimDF) :=
-  challSimDF_hLay_of_bounds hWin hW
-    (v1SessionRedsHaltedClamped_bounded ℓ C K idA idB Dh encPt encT decT lam qep q)
-
-/-- `B_cka_u_hLay_of_bounds` at the clamped headline bundle. -/
-theorem v1Clamped_B_cka_u_hLay [Inhabited Pt] (tL : Option ℕ)
-    (htL : tL ∈ admissibleLastLeakGuesses 4 (qep + 1 + 1)) (par : Bool) :
-    OuterHLayAt ℓ w n (pos_of_ramWordWindow hWin) (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)
-      (ckaSessQueryCode_opCap w (pos_of_ramWordWindow hWin) (sessOpAnsCap ℓ) ckaPrngAnsCap)
-      ((v1SessionRedsHaltedClamped ℓ C K idA idB Dh encPt encT decT lam qep q).B_cka_u tL par) :=
-  B_cka_u_hLay_of_bounds hWin hW
-    (v1SessionRedsHaltedClamped_bounded ℓ C K idA idB Dh encPt encT decT lam qep q) tL htL par
-
-end V1
+    ⟨hI.trans (Nat.mul_le_mul_left 32 hSrc.1), hH.trans (Nat.mul_le_mul_left 32 hSrc.2.1),
+      hF.trans (Nat.mul_le_mul_left 32 hSrc.2.2)⟩
 
 /-! ## §7. Session-level (`sessSpqrExtCode`) `compReq` bound & generic `OuterSessHLayAt` -/
 
@@ -333,26 +241,5 @@ theorem sessSpqr_compReq_le_nodes_of_req {ℓ w C_R : ℕ} {Pt : Type} [BitCodec
   exact compReq_le_nodes _ _ (by omega)
     (sumInl_extR (sumInl_extR (sumInl_extR (sumInl_extR hMF))))
     (sessBaseExtCodeC_extRC (by omega) hC qc hqc) cm
-
-/-- Layout obligation for the two session-level `outerDFParams` families (`simFig8`,
-`simDeliverForge`) using `sessSpqrExtCode` and `liftSessBaseRed` (no `fig8ToSessOps`). -/
-abbrev OuterSessHLayAt (ℓ w n : ℕ) {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} (W : OracleSpec ιW) (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (I : Iface (atomicSig ℓ Pt) (unifSpec + W))
-    (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
-    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
-    (R₀ : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I)
-      G Cd rIn aIn aOut out) : Prop :=
-  let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-  let E_spqr := sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl
-  let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-  let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R₀)
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_spqr EC_re R_re.init) ∧
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_spqr EC_re R_re.handle) ∧
-  LayoutOK (outerFB ℓ n) (outerHB ℓ n) outerDst (compReq E_spqr EC_re R_re.finish) ∧
-  outerFB ℓ n + 1 < outerHB ℓ n ∧
-  1 + wordsFor w n ≤ outerHB ℓ n
 
 end Computational.Proofs.WordRAM.Session.OuterDFRedNodes

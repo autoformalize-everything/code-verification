@@ -18,6 +18,10 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.FinishGrow
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLock
 public import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
+import ProofLib.Arm64.V4.Upper
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutInitV4
+import VerifiedLibraries.RustStd.Proofs.Io.StdoutInitWpV4
 
 /-!
 # `Stdout` Static Layout & `OnceLock<Stdout>::initialize` (`Io.StdoutInit`)
@@ -111,12 +115,6 @@ def StdoutInstanceReady {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
   StdoutPayloadReady pl m bufBytes ∗
   ptsToU32 (base + 56#64) .full 0#32 ∗
   ptsTo (base + 60#64) .full (List.replicate 4 0#8)
-
-private theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} {post : BitVec 64 → SepProp} (hf : P ⊢ ⌜False⌝) :
-    Reaches onExit pc P post :=
-  Reaches.mono_pre (P' := ⌜False⌝ ∗ emp) (by refine Entails.trans hf ?_; simp; exact Entails.rfl)
-    (Reaches.pure_left False.elim)
 
 theorem stdoutGlobal_once_align {base : BitVec 64}
     (halign : base.toNat % 8 = 0) (hbnd : base.toNat + 64 ≤ 2 ^ 48) :
@@ -212,75 +210,137 @@ def stdoutInitClosurePost {onExit : ProcessOutcome → Prop} (pl : LinkPlacement
   m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP)
     (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP)
 
-private theorem split_u64_zero_pair (addr : BitVec 64) :
-    ptsTo addr .full (leBytes64 0#64 ++ leBytes64 0#64) =
-      (ptsToU64 addr .full 0#64 ∗ ptsToU32 (addr + 8#64) .full 0#32 ∗
-        ptsToU32 (addr + 12#64) .full 0#32) := by
-  have hbnd1 : (leBytes64 0#64).length + (leBytes64 0#64).length ≤ 2 ^ 64 := by decide
-  rw [ptsTo_append hbnd1]
-  have hlen1 : BitVec.ofNat 64 (leBytes64 0#64).length = 8#64 := rfl
-  rw [hlen1]
-  have hz : leBytes64 0#64 = leBytes32 0#32 ++ leBytes32 0#32 := by decide
-  conv => lhs; arg 2; rw [hz]
-  have hbnd2 : (leBytes32 0#32).length + (leBytes32 0#32).length ≤ 2 ^ 64 := by decide
-  rw [ptsTo_append hbnd2]
-  have hlen2 : BitVec.ofNat 64 (leBytes32 0#32).length = 4#64 := rfl
-  rw [hlen2, BitVec.add_assoc]
-  rfl
+private def stdoutInitShimV4Spec : ProofLib.V4.V4CallSpec SepProp where
+  cc := ccId_gpr 0 0
+  pre := fun args => ⌜args = []⌝
+  post := fun _ rets => ⌜rets = []⌝
 
-private theorem split_u64_pair (addr off1 off2 v1 v2 : BitVec 64)
-    (heq : off1 + 8#64 = off2) :
-    ptsTo (addr + off1) .full (leBytes64 v1 ++ leBytes64 v2) =
-      (ptsToU64 (addr + off1) .full v1 ∗ ptsToU64 (addr + off2) .full v2) := by
-  have hbnd : (leBytes64 v1).length + (leBytes64 v2).length ≤ 2 ^ 64 := by
-    have h1 : (leBytes64 v1).length = 8 := rfl
-    have h2 : (leBytes64 v2).length = 8 := rfl
-    omega
-  rw [ptsTo_append hbnd]
-  have hlen : BitVec.ofNat 64 (leBytes64 v1).length = 8#64 := rfl
-  rw [hlen, BitVec.add_assoc, heq]; rfl
+private def stdoutInitAllocV4Spec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat) : ProofLib.V4.V4CallSpec SepProp where
+  cc := ccId_gpr 2 1
+  pre := fun args =>
+    ⌜args = [.int .w64 1024#64, .int .w64 1#64] ∧
+      Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP ≤ physAvail ∧
+      Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP ≤ slotsAvail⌝ ∗
+    m.Heap physAvail slotsAvail
+  post := fun args rets =>
+    let req := match args with | .int .w64 r :: _ => r.toNat | _ => 0
+    ∃ₛ bufPtr : BitVec 64,
+      ⌜rets = [.int .w64 bufPtr] ∧ bufPtr ≠ 0#64 ∧
+        bufPtr.toNat % 16 = 0 ∧
+        bufPtr.toNat + req ≤ USER_VA_LIMIT ∧
+        bufPtr.toNat + req ≤ 2 ^ 64⌝ ∗
+      ptsToUninit bufPtr req ∗ m.Block bufPtr req ∗
+      m.Heap (physAvail - Mallocng.Pure.mallocPhysCost req)
+        (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-private theorem bupd_stdout_closure_post_intro {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (bufPtr : BitVec 64)
-    (hbase_ne : stdoutGlobalAddr pl ≠ 0#64)
-    (hbase_al : (stdoutGlobalAddr pl).toNat % 8 = 0)
-    (hbase_bnd : (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 48) :
-    ⌜bufPtr ≠ 0#64 ∧
-      bufPtr.toNat % 16 = 0 ∧
-      bufPtr.toNat + 1024 ≤ USER_VA_LIMIT ∧
-      bufPtr.toNat + 1024 ≤ 2 ^ 64⌝ ∗
-    ptsToU64 (stdoutGlobalAddr pl) .full 0#64 ∗
-    ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 0#32 ∗
-    ptsToU32 (stdoutGlobalAddr pl + 12#64) .full 0#32 ∗
-    ptsToU64 (stdoutGlobalAddr pl + 16#64) .full 0#64 ∗
-    ptsToU64 (stdoutGlobalAddr pl + 24#64) .full 1024#64 ∗
-    ptsToU64 (stdoutGlobalAddr pl + 32#64) .full bufPtr ∗
-    ptsToU64 (stdoutGlobalAddr pl + 40#64) .full 0#64 ∗
-    ptsToU8 (stdoutGlobalAddr pl + 48#64) .full 0#8 ∗
-    ptsTo (stdoutGlobalAddr pl + 49#64) .full (List.replicate 7 0#8) ∗
-    ptsToUninit bufPtr 1024 ∗
-    m.Block bufPtr 1024 ⊢
-    |==> StdoutPayloadReady pl m [] := by
-  unfold StdoutPayloadReady StdoutLineWriterReady bufWriterStdoutFields bufWriterStdoutBuf
-  dsimp only [Pure.STDOUT_BUF_CAP, List.length_nil]
-  simp only [BitVec.add_assoc, ptsTo_nil, emp_sepConj, BitVec.add_zero]
-  change _ ⊢ |==> (⌜_⌝ ∗ ptsToU64 (stdoutGlobalAddr pl) .full 0#64 ∗
-    ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 0#32 ∗
-    ptsToU32 (stdoutGlobalAddr pl + 12#64) .full 0#32 ∗
-    ptsToU64 (stdoutGlobalAddr pl + 16#64) .full 0#64 ∗
-    ∃ₛ bp : BitVec 64, _)
-  refine Entails.trans ?_ (bupd_mono (sepConj_mono_right _
-    (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-      (sepConj_mono_right _ (sepExists_intro _ bufPtr)))))))
-  have hinv := Pure.LineWriterBufInv_init 1024
-  apply pure_sepConj_elim_left; intro ⟨h1, h2, h3, h4⟩
-  have h24_8 : (24#64 : BitVec 64) + 8#64 = 32#64 := rfl
-  have h24_16 : (24#64 : BitVec 64) + 16#64 = 40#64 := rfl
-  have h24_24 : (24#64 : BitVec 64) + 24#64 = 48#64 := rfl
-  have h1024_0 : (1024#64 : BitVec 64).toNat - 0 = 1024 := rfl
-  rw [h24_8, h24_16, h24_24, h1024_0]
-  refine Entails.trans ?_ (bupd_intro _)
-  sep_cancel
+private def stdoutInitEnvCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat) : ProofLib.Arm64.V4.Arm64EnvCtx where
+  symAddr := fun _ => 0#64
+  calls := fun sym cc spec =>
+    (sym = 0 ∧ cc = ccId_gpr 0 0 ∧ spec = stdoutInitShimV4Spec) ∨
+    (sym = 1 ∧ cc = ccId_gpr 2 1 ∧ spec = stdoutInitAllocV4Spec m physAvail slotsAvail)
+  callsInd := fun _ _ _ => False
+
+private theorem stdoutInit_shim_fnSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat)
+    (hshim : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+      ctx rustNoAllocShimSpec) :
+    ∀ spec, (stdoutInitEnvCtx m physAvail slotsAvail).calls 0 (ccId_gpr 0 0) spec →
+      pl.isUndefWeakTarget (.sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false) = false ∧
+      ctx ⊢ ABI.V2.FnSpecAt onExit
+        (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2")
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (ABI.V2.CallSig.c 0 0 0 .sysv) spec) := by
+  intro spec hcall
+  rcases hcall with ⟨_, _, rfl⟩ | ⟨h, _⟩
+  · refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc0_0) (stackNeed := 0)
+      (flavor := .sysv) (callConvToCallSig?_cc0_0 0 .sysv)
+      (by dsimp only [rustNoAllocShimSpec]; decide)
+      (fun _ => by dsimp only [stdoutInitShimV4Spec, rustNoAllocShimSpec]; rw [← sepConj_emp ⌜_⌝]; exact pure_sepConj_elim_left (fun _ => Entails.rfl))
+      (fun _ _ => by dsimp only [stdoutInitShimV4Spec, rustNoAllocShimSpec]; rw [← sepConj_emp ⌜_⌝]; exact pure_sepConj_intro_left rfl Entails.rfl)
+      hshim⟩
+  · cases h
+
+private theorem stdoutInit_alloc_fnSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (physAvail slotsAvail allocStackNeed : Nat)
+    (halloc : AbiCallOk onExit
+      (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
+      ctx (rdlAllocSpec m.Heap m.Block physAvail slotsAvail allocStackNeed)) :
+    ∀ spec, (stdoutInitEnvCtx m physAvail slotsAvail).calls 1 (ccId_gpr 2 1) spec →
+      pl.isUndefWeakTarget (.sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false) = false ∧
+      ctx ⊢ ABI.V2.FnSpecAt onExit
+        (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
+        (ProofLib.Arm64.V4.V4CallSpec.toCallSpec (ABI.V2.CallSig.c 2 1 allocStackNeed .sysv) spec) := by
+  intro spec hcall
+  rcases hcall with ⟨h, _⟩ | ⟨_, _, rfl⟩
+  · cases h
+  · refine ⟨rfl, ProofLib.Arm64.V4.Bridges.fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := allocStackNeed)
+      (flavor := .sysv) (callConvToCallSig?_cc2_1 allocStackNeed .sysv)
+      (by dsimp only [rdlAllocSpec]; omega)
+      (fun rb => by
+        dsimp only [stdoutInitAllocV4Spec, rdlAllocSpec]
+        apply pure_sepConj_elim_left; rintro ⟨hargs, hphys, hslots⟩
+        change [ProofLib.V4.Val.int .w64 rb.x0, ProofLib.V4.Val.int .w64 rb.x1] = _ at hargs
+        simp only [List.cons.injEq, ProofLib.V4.Val.int.injEq, heq_eq_eq, and_true, true_and] at hargs
+        rcases hargs with ⟨hx0, hx1⟩
+        rw [hx0, hx1]
+        exact pure_sepConj_intro_left ⟨by decide, by decide, by decide, by decide, hphys, hslots⟩ Entails.rfl)
+      (fun rb rb' => by
+        dsimp only [stdoutInitAllocV4Spec, rdlAllocSpec]
+        apply pure_sepConj_elim_left; rintro ⟨h1, h2, h3, h4⟩
+        refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+        exact pure_sepConj_intro_left ⟨rfl, h1, h2, h3, h4⟩ Entails.rfl)
+      halloc⟩
+
+private theorem stdoutInit_closure_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {entry : BitVec 64} {fn : ProofLib.V4.V4Fn}
+    (m : MallocngIface onExit pl) (closurePtr slotPtr : BitVec 64)
+    (physAvail slotsAvail allocStackNeed : Nat)
+    (hallocas : fn.allocas = [])
+    (hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit entry ctx
+      (stdoutInitEnvCtx m physAvail slotsAvail) cc1_0 (32 + allocStackNeed) .sysv fn)
+    (hWp : ∀ (ab : ProofLib.V4.AllocaId → BitVec 64),
+      stdoutInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail ⊢
+      ProofLib.V4.wpFnTerm ProofLib.Arm64.V4.arm64V4Arch .erased
+        (stdoutInitEnvCtx m physAvail slotsAvail) { tlsBase := 0#64 } fn ab
+        (fun rets => |==> (⌜rets = []⌝ ∗ stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail))
+        (fun _ => ⌜False⌝) (fun out _ => onExit out) [.int .w64 closurePtr]) :
+    AbiCallOk onExit entry ctx
+      (onceClosureSpec closurePtr (32 + allocStackNeed)
+        (stdoutInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
+        (stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 1 0
+      pre := fun args => ⌜args = [.int .w64 closurePtr]⌝ ∗
+        stdoutInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail
+      post := fun _ rets => ⌜rets = []⌝ ∗
+        stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail }
+  have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := v4Spec) hLower (by
+    intro args ab
+    change (v4Spec.pre args ∗ ProofLib.Arm64.V4.allocaRes fn.allocas ab) ⊢ _
+    rw [hallocas]
+    change (v4Spec.pre args ∗ emp) ⊢ _
+    dsimp only [v4Spec]
+    rw [sepConj_emp]
+    apply pure_sepConj_elim_left; intro hargs; subst hargs
+    exact Entails.trans (hWp ab)
+      (ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased
+        (stdoutInitEnvCtx m physAvail slotsAvail) { tlsBase := 0#64 } fn ab
+        (fun _ => bupd_mono (by change _ ⊢ emp ∗ _; rw [emp_sepConj]; exact Entails.rfl))
+        (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+        (fun _ _ h => h) _))
+  exact AbiCallOk.conseq (Nat.le_refl (32 + allocStackNeed))
+    (fun rb => by
+      dsimp only [onceClosureSpec, v4Spec]
+      apply pure_sepConj_elim_left; intro hx0
+      exact pure_sepConj_intro_left (by change [ProofLib.V4.Val.int .w64 rb.x0] = _; simp [hx0]) Entails.rfl)
+    (fun _ _ => by
+      dsimp only [onceClosureSpec, v4Spec]
+      exact pure_sepConj_elim_left (fun _ => Entails.rfl))
+    hOk
 
 theorem stdout_init_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -298,46 +358,24 @@ theorem stdout_init_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     AbiCallOk onExit (pl.atomAddr stdoutInitClosureAtom.id) ctx
       (onceClosureSpec closurePtr (32 + allocStackNeed)
         (stdoutInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
-        (stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [onceClosureSpec, stdoutInitClosurePre, stdoutInitClosurePost, StdoutPayloadZero]
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr) (by sep_frame); intro hx0
-  apply Reaches.assert_pure (φ := closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-    slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-    stdoutGlobalAddr pl ≠ 0#64 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
-    (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 48 ∧
-    Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP ≤ physAvail ∧
-    Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP ≤ slotsAvail) (by sep_frame)
-  rintro ⟨hca, hcb, hsa, hsb, hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩
-  subst hx0
-  sym_stack_alloc 32
-  sym_steps
-  sym_branch hbr_inst
-  · exfalso; simp [hbase_ne] at hbr_inst
-  · sym_call hshim
-    sym_steps
-    have hx0_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat = 1024 := rfl
-    have hx1_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
-    have hmax_req : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
-    have hphys' : Mallocng.Pure.mallocPhysCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat ≤ physAvail := hphys
-    have hslots' : Mallocng.Pure.mallocSlotsCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat ≤ slotsAvail := hslots
-    sym_call halloc
-    sym_branch hbr_oom
-    · simp only [beq_iff_eq] at hbr_oom
-      simp only [hbr_oom, ne_eq, not_true_eq_false, false_and]
-      exact reaches_contradict_false (by sep_cancel)
-    · sym_steps
-      sym_stack_free
-      rw [hx0_val,
-          split_u64_zero_pair (stdoutGlobalAddr pl),
-          split_u64_pair (stdoutGlobalAddr pl) 16#64 24#64 _ _ rfl,
-          split_u64_pair (stdoutGlobalAddr pl) 32#64 40#64 _ _ rfl]
-      sym_ret
-      refine Entails.trans ?_
-        (bupd_stdout_closure_post_intro pl m rb_ret.x0 hbase_ne hbase_al hbase_bnd)
-      sep_cancel
+        (stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) :=
+  stdoutInit_closure_abiCallOk m closurePtr slotPtr physAvail slotsAvail allocStackNeed rfl
+    (stdoutInitClosure_lower_l2 allocStackNeed hcode hven_shim hven_alloc
+      (stdoutInit_shim_fnSpec m physAvail slotsAvail hshim)
+      (stdoutInit_alloc_fnSpec m physAvail slotsAvail allocStackNeed halloc))
+    (fun ab => by
+      dsimp only [stdoutInitClosurePre, StdoutPayloadZero, stdoutInitClosurePost,
+        StdoutPayloadReady, StdoutLineWriterReady, List.length_nil]
+      refine Entails.trans (by sep_perm)
+        (stdoutInitClosure_wp (onExit := onExit) (pl := pl)
+          (envCtx := stdoutInitEnvCtx m physAvail slotsAvail) (cfg := { tlsBase := 0#64 }) (ab := ab)
+          m (stdoutGlobalAddr pl) closurePtr slotPtr physAvail slotsAvail
+          (Or.inl ⟨rfl, rfl, rfl⟩)
+          (by dsimp only [stdoutInitShimV4Spec]; rw [← sepConj_emp ⌜_⌝]; exact pure_sepConj_intro_left rfl Entails.rfl)
+          (fun _ => Entails.rfl)
+          (Or.inr ⟨rfl, rfl, rfl⟩)
+          (by dsimp only [stdoutInitAllocV4Spec]; apply pure_sepConj_elim_left; intro h; exact pure_sepConj_intro_left ⟨rfl, h⟩ Entails.rfl)
+          (fun _ => Entails.rfl)))
 
 theorem stdout_init_vtable_shim_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -355,46 +393,24 @@ theorem stdout_init_vtable_shim_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     AbiCallOk onExit (pl.atomAddr stdoutInitVtableShimAtom.id) ctx
       (onceClosureSpec closurePtr (32 + allocStackNeed)
         (stdoutInitClosurePre pl m closurePtr slotPtr physAvail slotsAvail)
-        (stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) := by
-  apply AbiCallOk.of_exact_stack; intro rb hsp
-  dsimp only [onceClosureSpec, stdoutInitClosurePre, stdoutInitClosurePost, StdoutPayloadZero]
-  apply Reaches.assert_pure (φ := rb.x0 = closurePtr) (by sep_frame); intro hx0
-  apply Reaches.assert_pure (φ := closurePtr.toNat % 8 = 0 ∧ closurePtr.toNat + 8 ≤ 2 ^ 64 ∧
-    slotPtr.toNat % 8 = 0 ∧ slotPtr.toNat + 8 ≤ 2 ^ 64 ∧
-    stdoutGlobalAddr pl ≠ 0#64 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
-    (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 48 ∧
-    Mallocng.Pure.mallocPhysCost Pure.STDOUT_BUF_CAP ≤ physAvail ∧
-    Mallocng.Pure.mallocSlotsCost Pure.STDOUT_BUF_CAP ≤ slotsAvail) (by sep_frame)
-  rintro ⟨hca, hcb, hsa, hsb, hbase_ne, hbase_al, hbase_bnd, hphys, hslots⟩
-  subst hx0
-  sym_stack_alloc 32
-  sym_steps
-  sym_branch hbr_inst
-  · exfalso; simp [hbase_ne] at hbr_inst
-  · sym_call hshim
-    sym_steps
-    have hx0_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat = 1024 := rfl
-    have hx1_val : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
-    have hmax_req : Mallocng.Pure.MAX_MALLOC_REQ = 20 * 2 ^ 30 := rfl
-    have hphys' : Mallocng.Pure.mallocPhysCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat ≤ physAvail := hphys
-    have hslots' : Mallocng.Pure.mallocSlotsCost
-        (BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64)).toNat ≤ slotsAvail := hslots
-    sym_call halloc
-    sym_branch hbr_oom
-    · simp only [beq_iff_eq] at hbr_oom
-      simp only [hbr_oom, ne_eq, not_true_eq_false, false_and]
-      exact reaches_contradict_false (by sep_cancel)
-    · sym_steps
-      sym_stack_free
-      rw [hx0_val,
-          split_u64_zero_pair (stdoutGlobalAddr pl),
-          split_u64_pair (stdoutGlobalAddr pl) 16#64 24#64 _ _ rfl,
-          split_u64_pair (stdoutGlobalAddr pl) 32#64 40#64 _ _ rfl]
-      sym_ret
-      refine Entails.trans ?_
-        (bupd_stdout_closure_post_intro pl m rb_ret.x0 hbase_ne hbase_al hbase_bnd)
-      sep_cancel
+        (stdoutInitClosurePost pl m closurePtr slotPtr physAvail slotsAvail)) :=
+  stdoutInit_closure_abiCallOk m closurePtr slotPtr physAvail slotsAvail allocStackNeed rfl
+    (stdoutInitVtableShim_lower_l2 allocStackNeed hcode hven_shim hven_alloc
+      (stdoutInit_shim_fnSpec m physAvail slotsAvail hshim)
+      (stdoutInit_alloc_fnSpec m physAvail slotsAvail allocStackNeed halloc))
+    (fun ab => by
+      dsimp only [stdoutInitClosurePre, StdoutPayloadZero, stdoutInitClosurePost,
+        StdoutPayloadReady, StdoutLineWriterReady, List.length_nil]
+      refine Entails.trans (by sep_perm)
+        (stdoutInitVtableShim_wp (onExit := onExit) (pl := pl)
+          (envCtx := stdoutInitEnvCtx m physAvail slotsAvail) (cfg := { tlsBase := 0#64 }) (ab := ab)
+          m (stdoutGlobalAddr pl) closurePtr slotPtr physAvail slotsAvail
+          (Or.inl ⟨rfl, rfl, rfl⟩)
+          (by dsimp only [stdoutInitShimV4Spec]; rw [← sepConj_emp ⌜_⌝]; exact pure_sepConj_intro_left rfl Entails.rfl)
+          (fun _ => Entails.rfl)
+          (Or.inr ⟨rfl, rfl, rfl⟩)
+          (by dsimp only [stdoutInitAllocV4Spec]; apply pure_sepConj_elim_left; intro h; exact pure_sepConj_intro_left ⟨rfl, h⟩ Entails.rfl)
+          (fun _ => Entails.rfl)))
 
 /-! ## 3. `OnceLock<Stdout>::initialize` (`stdout`) -/
 
@@ -412,20 +428,48 @@ theorem stdout_initialize_complete_atom_ok {onExit : ProcessOutcome → Prop} {p
     (hcode : ctx ⊢ CodeAtomLoaded stdoutInitializeAtom pl) :
     AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) ctx
       (stdoutInitializeCompleteSpec pl m bufBytes) := by
-  apply AbiCallOk.of_exact_stack; intro rb _hsp
-  dsimp only [stdoutInitializeCompleteSpec]
-  apply Reaches.assert_pure
-    (φ := stdoutGlobalAddr pl ≠ 0#64 ∧ (stdoutGlobalAddr pl).toNat % 8 = 0 ∧
-      (stdoutGlobalAddr pl).toNat + 64 ≤ 2 ^ 48)
-    (by dsimp only [StdoutInstanceReady, StdoutPayloadReady]; sep_frame)
-  rintro ⟨hbase_ne, hbase_al, hbase_bnd⟩
-  have honce_al := stdoutGlobal_once_align hbase_al hbase_bnd
-  dsimp only [StdoutInstanceReady, StdoutPayloadReady]
-  sym_steps 1
-  rw [resolve_stdoutGlobal56 pl]
-  sym_steps
-  sym_ret
-  exact ⟨hbase_ne, hbase_al, by omega⟩
+  let envCtx : ProofLib.Arm64.V4.Arm64EnvCtx :=
+    { symAddr := fun sym => if sym = 0 then stdoutGlobalAddr pl else 0#64
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  have hLower := stdoutInitializeFast_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+    hcode rfl
+  let v4Spec : ProofLib.V4.V4CallSpec SepProp :=
+    { cc := ccId_gpr 0 0
+      pre := fun args => ⌜args = []⌝ ∗ StdoutInstanceReady pl m bufBytes
+      post := fun _ rets => ⌜rets = []⌝ ∗ StdoutInstanceReady pl m bufBytes }
+  have hOk := ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundTermNoTpidr (spec := v4Spec) hLower (by
+    intro args ab
+    change (v4Spec.pre args ∗ emp) ⊢ _
+    dsimp only [v4Spec, StdoutInstanceReady, StdoutPayloadReady]
+    rw [sepConj_emp]
+    apply pure_sepConj_elim_left; intro hargs; subst hargs
+    rw [sepConj_assoc]
+    apply pure_sepConj_elim_left; rintro ⟨hbase_ne, hbase_al, hbase_bnd⟩
+    have hwp := stdoutInitializeFast_wp (onExit := onExit) (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
+      (stdoutGlobalAddr pl)
+      (ptsToU64 (stdoutGlobalAddr pl) .full 0#64 ∗
+        ptsToU32 (stdoutGlobalAddr pl + 8#64) .full 0#32 ∗
+        ptsToU32 (stdoutGlobalAddr pl + 12#64) .full 0#32 ∗
+        ptsToU64 (stdoutGlobalAddr pl + 16#64) .full 0#64 ∗
+        StdoutLineWriterReady pl m bufBytes ∗
+        ptsTo (stdoutGlobalAddr pl + 60#64) .full (List.replicate 4 0#8))
+      hbase_al hbase_bnd rfl
+    refine Entails.trans (by sep_perm) (Entails.trans hwp
+      (ProofLib.V4.wpFnTerm_mono ProofLib.Arm64.V4.arm64V4Arch .erased envCtx { tlsBase := 0#64 }
+        stdoutInitializeFast_l2 ab
+        (fun rets => bupd_mono (by
+          change _ ⊢ emp ∗ _
+          rw [emp_sepConj]
+          apply pure_sepConj_elim_left; intro hrets
+          exact pure_sepConj_intro_left hrets
+            (pure_sepConj_intro_left ⟨hbase_ne, hbase_al, hbase_bnd⟩ (by sep_perm))))
+        (fun _ => by change ⌜False⌝ ⊢ _; rw [← sepConj_emp ⌜False⌝]; exact pure_sepConj_elim_left False.elim)
+        (fun _ _ h => h) _)))
+  exact AbiCallOk.conseq (Nat.le_refl 0)
+    (fun _ => by dsimp only [stdoutInitializeCompleteSpec, v4Spec]; exact pure_sepConj_intro_left rfl Entails.rfl)
+    (fun _ _ => by dsimp only [stdoutInitializeCompleteSpec, v4Spec]; exact pure_sepConj_elim_left (fun _ => Entails.rfl))
+    hOk
 
 private def StdoutVtabSlot (pl : LinkPlacement) : SepProp :=
   ptsToU64 (pl.atomAddr stdoutInitVtableDataAtom.id + 0x20#64) .discarded

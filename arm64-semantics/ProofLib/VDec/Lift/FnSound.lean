@@ -12,6 +12,7 @@ module
 public import ProofLib.VDec.Lift.FnInstSound
 public import ProofLib.VDec.Lift.FnEdgeSound
 import ProofLib.VDec.Lift.FnTermSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Once-and-for-All Soundness of the Full-Function Lifter (`VDec.Lift.FnSound`)

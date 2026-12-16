@@ -14,23 +14,10 @@ public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptTie -- proof-setup:
 import BugInjection.Proofs.Spec.Common443.CompRPreKeyWire
 import Symbolic.Proofs.Swarm.COMPOSED.CompTrace
 import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.BobStartRun
-import Symbolic.Proofs.Swarm.UA.BI.Step
 import Symbolic.Proofs.Swarm.UA.XlateSteps
 import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
 import DY.Trace.Basic
-import DY.Trace.Monad
-import DY.Actions.Network
-import DY.Actions.PersistentLocalState
-import DY.Actions.PersistentGlobalState
-import DY.Actions.ProtocolEvent
-import DY.Actions.Random
 import DyLeanLemmas.DY.Trace.Basic
-import DyLeanLemmas.DY.Trace.Monad
-import DyLeanLemmas.DY.Actions.Network
-import DyLeanLemmas.DY.Actions.PersistentLocalState
-import DyLeanLemmas.DY.Actions.PersistentGlobalState
-import DyLeanLemmas.DY.Actions.ProtocolEvent
-import DyLeanLemmas.DY.Actions.Random
 
 /-!
 # Clean-Prefix Extraction & `¬ KnownBaseKeyOn` (`CleanPrefix.lean`)
@@ -48,27 +35,27 @@ namespace Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanPre
 open scoped DY.Libsignal.Composed
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY (Bytes Participant Traceful ExecTrace ExecTraceTypes TraceEntryHas)
-open DY.Libsignal.HwEvents (RunEvent CliEvent)
-open DY.Libsignal.PQXDH (PQXDHEvent BundleHandles BobKeyHandles PreKeyMsgHandles)
+open DY.Libsignal.HwEvents (RunEvent)
+open DY.Libsignal.PQXDH (BobKeyHandles PreKeyMsgHandles)
 open DY.Libsignal.TripleRatchet
-  (TRState TREvent SessionInfo KeyDir logMessageKeyAndStore messageEncrypt messageEncryptAbort)
+  (TRState TREvent logMessageKeyAndStore messageEncrypt messageEncryptAbort)
 open DY.Libsignal.Composed (ComposedEvent aliceStart)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry BundlePreKeyIds Move PreKeyFields
-   gamma ecKey pubBytes secretBytes received receivedPlaintext bobOpkPk bobVis
-   pqExposureAt trExposureAt exposures stepView bobDoneBaseKeys setupTrace runTrace runSteps
+  (ProtocolSetup OpaqueSymbolSemantics Ghost GhostWF GhostAndSemMatchSetup Step VisEntry
+   BundlePreKeyIds Move nextBundleIds
+   gamma ecKey pubBytes secretBytes preKeyWire received receivedPlaintext bobOpkPk bobVis
+   exposures stepView bobDoneBaseKeys setupTrace runTrace runSteps
    RunMatches OutputsMatch BytesMatchEntry PreKeyRecvOpkMatches KnownBaseKeyOn
-   Explains runWrapped parsePreKeyWire preKeyRepresentationsOn)
+   Explains runWrapped preKeyRepresentationsOn)
 open Symbolic.BugInjection (cliCompShape)
 open Symbolic.Swarm.COMPOSED
 open Symbolic.Swarm.COMPOSED.CompTrace
-  (PQXDHEntry TRStEntry RndE NetE PQEvE TRStE TREvE CEvE at?_append_cases)
+  (PQXDHEntry TRStEntry RndE NetE TRStE TREvE CEvE)
 open Symbolic.Swarm.CREF
   (BobStartOk bobOpkPk_eq bobStartTr rpkT_bobStart_inv rpkT_bobDoneBaseKeys_append_other
    rpkT_bobDoneBaseKeys_append_pq rpkT_bobDoneBaseKeys_bobStartTr rpkT_getMessageSentAt_of_at?)
 open Symbolic.Swarm.CREF.TR (Runs)
-open Symbolic.Proofs.Swarm.UA.BI.Step (next_network)
-open Symbolic.Proofs.Swarm.UA.XlateSteps (stepIn_next run_bind_pure_snd)
+open Symbolic.Proofs.Swarm.UA.XlateSteps (stepIn_next)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
   (storeLocalState_tr_snd_eq logEvent_snd_eq)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
@@ -80,7 +67,7 @@ open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RealSetup (keepOpkCompFitsRea
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.RealTableBridge (RealSpqrMatch)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.WitnessParse
   (trace0 ev ev0_cmd_and_exit ev3_cmd_and_exit ev3_in_eq_ev0 ev0_bundle_base
-   nextBundleIds_ev1 nextBundleIds_ev2 nextBundleIds_ev4
+   nextBundleIds_ev1 nextBundleIds_ev2
    ev0KyberEnt ev0_coins_base ev3KyberEnt ev3_coins_base
    ev1_facts ev2_facts ev4_facts ev1_to_ev2 ev4_to_ev5
    ev2In_eq ev5In_eq p2 p5 parse_ev2 parse_ev5 p2_ne_p5_baseKey)
@@ -92,16 +79,16 @@ open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanGhost
   (r_facts_of_fit gClean gClean_sigma_26 gClean_sigma_27 gClean_sigma_28
    gClean_sigma_35 gClean_sigma_36 gClean_sigma_52 gClean_sigma_53 gClean_sigma_54
    gClean_sigma_61 gClean_sigma_62)
-open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanPrefixA
-  (runSteps_append PeeledCall PeeledValid trace0_take_eq_evsRange peel_evsRange
-   clsOfCalls validCoinLens_clsOfCalls stepCoinLen)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.PeelAgreeKit (runSteps_append PeeledCall)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanPrefixB
-  (pkiUnchanged_t4Opk hsSidBound_t4Opk)
+  (trace0_take_eq_evsRange peel_evsRange clsOfCalls validCoinLens_clsOfCalls stepCoinLen
+   PkiUnchanged HSSidBound pkiUnchanged_t4Opk hsSidBound_t4Opk)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanPrefixC
   (alice_init_agree alice_send_agree bob_call2_preserve
    explains_ssClean_2 explains_ssClean_5)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.MemoCheck
   (cleanPreKeyRep_2_mem cleanPreKeyRep_5_mem)
+open Symbolic.BugInjection.Proofs.SyntheticRecvCommon
 
 attribute [local irreducible] WitnessParse.ev
 
@@ -118,8 +105,7 @@ private theorem bksEq_append_non {E : Type} [ExecTraceTypes.Has E] {L : List Byt
 
 public theorem bksEq_t4Opk : BksEq [] t4Opk := by
   obtain ⟨ht1, ht2, ht3, ht4, _⟩ := t4_entry_facts
-  unfold BksEq
-  dsimp only [t4Opk, genOneTimePrekeyTr]
+  unfold BksEq; dsimp only [t4Opk, genOneTimePrekeyTr]
   repeat (first | rw [rpkT_bobDoneBaseKeys_append_other _ _ rfl]
                 | rw [rpkT_bobDoneBaseKeys_append_pq, List.append_nil]
                 | (rw [ht4]; dsimp only [genPQPrekeyTr])
@@ -130,23 +116,17 @@ public theorem bksEq_t4Opk : BksEq [] t4Opk := by
 
 public theorem bksEq_runSteps_network {L : List Bytes} :
     ∀ (pre : List Step) {tr : ExecTrace},
-      (∀ x ∈ pre, ∃ msg, x = .network msg) → BksEq L tr → BksEq L (runSteps pre tr)
-  | [], _, _, h => h
-  | s :: pre, tr, hnet, h => by
-    obtain ⟨msg, rfl⟩ := hnet s List.mem_cons_self
-    exact bksEq_runSteps_network pre (fun x hx => hnet x (List.mem_cons_of_mem _ hx))
-      ((next_network msg tr).symm ▸ bksEq_append_non h (NetE msg) rfl)
+      (∀ x ∈ pre, ∃ msg, x = .network msg) → BksEq L tr → BksEq L (runSteps pre tr) :=
+  PeelAgreeKit.runSteps_network_preserves fun m _ h => bksEq_append_non h (NetE m) rfl
 
 public theorem bksEq_alice_step {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {L : List Bytes} {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {c : PeeledCall}
-    {e : RunEvent}
-    (h : BksEq L tr) (hnet : ∀ x ∈ c.pre, ∃ msg, x = .network msg)
+    {e : RunEvent} (h : BksEq L tr) (hnet : ∀ x ∈ c.pre, ∃ msg, x = .network msg)
     (hcmd : (∃ peer bp, e.cmd = .init peer bp) ∨ (∃ peer, e.cmd = .send peer))
     (hrm : RunMatches interp r S g (runSteps c.pre tr) c.s e c.v initIds) :
     BksEq L (c.s.next (runSteps c.pre tr)) := by
-  set tr₁ := runSteps c.pre tr
-  have h₁ := bksEq_runSteps_network c.pre hnet h
+  set tr₁ := runSteps c.pre tr; have h₁ := bksEq_runSteps_network c.pre hnet h
   have hRnd : ∀ n, CompTrace.Preserves (BksEq L) (DY.Random.genRand n : Traceful Bytes) :=
     fun n t ht => (Runs.genRand t n).2.symm ▸ bksEq_append_non ht (RndE n) rfl
   have hNet : ∀ m, CompTrace.Preserves (BksEq L) (DY.Network.sendMessage m) :=
@@ -158,24 +138,20 @@ public theorem bksEq_alice_step {interp : ExternInterpretation}
   have hSt : ∀ me (st : TRState), CompTrace.Preserves (BksEq L) (DY.PersistentLocalState.storeLocalState me st) :=
     fun me st t ht => by rw [storeLocalState_tr_snd_eq]; exact bksEq_append_non ht (TRStE me st) rfl
   have hfits := hrm.2.2.1
-  rcases hcmd with ⟨peer, bp, hc⟩ | ⟨peer, hc⟩
+  rcases hcmd with ⟨_, _, hc⟩ | ⟨_, hc⟩
   · rw [hc] at hfits; cases hs : c.s <;> rw [hs] at hfits <;> try cases hfits
     rename_i a b idIdx regB bh
     dsimp only [Step.next, Step.toInput]; erw [stepIn_next]; dsimp only [aliceStart.reachability]; unfold aliceStart
-    refine CompTrace.bind_aliceHandshake_at a b idIdx regB bh tr₁ h₁
-      (bksEq_append_non h₁ (RndE 32) rfl) ?_
+    refine CompTrace.bind_aliceHandshake_at a b idIdx regB bh tr₁ h₁ (bksEq_append_non h₁ (RndE 32) rfl) ?_
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     have h2 := bksEq_append_non (bksEq_append_non h₁ (RndE 32) rfl) (RndE 32) rfl
-    refine (show CompTrace.Preserves (BksEq L) _ from
-      CompTrace.Preserves.bind (hRnd 32) fun _ =>
-      CompTrace.Preserves.bind (hNet _) fun _ =>
-      CompTrace.Preserves.bind (hNet _) fun _ =>
+    exact (CompTrace.Preserves.bind (hRnd 32) fun _ =>
+      CompTrace.Preserves.bind (hNet _) fun _ => CompTrace.Preserves.bind (hNet _) fun _ =>
       CompTrace.Preserves.bind CompTrace.Preserves.traceLength fun _ =>
       CompTrace.Preserves.bind (fun t ht => by
         rw [(Runs.logEvent t _).2]; unfold BksEq at ht ⊢
         rw [rpkT_bobDoneBaseKeys_append_pq, ht, List.append_nil]) fun _ =>
-      CompTrace.Preserves.bind (hTr _) fun _ =>
-      CompTrace.Preserves.bind (hC _) fun _ => hSt a _) _ h2
+      CompTrace.Preserves.bind (hTr _) fun _ => CompTrace.Preserves.bind (hC _) fun _ => hSt a _) _ h2
   · rw [hc] at hfits; cases hs : c.s <;> rw [hs] at hfits <;> try cases hfits
     · rename_i me stH cl pq
       dsimp only [Step.next, Step.toInput]; erw [stepIn_next]
@@ -183,32 +159,16 @@ public theorem bksEq_alice_step {interp : ExternInterpretation}
         unfold messageEncrypt logMessageKeyAndStore
         exact CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ =>
           CompTrace.Preserves.bind (CompTrace.Preserves.guardP _) fun _ =>
-          CompTrace.Preserves.bind (hRnd 32) fun _ =>
-          CompTrace.Preserves.bind (hRnd cl) fun _ =>
-          CompTrace.Preserves.bind (hNet _) fun _ =>
-          CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pq) fun _ =>
+          CompTrace.Preserves.bind (hRnd 32) fun _ => CompTrace.Preserves.bind (hRnd cl) fun _ =>
+          CompTrace.Preserves.bind (hNet _) fun _ => CompTrace.Preserves.bind (CompTrace.Preserves.receiveMessage pq) fun _ =>
           CompTrace.Preserves.bind (hTr _) fun _ =>
-          CompTrace.Preserves.bind (CompTrace.Preserves.bind (hTr _) fun _ => hSt me _) fun _ =>
-          hNet _) tr₁ h₁
+          CompTrace.Preserves.bind (CompTrace.Preserves.bind (hTr _) fun _ => hSt me _) fun _ => hNet _) tr₁ h₁
     · rename_i me stH
       dsimp only [Step.next, Step.toInput]; erw [stepIn_next]
       exact (show CompTrace.Preserves (BksEq L) (messageEncryptAbort me stH) by
         unfold messageEncryptAbort
         exact CompTrace.Preserves.bind (CompTrace.Preserves.getLocalState_tr me stH) fun _ =>
           CompTrace.Preserves.bind (hRnd 32) fun _ => CompTrace.Preserves.failure) tr₁ h₁
-
-private theorem exposures_kind_leak {tr tr' : ExecTrace} {w : VisEntry}
-    (hw : w ∈ exposures tr tr') : w.kind = .leak := by
-  unfold exposures at hw
-  rcases List.mem_append.mp hw with hw | hw
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw; unfold pqExposureAt at hj
-    rcases h : tr'.getEventAt PQXDHEvent j with _ | ev_pq <;> rw [h] at hj
-    · cases hj
-    · cases ev_pq <;> simp at hj <;> subst hj <;> rfl
-  · obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hw; unfold trExposureAt at hj
-    rcases h : tr'.getEventAt TREvent j with _ | ev_tr <;> rw [h] at hj
-    · cases hj
-    · cases ev_tr <;> simp at hj <;> subst hj <;> rfl
 
 public theorem bksEq_bob_call2 {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -226,55 +186,24 @@ public theorem bksEq_bob_call2 {interp : ExternInterpretation}
   set tr₁ := runSteps c.pre tr
   have hnil₁ := bksEq_runSteps_network c.pre hnet hnil
   obtain ⟨hp_bob, hcmd2, _, _⟩ := ev2_facts
-  obtain ⟨_h1, hparty, hfits, _h2, hok, hexit, hvis_eq, inp, _drs, _outs, hv_split, hbm_in, _h3, hout, _h4, hpf⟩ := hrm
+  obtain ⟨_, hparty, hfits, _, hok, hexit, hvis_eq, inp, _, _, hv_split, hbm_in, _, hout, _, hpf⟩ := hrm
   have hnot_known : ¬ ∃ ek ∈ bobDoneBaseKeys tr₁, ecKey (gamma interp S g ek) = p2.baseKey.take 33 := by
     rw [hnil₁]; rintro ⟨_, ⟨⟩, _⟩
-  have hpath := hpf p2 parse_ev2
-  rw [hcmd2] at hfits
+  have hpath := hpf p2 parse_ev2; rw [hcmd2] at hfits
   cases hs : c.s <;> rw [hs] at hfits hparty hok hvis_eq hpath <;> try cases hfits
   case messageDecrypt => exact False.elim (hnot_known hpath)
   case messageDecryptSkipped => exact False.elim (hnot_known hpath)
   case bobStart b a kh regA mh pqIdx spqr =>
     rw [hp_bob] at hparty; rcases Option.some.inj hparty with rfl
-    obtain ⟨out, hex2⟩ := hexit; unfold OutputsMatch at hout; rw [hex2, hcmd2] at hout
-    obtain ⟨w_out, rfl, hbm_out⟩ := hout; have hw_accept : w_out.kind = .accept := hbm_out.1.symm
-    have hnext_mv : (Step.bobStart "bob" a kh regA mh pqIdx spqr).next tr₁ =
-        (Move.bobStart "bob" a kh regA mh pqIdx spqr 0).next tr₁ := by
-      dsimp only [Move.next, Move.act, Step.next, Step.toInput]; erw [stepIn_next]
-      exact (run_bind_pure_snd _ tr₁).symm
-    have hview : stepView (.bobStart "bob" a kh regA mh pqIdx spqr) tr₁ (runWrapped (ev 2)) =
-        bobVis tr₁ ((Move.bobStart "bob" a kh regA mh pqIdx spqr 0).next tr₁) mh (bobOpkPk "bob" kh tr₁) ++
-        exposures tr₁ ((Move.bobStart "bob" a kh regA mh pqIdx spqr 0).next tr₁) := by
-      unfold stepView; simp only [hok, ↓reduceIte]; rw [hnext_mv]
-    have ⟨pt, hpt⟩ : ∃ pt, receivedPlaintext tr₁ ((Move.bobStart "bob" a kh regA mh pqIdx spqr 0).next tr₁) = some pt := by
-      rcases hpt : receivedPlaintext tr₁ ((Move.bobStart "bob" a kh regA mh pqIdx spqr 0).next tr₁) with _ | pt
-      · exfalso
-        have hw_mem : w_out ∈ c.v := by rw [hv_split]; simp
-        rw [hvis_eq, hview, List.mem_append] at hw_mem
-        rcases hw_mem with hw_bob | hw_exp
-        · simp only [bobVis, hpt, Option.map_none, Option.toList_none, List.append_nil,
-            List.mem_cons, List.mem_map] at hw_bob
-          rcases hw_bob with rfl | ⟨_, _, rfl⟩ <;> simp [DY.Libsignal.Composed.Refinement.rngEntry] at hw_accept
-        · rw [exposures_kind_leak hw_exp] at hw_accept; cases hw_accept
-      · exact ⟨pt, rfl⟩
-    obtain ⟨w⟩ := rpkT_bobStart_inv hpt
-    have htr' := hnext_mv.trans (w.next_eq 0)
-    have hinp_eq : inp = ⟨.recv, [w.ek, w.ct, w.raw] ++ (w.opk.map DY.DiffieHellman.dhPk).toList, .preKeyRecv, none⟩ := by
-      have hcons := hv_split.symm.trans (hvis_eq.trans hview)
-      unfold bobVis at hcons
-      rw [show received tr₁ [mh.ek, mh.ct, mh.msg] = [w.ek, w.ct, w.raw] by
-        simp only [received, List.filterMap_cons, List.filterMap_nil,
-          rpkT_getMessageSentAt_of_at? w.hek, rpkT_getMessageSentAt_of_at? w.hct,
-          rpkT_getMessageSentAt_of_at? w.hmsg],
-        bobOpkPk_eq tr₁ "bob" kh w.opk w.hopk] at hcons
-      exact List.head_eq_of_cons_eq hcons
+    obtain ⟨w_out, rfl, hw_accept⟩ := EncMsgRepKit.recv_outputs_accept hexit ⟨_, hcmd2⟩ hout
+    obtain ⟨w, htr', hinp_eq, _⟩ := PeelAgreeKit.bobStart_accept_inv hok hv_split hvis_eq hw_accept
+    rw [bobOpkPk_eq tr₁ "bob" kh w.opk w.hopk] at hinp_eq
     have hbm_opk : PreKeyRecvOpkMatches interp r S g (ev 2).input
         ([w.ek, w.ct, w.raw] ++ (w.opk.map DY.DiffieHellman.dhPk).toList) := by
       unfold BytesMatchEntry at hbm_in; rw [hinp_eq] at hbm_in; exact hbm_in.2
     have hprm : DY.Libsignal.Composed.Refinement.PreKeyRecvMatches interp r S g (ev 2).input [w.ek, w.ct, w.raw] := by
       rcases hw : w.opk with _ | o <;> (rw [hw] at hbm_opk; exact hbm_opk.1)
-    obtain ⟨p', hp', hbk_eq, _⟩ := hprm
-    rw [parse_ev2] at hp'; cases hp'
+    obtain ⟨p', hp', hbk_eq, _⟩ := hprm; rw [parse_ev2] at hp'; cases hp'
     exact ⟨w.ek, a, kh, regA, mh, pqIdx, spqr, w, hbk_eq.symm,
       by unfold BksEq at hnil₁ ⊢; rw [htr', rpkT_bobDoneBaseKeys_bobStartTr, hnil₁]; rfl, htr'⟩
 
@@ -284,8 +213,7 @@ public theorem not_knownBaseKeyOn_5 {iw : cliCompShape.Interp}
     (hfit : keepOpkCompFitsRealPinned iw r)
     (hex : Explains iw.1 r S g ss vis (trace0.take 5)) :
     ¬ KnownBaseKeyOn iw.1 S g (runTrace r ss) p5 := by
-  have hf := r_facts_of_fit hfit
-  obtain ⟨_, _, hwf_run, hme⟩ := hex
+  have hf := r_facts_of_fit hfit; obtain ⟨_, _, hwf_run, hme⟩ := hex
   rw [trace0_take_eq_evsRange (by decide)] at hme
   obtain ⟨cs, hlen, hpv⟩ := peel_evsRange 5 0 (by decide) hwf_run.2.2.1 hme (fun _ hw => hw)
   rcases hpv with _ | ⟨hnet0, _, _, hrm0, _, hpv1⟩; · cases hlen
@@ -303,32 +231,60 @@ public theorem not_knownBaseKeyOn_5 {iw : cliCompShape.Interp}
   have hbks_end := bksEq_runSteps_network _ hnet_tail hbks5
   rintro ⟨ek, hek_mem, hbk5⟩
   unfold runTrace at hek_mem; simp only [runSteps_append, runSteps] at hek_mem
-  rw [hbks_end] at hek_mem
-  rcases List.mem_singleton.mp hek_mem with rfl
+  rw [hbks_end] at hek_mem; rcases List.mem_singleton.mp hek_mem with rfl
   exact p2_ne_p5_baseKey (hek₂.symm.trans hbk5.symm)
 
 /-! ## 2. Clean-Prefix Extraction (`extract_clean_2` and `extract_clean_5`) -/
 
 public theorem t4Opk_alice_role :
-    ∀ i st, (t4Opk.at? i : Option TRStEntry) = some ⟨⟨"alice", st⟩⟩ → st.initiator = true := by
-  obtain ⟨ht1, ht2, ht3, ht4, _⟩ := t4_entry_facts
-  intro i st hat; exfalso
-  have peel_non : ∀ {E : Type} [ExecTraceTypes.Has E] {tr0 : ExecTrace} {e : E} {j : Nat},
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none →
-      ((tr0.append e).at? j : Option TRStEntry) = some ⟨⟨"alice", st⟩⟩ →
-      (tr0.at? j : Option TRStEntry) = some ⟨⟨"alice", st⟩⟩ := by
-    intro E _ tr0 e j hnone h
-    rcases at?_append_cases h with ⟨_, h0⟩ | ⟨_, hp⟩
-    · exact h0
-    · rw [hnone] at hp; cases hp
-  dsimp only [t4Opk, genOneTimePrekeyTr] at hat
-  repeat (first | (replace hat := peel_non rfl hat)
-                | (rw [ht4] at hat; dsimp only [genPQPrekeyTr] at hat)
-                | (rw [ht3] at hat; dsimp only [genSignedPrekeyTr] at hat)
-                | (rw [ht2] at hat; dsimp only [registerIdentityTr] at hat)
-                | (rw [ht1] at hat; dsimp only [registerIdentityTr] at hat))
-  have hlt := DY.Trace.at?_eq_some_implies_length_le (EntryT := TRStEntry) (DY.Trace.nil : ExecTrace) i
-  rw [hat, DY.Trace.length_eq_1] at hlt; simp at hlt
+    ∀ i st, (t4Opk.at? i : Option TRStEntry) = some ⟨⟨"alice", st⟩⟩ → st.initiator = true :=
+  fun _ _ hat => False.elim (PeelAgreeKit.t4Opk_no_entry
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hat)
+
+private theorem peel_calls01 {iw : cliCompShape.Interp} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost} {visAll : List VisEntry}
+    {c0 c1 : PeeledCall} {cls : Nat → Nat}
+    (hfit : keepOpkCompFitsRealPinned iw r) (hCompat : GhostAndSemMatchSetup iw.1 r S g)
+    (hgwf : GhostWF g visAll) (hcl0 : cls 0 = stepCoinLen c1.s)
+    (hnet0 : ∀ x ∈ c0.pre, ∃ msg, x = .network msg)
+    (hrm0 : RunMatches iw.1 r S g (runSteps c0.pre (setupTrace r)) c0.s (ev 0) c0.v none)
+    (hsub0 : ∀ w ∈ c0.v, w ∈ visAll)
+    (hnet1 : ∀ x ∈ c1.pre, ∃ msg, x = .network msg)
+    (hpre1 : c1.s.PreCond (runSteps c1.pre (c0.s.next (runSteps c0.pre (setupTrace r)))))
+    (hlok1 : c1.s.LocalOk (runSteps c1.pre (c0.s.next (runSteps c0.pre (setupTrace r)))))
+    (hrm1 : RunMatches iw.1 r S g (runSteps c1.pre (c0.s.next (runSteps c0.pre (setupTrace r))))
+      c1.s (ev 1) c1.v (nextBundleIds none (ev 0)))
+    (hsub1 : ∀ w ∈ c1.v, w ∈ visAll) :
+    let tr₂ := c1.s.next (runSteps c1.pre (c0.s.next (runSteps c0.pre (setupTrace r))))
+    PkiUnchanged tr₂ ∧ HSSidBound tr₂ ∧
+    (∀ i st, (tr₂.at? i : Option TRStEntry) = some ⟨⟨"alice", st⟩⟩ → st.initiator = true) ∧
+    nextBundleIds none (ev 0) = some (some 3#32, 7#32, 9#32) ∧
+    (ev 1).exit = some (0, preKeyWire (some 3#32) 7#32 9#32 r.regIdA
+      (ecKey (pubBytes iw.1 (secretBytes r 0)))
+      (gamma iw.1 S (gClean r cls) oOpk.ek) (gamma iw.1 S (gClean r cls) oOpk.ct)
+      (gamma iw.1 S (gClean r cls) (m0Clean cls))) ∧
+    gamma iw.1 S (gClean r cls) (m0Clean cls) = p2.message := by
+  have hf := r_facts_of_fit hfit
+  have htr0 := setupTrace_eq_t4Opk hf.alice_eq hf.bob_eq hf.withOpk_eq
+  obtain ⟨ek0, ct0, hek0, hct0, hpki1, hSid1, hAct1, hids1, _⟩ :=
+    alice_init_agree cls (callIdx := 0) (trClean := t4Opk) (dhsClean := dhsAOpk)
+      (kyberEnt := ev0KyberEnt) hfit hCompat hgwf
+      (htr0 ▸ pkiUnchanged_t4Opk) (htr0 ▸ hsSidBound_t4Opk) (htr0 ▸ t4Opk_alice_role)
+      ⟨ev0_cmd_and_exit.1, ev0_cmd_and_exit.2.1, ev0_cmd_and_exit.2.2.1⟩
+      rfl ev0_bundle_base.2.2.1 ⟨ev0_coins_base.1, ev0_coins_base.2.1, ev0_coins_base.2.2.2⟩
+      (by rw [t4Opk_length]; exact gClean_sigma_26 r cls 32)
+      (by rw [t4Opk_length]; exact gClean_sigma_27 r cls 32)
+      (by rw [t4Opk_length])
+      (by rw [t4Opk_length]; exact gClean_sigma_28 r cls 32) hnet0 hrm0 hsub0
+  rw [hids1] at hrm1
+  obtain ⟨hpki2, hSid2, hrole2, hev1_out, _⟩ :=
+    alice_send_agree cls (oClean := oOpk) (stClean := stA0Opk) (sIdx := 0) (tsPt := 35) (tsCoins := 36)
+      hgwf hpki1 hSid1 hek0 hct0 hAct1 ⟨ev1_facts.1, ⟨_, ev1_facts.2.1⟩, ev1_facts.2.2.2.2⟩
+      hcl0 (gClean_sigma_35 r cls 32) (gClean_sigma_36 r cls) hnet1 hpre1 hlok1 hrm1 hsub1
+  have hm0 := (parsePreKeyWire_preKeyWire_inv
+    (Prod.mk.inj (Option.some.inj (ev1_to_ev2.symm.trans hev1_out))).2
+    (by rw [ev2In_eq]; decide +kernel) parse_ev2).2.2.2.symm
+  exact ⟨hpki2, hSid2, hrole2, hids1, hev1_out, hm0⟩
 
 public theorem extract_clean_2 {iw : cliCompShape.Interp}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
@@ -342,7 +298,6 @@ public theorem extract_clean_2 {iw : cliCompShape.Interp}
         preKeyRepresentationsOn iw.1 r S (gClean r cls) (runTrace r (ssClean cls 2))
           (WitnessParse.ev 2).input ∧
       gamma iw.1 S (gClean r cls) (m0Clean cls) = p2.message := by
-  have hf := r_facts_of_fit hfit
   obtain ⟨hCompat, hgwf, hwf_run, hme⟩ := hex
   rw [trace0_take_eq_evsRange (by decide)] at hme
   obtain ⟨cs, hlen, hpv⟩ := peel_evsRange 2 0 (by decide) hwf_run.2.2.1 hme (fun _ hw => hw)
@@ -350,26 +305,9 @@ public theorem extract_clean_2 {iw : cliCompShape.Interp}
   rcases hpv with _ | ⟨hnet0, _, _, hrm0, hsub0, hpv1⟩; · cases hlen
   rcases hpv1 with _ | ⟨hnet1, hpre1, hlok1, hrm1, hsub1, hpv2⟩; · simp at hlen
   rcases hpv2 with _ | _; swap; · simp at hlen
-  have htr0 := setupTrace_eq_t4Opk hf.alice_eq hf.bob_eq hf.withOpk_eq
-  obtain ⟨ek0, ct0, hek0, hct0, hpki1, hSid1, hAct1, hids1, _⟩ :=
-    alice_init_agree cls (callIdx := 0) (trClean := t4Opk) (dhsClean := dhsAOpk)
-      (kyberEnt := ev0KyberEnt) hfit hCompat hgwf
-      (htr0 ▸ pkiUnchanged_t4Opk) (htr0 ▸ hsSidBound_t4Opk) (htr0 ▸ t4Opk_alice_role)
-      ⟨ev0_cmd_and_exit.1, ev0_cmd_and_exit.2.1, ev0_cmd_and_exit.2.2.1⟩
-      rfl ev0_bundle_base.2.2.1 ⟨ev0_coins_base.1, ev0_coins_base.2.1, ev0_coins_base.2.2.2⟩
-      (by rw [t4Opk_length]; exact gClean_sigma_26 r cls 32)
-      (by rw [t4Opk_length]; exact gClean_sigma_27 r cls 32)
-      (by rw [t4Opk_length])
-      (by rw [t4Opk_length]; exact gClean_sigma_28 r cls 32) hnet0 hrm0 hsub0
-  rw [hids1] at hrm1
-  obtain ⟨_, _, _, hev1_out, _⟩ :=
-    alice_send_agree cls (oClean := oOpk) (stClean := stA0Opk) (sIdx := 0) (tsPt := 35) (tsCoins := 36)
-      hgwf hpki1 hSid1 hek0 hct0 hAct1 ⟨ev1_facts.1, ⟨_, ev1_facts.2.1⟩, ev1_facts.2.2.2.2⟩
-      rfl (gClean_sigma_35 r cls 32) (gClean_sigma_36 r cls) hnet1 hpre1 hlok1 hrm1 hsub1
+  obtain ⟨_, _, _, _, hev1_out, hm0⟩ :=
+    peel_calls01 (cls := cls) hfit hCompat hgwf rfl hnet0 hrm0 hsub0 hnet1 hpre1 hlok1 hrm1 hsub1
   have hexClean2 := explains_ssClean_2 hfit hv hCompat hev1_out
-  have hm0 := (parsePreKeyWire_preKeyWire_inv
-    (Prod.mk.inj (Option.some.inj (ev1_to_ev2.symm.trans hev1_out))).2
-    (by rw [ev2In_eq]; decide +kernel) parse_ev2).2.2.2.symm
   exact ⟨cls, hv, hexClean2, cleanPreKeyRep_2_mem hfit hSpqr hv hexClean2, hm0⟩
 
 public theorem extract_clean_5 {iw : cliCompShape.Interp}
@@ -385,7 +323,6 @@ public theorem extract_clean_5 {iw : cliCompShape.Interp}
           (WitnessParse.ev 5).input ∧
       gamma iw.1 S (gClean r cls) (m0Clean cls) = p2.message ∧
       gamma iw.1 S (gClean r cls) (m1Clean cls) = p5.message := by
-  have hf := r_facts_of_fit hfit
   obtain ⟨hCompat, hgwf, hwf_run, hme⟩ := hex
   rw [trace0_take_eq_evsRange (by decide)] at hme
   obtain ⟨cs, hlen, hpv⟩ := peel_evsRange 5 0 (by decide) hwf_run.2.2.1 hme (fun _ hw => hw)
@@ -396,22 +333,9 @@ public theorem extract_clean_5 {iw : cliCompShape.Interp}
   rcases hpv3 with _ | ⟨hnet3, _, _, hrm3, hsub3, hpv4⟩; · simp at hlen
   rcases hpv4 with _ | ⟨hnet4, hpre4, hlok4, hrm4, hsub4, hpv5⟩; · simp at hlen
   rcases hpv5 with _ | _; swap; · simp at hlen
-  have htr0 := setupTrace_eq_t4Opk hf.alice_eq hf.bob_eq hf.withOpk_eq
-  obtain ⟨ek0, ct0, hek0, hct0, hpki1, hSid1, hAct1, hids1, _⟩ :=
-    alice_init_agree cls (callIdx := 0) (trClean := t4Opk) (dhsClean := dhsAOpk)
-      (kyberEnt := ev0KyberEnt) hfit hCompat hgwf
-      (htr0 ▸ pkiUnchanged_t4Opk) (htr0 ▸ hsSidBound_t4Opk) (htr0 ▸ t4Opk_alice_role)
-      ⟨ev0_cmd_and_exit.1, ev0_cmd_and_exit.2.1, ev0_cmd_and_exit.2.2.1⟩
-      rfl ev0_bundle_base.2.2.1 ⟨ev0_coins_base.1, ev0_coins_base.2.1, ev0_coins_base.2.2.2⟩
-      (by rw [t4Opk_length]; exact gClean_sigma_26 r cls 32)
-      (by rw [t4Opk_length]; exact gClean_sigma_27 r cls 32)
-      (by rw [t4Opk_length])
-      (by rw [t4Opk_length]; exact gClean_sigma_28 r cls 32) hnet0 hrm0 hsub0
-  rw [hids1] at hrm1 hrm2 hrm3 hrm4
-  obtain ⟨hpki2, hSid2, hrole2, hev1_out, _⟩ :=
-    alice_send_agree cls (oClean := oOpk) (stClean := stA0Opk) (sIdx := 0) (tsPt := 35) (tsCoins := 36)
-      hgwf hpki1 hSid1 hek0 hct0 hAct1 ⟨ev1_facts.1, ⟨_, ev1_facts.2.1⟩, ev1_facts.2.2.2.2⟩
-      rfl (gClean_sigma_35 r cls 32) (gClean_sigma_36 r cls) hnet1 hpre1 hlok1 hrm1 hsub1
+  obtain ⟨hpki2, hSid2, hrole2, hids1, hev1_out, hm0⟩ :=
+    peel_calls01 (cls := cls) hfit hCompat hgwf rfl hnet0 hrm0 hsub0 hnet1 hpre1 hlok1 hrm1 hsub1
+  rw [hids1] at hrm2 hrm3 hrm4
   obtain ⟨hpki3, hSid3, hrole3⟩ := bob_call2_preserve hpki2 hSid2 hrole2 hnet2 hrm2
   rw [nextBundleIds_ev1, nextBundleIds_ev2] at hrm3 hrm4
   obtain ⟨ek3, ct3, hek3, hct3, hpki4, hSid4, hAct4, hids4, _⟩ :=
@@ -429,9 +353,6 @@ public theorem extract_clean_5 {iw : cliCompShape.Interp}
       hgwf hpki4 hSid4 hek3 hct3 hAct4 ⟨ev4_facts.1, ⟨_, ev4_facts.2.1⟩, ev4_facts.2.2.2.2⟩
       rfl (gClean_sigma_61 r cls 32) (gClean_sigma_62 r cls) hnet4 hpre4 hlok4 hrm4 hsub4
   have hexClean5 := explains_ssClean_5 hfit hSpqr hv hCompat hev1_out hev4_out
-  have hm0 := (parsePreKeyWire_preKeyWire_inv
-    (Prod.mk.inj (Option.some.inj (ev1_to_ev2.symm.trans hev1_out))).2
-    (by rw [ev2In_eq]; decide +kernel) parse_ev2).2.2.2.symm
   have hm1 := (parsePreKeyWire_preKeyWire_inv
     (Prod.mk.inj (Option.some.inj (ev4_to_ev5.symm.trans hev4_out))).2
     (by rw [ev5In_eq]; decide +kernel) parse_ev5).2.2.2.symm

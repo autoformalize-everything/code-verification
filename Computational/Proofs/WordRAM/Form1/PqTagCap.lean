@@ -9,16 +9,16 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.PqT1DynResid  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqMinEq  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.PqHeadlineT1Wire  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqQueryTight  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqDynSites  -- proof-setup: allow-public-import
 
 /-!
-# Per-tag answer caps (`fsWordAg`, `pqECTg`, `pqQWg`, `pqSDg`) (`PqTagCap`)
+# Per-tag answer caps (`fsWordAg`, `pqECTg`, `pqSDg`) (`PqTagCap`)
 
-Untrusted, proofs only. Provides per-tag word-length answer predicates `fsWordAg`, finite guarded
-support `gsuppFiniteAll_fsWordAg`, per-tag `QueryTagOKTight` (`pqQueryTagOKTight_wireG`), and
-per-tag query codes and site weights (`pqECTg`, `pqQWg`, `pqSDg`).
+Untrusted, proofs only. Provides `fsWordAg`, `gsuppFiniteAll_fsWordAg`, `pqQueryTagOKTight_wireG`,
+`pqECTg`, and `pqSDg`.
 -/
 
 public section
@@ -37,51 +37,31 @@ open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (fsWordA wfin GsuppFiniteAll
   fsWordA_ansFinite gsupp_finite_of_ansFinite)
-open Computational.Proofs.WordRAM.Compile.QueryTight (QueryTagCodeTight QueryTagOKTight
-  AGuardTagOK)
-open Computational.Proofs.WordRAM.Compile.PqQueryTight (pqECT pqECT_queryX pqQueryTagCodeT
-  pqQueryTagOKTight_wire)
-open Computational.Proofs.WordRAM.Compile.PqQueryInst (TagCode PqShape)
-open Computational.Proofs.WordRAM.Compile.PqDynSites (pqSz pqQW pqECT_queryX_le_pqQW)
+open Computational.Proofs.WordRAM.Compile.QueryTight (QueryTagCodeTight QueryTagOKTight AGuardTagOK)
+open Computational.Proofs.WordRAM.Compile.PqQueryTight (pqQueryTagCodeT pqQueryTagOKTight_wire)
+open Computational.Proofs.WordRAM.Compile.PqQueryInst (TagCode)
+open Computational.Proofs.WordRAM.Compile.PqDynSites (pqSz pqQW)
 open Computational.Proofs.WordRAM.Compile.UnifSamp (atomicSampCode)
 open Computational.Proofs.WordRAM.Compile.PqOpCode (pqSampId)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (concreteExtCodeC)
-
-/-! ## 1. Per-tag answer predicate -/
 
 section Generic
 
 variable {S : Sig} [SigCodec S] {ι : Type} {T : OracleSpec ι}
 
-/-- **Per-tag word-length answer predicate**: at tag `g`, the `Ty.wordCodec w` encoding of the
-answer has at most `Bg g` bits. -/
+/-- Per-tag word-length answer predicate: `Ty.wordCodec w` encoding has at most `Bg g` bits. -/
 @[expose] def fsWordAg (w : Nat) (I : Iface S T) (Bg : I.Tag → Nat) : AnsPred I :=
   fun g _ y => (@BitCodec.encode _ ((I.cod g).wordCodec w) y).length ≤ Bg g
-
-theorem fsWordAg_const (w B : Nat) (I : Iface S T) : fsWordAg w I (fun _ => B) = fsWordA w B I :=
-  rfl
-
-/-- At a fixed tag, `fsWordAg` is `fsWordA` at that tag's cap. -/
-theorem fsWordAg_at (w : Nat) (I : Iface S T) (Bg : I.Tag → Nat) (g : I.Tag) :
-    fsWordAg w I Bg g = fsWordA w (Bg g) I g :=
-  rfl
-
-/-- `fsWordAg` has finitely many answers per query. -/
-theorem fsWordAg_ansFinite (hS : Computational.Proofs.WordRAM.DslBitCodecProofs.SigCodec.Lawful S)
-    (w : Nat) (I : Iface S T) (Bg : I.Tag → Nat) (hI : ∀ g, wfin (I.cod g))
-    (g : I.Tag) (x : (I.dom g).denote) : {y | fsWordAg w I Bg g x y}.Finite :=
-  fsWordA_ansFinite hS w (Bg g) I hI g x
 
 /-- `fsWordAg` guards have finite guarded supports. -/
 theorem gsuppFiniteAll_fsWordAg
     (hS : Computational.Proofs.WordRAM.DslBitCodecProofs.SigCodec.Lawful S)
     (w : Nat) (I : Iface S T) (Bg : I.Tag → Nat) (hI : ∀ g, wfin (I.cod g)) :
     GsuppFiniteAll I (fsWordAg w I Bg) :=
-  gsupp_finite_of_ansFinite _ (fsWordAg_ansFinite hS w I Bg hI)
+  gsupp_finite_of_ansFinite _ (fun g x => fsWordA_ansFinite hS w (Bg g) I hI g x)
 
 omit [SigCodec S] in
-/-- **`QueryTagOKTight` only depends on the answer predicate at its own tag.** -/
-theorem QueryTagOKTight.ofTag {I : Iface S T}
+private theorem queryTagOKTight_ofTag {I : Iface S T}
     [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
     [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
     {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool} {A A' : AnsPred I}
@@ -89,16 +69,9 @@ theorem QueryTagOKTight.ofTag {I : Iface S T}
     (hq : QueryTagOKTight w M enc A g q) : QueryTagOKTight w M enc A' g q := by
   obtain ⟨hlS, hlG, hlD, hS, hG, ⟨KeepD, In, hKD, hD, hsplit⟩, hhL, hqL, hL, hmG, hmD⟩ := hq
   refine ⟨hlS, hlG, hlD, hS, fun p o hb => ?_, ⟨KeepD, In, hKD, hD, ?_⟩, hhL, hqL, ?_, hmG, hmD⟩
-  · have h := hG p o hb
-    unfold AGuardTagOK at h ⊢
-    rw [hAA] at h
-    exact h
-  · intro x y hy
-    rw [← hAA] at hy
-    exact hsplit x y hy
-  · intro x y hy
-    rw [← hAA] at hy
-    exact hL x y hy
+  · have h := hG p o hb; unfold AGuardTagOK at h ⊢; rwa [hAA] at h
+  · intro x y hy; rw [← hAA] at hy; exact hsplit x y hy
+  · intro x y hy; rw [← hAA] at hy; exact hL x y hy
 
 /-- Per-tag `QueryTagOKTight` for `fsWordAg` at the tag's own cap `Bg g`. -/
 theorem pqQueryTagOKTight_wireG {I : Iface S T} {w : Nat} {Bg : I.Tag → Nat} {M : RAMMacros}
@@ -112,55 +85,25 @@ theorem pqQueryTagOKTight_wireG {I : Iface S T} {w : Nat} {Bg : I.Tag → Nat} {
     (hcodNo : Computational.Proofs.WordRAM.Compile.QueryCodec.NoNatTbl (I.cod g))
     (hB : Fits w (Bg g)) :
     @QueryTagOKTight S ι T I
-      (wordSigmaCodec w I.dom tagEnc tagDec)
-      (wordAnsCodec w I.dom I.cod tagEnc tagDec)
+      (wordSigmaCodec w I.dom tagEnc tagDec) (wordAnsCodec w I.dom I.cod tagEnc tagDec)
       w M sEnc (fsWordAg w I Bg) g (pqQueryTagCodeT I w (Bg g) tagEnc g) :=
-  @QueryTagOKTight.ofTag S ι T I (wordSigmaCodec w I.dom tagEnc tagDec)
+  @queryTagOKTight_ofTag S ι T I (wordSigmaCodec w I.dom tagEnc tagDec)
     (wordAnsCodec w I.dom I.cod tagEnc tagDec) w M sEnc (fsWordA w (Bg g) I) (fsWordAg w I Bg) g _ rfl
-    (pqQueryTagOKTight_wire hw hS_law tagEnc tagDec g hdec hsmall hdomFlat hdomNo hcodFlat hcodNo
-      hB)
+    (pqQueryTagOKTight_wire hw hS_law tagEnc tagDec g hdec hsmall hdomFlat hdomNo hcodFlat hcodNo hB)
 
 end Generic
 
-/-! ## 2. The per-tag tight query code and its run-local weights -/
-
 variable {ι : Type} {T : OracleSpec ι}
 
-/-- **The per-tag tight PQ control-hole `ExtCodeC`**: guard cap `Bg g` at tag `g`. -/
+/-- Per-tag tight PQ control-hole `ExtCodeC`: guard cap `Bg g` at tag `g`. -/
 @[expose] def pqECTg (I : Iface pqAtomicSig T) (hI : I.smp = atomicBaseSamplers 0 Empty)
     (tc : TagCode I.Tag) (w : Nat) (Bg : I.Tag → Nat) : ExtCodeC pqAtomicOps I :=
   concreteExtCodeC (atomicSampCode w pqSampId hI)
     (Computational.Proofs.WordRAM.Compile.QueryTight.QueryCode.ofTagCodeTight w
       (fun g => pqQueryTagCodeT I w (Bg g) tc.enc g))
 
-theorem pqECTg_const (I : Iface pqAtomicSig T) (hI : I.smp = atomicBaseSamplers 0 Empty)
-    (tc : TagCode I.Tag) (w B : Nat) : pqECTg I hI tc w (fun _ => B) = pqECT I hI tc w B :=
-  rfl
-
-/-- At tag `g`, the per-tag query extra is the uniform one at cap `Bg g`. -/
-theorem pqECTg_queryX (I : Iface pqAtomicSig T) (hI : I.smp = atomicBaseSamplers 0 Empty)
-    (tc : TagCode I.Tag) (w : Nat) (Bg : I.Tag → Nat) (g : I.Tag) (x : (I.dom g).denote) :
-    (pqECTg I hI tc w Bg).queryX g x = (pqECT I hI tc w (Bg g)).queryX g x := by
-  rw [pqECT_queryX]
-  simp only [pqECTg, concreteExtCodeC,
-    Computational.Proofs.WordRAM.Compile.ExtAssembleC.asmExtCodeC,
-    Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles.mkExtCodeC]
-  rfl
-
-/-- **Per-tag run-local query weight.** -/
-@[expose] def pqQWg (I : Iface pqAtomicSig T) (w : Nat) (Bg : I.Tag → Nat) (g : I.Tag)
-    (x : (I.dom g).denote) : Nat :=
-  pqQW I w (Bg g) g x
-
-theorem pqECTg_queryX_le_pqQWg {I : Iface pqAtomicSig T} (hS : PqShape I)
-    (hI : I.smp = atomicBaseSamplers 0 Empty) (tc : TagCode I.Tag) {w : Nat} (hw : 64 ≤ w)
-    (Bg : I.Tag → Nat) (g : I.Tag) (x : (I.dom g).denote) :
-    (pqECTg I hI tc w Bg).queryX g x ≤ pqQWg I w Bg g x := by
-  rw [pqECTg_queryX]
-  exact pqECT_queryX_le_pqQW hS hI tc hw (Bg g) g x
-
-/-- The per-tag PQ run-local site weights. -/
+/-- Per-tag PQ run-local site weights. -/
 @[expose] def pqSDg (I : Iface pqAtomicSig T) (w : Nat) (Bg : I.Tag → Nat) : SiteD pqAtomicOps I :=
-  SiteD.ofSize 1377 1377 (pqSz w) (fun _ _ => 6) (pqQWg I w Bg)
+  SiteD.ofSize 1377 1377 (pqSz w) (fun _ _ => 6) (fun g x => pqQW I w (Bg g) g x)
 
 end Computational.Proofs.WordRAM.Form1.PqTagCap

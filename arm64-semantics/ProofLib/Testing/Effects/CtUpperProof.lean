@@ -158,6 +158,22 @@ private theorem chainPure {onExit : ProcessOutcome → List Effect → Prop}
     ReachesEffAt onExit pc0 P nextPc (ctCode ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ regsOwn rb') :=
   hprev.bind (stepCtPure hoff hpc halign hslice hdec heval hpure hdit_pres)
 
+/-- Chain one conditional-branch CT step (`step_condBr_ct_ctx`) onto a `ReachesEffAt` derivation. -/
+private theorem chainCondBr {onExit : ProcessOutcome → List Effect → Prop}
+    {pc0 pc nextPc : BitVec 64} {P : SepProp} {off : Nat} {w : BitVec 32} {inst : Instr}
+    {rb rb' : MachineRegs} {taken : Bool} {ct0 : List Effect}
+    (hprev : ReachesEffAt onExit pc0 P pc (ctCode ∗ ctTraceOwn ct0 ∗ regsOwn rb))
+    (hoff : off + 4 ≤ ctTextLen := by decide) (hpc : pc = ctTextVaddr + BitVec.ofNat 64 off := by decide)
+    (halign : pc.toNat % 4 = 0 := by decide) (hslice : (ctTextBytes.drop off).take 4 = leBytes32 w := by decide +kernel)
+    (hdec : Arm64.decode w = some inst := by decide)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (htaken : condBrTaken? inst rb = some taken) :
+    ReachesEffAt onExit pc0 P nextPc (ctCode ∗ ctTraceOwn (ct0 ++ [.pc pc, .branch taken]) ∗ regsOwn rb') :=
+  hprev.bind (ReachesEffAt.conseq (by unfold ctCode; sep_perm)
+    (step_condBr_ct_ctx (dq := .discarded) (ct0 := ct0)
+      ctTextBytes_len_le (ctTextBytes_len ▸ hoff) hpc halign hslice hdec heval htaken)
+    (by unfold ctCode; sep_perm))
+
 /-- Branchless ASCII uppercase bitvector identity for `ct_upper.elf`'s `SUB`/`CMP`/`CSEL` sequence. -/
 private theorem ct_csel_asciiUpper (b : BitVec 8) :
     let x11 : BitVec 64 := b.zeroExtend 64
@@ -266,7 +282,7 @@ private theorem ct_inner_iter_ok (buf : BitVec 64) (k i : Nat) (hk_le : k ≤ 64
   let d1 : List Effect := [.pc 0x1001150#64, .memRead ea 1]
   let d25 : List Effect := [.pc 0x1001154#64, .pc 0x1001158#64, .pc 0x100115c#64, .pc 0x1001160#64]
   let d6 : List Effect := [.pc 0x1001164#64, .memWrite ea 1]
-  let d79 : List Effect := [.pc 0x1001168#64, .pc 0x100116c#64, .pc 0x1001170#64]
+  let d79 : List Effect := [.pc 0x1001168#64, .pc 0x100116c#64, .pc 0x1001170#64, .branch (decide (i + 1 < k))]
   refine ⟨d1 ++ d25 ++ d6 ++ d79, fun {onExit} b rb ct0 hx8 hx9 hx10 => ?_⟩
   let w11 : BitVec 32 := (b.zeroExtend 64).truncate 32
   let w12 : BitVec 32 := w11 - 0x61#32
@@ -353,7 +369,7 @@ private theorem ct_inner_iter_ok (buf : BitVec 64) (k i : Nat) (hk_le : k ≤ 64
         simp [flags8, hlt, bne, hne]
       · simp [flags8, hlt, bne, hbv.mpr (by omega)]
     refine ReachesEffAt.conseq Entails.rfl
-      (chainPure (chainPure
+      (chainCondBr (chainPure
         (stepCtPure (off := 0x48) (w := 0x91000508#32)
           (inst := .addSubImm .W64 .ADD (.gpr 8#5) (.gpr 8#5) 0x1#12 false) (rb' := rb7)
           (heval := by
@@ -365,7 +381,9 @@ private theorem ct_inner_iter_ok (buf : BitVec 64) (k i : Nat) (hk_le : k ≤ 64
         (inst := .addSubShift .W64 .SUBS Reg.xzr (.gpr 9#5) (.gpr 8#5) .LSL 0) (rb' := rb8)
         (heval := by ct_eval; dsimp only [rb8, rb7, rb5, rb4, rb3, rb2, rb1, flags8]; rw [hx9]))
         (off := 0x50) (w := 0x54ffff01#32) (inst := .bCond .NE (-32#64)) (rb' := rb8)
-        (heval := by dsimp only [evalPureInstr?, rb8]; rw [hcond]; by_cases hlt : i + 1 < k <;> simp [hlt] <;> rfl)) ?_
+        (taken := decide (i + 1 < k))
+        (heval := by dsimp only [evalPureInstr?, rb8]; rw [hcond]; by_cases hlt : i + 1 < k <;> simp [hlt] <;> rfl)
+        (htaken := by dsimp only [condBrTaken?, rb8]; rw [hcond])) ?_
     simp only [d79, List.append_assoc, List.cons_append, List.nil_append]; exact Entails.rfl
   have h19 :=
     (((ReachesEffAt.frame (memCredits 1) hs1).bind
@@ -499,9 +517,13 @@ private theorem ct_exit_epilogue_ok :
     (outBytes := outBytes) (errBytes := errBytes) (dq := .full) (entries := entries)
     ctTextBytes_len_le (ctTextBytes_len ▸ by decide) (by decide) (by decide) (by decide +kernel)
     (Or.inr rfl) ((EffExitObs.ct ctPre).sep (EffExitObs.memExact memB))
-    (fun eff fs ⟨hct_eff, hmem_eff⟩ hfs => hexit fs _ hfs
-      (by rw [ctTrace?_append_some hct_eff rfl]; simp only [ctPre, List.append_assoc, List.cons_append, List.nil_append]; rfl)
-      (by rw [memAccessBytes_append, hmem_eff]; rfl))
+    (fun eff fs ⟨hct_eff, hmem_eff⟩ hfs => by
+      have h0 : rb3.x0 &&& 0xff#64 = 0#64 := by
+        dsimp only [rb3, rb2, rb1]; decide
+      rw [h0]
+      exact hexit fs _ hfs
+        (by rw [ctTrace?_append_some hct_eff rfl]; simp only [ctPre, List.append_assoc, List.cons_append, List.nil_append]; rfl)
+        (by rw [memAccessBytes_append, hmem_eff]; rfl))
   exact Entails.trans (by unfold ctCode; sep_perm) (ExecAtEff.frame_drop (effectsIgnored ∗ ditOwn .discarded true) hex)
 
 /-! ## 5. Outer Chunk Loop (`0x100114c` → `0x10011c0`): Existential CT + Exact `3k + 4r` Credits -/
@@ -538,10 +560,11 @@ private theorem ct_chunk_iter_ok (buf : BitVec 64) (chunkLen nextRemLen : Nat)
   let dW : List Effect := [.pc 0x1001174#64, .pc 0x1001178#64, .pc 0x100117c#64, .pc 0x1001180#64, .pc 0x1001184#64]
   let dWsys := ctWriteStdoutDelta 0x1001188#64 rbWritePub chunkLen
   let dR : List Effect :=
-    [.pc 0x100118c#64, .pc 0x1001190#64, .pc 0x1001194#64, .pc 0x1001198#64, .pc 0x100119c#64,
+    [.pc 0x100118c#64, .pc 0x1001190#64, .branch false, .pc 0x1001194#64, .pc 0x1001198#64,
+     .pc 0x100119c#64, .branch false,
      .pc 0x10011a0#64, .pc 0x10011a4#64, .pc 0x10011a8#64, .pc 0x10011ac#64]
   let dRsys := ctReadStdinDelta 0x10011b0#64 rbReadPub nextChunkLen
-  let dB : List Effect := [.pc 0x10011b4#64, .pc 0x10011b8#64, .pc 0x10011bc#64]
+  let dB : List Effect := [.pc 0x10011b4#64, .pc 0x10011b8#64, .pc 0x10011bc#64, .branch (!decide (nextRemLen = 0))]
   let ctDelta : List Effect := [.pc 0x100114c#64] ++ ctInner ++ dW ++ dWsys ++ dR ++ dRsys ++ dB
   refine ⟨ctDelta, fun {onExit} chunk nextRem outBytes rb ct0 hchunk hrem hsp hx9 hx10 => ?_⟩
   let upChunk := chunk.map asciiUpperByte
@@ -639,12 +662,14 @@ private theorem ct_chunk_iter_ok (buf : BitVec 64) (chunkLen nextRemLen : Nat)
   have hw7_r4 : ReachesEffAt onExit 0x100118c#64 (ctCode ∗ ctTraceOwn (ct1 ++ dW ++ dWsys) ∗ regsOwn rbW6) 0x10011b0#64
       (ctCode ∗ ctTraceOwn (ct1 ++ dW ++ dWsys ++ dR) ∗ regsOwn rbR4) := by
     refine ReachesEffAt.conseq Entails.rfl
-      (chainPure (chainPure (chainPure (chainPure (chainPure (chainPure (chainPure (chainPure
+      (chainPure (chainPure (chainPure (chainPure (chainCondBr (chainPure (chainPure (chainCondBr
         (stepCtPure (off := 0x6c) (w := 0xf100001f#32)
           (inst := .addSubImm .W64 .SUBS Reg.xzr (.gpr 0#5) 0#12 false) (rb' := rbW7)
           (heval := by ct_eval; rw [bv_zext12_zero]))
         (off := 0x70) (w := 0x5400020d#32) (inst := .bCond .LE 64#64) (nextPc := 0x1001194#64) (rb' := rbW7)
-        (heval := by dsimp only [evalPureInstr?, rbW7]; rw [cmp64_zero_le_false chunkLen hk_pos hk_le]; rfl))
+        (taken := false)
+        (heval := by dsimp only [evalPureInstr?, rbW7]; rw [cmp64_zero_le_false chunkLen hk_pos hk_le]; rfl)
+        (htaken := by dsimp only [condBrTaken?, rbW7]; rw [cmp64_zero_le_false chunkLen hk_pos hk_le]))
         (off := 0x74) (w := 0x8b0b000b#32)
         (inst := .addSubShift .W64 .ADD (.gpr 11#5) (.gpr 0#5) (.gpr 11#5) .LSL 0) (rb' := rbW8)
         (heval := by ct_eval; dsimp only [rbW8, rbW7, rbW6, rbW5, rbW4, rbW3, rbW2, rbW1]; rw [BitVec.add_zero]))
@@ -652,7 +677,9 @@ private theorem ct_chunk_iter_ok (buf : BitVec 64) (chunkLen nextRemLen : Nat)
         (inst := .addSubShift .W64 .SUBS Reg.xzr (.gpr 11#5) (.gpr 9#5) .LSL 0) (rb' := rbW9)
         (heval := by ct_eval; dsimp only [rbW9, rbW8, rbW7, rbW6, rbW5, rbW4, rbW3, rbW2, rbW1, flagsW9]; rw [hx9L]))
         (off := 0x7c) (w := 0x54fffeeb#32) (inst := .bCond .LT (-36#64)) (nextPc := 0x10011a0#64) (rb' := rbW9)
-        (heval := by dsimp only [evalPureInstr?, rbW9]; rw [cmp64_self_lt_false (BitVec.ofNat 64 chunkLen)]; rfl))
+        (taken := false)
+        (heval := by dsimp only [evalPureInstr?, rbW9]; rw [cmp64_self_lt_false (BitVec.ofNat 64 chunkLen)]; rfl)
+        (htaken := by dsimp only [condBrTaken?, rbW9]; rw [cmp64_self_lt_false (BitVec.ofNat 64 chunkLen)]))
         (off := 0x80) (w := 0xaa1f03e0#32)
         (inst := .logicalShift .W64 .ORR (.gpr 0#5) Reg.xzr Reg.xzr .LSL 0) (rb' := rbR1)
         (heval := by ct_eval; dsimp only [rbR1]; rfl))
@@ -695,7 +722,7 @@ private theorem ct_chunk_iter_ok (buf : BitVec 64) (chunkLen nextRemLen : Nat)
     have hge : ConditionHolds .GE flagsR7 = !decide (nextRemLen = 0) := by
       rw [cmp64_one_ge_iff nextChunkLen hnext_le]; by_cases hz : nextRemLen = 0 <;> simp [nextChunkLen, hz]
     refine ReachesEffAt.conseq Entails.rfl
-      (chainPure (chainPure
+      (chainCondBr (chainPure
         (stepCtPure (off := 0x94) (w := 0xaa0003e9#32)
           (inst := .logicalShift .W64 .ORR (.gpr 9#5) Reg.xzr (.gpr 0#5) .LSL 0) (rb' := rbR6)
           (heval := by ct_eval; dsimp only [rbR6, rbR5]; rw [BitVec.zero_or]))
@@ -703,7 +730,9 @@ private theorem ct_chunk_iter_ok (buf : BitVec 64) (chunkLen nextRemLen : Nat)
         (inst := .addSubImm .W64 .SUBS Reg.xzr (.gpr 0#5) 0x1#12 false) (rb' := rbR7)
         (heval := by ct_eval; dsimp only [rbR7, rbR6, rbR5, flagsR7]; rfl))
         (off := 0x9c) (w := 0x54fffc8a#32) (inst := .bCond .GE (-112#64)) (rb' := rbR7)
-        (heval := by dsimp only [evalPureInstr?, rbR7]; rw [hge]; by_cases hz : nextRemLen = 0 <;> simp [hz] <;> rfl)) ?_
+        (taken := !decide (nextRemLen = 0))
+        (heval := by dsimp only [evalPureInstr?, rbR7]; rw [hge]; by_cases hz : nextRemLen = 0 <;> simp [hz] <;> rfl)
+        (htaken := by dsimp only [condBrTaken?, rbR7]; rw [hge])) ?_
     simp only [ct1, ctDelta, dB, List.append_assoc, List.cons_append, List.nil_append]; exact Entails.rfl
   have htail :=
     ((((ReachesEffAt.frame
@@ -841,7 +870,7 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
     [.pc 0x1001120#64, .nonDit [sp0], .pc 0x1001124#64,
      .pc 0x1001128#64, .pc 0x100112c#64, .pc 0x1001130#64, .pc 0x1001134#64]
   let dR1 := ctReadStdinDelta 0x1001138#64 rb5 fcLen
-  let dP2 : List Effect := [.pc 0x100113c#64, .pc 0x1001140#64, .pc 0x1001144#64, .pc 0x1001148#64]
+  let dP2 : List Effect := [.pc 0x100113c#64, .pc 0x1001140#64, .pc 0x1001144#64, .pc 0x1001148#64, .branch (decide (n = 0))]
   refine ⟨dP1 ++ dR1 ++ dP2, fun {onExit} stdin hstdin => ?_⟩
   have hfc_len : (stdin.take 64).length = fcLen := by simp [fcLen, hstdin]
   have hp_dit : ReachesEffAt onExit 0x1001124#64
@@ -900,7 +929,7 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
     have hlt : ConditionHolds .LT flags8 = decide (n = 0) := by
       rw [cmp64_one_lt_iff fcLen (Nat.min_le_left ..)]; by_cases hz : n = 0 <;> simp [fcLen, hz]
     refine ReachesEffAt.conseq Entails.rfl
-      (chainPure (chainPure (chainPure
+      (chainCondBr (chainPure (chainPure
         (stepCtPure (off := 0x1c) (w := 0xaa0003e9#32)
           (inst := .logicalShift .W64 .ORR (.gpr 9#5) Reg.xzr (.gpr 0#5) .LSL 0) (rb' := rb7)
           (heval := by ct_eval; dsimp only [rb7, rb6]; rw [BitVec.zero_or]))
@@ -911,7 +940,9 @@ private theorem ct_prologue_ok (sp0 : BitVec 64) (n : Nat) :
         (inst := .addSubImm .W64 .ADD (.gpr 10#5) Reg.sp 0#12 false) (rb' := rb9)
         (heval := by ct_eval; dsimp only [rb9, rb8, rb7, rb6, rb5, rb4, rb3, rb2, rb1]; rw [bv_zext12_zero, BitVec.add_zero]))
         (off := 0x28) (w := 0x540003cb#32) (inst := .bCond .LT 120#64) (rb' := rb9)
-        (heval := by dsimp only [evalPureInstr?, rb9, rb8]; rw [hlt]; by_cases hz : n = 0 <;> simp [hz] <;> rfl)) ?_
+        (taken := decide (n = 0))
+        (heval := by dsimp only [evalPureInstr?, rb9, rb8]; rw [hlt]; by_cases hz : n = 0 <;> simp [hz] <;> rfl)
+        (htaken := by dsimp only [condBrTaken?, rb9, rb8]; rw [hlt])) ?_
     simp only [dP2, List.append_assoc, List.cons_append, List.nil_append]; exact Entails.rfl
   have hall :=
     ((ReachesEffAt.frame (syscallTraceIgnored ∗ memCredits fcLen ∗ ptsToUninit buf 64 ∗ stdinStream stdin) hpro1).bind
@@ -1032,7 +1063,7 @@ private theorem ctUpper_processRunsTo_ct_mem {img : ElfImage}
     have hb := execve_nat_bounds hvalid
     have : TASK_SIZE ≤ USER_VA_LIMIT := by decide
     omega
-  refine elf_adequacy_ct_memBound (4 * n) htop hload ?_
+  refine elf_adequacy_ct_memBound (4 * n) htop (rlimits_eq_default_of_valid hvalid) hload ?_
   rw [hentry]
   refine ExecAtEff.bupd_left
     (Entails.trans (sepConj_mono_left _ (elf_world_init_stack64 hparse hvalid hbrk hload rfl rfl ctUpper_phdr_rx (by decide)))
@@ -1069,6 +1100,7 @@ theorem ctUpper_constantTime : CtUpperConstantTimeStmt := by
     `ElfRunsTo` with functional correctness and exact linear `memAccessBytes` bound (`4 * n`),
     derived as a direct corollary of `ctUpper_processRunsTo_ct_mem`. -/
 theorem ctUpper_linearBounds : CtUpperLinearBoundsStmt := by
+  dsimp only [CtUpperLinearBoundsStmt, ElfRunsTo, AsmCore.Process.ElfRunsTo, arm64Machine]
   obtain ⟨img, hparse, hwf, hentry, hbrk⟩ := ctUpper_parse_props
   refine ⟨img, hparse, fun inputs hv => ?_⟩
   obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hv

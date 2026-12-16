@@ -32,7 +32,7 @@ open DY.Libsignal.Composed.Refinement
 open DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal.PQXDH.Refinement (PreKeyProto)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
-open CryptoVerification.SignalSession (Address Cmd)
+open CryptoVerification.SignalSession (Address)
 open CryptoVerification.LibsignalProtoCodec (WireType encodeBytesField encodeKey encodeUint32Field
   encodeVarint encodeVarintAux)
 
@@ -43,38 +43,26 @@ private theorem encodeVarintAux_length_le : ∀ (n : Nat) (v : BitVec 64), (enco
     · simp
     · simp only [List.length_cons]; have := encodeVarintAux_length_le k (v >>> 7); omega
 
-private theorem encodeVarint_length_le (v : BitVec 64) : (encodeVarint v).length ≤ 10 :=
-  encodeVarintAux_length_le 10 v
-
-private theorem encodeUint32Field_length_le (tag : Nat) (opt : Option (BitVec 32)) :
-    (encodeUint32Field tag opt).length ≤ 20 := by
-  cases opt with
-  | none => simp [encodeUint32Field]
-  | some v =>
-    unfold encodeUint32Field encodeKey; simp only [List.length_append]
-    have h1 := encodeVarint_length_le (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
-    have h2 := encodeVarint_length_le (v.zeroExtend 64); omega
-
-private theorem encodeBytesField_some_length_le (tag : Nat) (bs : List (BitVec 8)) :
-    (encodeBytesField tag (some bs)).length ≤ 20 + bs.length := by
-  unfold encodeBytesField encodeKey; simp only [List.length_append]
-  have h1 := encodeVarint_length_le (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
-  have h2 := encodeVarint_length_le (BitVec.ofNat 64 bs.length); omega
-
 private theorem preKeyWire_typed_length_le (preKeyId : Option (BitVec 32))
     (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes)
     (hik : ik.length = 32) (hek : ek.length = 32) (hct : ct.length = 1568) :
     (preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg).length ≤ msg.length + 1797 := by
+  have hu : ∀ tag opt, (encodeUint32Field tag opt).length ≤ 20 := fun tag opt => by
+    cases opt with
+    | none => simp [encodeUint32Field]
+    | some v =>
+      unfold encodeUint32Field encodeKey encodeVarint; simp only [List.length_append]
+      have := encodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
+      have := encodeVarintAux_length_le 10 (v.zeroExtend 64); omega
+  have hb : ∀ tag (bs : List (BitVec 8)), (encodeBytesField tag (some bs)).length ≤ 20 + bs.length :=
+    fun tag bs => by
+      unfold encodeBytesField encodeKey encodeVarint; simp only [List.length_append]
+      have := encodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
+      have := encodeVarintAux_length_le 10 (BitVec.ofNat 64 bs.length); omega
   unfold preKeyWire PreKeyProto.encode; simp only [List.length_cons, List.length_append]
-  have hf1 := encodeUint32Field_length_le 1 preKeyId
-  have hf2 := encodeBytesField_some_length_le 2 (ecKey ek)
-  have hf3 := encodeBytesField_some_length_le 3 (ecKey ik)
-  have hf4 := encodeBytesField_some_length_le 4 msg
-  have hf5 := encodeUint32Field_length_le 5 (some regId)
-  have hf6 := encodeUint32Field_length_le 6 (some spkId)
-  have hf7 := encodeUint32Field_length_le 7 (some kpkId)
-  have hf8 := encodeBytesField_some_length_le 8 (kyberKey ct)
-  simp only [ecKey, kyberKey, List.length_cons] at hf2 hf3 hf8 ⊢; omega
+  have := hu 1 preKeyId; have := hb 2 (ecKey ek); have := hb 3 (ecKey ik); have := hb 4 msg
+  have := hu 5 (some regId); have := hu 6 (some spkId); have := hu 7 (some kpkId); have := hb 8 (kyberKey ct)
+  simp only [ecKey, kyberKey, List.length_cons] at *; omega
 
 abbrev StdinBoundedP3 (c : CliCall) : Prop :=
   match c.cmd with
@@ -85,22 +73,21 @@ abbrev StdinBoundedP3 (c : CliCall) : Prop :=
     (∀ q, parsePreKeyWire c.stdin = some q → q.message.length + 2048 < 2 ^ 32) ∧
     (∀ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
       ik.length = 32 → ek.length = 32 → ct.length = 1568 →
-      c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg →
-      msg.length + 2048 < 2 ^ 32)
+      c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg → msg.length + 2048 < 2 ^ 32)
 
 /-- `StdinBounded` unconditionally implies the `.recv` payload-only bound predicate. -/
-theorem stdinBounded_imp_p3 : ∀ c, StdinBounded c → StdinBoundedP3 c := by
-  intro c h; unfold StdinBounded at h; unfold StdinBoundedP3; cases hc : c.cmd <;> simp only [hc] at h ⊢
+theorem stdinBounded_imp_p3 : ∀ c, StdinBounded c → StdinBoundedP3 c := fun c h => by
+  unfold StdinBounded at h; unfold StdinBoundedP3; cases hc : c.cmd <;> simp only [hc] at h ⊢
   · exact h
   · exact ⟨h.1, h.2.2.1, h.2.2.2⟩
 
-theorem stdinBounded_iff_p3_init : ∀ (c : CliCall) (peer : Address) (dir : String),
-    c.cmd = .init peer dir → (StdinBounded c ↔ StdinBoundedP3 c) := by
-  intro c _ _ hc; simp [StdinBounded, StdinBoundedP3, hc]
+theorem stdinBounded_iff_p3_init (c : CliCall) (peer : Address) (dir : String)
+    (hc : c.cmd = .init peer dir) : StdinBounded c ↔ StdinBoundedP3 c := by
+  simp [StdinBounded, StdinBoundedP3, hc]
 
-theorem stdinBounded_iff_p3_send : ∀ (c : CliCall) (peer : Address),
-    c.cmd = .send peer → (StdinBounded c ↔ StdinBoundedP3 c) := by
-  intro c _ hc; simp [StdinBounded, StdinBoundedP3, hc]
+theorem stdinBounded_iff_p3_send (c : CliCall) (peer : Address)
+    (hc : c.cmd = .send peer) : StdinBounded c ↔ StdinBoundedP3 c := by
+  simp [StdinBounded, StdinBoundedP3, hc]
 
 /-- Equivalence of `StdinBounded` and the payload-only bound predicate on `.init`, `.send`,
 and whisper or canonical pre-key `.recv` calls. -/
@@ -112,17 +99,16 @@ theorem stdinBounded_iff_p3 : ∀ c,
       (∃ (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes),
         ik.length = 32 ∧ ek.length = 32 ∧ ct.length = 1568 ∧
         c.stdin = preKeyWire preKeyId spkId kpkId regId (ecKey ik) ek ct msg)) →
-    (StdinBounded c ↔ StdinBoundedP3 c) := by
-  intro c; unfold StdinBounded StdinBoundedP3; cases c.cmd with
+    (StdinBounded c ↔ StdinBoundedP3 c) := fun c => by
+  unfold StdinBounded StdinBoundedP3; cases c.cmd with
   | keygen _ _ | init _ _ | send _ => intro _; exact Iff.rfl
   | recv _ =>
     dsimp only; intro hdom
-    refine ⟨fun h => ⟨h.1, h.2.2.1, h.2.2.2⟩, fun hp3 => ⟨hp3.1, ?_, hp3.2.1, hp3.2.2⟩⟩
-    intro hnotw
+    refine ⟨fun h => ⟨h.1, h.2.2.1, h.2.2.2⟩, fun hp3 => ⟨hp3.1, fun hnotw => ?_, hp3.2.1, hp3.2.2⟩⟩
     rcases hdom with ⟨body, hst⟩ | ⟨preKeyId, spkId, kpkId, regId, ik, ek, ct, msg, hik, hek, hct, hst⟩
     · exact absurd (by simp [hst]) hnotw
-    · have hmsg := hp3.2.2 preKeyId spkId kpkId regId ik ek ct msg hik hek hct hst
-      have hwire := preKeyWire_typed_length_le preKeyId spkId kpkId regId ik ek ct msg hik hek hct
+    · have := hp3.2.2 preKeyId spkId kpkId regId ik ek ct msg hik hek hct hst
+      have := preKeyWire_typed_length_le preKeyId spkId kpkId regId ik ek ct msg hik hek hct
       rw [hst]; omega
 
 end Symbolic.Proofs.Tests.Refinement.Cli.ParStdinIff

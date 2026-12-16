@@ -11,15 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Compile.Guard  -- proof-setup: allow-public-import
 
-/-!
-# The answer guard is invisible to a stateful challenger answering inside `A` on an invariant
-
-Untrusted. `Guard.AnswersInS` asks for answers inside `A` from *every* state. Real challengers
-(e.g. the PQXDH `KeyInd` oracles) only answer inside a length predicate from *reachable* states,
-characterised by an invariant `Inv` that coin queries and wire queries preserve. Under
-`AnswersInSInv impl A Inv`, the guarded run simulates, from every `Inv` state, to `some <$>` the
-unguarded run (`simulateQ_ansGuard_run_inv`), and `guardRun` disappears (`simulateQ_guardRun_inv`).
--/
+/-! # Answer-guard invisibility on an invariant (`GuardInv`) -/
 
 public section
 
@@ -27,9 +19,8 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.GuardInv
 
-open _root_.ReductionDsl (Sig Ops Comp Iface Ty Env)
-open Computational.Proofs.WordRAM.Compile.Interface (wireSpec wireEval AnsPred ansGuard guardRun
-  wireEvalA)
+open _root_.ReductionDsl (Sig Iface)
+open Interface (wireSpec AnsPred ansGuard)
 open OracleComp OracleSpec
 
 variable {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -37,14 +28,11 @@ variable {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   (impl : QueryImpl (unifSpec + wireSpec I) (StateT σ (OracleComp spec'))) (A : AnsPred I)
   (Inv : σ → Prop)
 
-/-- From every `Inv` state, coin queries preserve `Inv`, and wire queries answer inside `A` and
-preserve `Inv`. -/
 @[expose] def AnswersInSInv : Prop :=
   (∀ (u : unifSpec.Domain) (s : σ), Inv s → ∀ p ∈ support ((impl (.inl u)).run s), Inv p.2) ∧
   (∀ (g : I.Tag) (x : (I.dom g).denote) (s : σ), Inv s →
     ∀ p ∈ support ((impl (.inr ⟨g, x⟩)).run s), A g x p.1 ∧ Inv p.2)
 
-/-- **The guard is invisible** to a stateful implementation answering inside `A` on `Inv`. -/
 theorem simulateQ_ansGuard_run_inv (hA : AnswersInSInv impl A Inv) {α : Type}
     (oa : OracleComp (unifSpec + wireSpec I) α) (s : σ) (hs : Inv s) :
     (simulateQ impl (simulateQ (ansGuard I A) oa).run).run s =
@@ -52,29 +40,12 @@ theorem simulateQ_ansGuard_run_inv (hA : AnswersInSInv impl A Inv) {α : Type}
   induction oa using OracleComp.inductionOn generalizing s with
   | pure a => simp
   | query_bind t mx ih =>
+    simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
     rcases t with u | ⟨g, x⟩
-    · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
-      simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
-      refine bind_congr_of_forall_mem_support _ fun p hp => ?_
-      simp [ih _ _ (hA.1 u s hs p hp)]
-    · simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query]
-      simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
-      refine bind_congr_of_forall_mem_support _ fun p hp => ?_
-      have h := hA.2 g x s hs p hp
-      simp [h.1, ih _ _ h.2]
-
-/-- A guarded run of an `Option`-valued computation simulates, from every `Inv` state, to the
-computation itself. -/
-theorem simulateQ_guardRun_inv (hA : AnswersInSInv impl A Inv) {α : Type}
-    (oa : OracleComp (unifSpec + wireSpec I) (Option α)) (s : σ) (hs : Inv s) :
-    (simulateQ impl (guardRun I A oa)).run s = (simulateQ impl oa).run s := by
-  simp [guardRun, simulateQ_ansGuard_run_inv impl A Inv hA _ s hs]
-
-/-- Guarded wire semantics simulates, from every `Inv` state, to `some <$>` the wire semantics. -/
-theorem simulateQ_wireEvalA_inv (hA : AnswersInSInv impl A Inv) {O : Ops S}
-    {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t) (ρ : Env Γ) (s : σ) (hs : Inv s) :
-    (simulateQ impl (wireEvalA I A cm ρ)).run s =
-      (fun p => (some p.1, p.2)) <$> (simulateQ impl (wireEval cm ρ)).run s :=
-  simulateQ_ansGuard_run_inv impl A Inv hA _ s hs
+    · simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+      refine bind_congr_of_forall_mem_support _ fun p hp => by simp [ih _ _ (hA.1 u s hs p hp)]
+    · simp [ansGuard, OptionT.run_bind, Option.elimM, OptionT.run_lift]
+      refine bind_congr_of_forall_mem_support _ fun p hp => by
+        have h := hA.2 g x s hs p hp; simp [h.1, ih _ _ h.2]
 
 end Computational.Proofs.WordRAM.Compile.GuardInv

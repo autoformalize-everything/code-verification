@@ -9,7 +9,12 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXBase  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonMFOps  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.DynSites  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCoreKReach  -- proof-setup: allow-public-import
+public import Computational.Specifications.MainSecurity.RAMCore  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.RoBothAvlReach  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCanonDomShort  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.GsuppFits
@@ -45,81 +50,21 @@ open _root_.SignalPqxdh.Costed (pqPrfMkIface)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp wireEval)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD dynX)
 open Computational.Proofs.WordRAM.Compile.PqAuthMFTable (pqAuthEMF)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI reSampC)
 open Computational.Proofs.WordRAM.Native.PqAnsBridge (pqPrfMkAnsBridge)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (pqBaseSampFn)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (authAnsCap)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG (auPrfMkCapG nativeAnsAG)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXBase (auMkAns auMkTightSiteD)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqQuerySerG (auPrfMkCapG)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlHeightCap)
 
-/-! ## §1. Raw (pre-`reSampC`) site table and the `reSampC` transfer -/
+/-! ## §1. Raw (pre-`reSampC`) site table -/
 
-/-- Native per-tag answer guard on raw `pqPrfMkIface`. -/
-@[expose] def auMkRawAns : AnsPred pqPrfMkIface :=
-  nativeAnsAG pqPrfMkAnsBridge (auPrfMkCapG authAnsCap)
-
-/-- Raw query weight (identical to `auMkBitsQ`). -/
+/-- Raw query weight. -/
 @[expose] def auMkRawBitsQ (w : ℕ) (g : pqPrfMkIface.Tag) (x : (pqPrfMkIface.dom g).denote) : ℕ :=
   49 * (BitCodec.encode (pqPrfMkAnsBridge.toQ g x)).length + 68 * auPrfMkCapG authAnsCap g + w + 14306
 
 /-- Raw tight site table: exact `(pqAuthEMF w).opX`, samplers `6`, queries `auMkRawBitsQ`. -/
 @[expose] def auMkRawTightSiteD (w : ℕ) : SiteD pqAtomicOps pqPrfMkIface :=
   ⟨(pqAuthEMF w).opX, fun _ _ => 6, auMkRawBitsQ w⟩
-
-theorem gsupp_reSampC_auMk {w : ℕ} (hw0 : 0 < w) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqPrfMkIface Γ t) (ρ : Env Γ) :
-    gsupp (reSampI pqPrfMkIface (pqBaseSampFn w hw0)) (auMkAns w hw0)
-        (wireEval (reSampC (pqBaseSampFn w hw0) c) ρ) =
-      gsupp pqPrfMkIface auMkRawAns (wireEval c ρ) :=
-  Computational.Proofs.WordRAM.Form1.Pqxdh.RoBothAvlReach.gsupp_reSampC_eq (pqBaseSampFn w hw0)
-    (fun s x => Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCanonDomShort.pqBaseSampFn_support_eq
-      w hw0 s x) auMkRawAns c ρ
-
-/-- **`reSampC` transfer of the run-local site sum.** -/
-theorem dynX_reSampC_eq {w : ℕ} (hw0 : 0 < w) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps pqPrfMkIface Γ t) (ρ : Env Γ) :
-    dynX (auMkAns w hw0) (auMkTightSiteD w hw0) (reSampC (pqBaseSampFn w hw0) c) ρ =
-      dynX auMkRawAns (auMkRawTightSiteD w) c ρ := by
-  have hf : (auMkTightSiteD w hw0).f = (auMkRawTightSiteD w).f := rfl
-  induction c with
-  | ret e => rfl
-  | bind c k ihc ihk =>
-    simp only [reSampC, dynX] at *
-    rw [ihc, gsupp_reSampC_auMk hw0 c ρ]
-    simp only [ihk]
-  | ite b c d ihc ihd => simp only [reSampC, dynX, ihc, ihd, hf]
-  | caseOpt e n s ihn ihs =>
-    simp only [reSampC, dynX, hf]
-    cases e.eval ρ <;> simp [ihn, ihs]
-  | caseSum e l r ihl ihr =>
-    simp only [reSampC, dynX, hf]
-    cases e.eval ρ <;> simp [ihl, ihr]
-  | sample s e => rfl
-  | query g e => rfl
-  | iter n e body ih =>
-    have hS : ∀ k, gsupp (reSampI pqPrfMkIface (pqBaseSampFn w hw0)) (auMkAns w hw0)
-        (iterM (fun a => wireEval (reSampC (pqBaseSampFn w hw0) body) (.cons a ρ)) k (e.eval ρ)) =
-        gsupp pqPrfMkIface auMkRawAns (iterM (fun a => wireEval body (.cons a ρ)) k (e.eval ρ)) :=
-      fun k => by
-        have h := gsupp_reSampC_auMk hw0 (Comp.iter k e body) ρ
-        simpa only [reSampC, wireEval] using h
-    simp only [reSampC, dynX, hf, hS, ih]
-  | findM K l p ih => simp only [reSampC, dynX, ih, hf]
-  | anyM K l p ih => simp only [reSampC, dynX, ih, hf]
-  | mapM K l f ih => simp only [reSampC, dynX, ih, hf]
-  | consumeFirstM K l p mk ih => simp only [reSampC, dynX, ih, hf]
-  | foldM K l z f ih =>
-    have hS : ∀ k, gsupp (reSampI pqPrfMkIface (pqBaseSampFn w hw0)) (auMkAns w hw0)
-        (foldML (fun x acc => wireEval (reSampC (pqBaseSampFn w hw0) f) (.cons x (.cons acc ρ)))
-          (z.eval ρ) ((l.eval ρ).take k)) =
-        gsupp pqPrfMkIface auMkRawAns (foldML (fun x acc => wireEval f (.cons x (.cons acc ρ)))
-          (z.eval ρ) ((l.eval ρ).take k)) :=
-      fun k => by
-        have h := gsupp_reSampC_auMk hw0 (Comp.foldM k l z f) ρ
-        simpa only [reSampC, wireEval] using h
-    simp only [reSampC, dynX, hf, hS, ih]
 
 /-! ## §2. Shapes, fuel polynomials and cap tags -/
 

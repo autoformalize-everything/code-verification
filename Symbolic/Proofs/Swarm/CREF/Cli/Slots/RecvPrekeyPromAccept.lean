@@ -13,19 +13,18 @@ public import Symbolic.Proofs.Swarm.CREF.Cli.Slots.RecvPrekeyPromModel -- proof-
 public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.AcceptCliPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.SlotPure
+import Symbolic.Proofs.Swarm.CREF.RecvPrekeyProm.HxplG2W.BranchesPure
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessionApi
 public import Symbolic.Proofs.SpecLemmas.CliPureBytes -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.ExternInterpretation
 public import Symbolic.Specifications.Concrete.MachineEvents
 public import Symbolic.Specifications.Refinement.Concretization
 public import Symbolic.Specifications.Refinement.ModelTraces
-public import Symbolic.Proofs.Swarm.CREF.OpkRelC -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Refinement.Composed.Cli.OldShape -- proof-setup: allow-public-import
 public import Symbolic.Proofs.SpecLemmas.Refinement.Composed.MatchedPrefix -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.PureCRel -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredModelTraces -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredStatementDefs
+public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptHypsPure
 public import Symbolic.Proofs.Swarm.CREF.Cli.RetiredTraceExplanation -- proof-setup: allow-public-import
 public import Symbolic.Specifications.Concrete.SessionRecord
 public import Symbolic.Proofs.LegacyFromInit.Statement

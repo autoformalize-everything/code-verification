@@ -62,10 +62,18 @@ theorem groupStride_mmap {lastIdx mapPages : Nat} :
   unfold groupStride MMAP_SC
   simp
 
-/-- Maximum initial physical-memory pool (`120 GiB`) under which `meta_alloc_shift` can never
-    reach `24` (`33,554,406` `meta_area` pages `> 127.99 GiB`). Note `LineCountStdinBudget` for
-    `L ≤ 10 GiB` is `≤ 80.01 GiB < 120 GiB`. -/
-def MAX_HEAP_PHYS_INIT : Nat := 120 * (2 ^ 30)
+private theorem sizeClassUnits_ge28_fin (i : Fin 48) (h28 : 28 ≤ i.val) :
+    292 ≤ sizeClassUnits i.val := by
+  revert i h28; decide
+
+theorem sizeClassUnits_ge_of_ge28 {sc : Nat} (hsc : sc < 48) (h28 : 28 ≤ sc) :
+    292 ≤ sizeClassUnits sc :=
+  sizeClassUnits_ge28_fin ⟨sc, hsc⟩ h28
+
+/-- Maximum initial physical-memory pool (`2 ^ 96` B), strictly above the `2 ^ 95` B pigeonhole
+    upper bound on total physical memory used by any valid `MallocngStateInv` state so OOM-mode
+    replenishment always has `≥ 2 ^ 95` B of headroom. -/
+def MAX_HEAP_PHYS_INIT : Nat := 2 ^ 96
 
 /-- Maximum single-allocation request bound (`20 GiB`), well within `mallocMaxReq` and `2^36` `mmap`
     page-length bounds while covering `LineCountCli`'s `Vec` doubling up to `20 GiB`. -/
@@ -647,7 +655,7 @@ def GroupWf (st : MallocngState) (g : GroupDesc) : Prop :=
     | .userAlloc aid req off =>
         bitSet = false ∧
         aid < st.nextAllocId ∧
-        off ≤ 255 ∧
+        ((g.sc = MMAP_SC → off ≤ 255) ∧ (g.sc < 48 → off < sizeClassUnits g.sc)) ∧
         16 * off + req + 4 ≤ g.stride ∧
         (MMAP_THRESHOLD ≤ req → g.sc = MMAP_SC) ∧
         (g.sc = MMAP_SC → (g.mapPages * 4096) - (16 + 16 * off + req + 4) < 4096)
@@ -665,10 +673,38 @@ def GroupWf (st : MallocngState) (g : GroupDesc) : Prop :=
           cg.groupAddr = g.slotAddr idx + BitVec.ofNat 64 (16 * off) ∧
           preq = cg.nestedBytes)
 
+/-- Any slotted `.userAlloc` (`g.sc < 48`) fitting in `g.stride` with `off ≤ 258` (covering both
+    `malloc` cycling `off ≤ 255` and `aligned_alloc` `+16/+32/+48` shifts) satisfies `GroupWf`'s
+    `off < sizeClassUnits g.sc` bound. -/
+theorem userAlloc_off_lt_units_of_le258 {g : GroupDesc} {req off : Nat}
+    (hsc : g.sc < 48)
+    (hlast0_sc : g.lastIdx = 0 → 0 < g.mapPages → 28 ≤ g.sc ∨ (g.sc = 27 ∧ g.mapPages = 1))
+    (hoff : off ≤ 258)
+    (hfit : 16 * off + req + 4 ≤ g.stride) :
+    off < sizeClassUnits g.sc := by
+  by_cases hc : g.lastIdx = 0 ∧ 0 < g.mapPages
+  · obtain ⟨hlast0, hmp⟩ := hc
+    rcases hlast0_sc hlast0 hmp with h28 | ⟨hsc27, hmp1⟩
+    · have hu := sizeClassUnits_ge_of_ge28 hsc h28
+      omega
+    · have hu27 : sizeClassUnits 27 = 255 := by decide
+      have hstr27 : g.stride = 4080 := by
+        unfold GroupDesc.stride groupStride
+        simp [hsc27, hlast0, hmp1]
+      rw [hsc27, hu27]
+      omega
+  · have hor : g.lastIdx ≠ 0 ∨ g.mapPages = 0 := by omega
+    have hstr_eq : g.stride = sizeClassStride g.sc := by
+      unfold GroupDesc.stride
+      exact groupStride_multi_slot hsc hor
+    have hfit' : 16 * off + req + 4 ≤ sizeClassUnits g.sc * 16 := by
+      simpa [hstr_eq, sizeClassStride, UNIT] using hfit
+    omega
+
 /-- Pure state invariant of `mallocng` across all 9 functions:
     - fixed table lengths (`usageByClass = 48`, `unmapSeq = 32`, `bounces = 32`, `activeRings = 48`),
-    - `initDone ≤ 1`, `mmapCounter < 2^32`, `metaAllocShift ≤ 23` (enforced by physical-memory
-      conservation `≤ 120 GiB`),
+    - `initDone ≤ 1`, `mmapCounter < 2^32`, `metaAllocShift ≤ 35` (so `4096 * 2 ^ metaAllocShift
+      ≤ 2 ^ 47 ≤ PURE_USER_VA_LIMIT`),
     - `freeMetaRing` is a duplicate-free ring of valid `40`-byte `meta` slots disjoint from live
       groups and uncarved `availMeta` tail,
     - `activeRings[sc]` (`sc < 48`) is a duplicate-free ring of `sc`-groups where **every non-head
@@ -679,7 +715,7 @@ def MallocngStateInv (st : MallocngState) : Prop :=
   st.initDone ≤ 1 ∧
   st.mmapCounter < 2 ^ 32 ∧
   st.availMetaCount ≤ META_AREA_NSLOTS ∧
-  st.metaAllocShift ≤ 24 ∧
+  st.metaAllocShift ≤ 35 ∧
   st.usageByClass.length = 48 ∧
   st.unmapSeq.length = 32 ∧
   st.bounces.length = 32 ∧
@@ -754,8 +790,8 @@ def MallocngStateInv (st : MallocngState) : Prop :=
       (g.sc ≥ 48 ∨ ∀ (hsc : g.sc < st.activeRings.length), g.groupId ∉ st.activeRings[g.sc]'hsc) →
         g.prevMeta = 0#64 ∧ g.nextMeta = 0#64 ∧
         (g.sc < 48 → g.availMask = 0#32 ∧ g.freedMask = 0#32)) ∧
-  -- Physical-memory conservation ensuring `metaAllocShift` never reaches `24` when `availMetaAreas = 0`,
-  -- bundled with the 3 group consolidation invariants in the 32nd conjunct:
+  -- Physical-memory conservation (`≤ MAX_HEAP_PHYS_INIT`),
+  -- bundled with `shift_area_lb` and the 3 group consolidation invariants in the 32nd conjunct:
   4096 * st.metaAreas.length +
     (st.groups.map GroupDesc.physBytes).sum ≤ MAX_HEAP_PHYS_INIT ∧
   ((0 < st.metaAllocShift →
@@ -822,6 +858,196 @@ theorem MallocngStateInv_init {brk0 : BitVec 64}
   · exact ⟨List.nodup_nil, fun _ hg => nomatch hg⟩
   · simp
   · exact ⟨fun h => by omega, by simp, by simp, by simp⟩
+
+/-! ## 5. Pure Pigeonhole Upper Bounds on `metaAreas`, `groups`, & Used Physical Memory -/
+
+private theorem nodup_len_le_of_sub {α : Type} [DecidableEq α] :
+    ∀ {xs ys : List α}, xs.Nodup → (∀ x ∈ xs, x ∈ ys) → xs.length ≤ ys.length
+  | [], _, _, _ => Nat.zero_le _
+  | x :: xs, ys, hnd, hsub => by
+    obtain ⟨hx_not, hnd_xs⟩ := List.nodup_cons.mp hnd
+    obtain ⟨l1, l2, rfl⟩ := List.append_of_mem (hsub x List.mem_cons_self)
+    have hsub' : ∀ z ∈ xs, z ∈ l1 ++ l2 := fun z hz => by
+      have hm := hsub z (List.mem_cons_of_mem x hz)
+      simp only [List.mem_append, List.mem_cons] at hm ⊢
+      rcases hm with h1 | rfl | h2
+      · exact Or.inl h1
+      · exact False.elim (hx_not hz)
+      · exact Or.inr h2
+    have ih := nodup_len_le_of_sub hnd_xs hsub'
+    simp only [List.length_cons, List.length_append] at ih ⊢
+    omega
+
+private theorem nodup_nat_length_le :
+    ∀ {N : Nat} {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, x < N) → xs.length ≤ N
+  | 0, [], _, _ => Nat.le_refl 0
+  | 0, x :: _, _, hlt => absurd (hlt x List.mem_cons_self) (Nat.not_lt_zero x)
+  | n + 1, xs, hnd, hlt => by
+    by_cases hmem : n ∈ xs
+    · obtain ⟨l1, l2, rfl⟩ := List.append_of_mem hmem
+      have hnd' : (l1 ++ l2).Nodup := by
+        rw [List.nodup_append] at hnd ⊢
+        obtain ⟨h1, h2c, hdisj⟩ := hnd
+        obtain ⟨_, h2⟩ := List.nodup_cons.mp h2c
+        exact ⟨h1, h2, fun a ha b hb => hdisj a ha b (List.mem_cons_of_mem n hb)⟩
+      have hlt' : ∀ x ∈ l1 ++ l2, x < n := by
+        intro x hx
+        have hne : x ≠ n := by
+          intro rfl
+          rw [List.nodup_append] at hnd
+          obtain ⟨_, h2c, hdisj⟩ := hnd
+          obtain ⟨hnot2, _⟩ := List.nodup_cons.mp h2c
+          rcases List.mem_append.mp hx with h1 | h2
+          · exact hdisj x h1 x List.mem_cons_self rfl
+          · exact hnot2 h2
+        have hx' : x ∈ l1 ++ n :: l2 := by
+          rcases List.mem_append.mp hx with h1 | h2
+          · exact List.mem_append_left _ h1
+          · exact List.mem_append_right _ (List.mem_cons_of_mem n h2)
+        have := hlt x hx'
+        omega
+      have ih := nodup_nat_length_le hnd' hlt'
+      simp only [List.length_append, List.length_cons] at ih ⊢
+      omega
+    · have hlt' : ∀ x ∈ xs, x < n := fun x hx => by
+        have hne : x ≠ n := fun heq => hmem (heq ▸ hx)
+        have := hlt x hx
+        omega
+      have ih := nodup_nat_length_le hnd hlt'
+      omega
+
+private theorem nodup_map_div4096 :
+    ∀ {xs : List (BitVec 64)},
+      xs.Nodup → (∀ b ∈ xs, b.toNat % 4096 = 0) →
+      (xs.map (fun b => b.toNat / 4096)).Nodup
+  | [], _, _ => List.nodup_nil
+  | b :: rest, hnd, hpg => by
+    obtain ⟨hb_not, hnd_r⟩ := List.nodup_cons.mp hnd
+    have hb_pg := hpg b List.mem_cons_self
+    have hr_pg := fun x hx => hpg x (List.mem_cons_of_mem b hx)
+    refine List.nodup_cons.mpr ⟨?_, nodup_map_div4096 hnd_r hr_pg⟩
+    intro hmem
+    obtain ⟨b2, hb2_mem, hb2_eq⟩ := List.mem_map.mp hmem
+    dsimp only at hb2_eq
+    have hb2_pg := hr_pg b2 hb2_mem
+    have heq : b2 = b := BitVec.eq_of_toNat_eq (by omega)
+    exact hb_not (heq ▸ hb2_mem)
+
+private theorem sum_physBytes_le_mul {gs : List GroupDesc} {B : Nat}
+    (hall : ∀ g ∈ gs, g.physBytes ≤ B) :
+    (gs.map GroupDesc.physBytes).sum ≤ gs.length * B := by
+  induction gs with
+  | nil => simp
+  | cons g rest ih =>
+    have hg := hall g List.mem_cons_self
+    have hrest := ih (fun x hx => hall x (List.mem_cons_of_mem g hx))
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+    omega
+
+/-- Pigeonhole bound on `st.metaAreas`: every `meta_area` has a distinct `4096`-aligned base in
+    `[0, 2^48)`, so at most `2^36` `meta_area` pages can exist in any valid `MallocngStateInv`
+    state. -/
+theorem MallocngStateInv.metaAreas_length_le {st : MallocngState} (hinv : MallocngStateInv st) :
+    st.metaAreas.length ≤ 2 ^ 36 := by
+  have hma_nd := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hma_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hpg : ∀ b ∈ st.metaAreas.map MetaAreaDesc.base, b.toNat % 4096 = 0 := by
+    intro b hb
+    obtain ⟨ma, hma, rfl⟩ := List.mem_map.mp hb
+    exact (hma_wf ma hma).2.1
+  have hnd_idx : ((st.metaAreas.map MetaAreaDesc.base).map (fun b => b.toNat / 4096)).Nodup :=
+    nodup_map_div4096 hma_nd hpg
+  have hlt : ∀ idx ∈ (st.metaAreas.map MetaAreaDesc.base).map (fun b => b.toNat / 4096),
+      idx < 2 ^ 36 := by
+    intro idx hidx
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hidx
+    obtain ⟨ma, hma, rfl⟩ := List.mem_map.mp hb
+    have hlim := (hma_wf ma hma).2.2.2.1
+    unfold PURE_USER_VA_LIMIT at hlim
+    omega
+  have hle := nodup_nat_length_le hnd_idx hlt
+  simpa [List.length_map] using hle
+
+/-- Pigeonhole bound on `st.groups` in terms of `st.metaAreas`: each group holds a distinct
+    `metaAddr` carved from one of the `101` slots of some `ma ∈ st.metaAreas`. -/
+theorem MallocngStateInv.groups_length_le_areas {st : MallocngState} (hinv : MallocngStateInv st) :
+    st.groups.length ≤ 101 * st.metaAreas.length := by
+  have hma_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hgma_nd := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hg_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  let allSlots : List (BitVec 64) :=
+    st.metaAreas.flatMap fun ma =>
+      (List.range META_AREA_NSLOTS).map fun k => ma.base + BitVec.ofNat 64 (24 + 40 * k)
+  have hall_len : allSlots.length = 101 * st.metaAreas.length := by
+    dsimp only [allSlots]
+    induction st.metaAreas with
+    | nil => rfl
+    | cons ma rest ih =>
+      simp only [List.flatMap_cons, List.length_append, List.length_map, List.length_range,
+        List.length_cons, ih]
+      have : META_AREA_NSLOTS = 101 := rfl
+      omega
+  have hsub : ∀ m ∈ st.groups.map GroupDesc.metaAddr, m ∈ allSlots := by
+    intro m hm
+    obtain ⟨g, hg_mem, rfl⟩ := List.mem_map.mp hm
+    obtain ⟨_, _, ⟨ma, hma_mem, k, hk_lt, hm_eq⟩, _⟩ := hg_wf g hg_mem
+    have hk101 : k < META_AREA_NSLOTS := Nat.lt_of_lt_of_le hk_lt (hma_wf ma hma_mem).2.2.2.2
+    exact List.mem_flatMap.mpr ⟨ma, hma_mem,
+      List.mem_map.mpr ⟨k, List.mem_range.mpr hk101, hm_eq.symm⟩⟩
+  have hle := nodup_len_le_of_sub hgma_nd hsub
+  simpa [hall_len] using hle
+
+/-- Absolute pigeonhole bound on `st.groups`: at most `101 * 2^36` live groups can exist in any
+    valid `MallocngStateInv` state. -/
+theorem MallocngStateInv.groups_length_le {st : MallocngState} (hinv : MallocngStateInv st) :
+    st.groups.length ≤ 101 * 2 ^ 36 := by
+  have h1 := hinv.groups_length_le_areas
+  have h2 := hinv.metaAreas_length_le
+  omega
+
+/-- Pure pigeonhole upper bound on total physical memory accounted to `st` (matching `Inv.lean`):
+    at most `2^48` B in `metaAreas` plus at most `(101 * 2^36) * 2^48 = 101 * 2^84` B in groups,
+    strictly below `2^95` B (leaving `≥ 2^95` B headroom below `MAX_HEAP_PHYS_INIT = 2^96`). -/
+theorem MallocngStateInv.used_physBytes_le {st : MallocngState} (hinv : MallocngStateInv st) :
+    4096 * st.metaAreas.length + (st.groups.map GroupDesc.physBytes).sum ≤ 2 ^ 95 := by
+  have hma := hinv.metaAreas_length_le
+  have hgr := hinv.groups_length_le
+  have hg_wf := hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hpb_each : ∀ g ∈ st.groups, g.physBytes ≤ PURE_USER_VA_LIMIT := by
+    intro g hg
+    unfold GroupDesc.physBytes
+    by_cases hmp : 0 < g.mapPages
+    · have hlim := (hg_wf g hg).2.2.2.2.2.2.2.2.2.2.2.1 hmp
+      omega
+    · have h0 : g.mapPages = 0 := by omega
+      rw [h0]; simp
+  have hsum_le : (st.groups.map GroupDesc.physBytes).sum ≤ st.groups.length * PURE_USER_VA_LIMIT :=
+    sum_physBytes_le_mul hpb_each
+  have hgr_mul : st.groups.length * PURE_USER_VA_LIMIT ≤ (101 * 2 ^ 36) * PURE_USER_VA_LIMIT :=
+    Nat.mul_le_mul_right PURE_USER_VA_LIMIT hgr
+  unfold PURE_USER_VA_LIMIT at hsum_le hgr_mul
+  omega
+
+/-- `MAX_HEAP_PHYS_INIT` (`2 ^ 96`) always retains at least `2 ^ 95` B of physical-memory headroom
+    above any valid `MallocngStateInv` state's accounted usage. -/
+theorem MallocngStateInv.used_physBytes_headroom {st : MallocngState} (hinv : MallocngStateInv st) :
+    4096 * st.metaAreas.length + (st.groups.map GroupDesc.physBytes).sum + 2 ^ 95 ≤
+      MAX_HEAP_PHYS_INIT := by
+  have hused := hinv.used_physBytes_le
+  unfold MAX_HEAP_PHYS_INIT
+  omega
+
+/-- `st.brkCur.toNat + 4096` never wraps `2 ^ 64` under `MallocngStateInv`, decoupled from
+    `MAX_HEAP_PHYS_INIT` via `metaAreas_length_le`. -/
+theorem MallocngStateInv.brkCur_add_4096_lt_pow64 {st : MallocngState} (hinv : MallocngStateInv st) :
+    st.brkCur.toNat + 4096 < 2 ^ 64 := by
+  have hbrk_lim40 : st.brkStart.toNat + 2 ^ 40 ≤ PURE_USER_VA_LIMIT :=
+    hinv.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hbrk_le : st.brkCur.toNat ≤ st.brkStart.toNat + 8192 + 4096 * st.metaAreas.length :=
+    hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hma := hinv.metaAreas_length_le
+  unfold PURE_USER_VA_LIMIT at hbrk_lim40
+  omega
 
 end VerifiedLibraries.Mallocng.Pure
 end

@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalSimShallow -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.CryptoGames.Ratchet.CreateChainProofDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.RatchetDefs
 public import Computational.Proofs.CryptoGames.SM.GameProofDefs
 
 /-!

@@ -147,41 +147,41 @@ private theorem coinsFile_cliFilePath (c : HwBytes) :
   rcases List.mem_singleton.mp hx with rfl
   exact of_decide_eq_true h
 
-private theorem hb1_checks :
-    (let st := hbAlice1
-     checkPartyWF compP0 st &&
-     st.session.isSome &&
-     (["send", "5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6.1"] ==
-       (pqSendInputsFast compP0 st ssC1Pt hbCoins1Vec).argv) &&
-     checkSendEq st ssC1Pt hbCoins1Vec) = true := by
+private theorem hbAlice1_wf : checkPartyWF compP0 hbAlice1 = true := by rfl_kernel
+private theorem hbAlice1_isSome : hbAlice1.session.isSome = true := by rfl_kernel
+private theorem hbAlice1_keys : checkPartyKeysInTable hbAlice1 = true := by rfl_kernel
+private theorem hbAlice1_argv :
+    ["send", "5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6.1"] =
+      (pqSendInputsFast compP0 hbAlice1 ssC1Pt hbCoins1Vec).argv := by
   rfl_kernel
+private theorem hb1_send_eq : checkSendEq hbAlice1 ssC1Pt hbCoins1Vec = true := by rfl_kernel
 
-theorem sha256AgreesOnInput_hbInp1 {files0 : List (String × HwBytes)}
+private theorem hbInp1_inputsEquiv {files0 : List (String × HwBytes)}
     (hValid0 : ValidCall0Files files0 = true) :
-    Sha256AgreesOnInput compHooks0 (hbInp1 files0) := by
-  rw [← compHooks0_eq]
-  have hchk := hb1_checks
-  dsimp only at hchk
-  simp only [Bool.and_eq_true, beq_iff_eq] at hchk
+    InputsEquiv (hbInp1 files0) (pqSendInputs compP0 hbAlice1 ssC1Pt hbCoins1Vec) := by
   have hf_inp : (hbInp1 files0).files = scrubList files0 ++ [(coinsFile, ssC1Coins)] :=
     congrArg (scrubList files0 ++ ·) (by rfl_kernel : ssCall1.extra = [(coinsFile, ssC1Coins)])
   have hf_eq : (pqSendInputsFast compP0 hbAlice1 ssC1Pt hbCoins1Vec).files =
       hbAlice1Files ++ [(coinsFile, ssC1Coins)] :=
     congrArg₂ List.append (encodeDirFast_eq_ps compP0 hbAlice1)
       (congrArg (fun c => [(coinsFile, c)]) (by rfl_kernel : hbCoins1Vec.toList = ssC1Coins))
-  have heq : InputsEquiv (hbInp1 files0) (pqSendInputs compP0 hbAlice1 ssC1Pt hbCoins1Vec) :=
-    inputsEquiv_of_eq (pqSendInputs_eq_fast compP0 hbAlice1 ssC1Pt hbCoins1Vec)
-      ⟨hchk.1.2, rfl, rfl, fun p =>
-        (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_inp).trans
-          ((filesOf_append_eq_of_sameCliEval
-              (validCall0Files_scrub_cliFilePath hValid0)
-              hbAlice1Files_cliFilePath
-              (coinsFile_cliFilePath ssC1Coins)
-              (validCall0Files_sameCliEval hValid0) p).trans
-            (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_eq.symm))⟩
+  exact inputsEquiv_of_eq (pqSendInputs_eq_fast compP0 hbAlice1 ssC1Pt hbCoins1Vec)
+    ⟨hbAlice1_argv, rfl, rfl, fun p =>
+      (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_inp).trans
+        ((filesOf_append_eq_of_sameCliEval
+            (validCall0Files_scrub_cliFilePath hValid0)
+            hbAlice1Files_cliFilePath
+            (coinsFile_cliFilePath ssC1Coins)
+            (validCall0Files_sameCliEval hValid0) p).trans
+          (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_eq.symm))⟩
+
+theorem sha256AgreesOnInput_hbInp1 {files0 : List (String × HwBytes)}
+    (hValid0 : ValidCall0Files files0 = true) :
+    Sha256AgreesOnInput compHooks0 (hbInp1 files0) := by
+  rw [← compHooks0_eq]
   exact sha256AgreesOnInput_of_pqSendInputs
     (st₀ := hbAlice1) (m₀ := ssC1Pt) (r₀ := hbCoins1Vec)
-    hchk.1.1.1 hchk.1.1.2 heq hchk.2
+    hbAlice1_wf hbAlice1_isSome (hbInp1_inputsEquiv hValid0) hb1_send_eq
 
 private def hbBody2 : HwBytes := hbC2Msg.drop 1
 
@@ -220,16 +220,13 @@ theorem realHooksAgreeOnInput_hbInp0 : RealHooksAgreeOnInput compHooks0 hbInp0 :
     (st₀ := hbAlice0) (b₀ := hbBundleFields) (t₀ := hbTape0)
     (by rfl_kernel) rfl (by rfl_kernel) hbInp0_inputsEquiv hb0_init_eq_real
 
-private theorem hb1_real_checks :
-    (let st := hbAlice1
-     checkPartyWF compP0 st &&
-     checkPartyKeysInTable st &&
-     (["send", "5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6.1"] ==
-       (pqSendInputsFast compP0 st ssC1Pt hbCoins1Vec).argv) &&
-     sessionPairOptEqBool
-       (initiateStateFast compP0 hbAlice0.party hbAlice0.me hbBundleFields hbTape0)
-       st.session &&
-     checkSendEqReal st ssC1Pt hbCoins1Vec) = true := by
+private theorem hb1_init_step :
+    sessionPairOptEqBool
+      (initiateStateFast compP0 hbAlice0.party hbAlice0.me hbBundleFields hbTape0)
+      hbAlice1.session = true := by
+  rfl_kernel
+
+private theorem hb1_send_eq_real : checkSendEqReal hbAlice1 ssC1Pt hbCoins1Vec = true := by
   rfl_kernel
 
 private theorem hbAlice1_pending_some :
@@ -240,9 +237,6 @@ theorem realHooksAgreeOnInput_hbInp1 {files0 : List (String × HwBytes)}
     (hValid0 : ValidCall0Files files0 = true) :
     RealHooksAgreeOnInput compHooks0 (hbInp1 files0) := by
   rw [← compHooks0_eq]
-  have hchk := hb1_real_checks
-  dsimp only at hchk
-  simp only [Bool.and_eq_true, beq_iff_eq] at hchk
   have hppkOpt := hbAlice1_pending_some
   cases hs1 : hbAlice1.session with
   | none => rw [hs1] at hppkOpt; nomatch hppkOpt
@@ -251,26 +245,10 @@ theorem realHooksAgreeOnInput_hbInp1 {files0 : List (String × HwBytes)}
     rw [hs1] at hppkOpt
     injection hppkOpt with hppk1
     have hReach1 := reachReal_of_init hb0_init_eq_real hs1
-      (by rfl_kernel : hbAlice1.me = hbAlice0.me) hchk.1.2
-    have hf_inp : (hbInp1 files0).files = scrubList files0 ++ [(coinsFile, ssC1Coins)] :=
-      congrArg (scrubList files0 ++ ·) (by rfl_kernel : ssCall1.extra = [(coinsFile, ssC1Coins)])
-    have hf_eq : (pqSendInputsFast compP0 hbAlice1 ssC1Pt hbCoins1Vec).files =
-        hbAlice1Files ++ [(coinsFile, ssC1Coins)] :=
-      congrArg₂ List.append (encodeDirFast_eq_ps compP0 hbAlice1)
-        (congrArg (fun c => [(coinsFile, c)]) (by rfl_kernel : hbCoins1Vec.toList = ssC1Coins))
-    have heq : InputsEquiv (hbInp1 files0) (pqSendInputs compP0 hbAlice1 ssC1Pt hbCoins1Vec) :=
-      inputsEquiv_of_eq (pqSendInputs_eq_fast compP0 hbAlice1 ssC1Pt hbCoins1Vec)
-        ⟨hchk.1.1.2, rfl, rfl, fun p =>
-          (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_inp).trans
-            ((filesOf_append_eq_of_sameCliEval
-                (validCall0Files_scrub_cliFilePath hValid0)
-                hbAlice1Files_cliFilePath
-                (coinsFile_cliFilePath ssC1Coins)
-                (validCall0Files_sameCliEval hValid0) p).trans
-              (congrArg (fun fs => CryptoVerification.SignalSession.filesOf fs p) hf_eq.symm))⟩
+      (by rfl_kernel : hbAlice1.me = hbAlice0.me) hb1_init_step
     exact realHooksAgreeOnInput_of_pqSendInputs_pending
       (st₀ := hbAlice1) (x₀ := x1) (g₀ := g1) (m₀ := ssC1Pt) (r₀ := hbCoins1Vec)
-      hchk.1.1.1.1 hs1 hppk1 hchk.1.1.1.2 hReach1 heq hchk.2
+      hbAlice1_wf hs1 hppk1 hbAlice1_keys hReach1 (hbInp1_inputsEquiv hValid0) hb1_send_eq_real
 
 theorem realHooksAgreeOnInput_hbInp2 : RealHooksAgreeOnInput compHooks0 hbInp2 := by
   rw [← compHooks0_eq]

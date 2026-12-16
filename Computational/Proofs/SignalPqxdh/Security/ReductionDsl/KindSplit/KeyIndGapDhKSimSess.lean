@@ -1066,7 +1066,7 @@ local macro "init_mid_steps" S:ident "(" hA:term ")" hBSt:ident hOn:ident hC0:id
   refine sim_bindV (liftBase_eval_congr (qKemEncaps_congr (by simp [Expr.eval]))) fun _ => ?_
   refine sim_caseOptV (by simp) ($hA) fun _ => ?_
   refine sim_bindV (liftBase_eval_congr (qX25519Base_congr (by simp))) fun _ => ?_
-  refine sim_letV (by simp [litB_eval, Expr.eval]; try rfl) fun _ => ?_))
+  refine sim_letV (by simp [litB_eval, Expr.eval]; rfl) fun _ => ?_))
 
 local macro "init_patch_steps" S:ident env1:ident hBSt:ident hBSt1:ident hBSt2:ident hOn:ident hC0:ident hLe:ident hSm:ident hPows:ident hB:ident hCtr:ident hInv:ident sm1:ident fgSh1:ident fgFull:ident
     patchR:ident hfgL':ident hfgSh':ident hsmV:ident : tactic => `(tactic| (
@@ -1092,8 +1092,9 @@ local macro "init_patch_steps" S:ident env1:ident hBSt:ident hBSt1:ident hBSt2:i
   refine sim_letV_cond (by simp [optSnd, eCaseOpt, isSomeE, buOpkB, Expr.eval]; try rfl) fun _ _ => ?_
   refine sim_bindV_cond (chooseInitRandC_sim $S (by simp [($hBSt)]) (by simp)
       (by simpa using Nat.le_trans ($hOn).resps_le $hC0) $hLe) fun _ => ?_
-  refine sim_letV_cond (by simp [smUpd, smMk, stUpd, stSecb, stPrin, stSpks, stOpks, stSess, stResps,
-      stUsedO, stUsedN, stKyb, stRo, stAdv, smRaw, smLog, smPows, seUpd, Expr.eval, ($hBSt1), ($hBSt2), ($hSm)]) fun _ $hsmV => ?_))
+  refine sim_letV_cond (by simp only [smUpd, smMk, stUpd, stSecb, stPrin, stSpks, stOpks, stSess, stResps,
+      stUsedO, stUsedN, stKyb, stRo, stAdv, smRaw, smLog, smPows, seUpd, Expr.eval,
+      v_eval_cons, v_zero_eval, ($hBSt1), ($hBSt2), ($hSm)]) fun _ $hsmV => ?_))
 
 /-- Arm-level simulation and `GdhSimInv` preservation for `initiateGdh2ShadowB` vs `initiateGdh2B`. -/
 theorem initiateGdh2ShadowB_sim (S : Setup) (b : QueryBudget) (hasOpk : Bool)
@@ -1158,9 +1159,9 @@ theorem initiateGdh2ShadowB_sim (S : Setup) (b : QueryBudget) (hasOpk : Bool)
   unfold initiateGdh2ShadowB initiateGdh2B
   init_prefix_steps S hasOpk (hAbort (by simp [rNone, Expr.eval]) rfl rfl rfl) hx hbStEq hOn hc0K hkOnLe hsm hPowsLe
   refine sim_letV (by simp only [pa2DhFlag, pa2EphTarget, ephSidMatchesE, eCaseOpt, eCaseSum,
-    nat2Eq, natEq, Expr.eval, v_eval_cons, v_zero_eval, hpa]; try rfl) fun _ => ?_
+    nat2Eq, natEq, Expr.eval, v_eval_cons, v_zero_eval, hpa]; rfl) fun _ => ?_
   init_mid_steps S (hAbort (by simp [rNone, Expr.eval]) rfl rfl rfl) hbStEq hOn hc0K hkOnLe
-  refine sim_letV (by simp [pa2U, Expr.eval, hpa]; try rfl) fun _ => ?_
+  refine sim_letV (by simp [pa2U, Expr.eval, hpa]) fun _ => ?_
   init_patch_steps S env₁ hbStEq hbSt hbSt₂ hOn hc0K hkOnLe hsm hPowsLe hB hCtrRoom hInv sm₁ fgSh₁ fgShFull patchR hfgL' hfgSh' hsmV
   refine sim_bindV_cond (liftBase_eval_congr (findHonestC_sim S (by simp [hbStEq]) (by simp [Expr.eval])
     (by simpa using Nat.le_trans hOn.prin_le hc0K) hkOnLe)) fun fh => ?_
@@ -1182,6 +1183,49 @@ private theorem fixParamsSent_fields {S : Setup} {b : QueryBudget} {pa₁ pa₂ 
   dsimp [embedVal, fixParamsSent] at h
   simp only [Prod.mk.injEq] at h
   exact ⟨h.1.symm, h.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1.symm⟩
+
+private theorem pair_snd_eq_of_cases {A B C D : Type} {o : Option A} {r : B × ((C × D) × Nat)}
+    {c₁ c₂ : C} {d₁ d₂ : D} {n₁ n₂ : Nat}
+    (h : (o = none → r.2 = ((c₁, d₁), n₁)) ∧ (∀ a, o = some a → r.2 = ((c₁, d₁), n₁)))
+    (hc : c₁ = c₂) (hd : d₁ = d₂) (hn : n₁ = n₂) :
+    r.2.1.1 = c₂ ∧ r.2.1.2 = d₂ ∧ r.2.2 = n₂ := by
+  cases o with
+  | none => rw [h.1 rfl]; exact ⟨hc, hd, hn⟩
+  | some a => rw [h.2 a rfl]; exact ⟨hc, hd, hn⟩
+
+private theorem initiateActive_abort {S : Setup} {b : QueryBudget}
+    {Γ₂a Γ₆a Γ₅a Δ₁ Γ₂b Γ₅b Δ₂ : List PT}
+    [Ext Γ₂a Δ₁] [Ext Γ₆a Δ₁] [Ext Γ₅a Δ₁] [Ext Γ₂b Δ₂] [Ext Γ₅b Δ₂]
+    {sm₁ : Var Γ₂a simTy} {fgSh₁ : Var Γ₆a fgSessCtrTy} {sendOpkCnt₁ : Var Γ₅a .nat}
+    {sm₂ : Var Γ₂b simTy} {sendOpkCnt₂ : Var Γ₅b .nat}
+    {env₁ : Env Δ₁} {env₂ : Env Δ₂} {c : Fin 3 → ℕ} {t : KeyIndQuery S}
+    {fgShFull : fgShadowAtomicTy.denote}
+    (hsm : (v sm₁).eval env₁ = (v sm₂).eval env₂)
+    (hcnt : (v sendOpkCnt₁).eval env₁ = (v sendOpkCnt₂).eval env₂)
+    (hcntLe : (v sendOpkCnt₁).eval env₁ ≤ c 0)
+    (ht0 : keyIndSimPred S 0 t = true) (ht1 : keyIndSimPred S 1 t = false)
+    (hc0Bump : bumpPred (keyIndSimPred S) c t 0 = c 0 + 1)
+    (hInv : GdhSimInv S b c
+      (embedVal simTy ((v sm₁).eval env₁),
+        ((embedVal fgSessCtrTy ((v fgSh₁).eval env₁)).1,
+          ((embedVal fgSessCtrTy ((v fgSh₁).eval env₁)).2, fgShFull.2.2))))
+    {Γa Γb : List PT} {e₁ : E Γa keyIndRespTy} {e₂ : E Γb keyIndRespTy}
+    {ρ₁ : Env Γa} {ρ₂ : Env Γb} {smV₁ : E Γa simTy} {fgShV₁ : E Γa fgSessCtrTy}
+    {cntV₁ : E Γa .nat} {smV₂ : E Γb simTy} {cntV₂ : E Γb .nat}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂) (hsm1 : smV₁.eval ρ₁ = (v sm₁).eval env₁)
+    (hfg1 : fgShV₁.eval ρ₁ = (v fgSh₁).eval env₁) (hcnt1 : cntV₁.eval ρ₁ = (v sendOpkCnt₁).eval env₁)
+    (hsm2 : smV₂.eval ρ₂ = (v sm₂).eval env₂) (hcnt2 : cntV₂.eval ρ₂ = (v sendOpkCnt₂).eval env₂) :
+    (fun r : (Ty.prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)).denote => (r.1, (r.2.1.1, r.2.2))) <$>
+        (Comp.ret (.pair e₁ (.pair (.pair smV₁ fgShV₁) cntV₁)) : C pqGapDhIface _ _).eval ρ₁ =
+      (Comp.ret (.pair e₂ (.pair smV₂ cntV₂)) : C pqGapDhIface _ _).eval ρ₂ ∧
+    ∀ r ∈ support ((Comp.ret (.pair e₁ (.pair (.pair smV₁ fgShV₁) cntV₁)) : C pqGapDhIface _ _).eval ρ₁),
+      GdhSimInv S b (bumpPred (keyIndSimPred S) c t)
+        (embedVal simTy r.2.1.1, ((embedVal fgSessCtrTy r.2.1.2).1, ((embedVal fgSessCtrTy r.2.1.2).2,
+            fgShFull.2.2))) ∧
+      r.2.2 ≤ bumpPred (keyIndSimPred S) c t 0 := by
+  refine ⟨by simp [Comp.eval, Expr.eval, map_pure, he, hsm1, hsm2, hsm, hcnt1, hcnt2, hcnt], fun r hr => ?_⟩
+  simp only [Comp.eval, Expr.eval, hsm1, hfg1, hcnt1, mem_support_pure_iff] at hr; subst hr
+  exact ⟨GdhSimInv_bump_online ht0 ht1 hInv, hc0Bump ▸ Nat.le_succ_of_le hcntLe⟩
 
 /-- Arm-level simulation, `GdhSimInv` preservation, and `sendOpkCnt` bound preservation for
     `initiateGdhActiveShadowInnerB` vs `initiateGdhActiveInnerB`. -/
@@ -1231,37 +1275,20 @@ theorem initiateGdhActiveShadowInnerB_sim (S : Setup) (b : QueryBudget) (hasOpk 
     have h := hInv.online_len
     change BaseOnlineLenInv c (projVal keyIndStateTy (embedVal keyIndStateTy ((v sm₁).eval env₁).1)) at h
     rwa [projVal_embedVal, ← hbSt] at h
-  have hc0Bump : bumpPred (keyIndSimPred S) c t 0 = c 0 + 1 := by simp [bumpPred, ht0]
-  have hc0K : c 0 ≤ (keyIndKFuelsOfBudget S b).kOn := by simpa [keyIndKFuelsOfBudget, keyIndSimBounds] using hB 0
+  have hc0Bump : bumpPred (keyIndSimPred S) c t 0 = c 0 + 1 := by simp only [bumpPred, ht0, ↓reduceIte]
+  have hc0K : c 0 ≤ (keyIndKFuelsOfBudget S b).kOn := hB 0
   have hkOnLe : (keyIndKFuelsOfBudget S b).kOn ≤ b.q_total := Nat.min_le_right _ _
   have hSessLenM : ((v bSt₁).eval env₁).2.2.2.2.1.length ≤ min b.q_on b.q_total := Nat.le_trans hOn.sess_le hc0K
   have hCntM : (v sendOpkCnt₁).eval env₁ ≤ min b.q_on b.q_total := Nat.le_trans hcntLe hc0K
   have hPowsLe : ((v sm₁).eval env₁).2.2.2.2.length ≤ (keyIndKFuelsOfBudget S b).kOn := by
-    simpa [embedVal] using hInv.smPows_length_le_kOn hB
+    simpa only [embedVal, List.length_map] using hInv.smPows_length_le_kOn hB
   have hCtrRoom : ((v fgSh₁).eval env₁).2 + 1 ≤ b.q_total := hInv.ctr_add_one_le_q_total hRoom
   let proj : (Ty.prod keyIndRespTy (.prod (.prod simTy fgSessCtrTy) .nat)).denote →
       (Ty.prod keyIndRespTy (.prod simTy .nat)).denote := fun r => (r.1, (r.2.1.1, r.2.2))
-  have hAbort : ∀ {Γa Γb : List PT} {e₁ : E Γa keyIndRespTy} {e₂ : E Γb keyIndRespTy}
-      {ρ₁ : Env Γa} {ρ₂ : Env Γb} {smV₁ : E Γa simTy} {fgShV₁ : E Γa fgSessCtrTy}
-      {cntV₁ : E Γa .nat} {smV₂ : E Γb simTy} {cntV₂ : E Γb .nat},
-      e₁.eval ρ₁ = e₂.eval ρ₂ → smV₁.eval ρ₁ = (v sm₁).eval env₁ →
-      fgShV₁.eval ρ₁ = (v fgSh₁).eval env₁ → cntV₁.eval ρ₁ = (v sendOpkCnt₁).eval env₁ →
-      smV₂.eval ρ₂ = (v sm₂).eval env₂ → cntV₂.eval ρ₂ = (v sendOpkCnt₂).eval env₂ →
-      proj <$> (Comp.ret (.pair e₁ (.pair (.pair smV₁ fgShV₁) cntV₁)) : C pqGapDhIface _ _).eval ρ₁ =
-        (Comp.ret (.pair e₂ (.pair smV₂ cntV₂)) : C pqGapDhIface _ _).eval ρ₂ ∧
-      ∀ r ∈ support ((Comp.ret (.pair e₁ (.pair (.pair smV₁ fgShV₁) cntV₁)) : C pqGapDhIface _ _).eval ρ₁),
-        GdhSimInv S b (bumpPred (keyIndSimPred S) c t)
-          (embedVal simTy r.2.1.1, ((embedVal fgSessCtrTy r.2.1.2).1, ((embedVal fgSessCtrTy r.2.1.2).2,
-              fgShFull.2.2))) ∧
-        r.2.2 ≤ bumpPred (keyIndSimPred S) c t 0 := by
-    intro _ _ _ _ _ _ _ _ _ _ _ he hsm1 hfg1 hcnt1 hsm2 hcnt2
-    refine ⟨by simp [proj, Comp.eval, Expr.eval, map_pure, he, hsm1, hsm2, hsm, hcnt1, hcnt2, hcnt], fun r hr => ?_⟩
-    simp only [Comp.eval, Expr.eval, hsm1, hfg1, hcnt1, mem_support_pure_iff] at hr; subst hr
-    exact ⟨GdhSimInv_bump_online ht0 ht1 hInv, hc0Bump ▸ Nat.le_succ_of_le hcntLe⟩
   change proj <$> _ = _ ∧ _
   unfold initiateGdhActiveShadowInnerB initiateGdhActiveInnerB
-  init_prefix_steps S hasOpk (hAbort
-      (by simp [rNone, Expr.eval]) rfl rfl rfl rfl rfl) hx hbStEq hOn hc0K hkOnLe hsm hPowsLe
+  init_prefix_steps S hasOpk (initiateActive_abort hsm hcnt hcntLe ht0 ht1 hc0Bump hInv
+      (by simp only [rNone, Expr.eval]) rfl rfl rfl rfl rfl) hx hbStEq hOn hc0K hkOnLe hsm hPowsLe
   refine sim_letV ?_ fun _ => ?_
   · cases hasOpk
     · simp only [ite_false, Bool.false_eq_true, natEq_eval, paDhFlag, paOpkMode, paEphIdx, stSess,
@@ -1269,26 +1296,32 @@ theorem initiateGdhActiveShadowInnerB_sim (S : Setup) (b : QueryBudget) (hasOpk 
       rw [← beq_fixSent_of_le_mOn hSessLenM]
     · simp only [ite_true, natEq_eval, paDhFlag, paOpkMode, paEphIdx, stSess,
         Expr.eval, v_eval_cons, hpaDf, hpaOm, hpaEi, ← hcnt, ← hbStEq]
-      cases ((v pa₂).eval env₂).2.2.2.2.2.2.2.2.1 <;>
-        simp [← beq_fixSent_of_le_mOn hSessLenM, ← beq_fixSent_of_le_mOn hCntM]
-  · init_mid_steps S (hAbort (by simp [rNone, Expr.eval]) rfl rfl rfl rfl rfl) hbStEq hOn hc0K hkOnLe
-    refine sim_letV (by simp [paU, Expr.eval, hpaU]) fun _ => ?_
+      cases ((v pa₂).eval env₂).2.2.2.2.2.2.2.2.1
+      · simp only [Bool.false_eq_true, ↓reduceIte, ← beq_fixSent_of_le_mOn hSessLenM]
+      · simp only [↓reduceIte, ← beq_fixSent_of_le_mOn hCntM]
+  · init_mid_steps S (initiateActive_abort hsm hcnt hcntLe ht0 ht1 hc0Bump hInv (by simp only [rNone, Expr.eval]) rfl rfl rfl rfl rfl) hbStEq hOn hc0K hkOnLe
+    refine sim_letV (by simp only [paU, Expr.eval, v_eval_cons, v_zero_eval, hpaU]) fun _ => ?_
     init_patch_steps S env₁ hbStEq hbSt hbSt₂ hOn hc0K hkOnLe hsm hPowsLe hB hCtrRoom hInv sm₁ fgSh₁ fgShFull patchR hfgL' hfgSh' hsmV
-    refine sim_letV_cond (by cases hasOpk <;> simp [Expr.eval, hcnt]) fun _ hcntV => ?_
-    refine sim_bindV_cond (liftBase_eval_congr (findHonestC_sim S (by simp [hbStEq]) (by simp [Expr.eval]; try rfl)
-      (by simpa using Nat.le_trans hOn.prin_le hc0K) hkOnLe)) fun fh => ?_
-    refine ⟨by cases fh <;> simp [proj, Comp.eval, eCaseOpt, map_pure, rInitUnfresh, rHdr, Expr.eval], fun hPatch r hr => ?_⟩
-    cases fh <;> (
-      simp only [Comp.eval, eCaseOpt, Expr.eval, v_eval_cons, v_zero_eval, mem_support_pure_iff] at hr
-      subst hr; refine ⟨?_, ?_⟩
-      · rw [hsmV, hfgSh']
-        simpa [smUpd, smMk, stUpd, stSecb, stPrin, stSpks, stOpks, stSess, stResps,
-          stUsedO, stUsedN, stKyb, stRo, stAdv, smRaw, smLog, smPows, Expr.eval, hbSt, hfgL'] using
-          gdhSimInv_online_cons_sess ((v sm₁).eval env₁) ((v fgSh₁).eval env₁) patchR fgShFull _ ht0 ht1 hInv hPatch
-      · dsimp only; rw [hcntV, hc0Bump]
-        cases hasOpk
-        · simp only [Bool.false_eq_true, ↓reduceIte, v_eval_cons]; exact Nat.le_succ_of_le hcntLe
-        · change (v sendOpkCnt₁).eval _ + 1 ≤ c 0 + 1; simp only [v_eval_cons]; exact Nat.add_le_add_right hcntLe 1)
+    refine sim_letV_cond (by cases hasOpk <;> simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval, v_eval_cons, hcnt]) fun _ hcntV => ?_
+    refine sim_bindV_cond (liftBase_eval_congr (findHonestC_sim S (by simp only [v_eval_cons, hbStEq]) (by simp only [Expr.eval, v_eval_cons, v_zero_eval])
+      (by simp only [stPrinList, v_eval_cons]; exact Nat.le_trans hOn.prin_le hc0K) hkOnLe)) fun fh => ?_
+    refine ⟨by cases fh <;> simp only [proj, Comp.eval, eCaseOpt, map_pure, rInitUnfresh, rHdr, Expr.eval, v_eval_cons, v_zero_eval], fun hPatch r hr => ?_⟩
+    simp only [Expr.eval, v_eval_cons, v_zero_eval] at hfgSh'
+    have hrSnd := pair_snd_eq_of_cases (o := fh) (r := r)
+      ⟨fun hfh => by subst hfh; simp only [Comp.eval, eCaseOpt, Expr.eval, v_eval_cons, v_zero_eval, mem_support_pure_iff] at hr; rw [hr],
+       fun a hfh => by subst hfh; simp only [Comp.eval, eCaseOpt, Expr.eval, v_eval_cons, v_zero_eval, mem_support_pure_iff] at hr; rw [hr]⟩
+      hsmV hfgSh' hcntV
+    refine ⟨?_, ?_⟩
+    · rw [hrSnd.1, hrSnd.2.1]
+      conv => arg 4; arg 1; arg 2; simp only [smUpd, smMk, stUpd, stSecb, stPrin, stSpks, stOpks, stSess, stResps,
+        stUsedO, stUsedN, stKyb, stRo, stAdv, smRaw, smLog, smPows, Expr.eval,
+        v_eval_cons, v_zero_eval, hbSt, hfgL']
+      with_reducible
+        exact gdhSimInv_online_cons_sess ((v sm₁).eval env₁) ((v fgSh₁).eval env₁) patchR fgShFull _ ht0 ht1 hInv hPatch
+    · rw [hrSnd.2.2, hc0Bump]
+      cases hasOpk
+      · simp only [Bool.false_eq_true, ↓reduceIte, v_eval_cons]; exact Nat.le_succ_of_le hcntLe
+      · simp only [↓reduceIte, Expr.eval, v_eval_cons]; exact Nat.add_le_add_right hcntLe 1
 
 private theorem kyberCheckE_snd_length_le {K : Nat} {Δ : List PT}
     (used : E Δ (.list (.prod .nat (.prod U32 (.prod U32 (B 32))))))
@@ -1795,6 +1828,185 @@ private theorem sessWrap_gdhHandle2_unsupported (S : Setup) (K : Nat) :
   have hGdh := sessWrap_gdhHandle2_unsupported S K
   simp [callGdhActiveHandle, hGdh, letV, bindV, Comp.queries]
 
+private theorem acceptOpkGdh2ShadowB_unsup (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (pa : Var Γ₁ params2Ty) (sm : Var Γ₂ simTy) (bSt : Var Γ₃ keyIndStateTy)
+    (fgSh : Var Γ₅ fgSessCtrTy) (x : Var Γ₄ accQTy) :
+    (acceptOpkGdh2ShadowB S f (Δ := Δ) pa sm bSt fgSh x).queries tlGapDhKeyInd.unsupportedW (fun _ => 0) = 0 := by
+  simp only [acceptOpkGdh2ShadowB, acceptOpkGdhCoreShadowB,
+    finishAcceptGdhC, fgPatchShadowC, entryMatchesC_unsupported_zero,
+    gPrim, chooseRespRandC, computePosC, mkPairPosC, mkSecretPosC,
+    findHonestC, koskSenderOkPowsC, partnerC, findMV,
+    sessWrap_liftBase_queries_loc, letV, bindV, caseOptV, Comp.queries]
+  simp [sDrKey96, qX25519, qPow8, qIsCanonical, qKemDecaps, Comp.queries, tlGapDhKeyInd, keyIndUnsupportedPrimW]
+
+private theorem acceptNoOpkGdhShadowB_unsup (S : Setup) (f : KeyIndKFuels)
+    {Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT} [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (sm : Var Γ₂ simTy) (bSt : Var Γ₃ keyIndStateTy)
+    (fgSh : Var Γ₅ fgSessCtrTy) (x : Var Γ₄ accQTy) :
+    (acceptNoOpkGdhShadowB S f (Δ := Δ) sm bSt fgSh x).queries tlGapDhKeyInd.unsupportedW (fun _ => 0) = 0 := by
+  simp only [acceptNoOpkGdhShadowB,
+    finishAcceptGdhC, fgPatchShadowC, entryMatchesC_unsupported_zero,
+    gPrim, chooseRespRandC, computePosC, mkPairPosC, mkSecretPosC,
+    findHonestC, koskSenderOkPowsC, partnerC, findMV,
+    sessWrap_liftBase_queries_loc, letV, bindV, caseOptV, Comp.queries]
+  simp [sDrKey96, qX25519, qPow8, qIsCanonical, qKemDecaps, Comp.queries, tlGapDhKeyInd, keyIndUnsupportedPrimW]
+
+private theorem gdhHandle2_eval_acceptOPK (S : Setup) (K : Nat)
+    (pa : params2Ty.denote) (sm : simTy.denote) (q : accQTy.denote) :
+    ∃ (Δ Γ₁ Γ₂ Γ₃ Γ₄ : List PT) (_ : Ext Γ₁ Δ) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ)
+      (paV : Var Γ₁ params2Ty) (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy) (xV : Var Γ₄ accQTy)
+      (env : Env Δ),
+      ((gdhHandle2 S K).eval (.cons (pa, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inl q))))))) .nil)) =
+        ((acceptOpkGdh2B S K paV smV bStV xV).eval env >>= fun r => pure (r.1, (pa, r.2)))) ∧
+      (v paV).eval env = pa ∧ (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧ (v xV).eval env = q := by
+  simp only [gdhHandle2, wrapSim2, letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem gdhHandle2_eval_acceptNoOPK (S : Setup) (K : Nat)
+    (pa : params2Ty.denote) (sm : simTy.denote) (q : accQTy.denote) :
+    ∃ (Δ Γ₂ Γ₃ Γ₄ : List PT) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ)
+      (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy) (xV : Var Γ₄ accQTy)
+      (env : Env Δ),
+      ((gdhHandle2 S K).eval (.cons (pa, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl q)))))))) .nil)) =
+        ((acceptNoOpkGdhB S K smV bStV xV).eval env >>= fun r => pure (r.1, (pa, r.2)))) ∧
+      (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧ (v xV).eval env = q := by
+  simp only [gdhHandle2, wrapSim2, letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
+
+private theorem liftGdhToSigDdh_eval_eq {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqGapDhIface Γ t) (env : Env Γ) :
+    (liftGdhToSigDdh c).eval env = liftGdhToSign (c.eval env) :=
+  liftGdhToSigDdh_eval c env
+
+private theorem sigKindAcceptOpkSessLeg_eval (S : Setup) (f : KeyIndKFuels)
+    (tp? : Option Nat) (sm : simTy.denote) (ord : Nat) (pk : (B 32).denote) (sigB : Nat)
+    (fgSc : fgSessCtrTy.denote) (q : accQTy.denote) :
+    let pa2 : params2Ty.denote := ([], (pk, ([], (none, (false, (none, (none, (false, (none, 1)))))))))
+    ∃ (Δ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ : List PT) (_ : Ext Γ₁ Δ) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ) (_ : Ext Γ₅ Δ)
+      (paV : Var Γ₁ params2Ty) (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy)
+      (fgShV : Var Γ₅ fgSessCtrTy) (xV : Var Γ₄ accQTy) (env : Env Δ),
+      ((sigKindAcceptOpkSessLeg S f).eval (.cons ((tp?, (sm, (ord, (pk, (sigB, none))))), fgSc) (.cons q .nil)) =
+        (liftGdhToSign ((acceptOpkGdh2ShadowB S f paV smV bStV fgShV xV).eval env) >>= fun r =>
+          pure (r.1, ((tp?, (r.2.1, (ord, (pk, (sigB, none))))), r.2.2)))) ∧
+      (v paV).eval env = pa2 ∧ (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧
+      (v fgShV).eval env = fgSc ∧ (v xV).eval env = q := by
+  simp only [sigKindAcceptOpkSessLeg, saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, pa2Mk, smBase, litB,
+    isSomeE, liftGdhToSigDdh_eval_eq, letV_eval, bindV, Comp.eval, Expr.eval, v, Ext.wk, Env.get,
+    Bool.false_eq_true, ↓reduceIte]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem sigKindAcceptNoOpkSessLeg_eval (S : Setup) (f : KeyIndKFuels)
+    (tp? : Option Nat) (sm : simTy.denote) (ord : Nat) (pk : (B 32).denote) (sigB : Nat)
+    (fgSc : fgSessCtrTy.denote) (q : accQTy.denote) :
+    ∃ (Δ Γ₂ Γ₃ Γ₄ Γ₅ : List PT) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ) (_ : Ext Γ₅ Δ)
+      (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy)
+      (fgShV : Var Γ₅ fgSessCtrTy) (xV : Var Γ₄ accQTy) (env : Env Δ),
+      ((sigKindAcceptNoOpkSessLeg S f).eval (.cons ((tp?, (sm, (ord, (pk, (sigB, none))))), fgSc) (.cons q .nil)) =
+        (liftGdhToSign ((acceptNoOpkGdhShadowB S f smV bStV fgShV xV).eval env) >>= fun r =>
+          pure (r.1, ((tp?, (r.2.1, (ord, (pk, (sigB, none))))), r.2.2)))) ∧
+      (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧
+      (v fgShV).eval env = fgSc ∧ (v xV).eval env = q := by
+  simp only [sigKindAcceptNoOpkSessLeg, saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, smBase,
+    isSomeE, liftGdhToSigDdh_eval_eq, letV_eval, bindV, Comp.eval, Expr.eval, v, Ext.wk, Env.get,
+    Bool.false_eq_true, ↓reduceIte]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem gdhKindAcceptOpkSessLeg_eval (S : Setup) (f : KeyIndKFuels)
+    (pa : paramsTy.denote) (sm : simTy.denote) (sigB : Nat) (rp? : Option Nat) (cnt : Nat)
+    (fgSc : fgSessCtrTy.denote) (q : accQTy.denote) :
+    let pa2 : params2Ty.denote :=
+      (pa.1, (pa.2.1, (pa.2.2.1, (none, (false, (none, (none, (pa.2.2.2.2.2.2.2.2.1, (none, 1)))))))))
+    ∃ (Δ Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ : List PT) (_ : Ext Γ₁ Δ) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ) (_ : Ext Γ₅ Δ)
+      (paV : Var Γ₁ params2Ty) (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy)
+      (fgShV : Var Γ₅ fgSessCtrTy) (xV : Var Γ₄ accQTy) (env : Env Δ),
+      ((gdhKindAcceptOpkSessLeg S f).eval (.cons ((((pa, sm), sigB), rp?, cnt), fgSc) (.cons q .nil)) =
+        (liftGdhToSign ((acceptOpkGdh2ShadowB S f paV smV bStV fgShV xV).eval env) >>= fun res =>
+          pure (res.1, ((((pa, res.2.1), sigB), rp?, cnt), res.2.2)))) ∧
+      (v paV).eval env = pa2 ∧ (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧
+      (v fgShV).eval env = fgSc ∧ (v xV).eval env = q := by
+  simp only [gdhKindAcceptOpkSessLeg, liftGdhComp_eval, pa2Mk, paU, paV, paUp, paOpkMode, smBase,
+    letV, bindV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, pure_bind]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem gdhKindAcceptNoOpkSessLeg_eval (S : Setup) (f : KeyIndKFuels)
+    (pa : paramsTy.denote) (sm : simTy.denote) (sigB : Nat) (rp? : Option Nat) (cnt : Nat)
+    (fgSc : fgSessCtrTy.denote) (q : accQTy.denote) :
+    ∃ (Δ Γ₂ Γ₃ Γ₄ Γ₅ : List PT) (_ : Ext Γ₂ Δ) (_ : Ext Γ₃ Δ) (_ : Ext Γ₄ Δ) (_ : Ext Γ₅ Δ)
+      (smV : Var Γ₂ simTy) (bStV : Var Γ₃ keyIndStateTy)
+      (fgShV : Var Γ₅ fgSessCtrTy) (xV : Var Γ₄ accQTy) (env : Env Δ),
+      ((gdhKindAcceptNoOpkSessLeg S f).eval (.cons ((((pa, sm), sigB), rp?, cnt), fgSc) (.cons q .nil)) =
+        (liftGdhToSign ((acceptNoOpkGdhShadowB S f smV bStV fgShV xV).eval env) >>= fun res =>
+          pure (res.1, ((((pa, res.2.1), sigB), rp?, cnt), res.2.2)))) ∧
+      (v smV).eval env = sm ∧ (v bStV).eval env = sm.1 ∧
+      (v fgShV).eval env = fgSc ∧ (v xV).eval env = q := by
+  simp only [gdhKindAcceptNoOpkSessLeg, liftGdhComp_eval, smBase,
+    letV, bindV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, pure_bind]
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem sig1KeyActiveHandleC_eval_acceptOPK (S : Setup) (K : Nat)
+    (tp? : Option Nat) (sm : simTy.denote) (ord : Nat) (pk : (B 32).denote) (sigB : Nat)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr) :
+    let pa2 : params2Ty.denote := ([], (pk, ([], (none, (false, (none, (none, (false, (none, 1)))))))))
+    (sig1KeyActiveHandleC S K).eval
+      (.cons (tp?, (sm, (ord, (pk, (sigB, none))))) (.cons ((keyIndCodec S).qenc (.acceptOPK k j o hdr)) .nil)) =
+      liftGdhToSign ((gdhHandle2 S K).eval (.cons (pa2, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inl (k.val, (j.val, (o.val, hdrV hdr)))))))))) .nil))) >>=
+        fun r => pure (r.1, (tp?, (r.2.2, (ord, (pk, (sigB, none)))))) := by
+  simp only [sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, keyIndCodec, keyIndQenc,
+    Comp.rename_eval, _root_.ReductionDsl.Env.ofRename, renamePair,
+    saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, pa2Mk, litB, isSomeE, liftGdhToSigDdh_eval,
+    letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, Bool.false_eq_true, ↓reduceIte,
+    pure_bind]
+  rfl
+
+private theorem sig1KeyActiveHandleC_eval_acceptNoOPK (S : Setup) (K : Nat)
+    (tp? : Option Nat) (sm : simTy.denote) (ord : Nat) (pk : (B 32).denote) (sigB : Nat)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr) :
+    let pa2 : params2Ty.denote := ([], (pk, ([], (none, (false, (none, (none, (false, (none, 1)))))))))
+    (sig1KeyActiveHandleC S K).eval
+      (.cons (tp?, (sm, (ord, (pk, (sigB, none))))) (.cons ((keyIndCodec S).qenc (.acceptNoOPK k j l hdr)) .nil)) =
+      liftGdhToSign ((gdhHandle2 S K).eval (.cons (pa2, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (k.val, (j.val, (l.val, hdrV hdr))))))))))) .nil))) >>=
+        fun r => pure (r.1, (tp?, (r.2.2, (ord, (pk, (sigB, none)))))) := by
+  simp only [sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, keyIndCodec, keyIndQenc,
+    Comp.rename_eval, _root_.ReductionDsl.Env.ofRename, renamePair,
+    saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, pa2Mk, litB, isSomeE, liftGdhToSigDdh_eval,
+    letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, Bool.false_eq_true, ↓reduceIte,
+    pure_bind]
+  rfl
+
+private theorem gdh1KeyActiveHandle_eval_acceptOPK (S : Setup) (K : Nat)
+    (pa : paramsTy.denote) (sm : simTy.denote) (sigB : Nat) (rp? : Option Nat) (cnt : Nat)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr) :
+    let pa2 : params2Ty.denote :=
+      (pa.1, (pa.2.1, (pa.2.2.1, (none, (false, (none, (none, (pa.2.2.2.2.2.2.2.2.1, (none, 1)))))))))
+    (gdh1KeyActiveHandle S K).eval
+      (.cons (((pa, sm), sigB), rp?, cnt) (.cons ((keyIndCodec S).qenc (.acceptOPK k j o hdr)) .nil)) =
+      liftGdhToSign ((gdhHandle2 S K).eval (.cons (pa2, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inl (k.val, (j.val, (o.val, hdrV hdr)))))))))) .nil))) >>=
+        fun res => pure (res.1, (((pa, res.2.2), sigB), rp?, cnt)) := by
+  simp only [gdh1KeyActiveHandle, callGdhActiveHandle, keyIndCodec, keyIndQenc,
+    renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval, pa2Mk, paU, paV, paUp, paOpkMode,
+    letV, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, pure_bind]
+
+private theorem gdh1KeyActiveHandle_eval_acceptNoOPK (S : Setup) (K : Nat)
+    (pa : paramsTy.denote) (sm : simTy.denote) (sigB : Nat) (rp? : Option Nat) (cnt : Nat)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr) :
+    let pa2 : params2Ty.denote :=
+      (pa.1, (pa.2.1, (pa.2.2.1, (none, (false, (none, (none, (pa.2.2.2.2.2.2.2.2.1, (none, 1)))))))))
+    (gdh1KeyActiveHandle S K).eval
+      (.cons (((pa, sm), sigB), rp?, cnt) (.cons ((keyIndCodec S).qenc (.acceptNoOPK k j l hdr)) .nil)) =
+      liftGdhToSign ((gdhHandle2 S K).eval (.cons (pa2, sm)
+        (.cons (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (k.val, (j.val, (l.val, hdrV hdr))))))))))) .nil))) >>=
+        fun res => pure (res.1, (((pa, res.2.2), sigB), rp?, cnt)) := by
+  simp only [gdh1KeyActiveHandle, callGdhActiveHandle, keyIndCodec, keyIndQenc,
+    renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval, pa2Mk, paU, paV, paUp, paOpkMode,
+    letV, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, pure_bind]
+
+set_option hygiene false in
 local macro "close_sig_unsup" : tactic => `(tactic| (
   simp only [sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, sig1KeyActiveInitPrinB, sig1KeyTargetGenSpkB,
     sig1KeyActiveInitiateCheckC, gdh1KeyActiveHandle, callGdhActiveHandle_unsup_fg,
@@ -1803,7 +2015,7 @@ local macro "close_sig_unsup" : tactic => `(tactic| (
     sigKindInitiateSessLeg, sigKindAcceptOpkSessLeg, sigKindAcceptNoOpkSessLeg,
     gdhKindInitiateSessLeg, gdhKindAcceptOpkSessLeg, gdhKindAcceptNoOpkSessLeg,
     extract1KeyActiveC, initiateGdh2ShadowB, initiateGdhActiveShadowInnerB,
-    acceptOpkGdh2ShadowB, acceptOpkGdhCoreShadowB, acceptNoOpkGdhShadowB,
+    acceptOpkGdh2ShadowB_unsup, acceptNoOpkGdhShadowB_unsup,
     finishAcceptGdhC, fgPatchShadowC, fgPatchC, entryMatchesC_unsupported_zero,
     sessWrap_liftGdhToSigDdh_unsupported, liftGdhComp_unsup_fg, sigChalQ_dsl_unsup_fg,
     sessWrap_comp_rename_queries_loc, sessWrap_gdhHandle2_unsupported,
@@ -1811,7 +2023,7 @@ local macro "close_sig_unsup" : tactic => `(tactic| (
     findHonestC, honestPeerC, checkProvC, koskBundleOkPowsC, koskSenderOkPowsC, computeOptPosInitC,
     isGameSpkC, isGameOpkC, resolveSigPkC, partnerC, findMV, anyMV,
     sessWrap_liftBase_queries_loc, letV, bindV, caseOptV, caseSumV, Comp.queries]
-  simp [sBytes32, sRandom64, sDrKey96, qX25519, qX25519Base, qPow8, qIsCanonical, qSigSign, qSigVerify,
+  all_goals simp [sBytes32, sRandom64, sDrKey96, qX25519, qX25519Base, qPow8, qIsCanonical, qSigSign, qSigVerify,
     qKemKeyGen, qKemEncaps, qKemDecaps, qSigDdhSign, Comp.queries, tlSigDdhKeyInd, tlGapDhKeyInd, keyIndUnsupportedPrimW]))
 
 private theorem sessWrap_liftSigDdhSessArm_eval (S : Setup) {stTy qPayTy : PT} {PayAtomic : Ty pqAtomicSig}
@@ -1998,17 +2210,25 @@ theorem sigKeyInd1KeyKindAtomicProg_hStep_acceptOPK (S : Setup) (b : QueryBudget
       exact sessWrap_liftSigDdhSessArm_eval S _ _ (by close_sig_unsup) _ stL fgSc sh hSc _ _ (sessWrap_accPay_eval S k j o hdr _ _))
     (fun _ _ _ _ _ _ _ => by simp [sigKindAcceptOpkSessLeg, saInner, s1Forgery, isSomeE, rNone, letV_eval, Comp.eval, Expr.eval, v])
     (fun c tp? sm ord pk sigB fgSc sh hSc hB hRoom hInv => ?_)
-  dsimp only
-  simp only [sigKindAcceptOpkSessLeg, sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, gdhHandle2, wrapSim2,
-    sessWrap_fixSigLeg, keyIndCodec, keyIndQenc, Comp.rename_eval, _root_.ReductionDsl.Env.ofRename, renamePair,
-    saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, pa2Mk, smBase, litB, isSomeE, liftGdhToSigDdh_eval,
-    letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, Bool.false_eq_true, ↓reduceIte,
-    pure_bind, embedGdhSigDdh_bind, embedGdhSigDdh_pure, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
-  refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1)) ?_ (fun _ => rfl) (fun _ h => h)
-  exact acceptOpkGdh2ShadowB_sim S b _ _ _ _ _ _ _ _ _ _ _ c (.acceptOPK k j o hdr) sh
-    rfl rfl rfl rfl rfl (sessWrap_simPred_0 rfl) (sessWrap_simPred_1 rfl) hB hRoom
-    (by change GdhSimInv S b c (embedVal simTy sm, ((embedVal fgSessCtrTy fgSc).1, ((embedVal fgSessCtrTy fgSc).2, sh.2.2)))
-        rw [(congrArg Prod.fst hSc).symm, (congrArg Prod.snd hSc).symm]; exact hInv)
+  dsimp only [sessWrap_fixSigLeg]
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, pa₁, sm₁, bSt₁, fgSh₁, x₁, env₁, hLeg, hpa₁, hsm₁, hbSt₁, hfg₁, hx₁⟩ :=
+    sigKindAcceptOpkSessLeg_eval S (keyIndKFuelsOfBudget S b) tp? sm ord pk sigB fgSc (k.val, (j.val, (o.val, hdrV hdr)))
+  obtain ⟨_, _, _, _, _, _, _, _, _, pa₂, sm₂, bSt₂, x₂, env₂, hGdh, hpa₂, hsm₂, hbSt₂, hx₂⟩ :=
+    gdhHandle2_eval_acceptOPK S b.q_total _ sm (k.val, (j.val, (o.val, hdrV hdr)))
+  rw [hLeg, sig1KeyActiveHandleC_eval_acceptOPK, hGdh]
+  simp only [liftGdhToSign_bind, liftGdhToSign_pure, pure_bind, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
+  with_reducible
+    refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1))
+      (R := fun r => GdhSimInv S b (bumpPred (keyIndSimPred S) c (.acceptOPK k j o hdr))
+        (embedVal simTy r.2.1, ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))
+      ?_ ?_ ?_
+  · exact acceptOpkGdh2ShadowB_sim S b pa₁ sm₁ bSt₁ fgSh₁ x₁ pa₂ sm₂ bSt₂ x₂ env₁ env₂ c (.acceptOPK k j o hdr) sh
+      (hpa₁.trans hpa₂.symm) (hsm₁.trans hsm₂.symm) (hbSt₁.trans (congrArg Prod.fst hsm₁.symm))
+      (hbSt₂.trans (congrArg Prod.fst hsm₂.symm)) (hx₁.trans hx₂.symm)
+      (sessWrap_simPred_0 rfl) (sessWrap_simPred_1 rfl) hB hRoom
+      (by rw [hsm₁, hfg₁, (congrArg Prod.fst hSc).symm, (congrArg Prod.snd hSc).symm]; exact hInv)
+  · intro _; rfl
+  · intro _ h; exact h
 
 /-- `.acceptNoOPK` step simulation for active 1-key `sigKeyInd1KeyKindAtomicProg`. -/
 theorem sigKeyInd1KeyKindAtomicProg_hStep_acceptNoOPK (S : Setup) (b : QueryBudget) :
@@ -2023,17 +2243,25 @@ theorem sigKeyInd1KeyKindAtomicProg_hStep_acceptNoOPK (S : Setup) (b : QueryBudg
       exact sessWrap_liftSigDdhSessArm_eval S _ _ (by close_sig_unsup) _ stL fgSc sh hSc _ _ (sessWrap_accPay_eval S k j l hdr _ _))
     (fun _ _ _ _ _ _ _ => by simp [sigKindAcceptNoOpkSessLeg, saInner, s1Forgery, isSomeE, rNone, letV_eval, Comp.eval, Expr.eval, v])
     (fun c tp? sm ord pk sigB fgSc sh hSc hB hRoom hInv => ?_)
-  dsimp only
-  simp only [sigKindAcceptNoOpkSessLeg, sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, gdhHandle2, wrapSim2,
-    sessWrap_fixSigLeg, keyIndCodec, keyIndQenc, Comp.rename_eval, _root_.ReductionDsl.Env.ofRename, renamePair,
-    saInner, saTP, s1Forgery, s1Pk, s1Fg, s1Upd, smBase, isSomeE, liftGdhToSigDdh_eval,
-    letV_eval, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get, Bool.false_eq_true, ↓reduceIte,
-    pure_bind, embedGdhSigDdh_bind, embedGdhSigDdh_pure, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
-  refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1)) ?_ (fun _ => rfl) (fun _ h => h)
-  exact acceptNoOpkGdhShadowB_sim S b _ _ _ _ _ _ _ _ _ c (.acceptNoOPK k j l hdr) sh
-    rfl rfl rfl rfl (sessWrap_simPred_0 rfl) (sessWrap_simPred_1 rfl) hB hRoom
-    (by change GdhSimInv S b c (embedVal simTy sm, ((embedVal fgSessCtrTy fgSc).1, ((embedVal fgSessCtrTy fgSc).2, sh.2.2)))
-        rw [(congrArg Prod.fst hSc).symm, (congrArg Prod.snd hSc).symm]; exact hInv)
+  dsimp only [sessWrap_fixSigLeg]
+  obtain ⟨_, _, _, _, _, _, _, _, _, sm₁, bSt₁, fgSh₁, x₁, env₁, hLeg, hsm₁, hbSt₁, hfg₁, hx₁⟩ :=
+    sigKindAcceptNoOpkSessLeg_eval S (keyIndKFuelsOfBudget S b) tp? sm ord pk sigB fgSc (k.val, (j.val, (l.val, hdrV hdr)))
+  obtain ⟨_, _, _, _, _, _, _, sm₂, bSt₂, x₂, env₂, hGdh, hsm₂, hbSt₂, hx₂⟩ :=
+    gdhHandle2_eval_acceptNoOPK S b.q_total _ sm (k.val, (j.val, (l.val, hdrV hdr)))
+  rw [hLeg, sig1KeyActiveHandleC_eval_acceptNoOPK, hGdh]
+  simp only [liftGdhToSign_bind, liftGdhToSign_pure, pure_bind, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
+  with_reducible
+    refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1))
+      (R := fun r => GdhSimInv S b (bumpPred (keyIndSimPred S) c (.acceptNoOPK k j l hdr))
+        (embedVal simTy r.2.1, ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))
+      ?_ ?_ ?_
+  · exact acceptNoOpkGdhShadowB_sim S b sm₁ bSt₁ fgSh₁ x₁ sm₂ bSt₂ x₂ env₁ env₂ c (.acceptNoOPK k j l hdr) sh
+      (hsm₁.trans hsm₂.symm) (hbSt₁.trans (congrArg Prod.fst hsm₁.symm))
+      (hbSt₂.trans (congrArg Prod.fst hsm₂.symm)) (hx₁.trans hx₂.symm)
+      (sessWrap_simPred_0 rfl) (sessWrap_simPred_1 rfl) hB hRoom
+      (by rw [hsm₁, hfg₁, (congrArg Prod.fst hSc).symm, (congrArg Prod.snd hSc).symm]; exact hInv)
+  · intro _; rfl
+  · intro _ h; exact h
 
 private theorem gdhActiveAtomic_handle_eval_fg (S : Setup) (b : QueryBudget)
     (stA : gdh1KeyActiveStateTy.denote) (t : KeyIndQuery S) :
@@ -2099,42 +2327,111 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_hStep_initiateNoOPK (S : Setup) (b : Que
       (.initiateNoOPK u i bu) := by
   prove_gdh_initiate false KeyIndQuery.initiateNoOPK
 
+private theorem gdh1KeyKindHandleC_eval_acceptOPK (S : Setup) (b : QueryBudget)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr)
+    (stL : gdh1KeyActiveStateTy.denote) (sh : fgShadowAtomicTy.denote) :
+    (gdh1KeyKindHandleC S b).eval
+      (.cons (embedVal gdh1KeyActiveStateTy stL, sh) (.cons
+          ((pqKeyIndCodec S).qenc (.acceptOPK k j o hdr)) .nil)) =
+      (fun r => (embedVal keyIndRespTy r.1, (embedVal gdh1KeyActiveStateTy r.2.1,
+        ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))) <$>
+        (gdhKindAcceptOpkSessLeg S (keyIndKFuelsOfBudget S b)).eval
+          (.cons (stL, projVal fgSessCtrTy (sh.1, sh.2.1)) (.cons (k.val, (j.val, (o.val, hdrV hdr))) .nil)) := by
+  unfold gdh1KeyKindHandleC; dsimp only; rw [dispatchKeyIndQ_eval]
+  exact sessWrap_liftSigDdhSessArm_eval S _ _ (by close_sig_unsup) _ _ (projVal fgSessCtrTy (sh.1, sh.2.1)) sh
+    (embedVal_projVal fgSessCtrTy (sh.1, sh.2.1)).symm _ _ (sessWrap_accPay_eval S k j o hdr _ _)
+
 /-- `.acceptOPK` step simulation for active 1-key `fgKeyInd1KeyGapDhKindAtomicProg`. -/
 theorem fgKeyInd1KeyGapDhKindAtomicProg_hStep_acceptOPK (S : Setup) (b : QueryBudget) :
     ∀ k j o hdr, KeyIndStepSim S b (forgetGdh1KeyActiveK S b) (Gdh1KeyActiveSimInv S b)
       (gdh1KeyKindHandleC S b) (fgKeyInd1KeyGapDhActiveAtomicProg S b).handle
       (.acceptOPK k j o hdr) := by
-  intro k j o hdr
-  gdh_step_setup (KeyIndQuery.acceptOPK k j o hdr), (gdhKindAcceptOpkSessLeg S (keyIndKFuelsOfBudget S b)), (k.val,
-      (j.val, (o.val, hdrV hdr)))
+  intro k j o hdr c ⟨stA, sh⟩ hB hRoom hInv
+  set stL := projVal gdh1KeyActiveStateTy stA
+  have hStA : stA = embedVal gdh1KeyActiveStateTy stL := (embedVal_projVal gdh1KeyActiveStateTy stA).symm
+  rw [hStA] at hInv ⊢
+  rcases stL with ⟨⟨⟨pa, sm⟩, sigB⟩, rp?, cnt⟩
+  have hFgSc : embedVal fgSessCtrTy (projVal fgSessCtrTy (sh.1, sh.2.1)) = (sh.1, sh.2.1) :=
+    embedVal_projVal fgSessCtrTy (sh.1, sh.2.1)
+  have hFgForg : forgetGdh1KeyActiveK S b (embedVal gdh1KeyActiveStateTy (((pa, sm), sigB), rp?, cnt), sh) =
+      embedVal gdh1KeyActiveStateTy (fixGdhLeg_fg S b (((pa, sm), sigB), rp?, cnt)) := rfl
+  rw [gdh1KeyKindHandleC_eval_acceptOPK, hFgForg, gdhActiveAtomic_handle_eval_fg]
   have ht0 : keyIndSimPred S 0 (.acceptOPK k j o hdr) = true := sessWrap_simPred_0 rfl
-  simp only [gdhKindAcceptOpkSessLeg, gdh1KeyActiveHandle, callGdhActiveHandle, gdhHandle2, wrapSim2, fixGdhLeg_fg,
-    keyIndCodec, keyIndQenc, renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval,
-    letV, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get,
-    pure_bind, liftGdhToSign_bind, liftGdhToSign_pure, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
-  refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1)) ?_ (fun _ => rfl)
-    (fun _ h => ⟨h, by simp only [bumpPred, ht0, ↓reduceIte]; exact Nat.le_succ_of_le hInv.sendOpkCnt_le⟩)
-  exact acceptOpkGdh2ShadowB_sim S b _ _ _ _ _ _ _ _ _ _ _ c (.acceptOPK k j o hdr) sh
-    rfl rfl rfl rfl rfl ht0 (sessWrap_simPred_1 rfl) hB hRoom
-    (by simp only [Expr.eval, v, Ext.wk, Env.get, hFgSc]; exact hInv.sim_inv)
+  dsimp only [fixGdhLeg_fg]
+  let paF := fixParamsLeg_fg S b pa
+  let pa2F : params2Ty.denote :=
+    (paF.1, (paF.2.1, (paF.2.2.1, (none, (false, (none, (none, (paF.2.2.2.2.2.2.2.2.1, (none, 1)))))))))
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, pa₁, sm₁, bSt₁, fgSh₁, x₁, env₁, hLeg, hpa₁, hsm₁, hbSt₁, hfg₁, hx₁⟩ :=
+    gdhKindAcceptOpkSessLeg_eval S (keyIndKFuelsOfBudget S b) pa sm sigB rp? cnt
+      (projVal fgSessCtrTy (sh.1, sh.2.1)) (k.val, (j.val, (o.val, hdrV hdr)))
+  obtain ⟨_, _, _, _, _, _, _, _, _, pa₂, sm₂, bSt₂, x₂, env₂, hGdh, hpa₂, hsm₂, hbSt₂, hx₂⟩ :=
+    gdhHandle2_eval_acceptOPK S b.q_total pa2F sm (k.val, (j.val, (o.val, hdrV hdr)))
+  have hPa2Eq : ((pa.1, (pa.2.1, (pa.2.2.1, (none, (false, (none, (none, (pa.2.2.2.2.2.2.2.2.1, (none, 1))))))))) :
+      params2Ty.denote) = pa2F := by
+    rcases pa with ⟨_, _, _, _, _, _, _, _, _, _, _⟩; rfl
+  rw [hLeg, gdh1KeyActiveHandle_eval_acceptOPK, hGdh]
+  simp only [liftGdhToSign_bind, liftGdhToSign_pure, pure_bind, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
+  with_reducible
+    refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1))
+      (R := fun r => GdhSimInv S b (bumpPred (keyIndSimPred S) c (.acceptOPK k j o hdr))
+        (embedVal simTy r.2.1, ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))
+      ?_ ?_ ?_
+  · exact acceptOpkGdh2ShadowB_sim S b pa₁ sm₁ bSt₁ fgSh₁ x₁ pa₂ sm₂ bSt₂ x₂ env₁ env₂ c (.acceptOPK k j o hdr) sh
+      ((hpa₁.trans hPa2Eq).trans hpa₂.symm) (hsm₁.trans hsm₂.symm) (hbSt₁.trans (congrArg Prod.fst hsm₁.symm))
+      (hbSt₂.trans (congrArg Prod.fst hsm₂.symm)) (hx₁.trans hx₂.symm) ht0 (sessWrap_simPred_1 rfl) hB hRoom
+      (by rw [hsm₁, hfg₁, hFgSc]; exact hInv.sim_inv)
+  · intro _; rcases pa with ⟨_, _, _, _, _, _, _, _, _, _, _⟩; rfl
+  · intro _ h; exact ⟨h, by simp only [bumpPred, ht0, ↓reduceIte]; exact Nat.le_succ_of_le hInv.sendOpkCnt_le⟩
+
+private theorem gdh1KeyKindHandleC_eval_acceptNoOPK (S : Setup) (b : QueryBudget)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (hdr : _root_.SignalPqxdh.HandshakeHdr)
+    (stL : gdh1KeyActiveStateTy.denote) (sh : fgShadowAtomicTy.denote) :
+    (gdh1KeyKindHandleC S b).eval
+      (.cons (embedVal gdh1KeyActiveStateTy stL, sh) (.cons
+          ((pqKeyIndCodec S).qenc (.acceptNoOPK k j l hdr)) .nil)) =
+      (fun r => (embedVal keyIndRespTy r.1, (embedVal gdh1KeyActiveStateTy r.2.1,
+        ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))) <$>
+        (gdhKindAcceptNoOpkSessLeg S (keyIndKFuelsOfBudget S b)).eval
+          (.cons (stL, projVal fgSessCtrTy (sh.1, sh.2.1)) (.cons (k.val, (j.val, (l.val, hdrV hdr))) .nil)) := by
+  unfold gdh1KeyKindHandleC; dsimp only; rw [dispatchKeyIndQ_eval]
+  exact sessWrap_liftSigDdhSessArm_eval S _ _ (by close_sig_unsup) _ _ (projVal fgSessCtrTy (sh.1, sh.2.1)) sh
+    (embedVal_projVal fgSessCtrTy (sh.1, sh.2.1)).symm _ _ (sessWrap_accPay_eval S k j l hdr _ _)
 
 /-- `.acceptNoOPK` step simulation for active 1-key `fgKeyInd1KeyGapDhKindAtomicProg`. -/
 theorem fgKeyInd1KeyGapDhKindAtomicProg_hStep_acceptNoOPK (S : Setup) (b : QueryBudget) :
     ∀ k j l hdr, KeyIndStepSim S b (forgetGdh1KeyActiveK S b) (Gdh1KeyActiveSimInv S b)
       (gdh1KeyKindHandleC S b) (fgKeyInd1KeyGapDhActiveAtomicProg S b).handle
       (.acceptNoOPK k j l hdr) := by
-  intro k j l hdr
-  gdh_step_setup (KeyIndQuery.acceptNoOPK k j l hdr), (gdhKindAcceptNoOpkSessLeg S (keyIndKFuelsOfBudget S b)), (k.val, (j.val, (l.val, hdrV hdr)))
+  intro k j l hdr c ⟨stA, sh⟩ hB hRoom hInv
+  set stL := projVal gdh1KeyActiveStateTy stA
+  have hStA : stA = embedVal gdh1KeyActiveStateTy stL := (embedVal_projVal gdh1KeyActiveStateTy stA).symm
+  rw [hStA] at hInv ⊢
+  rcases stL with ⟨⟨⟨pa, sm⟩, sigB⟩, rp?, cnt⟩
+  have hFgSc : embedVal fgSessCtrTy (projVal fgSessCtrTy (sh.1, sh.2.1)) = (sh.1, sh.2.1) :=
+    embedVal_projVal fgSessCtrTy (sh.1, sh.2.1)
+  have hFgForg : forgetGdh1KeyActiveK S b (embedVal gdh1KeyActiveStateTy (((pa, sm), sigB), rp?, cnt), sh) =
+      embedVal gdh1KeyActiveStateTy (fixGdhLeg_fg S b (((pa, sm), sigB), rp?, cnt)) := rfl
+  rw [gdh1KeyKindHandleC_eval_acceptNoOPK, hFgForg, gdhActiveAtomic_handle_eval_fg]
   have ht0 : keyIndSimPred S 0 (.acceptNoOPK k j l hdr) = true := sessWrap_simPred_0 rfl
-  simp only [gdhKindAcceptNoOpkSessLeg, gdh1KeyActiveHandle, callGdhActiveHandle, gdhHandle2, wrapSim2, fixGdhLeg_fg,
-    keyIndCodec, keyIndQenc, renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval,
-    letV, bindV, caseSumV, Comp.eval, Expr.eval, v, Ext.wk, Env.get,
-    pure_bind, liftGdhToSign_bind, liftGdhToSign_pure, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
-  refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1)) ?_ (fun _ => rfl)
-    (fun _ h => ⟨h, by simp only [bumpPred, ht0, ↓reduceIte]; exact Nat.le_succ_of_le hInv.sendOpkCnt_le⟩)
-  exact acceptNoOpkGdhShadowB_sim S b _ _ _ _ _ _ _ _ _ c (.acceptNoOPK k j l hdr) sh
-    rfl rfl rfl rfl ht0 (sessWrap_simPred_1 rfl) hB hRoom
-    (by simp only [Expr.eval, v, Ext.wk, Env.get, hFgSc]; exact hInv.sim_inv)
+  dsimp only [fixGdhLeg_fg]
+  obtain ⟨_, _, _, _, _, _, _, _, _, sm₁, bSt₁, fgSh₁, x₁, env₁, hLeg, hsm₁, hbSt₁, hfg₁, hx₁⟩ :=
+    gdhKindAcceptNoOpkSessLeg_eval S (keyIndKFuelsOfBudget S b) pa sm sigB rp? cnt
+      (projVal fgSessCtrTy (sh.1, sh.2.1)) (k.val, (j.val, (l.val, hdrV hdr)))
+  obtain ⟨_, _, _, _, _, _, _, sm₂, bSt₂, x₂, env₂, hGdh, hsm₂, hbSt₂, hx₂⟩ :=
+    gdhHandle2_eval_acceptNoOPK S b.q_total _ sm (k.val, (j.val, (l.val, hdrV hdr)))
+  rw [hLeg, gdh1KeyActiveHandle_eval_acceptNoOPK, hGdh]
+  simp only [liftGdhToSign_bind, liftGdhToSign_pure, pure_bind, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc]
+  with_reducible
+    refine liftGdh_bind_sim_fg (fun r => (r.1, r.2.1))
+      (R := fun r => GdhSimInv S b (bumpPred (keyIndSimPred S) c (.acceptNoOPK k j l hdr))
+        (embedVal simTy r.2.1, ((embedVal fgSessCtrTy r.2.2).1, ((embedVal fgSessCtrTy r.2.2).2, sh.2.2))))
+      ?_ ?_ ?_
+  · exact acceptNoOpkGdhShadowB_sim S b sm₁ bSt₁ fgSh₁ x₁ sm₂ bSt₂ x₂ env₁ env₂ c (.acceptNoOPK k j l hdr) sh
+      (hsm₁.trans hsm₂.symm) (hbSt₁.trans (congrArg Prod.fst hsm₁.symm))
+      (hbSt₂.trans (congrArg Prod.fst hsm₂.symm)) (hx₁.trans hx₂.symm) ht0 (sessWrap_simPred_1 rfl) hB hRoom
+      (by rw [hsm₁, hfg₁, hFgSc]; exact hInv.sim_inv)
+  · intro _; rcases pa with ⟨_, _, _, _, _, _, _, _, _, _, _⟩; rfl
+  · intro _ h; exact ⟨h, by simp only [bumpPred, ht0, ↓reduceIte]; exact Nat.le_succ_of_le hInv.sendOpkCnt_le⟩
 
 end SessProgramWrappers
 

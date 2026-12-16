@@ -26,7 +26,10 @@ public section
 set_option autoImplicit false
 
 open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.FgGapDh SignalPqxdh.Security.FgGapDh1Key
-open _root_.ReductionDsl hiding B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface sampleIndex sidT sidV
+open _root_.ReductionDsl hiding
+  B PTag U32 bundleOfV bundleT bundleV dhSecretsT drKeyOfV drKeyT drKeyV hdrOfV hdrT hdrV
+  keyIndCodec keyIndQT keyIndQenc keyIndRT keyIndRdec keyIndRenc pqPrimIface pqSigAndDdhIface
+  sampleIndex sidT sidV
 open SignalPqxdh.LegacyCosted
 open OracleSpec OracleComp
 
@@ -43,31 +46,23 @@ open SignalPqxdh.Security.ReductionDsl.KeyIndGapDh
   | .acceptNoOPK _ _ _ _ => true
   | _                    => false
 
-theorem keyIndAdv_sessionBound (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (KeyIndAdversary S) b) :
-    A.1.run.IsQueryBoundP
-      (onGame (G := keyIndSpec S) (fun t => isSessionQ t = true)) S.N_sess_tot := by
+theorem keyIndAdv_sessionBound (S : Setup) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
+    A.1.run.IsQueryBoundP (onGame (G := keyIndSpec S) (fun t => isSessionQ t = true)) S.N_sess_tot := by
   obtain ⟨_, hS, hR, _⟩ := A.2
   refine isQueryBoundP_or_add (p₁ := isKeyIndSendQuery) (p₂ := isKeyIndRecvQuery) ?_ hS hR
-  intro t ht
-  rcases t with _ | t
+  rintro (_ | t) ht
   · exact ht.elim
   · cases t <;> simp_all [onGame, isSessionQ, isKeyIndSendQuery, isKeyIndRecvQuery]
 
 /-- A `b`-bounded `KeyInd` adversary makes at most `min b.q_on S.N_sess_tot` session queries. -/
-theorem keyIndAdv_sessionBound_on (S : Setup) (b : QueryBudget)
-    (A : BoundedAdv (KeyIndAdversary S) b) :
-    A.1.run.IsQueryBoundP
-      (onGame (G := keyIndSpec S) (fun t => isSessionQ t = true)) (min b.q_on S.N_sess_tot) := by
+theorem keyIndAdv_sessionBound_on (S : Setup) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
+    A.1.run.IsQueryBoundP (onGame (G := keyIndSpec S) (fun t => isSessionQ t = true)) (min b.q_on S.N_sess_tot) := by
   by_cases h : b.q_on ≤ S.N_sess_tot
   · obtain ⟨_, _, _, _, hOn⟩ := A.2
-    have hSessQOn : A.1.run.IsQueryBoundP
-        (onGame (G := keyIndSpec S) (fun t => isSessionQ t = true)) b.q_on := by
-      refine isQueryBoundP_of_imp (fun t ht => ?_) hOn
+    simpa [Nat.min_eq_left h] using isQueryBoundP_of_imp (fun t ht => by
       rcases t with _ | t
       · exact ht.elim
-      · cases t <;> simp_all [onGame, isSessionQ, isKeyIndOnlineQuery]
-    simpa [Nat.min_eq_left h] using hSessQOn
+      · cases t <;> simp_all [onGame, isSessionQ, isKeyIndOnlineQuery]) hOn
   · simpa [Nat.min_eq_right (Nat.le_of_not_le h)] using keyIndAdv_sessionBound S b A
 
 /-- Variant of `gdhHandle` with the four session arms replaced by no-ops, used to bound
@@ -96,14 +91,12 @@ theorem keyIndAdv_sessionBound_on (S : Setup) (b : QueryBudget)
 
 theorem gdhHandleNS_primUB (S : Setup) (K : Nat) :
     (gdhHandleNS S K).queriesUB wPrimGdh wsZero ≤ 32 := by
-  simp only [gdhHandleNS, initPrinGdhB, corruptB, genSpkGdhB, genOpkGdhB,
-    testB, roParsedC, roRawFallbackC, revealB, registerGdhB, revealSpkB,
-    wrapBase_primUB, wrapSim_primUB,
-    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB,
-    gPrim_queriesUB_wPrimGdh, mkSecretPosC_primUB, fgPatchC_primUB,
-    sBytes32_queriesUB, sRandom64_queriesUB, sDrKey96_queriesUB,
-    qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB, qSigSign_queriesUB,
-    qKemKeyGen_queriesUB, Comp.queriesUB]
+  simp only [gdhHandleNS, initPrinGdhB, corruptB, genSpkGdhB, genOpkGdhB, testB, roParsedC,
+    roRawFallbackC, revealB, registerGdhB, revealSpkB, wrapBase_primUB, wrapSim_primUB,
+    letV_queriesUB, bindV_queriesUB, caseOptV_queriesUB, caseSumV_queriesUB, gPrim_queriesUB_wPrimGdh,
+    mkSecretPosC_primUB, fgPatchC_primUB, sBytes32_queriesUB, sRandom64_queriesUB, sDrKey96_queriesUB,
+    qX25519Base_queriesUB, qPow8_queriesUB, qSigPkGen_queriesUB, qSigSign_queriesUB, qKemKeyGen_queriesUB,
+      Comp.queriesUB]
   omega
 
 theorem gdhHandleNS_primQueries_le (S : Setup) (K : Nat) :
@@ -140,23 +133,22 @@ theorem callGdhHandle_eval_NS (S : Setup) (K : Nat) {Δ : List PT}
   unfold callGdhHandle callGdhHandleNS
   simp only [letV_eval, bindV, Comp.eval, v, Expr.eval, Ext.step_wk', Ext.refl_wk',
     Env.get_zero', Env.get_succ', renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval, hq,
-    gdhHandle_eval_NS S K q hns]
+      gdhHandle_eval_NS S K q hns]
 
 /-- Primitive-query soundness for one `Comp` evaluation over `pqSigAndDdhIface`. -/
 theorem comp_primBound {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqSigAndDdhIface Γ t)
     (ρ : Env Γ) {n : ℕ} (h : c.queries wPrim1Key wsZero1Key ≤ n) :
     (c.eval ρ).IsQueryBoundP (fun q => isPrimQuery q = true) n := by
   refine (Comp.queryBound_eval (fun q => isPrimQuery q = true)
-    SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
-    SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ?_ ?_ c ρ).mono h
-  · intro g x hx
-    cases g with
-    | inl t => simp [SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-    | inr t => simp [pqSigAndDdhIface, pqChalIface, isPrimQuery] at hx
+    SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ?_ ?_ c ρ).mono
+      h
+  · rintro (_ | _) _ hx
+    · simp [SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    · simp [pqSigAndDdhIface, pqChalIface, isPrimQuery] at hx
   · intro k
     change IsQueryBoundP
-      (liftM (OracleSpec.query (spec := PrimBaseSpec + sigAndDdhOracle.spec) (Sum.inl (Sum.inl k))))
-      (fun q => isPrimQuery q = true) 0
+      (liftM (OracleSpec.query (spec := PrimBaseSpec + sigAndDdhOracle.spec) (Sum.inl (Sum.inl k)))) (fun q =>
+      isPrimQuery q = true) 0
     rw [isQueryBoundP_query_iff]
     simp [isPrimQuery]
 
@@ -168,22 +160,14 @@ theorem ite_eval_queryBound {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} 
     ((Comp.ite b c d).eval ρ).IsQueryBoundP P n := by
   simp only [Comp.eval]
   split
-  · rename_i h; exact hc h
-  · rename_i h; exact hd (by simpa using h)
+  · rename_i h
+    exact hc h
+  · rename_i h
+    exact hd (by simpa using h)
 
 set_option allowUnsafeReducibility true in
 attribute [local semireducible] Env.get Ext.wk
 end
-
-private theorem split_arith (q k X F : ℕ) (hk : k ≤ q) (hX : 2 ≤ X) (hF : F ≤ 16 * X) :
-    0 + (q * 32 + k * (16 * X - 32)) + F ≤ 32 * (q - k) + 16 * (k + 1) * X := by
-  obtain ⟨r, rfl⟩ : ∃ r, q = k + r := ⟨q - k, by omega⟩
-  obtain ⟨d, hd⟩ : ∃ d, 16 * X = 32 + d := ⟨16 * X - 32, by omega⟩
-  have h1 : 16 * X - 32 = d := by omega
-  have h2 : k + r - k = r := by omega
-  have h3 : 16 * (k + 1) * X = (k + 1) * (32 + d) := by rw [← hd]; ring
-  rw [h1, h2, h3]
-  nlinarith
 
 theorem split_prim_eq_gdhPrimQueryBudget (S : Setup) (b : QueryBudget) :
     32 * (b.q_total - min b.q_total (min b.q_on S.N_sess_tot)) +
@@ -191,13 +175,10 @@ theorem split_prim_eq_gdhPrimQueryBudget (S : Setup) (b : QueryBudget) :
     gdhPrimQueryBudget S b := by
   unfold gdhPrimQueryBudget
   dsimp only
-  have hm : min b.q_total (min b.q_on S.N_sess_tot) = min (min b.q_on b.q_total) S.N_sess_tot := by
-    omega
-  rw [hm]
+  rw [show min b.q_total (min b.q_on S.N_sess_tot) = min (min b.q_on b.q_total) S.N_sess_tot by omega]
 
 theorem keyIndAdv_gameBound (S : Setup) (b : QueryBudget) (A : BoundedAdv (KeyIndAdversary S) b) :
-    ∀ _ : Unit, (A.1.run).IsQueryBoundP
-      (_root_.ReductionDsl.isGameQuery (G := keyIndSpec S)) b.q_total := by
+    ∀ _ : Unit, (A.1.run).IsQueryBoundP (_root_.ReductionDsl.isGameQuery (G := keyIndSpec S)) b.q_total := by
   intro _
   obtain ⟨_, _, _, h, _⟩ := A.2
   convert h using 1

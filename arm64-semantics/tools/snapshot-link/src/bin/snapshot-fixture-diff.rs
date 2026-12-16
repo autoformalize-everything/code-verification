@@ -47,6 +47,15 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut s = String::with_capacity(64);
+    for b in Sha256::digest(bytes) {
+        let _ = write!(&mut s, "{b:02x}");
+    }
+    s
+}
+
 /// One process-snapshot fixture directory (`link.json` + `main.snapshot.json` + `.bin`).
 struct Fixture {
     link: Value,
@@ -120,7 +129,7 @@ fn self_check(f: &Fixture, name: &str) -> Result<()> {
         "{name}: .bin size differs from bin.size"
     );
     ensure!(
-        bin["sha256"].as_str() == Some(format!("{:x}", Sha256::digest(&f.bin)).as_str()),
+        bin["sha256"].as_str() == Some(sha256_hex(&f.bin).as_str()),
         "{name}: .bin sha256 differs from bin.sha256"
     );
     ensure!(
@@ -339,7 +348,7 @@ fn load_elf(dir: &Path) -> Result<ElfFixture> {
 fn compare_elf(exp: &ElfFixture, act: &ElfFixture) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     for (f, name) in [(exp, "expected"), (act, "actual")] {
-        let sha = format!("{:x}", Sha256::digest(&f.elf));
+        let sha = sha256_hex(&f.elf);
         ensure!(
             f.link["elf"]["sha256"].as_str() == Some(sha.as_str()),
             "{name}: ELF sha256 differs from link.json elf.sha256"
@@ -468,7 +477,7 @@ mod tests {
 
     fn fixture(stack_start: u64, data: u8, code: u8, x0: u64) -> Fixture {
         let bin: Vec<u8> = [vec![code; 16], vec![data; 16], vec![7; 32]].concat();
-        let sha = format!("{:x}", Sha256::digest(&bin));
+        let sha = sha256_hex(&bin);
         let snap = json!({
             "schema": "arm64-proc-snapshot/1",
             "elf": { "sha256": "e" },
@@ -615,7 +624,7 @@ mod tests {
         elf[368..376].copy_from_slice(&0x2au64.to_le_bytes()); // st_value
 
         let dir = tempfile::tempdir().unwrap();
-        let sha = format!("{:x}", Sha256::digest(&elf));
+        let sha = sha256_hex(&elf);
         std::fs::write(dir.path().join("empty.elf"), &elf).unwrap();
         let link = json!({
             "elf": { "file": "empty.elf", "sha256": sha },
@@ -668,7 +677,7 @@ mod tests {
         let sym_sh = sec.section(syms.section()).unwrap();
         let sym_lo = sym_sh.sh_offset(Endianness::Little) as usize;
         act.elf[sym_lo + abs_map * 24 + 8] ^= 0x7f;
-        let new_sha = format!("{:x}", Sha256::digest(&act.elf));
+        let new_sha = sha256_hex(&act.elf);
         act.link["elf"]["sha256"] = json!(new_sha);
         act.link["inputs"][crt1]["sha256"] = json!("different_crt1_sha");
         let notes = compare_elf(&exp, &act).unwrap();
@@ -687,7 +696,7 @@ mod tests {
             elf: exp.elf.clone(),
         };
         bad.elf[load_off] ^= 1;
-        bad.link["elf"]["sha256"] = json!(format!("{:x}", Sha256::digest(&bad.elf)));
+        bad.link["elf"]["sha256"] = json!(sha256_hex(&bad.elf));
         assert!(compare_elf(&exp, &bad).is_err());
     }
 }

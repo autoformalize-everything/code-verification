@@ -16,22 +16,9 @@ import Computational.Proofs.ReductionDsl.Soundness
 /-!
 # Output query-cap discharges (`hY`) for lifted FS reductions (`FsQueryCaps`)
 
-Untrusted, proofs only. Proves the output query-cap obligations (`IsQueryBoundP` along `advCls` and
-`coinCls`) required by `FsAdv1Sim`, `FsAdv2Sim`, and `FsCoin2Sim` (`FsAssembly.lean`) for **every**
-reduction in `fsCostedRedsInst`:
-
-1. **Generic `OpQuery` static query bounds** (`Section 1`):
-   * `liftE_queries_base_zero` / `liftC_queries_base_eq`: lifting with `noStbl` adds zero `.inr`
-     (base target) queries.
-   * `liftE_queries_op_le_cost` / `liftC_queries_op_le_cost`: when every tabled op has `1 ≤ O.cost`,
-     the number of `.inl` (lifted op) queries in `liftC c` is bounded by `c.cost`.
-2. **Generic `advCls` / `coinCls` `IsQueryBoundP` lemmas** (`Section 2`):
-   * `liftRed_advCls_queryBound`, `liftRed2_advCls_queryBound`, `liftRed2_coinCls_queryBound`
-     (reusable across FS and Fig. 8).
-3. **Concrete `fsCostedRedsInst` discharges** (`Section 3`):
-   * `pubRed_hY`, `prgRedZero_hY`, `multiRed_hY`, `slotSaltRed_hY`, `lSaltRed_hY`, `slotWireRed_hY`,
-     `lWireRed_hY`, `prgRedAuth_hY`, `multiRedAuth_hY` — unconditionally from
-     `fsCostedRedsInst_bounds`.
+Untrusted, proofs only. Proves generic `OpQuery` static query bounds, `advCls` / `coinCls`
+`IsQueryBoundP` transfer lemmas (`liftRed_advCls_queryBound`, `liftRed2_advCls_queryBound`,
+`liftRed2_coinCls_queryBound`), and `fsTblAdv`/`fsTblCoin` cost/class properties.
 -/
 
 public section
@@ -41,28 +28,16 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Session.FsQueryCaps
 
 open OracleComp OracleSpec
-open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface GameCodec CostedReduction
-  TwoStageCostedReduction isGameQuery atomicSig atomicFsOps atomicSymOps atomicPtEncOps
-  AtomicSymOp coinOnlyBaseIface saltPrfTargetIface wireOtccaTargetIface slotOtccaTargetIface
-  fsaeadPubTargetIface)
+open _root_.ReductionDsl (Sig Ty Ops Expr Comp Iface GameCodec CostedReduction
+  TwoStageCostedReduction isGameQuery atomicFsOps atomicSymOps atomicPtEncOps AtomicSymOp)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl withOpQ qFree guardQ liftE
   liftC liftRed liftRed_init liftRed_handle liftRed_finish liftRed2)
-open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl)
+open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl fsTbl)
 open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb)
-open Computational.Proofs.ReductionDsl.MacroLift (dummyTwoStageRed guardTwoStageRed)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst)
-open Computational.Proofs.ReductionDsl.FsAtomicBounds (fsCostedRedsInst_bounds)
-open Computational.Proofs.WordRAM.Session.FsWireSurj (coinOnlyBaseIface_fwdU
-  saltPrfTargetIface_fwdU wireOtccaTargetIface_fwdU slotOtccaTargetIface_fwdU
-  fsaeadPubTargetIface_fwdU)
 open Computational.Proofs.WordRAM.Session.FsAssembly (fsTblAdv fsTblCoin)
-open CryptoVerification.E2E (FsPubAdv SlotAdv ratchetFsAdapterBudgetN fsRatchetCostBudgetN)
-open _root_.CryptoVerification.E2E.RAM (FsPubG SlotG SaltPrfG WireG advCls coinCls)
-open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open _root_.CryptoVerification.LibsignalSession (FsAdv fsSlotCount evalTwoStage1)
-open _root_.CryptoGames (Party)
-open _root_.CryptoGames.FSAEAD.Thm5 (slotToHybridHopIndex)
-open _root_.CryptoGames.LibsignalSession (Crypto PublicKey IdentityKey maxForwardJumps)
+open _root_.CryptoVerification.E2E.RAM (advCls coinCls)
+open _root_.CryptoVerification.LibsignalSession (evalTwoStage1)
+open _root_.CryptoGames.LibsignalSession (Crypto PublicKey)
 open SessionPrim (sessPrimSpec)
 
 /-! ## 1. Generic `OpQuery` static query bounds -/
@@ -77,8 +52,7 @@ def wBase (stbl : SampQTbl I T') (w : I.Tag → ℕ) : (withOpQ I E tbl stbl).Ta
   Sum.elim (fun _ => 0) (Sum.elim (fun _ => 0) w)
 
 @[simp] theorem wBase_inl (stbl : SampQTbl I T') (w : I.Tag → ℕ)
-    (g : {o : O.Op // (tbl o).isSome = true}) :
-    wBase I E tbl stbl w (.inl g) = 0 := by
+    (g : {o : O.Op // (tbl o).isSome = true}) : wBase I E tbl stbl w (.inl g) = 0 := by
   unfold wBase; rfl
 
 @[simp] theorem wBase_inr_inl (stbl : SampQTbl I T') (w : I.Tag → ℕ)
@@ -108,60 +82,50 @@ theorem liftE_queries_base_zero (stbl : SampQTbl I T') (w : I.Tag → ℕ)
     {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
     (liftE I E tbl stbl e).queries (wBase I E tbl stbl w) (fun _ => 0) = 0 := by
   induction e with
-  | op o a iha =>
+  | op o _ iha =>
     simp only [liftE]
     by_cases h : (tbl o).isSome = true
     · simp [h, Comp.queries, iha]
     · simp only [h, ↓reduceDIte, Bool.false_eq_true, guardQ]
       split_ifs <;> simp [Comp.queries, iha]
   | _ =>
-    simp only [liftE, guardQ]
-    try split_ifs
-    all_goals
-      simp [Comp.queries, Comp.wk1, Comp.wk2, Comp.renameM_queries, *]
+    simp only [liftE, guardQ]; try split_ifs
+    all_goals simp [Comp.queries, Comp.wk1, Comp.wk2, Comp.renameM_queries, *]
 
 /-- `liftC` with `noStbl` preserves base-interface query counts under zero sampler weight. -/
 theorem liftC_queries_base_eq (w : I.Tag → ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     (liftC I E tbl (noStbl I) c).queries (wBase I E tbl (noStbl I) w) (fun _ => 0) =
       c.queries w (fun _ => 0) := by
+  have hE := fun {Γ' t'} (e : Expr O Γ' t') => liftE_queries_base_zero I E tbl (noStbl I) w e
   induction c with
-  | ret e =>
-    simpa only [liftC, Comp.queries] using liftE_queries_base_zero I E tbl (noStbl I) w e
-  | bind c k ihc ihk =>
-    simp only [liftC, Comp.queries, ihc, ihk]
-  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
-    have hb := liftE_queries_base_zero I E tbl (noStbl I) w b
-    simp only [liftC]
-    split_ifs <;> simp [Comp.queries, Comp.wk1, Comp.renameM_queries, hb, ihc, ihd]
-  | sample s e =>
-    have he := liftE_queries_base_zero I E tbl (noStbl I) w e
+  | ret e => simpa only [liftC, Comp.queries] using hE e
+  | bind _ _ ihc ihk => simp only [liftC, Comp.queries, ihc, ihk]
+  | sample _ e =>
+    have he := hE e
     dsimp only [liftC, noStbl]
     by_cases hq : qFree tbl e = true
     · simp [hq, Comp.queries]
     · simp [hq, Comp.queries, he]
-  | query g e =>
-    have he := liftE_queries_base_zero I E tbl (noStbl I) w e
+  | query _ e =>
+    have he := hE e
     simp only [liftC]
     by_cases hq : qFree tbl e = true
     · simp [hq, Comp.queries]
     · simp [hq, Comp.queries, he]
-  | iter n e body ihb =>
-    have he := liftE_queries_base_zero I E tbl (noStbl I) w e
-    simp only [liftC]
+  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
+    have hb := hE b; simp only [liftC]
+    split_ifs <;> simp [Comp.queries, Comp.wk1, Comp.renameM_queries, hb, ihc, ihd]
+  | iter _ e _ ihb =>
+    have he := hE e; simp only [liftC]
     split_ifs <;> simp [Comp.queries, Comp.renameM_queries, he, ihb]
-  | findM K l p ihp | anyM K l p ihp | mapM K l p ihp =>
-    have hl := liftE_queries_base_zero I E tbl (noStbl I) w l
-    simp only [liftC]
+  | findM _ l _ ihp | anyM _ l _ ihp | mapM _ l _ ihp =>
+    have hl := hE l; simp only [liftC]
     split_ifs <;> simp [Comp.queries, Comp.renameM_queries, hl, ihp]
-  | consumeFirstM K l p mk ihp =>
-    have hl := liftE_queries_base_zero I E tbl (noStbl I) w l
-    have hmk := liftE_queries_base_zero I E tbl (noStbl I) w mk
-    simp only [liftC]
+  | consumeFirstM _ l _ mk ihp =>
+    have hl := hE l; have hmk := hE mk; simp only [liftC]
     split_ifs <;> simp [Comp.queries, Comp.renameM_queries, hl, hmk, ihp]
-  | foldM K l z f ihf =>
-    have hl := liftE_queries_base_zero I E tbl (noStbl I) w l
-    have hz := liftE_queries_base_zero I E tbl (noStbl I) w z
-    simp only [liftC]
+  | foldM _ l z _ ihf =>
+    have hl := hE l; have hz := hE z; simp only [liftC]
     split_ifs <;> simp [Comp.queries, Comp.wk1, Comp.renameM_queries, hl, hz, ihf]
 
 /-- When every tabled op costs at least `1`, `liftE e` emits at most `e.cost` op queries. -/
@@ -170,108 +134,71 @@ theorem liftE_queries_op_le_cost (stbl : SampQTbl I T')
     {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) :
     (liftE I E tbl stbl e).queries (wOp I E tbl stbl) (fun _ => 0) ≤ e.cost := by
   induction e with
-  | op o a iha =>
+  | op o _ iha =>
     simp only [liftE]
     by_cases h : (tbl o).isSome = true
-    · have h1 := hc1 o h
-      simp only [h, ↓reduceDIte, Comp.queries, Expr.cost, wOp_inl]
-      omega
+    · have := hc1 o h
+      simp only [h, ↓reduceDIte, Comp.queries, Expr.cost, wOp_inl]; omega
     · simp only [h, ↓reduceDIte, Bool.false_eq_true, guardQ]
       split_ifs <;> simp only [Comp.queries, Expr.cost] <;> omega
-  | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihp =>
-    have hm := Nat.mul_le_mul_left K (show
-      (liftE I E tbl stbl p).queries (wOp I E tbl stbl) (fun _ => 0) ≤ p.cost + 1 by omega)
+  | findB K _ _ ihl ihp | anyB K _ _ ihl ihp | mapB K _ _ ihl ihp =>
+    have hm := Nat.mul_le_mul_left K (ihp.trans (Nat.le_add_right _ 1))
     simp only [liftE, guardQ]
     split_ifs <;> simp only [Comp.queries, Expr.cost, Comp.renameM_queries] <;> omega
-  | foldrB K l z f ihl ihz ihf =>
-    have hm := Nat.mul_le_mul_left K (show
-      (liftE I E tbl stbl f).queries (wOp I E tbl stbl) (fun _ => 0) ≤ f.cost + 1 by omega)
+  | foldrB K _ _ _ ihl ihz ihf =>
+    have hm := Nat.mul_le_mul_left K (ihf.trans (Nat.le_add_right _ 1))
     simp only [liftE, guardQ]
     split_ifs <;> simp only [Comp.queries, Expr.cost, Comp.wk2, Comp.renameM_queries] <;> omega
   | _ =>
-    simp only [liftE, guardQ]
-    try split_ifs
-    all_goals
-      simp only [Comp.queries, Expr.cost, Comp.wk1, Comp.wk2, Comp.renameM_queries, max_def] at *
-    all_goals
-      first
-      | omega
-      | (split_ifs at * <;> omega)
+    simp only [liftE, guardQ]; try split_ifs
+    all_goals simp only [Comp.queries, Expr.cost, Comp.wk1, Comp.wk2, Comp.renameM_queries, max_def] at *
+    all_goals first | omega | (split_ifs at * <;> omega)
 
 /-- When every tabled op costs at least `1`, `liftC c` emits at most `c.cost` op queries. -/
 theorem liftC_queries_op_le_cost (hc1 : ∀ o, (tbl o).isSome = true → 1 ≤ O.cost o)
     {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     (liftC I E tbl (noStbl I) c).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤ c.cost := by
+  have hE := fun {Γ' t'} (e : Expr O Γ' t') => liftE_queries_op_le_cost I E tbl (noStbl I) hc1 e
   induction c with
-  | ret e =>
-    have he := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 e
-    simp only [liftC, Comp.cost]
-    omega
-  | bind c k ihc ihk =>
-    simp only [liftC, Comp.queries, Comp.cost]
-    omega
-  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
-    have hb := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 b
+  | ret e => have := hE e; simp only [liftC, Comp.cost]; omega
+  | bind _ _ ihc ihk => simp only [liftC, Comp.queries, Comp.cost]; omega
+  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
+    have := hE b
     simp only [liftC]
-    split_ifs <;>
-      simp only [Comp.queries, Comp.cost, Comp.wk1, Comp.renameM_queries, max_def] <;>
+    split_ifs <;> simp only [Comp.queries, Comp.cost, Comp.wk1, Comp.renameM_queries, max_def] <;>
       split_ifs <;> omega
-  | sample s e =>
-    have he := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 e
+  | sample _ e =>
+    have he := hE e
     dsimp only [liftC, noStbl]
     by_cases hq : qFree tbl e = true
     · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceDIte, hq, ↓reduceIte,
         Comp.queries, Comp.cost]; omega
     · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceDIte, hq, ↓reduceIte,
         Comp.queries, Comp.cost]; omega
-  | query g e =>
-    have he := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 e
-    simp only [liftC]
+  | query _ e =>
+    have he := hE e; simp only [liftC]
     by_cases hq : qFree tbl e = true
     · simp only [hq, ↓reduceIte, Comp.queries, Comp.cost, wOp_inr]; omega
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, Comp.queries, Comp.cost, wOp_inr]; omega
-  | iter n e body ihb =>
-    have he := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 e
-    have hm := Nat.mul_le_mul_left n (show
-      (liftC I E tbl (noStbl I) body).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-        body.cost + 1 by omega)
+  | iter n e _ ihb =>
+    have he := hE e; have hm := Nat.mul_le_mul_left n (ihb.trans (Nat.le_add_right _ 1))
     simp only [liftC]
     split_ifs <;> simp only [Comp.queries, Comp.cost, Comp.renameM_queries] <;> omega
-  | findM K l p ihp | anyM K l p ihp | mapM K l p ihp =>
-    have hl := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 l
-    have hm := Nat.mul_le_mul_left K (show
-      (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-        p.cost + 1 by omega)
+  | findM K l _ ihp | anyM K l _ ihp | mapM K l _ ihp =>
+    have hl := hE l; have hm := Nat.mul_le_mul_left K (ihp.trans (Nat.le_add_right _ 1))
     simp only [liftC]
     split_ifs <;> simp only [Comp.queries, Comp.cost, Comp.renameM_queries] <;> omega
   | consumeFirstM K l p mk ihp =>
-    have hl := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 l
-    have hmk := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 mk
-    have hm : K * (liftE I E tbl (noStbl I) mk).queries (wOp I E tbl (noStbl I)) (fun _ => 0) +
-        K * (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-        K * (p.cost + mk.cost + 1) := by
-      have h1 := Nat.mul_le_mul_left K (show
-        (liftE I E tbl (noStbl I) mk).queries (wOp I E tbl (noStbl I)) (fun _ => 0) +
-          (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-          p.cost + mk.cost + 1 by omega)
-      have h2 : K * ((liftE I E tbl (noStbl I) mk).queries (wOp I E tbl (noStbl I)) (fun _ => 0) +
-          (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0)) =
-        K * (liftE I E tbl (noStbl I) mk).queries (wOp I E tbl (noStbl I)) (fun _ => 0) +
-          K * (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0) :=
-        Nat.mul_add _ _ _
-      omega
-    have hm0 := Nat.mul_le_mul_left K (show
-      (liftC I E tbl (noStbl I) p).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-        p.cost + mk.cost + 1 by omega)
+    have hl := hE l; have hmk := hE mk
+    have hm1 := Nat.mul_le_mul_left K ((Nat.add_le_add hmk ihp).trans (by omega :
+      mk.cost + p.cost ≤ p.cost + mk.cost + 1))
+    rw [Nat.mul_add] at hm1
+    have hm0 := Nat.mul_le_mul_left K (ihp.trans (by omega : p.cost ≤ p.cost + mk.cost + 1))
     simp only [liftC]
     split_ifs <;> simp only [Comp.queries, Comp.cost, Comp.renameM_queries, add_zero, zero_add] <;>
       omega
-  | foldM K l z f ihf =>
-    have hl := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 l
-    have hz := liftE_queries_op_le_cost I E tbl (noStbl I) hc1 z
-    have hm := Nat.mul_le_mul_left K (show
-      (liftC I E tbl (noStbl I) f).queries (wOp I E tbl (noStbl I)) (fun _ => 0) ≤
-        f.cost + 1 by omega)
+  | foldM K l z _ ihf =>
+    have hl := hE l; have hz := hE z; have hm := Nat.mul_le_mul_left K (ihf.trans (Nat.le_add_right _ 1))
     simp only [liftC]
     split_ifs <;> simp only [Comp.queries, Comp.cost, Comp.wk1, Comp.renameM_queries] <;> omega
 
@@ -287,12 +214,11 @@ private theorem isGameQuery_of_isRight {κ : Type} {G : OracleSpec κ} {α : Typ
     IsQueryBoundP oa (isGameQuery (G := G)) q := by
   induction oa using OracleComp.inductionOn generalizing q with
   | pure _ => exact trivial
-  | query_bind t mx ih =>
+  | query_bind t _ ih =>
     rw [isQueryBoundP_query_bind_iff] at h ⊢
-    rcases t with n | g
+    rcases t with _ | _
     · exact ⟨Or.inl id, fun u => ih u (h.2 u)⟩
-    · refine ⟨Or.inr (h.1.resolve_left (by simp)), fun u => ?_⟩
-      simpa [isGameQuery] using ih u (h.2 u)
+    · exact ⟨Or.inr (h.1.resolve_left (by simp)), fun u => by simpa [isGameQuery] using ih u (h.2 u)⟩
 
 private theorem fwdU_advCls_zero {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW}
     {S : Sig} {O : Ops S} {I : Iface S (unifSpec + W)}
@@ -304,8 +230,7 @@ private theorem fwdU_advCls_zero {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW
       (fun i => advCls ℓ Pt ιW j i = true) 0 := by
   show IsQueryBoundP (simulateQ (TEmbed.mid (sessPrimSpec ℓ Pt) W).impl (I.fwdU n)) _ 0
   rw [hIU n, simulateQ_query]
-  change IsQueryBoundP
-    (liftM ((unifSpec + (sessPrimSpec ℓ Pt + W)).query (.inl n)) >>= pure) _ 0
+  change IsQueryBoundP (liftM ((unifSpec + (sessPrimSpec ℓ Pt + W)).query (.inl n)) >>= pure) _ 0
   rw [isQueryBoundP_query_bind_iff]
   exact ⟨Or.inl (by simp [advCls]), fun _ => trivial⟩
 
@@ -319,10 +244,70 @@ private theorem fwdU_coinCls_zero {ℓ : ℕ} {Pt : Type}
       (fun i => coinCls ℓ Pt j i = true) 0 := by
   show IsQueryBoundP (simulateQ (coinEmb (sessPrimSpec ℓ Pt)).impl (I.fwdU n)) _ 0
   rw [hIU n, simulateQ_query]
-  change IsQueryBoundP
-    (liftM ((unifSpec + sessPrimSpec ℓ Pt).query (.inl n)) >>= pure) _ 0
+  change IsQueryBoundP (liftM ((unifSpec + sessPrimSpec ℓ Pt).query (.inl n)) >>= pure) _ 0
   rw [isQueryBoundP_query_bind_iff]
   exact ⟨Or.inl (by simp [coinCls]), fun _ => trivial⟩
+
+private theorem hw0_advCls {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW}
+    {S : Sig} {O : Ops S} (I : Iface S (unifSpec + W))
+    (tbl : OpQTbl O (unifSpec + (sessPrimSpec ℓ Pt + W)))
+    (htbl : ∀ o (hs : (tbl o).isSome = true) x, advCls ℓ Pt ιW 0 (((tbl o).get hs).q x) = false)
+    (g' x')
+    (hp : advCls ℓ Pt ιW 0 ((withOpQ I (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl (noStbl I)).enc g' x') =
+      true) :
+    1 ≤ wBase I (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl (noStbl I) (fun _ => 1) g' := by
+  rcases g' with ⟨o, hs⟩ | ⟨_, hs⟩ | _
+  · change advCls ℓ Pt ιW 0 (((tbl o).get hs).q x') = true at hp
+    rw [htbl o hs x'] at hp; cases hp
+  · cases hs
+  · simp
+
+private theorem hw1_advCls {ℓ : ℕ} {Pt ιW : Type} {W : OracleSpec ιW}
+    {S : Sig} {O : Ops S} (I : Iface S (unifSpec + W))
+    (tbl : OpQTbl O (unifSpec + (sessPrimSpec ℓ Pt + W))) (g' x')
+    (hp : advCls ℓ Pt ιW 1 ((withOpQ I (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl (noStbl I)).enc g' x') =
+      true) :
+    1 ≤ wOp I (TEmbed.mid (sessPrimSpec ℓ Pt) W) tbl (noStbl I) g' := by
+  rcases g' with ⟨_, _⟩ | ⟨_, hs⟩ | g
+  · simp
+  · cases hs
+  · change advCls ℓ Pt ιW 1 ((TEmbed.mid (sessPrimSpec ℓ Pt) W).emb (I.enc g x')) = true at hp
+    rcases h : I.enc g x' with _ | _ <;> simp [h, TEmbed.mid, advCls] at hp
+
+private theorem liftRed2_wOp_queryBound {S : Sig} {O : Ops S} {ι ι' κ : Type}
+    {T : OracleSpec ι} {T' : OracleSpec ι'} {I : Iface S T} {G : OracleSpec κ}
+    {Cd : GameCodec S G} {rIn aIn out : Ty S}
+    (Emb : TEmbed T T') (tbl : OpQTbl O T') {P : T'.Domain → Prop} [DecidablePred P]
+    (hc1 : ∀ o, (tbl o).isSome = true → 1 ≤ O.cost o)
+    (hw : ∀ g' x', P ((withOpQ I Emb tbl (noStbl I)).enc g' x') → 1 ≤ wOp I Emb tbl (noStbl I) g')
+    (hfwd : ∀ n, IsQueryBoundP ((withOpQ I Emb tbl (noStbl I)).fwdU n) P 0)
+    (R : TwoStageCostedReduction O I G Cd rIn aIn .bool .unit .unit out)
+    (hch0 : ∀ w, (liftC I Emb tbl (noStbl I) R.chDone).queries w (fun _ => 0) = 0)
+    (hhp0 : ∀ w, (liftC I Emb tbl (noStbl I) R.handlePost).queries w (fun _ => 0) = 0)
+    {qF cc : ℕ} (hcc : R.totalCost qF ≤ cc)
+    (Adv : aIn.denote → OracleComp (unifSpec + G) Bool) (x : rIn.denote) :
+    IsQueryBoundP (evalTwoStage1 (liftRed2 I Emb tbl (noStbl I) R) qF false Adv x) P cc := by
+  let R' := liftRed2 I Emb tbl (noStbl I) R
+  have hb1 := R'.eval1_queryBound P (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw hfwd Adv x qF false
+  refine (isQueryBoundP_bind hb1 fun o _ =>
+    R'.eval2_queryBound P (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw hfwd o.2 () qF false).mono ?_
+  change ((liftC I Emb tbl (noStbl I) R.init).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
+    qF * (liftC I Emb tbl (noStbl I) R.handlePre).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
+    (liftC I Emb tbl (noStbl I) R.chDone).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) +
+    ((liftC I Emb tbl (noStbl I) R.resume).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
+    qF * (liftC I Emb tbl (noStbl I) R.handlePost).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
+    (liftC I Emb tbl (noStbl I) R.finish).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) ≤ cc
+  rw [hch0, hhp0]
+  have hi := liftC_queries_op_le_cost I Emb tbl hc1 R.init
+  have hpre := liftC_queries_op_le_cost I Emb tbl hc1 R.handlePre
+  have hres := liftC_queries_op_le_cost I Emb tbl hc1 R.resume
+  have hf := liftC_queries_op_le_cost I Emb tbl hc1 R.finish
+  have hmPre : R.handlePre.cost ≤ max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) :=
+    ((le_max_left _ _).trans (Nat.le_add_right _ _)).trans (le_max_right _ _)
+  have hmRes : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
+  have hmul := Nat.mul_le_mul_left qF (hpre.trans hmPre)
+  dsimp only [TwoStageCostedReduction.totalCost] at hcc
+  omega
 
 /-- **Single-stage `advCls` query bound** from `R.totalQueries ≤ qOut` and `R.totalCost ≤ cc`. -/
 theorem liftRed_advCls_queryBound {ℓ : ℕ} {Pt ιW κ : Type} {W : OracleSpec ιW}
@@ -347,46 +332,27 @@ theorem liftRed_advCls_queryBound {ℓ : ℕ} {Pt ιW κ : Type} {W : OracleSpec
     fun a => isGameQuery_of_isRight (hQ a)
   let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
   let R' := liftRed I Emb tbl (noStbl I) R
-  intro j
-  fin_cases j
-  · -- Class 0: target game `W` queries (`≤ qOut`)
-    have hw0 : ∀ g' x', advCls ℓ Pt ιW 0 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
-        1 ≤ wBase I Emb tbl (noStbl I) (fun _ => 1) g' := by
-      rintro (⟨o, hs⟩ | ⟨s, hs⟩ | g) x' hp
-      · change advCls ℓ Pt ιW 0 (((tbl o).get hs).q x') = true at hp
-        rw [htbl o hs x'] at hp; cases hp
-      · cases hs
-      · simp
-    have hb := R'.queryBound_eval (fun i => advCls ℓ Pt ιW 0 i = true)
-      (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) hw0
-      (fwdU_advCls_zero tbl hIU 0) Adv qF hQ' x
-    refine hb.mono ?_
+  intro j; fin_cases j
+  · refine (R'.queryBound_eval (fun i => advCls ℓ Pt ιW 0 i = true)
+      (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)
+      (hw0_advCls I tbl htbl) (fwdU_advCls_zero tbl hIU 0) Adv qF hQ' x).mono ?_
     change R'.totalQueries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) qF ≤ qOut
     dsimp only [R', CostedReduction.totalQueries, liftRed_init, liftRed_handle, liftRed_finish]
     erw [liftC_queries_base_eq I Emb tbl (fun _ => 1) R.init,
       liftC_queries_base_eq I Emb tbl (fun _ => 1) R.handle,
       liftC_queries_base_eq I Emb tbl (fun _ => 1) R.finish]
     exact hqOut
-  · -- Class 1: primitive `sessPrimSpec` queries (`≤ cc`)
-    have hw1 : ∀ g' x', advCls ℓ Pt ιW 1 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
-        1 ≤ wOp I Emb tbl (noStbl I) g' := by
-      rintro (⟨o, hs⟩ | ⟨s, hs⟩ | g) x' hp
-      · simp
-      · cases hs
-      · change advCls ℓ Pt ιW 1 ((TEmbed.mid (sessPrimSpec ℓ Pt) W).emb (I.enc g x')) = true at hp
-        rcases h : I.enc g x' with n | t <;> simp [h, TEmbed.mid, advCls] at hp
-    have hb := R'.queryBound_eval (fun i => advCls ℓ Pt ιW 1 i = true)
-      (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw1 (fwdU_advCls_zero tbl hIU 1) Adv qF hQ' x
-    refine hb.mono ?_
+  · refine (R'.queryBound_eval (fun i => advCls ℓ Pt ιW 1 i = true)
+      (wOp I Emb tbl (noStbl I)) (fun _ => 0)
+      (hw1_advCls I tbl) (fwdU_advCls_zero tbl hIU 1) Adv qF hQ' x).mono ?_
     change (liftC I Emb tbl (noStbl I) R.init).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
       qF * (liftC I Emb tbl (noStbl I) R.handle).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
       (liftC I Emb tbl (noStbl I) R.finish).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) ≤ cc
     have hi := liftC_queries_op_le_cost I Emb tbl hc1 R.init
     have hh := liftC_queries_op_le_cost I Emb tbl hc1 R.handle
     have hf := liftC_queries_op_le_cost I Emb tbl hc1 R.finish
-    have hm : R.handle.cost ≤ max I.uCost (R.handle.cost + Cd.codecCost) :=
-      (Nat.le_add_right _ _).trans (le_max_right _ _)
-    have hmul := Nat.mul_le_mul_left qF (hh.trans hm)
+    have hmul := Nat.mul_le_mul_left qF
+      (hh.trans ((Nat.le_add_right R.handle.cost Cd.codecCost).trans (le_max_right I.uCost _)))
     dsimp only [CostedReduction.totalCost] at hcc
     omega
 
@@ -416,83 +382,32 @@ theorem liftRed2_advCls_queryBound {ℓ : ℕ} {Pt ιW κ : Type} {W : OracleSpe
       (fun i => advCls ℓ Pt ιW j i = true) (![qOut, cc] j) := by
   let Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W
   let R' := liftRed2 I Emb tbl (noStbl I) R
-  intro j
-  fin_cases j
-  · -- Class 0: target game `W` queries (`≤ qOut`)
-    have hw0 : ∀ g' x', advCls ℓ Pt ιW 0 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
-        1 ≤ wBase I Emb tbl (noStbl I) (fun _ => 1) g' := by
-      rintro (⟨o, hs⟩ | ⟨s, hs⟩ | g) x' hp
-      · change advCls ℓ Pt ιW 0 (((tbl o).get hs).q x') = true at hp
-        rw [htbl o hs x'] at hp; cases hp
-      · cases hs
-      · simp
-    have hb1 := R'.eval1_queryBound (fun i => advCls ℓ Pt ιW 0 i = true)
-      (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) hw0
-      (fwdU_advCls_zero tbl hIU 0) Adv x qF false
+  intro j; fin_cases j
+  · have hb1 := R'.eval1_queryBound (fun i => advCls ℓ Pt ιW 0 i = true)
+      (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)
+      (hw0_advCls I tbl htbl) (fwdU_advCls_zero tbl hIU 0) Adv x qF false
     refine (isQueryBoundP_bind hb1 fun o _ =>
       R'.eval2_queryBound (fun i => advCls ℓ Pt ιW 0 i = true)
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) hw0
-        (fwdU_advCls_zero tbl hIU 0) o.2 () qF false).mono ?_
-    change ((liftC I Emb tbl (noStbl I) R.init).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
-      qF * (liftC I Emb tbl (noStbl I) R.handlePre).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
-      (liftC I Emb tbl (noStbl I) R.chDone).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)) +
-      ((liftC I Emb tbl (noStbl I) R.resume).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
-      qF * (liftC I Emb tbl (noStbl I) R.handlePost).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
-      (liftC I Emb tbl (noStbl I) R.finish).queries
-        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)) ≤ qOut
-    erw [hch0, hhp0,
-      liftC_queries_base_eq I Emb tbl (fun _ => 1) R.init,
+        (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)
+        (hw0_advCls I tbl htbl) (fwdU_advCls_zero tbl hIU 0) o.2 () qF false).mono ?_
+    change ((liftC I Emb tbl (noStbl I) R.init).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
+      qF * (liftC I Emb tbl (noStbl I) R.handlePre).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
+      (liftC I Emb tbl (noStbl I) R.chDone).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)) +
+      ((liftC I Emb tbl (noStbl I) R.resume).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
+      qF * (liftC I Emb tbl (noStbl I) R.handlePost).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0) +
+      (liftC I Emb tbl (noStbl I) R.finish).queries (wBase I Emb tbl (noStbl I) (fun _ => 1)) (fun _ => 0)) ≤ qOut
+    erw [hch0, hhp0, liftC_queries_base_eq I Emb tbl (fun _ => 1) R.init,
       liftC_queries_base_eq I Emb tbl (fun _ => 1) R.handlePre,
       liftC_queries_base_eq I Emb tbl (fun _ => 1) R.resume,
       liftC_queries_base_eq I Emb tbl (fun _ => 1) R.finish]
     dsimp only [TwoStageCostedReduction.totalQueries] at hqOut
-    have hmp : R.handlePre.queries (fun _ => 1) (fun _ => 0) ≤
-        max (R.handlePre.queries (fun _ => 1) (fun _ => 0))
-          (R.handlePost.queries (fun _ => 1) (fun _ => 0)) := le_max_left _ _
-    have hmr : R.resume.queries (fun _ => 1) (fun _ => 0) ≤
-        max (R.chDone.queries (fun _ => 1) (fun _ => 0))
-          (R.resume.queries (fun _ => 1) (fun _ => 0)) := le_max_right _ _
-    have hmul := Nat.mul_le_mul_left qF hmp
+    have hmul := Nat.mul_le_mul_left qF (le_max_left (R.handlePre.queries (fun _ => 1) (fun _ => 0))
+      (R.handlePost.queries (fun _ => 1) (fun _ => 0)))
+    have hmr := le_max_right (R.chDone.queries (fun _ => 1) (fun _ => 0))
+      (R.resume.queries (fun _ => 1) (fun _ => 0))
     omega
-  · -- Class 1: primitive `sessPrimSpec` queries (`≤ cc`)
-    have hw1 : ∀ g' x', advCls ℓ Pt ιW 1 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
-        1 ≤ wOp I Emb tbl (noStbl I) g' := by
-      rintro (⟨o, hs⟩ | ⟨s, hs⟩ | g) x' hp
-      · simp
-      · cases hs
-      · change advCls ℓ Pt ιW 1 ((TEmbed.mid (sessPrimSpec ℓ Pt) W).emb (I.enc g x')) = true at hp
-        rcases h : I.enc g x' with n | t <;> simp [h, TEmbed.mid, advCls] at hp
-    have hb1 := R'.eval1_queryBound (fun i => advCls ℓ Pt ιW 1 i = true)
-      (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw1 (fwdU_advCls_zero tbl hIU 1) Adv x qF false
-    refine (isQueryBoundP_bind hb1 fun o _ =>
-      R'.eval2_queryBound (fun i => advCls ℓ Pt ιW 1 i = true)
-        (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw1 (fwdU_advCls_zero tbl hIU 1)
-        o.2 () qF false).mono ?_
-    change ((liftC I Emb tbl (noStbl I) R.init).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-      qF * (liftC I Emb tbl (noStbl I) R.handlePre).queries
-        (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-      (liftC I Emb tbl (noStbl I) R.chDone).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) +
-      ((liftC I Emb tbl (noStbl I) R.resume).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-      qF * (liftC I Emb tbl (noStbl I) R.handlePost).queries
-        (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-      (liftC I Emb tbl (noStbl I) R.finish).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) ≤ cc
-    rw [hch0, hhp0]
-    have hi := liftC_queries_op_le_cost I Emb tbl hc1 R.init
-    have hpre := liftC_queries_op_le_cost I Emb tbl hc1 R.handlePre
-    have hres := liftC_queries_op_le_cost I Emb tbl hc1 R.resume
-    have hf := liftC_queries_op_le_cost I Emb tbl hc1 R.finish
-    have hmPre : R.handlePre.cost ≤
-        max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) :=
-      ((le_max_left _ _).trans (Nat.le_add_right _ _)).trans (le_max_right _ _)
-    have hmRes : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
-    have hmul := Nat.mul_le_mul_left qF (hpre.trans hmPre)
-    dsimp only [TwoStageCostedReduction.totalCost] at hcc
-    omega
+  · exact liftRed2_wOp_queryBound Emb tbl hc1 (hw1_advCls I tbl) (fwdU_advCls_zero tbl hIU 1)
+      R hch0 hhp0 hcc Adv x
 
 /-- **Two-stage `coinCls` query bound** when `I.Tag = Empty` (e.g. `coinOnlyBaseIface`) and
 `chDone` / `handlePost` are query-free after lifting. -/
@@ -515,72 +430,41 @@ theorem liftRed2_coinCls_queryBound {ℓ : ℕ} {Pt κ : Type}
       (evalTwoStage1 (liftRed2 I (coinEmb (sessPrimSpec ℓ Pt)) tbl (noStbl I) R)
         qF false Adv x)
       (fun i => coinCls ℓ Pt j i = true) (![cc] j) := by
-  let Emb := coinEmb (sessPrimSpec ℓ Pt)
-  let R' := liftRed2 I Emb tbl (noStbl I) R
-  intro j
-  fin_cases j
-  have hw0 : ∀ g' x', coinCls ℓ Pt 0 ((withOpQ I Emb tbl (noStbl I)).enc g' x') = true →
-      1 ≤ wOp I Emb tbl (noStbl I) g' := by
-    rintro (⟨o, hs⟩ | ⟨s, hs⟩ | g) x' _
-    · simp
-    · cases hs
-    · exact (hEmpty g).elim
-  have hb1 := R'.eval1_queryBound (fun i => coinCls ℓ Pt 0 i = true)
-    (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw0 (fwdU_coinCls_zero tbl hIU 0) Adv x qF false
-  refine (isQueryBoundP_bind hb1 fun o _ =>
-    R'.eval2_queryBound (fun i => coinCls ℓ Pt 0 i = true)
-      (wOp I Emb tbl (noStbl I)) (fun _ => 0) hw0 (fwdU_coinCls_zero tbl hIU 0)
-      o.2 () qF false).mono ?_
-  change ((liftC I Emb tbl (noStbl I) R.init).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-    qF * (liftC I Emb tbl (noStbl I) R.handlePre).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-    (liftC I Emb tbl (noStbl I) R.chDone).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) +
-    ((liftC I Emb tbl (noStbl I) R.resume).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-    qF * (liftC I Emb tbl (noStbl I) R.handlePost).queries
-      (wOp I Emb tbl (noStbl I)) (fun _ => 0) +
-    (liftC I Emb tbl (noStbl I) R.finish).queries (wOp I Emb tbl (noStbl I)) (fun _ => 0)) ≤ cc
-  rw [hch0, hhp0]
-  have hi := liftC_queries_op_le_cost I Emb tbl hc1 R.init
-  have hpre := liftC_queries_op_le_cost I Emb tbl hc1 R.handlePre
-  have hres := liftC_queries_op_le_cost I Emb tbl hc1 R.resume
-  have hf := liftC_queries_op_le_cost I Emb tbl hc1 R.finish
-  have hmPre : R.handlePre.cost ≤
-      max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) :=
-    ((le_max_left _ _).trans (Nat.le_add_right _ _)).trans (le_max_right _ _)
-  have hmRes : R.resume.cost ≤ max R.chDone.cost R.resume.cost := le_max_right _ _
-  have hmul := Nat.mul_le_mul_left qF (hpre.trans hmPre)
-  dsimp only [TwoStageCostedReduction.totalCost] at hcc
-  omega
+  intro j; fin_cases j
+  refine liftRed2_wOp_queryBound (coinEmb (sessPrimSpec ℓ Pt)) tbl hc1 ?_
+    (fwdU_coinCls_zero tbl hIU 0) R hch0 hhp0 hcc Adv x
+  rintro (⟨_, _⟩ | ⟨_, hs⟩ | g) _ _
+  · simp
+  · cases hs
+  · exact (hEmpty g).elim
 
 end GenericCls
 
-/-! ## 3. Concrete `fsCostedRedsInst` output query-cap discharges -/
+/-! ## 3. Concrete `fsTbl` cost and class properties -/
 
 section FsInst
 
-variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] (C : Crypto) (encT : Pt → PublicKey)
-  (idOf : Party → IdentityKey)
+variable {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt → PublicKey)
 
-omit [DecidableEq Pt] in
+private theorem fsTbl_one_le_cost {ι' : Type} {T' : OracleSpec ι'}
+    (pe : TEmbed (sessPrimSpec ℓ Pt) T') :
+    ∀ o, (fsTbl ℓ Pt pe C encT o).isSome = true → 1 ≤ (atomicFsOps ℓ Pt C encT).cost o := by
+  rintro (o | o | o) hs
+  · cases hs
+  · cases o; simp [atomicFsOps, atomicPtEncOps, ReductionDsl.Ops.sum]
+  · cases o <;> simp only [atomicFsOps, atomicSymOps, ReductionDsl.Ops.sum, Sum.elim_inr,
+      AtomicSymOp.cost] <;> omega
+
 /-- Every tabled op in `fsTblAdv` has cost `≥ 1`. -/
 theorem fsTblAdv_one_le_cost {ιW : Type} (W : OracleSpec ιW) :
-    ∀ o, (fsTblAdv ℓ Pt C encT W o).isSome = true → 1 ≤ (atomicFsOps ℓ Pt C encT).cost o := by
-  rintro (o | o | o) hs
-  · cases hs
-  · cases o; simp [atomicFsOps, atomicPtEncOps, ReductionDsl.Ops.sum]
-  · cases o <;> simp only [atomicFsOps, atomicSymOps, ReductionDsl.Ops.sum, Sum.elim_inr,
-      AtomicSymOp.cost] <;> omega
+    ∀ o, (fsTblAdv ℓ Pt C encT W o).isSome = true → 1 ≤ (atomicFsOps ℓ Pt C encT).cost o :=
+  fsTbl_one_le_cost C encT (TEmbed.primL (sessPrimSpec ℓ Pt) W)
 
-omit [DecidableEq Pt] in
 /-- Every tabled op in `fsTblCoin` has cost `≥ 1`. -/
 theorem fsTblCoin_one_le_cost :
-    ∀ o, (fsTblCoin ℓ Pt C encT o).isSome = true → 1 ≤ (atomicFsOps ℓ Pt C encT).cost o := by
-  rintro (o | o | o) hs
-  · cases hs
-  · cases o; simp [atomicFsOps, atomicPtEncOps, ReductionDsl.Ops.sum]
-  · cases o <;> simp only [atomicFsOps, atomicSymOps, ReductionDsl.Ops.sum, Sum.elim_inr,
-      AtomicSymOp.cost] <;> omega
+    ∀ o, (fsTblCoin ℓ Pt C encT o).isSome = true → 1 ≤ (atomicFsOps ℓ Pt C encT).cost o :=
+  fsTbl_one_le_cost C encT _
 
-omit [DecidableEq Pt] in
 /-- `fsTblAdv` never emits a class-`0` (`W`) query. -/
 theorem fsTblAdv_advCls0_false {ιW : Type} (W : OracleSpec ιW) :
     ∀ o (hs : (fsTblAdv ℓ Pt C encT W o).isSome = true) x,

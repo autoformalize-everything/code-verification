@@ -48,7 +48,7 @@ open Computational.Proofs.WordRAM.Session.WireTransport (WireIso ramRunWithin_tr
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (ramMPrimCountAt
   RAMPhaseMPrimCountAt)
 open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK blockSpec_supp obind_map_det)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc)
 open Computational.Proofs.WordRAM.Form1.PhaseFromSpec (haltCfg ramRunPhase_sim_eq)
 open Computational.Proofs.WordRAM.Form1.PhaseOKHalts (mem_support_sim_map_some
   none_mem_support_sim_map)
@@ -382,8 +382,8 @@ theorem phaseOK_wCost_ramRunPhase (w : ℕ) (M : RAMMacros)
   have hsim := fun c' hc' => (mem_support_sim_map_some (implWhere P) (gS ∘ Prod.snd) (F (gP c0)) c').1 hc'
   have hPhaseEq := ramRunPhase_sim_eq (implWhere P) w M p fuel snap bs hload hBlk (c0 := c0) rfl
     ptr len hhalt ((none_mem_support_sim_map (implWhere P) _ _).not.2 hnn)
-    (fun c' hc' => let ⟨z, hz, he⟩ := hsim c' hc'; he ▸ (hsufz z (support_simulateQ_subset _ _ hz)).2.1)
-    (fun c' hc' => let ⟨z, hz, he⟩ := hsim c' hc'; he ▸ (hsufz z (support_simulateQ_subset _ _ hz)).2.2)
+    (fun c' hc' => let ⟨z, hz, he⟩ := hsim c' hc'; he ▸ (hsufz z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset _ _ hz)).2.1)
+    (fun c' hc' => let ⟨z, hz, he⟩ := hsim c' hc'; he ▸ (hsufz z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset _ _ hz)).2.2)
     (hw := hw) (by omega)
   rw [← wCost_where_iff, hPhaseEq, simulateQ_map, simulateQ_map, wCost_map_iff, wCost_map_iff,
     ← wCost_map_iff (Option.map Prod.fst), hEq, wCost_map_iff]

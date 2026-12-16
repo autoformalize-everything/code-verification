@@ -17,7 +17,7 @@ import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForge
 import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeCKA
 import Computational.Specifications.Session.ACD19.SM.Theorem8And12Statements
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Party
@@ -84,7 +84,6 @@ variable {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ
   (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
   (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
   (lam : Pt)
-
 
 private abbrev CellState (Pt : Type) (ℓ : ℕ) :=
   Thm1.Mirror (LibsignalMsgPublicPart × Plain ℓ) (SimFig8C Pt) ×

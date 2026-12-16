@@ -15,21 +15,6 @@ public import Computational.Proofs.WordRAM.Form1.CompositionMapsCaps -- proof-se
 
 /-!
 # Conditional assembly of the word-RAM CLI conclusion (SC6)
-
-Untrusted. `cliRAMConclusion_of_link` derives the per-run word-RAM CLI conclusion
-`CliRAMConclusion` from explicit components:
-
-* a DSL-side `KeyInd` adversary `advD` with the same run as the word-RAM `advK`
-  (adapter + `kindRed` simulation, components (1)+(2)), its `QueryBounded` proof and the
-  DSL clause-1 bound with some per-session prefix terms `prefD k flip`;
-* the per-session comparison `prefD k flip ≤` the word-RAM prefix term (components (3)+(4):
-  `prefixRed` simulation and session-map equality);
-* the word-RAM stage-2 query bound and the `AllGameQueriesFit` conjunct (G7);
-* the word-RAM `KeyInd` body `KeyIndRAMBody` for `R.keyInd b_ki` (component (5), from
-  `PqxdhKeyIndRAMδ`, see `exists_keyIndRAM_family`).
-
-Clause 2 (the `KeyIndRoGap` clause) follows from clause 1 and `KeyIndRAMBody`, as in
-`MainOfLemmas.libsignalCliPqSecure_of_halted`.
 -/
 
 public section
@@ -41,60 +26,50 @@ open OracleComp OracleSpec
 
 namespace Computational.Proofs.WordRAM.Form1.Cli.Assembly
 
+open MainSecurity (RAMTransducerMid)
 open MainSecurity.RAMBound (AllGameQueriesFit)
 open CryptoGames.RFC7748 (X25519Pt x25519DecT x25519EncT x25519Dh x25519EncPt x25519Delta)
 open CryptoGames.LibsignalSession (PublicKey)
 open CryptoVerification.SignalSession (realPEParams CliRun Inputs)
 open CryptoVerification.E2E (CliGameAdversary cliGameAdversaryReassoc sessionAdvantageBoundG
   stageOneAsProbComp UnreachedPqxdhPrimitives PEParams withExcusedAbortTerm CliPqxdhAdvantage
-  CliKemFailProb keyIndReductionBudget)
+  CliKemFailProb keyIndReductionBudget bhAdapterCostBudget bhE2ECostBudget)
 open CryptoVerification.E2E.RAM (CliRAMReds BhG adapterRun cliPrims cliSessPrims kindWireN
   kindAdv prefixStage1 prefixStage2 KeyIndRAMReds CliRAMConclusion)
-open CryptoVerification.E2E (bhAdapterCostBudget bhE2ECostBudget)
-open MainSecurity (RAMTransducerMid)
 
-/-! ## 1. Named word-RAM objects of `CliRAMConclusion` -/
-
-/-- The adapted adversary `B_A = adapter ∘ A` of `CliRAMConclusion` (primitives `cliPrims ℓ P`). -/
-noncomputable def cliBA (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
+@[expose] noncomputable def cliBA (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
     (P : SignalPqxdh.Primitives) (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
-    (A : CliGameAdversary S ℓ (BitVec 512)) :
-    OracleComp (unifSpec + BhG S ℓ) Bool :=
+    (A : CliGameAdversary S ℓ (BitVec 512)) : OracleComp (unifSpec + BhG S ℓ) Bool :=
   let qDR := ∑ k ∈ Finset.range qStart, qs k
-  let qTot := b.q_total + qStart + qDR
-  adapterRun S ℓ (cliPrims ℓ P) w qTot (bhAdapterCostBudget S b qStart qDR ℓ)
-    (R.adapter b qStart qDR) (fun _ => cliGameAdversaryReassoc A)
+  adapterRun S ℓ (cliPrims ℓ P) w (b.q_total + qStart + qDR)
+    (bhAdapterCostBudget S b qStart qDR ℓ) (R.adapter b qStart qDR)
+    (fun _ => cliGameAdversaryReassoc A)
 
-/-- The composition cost budget `c` of `CliRAMConclusion`. -/
-def cliC (S : SignalPqxdh.Setup) (ℓ qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
+@[expose] def cliC (S : SignalPqxdh.Setup) (ℓ qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
     (qs : ℕ → ℕ) : ℕ :=
   bhE2ECostBudget S b qStart (∑ k ∈ Finset.range qStart, qs k)
     (Finset.sup (Finset.range qStart) qs) qep ℓ
 
-/-- The `KeyInd` adversary `advK = kindRed ∘ B_A` of `CliRAMConclusion`. -/
-noncomputable def cliAdvK (S : SignalPqxdh.Setup) (ℓ w n : ℕ)
-    (R : CliRAMReds) (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) :
-    SignalPqxdh.KeyIndAdversary S :=
+@[expose] noncomputable def cliAdvK (S : SignalPqxdh.Setup) (ℓ w n : ℕ) (R : CliRAMReds)
+    (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
+    (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) : SignalPqxdh.KeyIndAdversary S :=
   let qDR := ∑ k ∈ Finset.range qStart, qs k
   let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := b.q_total + qStart + qDR
-  kindAdv (cliPrims ℓ P) w qTot (cliC S ℓ qep b qStart qs) (kindWireN S ℓ X25519Pt n)
-    (R.model P qep b qStart qDR qInst).kindRed (cliBA S ℓ w R P b qStart qs A)
+  kindAdv (cliPrims ℓ P) w (b.q_total + qStart + qDR) (cliC S ℓ qep b qStart qs)
+    (kindWireN S ℓ X25519Pt n) (R.model P qep b qStart qDR qInst).kindRed
+    (cliBA S ℓ w R P b qStart qs A)
 
-/-- Stage 1 of the `k`-th prefix adversary of `CliRAMConclusion`. -/
-noncomputable def cliStage1 (S : SignalPqxdh.Setup) (ℓ w : ℕ)
-    (R : CliRAMReds) (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) (k : ℕ) :=
+@[expose] noncomputable def cliStage1 (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
+    (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
+    (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) (k : ℕ) :=
   let qDR := ∑ k ∈ Finset.range qStart, qs k
   let qInst := Finset.sup (Finset.range qStart) qs
   prefixStage1 (cliPrims ℓ P) w (b.q_total + qStart + qDR) (cliC S ℓ qep b qStart qs)
     ((R.model P qep b qStart qDR qInst).prefixRed k) (cliBA S ℓ w R P b qStart qs A)
 
-/-- Stage 2 of the `k`-th prefix adversary of `CliRAMConclusion`. -/
-noncomputable def cliStage2 (S : SignalPqxdh.Setup) (ℓ w : ℕ)
-    (R : CliRAMReds) (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (k : ℕ)
+@[expose] noncomputable def cliStage2 (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
+    (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
+    (qs : ℕ → ℕ) (k : ℕ)
     (mid : RAMTransducerMid (BhG S ℓ) Bool
       ((R.model P qep b qStart (∑ k ∈ Finset.range qStart, qs k)
         (Finset.sup (Finset.range qStart) qs)).prefixRed k).r) (flip : Bool) :=
@@ -103,46 +78,17 @@ noncomputable def cliStage2 (S : SignalPqxdh.Setup) (ℓ w : ℕ)
   prefixStage2 (cliPrims ℓ P) w (b.q_total + qStart + qDR) (cliC S ℓ qep b qStart qs)
     ((R.model P qep b qStart qDR qInst).prefixRed k) mid flip
 
-/-- The per-session word-RAM prefix term of `CliRAMConclusion` at session `k` and `flip`. -/
-noncomputable def cliPrefixTerm (S : SignalPqxdh.Setup) (ℓ w : ℕ)
-    (R : CliRAMReds) (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) (k : ℕ) (flip : Bool) :
-    ℝ≥0∞ :=
+@[expose] noncomputable def cliPrefixTerm (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
+    (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
+    (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) (k : ℕ) (flip : Bool) : ℝ≥0∞ :=
   sessionAdvantageBoundG realPEParams.C x25519Dh x25519EncPt qep (qs k) x25519Delta
-    (stageOneAsProbComp (cliStage1 S ℓ w R P qep b qStart qs A k))
-    (fun o => o.1.2.2)
+    (stageOneAsProbComp (cliStage1 S ℓ w R P qep b qStart qs A k)) (fun o => o.1.2.2)
     (fun o => (R.session realPEParams.C realPEParams.Q.K o.1.1 o.1.2.1 x25519Dh x25519EncPt
       x25519EncT x25519DecT 0 qep (qs k)).toMaps (Pt := X25519Pt) (ℓ := ℓ)
         (cliSessPrims ℓ) w (qs k) qep)
     (fun o => cliStage2 S ℓ w R P qep b qStart qs k o.2 flip)
 
-/-- G7: `advK` is built through `kindWireN S ℓ X25519Pt n`, whose `fitBridgeR` answers over-long
-`KeyInd` queries locally, so all of `advK`'s game queries fit `n` bits on every branch. -/
-theorem cliAdvK_fit (S : SignalPqxdh.Setup) (ℓ w n : ℕ)
-    (R : CliRAMReds) (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) :
-    AllGameQueriesFit n (cliAdvK S ℓ w n R P qep b qStart qs A).run :=
-  Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit.allGameQueriesFit_kindAdv n _ _ _ _ _ _
-
-/-- The stage-2 query bound `hQs` from the support-restricted per-session `SM` bound of the
-uncapped `eval2` of the chosen `prefixRed` transducers (SC1 `prefixMQ_of_simOn`). -/
-theorem cliStage2_makesAtMostQueries (S : SignalPqxdh.Setup) (ℓ w : ℕ) (R : CliRAMReds)
-    (P : SignalPqxdh.Primitives) (qep : ℕ) (b : SignalPqxdh.QueryBudget) (qStart : ℕ)
-    (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512))
-    (hR : ∀ k < qStart, CryptoVerification.E2E.RAM.ModelEval2SMBoundOn S ℓ X25519Pt w
-      (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k)
-      ((R.model P qep b qStart (∑ k ∈ Finset.range qStart, qs k)
-        (Finset.sup (Finset.range qStart) qs)).prefixRed k) (cliBA S ℓ w R P b qStart qs A) (qs k)) :
-    ∀ k < qStart,
-      ∀ o ∈ support (stageOneAsProbComp (cliStage1 S ℓ w R P qep b qStart qs A k)),
-      ∀ flip, CryptoGames.SM.MakesAtMostQueries (cliStage2 S ℓ w R P qep b qStart qs k o.2 flip)
-        (qs k) :=
-  CryptoVerification.E2E.RAM.prefixMQ_of_simOn (cliPrims ℓ P) w _ _ _ _ qStart qs hR
-
-/-! ## 2. The word-RAM `KeyInd` body -/
-
-/-- The per-adversary body of `PqxdhKeyIndRAMδ` at the transducers `RK`. -/
-def KeyIndRAMBody (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (w n : ℕ)
+@[expose] def KeyIndRAMBody (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (w n : ℕ)
     (RK : KeyIndRAMReds) : Prop :=
   ∀ (A : SignalPqxdh.BoundedAdv (SignalPqxdh.KeyIndAdversary S) b), AllGameQueriesFit n A.1.run →
     let sig := SignalPqxdh.Security.RAM.sigAdvOf w RK.sig (SignalPqxdh.Security.RAM.keyIndGame S)
@@ -162,8 +108,6 @@ def KeyIndRAMBody (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (w n : �
           (SignalPqxdh.KemShCr P shcr)
           (SignalPqxdh.GapDhWithSign P P.isValidDhTriple P.pow8 gdh)
 
-/-! ## 3. Per-run assembly -/
-
 theorem withExcusedAbortTerm_mono {Pt : Type} (S : SignalPqxdh.Setup) (run : CliRun)
     (X : UnreachedPqxdhPrimitives) (W : PEParams) (ℓ qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -171,13 +115,8 @@ theorem withExcusedAbortTerm_mono {Pt : Type} (S : SignalPqxdh.Setup) (run : Cli
     (h : a ≤ b) :
     withExcusedAbortTerm S run X W ℓ qep decT encT A exc? a ≤
       withExcusedAbortTerm S run X W ℓ qep decT encT A exc? b := by
-  cases exc? with
-  | none => exact h
-  | some _ => exact add_le_add h le_rfl
+  cases exc? with | none => exact h | some _ => exact add_le_add h le_rfl
 
-/-- **Per-run conditional assembly.** The word-RAM CLI conclusion from a DSL `KeyInd` adversary
-with the same run as `advK`, the DSL clause-1 bound, the per-session prefix comparison, the
-word-RAM stage-2 query bound, and the word-RAM `KeyInd` body. -/
 theorem cliRAMConclusion_of_link (S : SignalPqxdh.Setup) (ℓ w n : ℕ)
     (R : CliRAMReds) (run : CliRun) (X : UnreachedPqxdhPrimitives) (P : SignalPqxdh.Primitives)
     (exc? : Option (Inputs → Prop)) (δ_kem : ℝ≥0∞) (qep : ℕ) (b : SignalPqxdh.QueryBudget)
@@ -202,27 +141,22 @@ theorem cliRAMConclusion_of_link (S : SignalPqxdh.Setup) (ℓ w n : ℕ)
     (hP : SignalPqxdh.CryptoWellFormedPrimitivesδ P) (hKem : SignalPqxdh.KemDeltaCorrect P δ_kem) :
     CliRAMConclusion S ℓ w n R run X P exc? δ_kem qep b qStart qs A := by
   have hEq : cliAdvK S ℓ w n R P qep b qStart qs A = advD := by
-    cases advD with
-    | mk r => exact congrArg SignalPqxdh.KeyIndAdversary.mk hRun
-  have hFit := cliAdvK_fit S ℓ w n R P qep b qStart qs A
-  subst hEq
-  have hQB' := hQB
-  obtain ⟨hSig, hShcr, hGdh, hBound⟩ := hKI ⟨_, hQB'⟩ hFit
-  have hC1 :
-      CliPqxdhAdvantage S run X realPEParams ℓ qep x25519DecT x25519EncT A ≤
-        withExcusedAbortTerm S run X realPEParams ℓ qep x25519DecT x25519EncT A exc?
-          (2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P (cliAdvK S ℓ w n R P qep b qStart qs A) +
-            (∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
-              cliPrefixTerm S ℓ w R P qep b qStart qs A k flip) +
-            SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem +
-            2 * CliKemFailProb S run X realPEParams ℓ qep x25519DecT x25519EncT A) := by
+    cases advD; exact congrArg SignalPqxdh.KeyIndAdversary.mk hRun
+  have hFit : AllGameQueriesFit n (cliAdvK S ℓ w n R P qep b qStart qs A).run :=
+    Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit.allGameQueriesFit_kindAdv n _ _ _ _ _ _
+  subst hEq; obtain ⟨hSig, hShcr, hGdh, hBound⟩ := hKI ⟨_, hQB⟩ hFit
+  have hC1 : CliPqxdhAdvantage S run X realPEParams ℓ qep x25519DecT x25519EncT A ≤
+      withExcusedAbortTerm S run X realPEParams ℓ qep x25519DecT x25519EncT A exc?
+        (2 * SignalPqxdh.KeyInd1KeyRealAdvantage S P (cliAdvK S ℓ w n R P qep b qStart qs A) +
+          (∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
+            cliPrefixTerm S ℓ w R P qep b qStart qs A k flip) +
+          SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem +
+          2 * CliKemFailProb S run X realPEParams ℓ qep x25519DecT x25519EncT A) := by
     refine hClause1.trans (withExcusedAbortTerm_mono _ _ _ _ _ _ _ _ _ _ ?_)
-    gcongr with k hk flip
-    exact hPref k (Finset.mem_range.mp hk) flip
+    gcongr with k hk flip; exact hPref k (Finset.mem_range.mp hk) flip
   refine ⟨hQB, hFit, hSig, hShcr, hGdh, hQs, hC1, fun ε_ro hRo => hC1.trans ?_⟩
-  refine withExcusedAbortTerm_mono _ _ _ _ _ _ _ _ _ _ ?_
-  refine add_le_add (add_le_add (add_le_add ?_ le_rfl) le_rfl) le_rfl
-  gcongr
-  exact le_trans hRo (add_le_add (hBound P hP δ_kem hKem) le_rfl)
+  refine withExcusedAbortTerm_mono _ _ _ _ _ _ _ _ _ _
+    (add_le_add (add_le_add (add_le_add ?_ le_rfl) le_rfl) le_rfl)
+  gcongr; exact le_trans hRo (add_le_add (hBound P hP δ_kem hKem) le_rfl)
 
 end Computational.Proofs.WordRAM.Form1.Cli.Assembly

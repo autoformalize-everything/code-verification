@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.StateSizeDefs
 import LibsignalBinary.Proofs.SpqrV1.Prost.MessageMerge.Append
 public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
@@ -96,98 +97,7 @@ theorem encodeKey_length_le (tag : BitVec 32) (wt : Proto.WireType) :
     (Proto.encodeKey tag wt).length ≤ 11 :=
   encodeVarint_length_le _
 
-/-- Lift a `Nat`-valued size measure to `Option α` (`0` on `none`). -/
-@[expose] def optRaw {α : Type} (f : α → Nat) : Option α → Nat
-  | none => 0
-  | some x => f x
-
 @[simp] theorem optRaw_some {α : Type} (f : α → Nat) (x : α) : optRaw f (some x) = f x := rfl
-
-@[expose] def rawEpochDir (ed : EpochDirectionPB) : Nat := ed.next.length + ed.prev.length
-
-@[expose] def rawChainEpoch (ep : ChainEpochPB) : Nat := optRaw rawEpochDir ep.send + optRaw rawEpochDir ep.recv
-
-@[expose] def rawChain (ch : ChainPB) : Nat :=
-  (ch.links.map (fun ep => rawChainEpoch ep + 200)).sum + ch.nextRoot.length
-
-@[expose] def rawAuth (a : ProtoAuthenticator) : Nat := a.rootKey.length + a.macKey.length
-
-@[expose] def rawPolyEnc (pe : PolynomialEncoder) : Nat :=
-  (pe.pts.map (fun b => b.length + 22)).sum + (pe.polys.map (fun b => b.length + 22)).sum
-
-@[expose] def rawPolyDec (pd : PolynomialDecoder) : Nat := (pd.pts.map (fun b => b.length + 22)).sum
-
-@[expose] def rawUcKeysUnsampled (m : V1State.Unchunked.KeysUnsampled) : Nat := optRaw rawAuth m.auth
-
-@[expose] def rawUcHeaderSent (m : V1State.Unchunked.HeaderSent) : Nat :=
-  optRaw rawAuth m.auth + m.ek.length + m.dk.length
-
-@[expose] def rawUcEkSent (m : V1State.Unchunked.EkSent) : Nat := optRaw rawAuth m.auth + m.dk.length
-
-@[expose] def rawUcEkSentCt1Received (m : V1State.Unchunked.EkSentCt1Received) : Nat :=
-  optRaw rawAuth m.auth + m.dk.length + m.ct1.length
-
-@[expose] def rawUcNoHeaderReceived (m : V1State.Unchunked.NoHeaderReceived) : Nat := optRaw rawAuth m.auth
-
-@[expose] def rawUcHeaderReceived (m : V1State.Unchunked.HeaderReceived) : Nat :=
-  optRaw rawAuth m.auth + m.hdr.length
-
-@[expose] def rawUcCt1Sent (m : V1State.Unchunked.Ct1Sent) : Nat :=
-  optRaw rawAuth m.auth + m.hdr.length + m.es.length + m.ct1.length
-
-@[expose] def rawUcCt1SentEkReceived (m : V1State.Unchunked.Ct1SentEkReceived) : Nat :=
-  optRaw rawAuth m.auth + m.es.length + m.ek.length + m.ct1.length
-
-@[expose] def rawUcCt2Sent (m : V1State.Unchunked.Ct2Sent) : Nat := optRaw rawAuth m.auth
-
-@[expose] def rawChKeysUnsampled (m : V1State.Chunked.KeysUnsampled) : Nat := optRaw rawUcKeysUnsampled m.uc
-
-@[expose] def rawChKeysSampled (m : V1State.Chunked.KeysSampled) : Nat :=
-  optRaw rawUcHeaderSent m.uc + optRaw rawPolyEnc m.sendingHdr
-
-@[expose] def rawChHeaderSent (m : V1State.Chunked.HeaderSent) : Nat :=
-  optRaw rawUcEkSent m.uc + optRaw rawPolyEnc m.sendingEk + optRaw rawPolyDec m.receivingCt1
-
-@[expose] def rawChCt1Received (m : V1State.Chunked.Ct1Received) : Nat :=
-  optRaw rawUcEkSentCt1Received m.uc + optRaw rawPolyEnc m.sendingEk
-
-@[expose] def rawChEkSentCt1Received (m : V1State.Chunked.EkSentCt1Received) : Nat :=
-  optRaw rawUcEkSentCt1Received m.uc + optRaw rawPolyDec m.receivingCt2
-
-@[expose] def rawChNoHeaderReceived (m : V1State.Chunked.NoHeaderReceived) : Nat :=
-  optRaw rawUcNoHeaderReceived m.uc + optRaw rawPolyDec m.receivingHdr
-
-@[expose] def rawChHeaderReceived (m : V1State.Chunked.HeaderReceived) : Nat :=
-  optRaw rawUcHeaderReceived m.uc + optRaw rawPolyDec m.receivingEk
-
-@[expose] def rawChCt1Sampled (m : V1State.Chunked.Ct1Sampled) : Nat :=
-  optRaw rawUcCt1Sent m.uc + optRaw rawPolyEnc m.sendingCt1 + optRaw rawPolyDec m.receivingEk
-
-@[expose] def rawChEkReceivedCt1Sampled (m : V1State.Chunked.EkReceivedCt1Sampled) : Nat :=
-  optRaw rawUcCt1SentEkReceived m.uc + optRaw rawPolyEnc m.sendingCt1
-
-@[expose] def rawChCt1Acknowledged (m : V1State.Chunked.Ct1Acknowledged) : Nat :=
-  optRaw rawUcCt1Sent m.uc + optRaw rawPolyDec m.receivingEk
-
-@[expose] def rawChCt2Sampled (m : V1State.Chunked.Ct2Sampled) : Nat :=
-  optRaw rawUcCt2Sent m.uc + optRaw rawPolyEnc m.sendingCt2
-
-@[expose] def rawInnerState : V1State.InnerState → Nat
-  | .keysUnsampled v        => rawChKeysUnsampled v
-  | .keysSampled v          => rawChKeysSampled v
-  | .headerSent v           => rawChHeaderSent v
-  | .ct1Received v          => rawChCt1Received v
-  | .ekSentCt1Received v    => rawChEkSentCt1Received v
-  | .noHeaderReceived v     => rawChNoHeaderReceived v
-  | .headerReceived v       => rawChHeaderReceived v
-  | .ct1Sampled v           => rawChCt1Sampled v
-  | .ekReceivedCt1Sampled v => rawChEkReceivedCt1Sampled v
-  | .ct1Acknowledged v      => rawChCt1Acknowledged v
-  | .ct2Sampled v           => rawChCt2Sampled v
-
-@[expose] def rawV1State (m : V1State) : Nat := optRaw rawInnerState m.innerState
-
-@[expose] def rawVN (m : VersionNegotiationPB) : Nat := m.authKey.length
 
 
 /-! ## Payload Size Measures and `MergeFieldBound` -/
@@ -301,11 +211,6 @@ private theorem encodeRepeatedMessage_length_le {M : Type} (encodeRaw : M → By
     have h3 : (List.foldr (fun m acc => Proto.encodeMessage encodeRaw tag m ++ acc) [] rest).length ≤
         (rest.map (fun m => f m + C)).sum := ih
     omega
-
-@[expose] def rawPqInner : PqRatchetState.Inner → Nat | .v1 v => rawV1State v
-
-@[expose] def rawPqState (m : PqRatchetState) : Nat :=
-  optRaw rawVN m.versionNegotiation + optRaw rawChain m.chain + optRaw rawPqInner m.inner
 
 private theorem chainParamsPB_encodeRaw_length_le (m : ChainParamsPB) :
     (ChainParamsPB.encodeRaw m).length ≤ 44 := by

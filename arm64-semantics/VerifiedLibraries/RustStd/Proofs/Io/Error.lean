@@ -12,11 +12,15 @@ module
 public import ProofLib
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Io.ErrorV4
 
 /-!
 # `std::sys::io::error::unix` Proofs (`VerifiedLibraries.RustStd.Proofs.Io.Error`)
 
-Verifies:
+Verifies via ProofLib V4 (`Io.ErrorV4`):
 1. `_RNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interrupted` (`is_interruptedAtom`):
    checks `w0 == 4` (`EINTR`).
 2. `_RNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kind` (`decode_error_kindAtom`):
@@ -26,7 +30,7 @@ Verifies:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -34,12 +38,15 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.V4.Shallow
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open VerifiedLibraries.RustStd.Io.ErrorV4
 
 /-! ## 1. `is_interrupted` -/
 
 /-- Contract for `std::sys::io::error::unix::is_interrupted(errno : i32) -> bool`:
     returns `1#64` if `w0 == 4#32` (`EINTR`) and `0#64` otherwise. -/
-def isInterruptedSpec : AbiSpec where
+@[expose] def isInterruptedSpec : AbiSpec where
   stackNeed := 0
   pre := fun _rb => emp
   post := fun rb rb' =>
@@ -47,17 +54,82 @@ def isInterruptedSpec : AbiSpec where
 
 #derive_abi_frames isInterruptedSpec
 
+private theorem pure_entails_pure {φ ψ : Prop} (h : φ → ψ) : (⌜φ⌝ : SepProp) ⊢ ⌜ψ⌝ := by
+  rw [← sepConj_emp ⌜φ⌝]
+  exact pure_sepConj_elim_left fun hp => pure_intro (h hp)
+
 /-- `rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom` satisfies `isInterruptedSpec`. -/
 theorem is_interrupted_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
     AbiCallOk onExit
       (pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom.id)
       (CodeAtomLoaded rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom pl)
       isInterruptedSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [isInterruptedSpec, Pure.EINTR]
-  sym_steps
-  sym_ret
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun _ => 0#64
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := ccId_gpr 1 1
+      pre := fun args =>
+        match args with
+        | [.int .w64 _] => emp
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args with
+        | [.int .w64 v0] =>
+          ⌜rets = [.int .w64 (if v0.truncate 32 == Pure.EINTR then 1#64 else 0#64)]⌝
+        | _ => ⌜False⌝ }
+  haveI : ∀ args, SepNoTpidr (v4Spec.pre args) := by
+    intro args
+    dsimp only [v4Spec]
+    match args with
+    | [.int .w64 _] => infer_instance
+    | [] | [_] | _ :: _ :: _ =>
+      try infer_instance
+      all_goals (split <;> infer_instance)
+  haveI : ∀ args rets, SepNoTpidr (v4Spec.post args rets) := by
+    intro args rets
+    dsimp only [v4Spec]
+    split <;> infer_instance
+  have hLower := is_interrupted_lower_l2 onExit pl
+    (CodeAtomLoaded rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom pl)
+    envCtx (Entails.refl _)
+  refine abiCallOk_of_v4_tpidr (v4Spec := v4Spec) (Nat.le_refl 0)
+    (fun rb => by
+      change emp ⊢ v4Spec.pre [.int .w64 rb.x0]
+      exact Entails.refl _)
+    (fun rb rb' => by
+      change v4Spec.post [.int .w64 rb.x0] [.int .w64 rb'.x0] ⊢
+        ⌜rb'.x0 = (if rb.x0.truncate 32 == Pure.EINTR then 1#64 else 0#64)⌝
+      dsimp only [v4Spec]
+      exact pure_entails_pure fun h => by
+        simpa [Val.as64] using congrArg (fun l => (l.headD (.int .w64 0#64)).as64) h)
+    hLower ?_
+  intro tp args ab
+  rcases args with _ | ⟨a, rest⟩
+  · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+  · rcases rest with _ | ⟨_, _⟩
+    · rcases a with ⟨w, v⟩ | _ | _
+      · rcases w with _ | _ | _ | _
+        · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+        · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+        · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+        · dsimp only [v4Spec, is_interrupted_l2, allocaRes, allocaResAux, wpFnTerm]
+          rw [emp_sepConj]
+          wp_erased_enter
+          wp_erased_pure
+          refine wpOps_nil_erased (A := arm64V4Arch) ?_
+          refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+          refine Entails.trans ?_ (bupd_intro _)
+          rw [emp_sepConj]
+          refine pure_intro ?_
+          dsimp only [envGetList, envGet, List.map, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          by_cases hv : v.truncate 32 = 4#32 <;> simp [Pure.EINTR, hv] <;> decide
+      · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+      · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
+    · rcases a with ⟨_ | _ | _ | _, _⟩ | _ | _ <;>
+        exact pure_sepConj_elim_left False.elim
 
 @[fn_spec "_RNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interrupted"]
 theorem is_interrupted_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -73,7 +145,7 @@ theorem is_interrupted_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
 /-! ## 2. `decode_error_kind` -/
 
 /-- Persistent code and `.rodata` jump-table context for `decode_error_kind`. -/
-def decodeErrorKindCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def decodeErrorKindCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom pl ∗
   RODataAtomLoaded std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom pl
 
@@ -85,7 +157,7 @@ instance instSepPersistentDecodeErrorKindCtx (pl : LinkPlacement) :
 /-- Contract for `std::sys::io::error::unix::decode_error_kind(errno : i32) -> io::ErrorKind`:
     returns `(Pure.decodeErrorKind (rb.x0.truncate 32)).zeroExtend 64` in `x0`
     (in particular `0x23#64` = `Interrupted` when `w0 = 4#32` = `EINTR`). -/
-def decodeErrorKindSpec : AbiSpec where
+@[expose] def decodeErrorKindSpec : AbiSpec where
   stackNeed := 0
   pre := fun _rb => emp
   post := fun rb rb' =>
@@ -130,70 +202,201 @@ private theorem zeroExtend32_eq_ofNat (v : BitVec 32) :
   apply BitVec.eq_of_toNat_eq
   simp
 
-private theorem decode_error_kind_even_lo (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (rb rb1 : MachineRegs) (k : Fin 38) (hk : k.val < 19)
-    (hcs : CalleeSavedPreserved rb rb1) (hx30 : rb1.x30 = rb.x30) :
-    Reaches onExit
-      (pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.id +
-        (40#64 + BitVec.zeroExtend 64 (BitVec.ofNat 8 (2 * k.val)) <<< 2))
-      (CodeAtomLoaded rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom pl ∗
-        regsOwn rb1 ∗ StackBelow rb.sp 0)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 0 ∗
-          ⌜rb'.x0 = BitVec.zeroExtend 64 (Pure.decodeErrorKindFromSlot (BitVec.ofNat 8 (2 * k.val)))⌝) := by
-  have hsp : rb1.sp = rb.sp := hcs.sp_eq
-  refine Reaches.mono_post (post' := fun pc' =>
-      ⌜pc' = rb1.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb1 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb1.sp 0 ∗
-          ⌜rb'.x0 = BitVec.zeroExtend 64 (Pure.decodeErrorKindFromSlot (BitVec.ofNat 8 (2 * k.val)))⌝)
-    (fun pc' => ?_) ?_
-  · rw [hx30, hsp]
-    exact sepConj_mono_right _ (sepExists_mono fun rb' =>
-      pure_sepConj_elim_left fun hcs' =>
-        pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs hcs') (Entails.refl _))
-  · rw [← hsp]
-    have hk_cases :
-        k.val = 0 ∨ k.val = 1 ∨ k.val = 2 ∨ k.val = 3 ∨ k.val = 4 ∨
-        k.val = 5 ∨ k.val = 6 ∨ k.val = 7 ∨ k.val = 8 ∨ k.val = 9 ∨
-        k.val = 10 ∨ k.val = 11 ∨ k.val = 12 ∨ k.val = 13 ∨ k.val = 14 ∨
-        k.val = 15 ∨ k.val = 16 ∨ k.val = 17 ∨ k.val = 18 := by omega
-    rcases hk_cases with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
-      (rw [h]; sym_steps; sym_ret)
+private def dkSwitchArms : List (BlockId × List VarId) :=
+  match decode_error_kind_l2.blocks[1]? with
+  | some blk =>
+    match blk.term with
+    | .switch _ arms _ => arms
+    | _ => []
+  | none => []
 
-private theorem decode_error_kind_even_hi (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (rb rb1 : MachineRegs) (k : Fin 38) (hk : 19 ≤ k.val)
-    (hcs : CalleeSavedPreserved rb rb1) (hx30 : rb1.x30 = rb.x30) :
-    Reaches onExit
-      (pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.id +
-        (40#64 + BitVec.zeroExtend 64 (BitVec.ofNat 8 (2 * k.val)) <<< 2))
-      (CodeAtomLoaded rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom pl ∗
-        regsOwn rb1 ∗ StackBelow rb.sp 0)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 0 ∗
-          ⌜rb'.x0 = BitVec.zeroExtend 64 (Pure.decodeErrorKindFromSlot (BitVec.ofNat 8 (2 * k.val)))⌝) := by
-  have hlt38 : k.val < 38 := k.isLt
-  have hsp : rb1.sp = rb.sp := hcs.sp_eq
-  refine Reaches.mono_post (post' := fun pc' =>
-      ⌜pc' = rb1.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb1 rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb1.sp 0 ∗
-          ⌜rb'.x0 = BitVec.zeroExtend 64 (Pure.decodeErrorKindFromSlot (BitVec.ofNat 8 (2 * k.val)))⌝)
-    (fun pc' => ?_) ?_
-  · rw [hx30, hsp]
-    exact sepConj_mono_right _ (sepExists_mono fun rb' =>
-      pure_sepConj_elim_left fun hcs' =>
-        pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs hcs') (Entails.refl _))
-  · rw [← hsp]
-    have hk_cases :
-        k.val = 19 ∨ k.val = 20 ∨ k.val = 21 ∨ k.val = 22 ∨ k.val = 23 ∨
-        k.val = 24 ∨ k.val = 25 ∨ k.val = 26 ∨ k.val = 27 ∨ k.val = 28 ∨
-        k.val = 29 ∨ k.val = 30 ∨ k.val = 31 ∨ k.val = 32 ∨ k.val = 33 ∨
-        k.val = 34 ∨ k.val = 35 ∨ k.val = 36 ∨ k.val = 37 := by omega
-    rcases hk_cases with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
-      (rw [h]; sym_steps; sym_ret)
+private theorem dk_arm1_ok :
+    dkSwitchArms[1]? = some (3, [12]) ∧
+    decode_error_kind_l2.blocks[3]? = some { params := [.int .w64], ops := [], term := .ret [0] } ∧
+    (Pure.decodeErrorKindFromSlot 1#8).zeroExtend 64 = 0x22#64 :=
+  ⟨rfl, rfl, rfl⟩
+
+private theorem dk_even_arm_ok (k : Fin 37) :
+    let b := BitVec.ofNat 8 (2 * k.val)
+    let retVal := (Pure.decodeErrorKindFromSlot b).zeroExtend 64
+    dkSwitchArms[2 * k.val]? = some (2 + 2 * k.val, []) ∧
+    decode_error_kind_l2.blocks[2 + 2 * k.val]? = some {
+      params := [],
+      ops := [.pure (.const .w64 retVal) []],
+      term := .br (3 + 2 * k.val) [0] } ∧
+    decode_error_kind_l2.blocks[3 + 2 * k.val]? = some {
+      params := [.int .w64],
+      ops := [],
+      term := .ret [0] } := by
+  have hk :
+      k.val = 0 ∨ k.val = 1 ∨ k.val = 2 ∨ k.val = 3 ∨ k.val = 4 ∨ k.val = 5 ∨ k.val = 6 ∨
+      k.val = 7 ∨ k.val = 8 ∨ k.val = 9 ∨ k.val = 10 ∨ k.val = 11 ∨ k.val = 12 ∨ k.val = 13 ∨
+      k.val = 14 ∨ k.val = 15 ∨ k.val = 16 ∨ k.val = 17 ∨ k.val = 18 ∨ k.val = 19 ∨ k.val = 20 ∨
+      k.val = 21 ∨ k.val = 22 ∨ k.val = 23 ∨ k.val = 24 ∨ k.val = 25 ∨ k.val = 26 ∨ k.val = 27 ∨
+      k.val = 28 ∨ k.val = 29 ∨ k.val = 30 ∨ k.val = 31 ∨ k.val = 32 ∨ k.val = 33 ∨ k.val = 34 ∨
+      k.val = 35 ∨ k.val = 36 := by have := k.isLt; omega
+  rcases hk with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
+    h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
+    (simp only [h]; exact ⟨rfl, rfl, rfl⟩)
+
+private theorem dk_arm74_ok :
+    dkSwitchArms[74]? = some (76, []) ∧
+    (Pure.decodeErrorKindFromSlot (BitVec.ofNat 8 74)).zeroExtend 64 =
+      Pure.ERROR_KIND_UNCATEGORIZED.zeroExtend 64 :=
+  ⟨rfl, rfl⟩
+
+private theorem dk_out_of_range_blk :
+    decode_error_kind_l2.blocks[76]? = some {
+      params := [],
+      ops := [.pure (.const .w64 (Pure.ERROR_KIND_UNCATEGORIZED.zeroExtend 64)) []],
+      term := .ret [0] } :=
+  rfl
+
+private theorem dk_wp_body (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (envCtx : Arm64EnvCtx) (tp : BitVec 64) (ab : AllocaId → BitVec 64) (v0 : BitVec 64)
+    (hSym0 : envCtx.symAddr 0 =
+      pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId) :
+    (if (v0.truncate 32 - 1#32).toNat < 122 then
+       ptsTo
+         (pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId +
+           BitVec.ofNat 64 (v0.truncate 32 - 1#32).toNat)
+         .discarded
+         [Pure.decodeErrorKindTable.getD (v0.truncate 32 - 1#32).toNat 0#8]
+     else emp) ⊢
+      wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } decode_error_kind_l2 ab
+        (fun rets => |==> (allocaRes decode_error_kind_l2.allocas ab ∗
+          ⌜rets = [.int .w64 ((Pure.decodeErrorKind (v0.truncate 32)).zeroExtend 64)]⌝))
+        (fun rets => |==> (allocaRes decode_error_kind_l2.allocas ab ∗
+          ⌜rets = [.int .w64 ((Pure.decodeErrorKind (v0.truncate 32)).zeroExtend 64)]⌝))
+        (fun out _ => onExit out) [.int .w64 v0] := by
+  dsimp only [wpFnTerm]
+  wp_erased_enter
+  wp_erased_pure
+  refine wpOps_nil_erased (A := arm64V4Arch) ?_
+  refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
+  dsimp only [Val.asBool, envGetList, envGet, List.map, List.getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+  by_cases hlt : (v0.truncate 32 - 1#32).toNat < 122
+  · have hnotgt : BitVec.ult 0x79#32 (v0.truncate 32 - 1#32) = false := by
+      rw [BitVec.ult, decide_eq_false_iff_not]; change ¬ (121 < (v0.truncate 32 - 1#32).toNat); omega
+    have hle : (v0.truncate 32 - 1#32).toNat ≤ 121 := by omega
+    simp only [hlt, hnotgt, Bool.false_eq_true, ↓reduceIte]
+    wp_erased_enter
+    wp_erased_pure
+    let roAddr : BitVec 64 :=
+      pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId +
+        BitVec.ofNat 64 (v0.truncate 32 - 1#32).toNat
+    let roByte : BitVec 8 := Pure.decodeErrorKindTable.getD (v0.truncate 32 - 1#32).toNat 0#8
+    let stRo : MemState := memStateSingleImmut .discarded roAddr [roByte]
+    have hNw : (Extent.mk roAddr 1).NoWrap := by
+      change roAddr.toNat + 1 ≤ 2 ^ 64; have := roAddr.isLt; omega
+    have hPreEq : ptsTo roAddr .discarded [roByte] =
+        Shallow.interp (L := arm64V4Arch.logic) stRo ∗ emp := by
+      rw [memStateSingleImmut_interp_eq, sepConj_emp]
+    refine Entails.trans (Entails.of_eq hPreEq)
+      (wpOps_cons_load_shallow_off_erased (st := stRo) (oid := 0)
+        (o := ⟨.immut .discarded, ⟨roAddr, 1⟩⟩) (off := 0)
+        rfl hNw (memStateSingleImmut_wellSized .discarded roAddr [roByte]) ?_ (by change 0 + 1 ≤ 1; omega) ?_)
+    · dsimp only [Val.as64, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, roAddr]
+      change envCtx.symAddr 0 + (v0.truncate 32 - 1#32).zeroExtend 64 = _
+      rw [hSym0, BitVec.add_zero, zeroExtend32_eq_ofNat]
+    have hLoadVal : stRo.loadVal .w8 ⟨0, 0, 1⟩ = .int .w8 roByte :=
+      loadVal_w8_eq (st := stRo) (s := ⟨0, 0, 1⟩) (b := roByte) rfl
+    rw [hLoadVal]
+    wp_erased_pure
+    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
+    refine wpOps_nil_erased (A := arm64V4Arch) ?_
+    have hkind_eq :
+        Pure.decodeErrorKind (v0.truncate 32) =
+          Pure.decodeErrorKindFromSlot roByte := by
+      dsimp only [Pure.decodeErrorKind, roByte]
+      simp only [hle, ↓reduceIte]
+    have hslot_val := Pure.decodeErrorKindTable_slot_valid hlt
+    change roByte = 1#8 ∨ ∃ k : Fin 38, roByte = BitVec.ofNat 8 (2 * k.val) at hslot_val
+    generalize hslot_def : roByte = slot at hkind_eq hslot_val ⊢
+    rcases hslot_val with hb1 | ⟨k, hbk⟩
+    · obtain ⟨hArm1, hBlk3, hVal1⟩ := dk_arm1_ok
+      refine wpTerm_switch_arm_erased (A := arm64V4Arch) (tgt := 3) (armArgs := [12]) ?_ ?_
+      · dsimp only [stepPurePrefix, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt,
+          Val.asNat, envGetList, envGet, List.map, List.reverse, List.reverseAux, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        rw [hb1]
+        exact hArm1
+      · dsimp only [stepPurePrefix, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt,
+          envGetList, envGet, List.map, List.reverse, List.reverseAux, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk3 ?_
+        refine wpOps_nil_erased (A := arm64V4Arch) ?_
+        refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+        refine Entails.trans ?_ (bupd_intro _)
+        dsimp only [decode_error_kind_l2, allocaRes, allocaResAux, envGetList, envGet, List.map,
+          List.reverse, List.reverseAux, List.getD, List.getElem?_cons_zero, Option.getD_some]
+        rw [hkind_eq, hb1, hVal1]
+        exact Entails.trans (sepConj_elim_right _ _) (Entails.trans (pure_intro rfl) (Entails.of_eq (emp_sepConj _).symm))
+    · by_cases hk37 : k.val < 37
+      · obtain ⟨hArmK, hBlkEven, hBlkOdd⟩ := dk_even_arm_ok ⟨k.val, hk37⟩
+        have hk2lt : 2 * k.val < 256 := by omega
+        have hScrut : (BitVec.zeroExtend 64 (BitVec.ofNat 8 (2 * k.val))).toNat = 2 * k.val := by
+          simp [Nat.mod_eq_of_lt hk2lt, Nat.mod_eq_of_lt (show 2 * k.val < 2 ^ 64 by omega)]
+        refine wpTerm_switch_arm_erased (A := arm64V4Arch) (tgt := 2 + 2 * k.val) (armArgs := []) ?_ ?_
+        · dsimp only [stepPurePrefix, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt,
+            Val.asNat, envGetList, envGet, List.map, List.reverse, List.reverseAux, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          rw [hbk]
+          change dkSwitchArms[(BitVec.zeroExtend 64 (BitVec.ofNat 8 (2 * k.val))).toNat]? = _
+          rw [hScrut]
+          exact hArmK
+        · dsimp only [envGetList, List.map]
+          refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlkEven ?_
+          refine wpOps_pure_erased_step_val (A := arm64V4Arch) rfl ?_
+          refine wpOps_nil_erased (A := arm64V4Arch) ?_
+          refine wpTerm_br_erased (A := arm64V4Arch) ?_
+          dsimp only [evalCorePureOp, envGetList, envGet, List.map, List.reverse, List.reverseAux,
+            List.getD, List.getElem?_cons_zero, Option.getD_some]
+          refine wpBlockTerm_enter_erased (A := arm64V4Arch) hBlkOdd ?_
+          refine wpOps_nil_erased (A := arm64V4Arch) ?_
+          refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+          refine Entails.trans ?_ (bupd_intro _)
+          dsimp only [decode_error_kind_l2, allocaRes, allocaResAux, envGetList, envGet, List.map,
+            List.reverse, List.reverseAux, List.getD, List.getElem?_cons_zero, Option.getD_some]
+          rw [hkind_eq, hbk]
+          exact Entails.trans (sepConj_elim_right _ _) (Entails.trans (pure_intro rfl) (Entails.of_eq (emp_sepConj _).symm))
+      · have hk_eq : k.val = 37 := by have := k.isLt; omega
+        obtain ⟨hArm74, hVal74⟩ := dk_arm74_ok
+        refine wpTerm_switch_arm_erased (A := arm64V4Arch) (tgt := 76) (armArgs := []) ?_ ?_
+        · dsimp only [stepPurePrefix, evalCorePureOp, evalCmpPred, evalBinOp, argAt, Val.asInt,
+            Val.asNat, envGetList, envGet, List.map, List.reverse, List.reverseAux, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          rw [hbk, hk_eq]
+          exact hArm74
+        · dsimp only [envGetList, List.map]
+          refine wpBlockTerm_enter_erased (A := arm64V4Arch) dk_out_of_range_blk ?_
+          refine wpOps_pure_erased_step_val (A := arm64V4Arch) rfl ?_
+          refine wpOps_nil_erased (A := arm64V4Arch) ?_
+          refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+          refine Entails.trans ?_ (bupd_intro _)
+          dsimp only [decode_error_kind_l2, allocaRes, allocaResAux, evalCorePureOp, envGetList,
+            envGet, List.map, List.reverse, List.reverseAux, List.getD, List.getElem?_cons_zero,
+            Option.getD_some]
+          rw [hkind_eq, hbk, hk_eq, hVal74]
+          exact Entails.trans (sepConj_elim_right _ _) (Entails.trans (pure_intro rfl) (Entails.of_eq (emp_sepConj _).symm))
+  · have hgt : BitVec.ult 0x79#32 (v0.truncate 32 - 1#32) = true := by
+      rw [BitVec.ult, decide_eq_true_eq]; change 121 < (v0.truncate 32 - 1#32).toNat; omega
+    have hnle : ¬ ((v0.truncate 32 - 1#32).toNat ≤ 121) := by omega
+    have hkind_out : Pure.decodeErrorKind (v0.truncate 32) = Pure.ERROR_KIND_UNCATEGORIZED := by
+      dsimp only [Pure.decodeErrorKind]
+      simp only [hnle, ↓reduceIte]
+    simp only [hlt, hgt, ↓reduceIte]
+    refine wpBlockTerm_enter_erased (A := arm64V4Arch) dk_out_of_range_blk ?_
+    refine wpOps_pure_erased_step_val (A := arm64V4Arch) rfl ?_
+    refine wpOps_nil_erased (A := arm64V4Arch) ?_
+    refine wpTerm_ret_erased (A := arm64V4Arch) ?_
+    refine Entails.trans ?_ (bupd_intro _)
+    dsimp only [decode_error_kind_l2, allocaRes, allocaResAux, evalCorePureOp, envGetList, envGet,
+      List.map, List.reverse, List.reverseAux, List.getD, List.getElem?_cons_zero,
+      Option.getD_some]
+    rw [emp_sepConj, hkind_out]
+    exact pure_intro rfl
 
 /-- `rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom` satisfies `decodeErrorKindSpec`. -/
 theorem decode_error_kind_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -201,58 +404,94 @@ theorem decode_error_kind_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       (pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.id)
       (decodeErrorKindCtx pl)
       decodeErrorKindSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [decodeErrorKindSpec, decodeErrorKindCtx]
-  sym_steps 2
-  sym_branch hhi
-  · -- Out of range (`errno - 1 > 121`): jumps to `+0x150`, returns `0x2a` (`Uncategorized`)
-    have hgt : 121 < (rb.x0.truncate 32 - 1#32).toNat := by
-      have hlt : 0x79#32 < rb.x0.truncate 32 - 1#32 := of_decide_eq_true hhi
-      exact BitVec.lt_def.mp hlt
-    have hnle : ¬ ((rb.x0.truncate 32 - 1#32).toNat ≤ 121) := by omega
-    have hkind_out : Pure.decodeErrorKind (rb.x0.truncate 32) = Pure.ERROR_KIND_UNCATEGORIZED := by
-      dsimp only [Pure.decodeErrorKind]
-      simp only [hnle, ↓reduceIte]
-    rw [hkind_out]
-    sym_steps
-    sym_ret
-  · -- In range (`errno - 1 ≤ 121`): table lookup + jump slot
-    have hle : (rb.x0.truncate 32 - 1#32).toNat ≤ 121 := by
-      have hnlt : ¬ (0x79#32 < rb.x0.truncate 32 - 1#32) := of_decide_eq_false hhi
-      rw [BitVec.lt_def] at hnlt
-      change ¬ (121 < (rb.x0.truncate 32 - 1#32).toNat) at hnlt
-      omega
-    have hidx : (rb.x0.truncate 32 - 1#32).toNat < 122 := by omega
-    refine Reaches.mono_pre
-      (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_left _ (intro_rodata_byte pl hidx)))) ?_
-    have hidx_eq :
-        BitVec.ofNat 64 (rb.x0.truncate 32 - 1#32).toNat =
-          BitVec.zeroExtend 64 (BitVec.truncate 32 rb.x0 - BitVec.truncate 32 1#64) :=
-      (zeroExtend32_eq_ofNat (rb.x0.truncate 32 - 1#32)).symm
-    rw [hidx_eq]
-    sym_steps
-    -- Drop the discarded byte copy and `RODataAtomLoaded`
-    refine Reaches.mono_pre
-      (sepConj_mono_right _ (sepConj_mono_right _
-        (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)))) ?_
-    rw [BitVec.add_assoc]
-    have hkind_eq :
-        Pure.decodeErrorKind (rb.x0.truncate 32) =
-          Pure.decodeErrorKindFromSlot
-            (Pure.decodeErrorKindTable.getD (rb.x0.truncate 32 - 1#32).toNat 0#8) := by
-      dsimp only [Pure.decodeErrorKind]
-      simp only [hle, ↓reduceIte]
-    rw [hkind_eq]
-    rcases Pure.decodeErrorKindTable_slot_valid hidx with hb1 | ⟨k, hbk⟩
-    · rw [hb1]
-      sym_steps
-      sym_ret
-    · rw [hbk]
-      by_cases hk : k.val < 19
-      · exact decode_error_kind_even_lo onExit pl rb _ k hk (by constructor <;> rfl) rfl
-      · exact decode_error_kind_even_hi onExit pl rb _ k (by omega) (by constructor <;> rfl) rfl
+  let envCtx : Arm64EnvCtx :=
+    { symAddr := fun s =>
+        if s == 0 then pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId
+        else pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.id
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False }
+  let dkV4Spec : V4CallSpec SepProp :=
+    { cc := ccId_gpr 1 1
+      pre := fun args =>
+        match args with
+        | [.int .w64 v0] =>
+          if (v0.truncate 32 - 1#32).toNat < 122 then
+            ptsTo
+              (pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId +
+                BitVec.ofNat 64 (v0.truncate 32 - 1#32).toNat)
+              .discarded
+              [Pure.decodeErrorKindTable.getD (v0.truncate 32 - 1#32).toNat 0#8]
+          else emp
+        | _ => ⌜False⌝
+      post := fun args rets =>
+        match args with
+        | [.int .w64 v0] =>
+          ⌜rets = [.int .w64 ((Pure.decodeErrorKind (v0.truncate 32)).zeroExtend 64)]⌝
+        | _ => ⌜False⌝ }
+  haveI : ∀ args, SepNoTpidr (dkV4Spec.pre args) := by
+    intro args
+    dsimp only [dkV4Spec]
+    split
+    · split <;> infer_instance
+    · infer_instance
+  haveI : ∀ args rets, SepNoTpidr (dkV4Spec.post args rets) := by
+    intro args rets
+    dsimp only [dkV4Spec]
+    split <;> infer_instance
+  have hLower := decode_error_kind_lower_l2 onExit pl (decodeErrorKindCtx pl) envCtx
+    (sepConj_elim_left _ _) rfl rfl
+  have hV4 : AbiCallOk onExit
+      (pl.atomAddr rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.id)
+      (decodeErrorKindCtx pl) (V4CallSpec.toAbiSpec cc1_1 0 dkV4Spec) := by
+    refine abiCallOk_of_abiLowerSoundTermTpidr hLower ?_
+    intro tp args ab
+    rcases args with _ | ⟨a, rest⟩
+    · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+    · rcases rest with _ | ⟨_, _⟩
+      · rcases a with ⟨w, v0⟩ | _ | _
+        · rcases w with _ | _ | _ | _
+          · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+          · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+          · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+          · dsimp only [dkV4Spec, decode_error_kind_l2, allocaRes, allocaResAux]
+            rw [sepConj_emp]
+            exact dk_wp_body onExit pl envCtx tp ab v0 rfl
+        · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+        · dsimp only [dkV4Spec]; exact pure_sepConj_elim_left False.elim
+      · rcases a with ⟨_ | _ | _ | _, _⟩ | _ | _ <;>
+          exact pure_sepConj_elim_left False.elim
+  rw [AbiCallOk.def_iff] at hV4 ⊢
+  intro rb cap hsp hcap
+  specialize hV4 rb cap hsp hcap
+  refine Reaches.conseq ?_ ?_ hV4
+  · change (decodeErrorKindCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ emp) ⊢
+      (decodeErrorKindCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ dkV4Spec.pre [.int .w64 rb.x0])
+    dsimp only [dkV4Spec]
+    by_cases hlt : (rb.x0.truncate 32 - 1#32).toNat < 122
+    · simp only [hlt, ↓reduceIte]
+      have hro : decodeErrorKindCtx pl ⊢
+          decodeErrorKindCtx pl ∗
+            ptsTo
+              (pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId +
+                BitVec.ofNat 64 (rb.x0.truncate 32 - 1#32).toNat)
+              .discarded
+              [Pure.decodeErrorKindTable.getD (rb.x0.truncate 32 - 1#32).toNat 0#8] := by
+        dsimp only [decodeErrorKindCtx]
+        refine Entails.trans (sepConj_mono_right _ (intro_rodata_byte pl hlt)) ?_
+        sep_perm
+      refine Entails.trans (sepConj_mono_left _ hro) ?_
+      rw [sepConj_emp]
+      sep_perm
+    · simp only [hlt, ↓reduceIte]
+      exact Entails.refl _
+  · intro pc'
+    refine sepConj_mono_right _ (sepExists_mono fun rb' =>
+      sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    change dkV4Spec.post [.int .w64 rb.x0] [.int .w64 rb'.x0] ⊢
+      ⌜rb'.x0 = (Pure.decodeErrorKind (rb.x0.truncate 32)).zeroExtend 64⌝
+    dsimp only [dkV4Spec]
+    exact pure_entails_pure fun h => by
+      simpa [Val.as64] using congrArg (fun l => (l.headD (.int .w64 0#64)).as64) h
 
 @[fn_spec "_RNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kind"]
 theorem decode_error_kind_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

@@ -9,38 +9,17 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.LiftModelCaps  -- proof-setup: allow-public-import liftRestRed, BridgeCompatJ and modelE appear in exported signatures
-public import Computational.Proofs.WordRAM.Form1.LiftCapTransfer2  -- proof-setup: allow-public-import capQ and RedHoles2NYB appear in exported signatures
+public import Computational.Proofs.WordRAM.Form1.LiftModelCaps  -- proof-setup: allow-public-import transitive signature types
+public import Computational.Proofs.WordRAM.Form1.LiftCapTransfer2  -- proof-setup: allow-public-import transitive signature types
 public import Computational.Proofs.WordRAM.Form1.KindFuelSim  -- proof-setup: allow-public-import withKindFuels and PhaseOKG appear in exported signatures
-public import Computational.Proofs.WordRAM.Form1.QueryCountSim  -- proof-setup: allow-public-import countImpl appears in exported signatures
+public import Computational.Proofs.WordRAM.Form1.QueryCountSim  -- proof-setup: allow-public-import transitive signature types
 
 /-!
-# Fuel-truncated adversary transfer, `withKindFuels` bridge, and `addRest` `Φ` trick (SC1)
+# Fuel-truncated adversary transfer and `withKindFuels` kernel bridge (`TruncKindTransfer`, SC1)
 
-Untrusted, proofs only. Generic Form-1 query-bound and `SimBound` transfer helpers for transducers
-whose callers do **not** have a total game-query bound `qFuel` on the source adversary `Adv` (e.g.
-`CliAdapterRAMOK`, where the sum of per-kind bounds can exceed `qTot`) and/or attach per-kind
-handler fuels via `KindFuel.withKindFuels` over `J = Iface.addRest (withOpQ …) Rt`:
-
-1. **`truncGame dflt oa fuel`**: truncates an adversary tree `oa` after `fuel` `.inr` game queries
-   (returning `pure dflt`, while forwarding `.inl` coin queries without consuming fuel).
-   * `runRAMHandleLoop_truncGame`, `evalKernel_truncGame`, `eval_truncGame`: `Rram.eval … qFuel`
-     is unchanged when `Adv` is replaced by `truncGame wt.cAOut.defaultVal (Adv ·) qFuel`.
-   * `isQueryBoundP_truncGame_isRight`: the truncated tree satisfies `isRight ≤ fuel`.
-   * `allGameQueries_truncGame`, `isQueryBoundP_truncGame_of`: preserves `AllGameQueries Q_in` and
-     every `IsQueryBoundP _ P k` (e.g. per-kind source bounds).
-2. **Stateless `countImpl` guard & kernel-level `IsQueryBoundP` transfer**:
-   * `answersInSInv_countImpl`: stateless answer-support validity `himpl` on `ans` discharges
-     `AnswersInSInv (((countImpl p) ∘ₛ ans) ∘ₛ wireBridge J) A (fun _ => True)`.
-   * `isQueryBoundP_of_kernel_eq`, `isQueryBoundP_of_kernel_eq_liftRest`: transfers any `p`-bound
-     from `R.eval` to `simulateQ ans (Rram.eval …)` for any `Rram` (including `withKindFuels`).
-   * `withKindFuels_compileRedB_kernel_eq_of_phases`: `implA` kernel equality for
-     `withKindFuels (compileRedB …) ks` from per-query `fS t ≤ stepFuel`.
-   * `modelRun_of_kernel_eq_liftRest_trunc`: one-stop `MP.run` query-bound transfer with **no**
-     `hQ` bound on `Adv`, discharging the primitive `SimBound` from `1x` `R.totalCost qFuel ≤ c`
-     and leaving class `0` (`W` cap `qW`) arbitrary via `modelRun_isQueryBoundP_of_sim_prim`.
-3. **`liftRest2_capQ_stage2_isQueryBoundP`**: the two-stage capped `Φ`-trick transfer over
-   `liftRestRed2`.
+Untrusted, proofs only. Provides `truncGame` (truncating an adversary tree after `fuel` `.inr` game
+queries), its kernel invariance (`evalKernel_truncGame`), query-bound / `AllGameQueries` facts,
+and `withKindFuels_compileRedB_kernel_eq_of_phases`.
 -/
 
 public section
@@ -51,38 +30,18 @@ namespace Computational.Proofs.WordRAM.Form1.TruncKindTransfer
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMSnapshot GameWireCodec WireCodec
-  OracleRAMTransducer TransducerWireSpec TwoStageWireSpec runRAMHandleLoop stepFuel capQ)
-open _root_.ReductionDsl (Sig Ty Ops Iface GameCodec CostedReduction TwoStageCostedReduction)
-open CryptoVerification.E2E.RAM (MPrimG ModelPrimArgs modelCls)
-open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl withOpQ liftRed AnsOK
-  simulateQ_liftRed_eval RestQ Iface.addRest inlRed_eval)
-open Computational.Proofs.ReductionDsl.OpQueryModelSim (modelE)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs wireSpec wireBridge wireEval AnsPred
-  gsupp)
+  OracleRAMTransducer TransducerWireSpec runRAMHandleLoop stepFuel)
+open _root_.ReductionDsl (Sig Ty Ops Iface GameCodec CostedReduction)
+open Computational.Proofs.WordRAM.Compile.Interface (numRegs wireSpec wireEval AnsPred gsupp)
 open Computational.Proofs.WordRAM.Compile.Simulation (wireRedR)
-open Computational.Proofs.WordRAM.Compile.GuardInv (AnswersInSInv)
-open Computational.Proofs.WordRAM.Compile.StatefulChal (implA answersIn_implA
-  transducer_eval_eq_stateful_of_kernel)
+open Computational.Proofs.WordRAM.Compile.StatefulChal (implA answersIn_implA)
 open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
 open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC)
 open Computational.Proofs.WordRAM.Compile.CompileRed (RedCode compilePhase phaseFuel)
 open Computational.Proofs.WordRAM.Compile.CompileSim (PhaseOKG compileRedB AllGameQueries)
-open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
-open Computational.Proofs.WordRAM.Compile.CompileSim2 (compileRed2B RedHoles2NYB)
-open Computational.Proofs.WordRAM.Session.WireTransport (WireIso eval_transport)
-open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT wireBridgeT_toQueryImpl)
-open Computational.Proofs.WordRAM.Session.LiftCompileJ (BridgeCompatJ liftRestRed liftRestRed2
-  liftRest2_capQ_game_eq)
 open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels)
 open Computational.Proofs.WordRAM.Form1.KindFuelSim (kernel_eq_phasesR_qIn_kind)
-open Computational.Proofs.WordRAM.Form1.QueryCountSim (countImpl run_simulateQ_countImpl_query_bind)
-open Computational.Proofs.WordRAM.Form1.ModelRunSim (simBound_of_isQueryBoundP)
-open Computational.Proofs.WordRAM.Form1.LiftCapTransfer2 (onR isQueryBoundP_bind_of_zero
-  isQueryBoundP_of_bind_of_zero)
-open Computational.Proofs.WordRAM.Form1.LiftModelCaps (liftRed_modelCls1_bound)
-
-/-! ## 1. Fuel-truncating an adversary tree (`truncGame`) -/
 
 section TruncGame
 
@@ -108,52 +67,6 @@ variable {ιG α : Type} {G : OracleSpec ιG}
                 OracleComp (unifSpec + G) (G.Range t)) >>= fun r => rec r fuel')
     oa
 
-@[simp] theorem truncGame_pure (dflt b : α) (fuel : ℕ) :
-    truncGame (G := G) dflt (pure b) fuel = pure b := by
-  simp [truncGame]
-
-@[simp] theorem truncGame_inl (dflt : α) (u : unifSpec.Domain)
-    (mx : (unifSpec + G).Range (.inl u) → OracleComp (unifSpec + G) α) (fuel : ℕ) :
-    truncGame dflt (liftM ((unifSpec + G).query (.inl u)) >>= mx) fuel =
-      (liftM ((unifSpec + G).query (.inl u)) >>= fun r => truncGame dflt (mx r) fuel) := by
-  simp [truncGame]
-
-@[simp] theorem truncGame_inr_zero (dflt : α) (t : G.Domain)
-    (mx : (unifSpec + G).Range (.inr t) → OracleComp (unifSpec + G) α) :
-    truncGame dflt (liftM ((unifSpec + G).query (.inr t)) >>= mx) 0 = pure dflt := by
-  simp [truncGame]
-
-@[simp] theorem truncGame_inr_succ (dflt : α) (t : G.Domain)
-    (mx : (unifSpec + G).Range (.inr t) → OracleComp (unifSpec + G) α) (fuel : ℕ) :
-    truncGame dflt (liftM ((unifSpec + G).query (.inr t)) >>= mx) (fuel + 1) =
-      (liftM ((unifSpec + G).query (.inr t)) >>= fun r => truncGame dflt (mx r) fuel) := by
-  simp [truncGame]
-
-/-- **`runRAMHandleLoop` ignores game queries beyond `fuel`.** -/
-theorem runRAMHandleLoop_truncGame {ιW : Type} {W_chal : OracleSpec ιW}
-    [BitCodec W_chal.Domain] [BitCodec (Σ q : W_chal.Domain, W_chal.Range q)]
-    {r : Nat} (w : Nat) (M : RAMMacros) (handleP : RAMProgram r) (tStep : G.Domain → Nat)
-    (game : GameWireCodec G) (cAOut : WireCodec α) (oa : OracleComp (unifSpec + G) α)
-    (fuel : ℕ) (snap : RAMSnapshot r) :
-    runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut
-        (truncGame cAOut.defaultVal oa fuel) fuel snap =
-      runRAMHandleLoop (W_chal := W_chal) w M handleP tStep game cAOut oa fuel snap := by
-  induction oa using OracleComp.inductionOn generalizing fuel snap with
-  | pure b => simp [runRAMHandleLoop]
-  | query_bind q mx ih =>
-    rcases q with u | t
-    · rw [truncGame_inl]
-      simp only [runRAMHandleLoop, construct_query_bind]
-      exact bind_congr fun r => ih r fuel snap
-    · cases fuel with
-      | zero =>
-        rw [truncGame_inr_zero]
-        simp [runRAMHandleLoop]
-      | succ fuel' =>
-        rw [truncGame_inr_succ]
-        simp only [runRAMHandleLoop, construct_query_bind]
-        exact bind_congr fun p => ih (game.decR t p.1) fuel' p.2
-
 /-- **`evalKernel` is unchanged under `truncGame` at `qFuel`.** -/
 theorem evalKernel_truncGame {ιW ιT : Type} {W_chal : OracleSpec ιW} {T : OracleSpec ιT}
     {In aIn Out : Type}
@@ -163,39 +76,44 @@ theorem evalKernel_truncGame {ιW ιT : Type} {W_chal : OracleSpec ιW} {T : Ora
     (Adv : aIn → OracleComp (unifSpec + G) α) (x : In) (qFuel : Nat) :
     Rram.evalKernel wd M w (fun a => truncGame w.cAOut.defaultVal (Adv a) qFuel) x qFuel =
       Rram.evalKernel wd M w Adv x qFuel := by
+  have hLoop : ∀ (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) (snap : RAMSnapshot Rram.r),
+      runRAMHandleLoop (W_chal := W_chal) wd M Rram.handleP
+          (stepFuel wd Rram.tStep Rram.tStepK w.game) w.game w.cAOut
+          (truncGame w.cAOut.defaultVal oa fuel) fuel snap =
+        runRAMHandleLoop (W_chal := W_chal) wd M Rram.handleP
+          (stepFuel wd Rram.tStep Rram.tStepK w.game) w.game w.cAOut oa fuel snap := by
+    intro oa
+    induction oa using OracleComp.inductionOn with
+    | pure b => intro _ _; simp [truncGame, runRAMHandleLoop]
+    | query_bind q mx ih =>
+      intro fuel snap; rcases q with u | t
+      · simp only [truncGame, runRAMHandleLoop, construct_query_bind]
+        exact bind_congr fun r => ih r fuel snap
+      · cases fuel with
+        | zero => simp [truncGame, runRAMHandleLoop]
+        | succ fuel' =>
+          simp only [truncGame, runRAMHandleLoop, construct_query_bind]
+          exact bind_congr fun p => ih (w.game.decR t p.1) fuel' p.2
   unfold OracleRAMTransducer.evalKernel
-  refine bind_congr ?_
-  rintro ⟨aBits, snap₀⟩
-  dsimp only
-  rw [runRAMHandleLoop_truncGame]
-
-/-- **`eval` is unchanged under `truncGame` at `qFuel`.** -/
-theorem eval_truncGame {ιW ιT : Type} {W_chal : OracleSpec ιW} {T : OracleSpec ιT}
-    {In aIn Out : Type}
-    [BitCodec W_chal.Domain] [BitCodec (Σ q : W_chal.Domain, W_chal.Range q)]
-    (Rram : OracleRAMTransducer) (wd : Nat) (M : RAMMacros)
-    (w : TransducerWireSpec G W_chal T In aIn α Out)
-    (Adv : aIn → OracleComp (unifSpec + G) α) (x : In) (qFuel : Nat) :
-    Rram.eval wd M w (fun a => truncGame w.cAOut.defaultVal (Adv a) qFuel) x qFuel =
-      Rram.eval wd M w Adv x qFuel := by
-  unfold OracleRAMTransducer.eval
-  rw [evalKernel_truncGame]
+  exact bind_congr fun ⟨_, snap₀⟩ => by dsimp only; rw [hLoop]
 
 /-- **`truncGame` makes at most `fuel` game queries.** -/
 theorem isQueryBoundP_truncGame_isRight (dflt : α) (oa : OracleComp (unifSpec + G) α) (fuel : ℕ) :
     IsQueryBoundP (truncGame dflt oa fuel) (fun q => q.isRight = true) fuel := by
   induction oa using OracleComp.inductionOn generalizing fuel with
-  | pure b => simp
+  | pure b => simp [truncGame]
   | query_bind q mx ih =>
     rcases q with u | t
-    · rw [truncGame_inl, isQueryBoundP_query_bind_iff]
+    · change IsQueryBoundP (liftM ((unifSpec + G).query (.inl u)) >>=
+        fun r => truncGame dflt (mx r) fuel) _ fuel
+      rw [isQueryBoundP_query_bind_iff]
       exact ⟨Or.inl (by simp), fun r => by simpa using ih r fuel⟩
     · cases fuel with
-      | zero =>
-        rw [truncGame_inr_zero]
-        simp
+      | zero => simp [truncGame]
       | succ fuel' =>
-        rw [truncGame_inr_succ, isQueryBoundP_query_bind_iff]
+        change IsQueryBoundP (liftM ((unifSpec + G).query (.inr t)) >>=
+          fun r => truncGame dflt (mx r) fuel') _ (fuel' + 1)
+        rw [isQueryBoundP_query_bind_iff]
         exact ⟨Or.inr (Nat.succ_pos _), fun r => by simpa using ih r fuel'⟩
 
 /-- **`truncGame` preserves `AllGameQueries`.** -/
@@ -203,58 +121,28 @@ theorem allGameQueries_truncGame {Q_in : G.Domain → Prop} (dflt : α)
     {oa : OracleComp (unifSpec + G) α} (hG : AllGameQueries Q_in oa) (fuel : ℕ) :
     AllGameQueries Q_in (truncGame dflt oa fuel) := by
   induction oa using OracleComp.inductionOn generalizing fuel with
-  | pure b => simp [AllGameQueries]
+  | pure b => simp [truncGame, AllGameQueries]
   | query_bind q mx ih =>
     simp only [AllGameQueries, construct_query_bind] at hG
     rcases q with u | t
-    · rw [truncGame_inl]
-      simp only [AllGameQueries, construct_query_bind]
+    · simp only [truncGame, AllGameQueries, construct_query_bind]
       exact fun r => ih r (hG r) fuel
     · cases fuel with
-      | zero =>
-        rw [truncGame_inr_zero]
-        simp [AllGameQueries]
+      | zero => simp [truncGame, AllGameQueries]
       | succ fuel' =>
-        rw [truncGame_inr_succ]
-        simp only [AllGameQueries, construct_query_bind]
+        simp only [truncGame, AllGameQueries, construct_query_bind]
         exact ⟨hG.1, fun r => ih r (hG.2 r) fuel'⟩
-
-/-- **`truncGame` preserves every query bound** (truncating a branch to `pure dflt` only drops
-queries). -/
-theorem isQueryBoundP_truncGame_of {P : (unifSpec + G).Domain → Prop} [DecidablePred P]
-    (dflt : α) {oa : OracleComp (unifSpec + G) α} {k : ℕ} (hP : IsQueryBoundP oa P k) (fuel : ℕ) :
-    IsQueryBoundP (truncGame dflt oa fuel) P k := by
-  induction oa using OracleComp.inductionOn generalizing fuel k with
-  | pure b => simp
-  | query_bind q mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hP
-    rcases q with u | t
-    · rw [truncGame_inl, isQueryBoundP_query_bind_iff]
-      exact ⟨hP.1, fun r => ih r (hP.2 r) fuel⟩
-    · cases fuel with
-      | zero =>
-        rw [truncGame_inr_zero]
-        exact isQueryBoundP_pure P dflt k
-      | succ fuel' =>
-        rw [truncGame_inr_succ, isQueryBoundP_query_bind_iff]
-        exact ⟨hP.1, fun r => ih r (hP.2 r) fuel'⟩
 
 end TruncGame
 
-/-! ## 2. Stateless `countImpl` guard, `withKindFuels` kernel bridge, and `MP.run` transfer -/
-
-section KernelCountTransfer
-
-variable {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
-  {J : Iface S T'} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-  [BitCodec (Σ g : J.Tag, (J.dom g).denote)]
-  [BitCodec (Σ q : (Σ g : J.Tag, (J.dom g).denote), (wireSpec J).Range q)]
-  {ιS' : Type} {S' : OracleSpec ιS'} [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)]
-
-omit [BitCodec S'.Domain] [BitCodec (Σ q : S'.Domain, S'.Range q)] in
 /-- **`implA` wire-kernel equality for `withKindFuels (compileRedB B w E EC R rc) ks`** from
 per-query handle fuel `fS t ≤ stepFuel …` (`KindFuelSim.kernel_eq_phasesR_qIn_kind`). -/
-theorem withKindFuels_compileRedB_kernel_eq_of_phases {B w : Nat} {M : RAMMacros}
+theorem withKindFuels_compileRedB_kernel_eq_of_phases {S : Sig} {O : Ops S} {ι' : Type}
+    {T' : OracleSpec ι'} {J : Iface S T'} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
+    {rIn aIn aOut out : Ty S}
+    [BitCodec (Σ g : J.Tag, (J.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : J.Tag, (J.dom g).denote), (wireSpec J).Range q)]
+    {B w : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred J} {Q_in : G.Domain → Prop}
     {E : ExtCode O} {EC : ExtCodeC O J}
     (R : CostedReduction O J G Cd rIn aIn aOut out) (rc : RedCode) (ks : List Nat)
@@ -288,8 +176,5 @@ theorem withKindFuels_compileRedB_kernel_eq_of_phases {B w : Nat} {M : RAMMacros
       simulateQ (implA J A) (wireRedR R Adv x) :=
   kernel_eq_phasesR_qIn_kind R w M enc A Q_in _ _ _ _ _ _ ks ws InvN Reach x qFuel fS hfS
     hRinit hRstep hinit hstep hfin Adv hQ hG (implA J A) (answersIn_implA A)
-
-
-end KernelCountTransfer
 
 end Computational.Proofs.WordRAM.Form1.TruncKindTransfer

@@ -34,7 +34,7 @@ import LibsignalBinary.Proofs.Protocol.CodecsProst12
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4d
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4d1
 import LibsignalBinary.Proofs.Protocol.PoolAlloc4d2
-import LibsignalBinary.Proofs.Protocol.PoolAlloc4d3
+import LibsignalBinary.Proofs.Protocol.RawVecGenBase
 
 /-!
 # Top-Level Pooled `prost::encoding::bytes::merge` (`P038`) (`Protocol.PoolAlloc4e5`)
@@ -110,10 +110,12 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc4d1 (
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4d2 (
   DeserReallocBudgetOk fieldSlackPot reallocLiveMp reallocRemMp reallocDmc reallocLiveMc reallocRemMc
   vecStepRemSlack vecStepLiveMp vecStepRemMp vecStepLiveMc vecStepRemMc
-  freePhysRefund_mono vecFieldGrow_pot_ok
+  freePhysRefund_mono vecFieldGrow_pot_ok rdlReallocDeserSpec rust_realloc_deser_ok
 )
-open LibsignalBinary.Proofs.Protocol.PoolAlloc4d3 (
-  doReserveU8DeserSpec proto_do_reserve_u8_deser_ok
+open LibsignalBinary.Proofs.Protocol.RawVecGenBase (
+  rvAllocStepSpec rvReallocStepSpec rvDoReserveFreshU8Spec rvDoReserveGrowU8Spec
+  proto_fg_fresh_gen_ok proto_fg_realloc_gen_ok
+  proto_do_reserve_fresh_u8_gen_ok proto_do_reserve_grow_u8_gen_ok
 )
 open LibsignalBinary.Proofs.Protocol.PoolAlloc4e (
   RustVecU8CapOwn prostBytesMergeDeserSubStack
@@ -378,23 +380,80 @@ private noncomputable def deser_pos_plan {onExit : ProcessOutcome → Prop} {pl 
         obtain ⟨h_eq1, h_eq2, h_eq3, h_eq4⟩ := bmGrow_mmap_eqs hlt hnc_ge rfl hmp_two hmc_two
         refine .grow hlt (by omega) heapMid2 ?_ ?_
         · intro oldPtr hvec16 _ holdNe _
-          refine abiCallOk_conseq
-            (proto_do_reserve_u8_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16
-              E.secureByte E.γ E.hpl halloc E.hrt E.hm vecPtr oldPtr oldCap len.toNat
-              E.gid0 E.uCap E.wCap E.maxExtra E.paFloor E.saFloor
-              (allocRemW E.remW len.toNat) (allocRemCnt E.remCnt len.toNat) E.remSlack
-              (allocLiveMp E.liveMp len.toNat) (allocRemMp E.remMp len.toNat)
-              (allocLiveMc E.liveMc len.toNat) (allocRemMc E.remMc len.toNat))
-            (by dsimp only [doReserveU8DeserSpec, bmReserveStepSpec, prostBytesMergeDeserSubStack]; split <;> omega)
-            (fun rb' => by
-              dsimp only [doReserveU8DeserSpec, bmReserveStepSpec]
-              apply pure_sepConj_elim_left; rintro ⟨hx0', hx1', hx2', hx3', hx4'⟩
-              have hsum : rb'.x1.toNat + rb'.x2.toNat = len.toNat := by rw [hx1', hx2']; simp
-              exact pure_sepConj_intro_left ⟨hx0', hvec16, hsum, hx3', hx4', hlt, hlen_cap, fun _ => holdNe, hr_fresh, hr_grow⟩ Entails.rfl)
-            (fun _ _ => by
-              dsimp only [doReserveU8DeserSpec, bmReserveStepSpec, heapMid2, newCap]
-              exact AtomSep.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
-                pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
+          by_cases hc0 : oldCap = 0
+          · subst hc0
+            have hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr AllocGrow.protoFinishGrowAtom.id) ctx
+                (RawVecGenBase.rvFinishGrowFreshSpec (MallocngBlock E.γ) outPtr newCap 4880
+                  (E.heapAfterAlloc len.toNat) heapMid2) := fun outPtr => by
+              refine proto_fg_fresh_gen_ok (MallocngBlock E.γ) outPtr newCap 4880 _ _ E.hpl halloc
+                E.hrt (by decide) (abiCallOk_conseq
+                  (rust_alloc_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16
+                    E.secureByte E.γ E.hpl.runtime E.hrt E.hm newCap E.gid0 E.uCap E.wCap E.maxExtra
+                    E.paFloor E.saFloor (allocRemW E.remW len.toNat) (allocRemCnt E.remCnt len.toNat)
+                    E.remSlack (allocLiveMp E.liveMp len.toNat) (allocRemMp E.remMp len.toNat)
+                    (allocLiveMc E.liveMc len.toNat) (allocRemMc E.remMc len.toNat))
+                  (Nat.le_refl _)
+                  (fun _ => by
+                    dsimp only [rvAllocStepSpec, rdlAllocDeserSpec]
+                    refine pure_sepConj_elim_left fun ⟨h1, _, _, h4, h5⟩ =>
+                      pure_sepConj_intro_left ⟨h1, h4, h5, hr_fresh rfl⟩ Entails.rfl)
+                  (fun _ _ => by
+                    dsimp only [rvAllocStepSpec, rdlAllocDeserSpec, heapMid2,
+                      vecStepRemSlack, vecStepLiveMp, vecStepRemMp, vecStepLiveMc, vecStepRemMc]
+                    simp only [↓reduceIte]; exact Entails.rfl))
+            refine abiCallOk_conseq
+              (proto_do_reserve_fresh_u8_gen_ok (MallocngBlock E.γ) vecPtr oldPtr newCap 4880 _ _
+                E.hpl halloc hfg)
+              (by dsimp only [rvDoReserveFreshU8Spec, bmReserveStepSpec, prostBytesMergeDeserSubStack]; omega)
+              (fun rb' => by
+                dsimp only [rvDoReserveFreshU8Spec, bmReserveStepSpec]
+                simp only [↓reduceIte, AtomSep.emp_sepConj]
+                refine pure_sepConj_elim_left fun ⟨hx0', hx1', hx2', hx3', hx4'⟩ => ?_
+                have hsum : rb'.x1.toNat + rb'.x2.toNat = len.toNat := by rw [hx1', hx2']; simp
+                exact pure_sepConj_intro_left
+                  ⟨hx0', hvec16, hx3', hx4', by omega, by rw [hsum], by omega⟩ Entails.rfl)
+              (fun _ _ => by
+                dsimp only [rvDoReserveFreshU8Spec, bmReserveStepSpec, newCap]
+                exact AtomSep.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
+                  pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
+          · have hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr AllocGrow.protoFinishGrowAtom.id) ctx
+                (RawVecGenBase.rvFinishGrowReallocSpec (MallocngBlock E.γ) outPtr oldPtr []
+                  oldCap newCap 4960 (E.heapAfterAlloc len.toNat) heapMid2) := fun outPtr => by
+              refine proto_fg_realloc_gen_ok (MallocngBlock E.γ) outPtr oldPtr [] oldCap newCap 4960
+                _ _ E.hpl halloc (abiCallOk_conseq
+                  (rust_realloc_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16
+                    E.secureByte E.γ E.hpl.runtime E.hrt E.hm oldPtr [] oldCap newCap E.gid0 E.uCap
+                    E.wCap E.maxExtra E.paFloor E.saFloor (allocRemW E.remW len.toNat)
+                    (allocRemCnt E.remCnt len.toNat) E.remSlack (allocLiveMp E.liveMp len.toNat)
+                    (allocRemMp E.remMp len.toNat) (allocLiveMc E.liveMc len.toNat)
+                    (allocRemMc E.remMc len.toNat))
+                  (Nat.le_refl _)
+                  (fun _ => by
+                    dsimp only [rvReallocStepSpec, rdlReallocDeserSpec]
+                    refine pure_sepConj_elim_left fun ⟨h1, _, h3, h4, h5, h6, h7, _, _, _⟩ =>
+                      pure_sepConj_intro_left ⟨h1, h6, h3, h4, h5, h7, hr_grow hc0⟩ Entails.rfl)
+                  (fun _ _ => by
+                    dsimp only [rvReallocStepSpec, rdlReallocDeserSpec, heapMid2,
+                      vecStepRemSlack, vecStepLiveMp, vecStepRemMp, vecStepLiveMc, vecStepRemMc]
+                    simp only [hc0, ↓reduceIte]; exact Entails.rfl))
+            refine abiCallOk_conseq
+              (proto_do_reserve_grow_u8_gen_ok (MallocngBlock E.γ) vecPtr oldPtr [] oldCap newCap
+                4960 _ _ E.hpl halloc hfg)
+              (by dsimp only [rvDoReserveGrowU8Spec, bmReserveStepSpec, prostBytesMergeDeserSubStack]; omega)
+              (fun rb' => by
+                dsimp only [rvDoReserveGrowU8Spec, bmReserveStepSpec]
+                simp only [hc0, ↓reduceIte, AtomSep.ptsTo_nil, AtomSep.emp_sepConj,
+                  List.length_nil, Nat.sub_zero, BitVec.add_zero]
+                refine pure_sepConj_elim_left fun ⟨hx0', hx1', hx2', hx3', hx4'⟩ => ?_
+                have hsum : rb'.x1.toNat + rb'.x2.toNat = len.toNat := by rw [hx1', hx2']; simp
+                exact pure_sepConj_intro_left ⟨hx0', hvec16, hx3', hx4', by omega, by omega,
+                  holdNe, Nat.zero_le _, by omega, by rw [hsum], by omega⟩ (by sep_perm))
+              (fun _ _ => by
+                dsimp only [rvDoReserveGrowU8Spec, bmReserveStepSpec, newCap]
+                simp only [AtomSep.ptsTo_nil, AtomSep.emp_sepConj, List.length_nil, Nat.sub_zero,
+                  BitVec.add_zero]
+                exact AtomSep.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
+                  pure_sepConj_intro_left ⟨h1, h2, h4⟩ (by sep_perm))
         · exact deser_even_drop E hwireMod hbCtx allocPtr len _ _ _ _ _ _ _ hlive_drop
             (by rw [h_eq1, h_eq2, h_eq3, h_eq4]; dsimp only [bmRemW, bmRemCnt, bmRemSlack, newCap]; simp [hlt]; exact Entails.rfl)
     }

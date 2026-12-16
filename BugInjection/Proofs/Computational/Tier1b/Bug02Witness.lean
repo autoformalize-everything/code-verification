@@ -12,6 +12,7 @@ module
 public import BugInjection.Proofs.Computational.Tier1b.RoundtripRefute
 public import BugInjection.Proofs.Computational.Tier1b.RealCryptoCerts
 public import BugInjection.Proofs.Computational.Tier1b.Bug09Witness
+public import BugInjection.Proofs.Computational.Tier1b.WitnessCommon
 public import LibsignalBinary.Proofs.Protocol.Pqxdh1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainBridge8 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkBudgets -- proof-setup: allow-public-import
@@ -161,6 +162,9 @@ open BugInjection.Proofs.Computational.Tier1b.RealCryptoCerts (
 )
 open BugInjection.Proofs.Computational.Tier1b.Bug09Witness (
   bug09KpkPub bug09KpkSec bug09KpkSec_terminates
+)
+open BugInjection.Proofs.Computational.Tier1b.WitnessCommon (
+  encodeRecordStructure_inj_nil pqParty_sessionless_in_domain vecU8_realXeddsaSignVec
 )
 
 /-! ## 1. Mutated `Bug02` Session Builder & Single-Path `CliHrmModelOps` -/
@@ -363,28 +367,6 @@ theorem bug02KpkPub_terminates : Kyber1024EncapsTerminates bug09KpkPub.toList :=
   rw [h2]
   exact hdec
 
-private theorem realXeddsaSign_len64 (sk m r : List UInt8) :
-    (CryptoGames.XEdDSA.realXeddsaSign sk m r).length = 64 := by
-  have hcomp : ∀ pt, (CryptoGames.XEdDSA.realXeddsaPrims.compress pt).length = 32 := fun pt => by
-    change ((VerifiedLibraries.Common.encodeEd pt).map UInt8.ofBitVec).length = 32
-    simp [VerifiedLibraries.Common.encodeEd, VerifiedLibraries.Common.natToLeBytes]
-  have hadd : ∀ a b, (CryptoGames.XEdDSA.realXeddsaPrims.scalarAdd a b).length = 32 :=
-    realScalarAdd_len
-  unfold CryptoGames.XEdDSA.realXeddsaSign
-  dsimp only
-  simp [hcomp, hadd]
-
-private theorem vecU8_u8Vec_of_len {n : Nat} {bs : List UInt8} (h : bs.length = n) :
-    vecU8 (u8Vec n bs) = bs := by
-  have hlen : (ofU8 bs).length = n := by simp [h]
-  simp [vecU8, u8Vec, CryptoVerification.E2E.fitVec, List.Vector.toList, hlen]
-
-private theorem vecU8_realXeddsaSignVec (sk : List.Vector (BitVec 8) 32) (m : List (BitVec 8))
-    (r : List.Vector (BitVec 8) 64) :
-    vecU8 (CryptoGames.XEdDSA.realXeddsaSignVec sk m r) =
-      CryptoGames.XEdDSA.realXeddsaSign (vecU8 sk) (toU8 m) (vecU8 r) :=
-  vecU8_u8Vec_of_len (realXeddsaSign_len64 _ _ _)
-
 private theorem bug02X_sigPkGen_certSk6 :
     bug02X.sigPkGen (vecU8 certSk6) = vecU8 certPk6 := by
   change vecU8 (x25519PubFromSecretRef (clampScalar (u8Vec 32 (vecU8 certSk6)))) = vecU8 certPk6
@@ -415,354 +397,45 @@ private theorem bug02_sigVerify_kpk :
 private theorem certDh36_ne_zero : certDh36.toList ≠ List.replicate 32 0#8 := by decide
 private theorem certDh46_ne_zero : certDh46.toList ≠ List.replicate 32 0#8 := by decide
 
-private theorem encodeVarintAux_len_pos : ∀ (fuel : Nat) (x : BitVec 64),
-    0 < fuel → 1 ≤ (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel x).length
-  | 0, _, h => nomatch h
-  | fuel + 1, x, _ => by
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
-    split_ifs <;> simp
-
-private theorem encodeVarintAux_len_mono : ∀ (fuel : Nat) (x y : BitVec 64),
-    x.toNat ≤ y.toNat →
-    (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel x).length ≤
-      (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux fuel y).length
-  | 0, _, _, _ => Nat.le_refl _
-  | fuel + 1, x, y, hxy => by
-    unfold CryptoVerification.LibsignalSpqrV1.Proto.encodeVarintAux
-    split_ifs with hx hy hy
-    · simp
-    · simp only [List.length_cons, List.length_nil]
-      omega
-    · exfalso; bv_omega
-    · simp only [List.length_cons]
-      have hsh : (x >>> 7).toNat ≤ (y >>> 7).toNat := by bv_omega
-      have ih := encodeVarintAux_len_mono fuel (x >>> 7) (y >>> 7) hsh
-      omega
-
-private theorem varintLen_mono {a b : Nat} (hle : a ≤ b) (hb : b < 2 ^ 64) :
-    varintLen (BitVec.ofNat 64 a) ≤ varintLen (BitVec.ofNat 64 b) := by
-  rw [← encodeVarint_length, ← encodeVarint_length]
-  have ha : (BitVec.ofNat 64 a).toNat = a := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hb' : (BitVec.ofNat 64 b).toNat = b := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb]
-  exact encodeVarintAux_len_mono 10 _ _ (by omega)
-
-private theorem encodeProto3U32_len_le (t : BitVec 8) (v : BitVec 32) :
-    (encodeProto3U32 t v).length ≤ 11 := by
-  unfold encodeProto3U32
-  split_ifs
-  · simp
-  · simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-    have := (varintLen_bounds (v.zeroExtend 64)).2; omega
-
-private theorem encodeProto3I32_len_le (t : BitVec 8) (v : BitVec 32) :
-    (encodeProto3I32 t v).length ≤ 11 := by
-  unfold encodeProto3I32
-  split_ifs
-  · simp
-  · simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-    have := (varintLen_bounds (v.signExtend 64)).2; omega
-
-private theorem encodeProto3U64_len_le (t : BitVec 8) (v : BitVec 64) :
-    (encodeProto3U64 t v).length ≤ 11 := by
-  unfold encodeProto3U64
-  split_ifs
-  · simp
-  · simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-    have := (varintLen_bounds v).2; omega
-
-private theorem encodeOptU32_len_le (t : BitVec 8) (v : Option (BitVec 32)) :
-    (encodeOptU32 t v).length ≤ 11 := by
-  cases v with
-  | none => simp [encodeOptU32]
-  | some x =>
-    unfold encodeOptU32
-    simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-    have := (varintLen_bounds (x.zeroExtend 64)).2; omega
-
-private theorem encodeProto3Bytes_len_le (t : BitVec 8) (bs : List (BitVec 8)) :
-    (encodeProto3Bytes t bs).length ≤ 11 + bs.length := by
-  unfold encodeProto3Bytes
-  split_ifs
-  · simp
-  · simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-    have := (varintLen_bounds (BitVec.ofNat 64 bs.length)).2; omega
-
-private theorem encodeDelimited_len_le (t : BitVec 8) (bs : List (BitVec 8)) :
-    (encodeDelimited t bs).length ≤ 11 + bs.length := by
-  unfold encodeDelimited
-  simp only [List.length_cons, List.length_nil, List.length_append, encodeVarint_length]
-  have := (varintLen_bounds (BitVec.ofNat 64 bs.length)).2; omega
-
-private theorem encodeChainRaw_len_le (ch : LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainData)
-    (hmk : ch.messageKeys = []) :
-    (encodeChainRaw ch).length ≤
-      ch.senderRatchetKey.length + ch.senderRatchetKeyPrivate.length +
-      (match ch.chainKey with | some ck => ck.key.length | none => 0) + 80 := by
-  unfold encodeChainRaw encodeMessageKeyList
-  rw [hmk]
-  simp only [List.length_append, List.length_nil]
-  have h1 := encodeProto3Bytes_len_le 0x0a#8 ch.senderRatchetKey
-  have h2 := encodeProto3Bytes_len_le 0x12#8 ch.senderRatchetKeyPrivate
-  cases hck : ch.chainKey with
-  | none =>
-    simp only [encodeOptChainKey, List.length_nil]
-    omega
-  | some ck =>
-    simp only [encodeOptChainKey, encodeChainKey]
-    have h3 := encodeDelimited_len_le 0x1a#8
-      (encodeProto3U32 0x08#8 ck.index ++ encodeProto3Bytes 0x12#8 ck.key)
-    simp only [List.length_append] at h3
-    have h4 := encodeProto3U32_len_le 0x08#8 ck.index
-    have h5 := encodeProto3Bytes_len_le 0x12#8 ck.key
-    omega
-
-private theorem initBuildSessionState_encode_le (ourIk : IdentityKey) (bundle : PreKeyBundleData)
+private theorem sessionDataBounded_init_pair (ourIk : IdentityKey) (bundle : PreKeyBundleData)
     (basePub : PublicKey) (sendKp : KeyPair) (sendRk : List (BitVec 8))
     (recvCk sendCk : ChainKey) (pqState ctBs : List (BitVec 8)) (localRegId : BitVec 32)
-    (hrk : sendRk.length = 32) (hpq : pqState.length ≤ 286196) (hct : ctBs.length = 1568) :
-    (encodeSessionStructure
-      (initBuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-        pqState ctBs localRegId)).length ≤ 300000 := by
-  set sd := initBuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-    pqState ctBs localRegId
-  have hu32 := encodeProto3U32_len_le
-  have hi32 := encodeProto3I32_len_le
-  have hu64 := encodeProto3U64_len_le
-  have hopt32 := encodeOptU32_len_le
-  have hbs := encodeProto3Bytes_len_le
-  have hdel := encodeDelimited_len_le
-  have hsc_le : (encodeOptChain sd.senderChain).length ≤ 200 := by
-    dsimp only [sd, initBuildSessionState, encodeOptChain]
-    set sc : LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainData :=
-      { senderRatchetKey := sendKp.publicKey.serialize
-        senderRatchetKeyPrivate := sendKp.privateKey.bytes.toList
-        messageKeys := []
-        chainKey := some (.ofChainKey sendCk) }
-    have h1 := hdel 0x32#8 (encodeChainRaw sc)
-    have h2 := encodeChainRaw_len_le sc rfl
-    have hsrk : sc.senderRatchetKey.length = 33 := by simp [sc, PublicKey.serialize]
-    have hspr : sc.senderRatchetKeyPrivate.length = 32 := sendKp.privateKey.bytes.toList_length
-    have hck : (match sc.chainKey with | some ck => ck.key.length | none => 0) = 32 := by
-      simp [sc, ProtoChainKeyData.ofChainKey, keyToBytes32]
-    omega
-  have hrc_le : (encodeChainList sd.receiverChains).length ≤ 200 := by
-    dsimp only [sd, initBuildSessionState, encodeChainList]
-    simp only [List.append_nil]
-    set rc : LibsignalBinary.Proofs.Protocol.DefsLayout.ProtoChainData :=
-      { senderRatchetKey := bundle.signedPreKeyPublic.serialize
-        senderRatchetKeyPrivate := []
-        messageKeys := []
-        chainKey := some (.ofChainKey recvCk) }
-    have h1 := hdel 0x3a#8 (encodeChainRaw rc)
-    have h2 := encodeChainRaw_len_le rc rfl
-    have hsrk : rc.senderRatchetKey.length = 33 := by simp [rc, PublicKey.serialize]
-    have hspr : rc.senderRatchetKeyPrivate.length = 0 := rfl
-    have hck : (match rc.chainKey with | some ck => ck.key.length | none => 0) = 32 := by
-      simp [rc, ProtoChainKeyData.ofChainKey, keyToBytes32]
-    omega
-  have hpp_le : (encodeOptPendingPreKey sd.pendingPreKey).length ≤ 100 := by
-    dsimp only [sd, initBuildSessionState, encodeOptPendingPreKey, encodePendingPreKey]
-    have h1 := hdel 0x4a#8
-      (encodeOptU32 0x08#8 bundle.preKeyId ++ encodeProto3Bytes 0x12#8 basePub.serialize ++
-       encodeProto3I32 0x18#8 bundle.signedPreKeyId ++ encodeProto3U64 0x20#8 0#64)
-    simp only [List.length_append] at h1
-    have h2 := hopt32 0x08#8 bundle.preKeyId
-    have h3 := hbs 0x12#8 basePub.serialize
-    have h4 := hi32 0x18#8 bundle.signedPreKeyId
-    have h5 := hu64 0x20#8 0#64
-    have hl : basePub.serialize.length = 33 := by simp [PublicKey.serialize]
-    omega
-  have hpk_le : (encodeOptPendingKyber sd.pendingKyberPreKey).length ≤ 1620 := by
-    dsimp only [sd, initBuildSessionState, encodeOptPendingKyber, encodePendingKyber]
-    have h1 := hdel 0x72#8
-      (encodeProto3U32 0x08#8 bundle.kyberPreKeyId ++ encodeProto3Bytes 0x12#8 (8#8 :: ctBs))
-    simp only [List.length_append] at h1
-    have h2 := hu32 0x08#8 bundle.kyberPreKeyId
-    have h3 := hbs 0x12#8 (8#8 :: ctBs)
-    simp only [List.length_cons, hct] at h3
-    omega
-  unfold encodeSessionStructure
-  simp only [List.length_append]
-  have f1 := hu32 0x08#8 sd.sessionVersion
-  have f2 := hbs 0x12#8 sd.localIdentityPublic
-  have f3 := hbs 0x1a#8 sd.remoteIdentityPublic
-  have f4 := hbs 0x22#8 sd.rootKey
-  have f5 := hu32 0x28#8 sd.previousCounter
-  have f9 := hu32 0x50#8 sd.remoteRegistrationId
-  have f10 := hu32 0x58#8 sd.localRegistrationId
-  have f11 := hbs 0x6a#8 sd.aliceBaseKey
-  have f13 := hbs 0x7a#8 sd.pqRatchetState
-  have hl_loc : sd.localIdentityPublic.length = 33 := by
-    simp [sd, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize]
-  have hl_rem : sd.remoteIdentityPublic.length = 33 := by
-    simp [sd, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize]
-  have hl_rk : sd.rootKey.length = 32 := hrk
-  have hl_abk : sd.aliceBaseKey.length = 33 := by
-    simp [sd, initBuildSessionState, PublicKey.serialize]
-  have hl_pq : sd.pqRatchetState.length ≤ 286196 := hpq
-  omega
-
-private theorem bug02_record_len_lt (ourIk : IdentityKey) (bundle : PreKeyBundleData)
-    (basePub : PublicKey) (sendKp : KeyPair) (sendRk : List (BitVec 8))
-    (recvCk sendCk : ChainKey) (pqState ctBs : List (BitVec 8)) (localRegId : BitVec 32)
-    (hrk : sendRk.length = 32) (hpq : pqState.length ≤ 286196) (hct : ctBs.length = 1568) :
-    (encodeRecordStructure []
-      (some (bug02BuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-        pqState ctBs localRegId))).length <
-    (encodeRecordStructure []
-      (some (initBuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-        pqState ctBs localRegId))).length := by
-  set sdBug := bug02BuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-    pqState ctBs localRegId
-  set sdClean := initBuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
-    pqState ctBs localRegId
-  have hpp_bug : (encodeOptPendingPreKey sdBug.pendingPreKey).length = 0 := rfl
-  have hpp_clean_ge : 37 ≤ (encodeOptPendingPreKey sdClean.pendingPreKey).length := by
-    simp only [sdClean, initBuildSessionState, encodeOptPendingPreKey, encodePendingPreKey,
-      encodeDelimited_length, LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1.nestedMsgFieldLen,
-      List.length_append]
-    have hbk_len : (encodeProto3Bytes 0x12#8 basePub.serialize).length = 35 := by
-      rw [encodeProto3Bytes_length]
-      unfold LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1.bytesProto3FieldLen
-      simp only [PublicKey.serialize, List.length_cons, List.Vector.toList_length]
-      decide
-    have hvb := (varintLen_bounds (BitVec.ofNat 64
-      ((encodeOptU32 0x08#8 bundle.preKeyId).length +
-        (encodeProto3Bytes 0x12#8 basePub.serialize).length +
-        (encodeProto3I32 0x18#8 bundle.signedPreKeyId).length +
-        (encodeProto3U64 0x20#8 0#64).length))).1
-    omega
-  have hct_len : (encodeProto3Bytes 0x12#8 (8#8 :: ctBs)).length = 1572 := by
-    rw [encodeProto3Bytes_length]
-    unfold LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1.bytesProto3FieldLen
-    simp only [List.length_cons, hct]
-    decide
-  have hpk_bug : (encodeOptPendingKyber sdBug.pendingKyberPreKey).length = 1581 := by
-    simp only [sdBug, bug02BuildSessionState, encodeOptPendingKyber, encodePendingKyber,
-      encodeDelimited_length, LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1.nestedMsgFieldLen,
-      List.length_append, hct_len]
-    have hu32_ff : (encodeProto3U32 0x08#8 0xffffffff#32).length = 6 := by decide
-    rw [hu32_ff]
-    decide
-  have hpk_clean_ge : 1574 ≤ (encodeOptPendingKyber sdClean.pendingKyberPreKey).length := by
-    simp only [sdClean, initBuildSessionState, encodeOptPendingKyber, encodePendingKyber,
-      encodeDelimited_length, LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1.nestedMsgFieldLen,
-      List.length_append, hct_len]
-    have hvb := (varintLen_bounds (BitVec.ofNat 64
-      ((encodeProto3U32 0x08#8 bundle.kyberPreKeyId).length + 1572))).1
-    omega
-  have hsd_lt : (encodeSessionStructure sdBug).length < (encodeSessionStructure sdClean).length := by
-    unfold encodeSessionStructure
-    simp only [List.length_append]
-    change _ + _ + _ + _ + _ + _ + _ + (encodeOptPendingPreKey sdBug.pendingPreKey).length + _ + _ + _ +
-        (encodeOptPendingKyber sdBug.pendingKyberPreKey).length + _ <
-      _ + _ + _ + _ + _ + _ + _ + (encodeOptPendingPreKey sdClean.pendingPreKey).length + _ + _ + _ +
-        (encodeOptPendingKyber sdClean.pendingKyberPreKey).length + _
-    have hsame :
-        sdBug.sessionVersion = sdClean.sessionVersion ∧
-        sdBug.localIdentityPublic = sdClean.localIdentityPublic ∧
-        sdBug.remoteIdentityPublic = sdClean.remoteIdentityPublic ∧
-        sdBug.rootKey = sdClean.rootKey ∧
-        sdBug.previousCounter = sdClean.previousCounter ∧
-        sdBug.senderChain = sdClean.senderChain ∧
-        sdBug.receiverChains = sdClean.receiverChains ∧
-        sdBug.remoteRegistrationId = sdClean.remoteRegistrationId ∧
-        sdBug.localRegistrationId = sdClean.localRegistrationId ∧
-        sdBug.aliceBaseKey = sdClean.aliceBaseKey ∧
-        sdBug.pqRatchetState = sdClean.pqRatchetState := by
-      refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    rw [hsame.1, hsame.2.1, hsame.2.2.1, hsame.2.2.2.1, hsame.2.2.2.2.1, hsame.2.2.2.2.2.1,
-        hsame.2.2.2.2.2.2.1, hsame.2.2.2.2.2.2.2.1, hsame.2.2.2.2.2.2.2.2.1,
-        hsame.2.2.2.2.2.2.2.2.2.1, hsame.2.2.2.2.2.2.2.2.2.2]
-    omega
-  have hsd_lt64 : (encodeSessionStructure sdClean).length < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt
-      (initBuildSessionState_encode_le ourIk bundle basePub sendKp sendRk recvCk sendCk
-        pqState ctBs localRegId hrk hpq hct)
-      (by decide)
-  unfold encodeRecordStructure encodePrevSessions encodeDelimited
-  simp only [List.append_nil, List.length_append, List.length_cons, List.length_nil, encodeVarint_length]
-  have hv := varintLen_mono (Nat.le_of_lt hsd_lt) hsd_lt64
-  omega
-
-private theorem sessionDataBounded_bug02BuildSessionState (ourIk : IdentityKey)
-    (bundle : PreKeyBundleData) (basePub : PublicKey) (sendKp : KeyPair)
-    (sendRk : List (BitVec 8)) (recvCk sendCk : ChainKey)
-    (pqState ctBs : List (BitVec 8)) (localRegId : BitVec 32)
     (hrk : sendRk.length = 32) (hpq : pqState.length ≤ 286196) (hct : ctBs.length = 1568) :
     SessionDataBounded (bug02BuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
+      pqState ctBs localRegId) ∧
+    SessionDataBounded (initBuildSessionState ourIk bundle basePub sendKp sendRk recvCk sendCk
       pqState ctBs localRegId) := by
-  refine sessionDataBounded_of_parts
-    ⟨by simp [bug02BuildSessionState, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize],
-     by simp [bug02BuildSessionState, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize],
-     hrk,
-     by simp [bug02BuildSessionState, initBuildSessionState, PublicKey.serialize],
-     hpq, ?_, ?_, ?_, ?_⟩
-  · intro sc hsc
-    dsimp only [bug02BuildSessionState, initBuildSessionState] at hsc
-    injection hsc with hsc'; subst hsc'
-    refine ⟨Or.inr (by simp [PublicKey.serialize]), Or.inr sendKp.privateKey.bytes.toList_length,
-      fun ck hck => ?_, rfl⟩
-    injection hck with hck'; subst hck'
-    simp [ProtoChainKeyData.ofChainKey, keyToBytes32]
-  · refine ⟨[⟨bundle.signedPreKeyPublic, some recvCk, []⟩], rfl, ⟨by simp, fun rc hrc => ?_⟩⟩
-    rw [List.mem_singleton] at hrc; subst hrc
-    exact ⟨Nat.zero_le _, fun _ h => nomatch h⟩
-  · intro _ h; dsimp only [bug02BuildSessionState] at h; cases h
-  · intro k hk
-    dsimp only [bug02BuildSessionState] at hk
-    injection hk with hk'; subst hk'
-    simp [hct]
+  have hmk (sd : ProtoSessionData)
+      (h1 : sd.localIdentityPublic.length = 33) (h2 : sd.remoteIdentityPublic.length = 33)
+      (h3 : sd.rootKey.length = 32) (h4 : sd.aliceBaseKey.length = 33)
+      (h5 : sd.pqRatchetState.length ≤ 286196)
+      (h6 : sd.senderChain = some ⟨sendKp.publicKey.serialize, sendKp.privateKey.bytes.toList,
+        [], some (.ofChainKey sendCk)⟩)
+      (h7 : sd.receiverChains = [.ofReceiverChain ⟨bundle.signedPreKeyPublic, some recvCk, []⟩])
+      (h8 : ∀ p, sd.pendingPreKey = some p → p.baseKey.length = 33)
+      (h9 : ∀ k, sd.pendingKyberPreKey = some k → k.ciphertext.length = 1569) :
+      SessionDataBounded sd :=
+    sessionDataBounded_of_parts ⟨h1, h2, h3, h4, h5, fun sc hsc => by
+      rw [h6] at hsc; injection hsc with hsc'; subst hsc'
+      exact ⟨Or.inr (by simp [PublicKey.serialize]), Or.inr sendKp.privateKey.bytes.toList_length,
+        fun ck hck => by injection hck with hck'; subst hck'; simp [ProtoChainKeyData.ofChainKey, keyToBytes32], rfl⟩,
+      ⟨[⟨bundle.signedPreKeyPublic, some recvCk, []⟩], h7, ⟨by simp, fun rc hrc => by
+        rw [List.mem_singleton] at hrc; subst hrc; exact ⟨Nat.zero_le _, fun _ h => nomatch h⟩⟩⟩, h8, h9⟩
+  exact ⟨hmk _ (by simp [bug02BuildSessionState, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize])
+      (by simp [bug02BuildSessionState, initBuildSessionState, IdentityKey.serialize, PublicKey.serialize])
+      hrk (by simp [bug02BuildSessionState, initBuildSessionState, PublicKey.serialize]) hpq rfl rfl
+      (fun _ h => by dsimp only [bug02BuildSessionState] at h; cases h)
+      (fun k hk => by dsimp only [bug02BuildSessionState] at hk; injection hk with hk'; subst hk'; simp [hct]),
+    hmk _ (by simp [initBuildSessionState, IdentityKey.serialize, PublicKey.serialize])
+      (by simp [initBuildSessionState, IdentityKey.serialize, PublicKey.serialize])
+      hrk (by simp [initBuildSessionState, PublicKey.serialize]) hpq rfl rfl
+      (fun p hp => by dsimp only [initBuildSessionState] at hp; injection hp with hp'; subst hp'; simp [PublicKey.serialize])
+      (fun k hk => by dsimp only [initBuildSessionState] at hk; injection hk with hk'; subst hk'; simp [hct])⟩
 
 /-! ## 4. Domain Validity & `cliExecPre` / `cliExecEval ≠ pqxdhExpectedOutcome` -/
 
-theorem bug02_stA0_in_domain : PqxdhPartyInSpecDomain realPEParams bug02StA0 := by
-  refine ⟨(fun _ _ h => by dsimp only [bug02StA0] at h; cases h), ?_,
-    by decide, by decide, by decide, by decide⟩
-  intro f hf
-  simp only [encodeDir, bug02StA0, List.mem_append, List.mem_cons, List.not_mem_nil,
-    List.map_nil, List.flatten_nil, or_false] at hf
-  have hcap : fileCapBytes = 2097152 := rfl
-  rcases hf with rfl | rfl | rfl
-  · have hvA : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress (partyAddress .A) :=
-      validCliAddress_of_pair validAddressPair_partyAddress .A
-    have haddr_len : (CryptoVerification.SignalSession.textBytes (partyAddress .A).text).length ≤ 40 := by
-      rw [LibsignalBinary.Proofs.Cli.AddressParamDefs.textBytes_validCliAddress hvA]
-      have hle := (LibsignalBinary.Proofs.Cli.AddressParamDefs.validCliAddress_text_length hvA).2
-      simp only [bytesOfString, List.length_map, String.length_toList]; omega
-    dsimp only; exact ⟨by omega, fun _ => by omega⟩
-  · have hlen : (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-        ⟨djbKey (keyPairOf realPEParams.C certSk4).publicKey.bytes, certSk4.toList⟩).length ≤ 1000 := by
-      have hvl (v : BitVec 64) : (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 10 :=
-        LibsignalBinary.Proofs.Cli.MainBridge5.varintAux_len_le 10 v
-      have hkey (t : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
-          (CryptoVerification.LibsignalProtoCodec.encodeKey t wt).length ≤ 10 := hvl _
-      have hbf (t : Nat) (bs : List (BitVec 8)) :
-          (CryptoVerification.LibsignalProtoCodec.encodeBytesField t (some bs)).length ≤
-            20 + bs.length := by
-        unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
-        simp only [List.length_append]
-        have := hkey t .lengthDelimited
-        have := hvl (BitVec.ofNat 64 bs.length)
-        omega
-      have hp3 (t : Nat) (bs : List (BitVec 8)) :
-          (CryptoVerification.RecordCodecs.encodeProto3BytesField t bs).length ≤ 20 + bs.length := by
-        unfold CryptoVerification.RecordCodecs.encodeProto3BytesField
-        split_ifs
-        · simp
-        · exact hbf t bs
-      unfold CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-      simp only [List.length_append]
-      have h1 := hp3 1 (djbKey (keyPairOf realPEParams.C certSk4).publicKey.bytes)
-      have h2 := hp3 2 certSk4.toList
-      have hd : (djbKey (keyPairOf realPEParams.C certSk4).publicKey.bytes).length = 33 := by
-        unfold djbKey; simp
-      have hs : certSk4.toList.length = 32 := certSk4.toList_length
-      omega
-    dsimp only; exact ⟨by omega, fun _ => by omega⟩
-  · dsimp only
-    have h4 : (CryptoVerification.SignalSession.le32 1111#32).length = 4 := rfl
-    exact ⟨by omega, fun _ => by omega⟩
+theorem bug02_stA0_in_domain : PqxdhPartyInSpecDomain realPEParams bug02StA0 :=
+  pqParty_sessionless_in_domain .A { idPriv := certSk4, regId := 1111#32 }
 
 private theorem bug02_commit_and_session_fsView (serBs : List (BitVec 8))
     (hser_len : serBs.length ≤ FS_SAFE_MAX_FILESIZE) :
@@ -849,8 +522,8 @@ private theorem bug02_init_crypto_witness :
         .ok ([], [(bytesOfString (partyAddress .B).name, bd.identityKey.publicKey.serialize)],
           [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
             encodeRecordStructure [] (some newSdClean))]) ∧
-      (encodeRecordStructure [] (some newSdBug)).length <
-        (encodeRecordStructure [] (some newSdClean)).length ∧
+      encodeRecordStructure [] (some newSdBug) ≠ encodeRecordStructure [] (some newSdClean) ∧
+      (encodeRecordStructure [] (some newSdBug)).length ≤ FS_SAFE_MAX_FILESIZE ∧
       (encodeRecordStructure [] (some newSdClean)).length ≤ FS_SAFE_MAX_FILESIZE := by
   intro fs0 bd
   let cmd := Cmd.init (partyAddress .B) bundleDir
@@ -981,15 +654,19 @@ private theorem bug02_init_crypto_witness :
     (keyToBytes32 sendRkKey) ⟨bytesToKey32 (ofU8 dk.chainKey), 0#32⟩ sendCk pqState kemCt.toList 1111#32
   set newSdClean := initBuildSessionState ourIk bd ⟨certPk3⟩ ⟨⟨certPk3⟩, ⟨certSk3⟩⟩
     (keyToBytes32 sendRkKey) ⟨bytesToKey32 (ofU8 dk.chainKey), 0#32⟩ sendCk pqState kemCt.toList 1111#32
-  have hser_bnd_bug : cliStoresSpqrOps.sessSerBounded [] (some newSdBug) :=
-    cliProtocolFullLawsFor_holds.sessSerBounded_of_bounded [] newSdBug (by simp) nofun
-      (sessionDataBounded_bug02BuildSessionState _ _ _ _ _ _ _ _ _ _
-        (by simp [keyToBytes32]) hpq_len kemCt.toList_length)
-  have hser_enc_bug : cliStoresSpqrOps.sessEnc [] (some newSdBug) =
-      some (encodeRecordStructure [] (some newSdBug)) := rfl
-  have hlen_lt := bug02_record_len_lt ourIk bd ⟨certPk3⟩ ⟨⟨certPk3⟩, ⟨certSk3⟩⟩
+  obtain ⟨hb_bug, hb_clean⟩ := sessionDataBounded_init_pair ourIk bd ⟨certPk3⟩ ⟨⟨certPk3⟩, ⟨certSk3⟩⟩
     (keyToBytes32 sendRkKey) ⟨bytesToKey32 (ofU8 dk.chainKey), 0#32⟩ sendCk pqState kemCt.toList 1111#32
     (by simp [keyToBytes32]) hpq_len kemCt.toList_length
+  have hser_bnd_bug : cliStoresSpqrOps.sessSerBounded [] (some newSdBug) :=
+    cliProtocolFullLawsFor_holds.sessSerBounded_of_bounded [] newSdBug (by simp) nofun hb_bug
+  have hser_bnd_clean : cliStoresSpqrOps.sessSerBounded [] (some newSdClean) :=
+    cliProtocolFullLawsFor_holds.sessSerBounded_of_bounded [] newSdClean (by simp) nofun hb_clean
+  have hser_enc_bug : cliStoresSpqrOps.sessEnc [] (some newSdBug) =
+      some (encodeRecordStructure [] (some newSdBug)) := rfl
+  have hrec_ne : encodeRecordStructure [] (some newSdBug) ≠ encodeRecordStructure [] (some newSdClean) :=
+    fun heq => by
+      have hpp := congrArg ProtoSessionData.pendingPreKey (encodeRecordStructure_inj_nil hb_bug hb_clean heq)
+      dsimp only [newSdBug, newSdClean, bug02BuildSessionState, initBuildSessionState] at hpp; cases hpp
   have hsig1 : bug02ProtocolOps.sigVerify bd.identityKey.publicKey bd.signedPreKeyPublic.serialize
       bd.signedPreKeySig = true := by
     rw [hbd_ik, hbd_spk, hbd_spksig]
@@ -1075,48 +752,13 @@ private theorem bug02_init_crypto_witness :
     simp only [Bool.false_eq_true, ↓reduceIte, hkem_eq, hdk_eq]
     rw [hsend_kp, hcc_cli, hspqr_cli, hst_ev.2.2.1]
     rfl
-  have hclean_rec_len : (encodeRecordStructure [] (some newSdClean)).length ≤
-      FS_SAFE_MAX_FILESIZE := by
-    have hsd : (encodeSessionStructure newSdClean).length ≤ 300000 :=
-      initBuildSessionState_encode_le ourIk bd ⟨certPk3⟩ ⟨⟨certPk3⟩, ⟨certSk3⟩⟩
-        (keyToBytes32 sendRkKey) ⟨bytesToKey32 (ofU8 dk.chainKey), 0#32⟩ sendCk pqState kemCt.toList 1111#32
-        (by simp [keyToBytes32]) hpq_len kemCt.toList_length
-    unfold encodeRecordStructure encodePrevSessions encodeDelimited FS_SAFE_MAX_FILESIZE
-    simp only [List.append_nil, List.length_append, List.length_cons, List.length_nil,
-      encodeVarint_length]
-    have := (varintLen_bounds (BitVec.ofNat 64 (encodeSessionStructure newSdClean).length)).2
-    omega
-  exact ⟨newSdBug, newSdClean, hdom_init, hev_init, hclean_ev, hlen_lt, hclean_rec_len⟩
-
-private theorem bug02_exec_ne_of_evals
-    {hopsBug hopsClean : CliHrmModelOps}
-    (fs0 : Arm64.FsState) (tape : List (BitVec 8))
-    (expected : Outcome) (serBug serClean : List (BitVec 8))
-    (stBug stClean : StoresState)
-    (hpre_valid : cliExecPre (cliRunDom hopsBug) (cliRunEval hopsBug)
-      (Cmd.init (partyAddress .B) bundleDir) fs0.entries tape [])
-    (hev_bug : cliExecEval (cliRunEval hopsBug) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stBug }))
-    (hev_clean : cliExecEval (cliRunEval hopsClean) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stClean }))
-    (hclean_eq : cliExecEval (cliRunEval hopsClean) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] =
-      expected)
-    (hview_bug : fsView { fs0 with entries := commitStoresEntries fs0.entries stBug }
-      (sessionFile (partyAddress .B)) = some serBug)
-    (hview_clean : fsView { fs0 with entries := commitStoresEntries fs0.entries stClean }
-      (sessionFile (partyAddress .B)) = some serClean)
-    (hlen_lt : serBug.length < serClean.length) :
-    cliExecPre (cliRunDom hopsBug) (cliRunEval hopsBug)
-      (Cmd.init (partyAddress .B) bundleDir) fs0.entries tape [] ∧
-    cliExecEval (cliRunEval hopsBug)
-      (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] ≠ expected := by
-  refine ⟨hpre_valid, fun heq => ?_⟩
-  rw [hev_bug, ← hclean_eq, hev_clean] at heq
-  injection heq with _ _ hfs_eq
-  have hse' : some serBug = some serClean :=
-    hview_bug.symm.trans ((congrFun hfs_eq (sessionFile (partyAddress .B))).trans hview_clean)
-  injection hse' with hrec
-  exact Nat.ne_of_lt hlen_lt (congrArg List.length hrec)
+  have hbug_rec_len : (encodeRecordStructure [] (some newSdBug)).length ≤ FS_SAFE_MAX_FILESIZE := by
+    have h := hser_bnd_bug.2.2.2.1; unfold LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP at h
+    unfold FS_SAFE_MAX_FILESIZE; omega
+  have hclean_rec_len : (encodeRecordStructure [] (some newSdClean)).length ≤ FS_SAFE_MAX_FILESIZE := by
+    have h := hser_bnd_clean.2.2.2.1; unfold LibsignalBinary.Proofs.Protocol.SessionRecord1.FILE_CAP at h
+    unfold FS_SAFE_MAX_FILESIZE; omega
+  exact ⟨newSdBug, newSdClean, hdom_init, hev_init, hclean_ev, hrec_ne, hbug_rec_len, hclean_rec_len⟩
 
 private theorem bug02_clean_exec_eq_expected :
     let fs0 := initFsState (cliProcessInputs bug02InitInp)
@@ -1142,10 +784,10 @@ private theorem bug02_clean_exec_eq_expected :
   rw [hpi, pqxdhExpectedOutcomeFor_partyAddress, pqInitModelFor_eq] at h
   exact h
 
-private theorem bug02_bug_and_clean_evals
+private theorem bug02_init_eval_and_ne_abstract
     (fs0 : Arm64.FsState) (tape : List (BitVec 8))
     (bd : PreKeyBundleData)
-    (peerIkBs serBug serClean : List (BitVec 8))
+    (peerIkBs serBug serClean : List (BitVec 8)) (expOut : Outcome)
     (ht192 : tape.length = 192)
     (hdvr1 : DirValidRead fs0.entries [] []
       LibsignalBinary.Proofs.Cli.MainRunDefs.addressFileBytes)
@@ -1164,36 +806,45 @@ private theorem bug02_bug_and_clean_evals
       (bytesOfString (partyAddress .A).name) (BitVec.ofNat 8 (partyAddress .A).device)
       [] [] [] bd tape =
       .ok ([], [(bytesOfString (partyAddress .B).name, peerIkBs)],
-        [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
-          serBug)]))
+        [(addressTextBytes (bytesOfString (partyAddress .B).name)
+          (BitVec.ofNat 8 (partyAddress .B).device), serBug)]))
     (hclean_ev : LibsignalBinary.Proofs.Cli.HandshakeInitiate0.handshakeInitEval
       realCrypto.F realPqxdhPrims.K cliProtocolOps cliStoresSpqrOps fs0.entries
       (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device)
       (bytesOfString (partyAddress .A).name) (BitVec.ofNat 8 (partyAddress .A).device)
       [] [] [] bd tape =
       .ok ([], [(bytesOfString (partyAddress .B).name, peerIkBs)],
-        [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
-          serClean)]))
-    (hcomm1 : CommitStoresValid fs0.entries
-      { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
-        sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
-          serBug)] }) :
+        [(addressTextBytes (bytesOfString (partyAddress .B).name)
+          (BitVec.ofNat 8 (partyAddress .B).device), serClean)]))
+    (hcomm : CommitStoresValid fs0.entries
+        { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
+          sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
+            (BitVec.ofNat 8 (partyAddress .B).device), serBug)] } ∧
+      fsView
+        { entries := commitStoresEntries fs0.entries
+            { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
+              sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
+                (BitVec.ofNat 8 (partyAddress .B).device), serBug)] },
+          stdin := fs0.stdin, fds := fs0.fds }
+        (sessionFile (partyAddress .B)) = some serBug)
+    (hclean_fs : fsView
+        { entries := commitStoresEntries fs0.entries
+            { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
+              sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
+                (BitVec.ofNat 8 (partyAddress .B).device), serClean)] },
+          stdin := fs0.stdin, fds := fs0.fds }
+        (sessionFile (partyAddress .B)) = some serClean)
+    (hclean_exp : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
+        0 0 (fun _ => 0) (fun _ => 0) 0)) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] = expOut)
+    (hrec_ne : serBug ≠ serClean) :
     let cmd := Cmd.init (partyAddress .B) bundleDir
-    let stBug : StoresState :=
-      { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
-        sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
-          serBug)] }
-    let stClean : StoresState :=
-      { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
-        sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name) (BitVec.ofNat 8 (partyAddress .B).device),
-          serClean)] }
     cliExecPre (cliRunDom bug02Hops) (cliRunEval bug02Hops) cmd fs0.entries tape [] ∧
-    cliExecEval (cliRunEval bug02Hops) cmd fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stBug }) ∧
-    cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps 0 0 (fun _ => 0) (fun _ => 0) 0))
-      cmd fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stClean }) := by
-  intro cmd stBug stClean
+    cliExecEval (cliRunEval bug02Hops) cmd fs0 tape [] ≠ expOut := by
+  intro cmd
+  let stClean : StoresState :=
+    { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
+      sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
+        (BitVec.ofNat 8 (partyAddress .B).device), serClean)] }
   have hpair := validAddressPair_partyAddress
   obtain ⟨hpre, hev⟩ := cliExec_valid_of_run (rd := cliRunDom bug02Hops) (re := cliRunEval bug02Hops)
     cmd (partyAddress .B) fs0 tape []
@@ -1201,23 +852,17 @@ private theorem bug02_bug_and_clean_evals
     (by
       dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
         LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunDom, bug02Hops]
-      rw [hres, hrd]
-      exact ⟨hdvr1, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
+      rw [hres, hrd]; exact ⟨hdvr1, hb_all, fun _ hbd => Option.some.inj hbd ▸ hdom_init⟩)
     (by
       intro st' out hok
       dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
         LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunEval, bug02Hops] at hok
-      rw [hres, hrd] at hok; dsimp only at hok
-      rw [hev_init] at hok
-      injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩
-      exact hcomm1)
-  refine ⟨hpre, ?_, ?_⟩
-  · rw [hev]
-    dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
-      LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunEval, bug02Hops]
-    rw [hres, hrd]; dsimp only
-    rw [hev_init]
-  · unfold cliExecEval
+      rw [hres, hrd] at hok; dsimp only at hok; rw [hev_init] at hok
+      injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcomm.1)
+  have hev_clean : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
+      0 0 (fun _ => 0) (fun _ => 0) 0)) cmd fs0 tape [] =
+      Outcome.exited 0 [] (fsView { fs0 with entries := commitStoresEntries fs0.entries stClean }) := by
+    unfold cliExecEval
     rw [show LibsignalBinary.Proofs.Cli.ExtDepsTypes.parseCliAddress
           CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse
           (LibsignalBinary.Proofs.Cli.MainBridge8.cmdAddrBytes cmd) =
@@ -1233,8 +878,14 @@ private theorem bug02_bug_and_clean_evals
     simp only [hcond, hns, and_self, ↓reduceIte]
     dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
       LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunEval, concreteHrmModelOps]
-    rw [hres, hrd]; dsimp only
-    rw [hclean_ev]
+    rw [hres, hrd]; dsimp only; rw [hclean_ev]
+  refine ⟨hpre, fun heq => ?_⟩
+  rw [hev, ← hclean_exp, hev_clean] at heq
+  dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
+    LibsignalBinary.Proofs.Cli.MainBridge8.cmdEffInput, cliRunEval, bug02Hops] at heq
+  rw [hres, hrd] at heq; dsimp only at heq; rw [hev_init] at heq
+  injection heq with _ _ hfs_eq
+  exact hrec_ne (Option.some.inj (hcomm.2.symm.trans ((congrFun hfs_eq (sessionFile (partyAddress .B))).trans hclean_fs)))
 
 /-- Main witness theorem for `Bug02`: `cliExecPre` holds for `bug02Hops` on `bug02InitInp`,
 and the resulting `cliExecEval` outcome strictly differs from `pqxdhExpectedOutcome` of
@@ -1271,30 +922,23 @@ theorem bug02_init_exec_and_ne :
     (aA := partyAddress .A) (aB := partyAddress .B) (st := bug02StA0)
     (peer := partyAddress .B) (coins := bug02Tape.toList) (stdin := []) hpair hflat_b
     hcap_b hparse_b (BitVec.ofNat 8 (partyAddress .B).device)
-  dsimp only at hdvr hst_ev hb_all hrd
-  rw [hfs0] at hdvr hst_ev hb_all hrd
+  dsimp only at hdvr hst_ev hb_all hrd; rw [hfs0] at hdvr hst_ev hb_all hrd
   dsimp only [addrOfParty, bug02StA0, Party.other] at hst_ev
-  obtain ⟨newSdBug, newSdClean, hdom_init, hev_init, hclean_ev, hlen_lt, hclean_rec_len⟩ :=
+  obtain ⟨newSdBug, newSdClean, hdom_init, hev_init, hclean_ev, hrec_ne, hbug_rec_len, hclean_rec_len⟩ :=
     bug02_init_crypto_witness
   have hbd_ik : (bundleDataOfFields bug02Bundle (BitVec.ofNat 8 (partyAddress .B).device)).identityKey =
       ⟨⟨certPk6⟩⟩ := rfl
-  rw [hbd_ik] at hev_init hclean_ev
-  dsimp only at hev_init hclean_ev
-  have hbug_rec_len : (encodeRecordStructure [] (some newSdBug)).length ≤
-      FS_SAFE_MAX_FILESIZE := Nat.le_trans (Nat.le_of_lt hlen_lt) hclean_rec_len
+  rw [hbd_ik] at hev_init hclean_ev; dsimp only at hev_init hclean_ev
   have hcomm := bug02_commit_and_session_fsView (encodeRecordStructure [] (some newSdBug)) hbug_rec_len
   have hclean_comm := bug02_commit_and_session_fsView (encodeRecordStructure [] (some newSdClean)) hclean_rec_len
   dsimp only at hcomm hclean_comm
-  obtain ⟨hpre, hev_bug, hev_clean⟩ := bug02_bug_and_clean_evals fs0 bug02Tape.toList
+  exact bug02_init_eval_and_ne_abstract fs0 bug02Tape.toList
     (bundleDataOfFields bug02Bundle (BitVec.ofNat 8 (partyAddress .B).device))
     ({ bytes := certPk6 } : PublicKey).serialize
     (encodeRecordStructure [] (some newSdBug)) (encodeRecordStructure [] (some newSdClean))
-    bug02Tape.toList_length (hdvr.1 [] nofun) hst_ev.1 hb_all hrd
-    hdom_init hev_init hclean_ev hcomm.1
-  exact bug02_exec_ne_of_evals fs0 bug02Tape.toList
     (pqxdhExpectedOutcome realPEParams bug02InitInp
       (pqInitModel bug02X realPEParams bug02StA0 bug02Bundle bug02Tape))
-    (encodeRecordStructure [] (some newSdBug)) (encodeRecordStructure [] (some newSdClean))
-    _ _ hpre hev_bug hev_clean bug02_clean_exec_eq_expected hcomm.2 hclean_comm.2 hlen_lt
+    bug02Tape.toList_length (hdvr.1 [] nofun) hst_ev.1 hb_all hrd
+    hdom_init hev_init hclean_ev hcomm hclean_comm.2 bug02_clean_exec_eq_expected hrec_ne
 
 end BugInjection.Proofs.Computational.Tier1b.Bug02Witness

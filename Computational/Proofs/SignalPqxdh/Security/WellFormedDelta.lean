@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Assumptions.KemCorrect
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.ModelProofDefs
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 
 /-!
 # PQXDH security proofs without perfect KEM correctness
@@ -25,6 +25,8 @@ public section
 set_option autoImplicit false
 
 namespace SignalPqxdh
+
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (clampScalar25519_length)
 
 /-- Arbitrary-length zero-output equivalence for `P.x25519` under `WellFormedPrimitivesδ`. -/
 theorem WellFormedPrimitivesδ.x25519_zero_iff_any (P : Primitives) (hWF : WellFormedPrimitivesδ P)

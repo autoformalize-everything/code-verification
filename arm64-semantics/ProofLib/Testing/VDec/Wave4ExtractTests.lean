@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.VDec.Extract.Oracle
+public import ProofLib.VDec.Extract.StateBridge
 import ProofLib.Pure.Slice
 import ProofLib.Sep.Tactics
 
@@ -31,17 +31,12 @@ Covers every Phase 1 (`G1`) trap (`T1`–`T5`, `T9`), plus end-to-end relational
    verifying `.v128 ((word64OfBytesLE bs 0).zeroExtend 128)`, end-to-end `ldr d0, [x0]; fmov x0, d0;
    ret` lifting, plus negative `#guard_msgs` for `Val.as128 (.i64 x) = 0#128`,
    `Val.as64 (.v128 x) = 0#64`, and OOB/uninit `loadD`.
-5. **T5 (`undef64` explicit oracle)**: positive end-to-end `x ⊕ x = 0` for all `oracle` via
-   `liftFnAtom_pureOracle_sound`, positive end-to-end relational 2-reg `(x0, x1)` with `undef64`
-   on the `None` branch via `liftFnAtom_stateOracle_pairRel_sound`, plus negative `#guard_msgs`
-   confirming deterministic `evalPureOps`/`evalStateOps`/`extractPure`/`extractState` reject
-   `undef64` and two distinct oracles diverge when `undef64` escapes.
-6. **Relational 2-reg `(x0, x1)` + `bupd` post**: end-to-end `purePairRelAbiSpec` (unconstrained
+5. **Relational 2-reg `(x0, x1)` + `bupd` post**: end-to-end `purePairRelAbiSpec` (unconstrained
    `x1` on error path, `_conseq` & `_conseq_ctx`) and `statePairRelAbiSpec` with `bupd` post
    disposing `ptsTo` to `ptsToUninit` (`abiCallOk_of_statePairRel_spec_conseq_bupd` & `_ctx`), plus
    `O(1)` TV tactic checks (`ir_pure_blk_loadPair64`, `ir_pure_blk_loadD`,
    `ir_state_blk_loadPair64`, `ir_state_blk_loadD`, `ir_state_blk_storePair64`).
-7. **T9 (`#print axioms`)**: pins all new core Wave 4 theorems strictly to
+6. **T9 (`#print axioms`)**: pins all core Wave 4 theorems strictly to
    `[propext, Classical.choice, Quot.sound]`.
 -/
 
@@ -693,252 +688,6 @@ theorem stateCopyDispose_bupd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     refine Entails.trans hstep1 (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
     exact pure_sepConj_intro_left ⟨hr0, hr1⟩ Entails.rfl
 
-/-! ## T5: `undef64` Explicit Oracle (`Oracle.lean`) Positive & Negative Tests -/
-
--- T5a: `b #4; eor x0, x9, x9; ret` where `x9` is undef on the edge `0 → 1`
-private def undefXorBytes : List (BitVec 8) :=
-  leBytes32 0x14000001#32 ++ -- b #4 (off 0 -> 4)
-  leBytes32 0xca090120#32 ++ -- eor x0, x9, x9
-  leBytes32 0xd65f03c0#32    -- ret
-
-def undefXorAtom : CodeAtom := {
-  id := ⟨"wave4_extract_test", 4⟩
-  debugName := "undef_xor_self"
-  align := 4
-  bytes := undefXorBytes
-  relocs := []
-}
-
-private def undefXorCfg : FnMachCFG := {
-  entry := 0, symSigs := []
-  blocks := [
-    { startOff := 0
-      insts := []
-      term := some { inst := .b 4#64 } },
-    { startOff := 4
-      insts := [{ inst := .logicalShift .W64 .EOR (.gpr 0#5) (.gpr 9#5) (.gpr 9#5) .LSL 0 }]
-      term := some { inst := .ret (.gpr 30#5) } }
-  ]
-}
-
-private def undefXorHints : FnHints := {
-  layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
-  blockIns := [
-    { spOff := 0, symLocs := wave4CalleeSymLocs, ssaLocs := [] },
-    { spOff := 0, symLocs := wave4CalleeSymLocs, ssaLocs := [(.gpr 9#5, .i64)] }
-  ]
-  retRegs := [(.gpr 0#5, .i64)]
-}
-
-private def undefXorIR : IRFn := {
-  name := ""
-  entry := 0
-  params := []
-  retTys := [.i64]
-  allocas := []
-  blocks := [
-    { params := []
-      ops := [.undef64]
-      term := .jump 1 [0] },
-    { params := [.i64]
-      ops := [.pure .xor64 [0, 0]]
-      term := .ret [0] }
-  ]
-}
-
-private theorem undefXor_decompiled :
-    checkFnDecompiled undefXorAtom undefXorCfg undefXorHints undefXorIR = true := by
-  decide +kernel
-
-theorem undefXor_oracle_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ CodeAtomLoaded undefXorAtom pl) :
-    AbiCallOk onExit (pl.atomAddr undefXorAtom.id) ctx
-      (pureAbiSpec 0 (fun _ => True) (fun _ => []) (fun _ => 0#64)) := by
-  refine liftFnAtom_pureOracle_sound undefXorAtom undefXorCfg undefXorHints undefXorIR 0
-    (fun _ => True) (fun _ => []) (fun _ => 0#64) (fun _ => 2)
-    hctx undefXor_decompiled rfl rfl rfl rfl {} ?_
-  intro _ _ oracle
-  refine ⟨1, ?_⟩
-  simp [undefXorIR, evalPureFuelOracle, evalPureOpsOracle, evalPureOp, envGet, envGetList,
-    Val.as64, readCallArgVals, Bind.bind, Option.bind]
-
--- T5b: Relational 2-reg `(x0, x1)` where `x1` is `undef64` on the `None` branch
-private def undefOptStateBytes : List (BitVec 8) :=
-  leBytes32 0xb40000a0#32 ++ -- cbz x0, #20 (off 0 -> 20)
-  leBytes32 0xa9000020#32 ++ -- stp x0, x0, [x1, #0]
-  leBytes32 0xd2800020#32 ++ -- mov x0, #1
-  leBytes32 0xd2800ee1#32 ++ -- mov x1, #0x77
-  leBytes32 0x14000002#32 ++ -- b #8 (off 16 -> 24)
-  leBytes32 0xd2800000#32 ++ -- mov x0, #0 (off 20 -> fallthrough 24)
-  leBytes32 0xd65f03c0#32    -- ret (off 24)
-
-def undefOptStateAtom : CodeAtom := {
-  id := ⟨"wave4_extract_test", 5⟩
-  debugName := "undef_opt_state"
-  align := 4
-  bytes := undefOptStateBytes
-  relocs := []
-}
-
-private def undefOptStateCfg : FnMachCFG := {
-  entry := 0, symSigs := []
-  blocks := [
-    { startOff := 0
-      insts := []
-      term := some { inst := .cbz .W64 false (.gpr 0#5) 20#64 } },
-    { startOff := 4
-      insts := [
-        { inst := .stp .W64 (.gpr 0#5) (.gpr 0#5) (.Offset (.gpr 1#5) 0#64) },
-        { inst := .moveWide .W64 .MOVZ (.gpr 0#5) 1#16 0 },
-        { inst := .moveWide .W64 .MOVZ (.gpr 1#5) 0x77#16 0 }
-      ]
-      term := some { inst := .b 8#64 } },
-    { startOff := 20
-      insts := [{ inst := .moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0 }]
-      term := none },
-    { startOff := 24
-      insts := []
-      term := some { inst := .ret (.gpr 30#5) } }
-  ]
-}
-
-private def undefOptStateHints : FnHints := {
-  layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
-  blockIns := [
-    { spOff := 0, symLocs := wave4CalleeSymLocs,
-      ssaLocs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] },
-    { spOff := 0, symLocs := wave4CalleeSymLocs,
-      ssaLocs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] },
-    { spOff := 0, symLocs := wave4CalleeSymLocs,
-      ssaLocs := [] },
-    { spOff := 0, symLocs := wave4CalleeSymLocs,
-      ssaLocs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] }
-  ]
-  retRegs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)]
-}
-
-private def undefOptStateIR : IRFn := {
-  name := ""
-  entry := 0
-  params := [.i64, .i64]
-  retTys := [.i64, .i64]
-  allocas := []
-  blocks := [
-    { params := [.i64, .i64]
-      ops := []
-      term := .condBr (.eqZero64 1) 2 [] 1 [1, 0] },
-    { params := [.i64, .i64]
-      ops := [
-        .storePair64 0 1 1,
-        .pure (.const64 1#64) [],
-        .pure (.const64 0x77#64) []
-      ]
-      term := .jump 3 [1, 0] },
-    { params := []
-      ops := [.pure (.const64 0#64) [], .undef64]
-      term := .jump 3 [1, 0] },
-    { params := [.i64, .i64]
-      ops := []
-      term := .ret [1, 0] }
-  ]
-}
-
-private theorem undefOptState_decompiled :
-    checkFnDecompiled undefOptStateAtom undefOptStateCfg undefOptStateHints
-      undefOptStateIR = true := by
-  decide +kernel
-
-theorem undefOptState_oracle_pairRel_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ CodeAtomLoaded undefOptStateAtom pl) :
-    AbiCallOk onExit (pl.atomAddr undefOptStateAtom.id) ctx
-      (statePairRelAbiSpec 0
-        (fun _ => True)
-        (fun _ => [])
-        (fun rb => [RWRegion.uninit rb.x1 16])
-        (fun rb r0 r1 => if rb.x0 = 0#64 then r0 = 0#64 else r0 = 1#64 ∧ r1 = 0x77#64)
-        (fun rb =>
-          if rb.x0 = 0#64 then [RWRegion.uninit rb.x1 16]
-          else [RWRegion.init rb.x1 (leBytes64 rb.x0 ++ leBytes64 rb.x0)])) := by
-  refine liftFnAtom_stateOracle_pairRel_sound undefOptStateAtom undefOptStateCfg
-    undefOptStateHints undefOptStateIR 2
-    (fun _ => True)
-    (fun _ => [])
-    (fun rb => [RWRegion.uninit rb.x1 16])
-    (fun rb r0 r1 => if rb.x0 = 0#64 then r0 = 0#64 else r0 = 1#64 ∧ r1 = 0x77#64)
-    (fun rb =>
-      if rb.x0 = 0#64 then [RWRegion.uninit rb.x1 16]
-      else [RWRegion.init rb.x1 (leBytes64 rb.x0 ++ leBytes64 rb.x0)])
-    (fun _ => 3)
-    hctx undefOptState_decompiled rfl rfl rfl rfl {} ?_
-  intro rb _ oracle
-  rw [show readCallArgVals rb 2 = [.i64 rb.x0, .i64 rb.x1] from rfl]
-  by_cases h0 : rb.x0 = 0#64
-  · refine ⟨0#64, oracle 0, 1, ?_, by simp [h0]⟩
-    simp only [undefOptStateIR, evalStateFuelOracle, evalStateOpsOracle, evalPureOp, evalCond,
-      envGet, envGetList, Val.as64, List.reverse, List.reverseAux,
-      List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Bind.bind, Option.bind, h0, beq_self_eq_true, ↓reduceIte]
-  · refine ⟨1#64, 0x77#64, 0, ?_, by simp [h0]⟩
-    have hbeq : (rb.x0 == 0#64) = false := beq_false_of_ne h0
-    have hlen16 : (leBytes64 rb.x0 ++ leBytes64 rb.x0).length = 16 := rfl
-    simp only [undefOptStateIR, evalStateFuelOracle, evalStateOpsOracle, evalPureOp, evalCond,
-      envGet, envGetList, Val.as64, List.reverse, List.reverseAux,
-      List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Bind.bind, Option.bind, h0, hbeq, Bool.false_eq_true, ↓reduceIte,
-      writeRWRegions, RWRegion.uninit, RWRegion.init, BitVec.sub_self, BitVec.toNat_zero,
-      Nat.zero_add, hlen16, List.length_replicate, Nat.le_refl, decide_true,
-      writeOptSlice, List.take_zero, List.nil_append, List.length_map, List.drop_replicate,
-      Nat.sub_self, List.replicate_zero, List.append_nil]
-
--- T5 negative tests: deterministic evaluators reject `undef64`, and escaping `undef64` diverges
-private def escapingUndefIR : IRFn := {
-  name := ""
-  entry := 0
-  params := []
-  retTys := [.i64]
-  allocas := []
-  blocks := [{ params := [], ops := [.undef64], term := .ret [0] }]
-}
-
-private theorem t5_undef_negative_cases :
-    evalPureOps (fun _ => 0#64) [] [.undef64] [] = none ∧
-    evalStateOps (fun _ => 0#64) [] [.undef64] [] [] = none ∧
-    extractPure undefXorIR = none ∧
-    extractState undefOptStateIR = none ∧
-    evalPureFuelOracle escapingUndefIR (fun _ => 0#64) [] (fun _ => 1#64) 1 0 [] 0 =
-      some ([.i64 1#64], 1) ∧
-    evalPureFuelOracle escapingUndefIR (fun _ => 0#64) [] (fun _ => 2#64) 1 0 [] 0 =
-      some ([.i64 2#64], 1) := by
-  decide +kernel
-
-/-- error: Tactic `decide` proved that the proposition
-  (evalPureOps (fun x => 0#64) [] [Op.undef64] []).isSome = true
-is false -/
-#guard_msgs in
-private theorem neg_t5_det_pure_rejects_undef64 :
-    (evalPureOps (fun _ => 0#64) [] [.undef64] []).isSome = true := by
-  decide +kernel
-
-/-- error: Tactic `decide` proved that the proposition
-  (evalStateOps (fun x => 0#64) [] [Op.undef64] [] []).isSome = true
-is false -/
-#guard_msgs in
-private theorem neg_t5_det_state_rejects_undef64 :
-    (evalStateOps (fun _ => 0#64) [] [.undef64] [] []).isSome = true := by
-  decide +kernel
-
-/-- error: Tactic `decide` proved that the proposition
-  evalPureFuelOracle escapingUndefIR (fun x => 0#64) [] (fun x => 1#64) 1 0 [] 0 =
-    evalPureFuelOracle escapingUndefIR (fun x => 0#64) [] (fun x => 2#64) 1 0 [] 0
-is false -/
-#guard_msgs in
-private theorem neg_t5_escaping_undef_oracles_diverge :
-    evalPureFuelOracle escapingUndefIR (fun _ => 0#64) [] (fun _ => 1#64) 1 0 [] 0 =
-      evalPureFuelOracle escapingUndefIR (fun _ => 0#64) [] (fun _ => 2#64) 1 0 [] 0 := by
-  decide +kernel
-
 /-! ## T9: `#print axioms` Pinning All New Wave 4 Core & End-to-End Theorems -/
 
 /-- info: 'VDec.Extract.readMemRegions16_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -989,34 +738,6 @@ private theorem neg_t5_escaping_undef_oracles_diverge :
 #guard_msgs in
 #print axioms VDec.Extract.abiCallOk_of_statePairRel_spec_conseq_bupd_ctx
 
-/-- info: 'VDec.Extract.evalPureOpsOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.evalPureOpsOracle_sound
-
-/-- info: 'VDec.Extract.evalPureFuelOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.evalPureFuelOracle_sound
-
-/-- info: 'VDec.Extract.evalStateOpsOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.evalStateOpsOracle_sound
-
-/-- info: 'VDec.Extract.evalStateFuelOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.evalStateFuelOracle_sound
-
-/-- info: 'VDec.Extract.liftFnAtom_pureOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.liftFnAtom_pureOracle_sound
-
-/-- info: 'VDec.Extract.liftFnAtom_stateOracle_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.liftFnAtom_stateOracle_sound
-
-/-- info: 'VDec.Extract.liftFnAtom_stateOracle_pairRel_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms VDec.Extract.liftFnAtom_stateOracle_pairRel_sound
-
 /-- info: 'VDec.Testing.loadDFmov_abi_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms loadDFmov_abi_ok
@@ -1028,13 +749,5 @@ private theorem neg_t5_escaping_undef_oracles_diverge :
 /-- info: 'VDec.Testing.stateCopyDispose_bupd_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms stateCopyDispose_bupd_ok
-
-/-- info: 'VDec.Testing.undefXor_oracle_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms undefXor_oracle_ok
-
-/-- info: 'VDec.Testing.undefOptState_oracle_pairRel_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in
-#print axioms undefOptState_oracle_pairRel_ok
 
 end VDec.Testing

@@ -161,35 +161,6 @@ theorem primBounded_checkBundleProvenanceExactPrim (S : Setup)
         exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
       exact primBounded_bind_le 0 hopk (fun _ => primBounded_pure')
 
-theorem simulateQ_checkBundleProvenanceExactPrim (S : Setup) (P : Primitives)
-    (principals : List (Nat × PrincipalEntry))
-    (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
-    (opkEntries : List ((Nat × Nat × Nat) × OpkEntry))
-    (bundle : PreKeyBundleInput)
-    (hPrin : principals.length ≤ S.N_dh)
-    (hOpk : opkEntries.length ≤ S.N_dh) :
-    simulateQ (primBaseImpl P)
-      (checkBundleProvenanceExactPrim S principals spkBundles opkEntries bundle) =
-      pure (checkBundleProvenanceExact P principals spkBundles opkEntries bundle) := by
-  unfold checkBundleProvenanceExactPrim checkBundleProvenanceExact
-  rw [simulateQ_bind, simulateQ_findHonestPrincipalPrim S P principals bundle.ikB hPrin, pure_bind]
-  cases findHonestPrincipal P principals bundle.ikB with
-  | none => rfl
-  | some kp =>
-    rcases kp with ⟨k, _⟩
-    dsimp only
-    cases bundle.opkB? with
-    | none => rfl
-    | some opkPair =>
-      rcases opkPair with ⟨_, opkPk⟩
-      dsimp only
-      rw [List.take_of_length_le hOpk, simulateQ_bind,
-          simulateQ_anyMPrim P _
-            (fun ((u, _, _), e) => u == k && P.pow8 e.opkPk == P.pow8 opkPk)
-            (fun _ => rfl) opkEntries,
-          pure_bind]
-      rfl
-
 theorem primBounded_sameOpkPkPrim (o1 o2 : Option Bytes) :
     PrimBounded (sameOpkPkPrim o1 o2) 2 := by
   unfold sameOpkPkPrim
@@ -213,126 +184,6 @@ theorem primBounded_matchIdealAuthHandshakePrim {S : Setup}
   refine primBounded_bind_le 2 (primBounded_sameOpkPkPrim opkBPk? s.peerOpkPk?) (fun _ => ?_)
   refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_)
   exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
-
-theorem simulateQ_matchIdealAuthHandshakePrim {S : Setup} (P : Primitives)
-    (ikBPk spkBPk : Bytes) (opkBPk? : Option Bytes) (pqspkBPk : Bytes)
-    (hdr : HandshakeHdr) (s : IdealAuthSession S) :
-    simulateQ (primBaseImpl P)
-      (matchIdealAuthHandshakePrim ikBPk spkBPk opkBPk? pqspkBPk hdr s) =
-      pure (matchIdealAuthHandshake P ikBPk spkBPk opkBPk? pqspkBPk hdr s) := by
-  unfold matchIdealAuthHandshakePrim matchIdealAuthHandshake sameOpkPkPrim
-  cases opkBPk? <;> cases s.peerOpkPk? <;> rfl
-
-theorem simulateQ_allHonestEcPksAuthPrim (S : Setup) (P : Primitives) (hst : AuthHybridState S)
-    (hPrin : hst.base.principals.length ≤ S.N_dh)
-    (hSpk : hst.base.spkBundles.length ≤ S.N_dh)
-    (hOpk : hst.base.opkEntries.length ≤ S.N_dh)
-    (hSess : hst.base.sessions.length ≤ S.N_dh) :
-    simulateQ (primBaseImpl P) (allHonestEcPksAuthPrim S hst.base) =
-      pure (allHonestEcPksAuth P hst) := by
-  unfold allHonestEcPksAuthPrim allHonestEcPksAuth HasAuthState.toAuthState
-  dsimp only
-  rw [List.take_of_length_le hPrin, List.take_of_length_le hSpk,
-      List.take_of_length_le hOpk, List.take_of_length_le hSess,
-      simulateQ_bind,
-      simulateQ_mapMPrim P _ (fun (_, e) => P.pow8 e.ikAPk) (fun _ => rfl) hst.base.principals,
-      pure_bind, simulateQ_bind,
-      simulateQ_mapMPrim P _ (fun (_, b) => P.pow8 b.spkPk) (fun _ => rfl) hst.base.spkBundles,
-      pure_bind, simulateQ_bind,
-      simulateQ_mapMPrim P _ (fun (_, o) => P.pow8 o.opkPk) (fun _ => rfl) hst.base.opkEntries,
-      pure_bind, simulateQ_bind,
-      simulateQ_mapMPrim P _
-        (fun s => P.pow8 (P.x25519Base s.ekASk)) (fun _ => rfl) hst.base.sessions,
-      pure_bind]
-  rfl
-@[expose] def ValidRecvKemRecords (P : Primitives) (recvRecs : List RecvKemRecord) : Prop :=
-  ∀ r ∈ recvRecs, P.kemDecaps r.pqspkSk r.kemCt = some r.kemSs
-
-theorem hasBadKemShCrRecordsPure_eq {S : Setup} (P : Primitives)
-    (initRecs : List (InitKemRecord S)) (recvRecs : List RecvKemRecord)
-    (hValid : ValidRecvKemRecords P recvRecs) :
-    hasBadKemShCrRecordsPure initRecs recvRecs =
-      hasBadKemShCrRecords P initRecs recvRecs := by
-  unfold hasBadKemShCrRecordsPure hasBadKemShCrRecords
-  congr 1
-  funext i
-  induction recvRecs with
-  | nil => rfl
-  | cons r rs ih =>
-    have hr : P.kemDecaps r.pqspkSk r.kemCt = some r.kemSs := hValid r List.mem_cons_self
-    have hbeq : (P.kemDecaps r.pqspkSk r.kemCt == some i.kemSs) = (r.kemSs == i.kemSs) := by
-      rw [hr]
-      cases h : (r.kemSs == i.kemSs)
-      · have hne : r.kemSs ≠ i.kemSs := beq_eq_false_iff_ne.mp h
-        exact beq_eq_false_iff_ne.mpr (fun heq => hne (Option.some.inj heq))
-      · have heq : r.kemSs = i.kemSs := beq_iff_eq.mp h
-        exact beq_iff_eq.mpr (congrArg some heq)
-    simp only [List.any_cons, hbeq, ih (fun r' hr' => hValid r' (List.mem_cons_of_mem _ hr'))]
-
-theorem allChallengedCleanAux {S : Setup} (useRo : Bool) (P : Primitives)
-    (principals : List (Nat × PrincipalEntry)) (sessions : List (AuthInitiatorEntry S))
-    (hNoSig : sessions.any (fun s => s.fresh && (!s.spkHonest || !s.pqspkHonest)) = false) :
-    sessions.all (fun s => !s.challenged || (s.fresh && s.pqspkHonest)) =
-      sessions.all (fun s => !s.challenged || authInitCorruptionClause P useRo principals s) := by
-  induction sessions with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [List.any_cons, Bool.or_eq_false_iff] at hNoSig
-    rcases hNoSig with ⟨hs, hss⟩
-    simp only [List.all_cons, ih hss]
-    congr 1
-    congr 1
-    unfold authInitCorruptionClause
-    cases hfresh : s.fresh with
-    | false => rfl
-    | true =>
-      rw [hfresh] at hs
-      cases hpq : s.pqspkHonest with
-      | false =>
-        rw [hpq] at hs
-        simp at hs
-      | true =>
-        cases useRo <;> simp
-
-theorem allChallengedCleanPure_eq_of_hasBadSigAuth_false {S : Setup}
-    (useRo : Bool) (P : Primitives) (hst : AuthHybridState S)
-    (hNoSig : hasBadSigAuth hst = false) :
-    allChallengedCleanPure hst.base =
-      hst.base.sessions.all (fun s =>
-        !s.challenged || authInitCorruptionClause P useRo hst.base.principals s) :=
-  allChallengedCleanAux useRo P hst.base.principals hst.base.sessions hNoSig
-
-theorem simulateQ_finalizeAuthGameNoAuthPrim (S : Setup) (P : Primitives)
-    (b' : Bool) (finalSt : AuthHybridState S)
-    (hPrin : finalSt.base.principals.length ≤ S.N_dh)
-    (hSpk : finalSt.base.spkBundles.length ≤ S.N_dh)
-    (hOpk : finalSt.base.opkEntries.length ≤ S.N_dh)
-    (hSess : finalSt.base.sessions.length ≤ S.N_dh)
-    (hValidKem : ValidRecvKemRecords P finalSt.recvKemRecs) :
-    simulateQ (primBaseImpl P) (finalizeAuthGameNoAuthPrim S b' finalSt) =
-      finalizeAuthGame (σ := AuthHybridState S) true false S P b' finalSt := by
-  unfold finalizeAuthGameNoAuthPrim finalizeAuthGame
-  rw [simulateQ_bind, simulateQ_allHonestEcPksAuthPrim S P finalSt hPrin hSpk hOpk hSess,
-      pure_bind, hasBadKemShCrRecordsPure_eq P finalSt.initKemRecs finalSt.recvKemRecs hValidKem]
-  have hEc :
-    hasDuplicateBytes (allHonestEcPksAuth P finalSt) = hasEcPkCollisionAuth P finalSt := rfl
-  have hKem :
-    hasBadKemShCrRecords P finalSt.initKemRecs finalSt.recvKemRecs =
-      hasBadKemShCrAuth P finalSt := rfl
-  rw [hEc, hKem]
-  dsimp only
-  by_cases hBad : (hasEcPkCollisionAuth P finalSt || hasBadSigAuth finalSt ||
-                   hasKemPkCollisionAuth finalSt || hasBadKemShCrAuth P finalSt) = true
-  · simp only [hBad, ↓reduceIte, simulateQ_embedUnif]
-  · have hBadF : (hasEcPkCollisionAuth P finalSt || hasBadSigAuth finalSt ||
-                  hasKemPkCollisionAuth finalSt || hasBadKemShCrAuth P finalSt) = false :=
-      Bool.eq_false_iff.mpr hBad
-    have hNoSig : hasBadSigAuth finalSt = false := by
-      revert hBadF
-      cases hasEcPkCollisionAuth P finalSt <;> cases hasBadSigAuth finalSt <;> simp
-    rw [← allChallengedCleanPure_eq_of_hasBadSigAuth_false true P finalSt hNoSig]
-    simp only [hBadF, Bool.false_eq_true, ↓reduceIte, Bool.false_and]
-    split <;> simp [simulateQ_embedUnif]
 
 theorem primBounded_stepAuthOtherPrim (useRo : Bool) (S : Setup) (q : AuthQuery S)
     (hst : AuthHybridStateFixed S) :
@@ -411,12 +262,6 @@ theorem primBounded_bind_step {α β : Type}
     PrimBounded (oa >>= f) n :=
   primBounded_mono (primBounded_bind h1 h2) h
 
-theorem runWithPrimStep_pure {ιI : Type}
-    {GSpec : OracleSpec.{0, 0} ιI} {St α : Type}
-    (step : (q : ιI) → St → OracleComp PrimBaseSpec (GSpec.Range q × St))
-    (a : α) (st : St) :
-    runWithPrimStep step (pure a) st = pure (a, st) := rfl
-
 @[simp]
 theorem runWithPrimStep_query_inl {ιI : Type}
     {GSpec : OracleSpec.{0, 0} ιI} {St α : Type}
@@ -467,38 +312,6 @@ theorem runWithPrimStepFuel_query_inr_succ {ιI : Type}
     runWithPrimStepFuel defaultVal step
       (liftM (OracleSpec.query (Sum.inr gq)) >>= mx) (fuel + 1) st =
       (step gq st >>= fun p => runWithPrimStepFuel defaultVal step (mx p.1) fuel p.2) := rfl
-
-theorem runWithPrimStepFuel_eq_runWithPrimStep {ιI : Type}
-    {GSpec : OracleSpec.{0, 0} ιI} {St α : Type}
-    (defaultVal : α)
-    (step : (q : ιI) → St → OracleComp PrimBaseSpec (GSpec.Range q × St))
-    (mx : OracleComp (unifSpec + GSpec) α) (Q fuel : Nat)
-    (h_mx : IsQueryBoundP mx (fun q : ℕ ⊕ ιI => isGameQuery q = true) Q)
-    (h_le : Q ≤ fuel) (st : St) :
-    runWithPrimStepFuel defaultVal step mx fuel st = runWithPrimStep step mx st := by
-  induction mx using OracleComp.inductionOn generalizing Q fuel st with
-  | pure x => rfl
-  | query_bind q mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at h_mx
-    cases q with
-    | inl n =>
-      rcases h_mx with ⟨_, h_cont⟩
-      have hnl : ¬ (isGameQuery (Sum.inl n : ℕ ⊕ ιI) = true) := by simp [isGameQuery]
-      simp only [hnl] at h_cont
-      rw [runWithPrimStepFuel_query_inl, runWithPrimStep_query_inl]
-      congr 1; funext u
-      exact ih u Q fuel (h_cont u) h_le st
-    | inr gq =>
-      rcases h_mx with ⟨h_first, h_cont⟩
-      have hgr : isGameQuery (Sum.inr gq : ℕ ⊕ ιI) = true := rfl
-      rcases h_first with h_abs | hQpos
-      · exfalso; exact h_abs hgr
-      · obtain ⟨Q', rfl⟩ : ∃ Q', Q = Q' + 1 := ⟨Q - 1, by omega⟩
-        obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by omega⟩
-        simp only [hgr, ↓reduceIte, Nat.add_sub_cancel] at h_cont
-        rw [runWithPrimStepFuel_query_inr_succ, runWithPrimStep_query_inr]
-        congr 1; funext p
-        exact ih p.1 Q' fuel' (h_cont p.1) (by omega) p.2
 
 theorem primBounded_checkBundleSpkHonIdealPeerPrim (S : Setup)
     (peerPrincipal? : Option (Nat × PrincipalEntry))

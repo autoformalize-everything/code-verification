@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
 public import LibsignalBinary.Specifications.LibsignalTripleRatchet
 public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
@@ -52,22 +53,9 @@ public section
 
 set_option autoImplicit false
 
-namespace CryptoVerification.LibsignalTripleRatchet
-
-open CryptoGames.LibsignalSession
-
-/-- **Stored skipped-key seeds are 32 bytes (`DEV-LS9`).** -/
-@[expose] def SeedsLen32 {PQ : Type} (st : SessionState PQ) : Prop :=
-  ∀ c ∈ st.receiverChains, ∀ k ∈ c.messageKeys, k.seed.length = 32
-
-end CryptoVerification.LibsignalTripleRatchet
-
 namespace CryptoVerification.LibsignalTripleRatchet.Seeds
 
 open CryptoGames CryptoGames.LibsignalSession CryptoVerification.LibsignalTripleRatchet
-
-private def RatchetSeedsLen32 (r : RatchetState) : Prop :=
-  ∀ c ∈ r.receiverChains, ∀ k ∈ c.messageKeys, k.seed.length = 32
 
 private theorem flatMap_toBEBytes4_length :
     ∀ l : List (BitVec 32), (l.flatMap (HMAC.toBEBytes 4)).length = 4 * l.length
@@ -179,7 +167,7 @@ private theorem dhRatchetStep_preserves (C : Crypto) (their : PublicKey) (coins 
           subst hc_new
           cases hk
 
-private theorem ensureReceiverChain_preserves (C : Crypto) (their : PublicKey) (coins : BitVec 256)
+theorem ensureReceiverChain_preserves (C : Crypto) (their : PublicKey) (coins : BitVec 256)
     (r : RatchetState) (hr : RatchetSeedsLen32 r) :
     RatchetSeedsLen32 (Mut.exec (RatchetState.ensureReceiverChain C their coins) r).2 := by
   unfold RatchetState.ensureReceiverChain
@@ -292,7 +280,7 @@ private theorem advanceChain_preserves (F : ShaCompress) (their : PublicKey) (co
     · rw [exec_pure]
       exact hr
 
-private theorem consumeMessageKey_preserves (F : ShaCompress) (their : PublicKey)
+theorem consumeMessageKey_preserves (F : ShaCompress) (their : PublicKey)
     (chainKey : ChainKey) (counter : BitVec 32) (msgType : MessageType)
     (r : RatchetState) (hr : RatchetSeedsLen32 r) :
     RatchetSeedsLen32

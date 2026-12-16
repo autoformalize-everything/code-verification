@@ -12,9 +12,9 @@ module
 public import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables -- proof-setup: allow-public-import
 public import Computational.Specifications.Assumptions.KemCorrect
 public import Computational.Proofs.SpqrV1Sync.TopStateTight -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
-import LibsignalBinary.Proofs.SpqrV1Sync.TopInSync
-import LibsignalBinary.Proofs.SpqrV1Sync.Codec.PbState
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
 public import Computational.Proofs.E2E.ComposedBinaryLinkV1 -- proof-setup: allow-public-import
 
 /-!
@@ -54,19 +54,16 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem PolyApi Direction Version ChainPa
   ProtoAuthenticator hkdfToVecUnchecked hkdfToSliceUnchecked decodeVarintLoop decode_varint
   msg_preamble msgPreamble MsgPreamble)
 open CryptoVerification.SpqrV1.Top.StateSize (optRaw rawVN rawChain rawV1State)
-open CryptoVerification.SpqrV1Sync.InSync (St freshDec decoderNew_eq)
+open CryptoVerification.SpqrV1Sync.InSync (St freshDec)
 open CryptoVerification.SpqrV1Sync.ChainSync (ChainOk genAt seedAt)
-open LibsignalBinary.Proofs.SpqrV1Sync.ChainSyncBase (length_nextAt length_seedAt length_genAt)
-open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil topBytes_length_le)
-open CryptoVerification.SpqrV1Sync.Codec (spqrDecodeState_encodeState)
-open CryptoVerification.SpqrV1Sync.SendTotal (isEkSide chainCur_le_phiB BOkTight RecvSmallTight
-  TopStateTight TopStateTightW topStateTightW_length_le st_bSize_tight st_bSendClosed_tight
-  st_bRecvEk_tight st_bRecvCt_tight)
+open CryptoVerification.SpqrV1Sync.TopSync (topPb topBytes vnOf SendPrevNil)
+open CryptoVerification.SpqrV1Sync.SendTotal (isEkSide BOkTight RecvSmallTight TopStateTight
+  TopStateTightW topStateTightW_length_le)
 open CryptoVerification.E2E (Bytes BinState RecordExtras PreKeyMessageFields wirePrekey wireWhisper
-  djbKey lenField bytesField uint32Field msgField
-  encChainKey encMessageKey encSenderChain encReceiverChain optUint32FieldX int32FieldX
-  uint64FieldX encPendingPreKeyX encPendingKyberX encStateUnderExtras encodeRecordUnderExtras
-  binStateOfUnderExtras kyberKey u8Vec keyToBytes32_bytesToKey32 bytesToKey32_keyToBytes32)
+  djbKey lenField bytesField uint32Field msgField encChainKey encMessageKey encSenderChain
+  encReceiverChain optUint32FieldX int32FieldX uint64FieldX encPendingPreKeyX encPendingKyberX
+  encStateUnderExtras encodeRecordUnderExtras binStateOfUnderExtras kyberKey u8Vec
+  keyToBytes32_bytesToKey32 bytesToKey32_keyToBytes32)
 open CryptoVerification.E2E.Costed (B E2EPureOp E2ECryptoOp e2ePureOps e2eCryptoOps spqrStatePartsT
   hdrT hdrV hdrOfV e2eDecodePreKeyRaw e2eDecodePreKeyMsg e2eHdrOfPreKeyMsg e2eExpectedPreKeyMsg
   e2eWireInnerBytes e2ePartneredInnerBytes
@@ -74,6 +71,11 @@ open CryptoVerification.E2E.Costed (B E2EPureOp E2ECryptoOp e2ePureOps e2eCrypto
   spqrDirToV spqrDirOfV spqrChainToV spqrChainOfV spqrSplitEval spqrJoinEval partyToBool
   boolToParty ghostSplitEval ghostJoinEval e2eRecordExtras e2eEncodeSessionRecord
   spqrMsgPayloadSuffix spqrNegotiateInitEval spqrChainNextKeyEval)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (decoderNew_eq length_nextAt length_seedAt
+  length_genAt topBytes_length_le)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncCodec (spqrDecodeState_encodeState)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (chainCur_le_phiB st_bSize_tight
+  st_bSendClosed_tight st_bRecvEk_tight st_bRecvCt_tight)
 
 /-! ## Key-history roundtrips -/
 

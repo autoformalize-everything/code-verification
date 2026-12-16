@@ -37,6 +37,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunEpilogue1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails Reaches ReachesAt MachineRegs CalleeSavedPreserved
   regsOwn StackBelow stackBelow_free_uninit
@@ -170,13 +171,13 @@ theorem cs_of_runSimdSaved {rb0 rb : MachineRegs} (h : RunSimdSaved rb0 rb) :
       ⌜physFloor ≤ pa ∧ slotsFloor ≤ sa⌝ ∗
       CliRunResultOwn pl m.Block sretPtr none ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
       ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
   | .ok (st', out) =>
     ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)),
       ⌜physFloor ≤ pa ∧ slotsFloor ≤ sa⌝ ∗
       CliRunResultOwn pl m.Block sretPtr (some (st', out)) ∗ ptsToUninit callPtr 56 ∗ ptsToUninit storesPtr 320 ∗
       ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
 /-- Invariant pass-through resources across `run` return assembly. -/
 @[expose] def RunPassthroughFrame (pl : LinkPlacement)
@@ -186,7 +187,7 @@ theorem cs_of_runSimdSaved {rb0 rb : MachineRegs} (h : RunSimdSaved rb0 rb) :
   ptsTo inputPtr dqIn input ∗
   CoinsState pl dqTape np' tp' ∗
   CliHwStorageInv pl ∗
-  fdCredit 1 ∗
+  openatCap ∗
   fsEntries dqFs entries
 
 theorem pack_runSpecPost_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

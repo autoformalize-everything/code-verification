@@ -63,56 +63,27 @@ variable {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
 
 section PrefixDriver
 
-def bhFinishStartSpkKB {S : SignalPqxdh.Setup} {ℓ : ℕ} (C : Crypto) (K : LibsignalSpqrV1.MlKem)
-    (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S)
-    (hdr : SignalPqxdh.HandshakeHdr) (bnd : SignalPqxdh.PreKeyBundleInput)
-    (uj : Fin S.N_id × Fin S.N_recv) (spkSk : SignalPqxdh.Bytes) (kb : SampledSessionKey × Bool) :
-    Option ℕ × BHE2EDrvState S ℓ :=
-  if spkSk.length == 32 then
-    let idA := bhIdKeyOf hdr.ikAPk; let idB := bhIdKeyOf bnd.ikB
-    let spkCoins := bhBytesWord spkSk
-    let spqr := LibsignalSpqrV1.spqrV1SessionUniformCoins C.F K
-    let sch := sessionSchemeFixedSpk (paramsIdsWithSpqr C spqr idA idB) ℓ spkCoins
-    let gs := some (SM.initState sch.sendPart kb.1 kb.2)
-    let inst : BHModelInst S ℓ := { sid, hdr, idA, idB, spkCoins, gs }
-    let im : ModelDriverInstanceMeta S := { respPrin := some uj.1, respSpkIdx := some uj.2, instOpkId? := hdr.opkId? }
-    (some σ.insts.length, { σ with insts := σ.insts ++ [inst], instMeta := σ.instMeta ++ [im] })
-  else (none, σ)
-
-theorem bhFinishStartSpkGen_drKey_eq_KB {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (C : Crypto) (K : LibsignalSpqrV1.MlKem) (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S)
-    {hdr : SignalPqxdh.HandshakeHdr} {bnd : SignalPqxdh.PreKeyBundleInput} {u : Fin S.N_id} {j : Fin S.N_recv}
-    (hG : bhE2EGuard σ sid = some (hdr, bnd, (u, j)))
-    {dk : SignalPqxdh.DRKey} (hdk : dk ∈ support SignalPqxdh.sampleDRKey96)
-    (spkSk : SignalPqxdh.Bytes) (kb : SampledSessionKey × Bool) :
-    bhFinishStartSpkGen C K σ sid (.drKeyResp dk) (.spkSkResp spkSk) kb =
-      bhFinishStartSpkKB C K σ sid hdr bnd (u, j) spkSk kb := by
-  rcases lengths_of_mem_support_sampleDRKey96 hdk with ⟨hrk, hck, hpqr⟩
-  unfold bhFinishStartSpkGen bhFinishStartSpkKB; simp [hG, hrk, hck, hpqr]
-
 @[expose] def bhMkKeyBitConst (b : Bool) : ModelDriverKeyBitGen := fun kr1 _ => do
   let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
   let dk := match kr1 with | .drKeyResp dk => dk | _ => default
   return (bhKeySOf dk ac, b)
 
-@[expose] def bhMkPrefixHyb (k : ℕ) : BHDrvPrefixKeyBitGen :=
-  fun len kr1 _ => do
-    let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
-    let dk := match kr1 with | .drKeyResp dk => dk | _ => default
-    return (bhKeySOf dk ac, decide (len < k))
+@[expose] def bhMkPrefixHyb (k : ℕ) : BHDrvPrefixKeyBitGen := fun len kr1 _ => do
+  let ac ← ($ᵗ BitVec 256 : ProbComp (BitVec 256))
+  let dk := match kr1 with | .drKeyResp dk => dk | _ => default
+  return (bhKeySOf dk ac, decide (len < k))
 
 theorem bhMkPrefixExact_true_eq_bhMkPrefixHyb_succ (k : ℕ) :
     bhMkPrefixExact k true = bhMkPrefixHyb (k + 1) := by
   funext len kr1 kr2; unfold bhMkPrefixExact bhMkPrefixHyb
-  have h : (if len == k then true else decide (len < k)) = decide (len < k + 1) := by
-    by_cases h1 : len = k <;> (simp [h1]; try omega)
-  rw [h]; rfl
+  rw [show (if len == k then true else decide (len < k)) = decide (len < k + 1) by
+    by_cases h1 : len = k <;> (simp [h1]; try omega)]; rfl
 
 theorem bhMkPrefixExact_false_eq_bhMkPrefixHyb (k : ℕ) :
     bhMkPrefixExact k false = bhMkPrefixHyb k := by
   funext len kr1 kr2; unfold bhMkPrefixExact bhMkPrefixHyb
-  have h : (if len == k then false else decide (len < k)) = decide (len < k) := by by_cases h1 : len = k <;> simp [h1]
-  rw [h]; rfl
+  rw [show (if len == k then false else decide (len < k)) = decide (len < k) by
+    by_cases h1 : len = k <;> simp [h1]]; rfl
 
 theorem bhFinishStartSpkGen_bhMkKeyBitConst_eq (C : Crypto) (K : LibsignalSpqrV1.MlKem)
     (b : Bool) (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S)
@@ -130,8 +101,7 @@ end PrefixDriver
 
 section WireFilter
 
-@[expose] def bhFilterSmQuery {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
+@[expose] def bhFilterSmQuery (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
     (q : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain) :
     Option (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain :=
   match q with
@@ -143,53 +113,86 @@ section WireFilter
     if !im.bobAccepted then
       match bhDecodePreKeyMsgE c with
       | some m =>
-        if c == wirePrekey ::
-            (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr m.inner).bytes then
+        if c == wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr m.inner).bytes then
           some (.inl (.inl (.inr (.B, m.inner))))
         else none
       | none => none
     else
       match bhDecodePreKeyMsgE c with
-      | some m =>
-        if bhHdrOfPreKeyMsg m == d.hdr then
-          some (.inl (.inl (.inr (.B, m.inner))))
-        else none
+      | some m => if bhHdrOfPreKeyMsg m == d.hdr then some (.inl (.inl (.inr (.B, m.inner)))) else none
       | none => some (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) =>
     if !im.bobAccepted then none
     else
       match bhDecodePreKeyMsgE c with
       | some m =>
-        if bhHdrOfPreKeyMsg m == d.hdr && shortCiphertext c &&
-           decide (m.inner.length + 2048 < 2 ^ 32) then
+        if bhHdrOfPreKeyMsg m == d.hdr && shortCiphertext c && decide (m.inner.length + 2048 < 2 ^ 32) then
           some (.inl (.inr (.B, m.inner)))
         else none
       | none => some (.inl (.inr (.B, c)))
   | _ => some q
 
-theorem bhIsBobRecvSMQuery_of_bhFilterSmQuery {S : SignalPqxdh.Setup} {ℓ : ℕ}
+private theorem bhFilterMatch_eq {α : Type} (d : BHModelInst S ℓ) (im : ModelDriverInstanceMeta S)
+    (q : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
+    (onSome : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain → α) (onNone : α) :
+    (match q with
+    | .inl (.inl (.inr (.A, c))) => if (bhDecodePreKeyMsgE c).isSome then onNone else onSome q
+    | .inl (.inr (.A, c)) => if (bhDecodePreKeyMsgE c).isSome then onNone else onSome q
+    | .inl (.inl (.inr (.B, c))) =>
+      if !im.bobAccepted then
+        match bhDecodePreKeyMsgE c with
+        | some m =>
+          if c == wirePrekey :: (bhExpectedPreKeyMsg (bhInitRegId d.sid) d.hdr m.inner).bytes then
+            onSome (.inl (.inl (.inr (.B, m.inner))))
+          else onNone
+        | none => onNone
+      else
+        match bhDecodePreKeyMsgE c with
+        | some m => if bhHdrOfPreKeyMsg m == d.hdr then onSome (.inl (.inl (.inr (.B, m.inner)))) else onNone
+        | none => onSome (.inl (.inl (.inr (.B, c))))
+    | .inl (.inr (.B, c)) =>
+      if !im.bobAccepted then onNone
+      else
+        match bhDecodePreKeyMsgE c with
+        | some m =>
+          if bhHdrOfPreKeyMsg m == d.hdr && shortCiphertext c && decide (m.inner.length + 2048 < 2 ^ 32) then
+            onSome (.inl (.inr (.B, m.inner)))
+          else onNone
+        | none => onSome (.inl (.inr (.B, c)))
+    | _ => onSome q) =
+      match bhFilterSmQuery d im q with | some q' => onSome q' | none => onNone := by
+  rcases q with (((_ | _) | ⟨p, c⟩) | ⟨p, c⟩) | _ <;> try rfl
+  · cases p <;> dsimp only [bhFilterSmQuery]
+    · split_ifs <;> rfl
+    · split_ifs <;> cases bhDecodePreKeyMsgE c <;> (try rfl) <;> (dsimp only; split_ifs <;> rfl)
+  · cases p <;> dsimp only [bhFilterSmQuery]
+    · split_ifs <;> rfl
+    · split_ifs
+      · rfl
+      · cases bhDecodePreKeyMsgE c with | none => rfl | some m => dsimp only; split_ifs <;> rfl
+
+theorem bhIsBobRecvSMQuery_of_bhFilterSmQuery
     {d : BHModelInst S ℓ} {im : ModelDriverInstanceMeta S}
     {q q' : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain}
     (h : bhFilterSmQuery d im q = some q') :
     bhIsBobRecvSMQuery q' = bhIsBobRecvSMQuery q := by
   rcases q with (((_ | _) | ⟨p, c⟩) | ⟨p, c⟩) | _
-  · injection h with h'; subst h'; rfl
-  · injection h with h'; subst h'; rfl
+  · cases Option.some.inj h; rfl
+  · cases Option.some.inj h; rfl
   · cases p <;> dsimp only [bhFilterSmQuery] at h
-    · split_ifs at h; injection h with h'; subst h'; rfl
+    · split_ifs at h; cases Option.some.inj h; rfl
     · split_ifs at h <;> cases hdec : bhDecodePreKeyMsgE c <;> rw [hdec] at h
       · nomatch h
-      · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl
-      · injection h with h'; subst h'; rfl
-      · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl
+      · dsimp only at h; split_ifs at h; cases Option.some.inj h; rfl
+      · cases Option.some.inj h; rfl
+      · dsimp only at h; split_ifs at h; cases Option.some.inj h; rfl
   · cases p <;> dsimp only [bhFilterSmQuery] at h
-    · split_ifs at h; injection h with h'; subst h'; rfl
+    · split_ifs at h; cases Option.some.inj h; rfl
     · split_ifs at h; cases hdec : bhDecodePreKeyMsgE c <;> rw [hdec] at h
-      · injection h with h'; subst h'; rfl
-      · dsimp only at h; split_ifs at h; injection h with h'; subst h'; rfl
-  · injection h with h'; subst h'; rfl
+      · cases Option.some.inj h; rfl
+      · dsimp only at h; split_ifs at h; cases Option.some.inj h; rfl
+  · cases Option.some.inj h; rfl
 
-set_option maxHeartbeats 800000 in
 theorem bhE2EStepLocalSm_eq_filter
     (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -228,18 +231,21 @@ theorem bhE2EStepLocalSm_eq_filter
   dsimp only; by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery q && bhE2EInstIkACorr σ d) = true; · simp [hCorr]
   simp only [hCorr, Bool.false_eq_true, ↓reduceIte]
   rcases d.gs with _ | gs; · rfl
-  rcases q with (((_ | _) | ⟨p, c⟩) | ⟨p, c⟩) | _ <;> try rfl
-  · cases p <;> dsimp only [bhFilterSmQuery]
-    · split_ifs <;> rfl
-    · split_ifs <;> cases bhDecodePreKeyMsgE c <;> (try rfl) <;> (dsimp only; split_ifs <;> rfl)
-  · cases p <;> dsimp only [bhFilterSmQuery]
-    · split_ifs <;> rfl
-    · split_ifs
-      · rfl
-      · cases bhDecodePreKeyMsgE c with | none => rfl | some m => dsimp only; split_ifs <;> rfl
+  refine (bhFilterMatch_eq d im q (fun q' => do
+    let spqr := LibsignalSpqrV1.spqrV1SessionUniformCoins C.F K
+    let sch := sessionSchemeFixedSpk (paramsIdsWithSpqr C spqr d.idA d.idB) ℓ d.spkCoins
+    let cfg := configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT
+    let (r, gs') ← (SM.oracleImplR sch (2 + 1) qep cfg q').run gs
+    let accepted := bhIsBobAcceptSMResp q' r
+    let im' := if !im.bobAccepted && accepted then
+        { im with bobAccepted := true, ikACorrAtAccept := bhE2EInstIkACorr σ d }
+      else im
+    let σ1 := { σ with insts := σ.insts.set i { d with gs := some gs' },
+                       instMeta := σ.instMeta.set i im' }
+    return (bhPackSmResp q' r, σ1)) (pure ((none, none, none), σ))).trans ?_
+  cases bhFilterSmQuery d im q <;> rfl
 
-theorem checkExtSm_eval_eq_filter
-    (k : ℕ) (σ : BHE2EDrvState S ℓ) (i : ℕ)
+theorem checkExtSm_eval_eq_filter (k : ℕ) (σ : BHE2EDrvState S ℓ) (i : ℕ)
     (sq : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain) :
     bhShallowCheckExtSm k σ i sq =
       if i != k || !bhE2EDrvInstClean σ k then
@@ -261,15 +267,7 @@ theorem checkExtSm_eval_eq_filter
   rcases σ.instMeta[k]? with _ | im; · rfl
   dsimp only; by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σ d) = true; · simp [hCorr]
   simp only [hCorr, Bool.false_eq_true, ↓reduceIte]
-  rcases sq with (((_ | _) | ⟨p, c⟩) | ⟨p, c⟩) | _ <;> try rfl
-  · cases p <;> dsimp only [bhFilterSmQuery]
-    · split_ifs <;> rfl
-    · split_ifs <;> cases bhDecodePreKeyMsgE c <;> (try rfl) <;> (dsimp only; split_ifs <;> rfl)
-  · cases p <;> dsimp only [bhFilterSmQuery]
-    · split_ifs <;> rfl
-    · split_ifs
-      · rfl
-      · cases bhDecodePreKeyMsgE c with | none => rfl | some m => dsimp only; split_ifs <;> rfl
+  apply bhFilterMatch_eq d im sq
 
 private theorem bhE2EStepLocalSm_map_aux (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (σ : BHE2EDrvState S ℓ) (i : ℕ)
@@ -298,8 +296,44 @@ private theorem bhE2EStepLocalSm_map_aux (C : Crypto) (K : LibsignalSpqrV1.MlKem
   rcases d.gs with _ | gs; · simp
   rcases bhFilterSmQuery d im q with _ | q'; · simp
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-  refine bind_congr fun ⟨r, gs'⟩ => ?_
-  dsimp only; rw [hSetBoth]
+  refine bind_congr fun ⟨r, gs'⟩ => ?_; dsimp only; rw [hSetBoth]
+
+private theorem bhE2EStepLocalSm_support_cases (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (σ : BHE2EDrvState S ℓ) (i : ℕ)
+    (sq : (SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
+    {p : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
+    (hp : p ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
+    (p.2.insts = σ.insts ∧ p.2.paused = σ.paused) ∨
+      ∃ d gs q' r gs' im',
+        σ.insts[i]? = some d ∧ d.gs = some gs ∧
+        (r, gs') ∈ support ((SM.oracleImplR
+          (sessionSchemeFixedSpk (paramsIdsWithSpqr C (LibsignalSpqrV1.spqrV1SessionUniformCoins C.F K) d.idA d.idB) ℓ d.spkCoins)
+          (2 + 1) qep (configRefuseEarlyBobCorr decT encT) q').run gs) ∧
+        p.2 = { σ with insts := σ.insts.set i { d with gs := some gs' }, instMeta := σ.instMeta.set i im' } := by
+  rw [bhE2EStepLocalSm_eq_filter] at hp
+  by_cases hClean : (!bhE2EDrvInstClean σ i) = true
+  · simp only [hClean, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+  simp only [hClean, Bool.false_eq_true, ↓reduceIte] at hp
+  cases hi : σ.insts[i]? with
+  | none => rw [hi] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+  | some d =>
+    rw [hi] at hp; cases him : σ.instMeta[i]? with
+    | none => rw [him] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+    | some im =>
+      rw [him] at hp; dsimp only at hp
+      by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σ d) = true
+      · simp only [hCorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+      simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hp
+      cases hd : d.gs with
+      | none => rw [hd] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+      | some gs =>
+        rw [hd] at hp; cases hq : bhFilterSmQuery d im sq with
+        | none => rw [hq] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact Or.inl ⟨rfl, rfl⟩
+        | some q' =>
+          rw [hq] at hp; simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
+          rcases hp with ⟨⟨r, gs'⟩, hsm, rfl⟩
+          exact Or.inr ⟨d, gs, q', r, gs', _, rfl, hd, hsm, rfl⟩
 
 end WireFilter
 
@@ -307,14 +341,12 @@ end WireFilter
 
 section PrefixEndpoints
 
-@[expose] def BHAllInstsBit {S : SignalPqxdh.Setup} {ℓ : ℕ} (b : Bool) (σ : BHE2EDrvState S ℓ) : Prop :=
+@[expose] def BHAllInstsBit (b : Bool) (σ : BHE2EDrvState S ℓ) : Prop :=
   ∀ d ∈ σ.insts, ∀ gs, d.gs = some gs → gs.b = b
 
-theorem bhAllInstsBit_empty {S : SignalPqxdh.Setup} {ℓ : ℕ} (b : Bool) :
-    BHAllInstsBit b ({} : BHE2EDrvState S ℓ) := by rintro _ ⟨⟩
+theorem bhAllInstsBit_empty (b : Bool) : BHAllInstsBit b ({} : BHE2EDrvState S ℓ) := by rintro _ ⟨⟩
 
-theorem bhE2EDrvWon_not_of_allInstsBit {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {b : Bool} {σ : BHE2EDrvState S ℓ} (h : BHAllInstsBit b σ) :
+theorem bhE2EDrvWon_not_of_allInstsBit {b : Bool} {σ : BHE2EDrvState S ℓ} (h : BHAllInstsBit b σ) :
     bhE2EDrvWon σ (!b) = false := by
   unfold bhE2EDrvWon; rw [List.any_eq_false]; intro d hd
   cases hgs : d.gs with | none => simp | some gs => have hb := h d hd gs hgs; cases b <;> simp [hb]
@@ -327,33 +359,13 @@ theorem bhE2EStepLocalSm_preserves_allInstsBit
     {p : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
     (hp : p ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
     BHAllInstsBit b p.2 := by
-  rw [bhE2EStepLocalSm_eq_filter] at hp
-  by_cases hClean : (!bhE2EDrvInstClean σ i) = true
-  · simp only [hClean, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-  simp only [hClean, Bool.false_eq_true, ↓reduceIte] at hp
-  cases hi : σ.insts[i]? with
-  | none => rw [hi] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-  | some d =>
-    rw [hi] at hp; cases him : σ.instMeta[i]? with
-    | none => rw [him] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-    | some im =>
-      rw [him] at hp; dsimp only at hp
-      by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σ d) = true
-      · simp only [hCorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-      simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hp
-      cases hd : d.gs with
-      | none => rw [hd] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-      | some gs =>
-        rw [hd] at hp; cases hq : bhFilterSmQuery d im sq with
-        | none => rw [hq] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact hσ
-        | some q' =>
-          rw [hq] at hp; simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
-          rcases hp with ⟨⟨r, gs'⟩, hsm, rfl⟩
-          have hgs'_b : gs'.b = b := (oracleImplR_preserves_b _ _ _ _ q' gs hsm).trans (hσ d (List.mem_of_getElem? hi) gs hd)
-          intro d' hd' gs_d' hgs_d'
-          rcases List.mem_or_eq_of_mem_set hd' with hd'_old | rfl
-          · exact hσ d' hd'_old gs_d' hgs_d'
-          · simp only [Option.some.injEq] at hgs_d'; subst hgs_d'; exact hgs'_b
+  rcases bhE2EStepLocalSm_support_cases C K qep decT encT σ i sq hp with ⟨hinsts, _⟩ | ⟨d, gs, q', r, gs', _, hi, hd, hsm, hp2⟩
+  · intro d' hd'; rw [hinsts] at hd'; exact hσ d' hd'
+  · rw [hp2]; intro d' hd' gs_d' hgs_d'
+    rcases List.mem_or_eq_of_mem_set hd' with hd'_old | rfl
+    · exact hσ d' hd'_old gs_d' hgs_d'
+    · cases Option.some.inj hgs_d'
+      exact (oracleImplR_preserves_b _ _ _ _ q' gs hsm).trans (hσ d (List.mem_of_getElem? hi) gs hd)
 
 theorem bhE2EStepLocalSm_with_b (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -374,10 +386,8 @@ section PrefixLazy
   { sid := d.sid, hdr := d.hdr, idA := d.idA, idB := d.idB, spkCoins := d.spkCoins, gs := d.gs }
 
 @[expose] def bhToDrvState (σ : BHE2EDrvState S ℓ) : DrvState S ℓ :=
-  { insts := σ.insts.map bhToDrvInst
-    prins := σ.prins
-    bundles := σ.bundles.map (fun (idx, (spkB, _)) => (idx, spkB))
-    sends := σ.sends }
+  { insts := σ.insts.map bhToDrvInst, prins := σ.prins,
+    bundles := σ.bundles.map (fun (idx, (spkB, _)) => (idx, spkB)), sends := σ.sends }
 
 @[simp] theorem bhToDrvState_empty : bhToDrvState ({} : BHE2EDrvState S ℓ) = {} := rfl
 
@@ -385,40 +395,28 @@ theorem bhToDrvState_bhE2EMirror (σ : BHE2EDrvState S ℓ)
     (q : SignalPqxdh.KeyIndQuery S) (r : SignalPqxdh.KeyIndResponse) :
     bhToDrvState (bhE2EMirror σ q r) = drvMirror (bhToDrvState σ) q r := by cases q <;> cases r <;> rfl
 
-theorem drvMirror_revealSpkSk (ds : DrvState S ℓ) (u : Fin S.N_id) (j' : Fin S.N_recv)
-    (r : SignalPqxdh.KeyIndResponse) :
-    drvMirror ds (.revealSpkSk u j') r = ds := by cases r <;> rfl
-
 theorem bhDrvKiQueryOk_ne_testSession (P : SignalPqxdh.Primitives) (base : ModelDriverBase S)
     (kq : SignalPqxdh.KeyIndQuery S) (hOk : bhDrvKiQueryOk P base kq = true) :
     ∀ sid, kq ≠ .testSession sid := fun sid h => by subst h; simp [bhDrvKiQueryOk] at hOk
 
-abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) :=
-  StateT (BHE2EDrvState S ℓ) M
+abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) := StateT (BHE2EDrvState S ℓ) M
 
 @[simp] private theorem bhKioDrvM_run_liftM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     {α : Type} (mx : ProbComp α) (σ : BHE2EDrvState S ℓ) :
     (liftM mx : BHKioDrvM S ℓ M α).run σ = ((liftM mx : M α) >>= fun x => pure (x, σ)) := rfl
 
 @[expose] def bhKioKeyInd {M : Type → Type} [Monad M]
-    (P : SignalPqxdh.Primitives)
-    (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
-    (kq : SignalPqxdh.KeyIndQuery S) :
-    BHKioDrvM S ℓ M SignalPqxdh.KeyIndResponse := do
+    (P : SignalPqxdh.Primitives) (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
+    (kq : SignalPqxdh.KeyIndQuery S) : BHKioDrvM S ℓ M SignalPqxdh.KeyIndResponse := do
   let σ ← get
   if !bhDrvKiQueryOk P σ.toModelDriverBase kq then return .noneResp
   else if bhKiRefusedByInstMeta σ.instMeta kq then return .noneResp
-  else
-    let kr ← StateT.lift (kio kq)
-    modify fun σ => bhE2EMirror σ kq kr
-    return kr
+  else let kr ← StateT.lift (kio kq); modify fun σ => bhE2EMirror σ kq kr; return kr
 
 @[expose] def bhKioStartGen {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (C : Crypto) (K : LibsignalSpqrV1.MlKem)
     (kio : (q : SignalPqxdh.KeyIndQuery S) → M SignalPqxdh.KeyIndResponse)
-    (mkKB : ModelDriverKeyBitGen)
-    (sid : SignalPqxdh.SessionId S) :
-    BHKioDrvM S ℓ M (Option ℕ) := do
+    (mkKB : ModelDriverKeyBitGen) (sid : SignalPqxdh.SessionId S) : BHKioDrvM S ℓ M (Option ℕ) := do
   let σ ← get
   match bhE2EGuard σ sid with
   | none => return none
@@ -428,8 +426,7 @@ abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) :=
       let kr2 ← StateT.lift (kio (.revealSpkSk u j))
       let kb ← liftM (mkKB (.drKeyResp dk) kr2)
       let (idx?, σ') := bhFinishStartSpkGen C K σ sid (.drKeyResp dk) kr2 kb
-      set σ'
-      return idx?
+      set σ'; return idx?
     | _ => return none
 
 @[expose] def bhKioSm {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
@@ -439,8 +436,7 @@ abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) :=
     BHKioDrvM S ℓ M ((SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range sq) := do
   let σ ← get
   let (sr, σ') ← liftM (bhE2EStepLocalSm C K qep decT encT σ i sq)
-  set σ'
-  return bhUnpackSmResp sq sr
+  set σ'; return bhUnpackSmResp sq sr
 
 @[expose] def bhKioImplGen {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
@@ -471,40 +467,6 @@ abbrev BHKioDrvM (S : SignalPqxdh.Setup) (ℓ : ℕ) (M : Type → Type) :=
     (bhKioImplPrefix P C K qep decT encT kio mkP q).run σ =
       (bhKioImplGen P C K qep decT encT kio (mkP σ.insts.length) q).run σ := rfl
 
-private theorem simulateQ_bhKioImplGen_kioKind_step {St : Type}
-    (P : SignalPqxdh.Primitives) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
-    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (kioImpl : QueryImpl (SignalPqxdh.keyIndSpec S) (StateT St ProbComp))
-    (mkKB : ModelDriverKeyBitGen)
-    (q : (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)).Domain) (σ : BHE2EDrvState S ℓ) (st : St) :
-    (simulateQ (kioFullImpl kioImpl)
-      ((bhKioImplGen P C K qep decT encT (kioKind S) mkKB q).run σ)).run st =
-    ((bhKioImplGen P C K qep decT encT kioImpl mkKB q).run σ).run st := by
-  rcases q with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
-  · dsimp only [bhKioImplGen]; simp only [bhKioDrvM_run_liftM, stateT_run_liftM, simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
-    rw [simulateQ_kioFullImpl_liftM_run kioImpl (query (spec := unifSpec) n) st]; rfl
-  · dsimp only [bhKioImplGen, bhKioKeyInd]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    by_cases hOk : (!bhDrvKiQueryOk P σ.toModelDriverBase kq) = true
-    · simp only [hOk, ↓reduceIte, StateT.run_pure, simulateQ_pure]
-    · simp only [hOk, Bool.false_eq_true, ↓reduceIte]
-      split_ifs <;> simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_pure, stateT_run_lift, StateT.run_modify, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
-  · dsimp only [bhKioImplGen, bhKioStartGen]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    cases bhE2EGuard σ sid with
-    | none => simp only [StateT.run_pure, simulateQ_pure]
-    | some val =>
-      rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
-      simp only [stateT_run_lift, bhKioDrvM_run_liftM, stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
-      refine bind_congr fun ⟨kr1, st1⟩ => ?_
-      cases kr1 with
-      | drKeyResp dk =>
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, stateT_run_lift, bhKioDrvM_run_liftM, stateT_run_liftM, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
-        refine bind_congr fun ⟨kr2, st2⟩ => ?_
-        rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB (.drKeyResp dk) kr2) st2]; simp only [stateT_run_lift, bind_assoc, pure_bind]
-      | _ => simp only [StateT.run_pure, simulateQ_pure]
-  · dsimp only [bhKioImplGen, bhKioSm]
-    simp only [StateT.run_bind, StateT.run_get, bhKioDrvM_run_liftM, stateT_run_liftM, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure]
-    rw [simulateQ_kioFullImpl_liftM_run kioImpl (bhE2EStepLocalSm C K qep decT encT σ i sq) st]; simp only [stateT_run_lift, bind_assoc, pure_bind]
-
 theorem simulateQ_bhKioImplPrefix_kioKind_run {α St : Type}
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -515,18 +477,42 @@ theorem simulateQ_bhKioImplPrefix_kioKind_run {α St : Type}
     (simulateQ (kioFullImpl kioImpl)
       ((simulateQ (bhKioImplPrefix P C K qep decT encT (kioKind S) mkP) oa).run σ)).run st =
     (((simulateQ (bhKioImplPrefix P C K qep decT encT kioImpl mkP) oa).run σ).run st) := by
+  have hstep : ∀ (mkKB : ModelDriverKeyBitGen) (q : (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)).Domain)
+      (σ : BHE2EDrvState S ℓ) (st : St),
+      (simulateQ (kioFullImpl kioImpl) ((bhKioImplGen P C K qep decT encT (kioKind S) mkKB q).run σ)).run st =
+      ((bhKioImplGen P C K qep decT encT kioImpl mkKB q).run σ).run st := fun mkKB q σ st => by
+    rcases q with n | ((kq | ⟨⟨sid⟩⟩) | ⟨i, sq⟩)
+    · dsimp only [bhKioImplGen]; simp only [bhKioDrvM_run_liftM, stateT_run_liftM, simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
+      rw [simulateQ_kioFullImpl_liftM_run kioImpl (query (spec := unifSpec) n) st]; rfl
+    · dsimp only [bhKioImplGen, bhKioKeyInd]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      split_ifs <;> simp only [StateT.run_bind, StateT.run_pure, stateT_run_lift, StateT.run_modify, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
+    · dsimp only [bhKioImplGen, bhKioStartGen]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      cases bhE2EGuard σ sid with
+      | none => simp only [StateT.run_pure, simulateQ_pure]
+      | some val =>
+        rcases val with ⟨hdr, bnd, ⟨u, j⟩⟩
+        simp only [stateT_run_lift, bhKioDrvM_run_liftM, stateT_run_liftM, StateT.run_bind, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
+        refine bind_congr fun ⟨kr1, st1⟩ => ?_
+        cases kr1 with
+        | drKeyResp dk =>
+          simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, stateT_run_lift, bhKioDrvM_run_liftM, stateT_run_liftM, bind_assoc, pure_bind, simulateQ_bind, simulateQ_kioFullImpl_kioKind, simulateQ_pure]
+          refine bind_congr fun ⟨kr2, st2⟩ => ?_
+          rw [simulateQ_kioFullImpl_liftM_run kioImpl (mkKB (.drKeyResp dk) kr2) st2]; simp only [stateT_run_lift, bind_assoc, pure_bind]
+        | _ => simp only [StateT.run_pure, simulateQ_pure]
+    · dsimp only [bhKioImplGen, bhKioSm]
+      simp only [StateT.run_bind, StateT.run_get, bhKioDrvM_run_liftM, stateT_run_liftM, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, simulateQ_bind, simulateQ_pure]
+      rw [simulateQ_kioFullImpl_liftM_run kioImpl (bhE2EStepLocalSm C K qep decT encT σ i sq) st]; simp only [stateT_run_lift, bind_assoc, pure_bind]
   induction oa using OracleComp.inductionOn generalizing σ st with
   | pure x => rfl
   | query_bind q mx ih =>
     rw [run_simulateQ_query_bind, run_simulateQ_query_bind]
-    simp only [simulateQ_bind, StateT.run_bind, bhKioImplPrefix_run_eq_gen, simulateQ_bhKioImplGen_kioKind_step]
+    simp only [simulateQ_bind, StateT.run_bind, bhKioImplPrefix_run_eq_gen, hstep]
     exact bind_congr fun p => ih p.1.1 p.1.2 p.2
 
-@[expose] def bhFinishStartSpkSucc {S : SignalPqxdh.Setup} {ℓ : ℕ} (C : Crypto) (K : LibsignalSpqrV1.MlKem)
+@[expose] def bhFinishStartSpkSucc (C : Crypto) (K : LibsignalSpqrV1.MlKem)
     (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S)
     (hdr : SignalPqxdh.HandshakeHdr) (bnd : SignalPqxdh.PreKeyBundleInput)
-    (uj : Fin S.N_id × Fin S.N_recv)
-    (spkSk : SignalPqxdh.Bytes) (kb : SampledSessionKey × Bool) :
+    (uj : Fin S.N_id × Fin S.N_recv) (spkSk : SignalPqxdh.Bytes) (kb : SampledSessionKey × Bool) :
     Option ℕ × BHE2EDrvState S ℓ :=
   let idA := bhIdKeyOf hdr.ikAPk; let idB := bhIdKeyOf bnd.ikB
   let spkCoins := bhBytesWord spkSk
@@ -538,16 +524,15 @@ theorem simulateQ_bhKioImplPrefix_kioKind_run {α St : Type}
   (some σ.insts.length, { σ with insts := σ.insts ++ [inst], instMeta := σ.instMeta ++ [im] })
 
 theorem bhFinishStartSpkGen_eq_succ
-    (C : Crypto) (K : LibsignalSpqrV1.MlKem) (σ : BHE2EDrvState S ℓ)
-    (sid : SignalPqxdh.SessionId S)
+    (C : Crypto) (K : LibsignalSpqrV1.MlKem) (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S)
     {hdr : SignalPqxdh.HandshakeHdr} {bnd : SignalPqxdh.PreKeyBundleInput}
-    {u : Fin S.N_id} {j' : Fin S.N_recv}
-    (hG : bhE2EGuard σ sid = some (hdr, bnd, (u, j')))
+    {u : Fin S.N_id} {j' : Fin S.N_recv} (hG : bhE2EGuard σ sid = some (hdr, bnd, (u, j')))
     {dk : SignalPqxdh.DRKey} (hdk : dk ∈ support SignalPqxdh.sampleDRKey96)
     {spkSk : SignalPqxdh.Bytes} (hspk : spkSk.length = 32) (kb : SampledSessionKey × Bool) :
     bhFinishStartSpkGen C K σ sid (.drKeyResp dk) (.spkSkResp spkSk) kb =
       bhFinishStartSpkSucc C K σ sid hdr bnd (u, j') spkSk kb := by
-  rw [bhFinishStartSpkGen_drKey_eq_KB C K σ sid hG hdk spkSk kb]; unfold bhFinishStartSpkKB bhFinishStartSpkSucc; simp [hspk]
+  rcases lengths_of_mem_support_sampleDRKey96 hdk with ⟨hrk, hck, hpqr⟩
+  unfold bhFinishStartSpkGen bhFinishStartSpkSucc; simp [hG, hrk, hck, hpqr, hspk]
 
 end PrefixLazy
 
@@ -560,92 +545,78 @@ section PrefixFactorization
     (r : (SM.spec (GhostState Bytes) (Plain ℓ) PQC Bytes).Range q) :
     bhUnpackSmResp q (bhPackSmResp q r) = r := by rcases q with (((_ | _) | _) | _) | _ <;> rfl
 
-@[expose] def bhPlugExtInst {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ)
-    (d : BHModelInst S ℓ) : BHModelInst S ℓ :=
+@[expose] def bhPlugExtInst (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) : BHModelInst S ℓ :=
   match d.gs with | some _ => d | none => { d with gs := some gs_ext }
 
-@[expose] def bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ)
-    (σ : BHE2EDrvState S ℓ) : BHE2EDrvState S ℓ :=
+@[expose] def bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) : BHE2EDrvState S ℓ :=
   { σ with insts := σ.insts.map (bhPlugExtInst gs_ext) }
 
-@[simp] theorem bhPlugExtInst_sid {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) :
+@[simp] theorem bhPlugExtInst_sid (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) :
     (bhPlugExtInst gs_ext d).sid = d.sid := by unfold bhPlugExtInst; cases d.gs <;> rfl
 
-@[simp] theorem bhPlugExtInst_hdr {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) :
+@[simp] theorem bhPlugExtInst_hdr (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) :
     (bhPlugExtInst gs_ext d).hdr = d.hdr := by unfold bhPlugExtInst; cases d.gs <;> rfl
 
-@[simp] theorem bhPlugExtInst_of_some {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ)
-    (d : BHModelInst S ℓ) (gs : ExtState ℓ) (h : d.gs = some gs) :
-    bhPlugExtInst gs_ext d = d := by simp [bhPlugExtInst, h]
+@[simp] theorem bhPlugExtInst_of_some (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ) (gs : ExtState ℓ)
+    (h : d.gs = some gs) : bhPlugExtInst gs_ext d = d := by simp [bhPlugExtInst, h]
 
-@[simp] theorem bhPlugExtInst_of_none {S : SignalPqxdh.Setup} {ℓ : ℕ} (gs_ext : ExtState ℓ)
-    (d : BHModelInst S ℓ) (h : d.gs = none) :
-    bhPlugExtInst gs_ext d = { d with gs := some gs_ext } := by simp [bhPlugExtInst, h]
+@[simp] theorem bhPlugExtInst_of_none (gs_ext : ExtState ℓ) (d : BHModelInst S ℓ)
+    (h : d.gs = none) : bhPlugExtInst gs_ext d = { d with gs := some gs_ext } := by simp [bhPlugExtInst, h]
 
-@[simp] theorem getElem?_insts_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (i : ℕ) :
+@[simp] theorem getElem?_insts_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (i : ℕ) :
     (bhPlugExt gs_ext σ).insts[i]? = (σ.insts[i]?).map (bhPlugExtInst gs_ext) := by simp [bhPlugExt]
 
-@[simp] theorem bhE2EGuard_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (sid : SignalPqxdh.SessionId S) :
-    bhE2EGuard (bhPlugExt gs_ext σ) sid = bhE2EGuard σ sid := by simp [bhE2EGuard, bhPlugExt, List.any_map, Function.comp_def]
+@[simp] theorem bhE2EGuard_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ)
+    (sid : SignalPqxdh.SessionId S) : bhE2EGuard (bhPlugExt gs_ext σ) sid = bhE2EGuard σ sid := by
+  simp [bhE2EGuard, bhPlugExt, List.any_map, Function.comp_def]
 
-@[simp] theorem bhE2EMirror_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ)
+@[simp] theorem bhE2EMirror_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ)
     (q : SignalPqxdh.KeyIndQuery S) (r : SignalPqxdh.KeyIndResponse) :
     bhE2EMirror (bhPlugExt gs_ext σ) q r = bhPlugExt gs_ext (bhE2EMirror σ q r) := by cases q <;> cases r <;> rfl
 
-@[simp] theorem bhE2EDrvInstClean_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (i : ℕ) :
+@[simp] theorem bhE2EDrvInstClean_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (i : ℕ) :
     bhE2EDrvInstClean (bhPlugExt gs_ext σ) i = bhE2EDrvInstClean σ i := by
   unfold bhE2EDrvInstClean; rw [getElem?_insts_bhPlugExt]
   have hm : (bhPlugExt gs_ext σ).instMeta[i]? = σ.instMeta[i]? := rfl
   have hr : (bhPlugExt gs_ext σ).revealedSpks = σ.revealedSpks := rfl
   rw [hm, hr]; cases σ.insts[i]? <;> cases σ.instMeta[i]? <;> simp
 
-@[simp] theorem bhE2EInstIkACorr_bhPlugExtInst {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (d : BHModelInst S ℓ) :
+@[simp] theorem bhE2EInstIkACorr_bhPlugExtInst (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (d : BHModelInst S ℓ) :
     bhE2EInstIkACorr σ (bhPlugExtInst gs_ext d) = bhE2EInstIkACorr σ d := by unfold bhE2EInstIkACorr; simp
 
-@[simp] theorem bhE2EInstIkACorr_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (d : BHModelInst S ℓ) :
+@[simp] theorem bhE2EInstIkACorr_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (d : BHModelInst S ℓ) :
     bhE2EInstIkACorr (bhPlugExt gs_ext σ) d = bhE2EInstIkACorr σ d := rfl
 
-private theorem list_any_or_and_const' {α : Type} (l : List α) (f g : α → Bool) (c : Bool) :
-    l.any (fun x => f x || (g x && c)) = (l.any f || (l.any g && c)) := by
-  induction l with | nil => simp | cons a tl ih => simp only [List.any_cons, ih]; cases f a <;> cases g a <;> cases c <;> cases tl.any f <;> cases tl.any g <;> rfl
-
-theorem bhE2EDrvWon_bhPlugExt {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (b : Bool) :
+theorem bhE2EDrvWon_bhPlugExt (gs_ext : ExtState ℓ) (σ : BHE2EDrvState S ℓ) (b : Bool) :
     bhE2EDrvWon (bhPlugExt gs_ext σ) b =
       (bhE2EDrvWon σ b || (σ.insts.any (fun d => d.gs.isNone) && (gs_ext.b == b && gs_ext.win))) := by
+  have hany : ∀ {α : Type} (l : List α) (f g : α → Bool) (c : Bool),
+      l.any (fun x => f x || (g x && c)) = (l.any f || (l.any g && c)) := fun l f g c => by
+    induction l with
+    | nil => simp
+    | cons a tl ih => simp only [List.any_cons, ih]; cases f a <;> cases g a <;> cases c <;> cases tl.any f <;> cases tl.any g <;> rfl
   unfold bhE2EDrvWon bhPlugExt; rw [List.any_map]
   have hpoint : ((fun d : BHModelInst S ℓ => match d.gs with | some gs => gs.b == b && gs.win | none => false) ∘ bhPlugExtInst gs_ext) =
-      (fun d : BHModelInst S ℓ => (match d.gs with | some gs => gs.b == b && gs.win | none => false) || (d.gs.isNone && (gs_ext.b == b && gs_ext.win))) := by
-    funext d; cases hgs : d.gs <;> simp [bhPlugExtInst, hgs]
-  exact (congr_arg σ.insts.any hpoint).trans (list_any_or_and_const' σ.insts _ _ _)
+      (fun d : BHModelInst S ℓ => (match d.gs with | some gs => gs.b == b && gs.win | none => false) ||
+        (d.gs.isNone && (gs_ext.b == b && gs_ext.win))) := funext fun d => by cases hgs : d.gs <;> simp [bhPlugExtInst, hgs]
+  exact (congr_arg σ.insts.any hpoint).trans (hany σ.insts _ _ _)
 
-@[expose] def BHAllInstsSome {S : SignalPqxdh.Setup} {ℓ : ℕ} (σ : BHE2EDrvState S ℓ) : Prop :=
-  ∀ d ∈ σ.insts, d.gs ≠ none
+@[expose] def BHAllInstsSome (σ : BHE2EDrvState S ℓ) : Prop := ∀ d ∈ σ.insts, d.gs ≠ none
 
-theorem bhAllInstsSome_empty {S : SignalPqxdh.Setup} {ℓ : ℕ} :
-    BHAllInstsSome ({} : BHE2EDrvState S ℓ) := by rintro _ ⟨⟩
+theorem bhAllInstsSome_empty : BHAllInstsSome ({} : BHE2EDrvState S ℓ) := by rintro _ ⟨⟩
 
-@[expose] def BHOnlyInstKNone {S : SignalPqxdh.Setup} {ℓ : ℕ} (k : ℕ) (σ : BHE2EDrvState S ℓ) : Prop :=
+@[expose] def BHOnlyInstKNone (k : ℕ) (σ : BHE2EDrvState S ℓ) : Prop :=
   ∀ i d, σ.insts[i]? = some d → d.gs = none → i = k
 
-theorem bhOnlyInstKNone_of_allInstsSome_mapIdx {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (k : ℕ) (σ : BHE2EDrvState S ℓ) (h : BHAllInstsSome σ) :
+theorem bhOnlyInstKNone_of_allInstsSome_mapIdx (k : ℕ) (σ : BHE2EDrvState S ℓ) (h : BHAllInstsSome σ) :
     BHOnlyInstKNone k
       { σ with insts := σ.insts.mapIdx (fun i d => if i = k then { d with gs := none } else d) } := by
   intro i d' hi hnone; rw [List.getElem?_mapIdx] at hi; rcases Option.map_eq_some_iff.mp hi with ⟨d, hd, rfl⟩
   by_cases hik : i = k; · exact hik
   simp only [hik, ↓reduceIte] at hnone; exact False.elim (h d (List.mem_of_getElem? hd) hnone)
 
-theorem bhOnlyInstKNone_append_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {σ : BHE2EDrvState S ℓ} (h : BHOnlyInstKNone k σ)
-    (d₀ : BHModelInst S ℓ) (im₀ : ModelDriverInstanceMeta S) (st' : SignalPqxdh.KeyIndState S)
-    (hd₀ : d₀.gs ≠ none) :
+theorem bhOnlyInstKNone_append_some {k : ℕ} {σ : BHE2EDrvState S ℓ} (h : BHOnlyInstKNone k σ)
+    (d₀ : BHModelInst S ℓ) (im₀ : ModelDriverInstanceMeta S) (st' : SignalPqxdh.KeyIndState S) (hd₀ : d₀.gs ≠ none) :
     BHOnlyInstKNone k { σ with st := st', insts := σ.insts ++ [d₀], instMeta := σ.instMeta ++ [im₀] } := by
   intro i d hi hnone
   by_cases hlt : i < σ.insts.length
@@ -654,13 +625,13 @@ theorem bhOnlyInstKNone_append_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
     have hik : i - σ.insts.length = 0 := by by_contra hne; rw [List.getElem?_eq_none (by simp; omega)] at hi; nomatch hi
     rw [hik] at hi; simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; subst hi; exact False.elim (hd₀ hnone)
 
-theorem bhOnlyInstKNone_set_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {σ : BHE2EDrvState S ℓ} (h : BHOnlyInstKNone k σ)
+theorem bhOnlyInstKNone_set_some {k : ℕ} {σ : BHE2EDrvState S ℓ} (h : BHOnlyInstKNone k σ)
     (j : ℕ) (d₀ : BHModelInst S ℓ) (im₀ : ModelDriverInstanceMeta S) (hd₀ : d₀.gs ≠ none) :
     BHOnlyInstKNone k { σ with insts := σ.insts.set j d₀, instMeta := σ.instMeta.set j im₀ } := by
   intro i d hi hnone; rw [List.getElem?_set] at hi
   by_cases hji : j = i
-  · subst hji; simp only [↓reduceIte] at hi; rcases Option.ite_none_right_eq_some.mp hi with ⟨_, hEq⟩; injection hEq with hEq'; subst hEq'; exact False.elim (hd₀ hnone)
+  · subst hji; simp only [↓reduceIte] at hi; rcases Option.ite_none_right_eq_some.mp hi with ⟨_, hEq⟩
+    cases hEq; exact False.elim (hd₀ hnone)
   · simp only [hji, ↓reduceIte] at hi; exact h i d hi hnone
 
 theorem bhE2EStepLocalSm_preserves_allInstsSome
@@ -671,30 +642,10 @@ theorem bhE2EStepLocalSm_preserves_allInstsSome
     {p : BHE2ESmResp ℓ × BHE2EDrvState S ℓ}
     (hp : p ∈ support (bhE2EStepLocalSm C K qep decT encT σ i sq)) :
     BHAllInstsSome p.2 ∧ p.2.paused = σ.paused := by
-  rw [bhE2EStepLocalSm_eq_filter] at hp
-  by_cases hClean : (!bhE2EDrvInstClean σ i) = true
-  · simp only [hClean, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-  simp only [hClean, Bool.false_eq_true, ↓reduceIte] at hp
-  cases hi : σ.insts[i]? with
-  | none => rw [hi] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-  | some d =>
-    rw [hi] at hp; cases him : σ.instMeta[i]? with
-    | none => rw [him] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-    | some im =>
-      rw [him] at hp; dsimp only at hp
-      by_cases hCorr : (!im.bobAccepted && bhIsBobRecvSMQuery sq && bhE2EInstIkACorr σ d) = true
-      · simp only [hCorr, ↓reduceIte, support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-      simp only [hCorr, Bool.false_eq_true, ↓reduceIte] at hp
-      cases hd : d.gs with
-      | none => rw [hd] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-      | some gs =>
-        rw [hd] at hp; cases hq : bhFilterSmQuery d im sq with
-        | none => rw [hq] at hp; simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp; exact ⟨hσ, rfl⟩
-        | some q' =>
-          rw [hq] at hp; simp only [support_bind, support_pure, Set.mem_iUnion, Set.mem_singleton_iff] at hp
-          rcases hp with ⟨⟨r, gs'⟩, _, rfl⟩
-          refine ⟨fun d' hd' => ?_, rfl⟩
-          rcases List.mem_or_eq_of_mem_set hd' with hd'_old | rfl; exact hσ d' hd'_old; simp
+  rcases bhE2EStepLocalSm_support_cases C K qep decT encT σ i sq hp with ⟨hinsts, hpaused⟩ | ⟨d, _, _, _, _, _, _, _, _, hp2⟩
+  · exact ⟨fun d' hd' => hσ d' (hinsts ▸ hd'), hpaused⟩
+  · rw [hp2]; refine ⟨fun d' hd' => ?_, rfl⟩
+    rcases List.mem_or_eq_of_mem_set hd' with hd'_old | rfl; exact hσ d' hd'_old; simp
 
 theorem bhE2EStepLocalSm_with_paused (C : Crypto) (K : LibsignalSpqrV1.MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -732,8 +683,7 @@ theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq
     (C : Crypto) (K : LibsignalSpqrV1.MlKem) (σ : BHE2EDrvState S ℓ) (hAll : BHAllInstsSome σ)
     (st2 : SignalPqxdh.KeyIndState S) (sid : SignalPqxdh.SessionId S)
     {hdr : SignalPqxdh.HandshakeHdr} {bnd : SignalPqxdh.PreKeyBundleInput}
-    {u : Fin S.N_id} {j : Fin S.N_recv}
-    (hG : bhE2EGuard σ sid = some (hdr, bnd, (u, j)))
+    {u : Fin S.N_id} {j : Fin S.N_recv} (hG : bhE2EGuard σ sid = some (hdr, bnd, (u, j)))
     (dk : SignalPqxdh.DRKey) (spkSk : SignalPqxdh.Bytes)
     (hLen : (dk.rootKey.length == 32 && dk.chainKey.length == 32 &&
       dk.pqrKey.length == 32 && spkSk.length == 32) = true)
@@ -746,19 +696,8 @@ theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq
     let σ_lazy := (bhFinishStartSpkGen C K { σ with st := st2 } sid (.drKeyResp dk) (.spkSkResp spkSk) (k_fresh, b_k)).2
     bhPlugExt gs0 σ_p = { σ_lazy with paused := true } := by
   intro σ_true k spqr gs0 σ_p σ_lazy
-  have hTrue : σ_true =
-      { σ with
-        st := st2,
-        insts := σ.insts ++ [{ sid := sid, hdr := hdr, idA := bhIdKeyOf hdr.ikAPk, idB := bhIdKeyOf bnd.ikB, spkCoins := bhBytesWord spkSk, gs := some (SM.initState (sessionSchemeFixedSpk (paramsIdsWithSpqr C spqr (bhIdKeyOf hdr.ikAPk) (bhIdKeyOf bnd.ikB)) ℓ (bhBytesWord spkSk)).sendPart (bhKeySOf dk ac) true) }],
-        instMeta := σ.instMeta ++ [{ respPrin := some u, respSpkIdx := some j, instOpkId? := hdr.opkId? }] } := by
-    dsimp only [σ_true, bhE2EFinishStartSpk, spqr]; simp [bhE2EGuard_with_st, hG, hLen]
-  have hLazy : σ_lazy =
-      { σ with
-        st := st2,
-        insts := σ.insts ++ [{ sid := sid, hdr := hdr, idA := bhIdKeyOf hdr.ikAPk, idB := bhIdKeyOf bnd.ikB, spkCoins := bhBytesWord spkSk, gs := some gs0 }],
-        instMeta := σ.instMeta ++ [{ respPrin := some u, respSpkIdx := some j, instOpkId? := hdr.opkId? }] } := by
-    dsimp only [σ_lazy, bhFinishStartSpkGen, gs0, spqr]; simp [bhE2EGuard_with_st, hG, hLen]
-  dsimp only [bhPlugExt, σ_p]; rw [hTrue, hLazy]; congr 1
+  dsimp only [bhPlugExt, σ_p, σ_true, σ_lazy, bhE2EFinishStartSpk, bhFinishStartSpkGen]
+  simp only [bhE2EGuard_with_st, hG, hLen, ↓reduceIte]; congr 1
   apply List.ext_getElem?; intro i; rw [List.getElem?_map, List.getElem?_mapIdx]
   by_cases hlt : i < k
   · have hik : i ≠ k := by omega
@@ -767,7 +706,7 @@ theorem bhPlugExt_mapIdx_bhFinishStartSpkGen_eq
     | none => rfl
     | some d => cases hgs : d.gs with | none => exact False.elim (hAll d (List.mem_of_getElem? hi) hgs) | some gs => simp [hik, bhPlugExtInst, hgs]
   · by_cases heq : i = k
-    · subst heq; rw [List.getElem?_append_right (le_refl k), List.getElem?_append_right (le_refl k), Nat.sub_self]; simp [bhPlugExtInst, gs0]
+    · subst heq; rw [List.getElem?_append_right (le_refl k), List.getElem?_append_right (le_refl k), Nat.sub_self]; simp [bhPlugExtInst, gs0, spqr]
     · rw [List.getElem?_eq_none (by simp [k]; omega), List.getElem?_eq_none (by simp [k]; omega)]; rfl
 
 abbrev bhDefaultPrefixCtx : BHPrefixCtx :=
@@ -779,46 +718,36 @@ abbrev bhDefaultPrefixCtx : BHPrefixCtx :=
 
 /-- State invariant on `σ : BHE2EDrvState S ℓ` during Stage 2 of `bhPrefixRed` after pausing at
 instance `k`. -/
-structure BHPrefixPlugInv {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (k : ℕ) (idA idB : IdentityKey) (s : BitVec 256) (σ : BHE2EDrvState S ℓ) : Prop where
+structure BHPrefixPlugInv (k : ℕ) (idA idB : IdentityKey) (s : BitVec 256) (σ : BHE2EDrvState S ℓ) : Prop where
   only_k : BHOnlyInstKNone k σ
   params_none : ∀ d ∈ σ.insts, d.gs = none → d.idA = idA ∧ d.idB = idB ∧ d.spkCoins = s
   inst_k_none : ∃ d, σ.insts[k]? = some d ∧ d.gs = none
   paused_true : σ.paused = true
 
-theorem BHPrefixPlugInv.any_isNone_true {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ) : σ.insts.any (fun d => d.gs.isNone) = true := by
+section PlugInvProps
+variable {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
+
+theorem BHPrefixPlugInv.any_isNone_true (h : BHPrefixPlugInv k idA idB s σ) :
+    σ.insts.any (fun d => d.gs.isNone) = true := by
   rcases h.inst_k_none with ⟨d, hk, hd⟩; exact List.any_eq_true.mpr ⟨d, List.mem_of_getElem? hk, by simp [hd]⟩
 
-theorem bhPrefixPlugInv_with_b {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ) (b0 : Bool) : BHPrefixPlugInv k idA idB s { σ with b := b0 } :=
-  ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
+theorem bhPrefixPlugInv_with_b (h : BHPrefixPlugInv k idA idB s σ) (b0 : Bool) :
+    BHPrefixPlugInv k idA idB s { σ with b := b0 } := ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
 
-theorem bhPrefixPlugInv_with_st {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ) (st' : SignalPqxdh.KeyIndState S) : BHPrefixPlugInv k idA idB s { σ with st := st' } :=
-  ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
+theorem bhPrefixPlugInv_with_st (h : BHPrefixPlugInv k idA idB s σ) (st' : SignalPqxdh.KeyIndState S) :
+    BHPrefixPlugInv k idA idB s { σ with st := st' } := ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
 
-theorem bhPrefixPlugInv_set_instMeta {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ) (i : ℕ) (im' : ModelDriverInstanceMeta S) :
-    BHPrefixPlugInv k idA idB s { σ with instMeta := σ.instMeta.set i im' } :=
-  ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
+theorem bhPrefixPlugInv_set_instMeta (h : BHPrefixPlugInv k idA idB s σ) (i : ℕ) (im' : ModelDriverInstanceMeta S) :
+    BHPrefixPlugInv k idA idB s { σ with instMeta := σ.instMeta.set i im' } := ⟨h.only_k, h.params_none, h.inst_k_none, h.paused_true⟩
 
-theorem bhPrefixPlugInv_bhE2EMirror {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ) (st' : SignalPqxdh.KeyIndState S)
+theorem bhPrefixPlugInv_bhE2EMirror (h : BHPrefixPlugInv k idA idB s σ) (st' : SignalPqxdh.KeyIndState S)
     (q : SignalPqxdh.KeyIndQuery S) (r : SignalPqxdh.KeyIndResponse) :
     BHPrefixPlugInv k idA idB s (bhE2EMirror { σ with st := st' } q r) := by
   have hi : (bhE2EMirror { σ with st := st' } q r).insts = σ.insts := by cases q <;> cases r <;> rfl
   have hp : (bhE2EMirror { σ with st := st' } q r).paused = σ.paused := by cases q <;> cases r <;> rfl
   exact ⟨fun i d h1 => h.only_k i d (hi ▸ h1), fun d h1 => h.params_none d (hi ▸ h1), hi ▸ h.inst_k_none, hp.trans h.paused_true⟩
 
-theorem bhPrefixPlugInv_append_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ)
+theorem bhPrefixPlugInv_append_some (h : BHPrefixPlugInv k idA idB s σ)
     (d₀ : BHModelInst S ℓ) (im₀ : ModelDriverInstanceMeta S) (st' : SignalPqxdh.KeyIndState S) (hd₀ : d₀.gs ≠ none) :
     BHPrefixPlugInv k idA idB s { σ with st := st', insts := σ.insts ++ [d₀], instMeta := σ.instMeta ++ [im₀] } where
   only_k := bhOnlyInstKNone_append_some h.only_k d₀ im₀ st' hd₀
@@ -826,9 +755,7 @@ theorem bhPrefixPlugInv_append_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
   inst_k_none := by rcases h.inst_k_none with ⟨d, hk, hd⟩; exact ⟨d, by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hk).1]; exact hk, hd⟩
   paused_true := h.paused_true
 
-theorem bhPrefixPlugInv_set_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256} {σ : BHE2EDrvState S ℓ}
-    (h : BHPrefixPlugInv k idA idB s σ)
+theorem bhPrefixPlugInv_set_some (h : BHPrefixPlugInv k idA idB s σ)
     (j : ℕ) (d₀ : BHModelInst S ℓ) (im₀ : ModelDriverInstanceMeta S) (hd₀ : d₀.gs ≠ none)
     (hj : ∀ d, σ.insts[j]? = some d → d.gs ≠ none) :
     BHPrefixPlugInv k idA idB s { σ with insts := σ.insts.set j d₀, instMeta := σ.instMeta.set j im₀ } where
@@ -837,7 +764,9 @@ theorem bhPrefixPlugInv_set_some {S : SignalPqxdh.Setup} {ℓ : ℕ}
   inst_k_none := by rcases h.inst_k_none with ⟨d, hk, hd⟩; exact ⟨d, by rw [List.getElem?_set_ne (fun heq => hj d (by rw [heq]; exact hk) hd)]; exact hk, hd⟩
   paused_true := h.paused_true
 
-theorem bhPlugExt_set_none_of_onlyInstKNone {S : SignalPqxdh.Setup} {ℓ : ℕ}
+end PlugInvProps
+
+theorem bhPlugExt_set_none_of_onlyInstKNone
     {k : ℕ} {σ : BHE2EDrvState S ℓ} (hOnly : BHOnlyInstKNone k σ) (gs_ext gs_ext' : ExtState ℓ)
     {i : ℕ} {d : BHModelInst S ℓ} (hi : σ.insts[i]? = some d) (hd : d.gs = none)
     (im' : ModelDriverInstanceMeta S) :
@@ -858,8 +787,7 @@ theorem bhPlugExt_set_none_of_onlyInstKNone {S : SignalPqxdh.Setup} {ℓ : ℕ}
         cases hgs : dj.gs with | some gs_j => simp [bhPlugExtInst, hgs] | none => exact False.elim (hji (hOnly j dj hj hgs).symm)
   cases σ; simp only [bhPlugExt, BHE2EDrvState.mk.injEq, true_and, and_true]; exact hinsts
 
-theorem bhPrefixPlugInv_init {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (k : ℕ) (σ' : BHE2EDrvState S ℓ) (hAll : BHAllInstsSome σ') (hk : k < σ'.insts.length) :
+theorem bhPrefixPlugInv_init (k : ℕ) (σ' : BHE2EDrvState S ℓ) (hAll : BHAllInstsSome σ') (hk : k < σ'.insts.length) :
     let ctx : BHPrefixCtx := match σ'.insts[k]? with
       | some d => { idA := d.idA, idB := d.idB, spkCoins := d.spkCoins }
       | none => bhDefaultPrefixCtx
@@ -874,20 +802,19 @@ theorem bhPrefixPlugInv_init {S : SignalPqxdh.Setup} {ℓ : ℕ}
 
 /-- Stage-1 output invariant for `bhPrefixRed`: either `.done _ σ'` has `σ'.paused = false`, or
 `.paused _ c _ σ_p cont` satisfies `BHPrefixPlugInv` and the query bound on `cont`. -/
-@[expose] def BHMidStage1Props {S : SignalPqxdh.Setup} {ℓ : ℕ} (k q : ℕ) :
+@[expose] def BHMidStage1Props (k q : ℕ) :
     Mid (bhTargetGameSpec S ℓ (BitVec 512)) Bool (Option ℕ) (BHE2EDrvState S ℓ) BHPrefixCtx → Prop
   | .done _ σ' => σ'.paused = false
   | .paused _ c _ σ_p cont =>
     BHPrefixPlugInv k c.idA c.idB c.spkCoins σ_p ∧
     (∀ v, (cont v).IsQueryBoundP (isGameQuery (G := bhTargetGameSpec S ℓ (BitVec 512))) q)
 
-@[expose] def BHMidEval1Props {S : SignalPqxdh.Setup} {ℓ : ℕ} (k qTot : ℕ)
+@[expose] def BHMidEval1Props (k qTot : ℕ)
     (o : BHPrefixCtx × Mid (bhTargetGameSpec S ℓ (BitVec 512)) Bool (Option ℕ) (BHE2EDrvState S ℓ) BHPrefixCtx) : Prop :=
   match o.2 with
   | .done _ σ' => σ'.paused = false
   | .paused _ c _ σ_p cont =>
-    o.1 = c ∧
-    BHPrefixPlugInv k o.1.idA o.1.idB o.1.spkCoins σ_p ∧
+    o.1 = c ∧ BHPrefixPlugInv k o.1.idA o.1.idB o.1.spkCoins σ_p ∧
     (∀ v, (cont v).IsQueryBoundP (isGameQuery (G := bhTargetGameSpec S ℓ (BitVec 512))) qTot)
 
 @[simp] theorem simulateQ_implExt_query_inl_run
@@ -914,19 +841,16 @@ theorem bhPrefixPlugInv_init {S : SignalPqxdh.Setup} {ℓ : ℕ}
     (SM.oracleImplR (sessionSchemeFixedSpk (paramsIdsWithSpqr C spqr idA idB) ℓ s)
       (2 + 1) qep (configRefuseEarlyBobCorr decT encT) sq').run gs_ext := by simp [implExt]
 
-@[expose] def bhComposedPostObsPlug {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives) (b_k : Bool) :
+@[expose] def bhComposedPostObsPlug (P : SignalPqxdh.Primitives) (b_k : Bool) :
     (Bool × BHE2EDrvState S ℓ) × ExtState ℓ → ProbComp Bool :=
   fun ⟨⟨b', σ⟩, gs_ext⟩ =>
-    if !allTestedSessionsFresh P σ.st then do
-      let coin ← ($ᵗ Bool : ProbComp Bool)
-      return coin
+    if !allTestedSessionsFresh P σ.st then do let coin ← ($ᵗ Bool : ProbComp Bool); return coin
     else
       let w1 := bhE2EDrvWon σ true || ((b_k == true) && gs_ext.win)
       let w0 := bhE2EDrvWon σ false || ((b_k == false) && gs_ext.win)
       return (if w1 then true else if w0 then false else b')
 
-theorem bhComposedPostObs_bhPlugExt_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
+theorem bhComposedPostObs_bhPlugExt_eq
     (P : SignalPqxdh.Primitives) (b_k : Bool) {k : ℕ} {idA idB : IdentityKey} {s : BitVec 256}
     (b' : Bool) (σ' : BHE2EDrvState S ℓ) (gs_ext : ExtState ℓ)
     (h : BHPrefixPlugInv k idA idB s σ') (hb : gs_ext.b = b_k) :
@@ -936,11 +860,8 @@ theorem bhComposedPostObs_bhPlugExt_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
   have hSt : (bhPlugExt gs_ext σ').st = σ'.st := rfl
   simp [bhE2EDrvWon_bhPlugExt, hAny, hb, hSt]
 
-@[expose] def bhPrefixRedPost {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives) (flip b' : Bool) (σ : BHE2EDrvState S ℓ) : ProbComp Bool :=
-  if !allTestedSessionsFresh P σ.st then do
-    let coin ← ($ᵗ Bool : ProbComp Bool)
-    return (coin ^^ flip)
+@[expose] def bhPrefixRedPost (P : SignalPqxdh.Primitives) (flip b' : Bool) (σ : BHE2EDrvState S ℓ) : ProbComp Bool :=
+  if !allTestedSessionsFresh P σ.st then do let coin ← ($ᵗ Bool : ProbComp Bool); return (coin ^^ flip)
   else
     let out := if bhE2EDrvWon σ true then true else if bhE2EDrvWon σ false then false else b'
     pure (out ^^ flip)

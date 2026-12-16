@@ -12,11 +12,11 @@ module
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalShortDefs
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RoundTrip
 import Computational.Proofs.CryptoGames.Ratchet.WireRatchet
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.CBCDec
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.WireAeadDefs
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+public import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbcDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.LibsignalAead
-public import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.MacPrecompDefs
 public import Computational.Proofs.CryptoGames.FSAEAD.FSAEADProofDefs
 public import Computational.Proofs.CryptoGames.Ratchet.LibsignalWireRoundTrip -- proof-setup: allow-public-import
 
@@ -123,7 +123,7 @@ theorem lAeadR_correctOn_short_proof [DecidableEq Pt] (C : Crypto)
     rw [hrt (lHeader encT a.1 a.2.1 a.2.2) _
       (short_lHeader hℓ encT a.1 a.2.1 hok _ (RoundTrip.length_cbcBody _))]
     simp only [cbcPkcs7EncryptOnly, cbcScheme]
-    rw [cbcDecRaw_correct hD]
+    rw [LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc.cbcDecRaw_correct hD]
     have hok' : addressCheckPasses (none : Option (List (BitVec 8))) none = true := rfl
     simp [hok']
   simp only [lAeadR, lAead, lAeadK, lWire, ne_eq, not_true_eq_false, ↓reduceIte]

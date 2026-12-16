@@ -41,8 +41,7 @@ open Computational.Proofs.WordRAM.RamLib.Run (obind obind_pure_some)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred FrameDiscipline ansGuard gsupp guardRun
   numRegs wireEval wireEvalA wireSpec)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc ramLoad_time
-  support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc ramLoad_time)
 open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK blockSpec_supp obind_map_det)
 open Computational.Proofs.WordRAM.Compile.CompileSim (AnswersInQ GuardedQueriesWithin PhaseOKG
   WireQueriesWithin compQFit simulateQ_ansGuard_run_q wireEval_queriesWithin)
@@ -325,7 +324,7 @@ theorem ramRunWithin_sim_queries_le {ι' : Type} {spec' : OracleSpec ι'}
       rw [mem_support_bind_iff] at hmem
       obtain ⟨s, hs, hcont⟩ := hmem
       have hRcont := rightQueriesWithin_of_bind_zero h0' hRQ hs
-      have hs0 := support_simulateQ_subset impl _ hs
+      have hs0 := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hs
       have hqs := hsupp s hs0
       cases s with
       | next c₁ =>
@@ -611,10 +610,10 @@ theorem phase3_sim_eq {r : ℕ} {ι' : Type} {spec' : OracleSpec ι'}
     ((Computational.Proofs.WordRAM.Form1.PhaseOKHalts.none_mem_support_sim_map impl _ Fz).not.mpr hnn)
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hfit z (support_simulateQ_subset impl _ hz))
+      exact hfit z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hwords z (support_simulateQ_subset impl _ hz))
+      exact hwords z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (hw := hw) (by omega)]
   rw [simulateQ_map, simulateQ_map, Functor.map_map]
   congr 1
@@ -706,7 +705,7 @@ theorem phaseOKG_q_where_halts_queries (w : ℕ) (M : RAMMacros)
     (implWhere P) w M p fuel snap bs hload hP (F (gP c0)) hB1 PreS
     (fun z hz _ => (hsufz z hz).1) hS ptr len hhalt (by omega) hnn
     (fun z hz => (hsufz z hz).2.1) (fun z hz => (hsufz z hz).2.2.1) o ho_sim
-  have hzr := support_simulateQ_subset (implWhere P) _ hz
+  have hzr := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hz
   have hq_le := ramRunPhase_where_queries_le P w M p fuel snap bs
     (cm.queries (fun _ => 1) (fun _ => 0)) hRQ_phase ho
   refine ⟨_, _, rfl, by omega, hq_le, z.1, ?_, (hexit z hzr).2.2, (hsufz z hzr).2.2.2⟩
@@ -814,7 +813,7 @@ theorem phaseOK_where_halts_queries (w : ℕ) (M : RAMMacros)
     (implWhere P) w M p fuel snap bs hload hP (F (gP c0)) hB1 PreS
     (fun z hz _ => (hsufz z hz).1) hS ptr len hhalt hF hnn
     (fun z hz => (hsufz z hz).2.1) (fun z hz => (hsufz z hz).2.2.1) o ho_sim
-  have hzr := support_simulateQ_subset (implWhere P) _ hz
+  have hzr := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hz
   have hq_le := ramRunPhase_where_queries_le P w M p fuel snap bs
     (cm.queries (fun _ => 1) (fun _ => 0)) hRQ_phase ho
   refine ⟨_, _, rfl, by omega, hq_le, z.1, ?_, (hsufz z hzr).2.2.2⟩

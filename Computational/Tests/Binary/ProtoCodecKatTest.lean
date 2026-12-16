@@ -11,10 +11,10 @@ module
 
 public import Computational.Tests.Binary.ElfRunner
 public meta import Computational.Tests.Binary.ElfRunner -- shake: keep
-public import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst
-public meta import LibsignalBinary.Proofs.TripleRatchet.LibsignalTripleRatchetProst -- shake: keep
-public import LibsignalBinary.Proofs.ProtoCodecKat
-public meta import LibsignalBinary.Proofs.ProtoCodecKat -- shake: keep
+public import LibsignalBinary.UntrustedSpecs.Wire.ProstVarintDefs
+public meta import LibsignalBinary.UntrustedSpecs.Wire.ProstVarintDefs -- shake: keep
+public import LibsignalBinary.Specifications.LibsignalSignalMessage
+public meta import LibsignalBinary.Specifications.LibsignalSignalMessage -- shake: keep
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public meta import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession -- shake: keep
 

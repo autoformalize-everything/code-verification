@@ -204,13 +204,13 @@ theorem pc_isSome_of_noFault {ιS : Type} (sp : OracleSpec ιS)
 
 theorem r1_query_step_next {ιG1 : Type} {G₁ : OracleSpec ιG1}
     [BitCodec G₁.Domain] [BitCodec (Σ q : G₁.Domain, G₁.Range q)]
-    {Pt : Type} [BitCodec Pt] {ℓ r₁ w T₁ fuel qP qG wP : ℕ}
+    {Pt : Type} [BitCodec Pt] {ℓ r₁ w T₁ memBound fuel qP qG wP : ℕ}
     {p₁ : RAMProgram r₁} {ansG1 : G₁.Domain → ℕ}
     {post₁ : List Bool → RAMSnapshot r₁ → ℕ → ℕ → ℕ → ℕ → Prop}
     {qBufOK : ℕ → List Bool → Prop} {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁}
     (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
-    (hH : ramRunHaltsFlat (MPrimGA ℓ Pt + G₁) w p₁ T₁ T₁ (bankSz w)
-      (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fun s => ∀ x ∈ s, x < bankSz w)
+    (hH : ramRunHaltsFlat (MPrimGA ℓ Pt + G₁) w p₁ T₁ T₁ memBound
+      (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fun s => ∀ x ∈ s, x < memBound)
       post₁ (fuel + 1) qP qG wP c)
     (hC : ramCanonQueriesWhere (MPrimGA ℓ Pt + G₁) w qBufOK p₁ T₁
       (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fuel + 1) c) :
@@ -226,9 +226,9 @@ theorem r1_query_step_next {ιG1 : Type} {G₁ : OracleSpec ιG1}
         let ws := packBits w bits
         let c' := AdvQueryNextCfg (G := MPrimGA ℓ Pt + G₁) w c ptr len outR outLen q ans
         Fits w bits.length ∧ Fits w (c.data.regs outR + ws.length) ∧ c'.time ≤ T₁ ∧
-        (∀ x ∈ Finset.Ico (c.data.regs outR) (c.data.regs outR + ws.length), x < bankSz w) ∧
-        ramRunHaltsFlat (MPrimGA ℓ Pt + G₁) w p₁ T₁ T₁ (bankSz w)
-          (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fun s => ∀ x ∈ s, x < bankSz w)
+        (∀ x ∈ Finset.Ico (c.data.regs outR) (c.data.regs outR + ws.length), x < memBound) ∧
+        ramRunHaltsFlat (MPrimGA ℓ Pt + G₁) w p₁ T₁ T₁ memBound
+          (ansBudgetSum (mprimAnsBudget ℓ) ansG1) (fun s => ∀ x ∈ s, x < memBound)
           post₁ fuel
           (if (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)).head? == some false then qP + 1 else qP)
           (if true && !((unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)).head? == some false) then qG + 1 else qG)
@@ -245,7 +245,7 @@ theorem r1_query_step_next {ιG1 : Type} {G₁ : OracleSpec ιG1}
   have hNextH := hH.2.2.2.2.2 (.next _) hIn; simp only [hp] at hNextH
   have hIco : ∀ x ∈ Finset.Ico (c.data.regs outR)
       (c.data.regs outR + (packBits w (BitCodec.encode (⟨q, ans⟩ : Σ q', (MPrimGA ℓ Pt + G₁).Range q'))).length),
-      x < bankSz w := fun x hx => by
+      x < memBound := fun x hx => by
     cases fuel with
     | zero => exact False.elim hNextH
     | succ _ => exact hNextH.2.2.2.1 x (Finset.mem_union_right _ hx)
@@ -688,7 +688,7 @@ theorem advContOfCfg_at_query {ιG : Type} {G : OracleSpec ιG}
   simp only [hp, ramInstrPreCost, show c_A.time + (1 + wordsFor w (c_A.data.regs len)) ≤ T_A by omega,
     ↓reduceIte, hFit, hDec, bind_assoc]
   refine bind_congr fun ans => ?_
-  unfold advQueryCont
+  unfold advQueryCont FlatSessionPrologueCore.relocQNextCfg
   split_ifs <;> simp_all [pure_bind, Finset.union_assoc]
   split_ifs <;> simp_all [pure_bind, advContOfCfg]
 

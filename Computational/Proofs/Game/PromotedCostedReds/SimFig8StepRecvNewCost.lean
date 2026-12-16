@@ -10,10 +10,7 @@ limitations under the License.
 module
 
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto -- proof-setup: allow-public-import
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanOracle
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling
 public import Computational.Proofs.ReductionDsl.MacroLift -- proof-setup: allow-public-import
 import Computational.Proofs.Tactics.RdslBoundTactic
 
@@ -32,30 +29,23 @@ set_option autoImplicit false
 namespace Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNewCost
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Var Env Ops Expr Comp Iface GameCodec CostedReduction bits
-  unifSamplers liftRen
-  AtomicSort AtomicPureOp atomicSig atomicSessionOps fig8SmIface
-  PB B PK PtT PlainT U32 U64 BV256 BV512 GhostStT
-  fig8StT fig8StV fig8CtT fig8CtV fig8CtOfV lpubT lpubV lctT lctV
-  partyToBool boolToParty recvResultT recvResultEnc recvResultDec
-  smQT smRT smQenc smRdec e2eSessionCodec)
+open _root_.ReductionDsl (Sig Ty Var Env Ops Expr Comp Iface bits
+  liftRen atomicSig atomicSessionOps fig8SmIface
+  B PK PtT PlainT fig8CtT lctT recvResultT)
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey GhostState)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.E2E (Bytes paramsV1)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32
-  ratchetKeyAdmissible)
-open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C SimState SimCStateBounded simParseRecvC
-  inReceiveOnlyEpoch)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart LibsignalCiphertextWithSalt32)
+open CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C inReceiveOnlyEpoch)
 open CryptoGames.Ratchet.LibsignalSimC (LibsignalToModularSchemeSimState)
-open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoGames.SM (RecvResult partyEnc orE boolEq isSomeE otherE senderOfE pGet)
+open CryptoGames.SM (RecvResult orE boolEq isSomeE otherE senderOfE pGet)
 open Computational.Proofs.Game.PromotedCostedReds.SanOracleCore
-  (semFwdEvictHookS semFwdHookS semRecvHookS)
+  (semFwdEvictHookS semFwdHookS)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8State
-  (eLet cost_eLet eMapOpt cost_eMapOpt descBits_eMapOpt sOpPure cost_sOpPure descBits_sOpPure
+  (eLet eMapOpt sOpPure cost_sOpPure descBits_sOpPure
    scBase scSetBase cost_scSetBase scSetBase_descBits_le
    ssMir ssPq ssHonest ssChains ssAmb ssStopped ssSetAmb cost_ssSetAmb ssSetAmb_descBits_le
    mWin mEpoch mSafeInjE cost_mSafeInjE mSafeInjE_descBits_le
@@ -63,18 +53,16 @@ open Computational.Proofs.Game.PromotedCostedReds.SimFig8State
    mInWinE cost_mInWinE mInWinE_descBits_le
    findChainIdxE cost_findChainIdxE findChainIdxE_descBits_le
    anyChainKeyNoneE cost_anyChainKeyNoneE anyChainKeyNoneE_descBits_le
-   atomicTyDescBits_fig8CtT rename_descBits_eq bits_zero bits_eq_of_bounds)
+   rename_descBits_eq)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
-  (parseOutT parseOutV parseRecvAtomicC parseRecvAtomicC_cost parseRecvAtomicC_descBits_le
+  (parseOutT parseRecvAtomicC parseRecvAtomicC_cost parseRecvAtomicC_descBits_le
    lctSaltEqOfLctAtomicE lctSaltEqOfLctAtomicE_cost lctSaltEqOfLctAtomicE_descBits_le
    injOKAtomicE injOKAtomicE_cost injOKAtomicE_descBits_le
    isZeroPtOptAtomicE isZeroPtOptAtomicE_cost isZeroPtOptAtomicE_descBits_le)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanCoupling (SanSnapExtra)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
-  (simMirT simBaseT simFullT simFullEnc simFullDec fig8IdSemHook)
+  (simBaseT simFullT fig8IdSemHook)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailRedLoopAndCost
-  (varIdx atomicSortDescBits atomicTyDescBits atomicPureOpDescBits
-   atomicSessionOpDescBits atomicExprDescBits atomicCompDescBits)
+  (varIdx atomicSessionOpDescBits atomicExprDescBits atomicCompDescBits)
 
 section Defs
 
@@ -140,22 +128,6 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
     (sCE : Expr O' Γ (simFullT ℓ Pt)) : Expr O' Γ (recvOutT ℓ Pt) :=
   .pair .none sCE
 
-omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-private theorem rejOutE_fst_eq {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (sCE : Expr O' Γ (simFullT ℓ Pt)) (ρ : Env Γ) :
-    ((rejOutE sCE).eval ρ).1 =
-      (some (.rejected : RecvResult (Plain ℓ))).map recvResultEnc := rfl
-
-omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
-    (tE : Expr O' Γ .nat) (tOptE : Expr O' Γ (.opt PtT))
-    (lctE : Expr O' Γ (lctT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ)
-    (t : ℕ) (T? : Option Pt) (lct : ℕ × LibsignalCiphertextWithSalt32)
-    (ht : tE.eval ρ = t) (hT : tOptE.eval ρ = T?) (hl : lctE.eval ρ = lctV lct) :
-    (Expr.pair (Expr.pair tE tOptE) lctE).eval ρ = fig8CtV ((t, T?), lct) := by
-  rw [Expr.eval, Expr.eval, ht, hT, hl]
-  rfl
-
 @[expose] def mkCAtomicE {Γ : List (Ty ASig)}
     (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
     (tE : Expr AOps Γ .nat)
@@ -166,8 +138,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
     (.caseOpt (.fst .v0)
       (.snd .v0)
       (.ite
-        (lctSaltEqOfLctAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) .v0 (.snd (.snd .v1)))
+        (lctSaltEqOfLctAtomicE .v0 (.snd (.snd .v1)))
         .v0
         (.snd .v1)))
 
@@ -185,8 +156,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
   eLet (.pair honestCE lctE)
     (.caseOpt (.fst .v0)
       (.bool false)
-      (lctSaltEqOfLctAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) .v0 (.snd .v1)))
+      (lctSaltEqOfLctAtomicE .v0 (.snd .v1)))
 
 @[expose] def recvNewSCAmbE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (sCE : Expr O' Γ (simFullT ℓ Pt)) (qBE : Expr O' Γ .bool) :
@@ -219,8 +189,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
      let w0 := Expr.fst (.snd (.snd v0_outer))
      let b0 := scBase s0
      let m0 := ssMir b0
-     eLet (isSomeE (mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-       (encT := encT) (decT := decT) (lam := lam) Lq m0 (otherE q0) w0))
+     eLet (isSomeE (mInTransitE Lq m0 (otherE q0) w0))
        (let inTr : Expr AOps (.bool :: recvHookInpT ℓ Pt :: Γ) .bool := .v0
         let v1_outer : Expr AOps (.bool :: recvHookInpT ℓ Pt :: Γ) (recvHookInpT ℓ Pt) := .v1
         let s1 := Expr.fst v1_outer
@@ -235,8 +204,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
           (.and (.not d1)
             (orE
               (orE inTr (.not (mSafeInjE m1)))
-              (.not (injOKAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                (encT := encT) (decT := decT) (lam := lam) w1))))))
+              (.not (injOKAtomicE w1))))))
 
 @[expose] def honestLookupE (Lq : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -267,10 +235,8 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
   let earlyRej0 :=
     orE
       (.and (recvNewEvictedE honestC0 ep1_0)
-        (recvNewSaltEqE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) honestC0 lct0))
-      (isZeroPtOptAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) tOpt0)
+        (recvNewSaltEqE C K Dh encPt encT decT lam honestC0 lct0))
+      (isZeroPtOptAtomicE tOpt0)
   .ite earlyRej0
     (.ret (rejOutE sC0))
     (.bind (.ret (recvNewSCAmbE sC0 qB0))
@@ -306,9 +272,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
             let c'Arg2 : Expr AOps _ (fig8CtT (ℓ := ℓ) (Pt := Pt)) :=
               .ite evicted2
                 (.pair (.pair ep1_2 (.some t0_2)) lct2)
-                (mkCAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                  (encT := encT) (decT := decT) (lam := lam)
-                  honestC2 ep1_2 (.some t0_2) lct2)
+                (mkCAtomicE C K Dh encPt encT decT lam honestC2 ep1_2 (.some t0_2) lct2)
             let fwdInp2 : Expr AOps _ (fwdHookInpT ℓ Pt) :=
               .pair sCAmb2 (.pair qB2 (.pair w2 (.pair isDel2 (.pair .none
                 (.pair pk2 (.pair pq'2 (.pair honestArg2 c'Arg2)))))))
@@ -327,13 +291,10 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
   let w0 := Expr.fst (.snd (.snd inp0))
   let isDel0 := Expr.snd (.snd (.snd inp0))
   .ite
-    (recvRefuseE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) Lq sC0 qB0 w0 isDel0)
+    (recvRefuseE C K Dh encPt encT decT lam Lq sC0 qB0 w0 isDel0)
     (.ret (noneOutE sC0))
     (.bind
-      (parseRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam)
-        (fig8SmIface ℓ Pt) idA idB (2 ^ 32) qB0 (pGet (ssPq (scBase sC0)) qB0) w0)
+      (parseRecvAtomicC (fig8SmIface ℓ Pt) idA idB (2 ^ 32) qB0 (pGet (ssPq (scBase sC0)) qB0) w0)
       (.caseOpt .v0
         (.ret (rejOutE (.fst .v1)))
         (let inp1 : Expr AOps
@@ -343,8 +304,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
          let qB1 := Expr.fst (.snd inp1)
          let w1 := Expr.fst (.snd (.snd inp1))
          .bind
-           (.ret (honestLookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-             (encT := encT) (decT := decT) (lam := lam) Lq sC1 qB1 w1))
+           (.ret (honestLookupE C K Dh encPt encT decT lam Lq sC1 qB1 w1))
            (let honest2 : Expr AOps
                 [.opt (fig8CtT (ℓ := ℓ) (Pt := Pt)), parseOutT ℓ Pt,
                  .opt (parseOutT ℓ Pt), recvHookInpT ℓ Pt]
@@ -363,9 +323,7 @@ private theorem fig8Ct_pair_eval {O' : Ops ASig} {Γ : List (Ty ASig)}
             let isDel2 := Expr.snd (.snd (.snd inp2))
             let pk2 := Expr.fst (.snd (.snd parsed2))
             .caseOpt
-              (findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                (encT := encT) (decT := decT) (lam := lam)
-                (pGet (ssChains (scBase sC2)) qB2) pk2)
+              (findChainIdxE (pGet (ssChains (scBase sC2)) qB2) pk2)
               (callSub1C newBranchC
                 (.pair sC2 (.pair qB2 (.pair w2 (.pair isDel2 (.pair parsed2 honest2))))))
               (let ci3 : Expr AOps
@@ -494,7 +452,7 @@ private theorem wkTop1Comp_descBits_eq {O' : Ops ASig}
     | succ w => nomatch w
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-private theorem callSub1C_descBits_eq {O' : Ops ASig}
+theorem callSub1C_descBits_eq {O' : Ops ASig}
     {ι : Type} {T : OracleSpec ι} {I' : Iface ASig T}
     (opB : O'.Op → ℕ) (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ)
     {Γ : List (Ty ASig)} {a t : Ty ASig}
@@ -507,15 +465,13 @@ theorem recvNewOfFwdC_queries
     (fwdHookC : Comp AOps (fig8SmIface ℓ Pt) [fwdHookInpT ℓ Pt] (recvOutT ℓ Pt))
     (w : (fig8SmIface ℓ Pt).Tag → ℕ)
     (ws : (fig8SmIface ℓ Pt).smp.Samp → ℕ) :
-    (recvNewOfFwdC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) fwdHookC).queries w ws =
+    (recvNewOfFwdC C K Dh encPt encT decT lam fwdHookC).queries w ws =
       fwdHookC.queries w ws := by
   simp [recvNewOfFwdC, callSub1C, wkTop1Comp, Comp.queries]
 
 theorem recvNewOfFwdC_cost
     (fwdHookC : Comp AOps (fig8SmIface ℓ Pt) [fwdHookInpT ℓ Pt] (recvOutT ℓ Pt)) :
-    (recvNewOfFwdC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) fwdHookC).cost ≤
+    (recvNewOfFwdC C K Dh encPt encT decT lam fwdHookC).cost ≤
       fwdHookC.cost + 10000 := by
   rdsl_ub! using [lctSaltEqOfLctAtomicE_cost, isZeroPtOptAtomicE_cost, cost_mInWinE,
     cost_anyChainKeyNoneE, cost_ssSetAmb, cost_scSetBase, cost_mSafeInjE, Comp.renameM_cost]
@@ -525,8 +481,7 @@ theorem recvNewOfFwdC_descBits_le
     (sB : (fig8SmIface ℓ Pt).smp.Samp → ℕ)
     (qB : (fig8SmIface ℓ Pt).Tag → ℕ) :
     atomicCompDescBits atomicSessionOpDescBits sB qB
-      (recvNewOfFwdC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) fwdHookC) ≤
+      (recvNewOfFwdC C K Dh encPt encT decT lam fwdHookC) ≤
       atomicCompDescBits atomicSessionOpDescBits sB qB fwdHookC + 25000 := by
   rdsl_ub! using [callSub1C_descBits_eq, lctSaltEqOfLctAtomicE_descBits_le,
     isZeroPtOptAtomicE_descBits_le, mInWinE_descBits_le, anyChainKeyNoneE_descBits_le,
@@ -537,18 +492,14 @@ theorem recvHookOfBranchesC_queries (idA idB : IdentityKey) (Lq : ℕ)
     (newBranchC : Comp AOps (fig8SmIface ℓ Pt) [recvNewInpT ℓ Pt] (recvOutT ℓ Pt))
     (w : (fig8SmIface ℓ Pt).Tag → ℕ)
     (ws : (fig8SmIface ℓ Pt).smp.Samp → ℕ) :
-    (recvHookOfBranchesC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam)
-      idA idB Lq sameBranchC newBranchC).queries w ws =
+    (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB Lq sameBranchC newBranchC).queries w ws =
       max (newBranchC.queries w ws) (sameBranchC.queries w ws) := by
   simp [recvHookOfBranchesC, callSub1C, wkTop1Comp, Comp.queries]
 
 theorem recvHookOfBranchesC_cost (idA idB : IdentityKey) (Lq : ℕ)
     (sameBranchC : Comp AOps (fig8SmIface ℓ Pt) [recvSameInpT ℓ Pt] (recvOutT ℓ Pt))
     (newBranchC : Comp AOps (fig8SmIface ℓ Pt) [recvNewInpT ℓ Pt] (recvOutT ℓ Pt)) :
-    (recvHookOfBranchesC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam)
-      idA idB Lq sameBranchC newBranchC).cost ≤
+    (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB Lq sameBranchC newBranchC).cost ≤
       max newBranchC.cost sameBranchC.cost + 2 * (ℓ / 32) + 500 * Lq + 131220000 := by
   rdsl_ub! using [cost_mInTransitE, cost_mSafeInjE, injOKAtomicE_cost, parseRecvAtomicC_cost,
     cost_findChainIdxE, cost_sOpPure, Comp.renameM_cost]
@@ -559,41 +510,13 @@ theorem recvHookOfBranchesC_descBits_le (idA idB : IdentityKey) (Lq : ℕ)
     (sB : (fig8SmIface ℓ Pt).smp.Samp → ℕ)
     (qB : (fig8SmIface ℓ Pt).Tag → ℕ) :
     atomicCompDescBits atomicSessionOpDescBits sB qB
-      (recvHookOfBranchesC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam)
-        idA idB Lq sameBranchC newBranchC) ≤
+      (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB Lq sameBranchC newBranchC) ≤
       atomicCompDescBits atomicSessionOpDescBits sB qB newBranchC +
       atomicCompDescBits atomicSessionOpDescBits sB qB sameBranchC +
       8 * bits Lq + 130000 := by
   rdsl_ub! using [callSub1C_descBits_eq, mInTransitE_descBits_le, mSafeInjE_descBits_le,
     injOKAtomicE_descBits_le, parseRecvAtomicC_descBits_le, findChainIdxE_descBits_le,
     descBits_sOpPure]
-
-theorem recvArmC_queries (isDel : Bool)
-    (recvHookC : Comp AOps (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
-    (w : (fig8SmIface ℓ Pt).Tag → ℕ)
-    (ws : (fig8SmIface ℓ Pt).smp.Samp → ℕ) :
-    (recvArmC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) isDel recvHookC).queries w ws =
-      recvHookC.queries w ws := by
-  simp [recvArmC, callSub1C, wkTop1Comp, Comp.queries]
-
-theorem recvArmC_cost (isDel : Bool)
-    (recvHookC : Comp AOps (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt)) :
-    (recvArmC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) isDel recvHookC).cost ≤
-      recvHookC.cost + 50 := by
-  rdsl_ub! using [Comp.renameM_cost]
-
-theorem recvArmC_descBits_le (isDel : Bool)
-    (recvHookC : Comp AOps (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
-    (sB : (fig8SmIface ℓ Pt).smp.Samp → ℕ)
-    (qB : (fig8SmIface ℓ Pt).Tag → ℕ) :
-    atomicCompDescBits atomicSessionOpDescBits sB qB
-      (recvArmC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) isDel recvHookC) ≤
-      atomicCompDescBits atomicSessionOpDescBits sB qB recvHookC + 300 := by
-  rdsl_ub! using [callSub1C_descBits_eq]
 
 end Defs
 

@@ -88,36 +88,39 @@ export LibsignalBinary.Proofs.Protocol.PoolAlloc4h5 (
   signalMessageTryFromCapSpec_frameX30 signal_message_try_from_full_cap_pool_atom_ok
 )
 
-theorem signal_message_try_from_full_cap_pool_sym_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (hpn : SM_POOL_PHYS ≤ physNeed) (hsn : SM_POOL_SLOTS ≤ slotsNeed)
-    (hst : smTryFromStackNeed
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
-    (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
-    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
-    (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hwire : ProtocolExtWire onExit pl ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hwireMod : WireSatisfiesModule pl) (hwireCtx : ctx ⊢ WireLoadedCtx pl)
-    (hslowCode : ctx ⊢ CodeAtomLoaded decodeVarintSlowAtom pl)
-    (hshrink : RdlReallocShrinkOk ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hslowSym : pl.symAddr spqrDecodeVarintSlowSym = pl.atomAddr decodeVarintSlowAtom.id := by decide)
-    (hslowVen : pl.veneerAt decodeVarintSlowAtom.id 0x58 = none := by decide)
-    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
-    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
-    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
-      (signalMessageTryFromFullCapSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
-        physAvail slotsAvail physNeed slotsNeed stackNeed) := by
+set_option hygiene false in
+local macro "gib2Raw" : term =>
+  `(mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
+
+set_option hygiene false in
+local macro "sm_pool_thm" name:ident extra:bracketedBinder* " : " spec:ident " := " body:term : command =>
+  `(theorem $name {onExit : ProcessOutcome → Prop}
+      {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+      (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+      (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+      (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+      (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
+      (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) $extra*
+      (hpn : SM_POOL_PHYS ≤ physNeed) (hsn : SM_POOL_SLOTS ≤ slotsNeed)
+      (hst : smTryFromStackNeed gib2Raw ≤ stackNeed) (hpl : ProtocolPlacementCore pl)
+      (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
+      (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
+      (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
+      (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ (gib2Raw).Ctx)
+      (hwire : ProtocolExtWire onExit pl ctx gib2Raw)
+      (hwireMod : WireSatisfiesModule pl) (hwireCtx : ctx ⊢ WireLoadedCtx pl)
+      (hslowCode : ctx ⊢ CodeAtomLoaded decodeVarintSlowAtom pl)
+      (hshrink : RdlReallocShrinkOk ctx gib2Raw)
+      (hslowSym : pl.symAddr spqrDecodeVarintSlowSym = pl.atomAddr decodeVarintSlowAtom.id := by decide)
+      (hslowVen : pl.veneerAt decodeVarintSlowAtom.id 0x58 = none := by decide)
+      (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
+      (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
+      let m := gib2Raw
+      AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
+        ($spec m.Heap m.Block sretPtr slicePtr dqSlice bs
+          physAvail slotsAvail physNeed slotsNeed stackNeed) := $body)
+
+sm_pool_thm signal_message_try_from_full_cap_pool_sym_ok : signalMessageTryFromFullCapSpec := by
   intro m
   rw [show pl.symAddr signalMessageTryFromSym = pl.atomAddr smTryFromAtom.id from hpl.sym_53]
   exact signal_message_try_from_full_cap_pool_atom_ok hplM muslDeps auxvPtr pairs randPtr rand16
@@ -125,37 +128,8 @@ theorem signal_message_try_from_full_cap_pool_sym_ok {onExit : ProcessOutcome �
     hpn hsn hst hpl hcore hcodecs hadrop hratchet hmerged hlog hrt hm hwire hwireMod hwireCtx
     hslowCode hshrink hslowSym hslowVen hlog_align hlog_bnd
 
-theorem signal_message_try_from_full_pool_sym_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (hbs : bs.length ≤ FILE_CAP)
-    (hpn : SM_POOL_PHYS ≤ physNeed) (hsn : SM_POOL_SLOTS ≤ slotsNeed)
-    (hst : smTryFromStackNeed
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
-    (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
-    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
-    (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hwire : ProtocolExtWire onExit pl ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hwireMod : WireSatisfiesModule pl) (hwireCtx : ctx ⊢ WireLoadedCtx pl)
-    (hslowCode : ctx ⊢ CodeAtomLoaded decodeVarintSlowAtom pl)
-    (hshrink : RdlReallocShrinkOk ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hslowSym : pl.symAddr spqrDecodeVarintSlowSym = pl.atomAddr decodeVarintSlowAtom.id := by decide)
-    (hslowVen : pl.veneerAt decodeVarintSlowAtom.id 0x58 = none := by decide)
-    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
-    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
-    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
-      (signalMessageTryFromFullSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
-        physAvail slotsAvail physNeed slotsNeed stackNeed) := by
+sm_pool_thm signal_message_try_from_full_pool_sym_ok (hbs : bs.length ≤ FILE_CAP) :
+    signalMessageTryFromFullSpec := by
   intro m
   refine AbiCallOk.conseq
     (spec := signalMessageTryFromFullCapSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
@@ -169,37 +143,9 @@ theorem signal_message_try_from_full_pool_sym_ok {onExit : ProcessOutcome → Pr
   exact pure_sepConj_elim_left fun ⟨h1, h2, h3, _, h5, h6, h7, hp, hs⟩ =>
     pure_sepConj_intro_left ⟨h1, h2, h3, hbs, h5, h6, h7, hp, hs⟩ Entails.rfl
 
-theorem signal_message_try_from_cap_pool_sym_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (hno_addr : ∀ sm, SignalMessage.tryFrom protoSignalCodec bs = .ok sm → sm.addresses = none)
-    (hpn : SM_POOL_PHYS ≤ physNeed) (hsn : SM_POOL_SLOTS ≤ slotsNeed)
-    (hst : smTryFromStackNeed
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
-    (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
-    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
-    (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hwire : ProtocolExtWire onExit pl ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hwireMod : WireSatisfiesModule pl) (hwireCtx : ctx ⊢ WireLoadedCtx pl)
-    (hslowCode : ctx ⊢ CodeAtomLoaded decodeVarintSlowAtom pl)
-    (hshrink : RdlReallocShrinkOk ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hslowSym : pl.symAddr spqrDecodeVarintSlowSym = pl.atomAddr decodeVarintSlowAtom.id := by decide)
-    (hslowVen : pl.veneerAt decodeVarintSlowAtom.id 0x58 = none := by decide)
-    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
-    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
-    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
-      (signalMessageTryFromCapSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
-        physAvail slotsAvail physNeed slotsNeed stackNeed) := by
+sm_pool_thm signal_message_try_from_cap_pool_sym_ok
+    (hno_addr : ∀ sm, SignalMessage.tryFrom protoSignalCodec bs = .ok sm → sm.addresses = none) :
+    signalMessageTryFromCapSpec := by
   intro m
   refine AbiCallOk.conseq
     (spec := signalMessageTryFromFullCapSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
@@ -215,38 +161,9 @@ theorem signal_message_try_from_cap_pool_sym_ok {onExit : ProcessOutcome → Pro
   | error _ => exact Entails.rfl
   | ok sm => dsimp only; rw [hno_addr sm htry]; exact Entails.rfl
 
-theorem signal_message_try_from_pool_sym_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (sretPtr slicePtr : BitVec 64) (dqSlice : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
-    (hbs : bs.length ≤ FILE_CAP)
-    (hno_addr : ∀ sm, SignalMessage.tryFrom protoSignalCodec bs = .ok sm → sm.addresses = none)
-    (hpn : SM_POOL_PHYS ≤ physNeed) (hsn : SM_POOL_SLOTS ≤ slotsNeed)
-    (hst : smTryFromStackNeed
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
-    (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreCtx pl)
-    (hadrop : ctx ⊢ ProtocolAllocDropCtx pl) (hratchet : ctx ⊢ ProtocolRatchetCoreCtx pl)
-    (hmerged : ctx ⊢ ProtocolMergedRoCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
-    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (hwire : ProtocolExtWire onExit pl ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hwireMod : WireSatisfiesModule pl) (hwireCtx : ctx ⊢ WireLoadedCtx pl)
-    (hslowCode : ctx ⊢ CodeAtomLoaded decodeVarintSlowAtom pl)
-    (hshrink : RdlReallocShrinkOk ctx
-      (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
-    (hslowSym : pl.symAddr spqrDecodeVarintSlowSym = pl.atomAddr decodeVarintSlowAtom.id := by decide)
-    (hslowVen : pl.veneerAt decodeVarintSlowAtom.id 0x58 = none := by decide)
-    (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
-    (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
-    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
-      (signalMessageTryFromSpec m.Heap m.Block sretPtr slicePtr dqSlice bs
-        physAvail slotsAvail physNeed slotsNeed stackNeed) := by
+sm_pool_thm signal_message_try_from_pool_sym_ok (hbs : bs.length ≤ FILE_CAP)
+    (hno_addr : ∀ sm, SignalMessage.tryFrom protoSignalCodec bs = .ok sm → sm.addresses = none) :
+    signalMessageTryFromSpec := by
   intro m
   refine AbiCallOk.conseq
     (spec := signalMessageTryFromCapSpec m.Heap m.Block sretPtr slicePtr dqSlice bs

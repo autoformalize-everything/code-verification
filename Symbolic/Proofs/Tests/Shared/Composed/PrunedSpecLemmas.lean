@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Symbolic.Specifications.Security.Model
-import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
 
 /-!

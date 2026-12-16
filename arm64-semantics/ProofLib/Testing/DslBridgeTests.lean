@@ -221,7 +221,12 @@ theorem incU64_abiCallOk_to_subroutine_ok
   have hpre_at : GroundHoldsAt s0 (toGroundHeap Specs.Dsl.Heap.empty)
       (StackBelow s0.sp 0 ∗ ⌜(MachineRegs.ofState s0).x0 = x⌝) := by
     rw [toGroundHeap_empty]
-    refine (GroundHoldsExact.to_holdsAt hwf.1 hwf.2
+    have hsig_s0 : SigStateInvState s0 :=
+      ⟨hwf.2.1.1, hwf.2.1.2, by
+        have hr := hwf.2.2
+        cases hrl : s0.os.rlimits with
+        | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
+    refine (GroundHoldsExact.to_holdsAt hwf.1 hsig_s0
       ((toGroundHeap_matches_iff _ _).mpr hm_pre) GroundHoldsExact.emp).entails ?_
     rw [stackBelow_zero, emp_sepConj]
     exact pure_intro hx0
@@ -331,5 +336,105 @@ example {entry : BitVec 64} {ctx : AtomSep.SepProp} {spec : AbiSpec} {cap : Nat}
     (hrest : True) :
     spec.stackNeed ≤ cap ∧ AbiCallOk (fun _ => False) entry ctx spec .fixedX18 ∧ True :=
   ⟨hcap, habi_sysv, hrest⟩
+
+-- Smoke tests for pure-memory witness patching helpers (`patchRw*`).
+example (m : Memory) :
+    (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]).cells 0x1001#64 = some (some (Perm.rw, {}), 0xbb#8) :=
+  patchRw_in (by decide)
+
+example (m : Memory) :
+    (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]).cells 0x1002#64 = m.cells 0x1002#64 :=
+  patchRw_other (by decide)
+
+example (m : Memory) :
+    (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]).perm 0x1001#64 = some Perm.rw ∧
+    (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]).isLazyFree 0x1001#64 = false ∧
+    (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]).read8 0x1001#64 = 0xbb#8 :=
+  patchRw_self (by decide) 1 (by decide)
+
+example {m : Memory} (hm : Specs.Dsl.UserVaMapped m) :
+    Specs.Dsl.UserVaMapped (patchRw m 0x1000#64 [0xaa#8, 0xbb#8]) :=
+  patchRw_userVaMapped hm (by decide)
+
+example {img : Arm64.Process.ElfImage} {m : Memory} (hcode : Specs.Dsl.ElfCodeLoaded img m)
+    (hdisj : ∀ reg ∈ img.segments, (reg.perm = Perm.rx ∨ reg.perm = Perm.ro) →
+      ∀ i, i < reg.bytes.length → ¬ (((reg.start + BitVec.ofNat 64 i) - 0x400000#64).toNat < 2)) :
+    Specs.Dsl.ElfCodeLoaded img (patchRw m 0x400000#64 [0xaa#8, 0xbb#8]) :=
+  patchRw_elfCodeLoaded hcode hdisj
+
+-- Positive regression: default `hstd` auto-discharges for states derived from `ElfImage.loadState`
+-- without unfolding opaque `SepProp` hypotheses.
+example (img : Arm64.Process.ElfImage) (inputs : Arm64.Process.ProcessInputs) (s_load : State)
+    (hload : img.loadState inputs = .ok s_load)
+    (pc' sp' : BitVec 64) (rb : MachineRegs) (P : AtomSep.SepProp) [SepNoStop P] :
+    let s0 : State := { s_load with pc := pc', sp := sp', mem := patchRw s_load.mem 0x1000#64 [0#8] }
+    Specs.Dsl.WellFormedEntry s0 →
+    (stateBaseWorldAt .gib64 s0 ⊢ |==> (regsOwn rb ∗ P)) →
+    rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAt s0 P) s0.mem := by
+  intro s0 hwf hupd
+  exact dsl_init_of_stateBaseWorldAt_bupd .gib64 hwf hupd
+
+example (img : Arm64.Process.ElfImage) (inputs : Arm64.Process.ProcessInputs) (s_load : State)
+    (hload : img.loadState inputs = .ok s_load)
+    (pc' : BitVec 64) {onExit : Arm64.Process.ProcessOutcome → Prop} :
+    let s1 : State := { s_load with regs := s_load.regs.write 8#5 93#64 }
+    s1.status = .Running → s1.pc = pc' → UserVaMappedMem s1.mem →
+    (stateBaseWorld s1 ⊢ ExecAt onExit pc') → SigStateInvState s1 →
+    Arm64.Process.ProcessRunsTo Program.pureMem s1 onExit (fun _ => False) := by
+  intro s1 hrun hpc hva hexec hsig
+  exact stateBaseWorld_adequacy hrun hpc hva hexec hsig
+
+-- Negative regression: a state with a closed standard stream must not pass `hstd`/`hfd1`/`hfd2` automatically.
+/--
+error: could not synthesize default value for parameter 'hstd' using tactics
+---
+error: Tactic `assumption` failed
+
+case hfs
+s_base : State
+rb : MachineRegs
+P : AtomSep.SepProp
+inst✝ : SepNoStop P
+s0 : State := ⋯
+hwf : WellFormedEntry s0
+hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
+⊢ CpuState.fs ?s_load = Process.initFsState ?inputs
+---
+error: could not synthesize default value for parameter 'hfd1' using tactics
+---
+error: Tactic `assumption` failed
+
+case hfs
+s_base : State
+rb : MachineRegs
+P : AtomSep.SepProp
+inst✝ : SepNoStop P
+s0 : State := ⋯
+hwf : WellFormedEntry s0
+hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
+⊢ CpuState.fs ?s_load = Process.initFsState ?inputs
+---
+error: could not synthesize default value for parameter 'hfd2' using tactics
+---
+error: Tactic `assumption` failed
+
+case hfs
+s_base : State
+rb : MachineRegs
+P : AtomSep.SepProp
+inst✝ : SepNoStop P
+s0 : State := ⋯
+hwf : WellFormedEntry s0
+hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
+⊢ CpuState.fs ?s_load = Process.initFsState ?inputs
+-/
+#guard_msgs in
+example (s_base : State) (rb : MachineRegs) (P : AtomSep.SepProp) [SepNoStop P] :
+    let s0 : State := { s_base with os := { s_base.os with fs := { s_base.fs with stdioClosed := 0b010#3 } } }
+    Specs.Dsl.WellFormedEntry s0 →
+    (stateBaseWorldAt .gib64 s0 ⊢ |==> (regsOwn rb ∗ P)) →
+    rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAt s0 P) s0.mem := by
+  intro s0 hwf hupd
+  exact dsl_init_of_stateBaseWorldAt_bupd .gib64 hwf hupd
 
 end ProofLib.Testing.DslBridgeTests

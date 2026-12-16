@@ -18,7 +18,7 @@ import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs
 import Computational.Proofs.CryptoGames.SM.Theorem1.Lemma17Aux
 import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.CostedTables
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
 import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs

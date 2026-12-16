@@ -15,7 +15,7 @@ public import VerifiedLibraries.CxxAbi.Proofs.NewDelete
 public import VerifiedLibraries.CxxAbi.Proofs.GuardsAndAbort
 public import VerifiedLibraries.CxxAbi.Proofs.Iface
 
-import ProofLib.SymExec.FnRegistry
+import ProofLib.ABI.DeriveFnSpecs
 
 /-!
 # Verified Freestanding Itanium C++ ABI Runtime Umbrella (`VerifiedLibraries.CxxAbi`)

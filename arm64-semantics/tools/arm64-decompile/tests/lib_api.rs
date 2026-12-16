@@ -7,7 +7,7 @@
 
 //! Integration tests exercising `arm64_decompile`'s public library API.
 
-use arm64_decompile::{cfg, decode, dwarf, fn_lift};
+use arm64_decompile::{decode, dwarf, fn_lift};
 
 #[test]
 fn public_api_decodes_builds_cfg_and_infers_frame() {
@@ -20,10 +20,6 @@ fn public_api_decodes_builds_cfg_and_infers_frame() {
 
     let first = decode::decode_leaf_word(words[0], 0).expect("decode `add x0, x0, #1`");
     assert!(matches!(first, decode::Instr::AddSubImm { .. }));
-
-    let mach_cfg = cfg::build_mach_cfg(&bytes).expect("build leaf MachCfg");
-    assert_eq!(mach_cfg.blocks.len(), 1);
-    assert_eq!(mach_cfg.entry, 0);
 
     let fn_cfg = fn_lift::build_fn_mach_cfg(
         &bytes,

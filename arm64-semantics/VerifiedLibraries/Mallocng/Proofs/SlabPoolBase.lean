@@ -473,7 +473,7 @@ theorem slabPoolCore_to_m_heapCoreP_of_cfg {cfg : Pure.SlabPoolBounds}
   have hma := hP.meta_areas_le
   unfold Pure.heapPhysUsed at hp_part
   have hsb : VaGranularity.gib2.slotBytes = 2147483648 := rfl
-  have hmax : maxHeapPhysInit .gib2 = 120 * 2 ^ 30 := rfl
+  have hmax : maxHeapPhysInit .gib2 = 2 ^ 96 := rfl
   have hcap0 :
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
         physNeed + 0 ≤ maxHeapPhysInit .gib2 := by omega
@@ -681,7 +681,7 @@ theorem liveSlabPoolCore_to_m_heapCoreP_of_cfg {cfg : Pure.SlabPoolBounds}
   have hma := hP.meta_areas_le
   unfold Pure.heapPhysUsed at hp_part
   have hsb : VaGranularity.gib2.slotBytes = 2147483648 := rfl
-  have hmax : maxHeapPhysInit .gib2 = 120 * 2 ^ 30 := rfl
+  have hmax : maxHeapPhysInit .gib2 = 2 ^ 96 := rfl
   have hcap0 :
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
         physNeed + 0 ≤ maxHeapPhysInit .gib2 := by omega

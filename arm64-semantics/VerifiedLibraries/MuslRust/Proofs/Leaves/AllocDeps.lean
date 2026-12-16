@@ -111,6 +111,9 @@ def muslAllocDepsIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   mmap_anon_protNone_ok :=
     AbiCallOk.mono_ctx (by unfold MuslAllocDepsCtx; sep_cancel)
       (mmap_anon_protNone_sym_ok hsym_mmap hsym_ret hven_mmap_ret)
+  mmap_anon_protNone_flex_ok extraSlots :=
+    AbiCallOk.mono_ctx (by unfold MuslAllocDepsCtx; sep_cancel)
+      (mmap_anon_protNone_flex_sym_ok extraSlots hsym_mmap hsym_ret hven_mmap_ret)
   mmap_fixed_protNone_ok P refund :=
     AbiCallOk.mono_ctx (by unfold MuslAllocDepsCtx; sep_cancel)
       (mmap_fixed_protNone_sym_ok P refund hsym_mmap hsym_vw hndef_vw hsym_ret

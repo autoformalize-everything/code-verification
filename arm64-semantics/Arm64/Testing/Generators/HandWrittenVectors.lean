@@ -1063,6 +1063,49 @@ def extendedFpSimdAtomicsAndBoundaryCases : Array IsaTestCase := #[
       (29, 0x0000000000000000_7fc00001_40400000#128), -- [3.0f, qNaN]
       (30, 0x7ff8000000000001_c010000000000000#128), -- [-4.0, qNaN]
       (31, 0x0000000000000000_80000000_00000000#128)  -- [+0.0f, -0.0f]
+    ]),
+
+  -- Baseline ARMv8.0-A scalar `FCVT H↔S/D`: normal, subnormal, ±0, ±Inf, quiet/signaling NaN
+  -- payload propagation, half-to-even ties, overflow, tininess before rounding, underflow,
+  -- direct D→H single rounding, and upper-bit zeroing.
+  makeAsmTestCase
+    "FpBoundary/Fcvt_Half_Precision_Values_And_NaNs"
+    "fcvt s16, h0\nfcvt d17, h0\nfcvt s18, h1\nfcvt d19, h1\nfcvt s20, h2\nfcvt d21, h2\nfcvt s22, h3\nfcvt d23, h3\nfcvt s24, h4\nfcvt d25, h4\nfcvt h26, s5\nfcvt h27, s6\nfcvt h28, s7\nfcvt h29, d8\nfcvt h30, d9\nfcvt h31, d10"
+    (vregs := [
+      (0,  0xdeadbeef_cafebabe_12345678_9abc3e00#128), -- H0 = +1.5
+      (1,  0xdeadbeef_cafebabe_12345678_9abc0001#128), -- H1 = 2^-24 (min subnormal)
+      (2,  0xdeadbeef_cafebabe_12345678_9abc83ff#128), -- H2 = -1023*2^-24 (max neg subnormal)
+      (3,  0xdeadbeef_cafebabe_12345678_9abcfeab#128), -- H3 = -qNaN payload 0x0ab
+      (4,  0xdeadbeef_cafebabe_12345678_9abc7c01#128), -- H4 = +sNaN payload 0x001 (IOC)
+      (5,  0xdeadbeef_cafebabe_12345678_3f801000#128), -- S5 = 1 + 2^-11 (tie to even -> 0x3c00, IXC)
+      (6,  0xdeadbeef_cafebabe_12345678_3f803000#128), -- S6 = 1 + 2^-10 + 2^-11 (tie to even -> 0x3c02, IXC)
+      (7,  0xdeadbeef_cafebabe_12345678_7f800001#128), -- S7 = +sNaN low-bit payload -> 0x7e00 (IOC)
+      (8,  0xdeadbeef_cafebabe_3ff005ff_fffff000#128), -- D8 = 1 + 2^-10 + 2^-11 - 2^-40 (direct -> 0x3c01)
+      (9,  0xdeadbeef_cafebabe_fffaafff_ffffffff#128), -- D9 = -qNaN truncated payload -> 0xfeab
+      (10, 0xdeadbeef_cafebabe_7ff00000_00000001#128), -- D10 = +sNaN low-bit payload -> 0x7e00 (IOC)
+      (16, 0xffffffff_ffffffff_ffffffff_ffffffff#128), -- dirty dests to verify upper-bit zeroing
+      (17, 0xffffffff_ffffffff_ffffffff_ffffffff#128),
+      (26, 0xffffffff_ffffffff_ffffffff_ffffffff#128),
+      (29, 0xffffffff_ffffffff_ffffffff_ffffffff#128)
+    ]),
+
+  -- Baseline ARMv8.0-A scalar `FCVT H←S/D`: overflow (`OFC|IXC`), tininess before rounding
+  -- (`0x387fe000 -> 0x0400` with `UFC|IXC`), exact subnormal (`0x33800000 -> 0x0001`),
+  -- underflow to ±0, and ±0/±Inf preservation.
+  makeAsmTestCase
+    "FpBoundary/Fcvt_Half_Precision_Overflow_Underflow"
+    "fcvt h10, s0\nfcvt h11, s1\nfcvt h12, s2\nfcvt h13, s3\nfcvt h14, s4\nfcvt h15, s5\nfcvt h16, d6\nfcvt h17, d7\nfcvt h18, d8\nfcvt h19, d9"
+    (vregs := [
+      (0, 0xdeadbeef_cafebabe_12345678_477ff000#128), -- S0 = 65520.0 (overflow -> +Inf, OFC|IXC)
+      (1, 0xdeadbeef_cafebabe_12345678_477fefff#128), -- S1 = 65519.99609375 (max normal 0x7bff, IXC)
+      (2, 0xdeadbeef_cafebabe_12345678_387fe000#128), -- S2 = 1023.5*2^-24 (tiny before round -> 0x0400, UFC|IXC)
+      (3, 0xdeadbeef_cafebabe_12345678_33800000#128), -- S3 = 2^-24 (exact subnormal -> 0x0001)
+      (4, 0xdeadbeef_cafebabe_12345678_33000000#128), -- S4 = 2^-25 (tie to even -> +0.0, UFC|IXC)
+      (5, 0xdeadbeef_cafebabe_12345678_8d800000#128), -- S5 = -2^-100 (underflow -> -0.0, UFC|IXC)
+      (6, 0xdeadbeef_cafebabe_40effe00_00000000#128), -- D6 = 65520.0 (overflow -> +Inf, OFC|IXC)
+      (7, 0xdeadbeef_cafebabe_3f0ffc00_00000000#128), -- D7 = 1023.5*2^-24 (tiny before round -> 0x0400, UFC|IXC)
+      (8, 0xdeadbeef_cafebabe_00000000_00000001#128), -- D8 = 2^-1074 (underflow -> +0.0, UFC|IXC)
+      (9, 0xdeadbeef_cafebabe_fff00000_00000000#128)  -- D9 = -Inf -> -Inf
     ])
 ]
 

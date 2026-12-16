@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.SessionCostedFig8.Bundles  -- proof-setup: allow-public-import ckaOpMacro and fSortCKA appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFCkaQueryCerts  -- proof-setup: allow-public-import ckaTagTightXQ and ckaSrcSig appear in exported signatures
-public import Computational.Proofs.WordRAM.Session.OuterDFCkaShiftedSOK  -- proof-setup: allow-public-import ShiftedCkaOpCerts, engineWordFit_of_q, and sessReI appear in exported signatures
+public import Computational.Proofs.WordRAM.Session.OuterDFCkaHooksSOK  -- proof-setup: allow-public-import CkaOpCerts appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFEnginePureSOK  -- proof-setup: allow-public-import EngineWordFit appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFPrngOps  -- proof-setup: allow-public-import PrimAnsOk, PrimQueryBnd, PrngChalBnd, FitsBytesHead, and optBytesLen appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFPrngOpsRecv  -- proof-setup: allow-public-import ckaOpMacro_fsReceive_ok appears in exported proofs
@@ -66,15 +66,15 @@ open Computational.Proofs.WordRAM.Session.LinkSlices (sessQueryMaxSlot
 open Computational.Proofs.WordRAM.Session.OuterDFCkaDFAdapters (sessReI)
 open Computational.Proofs.WordRAM.Session.OuterDFCkaQueryCerts (ckaSessQueryCode_tight_chal_le
   ckaTagTightXQ)
-open Computational.Proofs.WordRAM.Session.OuterDFCkaShiftedSOK (ShiftedCkaOpCerts)
+open Computational.Proofs.WordRAM.Session.OuterDFCkaHooksSOK (CkaOpCerts)
 open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift
   (prngSessQueryCode_tight_chal_XQ_le)
 open Computational.Proofs.WordRAM.Session.OuterDFPrngOps (FitsBytesHead PrimAnsOk PrimQueryBnd
-  PrngChalBnd ckaRecvExpr_ok ckaSendExpr_ok encode_idKey_length encode_opt_bv_length
-  encode_opt_bytes_le eqPtExpr_ok fsInitRecvExpr_ok fsInitSendExpr_ok fsRecv_n_slope_exact
-  fsSendExpr_ok lamIExpr_ok optBytesLen primAnsOk_of_sessWireAnsA prngInitExpr_ok prngUpExpr_ok
-  sessOpTag_len_grp sessOpTag_len_ptEnc sessOpTag_len_samplePt sessOpTag_len_sym_hmac1
-  sessOpTag_len_sym_nonHmac)
+  PrngChalBnd ckaInitAExpr_ok ckaInitBExpr_ok ckaRecvExpr_ok ckaSendExpr_ok encode_idKey_length
+  encode_opt_bv_length encode_opt_bytes_le eqPtExpr_ok fsInitRecvExpr_ok fsInitSendExpr_ok
+  fsRecv_n_slope_exact fsSendExpr_ok lamIExpr_ok optBytesLen primAnsOk_of_sessWireAnsA
+  prngInitExpr_ok prngUpExpr_ok sessOpTag_len_grp sessOpTag_len_ptEnc sessOpTag_len_samplePt
+  sessOpTag_len_sym_hmac1 sessOpTag_len_sym_nonHmac)
 open Computational.Proofs.WordRAM.Session.OuterDFPrngOpsRecv (ckaOpMacro_fsReceive_ok)
 open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaChalAnsA_opCap ckaPrngAnsCap
   ckaSessQueryCode_opCap fsChalAnsA_opCap fsSessQueryCode_opCap mkSessQueryCodeOfChal_opCap
@@ -546,10 +546,11 @@ theorem fitsBytesHead_of_ramWidthOK {ℓ w n qep q byteCap : ℕ} (hWin : RAMWor
       rs'.2.2.length ≤ min B0 x.1.2.2.length + maxForwardJumps ∧
       idx' ≤ B ∧ idx' < 2 ^ 60 ∧ pub.2.1.length + optBytesLen pub.2.2.2 ≤ serB + 8
 
-/-- **Generic zero-residual `ShiftedCkaOpCerts` constructor** from `PrimAnsOk` + `PrimQueryBnd`. -/
-theorem shiftedCkaOpCerts_of_prim {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
+/-- **Generic zero-residual `CkaOpCerts` constructor** from `PrimAnsOk` + `PrimQueryBnd`. -/
+theorem ckaOpCerts_of_prim {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} {hw0 : 0 < w}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {hw0 : 0 < w}
     {A : AnsPred (sessReI ℓ w Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0)}
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (sessReI ℓ w Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0)}
@@ -559,7 +560,9 @@ theorem shiftedCkaOpCerts_of_prim {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decid
     (qb : PrimQueryBnd C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0 Wd)
     (hB0 : Fits w (B0 + maxForwardJumps)) (hB : Fits w B)
     (hHeadSend : FitsBytesHead w ℓ (max (capEnc + pqB + addrB) capRaw))
-    (hHeadRecv : FitsBytesHead w ℓ (2 * serB + 80)) {BckaSend BckaRecv BprngUp BfsSend BfsRecv BeqT BlamI : ℕ}
+    (hHeadRecv : FitsBytesHead w ℓ (2 * serB + 80))
+    {BinitA BckaSend BckaRecv BprngUp BfsSend BfsRecv BeqT BlamI : ℕ}
+    (hbInitA : qb.qPtBase + qb.qPtDh ≤ BinitA)
     (hbSend : max (qb.qPtBase + 2 * qb.qPtDh) (2 * qb.qPtBase + qb.qPtDh) ≤ BckaSend)
     (hbRecv : max qb.qPtBase qb.qPtDh ≤ BckaRecv) (hbPrngUp : qb.qExtractPrf + qb.qRootExpand ≤ BprngUp)
     (hbFsSend : (2 * qb.qHmac1 + 20000) + (qb.qDerive + qb.qAesEnc + max 160000 qb.qPtEnc +
@@ -570,12 +573,16 @@ theorem shiftedCkaOpCerts_of_prim {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decid
       25001 * (2 * qb.qHmac1 + 20000) +
       qb.qDerive + max 160000 qb.qPtEnc + qb.qMacBase + qb.qAesDecBase + 510000 ≤ BfsRecv)
     (hbEqT : qb.qPtEq ≤ BeqT) (hbLamI : qb.qPtLam ≤ BlamI) :
-    ShiftedCkaOpCerts (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    CkaOpCerts (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (hw0 := hw0) (A := A) (Wd := Wd)
       idOf B0 B shiftedSsInitPost shiftedRsInitPost
       (shiftedFsSendPre pqB addrB) (shiftedFsSendPost capRaw)
       (shiftedFsRecvPre serB) (shiftedFsRecvPost B0 B serB)
-      BckaSend BckaRecv 0 BprngUp 0 0 BfsSend BfsRecv BeqT BlamI where
+      BinitA 0 BckaSend BckaRecv 0 BprngUp 0 0 BfsSend BfsRecv BeqT BlamI where
+  ckaInitA := (ckaInitAExpr_ok (I := ckaTargetIface ℓ Pt) (hw0 := hw0) (A := A) (Wd := Wd)
+    hw64 hPt qb (fun ρ => envHd (envTl ρ) = (idOf .A, idOf .B))) <~T hbInitA
+  ckaInitB := ckaInitBExpr_ok (I := ckaTargetIface ℓ Pt) (hw0 := hw0) (A := A) (Wd := Wd)
+    (fun ρ => envHd (envTl ρ) = (idOf .A, idOf .B))
   ckaSend := (ckaSendExpr_ok (I := ckaTargetIface ℓ Pt) (hw0 := hw0) (A := A) (Wd := Wd)
     hw64 hPt qb (fun ρ => envHd (envTl ρ) = (idOf .A, idOf .B))) <~T hbSend
   ckaReceive := (ckaRecvExpr_ok (I := ckaTargetIface ℓ Pt) (hw0 := hw0) (A := A) (Wd := Wd)
@@ -612,19 +619,21 @@ theorem shiftedBfsRecvOpCap_le_489n {ℓ w serB n : ℕ} (hw64 : 64 ≤ w) (hser
   have h := fsRecv_n_slope_exact hw64 hser
   dsimp only [shiftedBfsRecvOpCap]; omega
 
-/-- **Concrete zero-residual `ShiftedCkaOpCerts` instance** on `ckaChalAnsA_opCap (sessOpAnsCap ℓ)
+/-- **Concrete zero-residual `CkaOpCerts` instance** on `ckaChalAnsA_opCap (sessOpAnsCap ℓ)
 ckaPrngAnsCap` and `(sessDynKit … (ckaSessQueryCode_opCap w hw0 (sessOpAnsCap ℓ) ckaPrngAnsCap)).W`. -/
-theorem shiftedCkaOpCerts_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+theorem ckaOpCerts_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {decT : PublicKey → Option Pt} {lam : Pt}
     (hw0 : 0 < w) (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
     (hfin : GsuppFiniteAll (sessReI ℓ w Pt (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt) hw0)
       (ckaChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap))
-    (idOf : Party → IdentityKey) (B0 B pqB addrB serB : ℕ) (hB0 : Fits w (B0 + maxForwardJumps)) (hB : Fits w B)
+    (idOf : Party → IdentityKey) (B0 B pqB addrB serB : ℕ)
+    (hB0 : Fits w (B0 + maxForwardJumps)) (hB : Fits w B)
     (hHeadSend : FitsBytesHead w ℓ (max (sessOpByteCap ℓ + pqB + addrB) (sessOpByteCap ℓ)))
     (hHeadRecv : FitsBytesHead w ℓ (2 * serB + 80)) :
-    ShiftedCkaOpCerts (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    CkaOpCerts (ℓ := ℓ) (w := w) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (hw0 := hw0)
       (A := ckaChalAnsA_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) (sessOpAnsCap ℓ) ckaPrngAnsCap)
@@ -634,15 +643,15 @@ theorem shiftedCkaOpCerts_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
       idOf B0 B shiftedSsInitPost shiftedRsInitPost
       (shiftedFsSendPre pqB addrB) (shiftedFsSendPost (sessOpByteCap ℓ))
       (shiftedFsRecvPre serB) (shiftedFsRecvPost B0 B serB)
-      9500000 3200000 0 6350000 0 0
+      6360000 0 9500000 3200000 0 6350000 0 0
       (shiftedBfsSendOpCap ℓ pqB addrB) (shiftedBfsRecvOpCap ℓ w serB) 3250000 3100000 := by
   have hPt768 : ∀ p : Pt, (BitCodec.encode p).length ≤ 768 := fun p => (hPt p).trans (by decide)
   let pa := primAnsOk_cka_opCap (ℓ := ℓ) (capChal := ckaPrngAnsCap) C K Dh encPt encT decT lam hw0
   let qb := primQueryBnd_cka_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) hw0 hw64 hw192 hfin hPt768
   have hbc : sessOpByteCap ℓ = 2 * ℓ + 1820 := sessOpByteCap_eq ℓ
-  refine shiftedCkaOpCerts_of_prim hw64 hPt768 idOf B0 B (sessOpByteCap ℓ) (sessOpByteCap ℓ)
-    pqB addrB serB pa qb hB0 hB hHeadSend hHeadRecv ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
+  refine ckaOpCerts_of_prim hw64 hPt768 idOf B0 B (sessOpByteCap ℓ) (sessOpByteCap ℓ)
+    pqB addrB serB pa qb hB0 hB hHeadSend hHeadRecv ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
     (dsimp only [shiftedBfsSendOpCap, shiftedBfsRecvOpCap, qb, primQueryBnd_cka_opCap,
       primQueryBnd_of_sessDynKit_opCap, sessOpAnsCap]; (try rw [hbc]); omega)
 

@@ -68,7 +68,7 @@ open Computational.Proofs.WordRAM.RamLib.Run (obind_pure_some)
 open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred FrameDiscipline ansGuard gsupp guardRun
   numRegs wireEval wireEvalA wireSpec)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc support_simulateQ_subset)
+open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut ramLoad_pc)
 open Computational.Proofs.WordRAM.Compile.Simulation (map_some_inj wireRedR)
 open Computational.Proofs.WordRAM.Compile.StatefulChal (implA unguard_compose)
 open Computational.Proofs.WordRAM.Compile.Transducer (blockSpec_supp obind_map_det)
@@ -289,10 +289,10 @@ private theorem phase3_sim_eq_guarded {r : ℕ} {ι' : Type} {spec' : OracleSpec
     ((none_mem_support_sim_map impl _ Fz).not.mpr hnn)
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hfit z (support_simulateQ_subset impl _ hz))
+      exact hfit z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (fun c' hc' => by
       obtain ⟨z, hz, rfl⟩ := hsim c' hc'
-      exact hwords z (support_simulateQ_subset impl _ hz))
+      exact hwords z (Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset impl _ hz))
     (hw := hw) (by omega)]
   rw [simulateQ_map, simulateQ_map, Functor.map_map]
   congr 1; funext o; cases o <;> rfl
@@ -410,7 +410,7 @@ theorem phaseOKG_where_halts_and_sub_guarded (w : ℕ) (M : RAMMacros)
     (implWhere P) w M p fuel snap bs hload hP (F (gP c0)) hB1 PreS
     (fun z hz _ => (hsufz z hz).1) hS ptr len hhalt (by omega) hnn
     (fun z hz => (hsufz z hz).2.1) (fun z hz => (hsufz z hz).2.2.1) o ho_sim
-  have hzr := support_simulateQ_subset (implWhere P) _ hz
+  have hzr := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hz
   have hq_le := ramRunPhase_where_queries_le P w M p fuel snap bs Q hRQ_phase ho
   refine ⟨ho_ans, _, _, rfl, by omega, hq_le, z.1, ?_, (hexit z hzr).2.2, (hsufz z hzr).2.2.2⟩
   rw [supportWhere_eq_support_simulateQ]

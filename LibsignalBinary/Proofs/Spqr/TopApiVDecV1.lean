@@ -1909,11 +1909,12 @@ private theorem v1_b64 (e : TopApiVDecEnv F K m d)
   ir_steps
   -- `ir_steps` also stepped `storeQ 0x379 w14` and `storeQ 0x388 w10`! Let's normalize any `take 15 (leBytes128 w14)`
   have htake15_w14 : List.take 15 (leBytes128 w14) = t0 := by rw [hw14]; simp [ht0]
-  have ha_388 : e.ab 0 + BitVec.ofInt 64 704 + 0xc8#64 = e.ab 0 + 0x388#64 := by bv_solve
-  have ha_379 : e.ab 0 + BitVec.ofInt 64 704 + 0xb9#64 = e.ab 0 + 0x379#64 := by bv_solve
-  have ha_3af : e.ab 0 + BitVec.ofInt 64 704 + 0xef#64 = e.ab 0 + 0x3af#64 := by bv_solve
+  have ha_388 : e.ab 0 + BitVec.ofInt 64 704 + 0xc8#64 = e.ab 0 + 0x388#64 := by rw [BitVec.add_assoc]; rfl
+  have ha_379 : e.ab 0 + BitVec.ofInt 64 704 + 0xb9#64 = e.ab 0 + 0x379#64 := by rw [BitVec.add_assoc]; rfl
+  have ha_3af : e.ab 0 + BitVec.ofInt 64 704 + 0xef#64 = e.ab 0 + 0x3af#64 := by rw [BitVec.add_assoc]; rfl
   simp only [word128OfBytesLE_leBytes128, htake15_w14, ha_388, ha_379, ha_3af]
-  have htag_trunc : BitVec.truncate 8 (BitVec.zeroExtend 64 tag) = tag := by bv_solve
+  have htag_trunc : BitVec.truncate 8 (BitVec.zeroExtend 64 tag) = tag := by
+    simp [BitVec.truncate_eq_setWidth]
   have hmsg_pack :
       (ptsToU64 (e.ab 0 + 0x370#64) .full sckaMsg.epoch ∗
         ptsToU8 (e.ab 0 + 0x378#64) .full (BitVec.truncate 8 (BitVec.zeroExtend 64 tag)) ∗

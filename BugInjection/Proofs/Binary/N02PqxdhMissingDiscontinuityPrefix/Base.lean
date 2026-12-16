@@ -8,35 +8,31 @@ limitations under the License.
 -/
 
 module
+
 public import GeneratedLean.BugInjectionMutantImage
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
+public import BugInjection.Proofs.Binary.MutantParse
 public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseFull
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseScalarsHooks
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseTail
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck0
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck1
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck2
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck3
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck4
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck5
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck6
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck7
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck8
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck9
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck10
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck11
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck12
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck13
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck14
-public import BugInjection.Proofs.Binary.N02PqxdhMissingDiscontinuityPrefix.BaseCheck15
-@[expose] public section
-set_option autoImplicit false
+
+/-! Direct-ELF descriptor validity (`n02Spec_valid`) for `Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix`. -/
+
 namespace Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.Base
+
+public section
+
+set_option autoImplicit false
+
 open CryptoVerification.BugInjection (mutantCliElfAddrs mutantCliElfImage)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf elfFullValidElf_of_depth4)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
+  ElfFullValidElf elfFullValidElf_of_desc_ok
+)
+open Symbolic.BugInjection.Disproofs.Impl.MutantParse (
+  mutantCliElfDesc_ok mutantCliElf_parse
+)
+
 theorem n02Spec_valid : ElfFullValidElf mutantCliElfAddrs mutantCliElfImage BaseFull.n02Spec :=
-  elfFullValidElf_of_depth4 BaseScalarsHooks.base_scalars BaseScalarsHooks.base_hooks BaseTail.base_depth4
-    BaseCheck0.base_sub0 BaseCheck1.base_sub1 BaseCheck2.base_sub2 BaseCheck3.base_sub3 BaseCheck4.base_sub4
-    BaseCheck5.base_sub5 BaseCheck6.base_sub6 BaseCheck7.base_sub7 BaseCheck8.base_sub8 BaseCheck9.base_sub9 BaseCheck10.base_sub10
-    BaseCheck11.base_sub11 BaseCheck12.base_sub12 BaseCheck13.base_sub13 BaseCheck14.base_sub14 BaseCheck15.base_sub15 rfl
+  elfFullValidElf_of_desc_ok mutantCliElf_parse mutantCliElfDesc_ok
+
+end
+
 end Symbolic.BugInjection.Disproofs.Impl.N02PqxdhMissingDiscontinuityPrefix.Base

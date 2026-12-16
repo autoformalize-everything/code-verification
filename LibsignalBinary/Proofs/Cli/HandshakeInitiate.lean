@@ -36,6 +36,7 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
@@ -398,7 +399,7 @@ private theorem mk_err_out {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess' ∗
       PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np' tp' ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
     (handshakeInitiateSpec m hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
       dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess
       bundle tape physAvail slotsAvail).post rb0 rb0 := by
@@ -426,7 +427,7 @@ private theorem mk_ok_out {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess' ∗
       PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np' tp' ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
     (handshakeInitiateSpec m hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
       dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess
       bundle tape physAvail slotsAvail).post rb0 rb0 := by
@@ -546,7 +547,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         ptsToU32 rb0.sp dqSp 0#32 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa1 sa1 ∗
         (CliAddressOwn m.Block localPtr dqL lName lDev ∗
           DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗ CoinsState pl dqTape nextPtr tape))
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) by
@@ -595,7 +596,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗
-        CoinsState pl dqTape np1 tape1 ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        CoinsState pl dqTape np1 tape1 ∗ openatCap ∗ fsEntries dqFs entries)
       (Out := Out) (rb0 := rb0) (r5 := r5) (rem := rem) (pa2 := pa2) (sa2 := sa2)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ourIk ourIdSk baseKp bundle selfS prev curr
       hpl hctxI hm hproto hs hsp0 hf_le hrem4352 hsret_al hsret_48 hkpk_len
@@ -631,7 +632,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r7 := r7) (rem := rem) (pa3 := pa3) (sa3 := sa3)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr secBuf np1
       ourIk ourIdSk baseKp bundle selfS tape1 dh1 dh2 dh3 dh4Opt prev curr
@@ -660,7 +661,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries)
       (Out := Out) (rb0 := rb0) (r8 := r8) (rem := rem) (pa4 := pa4) (sa4 := sa4)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen np2
       ctBs rk pqrKey tape2 ourIk ourIdSk baseKp bundle selfS ck prev curr
@@ -700,7 +701,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape np3 tape3 ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        CoinsState pl dqTape np3 tape3 ∗ openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r9 := r9) (rem := rem) (pa6 := pa6) (sa6 := sa6)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen
       ctBs sendRk pqState ourIk ourIdSk baseKp sendKp bundle selfS ck sendCk

@@ -324,22 +324,6 @@ theorem sigKeyInd1KeyKindAtomicProgH_finish_primQueries :
   exact Nat.le_trans (mapComp_queries_le tlSigDdhKeyInd lcPrimW lcZeroWS chalIfacePrimQueryWeight
       tlSigDdhKeyInd_primW _) (Nat.le_of_eq rfl)
 
-/-- Syntactic `primQueryBudget` total for the hoisted `sig` program. -/
-theorem sigKeyInd1KeyKindAtomicProgH_q_prim (S : Setup) (b : QueryBudget) :
-    (sigKeyInd1KeyKindAtomicProgH S b).totalQueries
-      chalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤ primQueryBudget S b := by
-  have hH := sig1KeyKindHandleCH_primQueries_le S b
-  have hI := sigKeyInd1KeyKindAtomicProgH_init_primQueries S b
-  have hF := sigKeyInd1KeyKindAtomicProgH_finish_primQueries
-  have hMul := Nat.mul_le_mul_left b.q_total hH
-  have hTot : (sigKeyInd1KeyKindAtomicProgH S b).totalQueries chalIfacePrimQueryWeight samplerZeroQueryWeight
-      b.q_total ≤
-      b.q_total * (160 + 76 * S.N_dh + 16 * S.N_sess_tot) := by
-    dsimp only [CostedReduction.totalQueries, sigKeyInd1KeyKindAtomicProgH]
-    omega
-  unfold primQueryBudget
-  nlinarith
-
 theorem sigKeyInd1KeyKindAtomicProgH_primBounded_split (S : Setup) (b : QueryBudget) (q m : Nat)
     (A : Unit → OracleComp (unifSpec + keyIndSpec S) Bool)
     (hA : ∀ a, (A a).IsQueryBoundP (isGameQuery (G := keyIndSpec S)) q)

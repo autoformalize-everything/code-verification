@@ -53,14 +53,8 @@ open LibsignalBinary.Generated.Crypto (
   rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom
   rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom
   lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom
-  sha2_cst16_off100Atom
-  sha2_cst16_off110Atom
-  sha2_cst16_off120Atom
-  sha2_cst16_off130Atom
-  sha2_cst16_off140Atom
-  sha2_cst16_off150Atom
-  sha2_cst16_off160Atom
-  sha2_cst16_off170Atom
+  sha2_cst16_off100Atom sha2_cst16_off110Atom sha2_cst16_off120Atom sha2_cst16_off130Atom
+  sha2_cst16_off140Atom sha2_cst16_off150Atom sha2_cst16_off160Atom sha2_cst16_off170Atom
 )
 open LibsignalBinary.Proofs.Crypto.Aes.Base (getauxvalHwcapSym)
 open LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures (hwcapCalleeSpec)
@@ -85,29 +79,20 @@ theorem Sha512HwStorageInv_of_ff (pl : LinkPlacement) :
     ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 0xff#8 ⊢
       Sha512HwStorageInv pl := by
   unfold Sha512HwStorageInv
-  refine Entails.trans ?_ (sepExists_intro
-    (fun b => ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full b ∗
-      ⌜b = 0xff#8 ∨ b = 1#8⌝) 0xff#8)
+  apply Entails.trans _ (sepExists_intro _ 0xff#8)
   exact pure_sepConj_intro_right (Or.inl rfl) Entails.rfl
 
 theorem Sha512HwStorageInv_of_one (pl : LinkPlacement) :
     ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full 1#8 ⊢
       Sha512HwStorageInv pl := by
   unfold Sha512HwStorageInv
-  refine Entails.trans ?_ (sepExists_intro
-    (fun b => ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom.id) .full b ∗
-      ⌜b = 0xff#8 ∨ b = 1#8⌝) 1#8)
+  apply Entails.trans _ (sepExists_intro _ 1#8)
   exact pure_sepConj_intro_right (Or.inr rfl) Entails.rfl
 
 theorem Sha512HwStorageInv_init (pl : LinkPlacement) :
     RWDataAtomInit rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl ⊢
-      Sha512HwStorageInv pl := by
-  have hreal := rwDataAtomInit_realizes_bytes
-    rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl
-  have hbytes : AtomSep.ObjLink.realizeRODataBytes
-      rNvNtNtCsdxtPBhYKizk_4sha26sha51210sha3_hwcap7STORAGE_0Atom pl = [0xff#8] := rfl
-  rw [hbytes] at hreal
-  exact Entails.trans hreal (Sha512HwStorageInv_of_ff pl)
+      Sha512HwStorageInv pl :=
+  Entails.trans (rwDataAtomInit_realizes_bytes _ pl) (Sha512HwStorageInv_of_ff pl)
 
 /-- Link-placement hypotheses required by `sha2::sha512::compress512`. -/
 structure Compress512Placement (pl : LinkPlacement) : Prop where
@@ -119,19 +104,14 @@ structure Compress512Placement (pl : LinkPlacement) : Prop where
   ven_tail :
     pl.veneerAt rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom.id 0x2624 = none := by decide
 
-/-- Persistent code and `.rodata` context for hardware `sha2::sha512::compress512`. -/
 @[expose] def Compress512Ctx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded rNvNtCsdxtPBhYKizk_4sha26sha51211compress512Atom pl ∗
   CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
   RODataAtomLoaded lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off100Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off110Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off120Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off130Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off140Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off150Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off160Atom pl ∗
-  RODataAtomLoaded sha2_cst16_off170Atom pl
+  RODataAtomLoaded sha2_cst16_off100Atom pl ∗ RODataAtomLoaded sha2_cst16_off110Atom pl ∗
+  RODataAtomLoaded sha2_cst16_off120Atom pl ∗ RODataAtomLoaded sha2_cst16_off130Atom pl ∗
+  RODataAtomLoaded sha2_cst16_off140Atom pl ∗ RODataAtomLoaded sha2_cst16_off150Atom pl ∗
+  RODataAtomLoaded sha2_cst16_off160Atom pl ∗ RODataAtomLoaded sha2_cst16_off170Atom pl
 
 instance instSepPersistentCompress512Ctx (pl : LinkPlacement) :
     SepPersistent (Compress512Ctx pl) := by
@@ -256,10 +236,9 @@ theorem compress512_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       Sha512HwStorageInv pl ∗ hwcapInv, rfl, ?_, fun rv => ?_⟩
     · ir_abi_simp; refine Entails.trans (Entails.trans hP (AtomSep.sepConj_mono_left _ (Sha512HwStorageInv_of_one pl))) ?_
       dsimp only [aarch64Sha3CompressSpec, sha512StateAt]; rw [sha512StateBytes_eq_sha512StateBytesLE]
-      exact Entails.trans (AtomSep.pure_sepConj_intro_left
-        (And.intro (rfl : a0 = a0) (And.intro (rfl : a1 = a1)
-          (And.intro (rfl : BitVec.ofNat 64 nBlocks = BitVec.ofNat 64 nBlocks) hblk_len)))
-        Entails.rfl) (by sep_perm)
+      have hp : a0 = a0 ∧ a1 = a1 ∧ BitVec.ofNat 64 nBlocks = BitVec.ofNat 64 nBlocks ∧
+          blocksBytes.length = 128 * nBlocks := ⟨rfl, rfl, rfl, hblk_len⟩
+      exact Entails.trans (AtomSep.pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
     · cases rv with
       | nil =>
         ir_abi_simp; dsimp only [compress512HwSpec, aarch64Sha3CompressSpec, sha512StateAt]
@@ -298,15 +277,13 @@ theorem compress512_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
     AbiCallOk onExit (pl.symAddr compress512Sym) ctx
       (compress512Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks) := by
-  rw [hpl.sym_compress512]
-  have hok := compress512_hw_atom_ok hpl hctx hhw_bit hhwcap
+  rw [hpl.sym_compress512,
+    (by unfold compress512Spec compress512HwSpec; congr 1
+        · funext rb; sep_perm
+        · funext rb rb'; sep_perm :
+      compress512Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks =
+        compress512HwSpec pl 32 emp statePtr blocksPtr dqBlk initState blocksBytes nBlocks)]
+  exact compress512_hw_atom_ok hpl hctx hhw_bit hhwcap
     statePtr blocksPtr dqBlk initState blocksBytes nBlocks
-  have hspec : compress512HwSpec pl 32 emp statePtr blocksPtr dqBlk initState blocksBytes nBlocks =
-      compress512Spec pl statePtr blocksPtr dqBlk initState blocksBytes nBlocks := by
-    unfold compress512HwSpec compress512Spec
-    congr 1
-    · funext rb; sep_perm
-    · funext rb rb'; sep_perm
-  rwa [hspec] at hok
 
 end LibsignalBinary.Proofs.Crypto.Sha2.Compress512

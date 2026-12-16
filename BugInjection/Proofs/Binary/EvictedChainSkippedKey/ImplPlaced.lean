@@ -12,7 +12,6 @@ module
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import BugInjection.Mutants.Synthetic.Bug08.Witness
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
-public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecDirect
 public import GeneratedLean.BugInjectionMutant
 public import GeneratedLean.BugInjectionMutantImage
@@ -43,8 +42,7 @@ open Symbolic.BugInjection.Proofs.Common.KeygenImplHalf (
   cliEventKgListEq_eq eventsOfTraceStepsFastKg impl_half_keygen_of_steps initTurnStateKg
   isNotInvertEventKg runTurnStatesKg stepTurnStateKg
 )
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullValidElf)
+open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced ElfFullValidElf)
 open Symbolic.BugInjection.Disproofs.Impl.EvictedChainSkippedKey.Files (
   evFastKgInpA evKgFilesA evFastKgInpB evKgFilesB
   evFastInp0 evFiles0 evFastInp1 evFiles1 evFastOut1

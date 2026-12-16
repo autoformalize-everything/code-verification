@@ -17,7 +17,6 @@
 //! - automatic `<fn>High_eq_pure` equivalence theorems bridging directly to `<fn>Pure` /
 //!   `<fn>PureFuel` via `vdec_fuse` and `VDec.High.Control`.
 
-use crate::atoms::RodataStore;
 use crate::coalesce::{
     self, CoalesceConfig, CoalesceMode, CoalesceStep, CoalescedWrite, PendingStore, StoreBase,
     StoreVal,
@@ -25,15 +24,10 @@ use crate::coalesce::{
 use crate::decode::{CondCode, MemWidth};
 use crate::dwarf_hints::DwarfHints;
 use crate::emit::{fmt_atomic_op, fmt_cond, fmt_int, fmt_mem_width};
-use crate::fn_lift::CallSig;
 use crate::lens_emit::{self, FieldMatch};
 use crate::lift::{BasicBlock, Cond, IrFn, Op, ParamTy, PureOp, Term};
-use crate::nat_loops::{self, NatLoopEmitConfig, NatLoopEmitMode};
 use crate::norm;
 use crate::pure_emit::switch_unique_targets;
-use crate::rodata_inline::{
-    self, ResolvedRodataLoad, RodataAddrOrigin, RodataContext, RodataPlan, ScaledIndex,
-};
 use anyhow::{Result, bail};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write;
@@ -43,30 +37,17 @@ use std::fmt::Write;
 pub struct HighEmitOptions<'a> {
     pub hints: &'a DwarfHints,
     pub emit_lenses: bool,
-    pub rodata: Option<(&'a RodataStore, &'a [CallSig])>,
     /// When true, emit clean typed `VDec.Extract.doCall{0,1,2}` calls without `ops.drop`
     /// fallback arms on all `MonadicHigh` blocks and prove `<fn>MonadicHigh_eval_refines`
     /// (`VDec.Extract.MProgTypedRefines`) instead of `<fn>MonadicHigh_eval_eq`.
     pub typed_calls: bool,
 }
 
-/// Return any optional `ProofLib.VDec.High.*` modules required by the features that actually
-/// fired in `emitted_high` (`Rodata`, `NatLoops`, `StoreCoalesce`).
+/// Return any optional `ProofLib.VDec.High.*` / `Extract.*` / `Transfer.*` modules required by the
+/// features that actually fired in `emitted_high` (`StoreCoalesce`, `MonadicRefines`, `LoopCtx`,
+/// `CallLoop`).
 pub fn required_high_imports(emitted_high: &str) -> Vec<&'static str> {
     let mut imps = Vec::new();
-    if emitted_high.contains("VDec.High.RodataTablesOk")
-        || emitted_high.contains("VDec.High.roTableLookup")
-        || emitted_high.contains("vdec_rodata")
-    {
-        imps.push("ProofLib.VDec.High.Rodata");
-    }
-    if emitted_high.contains("VDec.High.forRange")
-        || emitted_high.contains("VDec.High.valForLoop")
-        || emitted_high.contains("VDec.High.valFind")
-        || emitted_high.contains("VDec.High.whileFuel_eq_forRange")
-    {
-        imps.push("ProofLib.VDec.High.NatLoops");
-    }
     if emitted_high.contains("VDec.High.SingleRegionRw")
         || emitted_high.contains("vdec_coalesce")
         || emitted_high.contains("VDec.High.writeRWRegions_coalesce_")
@@ -385,40 +366,12 @@ enum ValOrigin {
 }
 
 #[derive(Debug, Clone)]
-enum RodataIdxBound {
-    Param(usize),
-    AndRight { upper: u64 },
-    AndLeft { upper: u64 },
-    ZeroExtend { upper: u64 },
-    Ushr { upper: u64 },
-}
-
-#[derive(Debug, Clone)]
-struct TrackedScaledIndex {
-    scaled: ScaledIndex,
-    pure_idx_expr: Option<String>,
-    idx_bound: Option<RodataIdxBound>,
-    direct_shift: bool,
-}
-
-#[derive(Debug, Clone)]
-struct TrackedRodataOrigin {
-    origin: RodataAddrOrigin,
-    direct_form: bool,
-    pure_addr_expr: Option<String>,
-    pure_idx_expr: Option<String>,
-    idx_bound: Option<RodataIdxBound>,
-}
-
-#[derive(Debug, Clone)]
 struct HighVal {
     expr: String,
     ty: ParamTy,
     is_atom: bool,
     origin: ValOrigin,
     flag_def: Option<FlagProducer>,
-    rodata_origin: Option<TrackedRodataOrigin>,
-    scaled_index: Option<TrackedScaledIndex>,
 }
 
 impl HighVal {
@@ -435,8 +388,6 @@ impl HighVal {
             is_atom,
             origin,
             flag_def,
-            rodata_origin: None,
-            scaled_index: None,
         }
     }
 
@@ -447,39 +398,6 @@ impl HighVal {
             format!("({})", self.expr)
         }
     }
-
-    fn pure_val_expr_64(&self) -> Option<String> {
-        if let Some(ref si) = self.scaled_index
-            && si.scaled.elem_stride == 1
-            && si.pure_idx_expr.is_some()
-        {
-            return si.pure_idx_expr.clone();
-        }
-        match &self.origin {
-            ValOrigin::Param(pi) => Some(format!("p{}", pi)),
-            ValOrigin::Const(c) => Some(format!("0x{:x}#64", *c as u64)),
-            _ => None,
-        }
-    }
-
-    fn effective_idx_bound(&self) -> Option<RodataIdxBound> {
-        if let Some(ref si) = self.scaled_index
-            && si.idx_bound.is_some()
-        {
-            return si.idx_bound.clone();
-        }
-        match &self.origin {
-            ValOrigin::Param(pi) => Some(RodataIdxBound::Param(*pi)),
-            ValOrigin::ZeroExtend {
-                from_bits,
-                to_bits: 64,
-                ..
-            } if *from_bits <= 16 => Some(RodataIdxBound::ZeroExtend {
-                upper: 1u64 << (*from_bits as u32),
-            }),
-            _ => None,
-        }
-    }
 }
 
 struct PureEvalResult {
@@ -488,8 +406,6 @@ struct PureEvalResult {
     is_atom: bool,
     origin: ValOrigin,
     flag_def: Option<FlagProducer>,
-    rodata_origin: Option<TrackedRodataOrigin>,
-    scaled_index: Option<TrackedScaledIndex>,
 }
 
 impl PureEvalResult {
@@ -506,8 +422,6 @@ impl PureEvalResult {
             is_atom,
             origin,
             flag_def,
-            rodata_origin: None,
-            scaled_index: None,
         }
     }
 }
@@ -1382,14 +1296,8 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
         Ok(format!("Arm64.ConditionHolds {} {}", fmt_cond(cc), coerce_as_flags(v)))
     };
 
-    let preserve_64 = |v: &HighVal| PureEvalResult {
-        ty: ParamTy::I64,
-        expr: coerce_as64(v),
-        is_atom: v.is_atom,
-        origin: v.origin.clone(),
-        flag_def: None,
-        rodata_origin: v.rodata_origin.clone(),
-        scaled_index: v.scaled_index.clone(),
+    let preserve_64 = |v: &HighVal| {
+        PureEvalResult::new(ParamTy::I64, coerce_as64(v), v.is_atom, v.origin.clone(), None)
     };
     let preserve_32 = |v: &HighVal| {
         PureEvalResult::new(ParamTy::I32, coerce_as32(v), v.is_atom, v.origin.clone(), None)
@@ -1399,21 +1307,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
         PureOp::SymAddr(sym, off) => {
             expect_args(op, args, 0)?;
             let addr_expr = format!("symAddr {} + BitVec.ofInt 64 {}", sym, fmt_int(off));
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr: addr_expr.clone(),
-                is_atom: false,
-                origin: ValOrigin::Other,
-                flag_def: None,
-                rodata_origin: Some(TrackedRodataOrigin {
-                    origin: RodataAddrOrigin::sym_const(sym, off),
-                    direct_form: true,
-                    pure_addr_expr: Some(addr_expr),
-                    pure_idx_expr: None,
-                    idx_bound: None,
-                }),
-                scaled_index: None,
-            });
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                addr_expr,
+                false,
+                ValOrigin::Other,
+                None,
+            ));
         }
         PureOp::Add64 => {
             let a = expect_args(op, args, 2)?;
@@ -1491,141 +1391,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                 },
                 _ => ValOrigin::Other,
             };
-            let lhs_const = const_u64_masked(&v0.origin, 64).map(|c| c as i64);
-            let rhs_const = const_u64_masked(&v1.origin, 64).map(|c| c as i64);
-            let lhs_idx = v0.scaled_index.clone().or_else(|| {
-                if v0.rodata_origin.is_none() && lhs_const.is_none() {
-                    Some(TrackedScaledIndex {
-                        scaled: ScaledIndex::unscaled(coerce_as64(v0), 64),
-                        pure_idx_expr: v0.pure_val_expr_64(),
-                        idx_bound: v0.effective_idx_bound(),
-                        direct_shift: true,
-                    })
-                } else {
-                    None
-                }
-            });
-            let rhs_idx = v1.scaled_index.clone().or_else(|| {
-                if v1.rodata_origin.is_none() && rhs_const.is_none() {
-                    Some(TrackedScaledIndex {
-                        scaled: ScaledIndex::unscaled(coerce_as64(v1), 64),
-                        pure_idx_expr: v1.pure_val_expr_64(),
-                        idx_bound: v1.effective_idx_bound(),
-                        direct_shift: true,
-                    })
-                } else {
-                    None
-                }
-            });
-            let rodata_origin = RodataAddrOrigin::combine_add(
-                v0.rodata_origin.as_ref().map(|t| &t.origin),
-                v1.rodata_origin.as_ref().map(|t| &t.origin),
-                lhs_const,
-                rhs_const,
-                lhs_idx.as_ref().map(|t| &t.scaled),
-                rhs_idx.as_ref().map(|t| &t.scaled),
-            )
-            .map(|origin| match (&v0.rodata_origin, &v1.rodata_origin) {
-                (Some(base), None) => {
-                    if let Some(delta) = rhs_const {
-                        let pure_addr = base
-                            .pure_addr_expr
-                            .as_ref()
-                            .map(|b| format!("({}) + 0x{:x}#64", b, delta as u64));
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form: false,
-                            pure_addr_expr: pure_addr,
-                            pure_idx_expr: base.pure_idx_expr.clone(),
-                            idx_bound: base.idx_bound.clone(),
-                        }
-                    } else if let Some(ref idx) = rhs_idx {
-                        let direct_form = base.direct_form
-                            && matches!(base.origin, RodataAddrOrigin::SymConst { .. })
-                            && idx.direct_shift;
-                        let pure_addr = base.pure_addr_expr.as_ref().and_then(|b| {
-                            idx.pure_idx_expr.as_ref().map(|ie| match idx.scaled.elem_stride {
-                                1 => format!("({}) + {}", b, ie),
-                                2 => format!("({}) + ({} <<< 1)", b, ie),
-                                4 => format!("({}) + ({} <<< 2)", b, ie),
-                                8 => format!("({}) + ({} <<< 3)", b, ie),
-                                _ => format!("({}) + {}", b, ie),
-                            })
-                        });
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form,
-                            pure_addr_expr: pure_addr,
-                            pure_idx_expr: idx.pure_idx_expr.clone(),
-                            idx_bound: idx.idx_bound.clone(),
-                        }
-                    } else {
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form: false,
-                            pure_addr_expr: None,
-                            pure_idx_expr: None,
-                            idx_bound: None,
-                        }
-                    }
-                }
-                (None, Some(base)) => {
-                    if let Some(delta) = lhs_const {
-                        let pure_addr = base
-                            .pure_addr_expr
-                            .as_ref()
-                            .map(|b| format!("0x{:x}#64 + ({})", delta as u64, b));
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form: false,
-                            pure_addr_expr: pure_addr,
-                            pure_idx_expr: base.pure_idx_expr.clone(),
-                            idx_bound: base.idx_bound.clone(),
-                        }
-                    } else if let Some(ref idx) = lhs_idx {
-                        let pure_addr = base.pure_addr_expr.as_ref().and_then(|b| {
-                            idx.pure_idx_expr.as_ref().map(|ie| match idx.scaled.elem_stride {
-                                1 => format!("{} + ({})", ie, b),
-                                2 => format!("({} <<< 1) + ({})", ie, b),
-                                4 => format!("({} <<< 2) + ({})", ie, b),
-                                8 => format!("({} <<< 3) + ({})", ie, b),
-                                _ => format!("{} + ({})", ie, b),
-                            })
-                        });
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form: false,
-                            pure_addr_expr: pure_addr,
-                            pure_idx_expr: idx.pure_idx_expr.clone(),
-                            idx_bound: idx.idx_bound.clone(),
-                        }
-                    } else {
-                        TrackedRodataOrigin {
-                            origin,
-                            direct_form: false,
-                            pure_addr_expr: None,
-                            pure_idx_expr: None,
-                            idx_bound: None,
-                        }
-                    }
-                }
-                _ => TrackedRodataOrigin {
-                    origin,
-                    direct_form: false,
-                    pure_addr_expr: None,
-                    pure_idx_expr: None,
-                    idx_bound: None,
-                },
-            });
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr: format!("{} + {}", coerce_as64(v0), coerce_as64(v1)),
-                is_atom: false,
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                format!("{} + {}", coerce_as64(v0), coerce_as64(v1)),
+                false,
                 origin,
-                flag_def: None,
-                rodata_origin,
-                scaled_index: None,
-            });
+                None,
+            ));
         }
         PureOp::Sub64 => {
             let a = expect_args(op, args, 2)?;
@@ -1680,31 +1452,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
             } else {
                 ValOrigin::Other
             };
-            let rodata_origin = match (&v0.rodata_origin, const_u64_masked(&v1.origin, 64)) {
-                (Some(base), Some(c)) => base.origin.sub_const(c as i64).map(|origin| {
-                    let pure_addr = base
-                        .pure_addr_expr
-                        .as_ref()
-                        .map(|b| format!("({}) - 0x{:x}#64", b, c));
-                    TrackedRodataOrigin {
-                        origin,
-                        direct_form: false,
-                        pure_addr_expr: pure_addr,
-                        pure_idx_expr: base.pure_idx_expr.clone(),
-                        idx_bound: base.idx_bound.clone(),
-                    }
-                }),
-                _ => None,
-            };
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr: format!("{} - {}", coerce_as64(v0), coerce_as64(v1)),
-                is_atom: false,
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                format!("{} - {}", coerce_as64(v0), coerce_as64(v1)),
+                false,
                 origin,
-                flag_def: None,
-                rodata_origin,
-                scaled_index: None,
-            });
+                None,
+            ));
         }
         PureOp::Add32 => {
             let a = expect_args(op, args, 2)?;
@@ -2022,39 +1776,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                     return Ok(preserve_64(v1));
                 }
             }
-            let expr = format!("{} &&& {}", coerce_as64(v0), coerce_as64(v1));
-            let scaled_index = if let Some(m) = const_u64_masked(&v1.origin, 64)
-                && m < u64::MAX
-            {
-                let pure_idx_expr = v0.pure_val_expr_64().map(|l| format!("({} &&& 0x{:x}#64)", l, m));
-                Some(TrackedScaledIndex {
-                    scaled: ScaledIndex::unscaled(expr.clone(), 64),
-                    pure_idx_expr,
-                    idx_bound: Some(RodataIdxBound::AndRight { upper: m + 1 }),
-                    direct_shift: true,
-                })
-            } else if let Some(m) = const_u64_masked(&v0.origin, 64)
-                && m < u64::MAX
-            {
-                let pure_idx_expr = v1.pure_val_expr_64().map(|r| format!("(0x{:x}#64 &&& {})", m, r));
-                Some(TrackedScaledIndex {
-                    scaled: ScaledIndex::unscaled(expr.clone(), 64),
-                    pure_idx_expr,
-                    idx_bound: Some(RodataIdxBound::AndLeft { upper: m + 1 }),
-                    direct_shift: true,
-                })
-            } else {
-                None
-            };
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr,
-                is_atom: false,
-                origin: ValOrigin::Other,
-                flag_def: None,
-                rodata_origin: None,
-                scaled_index,
-            });
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                format!("{} &&& {}", coerce_as64(v0), coerce_as64(v1)),
+                false,
+                ValOrigin::Other,
+                None,
+            ));
         }
         PureOp::And32 => {
             let a = expect_args(op, args, 2)?;
@@ -2189,39 +1917,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
             if shift == 0 {
                 return Ok(preserve_64(v0));
             }
-            let scaled_index = if shift <= 3 {
-                v0.scaled_index
-                    .as_ref()
-                    .and_then(|si| {
-                        si.scaled.with_shift(shift).map(|scaled| TrackedScaledIndex {
-                            scaled,
-                            pure_idx_expr: si.pure_idx_expr.clone(),
-                            idx_bound: si.idx_bound.clone(),
-                            direct_shift: si.direct_shift && si.scaled.elem_stride == 1,
-                        })
-                    })
-                    .or_else(|| {
-                        ScaledIndex::from_shift_const(coerce_as64(v0), 64, shift).map(|scaled| {
-                            TrackedScaledIndex {
-                                scaled,
-                                pure_idx_expr: v0.pure_val_expr_64(),
-                                idx_bound: v0.effective_idx_bound(),
-                                direct_shift: true,
-                            }
-                        })
-                    })
-            } else {
-                None
-            };
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr: format!("{} <<< {}", coerce_as64(v0), shift),
-                is_atom: false,
-                origin: ValOrigin::Other,
-                flag_def: None,
-                rodata_origin: None,
-                scaled_index,
-            });
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                format!("{} <<< {}", coerce_as64(v0), shift),
+                false,
+                ValOrigin::Other,
+                None,
+            ));
         }
         PureOp::Lsr64Imm(n) => {
             let a = expect_args(op, args, 1)?;
@@ -2230,29 +1932,13 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
             if shift == 0 {
                 return Ok(preserve_64(v0));
             }
-            let expr = format!("{} >>> {}", coerce_as64(v0), shift);
-            let scaled_index = if shift >= 48 {
-                let pure_idx_expr = v0.pure_val_expr_64().map(|l| format!("({} >>> {})", l, shift));
-                Some(TrackedScaledIndex {
-                    scaled: ScaledIndex::unscaled(expr.clone(), 64),
-                    pure_idx_expr,
-                    idx_bound: Some(RodataIdxBound::Ushr {
-                        upper: 1u64 << (64 - shift),
-                    }),
-                    direct_shift: true,
-                })
-            } else {
-                None
-            };
-            return Ok(PureEvalResult {
-                ty: ParamTy::I64,
-                expr,
-                is_atom: false,
-                origin: ValOrigin::Other,
-                flag_def: None,
-                rodata_origin: None,
-                scaled_index,
-            });
+            return Ok(PureEvalResult::new(
+                ParamTy::I64,
+                format!("{} >>> {}", coerce_as64(v0), shift),
+                false,
+                ValOrigin::Other,
+                None,
+            ));
         }
         PureOp::Asr64Imm(n) => {
             let a = expect_args(op, args, 1)?;
@@ -2323,39 +2009,6 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                 if shift == 0 {
                     return Ok(preserve_64(v0));
                 }
-                let scaled_index = if shift <= 3 {
-                    v0.scaled_index
-                        .as_ref()
-                        .and_then(|si| {
-                            si.scaled.with_shift(shift).map(|scaled| TrackedScaledIndex {
-                                scaled,
-                                pure_idx_expr: si.pure_idx_expr.clone(),
-                                idx_bound: si.idx_bound.clone(),
-                                direct_shift: false,
-                            })
-                        })
-                        .or_else(|| {
-                            ScaledIndex::from_shift_const(coerce_as64(v0), 64, shift).map(
-                                |scaled| TrackedScaledIndex {
-                                    scaled,
-                                    pure_idx_expr: v0.pure_val_expr_64(),
-                                    idx_bound: v0.effective_idx_bound(),
-                                    direct_shift: false,
-                                },
-                            )
-                        })
-                } else {
-                    None
-                };
-                return Ok(PureEvalResult {
-                    ty: ParamTy::I64,
-                    expr: format!("{} <<< ({}.toNat % 64)", coerce_as64(v0), coerce_as64(v1)),
-                    is_atom: false,
-                    origin: ValOrigin::Other,
-                    flag_def: None,
-                    rodata_origin: None,
-                    scaled_index,
-                });
             }
             return Ok(PureEvalResult::new(
                 ParamTy::I64,
@@ -4304,42 +3957,12 @@ fn block_uses_sym(blk: &BasicBlock, live: &[bool]) -> bool {
     false
 }
 
-#[derive(Debug, Clone)]
-enum TableBoundProof {
-    Static(&'static str),
-    Param { bnd_idx: usize },
-}
-
-#[derive(Debug, Clone)]
-enum RodataBlockUse {
-    Scalar {
-        req_idx: usize,
-        width: MemWidth,
-        direct_sym: bool,
-        pure_addr_expr: Option<String>,
-    },
-    Table {
-        req_idx: usize,
-        table_def: String,
-        width: MemWidth,
-        pure_idx_expr: String,
-        direct_form: bool,
-        pure_addr_expr: Option<String>,
-        bound_proof: TableBoundProof,
-    },
-}
-
 #[derive(Debug, Clone, Default)]
 struct BlockEmitStats {
     used_lenses: Vec<UsedLens>,
-    used_rodata: bool,
     used_coalesce: bool,
     emitted_binds: usize,
     allow_coalesce: bool,
-    allow_param_table_bounds: bool,
-    rodata_uses: Vec<RodataBlockUse>,
-    /// Deduplicated `(param_idx, table_def)` bounds hypotheses needed by this block's theorem.
-    rodata_param_bounds: Vec<(usize, String)>,
 }
 
 fn high_val_to_store_val(v: &HighVal, width: MemWidth) -> StoreVal {
@@ -4380,12 +4003,11 @@ fn is_strictly_adjacent_ascending(
 }
 
 /// Emit the body ops of a block into `out` with `indent`, populating `env` and recording any
-/// `FieldLens`, `.rodata` inlining, and store-coalescing rewrites applied.
+/// `FieldLens` and store-coalescing rewrites applied.
 #[allow(clippy::too_many_arguments)]
 fn emit_high_block_ops(
     out: &mut String,
     indent: &str,
-    fn_name: &str,
     blk: &BasicBlock,
     analysis: &BlockAnalysis,
     env: &mut Vec<HighVal>,
@@ -4393,7 +4015,6 @@ fn emit_high_block_ops(
     ro_name: &str,
     opts: &HighEmitOptions<'_>,
     blk_param_structs: &BTreeMap<usize, String>,
-    mut rodata_plan: Option<&mut RodataPlan>,
     stats: &mut BlockEmitStats,
 ) -> Result<()> {
     let resolve_lens = |cur_env: &[HighVal], addr_v: &HighVal, width: MemWidth| -> Option<(String, FieldMatch)> {
@@ -4439,8 +4060,6 @@ fn emit_high_block_ops(
                                 is_atom: true,
                                 origin: res.origin,
                                 flag_def: res.flag_def,
-                                rodata_origin: res.rodata_origin,
-                                scaled_index: res.scaled_index,
                             });
                         } else {
                             sim_env.push(HighVal {
@@ -4449,8 +4068,6 @@ fn emit_high_block_ops(
                                 is_atom: true,
                                 origin: res.origin,
                                 flag_def: res.flag_def,
-                                rodata_origin: res.rodata_origin,
-                                scaled_index: res.scaled_index,
                             });
                         }
                     } else {
@@ -4650,8 +4267,6 @@ fn emit_high_block_ops(
                         is_atom: res.is_atom,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 } else if res.is_atom {
                     // Inline trivial constants, parameter copies, and folded cast identities directly.
@@ -4661,8 +4276,6 @@ fn emit_high_block_ops(
                         is_atom: true,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 } else {
                     let vname = format!("v{}", id);
@@ -4674,8 +4287,6 @@ fn emit_high_block_ops(
                         is_atom: true,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 }
             }
@@ -4688,153 +4299,6 @@ fn emit_high_block_ops(
                 let id = env.len();
                 let addr_v = lookup_high(env, *addr)?.clone();
                 let addr_expr = coerce_as64(&addr_v);
-                if !is_state
-                    && let (Some((store, sigs)), Some(tracked)) = (opts.rodata, &addr_v.rodata_origin)
-                    && let Some(resolved) = RodataContext::new(store, sigs)
-                        .resolve_origin_load(&tracked.origin, *width, *signed, *out64, None)
-                {
-                    let ty = if *out64 { ParamTy::I64 } else { ParamTy::I32 };
-                    match resolved {
-                        ResolvedRodataLoad::Scalar(scalar) => {
-                            if tracked.direct_form || tracked.pure_addr_expr.is_some() {
-                                let req_idx = if let Some(plan) = rodata_plan.as_deref_mut() {
-                                    plan.record_scalar(&scalar)
-                                } else {
-                                    0
-                                };
-                                stats.used_rodata = true;
-                                stats.rodata_uses.push(RodataBlockUse::Scalar {
-                                    req_idx,
-                                    width: scalar.width,
-                                    direct_sym: tracked.direct_form,
-                                    pure_addr_expr: tracked.pure_addr_expr.clone(),
-                                });
-                                if analysis.live[id] {
-                                    env.push(HighVal::plain(
-                                        rodata_inline::emit_rodata_scalar_expr(&scalar),
-                                        ty,
-                                        true,
-                                        ValOrigin::Const(scalar.value as u128),
-                                        None,
-                                    ));
-                                } else {
-                                    env.push(HighVal::plain(
-                                        if *out64 { "0#64".into() } else { "0#32".into() },
-                                        ty,
-                                        true,
-                                        ValOrigin::Other,
-                                        None,
-                                    ));
-                                }
-                                continue;
-                            }
-                        }
-                        ResolvedRodataLoad::Table {
-                            mut table,
-                            idx_expr,
-                            ..
-                        } => {
-                            let bound_kind: Option<Result<&'static str, usize>> = match &tracked.idx_bound {
-                                Some(RodataIdxBound::AndRight { upper })
-                                    if *upper <= table.len() as u64 =>
-                                {
-                                    Some(Ok("VDec.High.rodata_idx_and_lt (by decide)"))
-                                }
-                                Some(RodataIdxBound::AndLeft { upper })
-                                    if *upper <= table.len() as u64 =>
-                                {
-                                    Some(Ok("VDec.High.rodata_idx_and_left_lt (by decide)"))
-                                }
-                                Some(RodataIdxBound::ZeroExtend { upper })
-                                    if *upper <= table.len() as u64 =>
-                                {
-                                    Some(Ok("VDec.High.rodata_idx_zeroExtend_lt (by decide)"))
-                                }
-                                Some(RodataIdxBound::Ushr { upper })
-                                    if *upper <= table.len() as u64 =>
-                                {
-                                    Some(Ok(
-                                        "VDec.High.rodata_idx_ushr_lt (by decide) (by decide)",
-                                    ))
-                                }
-                                Some(RodataIdxBound::Param(pi))
-                                    if stats.allow_param_table_bounds =>
-                                {
-                                    Some(Err(*pi))
-                                }
-                                _ => None,
-                            };
-                            if let (Some(bk), Some(pure_idx_expr)) =
-                                (bound_kind, tracked.pure_idx_expr.clone())
-                                && (tracked.direct_form || tracked.pure_addr_expr.is_some())
-                            {
-                                let (tid, req_idx) = if let Some(plan) = rodata_plan.as_deref_mut() {
-                                    plan.record_table_with_req(table.clone())
-                                } else {
-                                    (0, 0)
-                                };
-                                table.table_idx = tid;
-                                let def_name = table.def_name(fn_name);
-                                let bound_proof = match bk {
-                                    Ok(p) => TableBoundProof::Static(p),
-                                    Err(pi) => {
-                                        let bnd_idx = if let Some(pos) = stats
-                                            .rodata_param_bounds
-                                            .iter()
-                                            .position(|(p, d)| *p == pi && d == &def_name)
-                                        {
-                                            pos
-                                        } else {
-                                            let pos = stats.rodata_param_bounds.len();
-                                            stats.rodata_param_bounds.push((pi, def_name.clone()));
-                                            pos
-                                        };
-                                        TableBoundProof::Param { bnd_idx }
-                                    }
-                                };
-                                let lookup_expr = rodata_inline::emit_rodata_lookup_expr(
-                                    &def_name,
-                                    &table,
-                                    &idx_expr,
-                                );
-                                stats.used_rodata = true;
-                                stats.rodata_uses.push(RodataBlockUse::Table {
-                                    req_idx,
-                                    table_def: def_name,
-                                    width: table.width,
-                                    pure_idx_expr,
-                                    direct_form: tracked.direct_form,
-                                    pure_addr_expr: tracked.pure_addr_expr.clone(),
-                                    bound_proof,
-                                });
-                                if analysis.live[id] {
-                                    let vname = format!("v{}", id);
-                                    writeln!(out, "{}let {} ← {}", indent, vname, lookup_expr)
-                                        .unwrap();
-                                    stats.emitted_binds += 1;
-                                    env.push(HighVal::plain(
-                                        vname,
-                                        ty,
-                                        true,
-                                        ValOrigin::Other,
-                                        None,
-                                    ));
-                                } else {
-                                    writeln!(out, "{}let _ ← {}", indent, lookup_expr).unwrap();
-                                    stats.emitted_binds += 1;
-                                    env.push(HighVal::plain(
-                                        if *out64 { "0#64".into() } else { "0#32".into() },
-                                        ty,
-                                        true,
-                                        ValOrigin::Other,
-                                        None,
-                                    ));
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                }
                 if !signed {
                     if let Some((base_expr, fm)) = resolve_lens(env, &addr_v, *width) {
                         let lens = fm.lens_expr();
@@ -5233,161 +4697,71 @@ fn fmt_lens_unfold_tactic(out: &mut String, indent: &str, used_lenses: &[UsedLen
     writeln!(out, "{}simp only [{}]", indent, simp_items.join(", ")).unwrap();
 }
 
-fn fmt_rodata_rewrites(out: &mut String, indent: &str, uses: &[RodataBlockUse]) {
-    if uses.is_empty() {
-        return;
-    }
-    let mut dsimp_hyps = Vec::new();
-    let mut simp_hyps = Vec::new();
-    for (ui, u) in uses.iter().enumerate() {
-        match u {
-            RodataBlockUse::Scalar {
-                req_idx,
-                width,
-                direct_sym,
-                pure_addr_expr,
-            } => {
-                let w_ctor = match width {
-                    MemWidth::B8 => ".B8",
-                    MemWidth::H16 => ".H16",
-                    MemWidth::W32 => ".W32",
-                    MemWidth::X64 => ".X64",
-                };
-                let hname = format!("hro_r{}", ui);
-                if *direct_sym {
-                    writeln!(
-                        out,
-                        "{}have {} := VDec.High.rodataTablesOk_readScalar_at hro {} {}",
-                        indent, hname, req_idx, w_ctor
-                    )
-                    .unwrap();
-                } else if let Some(addr) = pure_addr_expr {
-                    writeln!(
-                        out,
-                        "{}have {} := VDec.High.rodataTablesOk_readScalar_at_addr hro {} {} ({}) (haddr := by first | rfl | (simp only [BitVec.add_assoc]; rfl) | (simp only [BitVec.add_sub_assoc]; rfl))",
-                        indent, hname, req_idx, w_ctor, addr
-                    )
-                    .unwrap();
-                }
-                dsimp_hyps.push(hname.clone());
-                simp_hyps.push(hname);
-            }
-            RodataBlockUse::Table {
-                req_idx,
-                table_def,
-                width,
-                pure_idx_expr,
-                direct_form,
-                pure_addr_expr,
-                bound_proof,
-            } => {
-                let (read_fn, read_addr_fn, lookup_fn) = match width {
-                    MemWidth::B8 => (
-                        "VDec.High.rodataTablesOk_readTable8_at",
-                        "VDec.High.rodataTablesOk_readTable8_at_addr",
-                        "VDec.High.roTableLookup8_eq_some",
-                    ),
-                    MemWidth::H16 => (
-                        "VDec.High.rodataTablesOk_readTable16_shl_at",
-                        "VDec.High.rodataTablesOk_readTable16_shl_at_addr",
-                        "VDec.High.roTableLookup16_eq_some",
-                    ),
-                    MemWidth::W32 => (
-                        "VDec.High.rodataTablesOk_readTable32_shl_at",
-                        "VDec.High.rodataTablesOk_readTable32_shl_at_addr",
-                        "VDec.High.roTableLookup32_eq_some",
-                    ),
-                    MemWidth::X64 => (
-                        "VDec.High.rodataTablesOk_readTable64_shl_at",
-                        "VDec.High.rodataTablesOk_readTable64_shl_at_addr",
-                        "VDec.High.roTableLookup64_eq_some",
-                    ),
-                };
-                let hlt_expr = match bound_proof {
-                    TableBoundProof::Static(p) => (*p).to_string(),
-                    TableBoundProof::Param { bnd_idx, .. } => format!("hro_bnd_{}", bnd_idx),
-                };
-                let hr = format!("hro_r{}", ui);
-                let hl = format!("hro_l{}", ui);
-                if *direct_form {
-                    writeln!(
-                        out,
-                        "{}have {} := {} hro {} {} ({}) (hlt := {})",
-                        indent, hr, read_fn, req_idx, table_def, pure_idx_expr, hlt_expr
-                    )
-                    .unwrap();
-                } else if let Some(addr) = pure_addr_expr {
-                    writeln!(
-                        out,
-                        "{}have {} := {} hro {} {} ({}) ({}) (hlt := {}) (haddr := by first | rfl | (simp only [BitVec.add_assoc]; rfl) | (rw [BitVec.add_comm]; simp only [BitVec.add_assoc]; rfl))",
-                        indent, hr, read_addr_fn, req_idx, table_def, pure_idx_expr, addr, hlt_expr
-                    )
-                    .unwrap();
-                }
-                writeln!(
-                    out,
-                    "{}have {} := {} (tbl := {}) (idx := {}) ({})",
-                    indent, hl, lookup_fn, table_def, pure_idx_expr, hlt_expr
-                )
-                .unwrap();
-                dsimp_hyps.push(hr.clone());
-                simp_hyps.push(hr);
-                simp_hyps.push(hl);
-            }
-        }
-    }
-    if !dsimp_hyps.is_empty() {
-        writeln!(
-            out,
-            "{}dsimp only [List.getElem_cons_zero, List.getElem_cons_succ, List.take_succ_cons, List.take_zero, Arm64.MemWidth.bytes] at {}",
-            indent,
-            dsimp_hyps.join(" ")
-        )
-        .unwrap();
-    }
-    if !simp_hyps.is_empty() {
-        writeln!(
-            out,
-            "{}simp only [{}, bind, Option.bind_some, Option.map_some]",
-            indent,
-            simp_hyps.join(", ")
-        )
-        .unwrap();
-    }
-}
-
 fn fmt_high_block_eq_tactics(
     out: &mut String,
     indent: &str,
     stats: &BlockEmitStats,
     prop_ineq: bool,
+    extra_coalesce: bool,
+    succ_lemmas: &[String],
+    is_diamond: bool,
+    safe_rfl_after_succ: bool,
 ) {
     fmt_lens_unfold_tactic(out, indent, &stats.used_lenses);
-    writeln!(out, "{}try vdec_fuse", indent).unwrap();
-    writeln!(out, "{}try vdec_norm", indent).unwrap();
-    writeln!(out, "{}try vdec_fuse", indent).unwrap();
-    writeln!(out, "{}try simp only [decide_eq_true_eq]", indent).unwrap();
-    writeln!(out, "{}try simp only [BitVec.reduceAdd]", indent).unwrap();
-    if stats.used_rodata {
-        fmt_rodata_rewrites(out, indent, &stats.rodata_uses);
-        writeln!(out, "{}try vdec_rodata", indent).unwrap();
-    }
-    if stats.used_coalesce {
-        writeln!(out, "{}try vdec_coalesce", indent).unwrap();
+    let mut steps: Vec<String> = vec![
+        "(try vdec_fuse)".to_string(),
+        "(try vdec_norm)".to_string(),
+        "(try vdec_fuse)".to_string(),
+        "(try simp only [decide_eq_true_eq])".to_string(),
+        "(try simp only [BitVec.reduceAdd])".to_string(),
+    ];
+    if stats.used_coalesce || extra_coalesce {
+        steps.push("(try vdec_coalesce)".to_string());
     }
     if prop_ineq {
-        writeln!(out, "{}try simp only [decide_eq_true_eq]", indent).unwrap();
-        writeln!(out, "{}try simp only [BitVec.reduceAdd]", indent).unwrap();
+        steps.push("(try simp only [decide_eq_true_eq])".to_string());
+        steps.push("(try simp only [BitVec.reduceAdd])".to_string());
+        steps.push("(try (have hadd_le_out : ∀ {w : Nat} (x k c2 : BitVec w), (-k).toNat + c2.toNat < 2 ^ w → (c2 ≤ x + k ↔ x < -k ∨ -k + c2 ≤ x) := (fun x k c2 h => by rw [show x + k = x - (-k) from by rw [BitVec.sub_eq_add_neg, BitVec.neg_neg]]; exact VDec.High.ule_sub_iff_outside x (-k) c2 h); simp (discharger := decide) only [hadd_le_out]; try simp only [BitVec.reduceNeg, BitVec.reduceAdd]))".to_string());
+        steps.push("(try (have hadd_lt_out : ∀ {w : Nat} (x k c2 : BitVec w), (-k).toNat + c2.toNat < 2 ^ w → (c2 < x + k ↔ x < -k ∨ -k + c2 < x) := (fun x k c2 h => by rw [show x + k = x - (-k) from by rw [BitVec.sub_eq_add_neg, BitVec.neg_neg]]; exact VDec.High.ult_sub_iff_outside x (-k) c2 h); simp (discharger := decide) only [hadd_lt_out]; try simp only [BitVec.reduceNeg, BitVec.reduceAdd]))".to_string());
+    }
+    if !succ_lemmas.is_empty() {
+        steps.push(format!("(try simp only [{}])", succ_lemmas.join(", ")));
+    }
+    if is_diamond {
+        steps.push("(split <;> simp only [*, Bool.false_eq_true, ↓reduceIte])".to_string());
+    }
+    steps.push("try rfl".to_string());
+    let fallback = steps.join(" <;> ");
+
+    if succ_lemmas.is_empty() {
+        writeln!(out, "{}first | done | with_reducible rfl | ({})", indent, fallback).unwrap();
+    } else if !is_diamond {
+        if safe_rfl_after_succ {
+            writeln!(
+                out,
+                "{}first | done | (simp only [{}] <;> with_reducible rfl) | ({})",
+                indent,
+                succ_lemmas.join(", "),
+                fallback
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                out,
+                "{}first | done | (simp only [{}]; done) | ({})",
+                indent,
+                succ_lemmas.join(", "),
+                fallback
+            )
+            .unwrap();
+        }
+    } else {
         writeln!(
             out,
-            "{}try (have hadd_le_out : ∀ {{w : Nat}} (x k c2 : BitVec w), (-k).toNat + c2.toNat < 2 ^ w → (c2 ≤ x + k ↔ x < -k ∨ -k + c2 ≤ x) := (fun x k c2 h => by rw [show x + k = x - (-k) from by rw [BitVec.sub_eq_add_neg, BitVec.neg_neg]]; exact VDec.High.ule_sub_iff_outside x (-k) c2 h); simp (discharger := decide) only [hadd_le_out]; try simp only [BitVec.reduceNeg, BitVec.reduceAdd])",
-            indent
-        )
-        .unwrap();
-        writeln!(
-            out,
-            "{}try (have hadd_lt_out : ∀ {{w : Nat}} (x k c2 : BitVec w), (-k).toNat + c2.toNat < 2 ^ w → (c2 < x + k ↔ x < -k ∨ -k + c2 < x) := (fun x k c2 h => by rw [show x + k = x - (-k) from by rw [BitVec.sub_eq_add_neg, BitVec.neg_neg]]; exact VDec.High.ult_sub_iff_outside x (-k) c2 h); simp (discharger := decide) only [hadd_lt_out]; try simp only [BitVec.reduceNeg, BitVec.reduceAdd])",
-            indent
+            "{}first | done | (simp only [{}]; done) | ({})",
+            indent,
+            succ_lemmas.join(", "),
+            fallback
         )
         .unwrap();
     }
@@ -5819,8 +5193,6 @@ fn eval_diamond_branch_expr(
             is_atom: true,
             origin: v.origin.clone(),
             flag_def: v.flag_def.clone(),
-            rodata_origin: v.rodata_origin.clone(),
-            scaled_index: v.scaled_index.clone(),
         });
     }
     let analysis = analyze_block(branch_blk);
@@ -5837,8 +5209,6 @@ fn eval_diamond_branch_expr(
                 is_atom: true,
                 origin: res.origin,
                 flag_def: res.flag_def,
-                rodata_origin: res.rodata_origin,
-                scaled_index: res.scaled_index,
             });
         } else {
             let vname = format!("{}{}", prefix, id);
@@ -5849,8 +5219,6 @@ fn eval_diamond_branch_expr(
                 is_atom: true,
                 origin: res.origin,
                 flag_def: res.flag_def,
-                rodata_origin: res.rodata_origin,
-                scaled_index: res.scaled_index,
             });
         }
     }
@@ -5914,7 +5282,6 @@ fn emit_high_acyclic(
     writeln!(s, "/-! ## High-Level Fused View (`--emit-high`) -/\n").unwrap();
 
     let mut defs_buf = String::new();
-    let mut rodata_plan = RodataPlan::new();
     let mut blk_stats: Vec<BlockEmitStats> = vec![BlockEmitStats::default(); ir.blocks.len()];
     let mut blk_succs: Vec<Vec<usize>> = vec![Vec::new(); ir.blocks.len()];
     let mut blk_prop_ineq: Vec<bool> = vec![false; ir.blocks.len()];
@@ -5949,13 +5316,11 @@ fn emit_high_acyclic(
         let mut ops_buf = String::new();
         let mut stats = BlockEmitStats {
             allow_coalesce: is_state,
-            allow_param_table_bounds: bi == ir.entry,
             ..Default::default()
         };
         emit_high_block_ops(
             &mut ops_buf,
             "  ",
-            fn_name,
             blk,
             &analysis,
             &mut env,
@@ -5963,7 +5328,6 @@ fn emit_high_acyclic(
             ro_name,
             opts,
             &per_blk_structs[bi],
-            Some(&mut rodata_plan),
             &mut stats,
         )?;
         blk_stats[bi] = stats;
@@ -6192,10 +5556,6 @@ fn emit_high_acyclic(
         writeln!(defs_buf).unwrap();
     }
 
-    if !rodata_plan.tables.is_empty() {
-        s.push_str(&rodata_plan.emit_table_defs(fn_name));
-        s.push('\n');
-    }
     s.push_str(&defs_buf);
 
     // Top-level `<fn>High` with DWARF / CLI parameter names.
@@ -6240,20 +5600,7 @@ fn emit_high_acyclic(
         writeln!(s, "  {}HighBlk{} {}\n", fn_name, ir.entry, top_args.join(" ")).unwrap();
     }
 
-    let rodata_req_prop = rodata_plan.emit_req_prop("symAddr", ro_name);
     let any_coalesce = is_state && blk_stats.iter().any(|st| st.used_coalesce);
-    let mut ctx_thm_args = Vec::new();
-    if is_state {
-        if plan.uses_sym {
-            ctx_thm_args.push("symAddr".to_string());
-        }
-        if plan.uses_mem {
-            ctx_thm_args.push("ro".to_string());
-        }
-    } else if is_monadic {
-        ctx_thm_args.push("symAddr".to_string());
-        ctx_thm_args.push("mem".to_string());
-    }
 
     // Per-block equivalence lemmas `<fn>HighBlk<bi>_eq_pure` in reverse topological order.
     for &bi in &plan.rev_topo {
@@ -6275,19 +5622,10 @@ fn emit_high_acyclic(
             call_args.push("symAddr".to_string());
             call_args.push("mem".to_string());
         }
-        if let Some(ref req) = rodata_req_prop {
-            binders.push(format!("(hro : {})", req));
-        }
         for (pi, &ty) in blk.params.iter().enumerate() {
             let nm = format!("p{}", pi);
             binders.push(format!("({} : {})", nm, lean_ty(ty)));
             call_args.push(nm);
-        }
-        for (bnd_idx, (pi, tbl_def)) in blk_stats[bi].rodata_param_bounds.iter().enumerate() {
-            binders.push(format!(
-                "(hro_bnd_{} : p{}.toNat < {}.length)",
-                bnd_idx, pi, tbl_def
-            ));
         }
         if is_state {
             binders.push("(rw : List RWRegion)".to_string());
@@ -6332,29 +5670,21 @@ fn emit_high_acyclic(
             writeln!(s, "  dsimp only [{}HighBlk{}, {}PureBlk{}]", fn_name, bi, fn_name, bi)
                 .unwrap();
         }
-        fmt_high_block_eq_tactics(&mut s, "  ", &blk_stats[bi], blk_prop_ineq[bi]);
-        if any_coalesce && !blk_stats[bi].used_coalesce {
-            writeln!(s, "  try vdec_coalesce").unwrap();
-        }
-        if !blk_succs[bi].is_empty() {
-            let succ_lemmas: Vec<String> = blk_succs[bi]
-                .iter()
-                .map(|&succ| {
-                    if rodata_req_prop.is_some() {
-                        let mut app = ctx_thm_args.clone();
-                        app.push("hro".to_string());
-                        format!("{}HighBlk{}_eq_pure {}", fn_name, succ, app.join(" "))
-                    } else {
-                        format!("{}HighBlk{}_eq_pure", fn_name, succ)
-                    }
-                })
-                .collect();
-            writeln!(s, "  simp only [{}]", succ_lemmas.join(", ")).unwrap();
-        }
-        if blk_diamond[bi].is_some() {
-            writeln!(s, "  split <;> simp only [*, Bool.false_eq_true, ↓reduceIte]").unwrap();
-        }
-        writeln!(s, "  try rfl\n").unwrap();
+        let succ_lemmas: Vec<String> = blk_succs[bi]
+            .iter()
+            .map(|&succ| format!("{}HighBlk{}_eq_pure", fn_name, succ))
+            .collect();
+        fmt_high_block_eq_tactics(
+            &mut s,
+            "  ",
+            &blk_stats[bi],
+            blk_prop_ineq[bi],
+            any_coalesce && !blk_stats[bi].used_coalesce,
+            &succ_lemmas,
+            blk_diamond[bi].is_some(),
+            false,
+        );
+        writeln!(s).unwrap();
     }
 
     // Top-level `<fn>High_eq_pure`.
@@ -6370,30 +5700,10 @@ fn emit_high_acyclic(
         format!("{}Pure {}", fn_name, args_str)
     };
     let mut top_thm_binders = top_binders.clone();
-    if let Some(ref req) = rodata_req_prop {
-        top_thm_binders.push(format!("(hro : {})", req));
-    }
-    for (bnd_idx, (pi, tbl_def)) in blk_stats[ir.entry].rodata_param_bounds.iter().enumerate() {
-        top_thm_binders.push(format!(
-            "(hro_bnd_{} : {}.toNat < {}.length)",
-            bnd_idx, param_names[*pi], tbl_def
-        ));
-    }
     if any_coalesce {
         top_thm_binders.push("(hcoal : VDec.High.SingleRegionRw rw)".to_string());
     }
-    let mut entry_thm_args = Vec::new();
-    let n_ctx = ctx_thm_args.len();
-    entry_thm_args.extend(top_args[..n_ctx].iter().cloned());
-    if rodata_req_prop.is_some() {
-        entry_thm_args.push("hro".to_string());
-    }
-    let n_params = ir.params.len();
-    entry_thm_args.extend(top_args[n_ctx..n_ctx + n_params].iter().cloned());
-    for bnd_idx in 0..blk_stats[ir.entry].rodata_param_bounds.len() {
-        entry_thm_args.push(format!("hro_bnd_{}", bnd_idx));
-    }
-    entry_thm_args.extend(top_args[n_ctx + n_params..].iter().cloned());
+    let mut entry_thm_args = top_args.clone();
     if any_coalesce {
         entry_thm_args.push("hcoal".to_string());
     }
@@ -7153,7 +6463,6 @@ fn emit_natural_loop_helper(
     ro_name: &str,
     opts: &HighEmitOptions<'_>,
     per_blk_structs: &[BTreeMap<usize, String>],
-    mut rodata_plan: Option<&mut RodataPlan>,
     blk_emitted_binds: &mut [Option<usize>],
 ) -> Result<()> {
     let mut ctx_binders = Vec::new();
@@ -7214,7 +6523,6 @@ fn emit_natural_loop_helper(
             emit_high_block_ops(
                 &mut ops_buf,
                 "    ",
-                fn_name,
                 blk,
                 &analysis,
                 &mut env,
@@ -7222,7 +6530,6 @@ fn emit_natural_loop_helper(
                 ro_name,
                 opts,
                 &per_blk_structs[header],
-                rodata_plan.as_deref_mut(),
                 &mut stats,
             )?;
             let cond_bool = emit_high_cond_expr(cond, &env, true)?;
@@ -7274,20 +6581,6 @@ fn emit_natural_loop_helper(
                 step_app
             )
             .unwrap();
-
-            if let Some(info) = nat_loops::detect_counted_loop(ir, header, &[header], true) {
-                let cfg = NatLoopEmitConfig {
-                    loop_name: &loop_name,
-                    ctx_binders: &ctx_binders,
-                    ctx_args: &ctx_args,
-                    header_params: &blk.params,
-                    is_state,
-                    mode: NatLoopEmitMode::ForRange,
-                    custom_step_body: None,
-                };
-                s.push_str(&nat_loops::emit_nat_loop_defs(&info, &cfg));
-                s.push_str(&nat_loops::emit_for_range_bridge(&info, &cfg));
-            }
         }
         NaturalLoop::HeaderBody {
             header,
@@ -7323,7 +6616,6 @@ fn emit_natural_loop_helper(
             emit_high_block_ops(
                 &mut cond_body,
                 "    ",
-                fn_name,
                 hblk,
                 &h_analysis,
                 &mut h_env,
@@ -7331,7 +6623,6 @@ fn emit_natural_loop_helper(
                 ro_name,
                 opts,
                 &per_blk_structs[header],
-                rodata_plan.as_deref_mut(),
                 &mut h_stats,
             )?;
             let Term::CondBr {
@@ -7392,7 +6683,6 @@ fn emit_natural_loop_helper(
             emit_high_block_ops(
                 &mut body_body,
                 "    ",
-                fn_name,
                 hblk,
                 &h_analysis,
                 &mut h_env2,
@@ -7400,7 +6690,6 @@ fn emit_natural_loop_helper(
                 ro_name,
                 opts,
                 &per_blk_structs[header],
-                rodata_plan.as_deref_mut(),
                 &mut h_stats2,
             )?;
             let mut b_env: Vec<HighVal> = Vec::with_capacity(bblk.params.len());
@@ -7414,7 +6703,6 @@ fn emit_natural_loop_helper(
             emit_high_block_ops(
                 &mut body_body,
                 "    ",
-                fn_name,
                 bblk,
                 &b_analysis,
                 &mut b_env,
@@ -7422,7 +6710,6 @@ fn emit_natural_loop_helper(
                 ro_name,
                 opts,
                 &per_blk_structs[body],
-                rodata_plan.as_deref_mut(),
                 &mut b_stats,
             )?;
             let Term::Jump { args: back_args, .. } = &bblk.term else {
@@ -7462,20 +6749,6 @@ fn emit_natural_loop_helper(
                 cond_app, body_app
             )
             .unwrap();
-
-            if let Some(info) = nat_loops::detect_counted_loop(ir, header, &[header, body], false) {
-                let cfg = NatLoopEmitConfig {
-                    loop_name: &loop_name,
-                    ctx_binders: &ctx_binders,
-                    ctx_args: &ctx_args,
-                    header_params: &hblk.params,
-                    is_state,
-                    mode: NatLoopEmitMode::ForRange,
-                    custom_step_body: None,
-                };
-                s.push_str(&nat_loops::emit_nat_loop_defs(&info, &cfg));
-                s.push_str(&nat_loops::emit_for_range_bridge(&info, &cfg));
-            }
         }
         NaturalLoop::MultiBlock(mb) => {
             let h = mb.header;
@@ -7615,7 +6888,6 @@ fn emit_natural_loop_helper(
                 emit_high_block_ops(
                     &mut ops_buf,
                     "  ",
-                    fn_name,
                     blk,
                     &analysis,
                     &mut env,
@@ -7623,7 +6895,6 @@ fn emit_natural_loop_helper(
                     ro_name,
                     opts,
                     &per_blk_structs[bi],
-                    rodata_plan.as_deref_mut(),
                     &mut stats,
                 )?;
                 blk_emitted_binds[bi] = Some(stats.emitted_binds);
@@ -8637,46 +7908,6 @@ fn emit_multiblock_loop_eq(
     Ok(())
 }
 
-fn collect_cyclic_rodata_plan(
-    fn_name: &str,
-    ir: &IrFn,
-    is_state: bool,
-    ro_name: &str,
-    opts: &HighEmitOptions<'_>,
-    per_blk_structs: &[BTreeMap<usize, String>],
-) -> Result<RodataPlan> {
-    let mut plan = RodataPlan::new();
-    if is_state || opts.rodata.is_none() {
-        return Ok(plan);
-    }
-    for (bi, blk) in ir.blocks.iter().enumerate() {
-        let analysis = analyze_block(blk);
-        let mut env: Vec<HighVal> = blk
-            .params
-            .iter()
-            .enumerate()
-            .map(|(pi, &ty)| HighVal::plain(format!("p{}", pi), ty, true, ValOrigin::Param(pi), None))
-            .collect();
-        let mut dummy_out = String::new();
-        let mut dummy_stats = BlockEmitStats::default();
-        emit_high_block_ops(
-            &mut dummy_out,
-            "",
-            fn_name,
-            blk,
-            &analysis,
-            &mut env,
-            is_state,
-            ro_name,
-            opts,
-            &per_blk_structs[bi],
-            Some(&mut plan),
-            &mut dummy_stats,
-        )?;
-    }
-    Ok(plan)
-}
-
 fn emit_high_cyclic(
     fn_name: &str,
     ir: &IrFn,
@@ -8699,9 +7930,6 @@ fn emit_high_cyclic(
     let sccs = compute_sccs_rev_topo(ir);
     let (dom, loop_forest) = detect_natural_loop_forest(ir);
 
-    let mut rodata_plan =
-        collect_cyclic_rodata_plan(fn_name, ir, is_state, ro_name, opts, &per_blk_structs)?;
-    let rodata_req_prop = rodata_plan.emit_req_prop("symAddr", ro_name);
     let mut blk_emitted_binds: Vec<Option<usize>> = vec![None; ir.blocks.len()];
 
     let mut s = String::new();
@@ -8710,10 +7938,6 @@ fn emit_high_cyclic(
         "/-! ## High-Level Fused View & Structured Loops (`--emit-high`, Non-Mutual Per-SCC) -/\n"
     )
     .unwrap();
-    if !rodata_plan.tables.is_empty() {
-        s.push_str(&rodata_plan.emit_table_defs(fn_name));
-        s.push('\n');
-    }
 
     // 1. Emit structured loop helpers (`whileFuel` for SelfLoop / HeaderBody, `whileStepFuel` for
     //    general multi-block natural loops) from the dominator-tree loop nesting forest.
@@ -8737,7 +7961,6 @@ fn emit_high_cyclic(
                 ro_name,
                 opts,
                 &per_blk_structs,
-                Some(&mut rodata_plan),
                 &mut blk_emitted_binds,
             )?;
             if let NaturalLoop::MultiBlock(mb) = nat_loop {
@@ -8769,12 +7992,8 @@ fn emit_high_cyclic(
     } else {
         format!("{} ", ctx_args_full.join(" "))
     };
-    let mut thm_ctx_binders = ctx_binders_full.clone();
-    let mut thm_ctx_args = ctx_args_full.clone();
-    if let Some(ref req) = rodata_req_prop {
-        thm_ctx_binders.push(format!("(hro : {})", req));
-        thm_ctx_args.push("hro".to_string());
-    }
+    let thm_ctx_binders = ctx_binders_full.clone();
+    let thm_ctx_args = ctx_args_full.clone();
     let thm_ctx_bind_prefix = if thm_ctx_binders.is_empty() {
         String::new()
     } else {
@@ -8844,7 +8063,6 @@ fn emit_high_cyclic(
             emit_high_block_ops(
                 &mut ops_buf,
                 "      ",
-                fn_name,
                 blk,
                 &analysis,
                 &mut env,
@@ -8852,7 +8070,6 @@ fn emit_high_cyclic(
                 ro_name,
                 opts,
                 &per_blk_structs[bi],
-                Some(&mut rodata_plan),
                 &mut stats,
             )?;
             blk_emitted_binds[bi] = Some(stats.emitted_binds);
@@ -9024,26 +8241,21 @@ fn emit_high_cyclic(
                 fn_name, bi, fn_name, bi
             )
             .unwrap();
-            fmt_high_block_eq_tactics(&mut s, "    ", &stats, prop_ineq);
-            if !succs.is_empty() {
-                let succ_lemmas: Vec<String> = succs
-                    .iter()
-                    .map(|&tgt| {
-                        if rodata_req_prop.is_some() {
-                            format!(
-                                "{}HighFuelBlk{}_eq_pure {}",
-                                fn_name,
-                                tgt,
-                                thm_ctx_args.join(" ")
-                            )
-                        } else {
-                            format!("{}HighFuelBlk{}_eq_pure", fn_name, tgt)
-                        }
-                    })
-                    .collect();
-                writeln!(s, "    simp only [{}]", succ_lemmas.join(", ")).unwrap();
-            }
-            writeln!(s, "    try rfl\n").unwrap();
+            let succ_lemmas: Vec<String> = succs
+                .iter()
+                .map(|&tgt| format!("{}HighFuelBlk{}_eq_pure", fn_name, tgt))
+                .collect();
+            fmt_high_block_eq_tactics(
+                &mut s,
+                "    ",
+                &stats,
+                prop_ineq,
+                false,
+                &succ_lemmas,
+                false,
+                true,
+            );
+            writeln!(s).unwrap();
             continue;
         }
 
@@ -9055,7 +8267,6 @@ fn emit_high_cyclic(
             blk_scc_idx[bi] = Some((cyclic_scc_idx, is_multi));
         }
 
-        let mut scc_used_rodata: BTreeMap<usize, bool> = BTreeMap::new();
         for &bi in scc {
             let blk = &ir.blocks[bi];
             let analysis = analyze_block(blk);
@@ -9124,7 +8335,6 @@ fn emit_high_cyclic(
             emit_high_block_ops(
                 &mut ops_buf,
                 "  ",
-                fn_name,
                 blk,
                 &analysis,
                 &mut env,
@@ -9132,10 +8342,8 @@ fn emit_high_cyclic(
                 ro_name,
                 opts,
                 &per_blk_structs[bi],
-                Some(&mut rodata_plan),
                 &mut stats,
             )?;
-            scc_used_rodata.insert(bi, stats.used_rodata);
             blk_emitted_binds[bi] = Some(stats.emitted_binds);
 
             let fmt_cps = |k_name: &str, target: usize, args: &[usize], env: &[HighVal]| -> Result<String> {
@@ -9258,11 +8466,6 @@ fn emit_high_cyclic(
             if blk_has_load {
                 eq_binders.push(format!("({} : List ReadRegion)", ro_name));
             }
-            if stats.used_rodata
-                && let Some(ref req) = rodata_req_prop
-            {
-                eq_binders.push(format!("(hro : {})", req));
-            }
             let mut lhs_args = step_ctx_args.clone();
             let mut rhs_args = step_ctx_args.clone();
             let mut hk_names = Vec::new();
@@ -9341,9 +8544,17 @@ fn emit_high_cyclic(
                 fn_name, bi, fn_name, bi
             )
             .unwrap();
-            fmt_high_block_eq_tactics(&mut s, "  ", &stats, prop_ineq);
-            writeln!(s, "  simp only [{}]", hk_names.join(", ")).unwrap();
-            writeln!(s, "  try rfl\n").unwrap();
+            fmt_high_block_eq_tactics(
+                &mut s,
+                "  ",
+                &stats,
+                prop_ineq,
+                false,
+                &hk_names,
+                false,
+                true,
+            );
+            writeln!(s).unwrap();
         }
 
         // Emit non-mutual SCC dispatcher + O(|SCC|) `induction fuel` equivalence theorem.
@@ -9510,9 +8721,6 @@ fn emit_high_cyclic(
             }
             if blk_has_load {
                 eq_args.push(ro_name.to_string());
-            }
-            if scc_used_rodata.get(&bi).copied().unwrap_or(false) && rodata_req_prop.is_some() {
-                eq_args.push("hro".to_string());
             }
             match &blk.term {
                 Term::Jump { target, .. } => {
@@ -9764,9 +8972,6 @@ fn emit_high_cyclic(
                 if blk_has_load {
                     eq_args.push(ro_name.to_string());
                 }
-                if scc_used_rodata.get(&bi).copied().unwrap_or(false) && rodata_req_prop.is_some() {
-                    eq_args.push("hro".to_string());
-                }
                 match &blk.term {
                     Term::Jump { target, .. } => {
                         eq_args.push(fmt_high_rec_cont(*target));
@@ -9870,17 +9075,8 @@ fn emit_high_cyclic(
     .unwrap();
     writeln!(s, "  {}HighFuelBlk{} {}\n", fn_name, ir.entry, top_args.join(" ")).unwrap();
 
-    let mut top_thm_binders = top_binders.clone();
-    if let Some(ref req) = rodata_req_prop {
-        top_thm_binders.push(format!("(hro : {})", req));
-    }
-    let n_ctx = ctx_args_full.len();
-    let mut entry_thm_args = Vec::new();
-    entry_thm_args.extend(top_args[..n_ctx].iter().cloned());
-    if rodata_req_prop.is_some() {
-        entry_thm_args.push("hro".to_string());
-    }
-    entry_thm_args.extend(top_args[n_ctx..].iter().cloned());
+    let top_thm_binders = top_binders.clone();
+    let entry_thm_args = top_args.clone();
 
     writeln!(
         s,
@@ -10251,6 +9447,13 @@ fn fmt_monadic_lens_unfold_tactic(out: &mut String, indent: &str, used_lenses: &
     writeln!(out, "{}simp only [{}]", indent, simp_items.join(", ")).unwrap();
 }
 
+/// Short-circuiting normalization tactic for standalone monadic equality goals: handles already-
+/// closed goals via `done`, tries `with_reducible rfl` first so syntactically/reducibly-equal goals
+/// close without invoking `vdec_fuse`, `vdec_norm`, or `simp` (and non-equal `BitVec`/monadic goals
+/// fail in O(1) without unfolding `BitVec.add` / `Nat.mod` / `evalMonadicOps`), chaining fallback
+/// normalization passes with `<;>` so later passes are skipped once closed.
+const MONADIC_NORM_EQ_LINE: &str = "first | done | with_reducible rfl | ((try vdec_fuse) <;> (try vdec_norm) <;> (try vdec_fuse) <;> (try simp only [decide_eq_true_eq]) <;> (try simp only [BitVec.reduceAdd]) <;> try rfl)";
+
 /// Emit the tactic proof body equating a `MonadicHigh*` block to its `Monadic*` counterpart.
 ///
 /// For blocks containing `Op::Call` / `Op::CallIndirect`, peels outer `MProg.bind` steps and
@@ -10263,20 +9466,51 @@ fn emit_monadic_high_eq_tactics(
     blk: &BasicBlock,
     succ_lemmas: &[String],
     is_diamond: bool,
+    safe_rfl_after_succ: bool,
 ) {
     let emit_tail = |out: &mut String, ind: &str| {
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_norm", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [decide_eq_true_eq]", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [BitVec.reduceAdd]", ind).unwrap();
+        let mut steps: Vec<String> = vec![
+            "(try vdec_fuse)".to_string(),
+            "(try vdec_norm)".to_string(),
+            "(try vdec_fuse)".to_string(),
+            "(try simp only [decide_eq_true_eq])".to_string(),
+            "(try simp only [BitVec.reduceAdd])".to_string(),
+        ];
         if !succ_lemmas.is_empty() {
-            writeln!(out, "{}all_goals simp only [{}]", ind, succ_lemmas.join(", ")).unwrap();
+            steps.push(format!("(try simp only [{}])", succ_lemmas.join(", ")));
         }
         if is_diamond {
-            writeln!(out, "{}all_goals (split <;> simp only [*, Bool.false_eq_true, ↓reduceIte])", ind).unwrap();
+            steps.push("(split <;> simp only [*, Bool.false_eq_true, ↓reduceIte])".to_string());
         }
-        writeln!(out, "{}all_goals try rfl", ind).unwrap();
+        steps.push("try rfl".to_string());
+        let fallback = steps.join(" <;> ");
+
+        if succ_lemmas.is_empty() {
+            writeln!(
+                out,
+                "{}all_goals first | done | with_reducible rfl | ({})",
+                ind, fallback
+            )
+            .unwrap();
+        } else if !is_diamond && safe_rfl_after_succ {
+            writeln!(
+                out,
+                "{}all_goals first | done | (simp only [{}] <;> with_reducible rfl) | ({})",
+                ind,
+                succ_lemmas.join(", "),
+                fallback
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                out,
+                "{}all_goals first | done | (simp only [{}]; done) | ({})",
+                ind,
+                succ_lemmas.join(", "),
+                fallback
+            )
+            .unwrap();
+        }
     };
 
     let last_call_idx = blk
@@ -10298,12 +9532,7 @@ fn emit_monadic_high_eq_tactics(
             )
             .unwrap();
         }
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_norm", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [decide_eq_true_eq]", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [BitVec.reduceAdd]", ind).unwrap();
-        writeln!(out, "{}all_goals try rfl", ind).unwrap();
+        writeln!(out, "{}all_goals {}", ind, MONADIC_NORM_EQ_LINE).unwrap();
     };
 
     writeln!(
@@ -10326,12 +9555,7 @@ fn emit_monadic_high_eq_tactics(
                     cur_indent, rv
                 )
                 .unwrap();
-                writeln!(
-                    s,
-                    "{}· (try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd]); try rfl",
-                    cur_indent
-                )
-                .unwrap();
+                writeln!(s, "{}· {}", cur_indent, MONADIC_NORM_EQ_LINE).unwrap();
                 // Destructure `_rv` into `ret_count` `.i64 _` elements; close every mismatch arm
                 // immediately behind `congrArg` without unfolding `ops.drop` or `<fn>IR`.
                 let mut tail_var = rv;
@@ -10388,12 +9612,7 @@ fn emit_monadic_high_eq_tactics(
                     cur_indent
                 )
                 .unwrap();
-                writeln!(
-                    s,
-                    "{}· (try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd]); try rfl",
-                    cur_indent
-                )
-                .unwrap();
+                writeln!(s, "{}· {}", cur_indent, MONADIC_NORM_EQ_LINE).unwrap();
             }
         }
     }
@@ -10410,7 +9629,7 @@ fn emit_monadic_high_refines_tactics(
     succ_refines: &BTreeMap<usize, String>,
     diamond_join: Option<usize>,
 ) {
-    let norm_eq_line = "(try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd]); try rfl";
+    let norm_eq_line = MONADIC_NORM_EQ_LINE;
     let norm_cond_line = "(try vdec_fuse); (try vdec_norm); (try vdec_fuse); (try simp only [decide_eq_true_eq]); (try simp only [BitVec.reduceAdd])";
 
     let emit_succ_branch = |out: &mut String, ind: &str, tgt: usize| {
@@ -10443,8 +9662,8 @@ fn emit_monadic_high_refines_tactics(
             emit_succ_branch(out, ind, *target);
         }
         Term::CondBr { t_bid, f_bid, .. } => {
-            writeln!(out, "{}{}", ind, norm_cond_line).unwrap();
             if let Some(join_bid) = diamond_join {
+                writeln!(out, "{}{}", ind, norm_cond_line).unwrap();
                 writeln!(out, "{}split", ind).unwrap();
                 let sub = format!("{}  ", ind);
                 for _ in 0..2 {
@@ -10454,8 +9673,8 @@ fn emit_monadic_high_refines_tactics(
             } else {
                 writeln!(
                     out,
-                    "{}refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => ?_) (fun _ => ?_)",
-                    ind
+                    "{}first | (refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => ?_) (fun _ => ?_)) | ({}; refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => ?_) (fun _ => ?_))",
+                    ind, norm_cond_line
                 )
                 .unwrap();
                 let sub = format!("{}  ", ind);
@@ -10488,12 +9707,7 @@ fn emit_monadic_high_refines_tactics(
             )
             .unwrap();
         }
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_norm", ind).unwrap();
-        writeln!(out, "{}all_goals try vdec_fuse", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [decide_eq_true_eq]", ind).unwrap();
-        writeln!(out, "{}all_goals try simp only [BitVec.reduceAdd]", ind).unwrap();
-        writeln!(out, "{}all_goals try rfl", ind).unwrap();
+        writeln!(out, "{}all_goals {}", ind, MONADIC_NORM_EQ_LINE).unwrap();
     };
 
     writeln!(
@@ -10710,8 +9924,6 @@ where
                         is_atom: res.is_atom,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 } else if res.is_atom {
                     env.push(HighVal {
@@ -10720,8 +9932,6 @@ where
                         is_atom: true,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 } else {
                     let vname = format!("v{}", id);
@@ -10733,8 +9943,6 @@ where
                         is_atom: true,
                         origin: res.origin,
                         flag_def: res.flag_def,
-                        rodata_origin: res.rodata_origin,
-                        scaled_index: res.scaled_index,
                     });
                 }
             }
@@ -10749,8 +9957,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(ops_buf, "{}let _ ← MProg.undef64M", indent).unwrap();
@@ -10760,8 +9966,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -10798,8 +10002,6 @@ where
                                     is_atom: true,
                                     origin: ValOrigin::Other,
                                     flag_def: None,
-                                    rodata_origin: None,
-                                    scaled_index: None,
                                 });
                             } else {
                                 let vname = format!("v{}", id);
@@ -10823,8 +10025,6 @@ where
                                         to_bits: target_bits,
                                     },
                                     flag_def: None,
-                                    rodata_origin: None,
-                                    scaled_index: None,
                                 });
                             }
                         } else {
@@ -10844,8 +10044,6 @@ where
                                 is_atom: true,
                                 origin: ValOrigin::Other,
                                 flag_def: None,
-                                rodata_origin: None,
-                                scaled_index: None,
                             });
                         }
                         continue;
@@ -10879,8 +10077,6 @@ where
                         is_atom: true,
                         origin,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(
@@ -10897,8 +10093,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -10922,8 +10116,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(ops_buf, "{}let _ ← MProg.load {} .X64", indent, addr_expr).unwrap();
@@ -10933,8 +10125,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -10958,8 +10148,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(ops_buf, "{}let _ ← MProg.load16 {}", indent, addr_expr).unwrap();
@@ -10969,8 +10157,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11008,8 +10194,6 @@ where
                     is_atom: true,
                     origin: ValOrigin::Other,
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
                 env.push(HighVal {
                     expr: if analysis.live[id + 1] {
@@ -11021,8 +10205,6 @@ where
                     is_atom: true,
                     origin: ValOrigin::Other,
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             }
             Op::LoadPairQ { addr } => {
@@ -11063,8 +10245,6 @@ where
                     is_atom: true,
                     origin: ValOrigin::Other,
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
                 env.push(HighVal {
                     expr: if analysis.live[id + 1] {
@@ -11076,8 +10256,6 @@ where
                     is_atom: true,
                     origin: ValOrigin::Other,
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             }
             Op::LoadVecN { q, n, addr } => {
@@ -11139,8 +10317,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11258,8 +10434,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(
@@ -11276,8 +10450,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11336,8 +10508,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(
@@ -11356,8 +10526,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11403,8 +10571,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(
@@ -11423,8 +10589,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11451,8 +10615,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 } else {
                     writeln!(
@@ -11470,8 +10632,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
             }
@@ -11519,8 +10679,6 @@ where
                             is_atom: true,
                             origin: ValOrigin::Other,
                             flag_def: None,
-                            rodata_origin: None,
-                            scaled_index: None,
                         });
                     }
                     2 => {
@@ -11571,8 +10729,6 @@ where
                             is_atom: true,
                             origin: ValOrigin::Other,
                             flag_def: None,
-                            rodata_origin: None,
-                            scaled_index: None,
                         });
                         env.push(HighVal {
                             expr: if live1 {
@@ -11584,8 +10740,6 @@ where
                             is_atom: true,
                             origin: ValOrigin::Other,
                             flag_def: None,
-                            rodata_origin: None,
-                            scaled_index: None,
                         });
                     }
                     _ => unreachable!(),
@@ -11650,8 +10804,6 @@ where
                         is_atom: true,
                         origin: ValOrigin::Other,
                         flag_def: None,
-                        rodata_origin: None,
-                        scaled_index: None,
                     });
                 }
                 writeln!(rest_buf, "{}match {} with", indent, rv_name).unwrap();
@@ -11829,8 +10981,6 @@ fn emit_monadic_high_loop_helper(
                     is_atom: true,
                     origin: ValOrigin::Param(pi),
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             } else {
                 let pname = if analysis.live[pi] {
@@ -11845,8 +10995,6 @@ fn emit_monadic_high_loop_helper(
                     is_atom: true,
                     origin: ValOrigin::Param(pi),
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             }
         }
@@ -13026,8 +12174,6 @@ fn emit_monadic_high_acyclic(
                 is_atom: true,
                 origin: ValOrigin::Param(pi),
                 flag_def: None,
-                rodata_origin: None,
-                scaled_index: None,
             });
         }
 
@@ -13386,6 +12532,7 @@ fn emit_monadic_high_acyclic(
                 &ir.blocks[bi],
                 &succ_lemmas,
                 blk_diamond[bi].is_some(),
+                false,
             );
         }
         writeln!(s).unwrap();
@@ -13708,8 +12855,6 @@ fn emit_monadic_high_fuel(
                     is_atom: true,
                     origin: ValOrigin::Param(pi),
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             }
             writeln!(s, "  | {} => do", succ_pats.join(", ")).unwrap();
@@ -13994,7 +13139,7 @@ fn emit_monadic_high_fuel(
                     .iter()
                     .map(|&tgt| format!("{}MonadicHighFuelBlk{}_eq", fn_name, tgt))
                     .collect();
-                emit_monadic_high_eq_tactics(&mut s, "    ", blk, &succ_lemmas, false);
+                emit_monadic_high_eq_tactics(&mut s, "    ", blk, &succ_lemmas, false, true);
                 writeln!(s).unwrap();
             }
             continue;
@@ -14076,8 +13221,6 @@ fn emit_monadic_high_fuel(
                     is_atom: true,
                     origin: ValOrigin::Param(pi),
                     flag_def: None,
-                    rodata_origin: None,
-                    scaled_index: None,
                 });
             }
 
@@ -14432,7 +13575,7 @@ fn emit_monadic_high_fuel(
                 )
                 .unwrap();
                 fmt_monadic_lens_unfold_tactic(&mut s, "  ", &used_lenses);
-                emit_monadic_high_eq_tactics(&mut s, "  ", blk, &hk_names, false);
+                emit_monadic_high_eq_tactics(&mut s, "  ", blk, &hk_names, false, true);
                 writeln!(s).unwrap();
             }
         }
@@ -15333,7 +14476,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("demo", &ir, &opts).unwrap();
@@ -15385,7 +14527,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: true,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("bump", &ir, &opts).unwrap();
@@ -15447,7 +14588,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("countdown", &ir, &opts).unwrap();
@@ -15543,7 +14683,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("loop_bc", &ir, &opts).unwrap();
@@ -15669,7 +14808,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("nested", &ir, &opts).unwrap();
@@ -15743,7 +14881,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -15832,7 +14969,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("diamond", &ir, &opts).unwrap();
@@ -15939,7 +15075,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: true,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -16046,7 +15181,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section("tc_loop", &ir, &opts).unwrap();
@@ -16107,7 +15241,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section("self_loop", &ir, &opts).unwrap();
@@ -16127,7 +15260,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -16303,7 +15435,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("lit_unreach", &ir, &opts).unwrap();
@@ -16330,7 +15461,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -16442,7 +15572,7 @@ mod tests {
         );
         assert!(
             required_high_imports(&code_cmp).is_empty(),
-            "norm-only function should not require optional Rodata/NatLoops/StoreCoalesce imports: {:?}",
+            "norm-only function should not require optional StoreCoalesce imports: {:?}",
             required_high_imports(&code_cmp)
         );
 
@@ -16500,162 +15630,11 @@ mod tests {
     }
 
     #[test]
-    fn inlines_rodata_scalar_and_indexed_table_loads_with_hro_and_preserves_zero_hyps_without_rodata()
-    {
-        use crate::atoms::{RodataStore, TargetRef};
-        use crate::fn_lift::CallSig;
-
-        let mut store = RodataStore::default();
-        // Scalar u32 at offset 0: 0x12345678 LE
-        store.insert_rodata("kMagic", vec![0x78, 0x56, 0x34, 0x12]);
-        // Indexed u16 table (4 entries): [10, 20, 30, 40] LE
-        store.insert_rodata(
-            "kLut",
-            vec![10, 0, 20, 0, 30, 0, 40, 0],
-        );
-        let sigs = vec![
-            CallSig {
-                sym_id: 0,
-                target: TargetRef::Atom {
-                    id_expr: "Demo.kMagicAtomId".to_string(),
-                    sec_off: 0,
-                },
-                arg_count: 0,
-                ret_count: 0,
-                varg_count: 0,
-                vret_count: 0,
-                uses_sret: false,
-                sret_override: None,
-            },
-            CallSig {
-                sym_id: 1,
-                target: TargetRef::Atom {
-                    id_expr: "Demo.kLutAtomId".to_string(),
-                    sec_off: 0,
-                },
-                arg_count: 0,
-                ret_count: 0,
-                varg_count: 0,
-                vret_count: 0,
-                uses_sret: false,
-                sret_override: None,
-            },
-        ];
-
-        // Read-only acyclic function loading scalar kMagic[0] (W32) + indexed kLut[p0] (H16, stride 2).
-        let ir = IrFn {
-            entry: 0,
-            params: vec![ParamTy::I64],
-            ret_tys: vec![ParamTy::I64],
-            allocas: vec![],
-            blocks: vec![BasicBlock {
-                id: 0,
-                params: vec![ParamTy::I64],
-                ops: vec![
-                    // v1 = &kMagic + 0
-                    Op::Pure(PureOp::SymAddr(0, 0), vec![]),
-                    // v2 = load W32 [v1] -> scalar 0x12345678#64
-                    Op::Load {
-                        width: MemWidth::W32,
-                        signed: false,
-                        out64: true,
-                        addr: 0,
-                    },
-                    // v3 = &kLut + 0
-                    Op::Pure(PureOp::SymAddr(1, 0), vec![]),
-                    // v4 = p0 << 1
-                    Op::Pure(PureOp::Shl64Imm(1), vec![3]),
-                    // v5 = v3 + v4
-                    Op::Pure(PureOp::Add64, vec![1, 0]),
-                    // v6 = load H16 [v5] -> table lookup
-                    Op::Load {
-                        width: MemWidth::H16,
-                        signed: false,
-                        out64: true,
-                        addr: 0,
-                    },
-                    // v7 = v2 + v6
-                    Op::Pure(PureOp::Add64, vec![4, 0]),
-                ],
-                term: Term::Ret(vec![0]),
-            }],
-        };
-
-        let hints = DwarfHints::default();
-
-        // With rodata enabled: scalar + table inlined, table def emitted before HighBlk0/High,
-        // `hro : VDec.High.RodataTablesOk ...` added, `try vdec_rodata` emitted, Rodata import required.
-        let opts_ro = HighEmitOptions {
-            hints: &hints,
-            emit_lenses: false,
-            rodata: Some((&store, &sigs)),
-            typed_calls: false,
-        };
-        let code_ro = emit_high_section("ro_demo", &ir, &opts_ro).unwrap();
-        assert!(
-            code_ro.contains("def ro_demoRodataTable_"),
-            "expected emitted rodata table definition:\n{}",
-            code_ro
-        );
-        let table_pos = code_ro.find("def ro_demoRodataTable_").unwrap();
-        let high_pos = code_ro.find("def ro_demoHigh").unwrap();
-        assert!(
-            table_pos < high_pos,
-            "rodata table definition must appear before ro_demoHigh:\n{}",
-            code_ro
-        );
-        assert!(
-            code_ro.contains("0x12345678#64") || code_ro.contains("305419896#64"),
-            "expected inlined scalar constant:\n{}",
-            code_ro
-        );
-        assert!(
-            code_ro.contains("VDec.High.roTableLookup"),
-            "expected indexed rodata table lookup:\n{}",
-            code_ro
-        );
-        assert!(
-            code_ro.contains("(hro : VDec.High.RodataTablesOk"),
-            "expected RodataTablesOk hypothesis in ro_demoHigh_eq_pure:\n{}",
-            code_ro
-        );
-        assert!(
-            code_ro.contains("try vdec_rodata"),
-            "expected `try vdec_rodata` in block proof:\n{}",
-            code_ro
-        );
-        assert!(
-            required_high_imports(&code_ro).contains(&"ProofLib.VDec.High.Rodata"),
-            "expected ProofLib.VDec.High.Rodata in required_high_imports:\n{}",
-            code_ro
-        );
-
-        // With rodata = None: 100% backward compatible (zero `hro`, zero Rodata import).
-        let opts_none = HighEmitOptions {
-            hints: &hints,
-            emit_lenses: false,
-            rodata: None,
-            typed_calls: false,
-        };
-        let code_none = emit_high_section("ro_demo", &ir, &opts_none).unwrap();
-        assert!(
-            !code_none.contains("RodataTablesOk") && !code_none.contains("hro"),
-            "rodata=None must emit ZERO extra hypotheses:\n{}",
-            code_none
-        );
-        assert!(
-            !required_high_imports(&code_none).contains(&"ProofLib.VDec.High.Rodata"),
-            "rodata=None must not require ProofLib.VDec.High.Rodata"
-        );
-    }
-
-    #[test]
     fn coalesces_contiguous_rw_stores_and_emits_store_coalesce_proof() {
         let hints = DwarfHints::default();
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -16771,160 +15750,11 @@ mod tests {
     }
 
     #[test]
-    fn emits_nat_indexed_for_range_and_bridge_for_counted_header_body_loop() {
-        let hints = DwarfHints::default();
-        let opts = HighEmitOptions {
-            hints: &hints,
-            emit_lenses: false,
-            rodata: None,
-            typed_calls: false,
-        };
-
-        // 1. ZeroBasedUnit counted HeaderBody loop with preheader initializing `i := 0`:
-        //    entry(n, acc): jump header(0, n, acc)
-        //    header(i, n, acc): if i >=u n exit(acc) else body(i, n, acc)
-        //    body(i, n, acc): jump header(i + 1, n, acc + i)
-        let ir_unit = IrFn {
-            entry: 0,
-            params: vec![ParamTy::I64, ParamTy::I64],
-            ret_tys: vec![ParamTy::I64],
-            allocas: vec![],
-            blocks: vec![
-                BasicBlock {
-                    id: 0,
-                    params: vec![ParamTy::I64, ParamTy::I64],
-                    ops: vec![Op::Pure(PureOp::Const64(0), vec![])],
-                    term: Term::Jump {
-                        target: 1,
-                        args: vec![0, 2, 1], // (0, n, acc)
-                    },
-                },
-                BasicBlock {
-                    id: 1,
-                    params: vec![ParamTy::I64, ParamTy::I64, ParamTy::I64],
-                    ops: vec![Op::Pure(PureOp::SubFlags64, vec![2, 1])],
-                    term: Term::CondBr {
-                        cond: Cond::Flags(CondCode::CS, 0),
-                        t_bid: 3,
-                        t_args: vec![1], // acc
-                        f_bid: 2,
-                        f_args: vec![3, 2, 1],
-                    },
-                },
-                BasicBlock {
-                    id: 2,
-                    params: vec![ParamTy::I64, ParamTy::I64, ParamTy::I64],
-                    ops: vec![
-                        Op::Pure(PureOp::Const64(1), vec![]),
-                        Op::Pure(PureOp::Add64, vec![3, 0]), // i + 1
-                        Op::Pure(PureOp::Add64, vec![2, 4]), // acc + i
-                    ],
-                    term: Term::Jump {
-                        target: 1,
-                        args: vec![1, 4, 0],
-                    },
-                },
-                BasicBlock {
-                    id: 3,
-                    params: vec![ParamTy::I64],
-                    ops: vec![],
-                    term: Term::Ret(vec![0]),
-                },
-            ],
-        };
-        let code_unit = emit_high_section("nat_unit", &ir_unit, &opts).unwrap();
-        assert!(
-            code_unit.contains("def nat_unitHighLoopFor"),
-            "expected Nat-indexed forRange helper:\n{}",
-            code_unit
-        );
-        assert!(
-            code_unit.contains("VDec.High.forRange"),
-            "expected VDec.High.forRange:\n{}",
-            code_unit
-        );
-        assert!(
-            code_unit.contains("theorem nat_unitHighLoop_eq_forRange"),
-            "expected whileFuel-to-forRange bridge theorem:\n{}",
-            code_unit
-        );
-        assert!(
-            code_unit.contains("VDec.High.whileFuel_eq_forRange_nat"),
-            "expected ZeroBasedUnit bridge lemma `whileFuel_eq_forRange_nat`:\n{}",
-            code_unit
-        );
-        assert!(
-            required_high_imports(&code_unit).contains(&"ProofLib.VDec.High.NatLoops"),
-            "expected ProofLib.VDec.High.NatLoops in required_high_imports"
-        );
-
-        // 2. AffinePtr stride-8 HeaderBody loop:
-        //    header(ptr, end, acc): if ptr == end exit(acc) else body(ptr, end, acc)
-        //    body(ptr, end, acc): jump header(ptr + 8, end, acc + ptr)
-        let ir_affine = IrFn {
-            entry: 0,
-            params: vec![ParamTy::I64, ParamTy::I64, ParamTy::I64],
-            ret_tys: vec![ParamTy::I64],
-            allocas: vec![],
-            blocks: vec![
-                BasicBlock {
-                    id: 0,
-                    params: vec![ParamTy::I64, ParamTy::I64, ParamTy::I64],
-                    ops: vec![Op::Pure(PureOp::SubFlags64, vec![2, 1])],
-                    term: Term::CondBr {
-                        cond: Cond::Flags(CondCode::EQ, 0),
-                        t_bid: 2,
-                        t_args: vec![1],
-                        f_bid: 1,
-                        f_args: vec![3, 2, 1],
-                    },
-                },
-                BasicBlock {
-                    id: 1,
-                    params: vec![ParamTy::I64, ParamTy::I64, ParamTy::I64],
-                    ops: vec![
-                        Op::Pure(PureOp::Const64(8), vec![]),
-                        Op::Pure(PureOp::Add64, vec![3, 0]), // ptr + 8
-                        Op::Pure(PureOp::Add64, vec![2, 4]), // acc + ptr
-                    ],
-                    term: Term::Jump {
-                        target: 0,
-                        args: vec![1, 4, 0],
-                    },
-                },
-                BasicBlock {
-                    id: 2,
-                    params: vec![ParamTy::I64],
-                    ops: vec![],
-                    term: Term::Ret(vec![0]),
-                },
-            ],
-        };
-        let code_affine = emit_high_section("nat_affine", &ir_affine, &opts).unwrap();
-        assert!(
-            code_affine.contains("def nat_affineHighLoopFor"),
-            "expected AffinePtr Nat-indexed helper:\n{}",
-            code_affine
-        );
-        assert!(
-            code_affine.contains("VDec.High.AffineIvNoWrap"),
-            "expected AffineIvNoWrap hypothesis in affine bridge theorem:\n{}",
-            code_affine
-        );
-        assert!(
-            code_affine.contains("VDec.High.whileFuel_eq_forRange_affine"),
-            "expected AffinePtr bridge lemma `whileFuel_eq_forRange_affine`:\n{}",
-            code_affine
-        );
-    }
-
-    #[test]
     fn high_emit_unused_loop_ctx_loadpair16_and_multiexit_generalizing_false() {
         let dwarf = DwarfHints::default();
         let opts = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -17193,7 +16023,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section("callLoop", &call_loop_ir, &opts)
@@ -17300,7 +16129,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &DwarfHints::default(),
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let pure_code = emit_high_section("licmDemo", &pure_ir, &opts).unwrap();
@@ -17391,7 +16219,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_high_section("stpRw", &ir, &opts).unwrap();
@@ -17451,7 +16278,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("cselLoop", &ir, &opts, false).unwrap();
@@ -17510,7 +16336,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("callDrop", &ir, &opts, false).unwrap();
@@ -17576,7 +16401,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &hints,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code = emit_monadic_high_section_with_sharding("foldTest", &ir, &opts, false).unwrap();
@@ -17672,7 +16496,6 @@ mod tests {
         let opts = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
 
@@ -17760,7 +16583,6 @@ mod tests {
         let opts_default = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: false,
         };
         let code_default = emit_monadic_high_section("acCalls", &acyclic_ir, &opts_default).unwrap();
@@ -17770,7 +16592,6 @@ mod tests {
         let opts_typed = HighEmitOptions {
             hints: &dwarf,
             emit_lenses: false,
-            rodata: None,
             typed_calls: true,
         };
         let code_typed = emit_monadic_high_section("acCalls", &acyclic_ir, &opts_typed).unwrap();
@@ -17883,6 +16704,194 @@ mod tests {
         assert!(
             !cyc_default.contains("| tailCallIndirect _ _ _ _ => exact .refl _"),
             "cyclic EvalMonadicFuel_mono must not emit unsplit tailCallIndirect wildcard:\n{cyc_default}"
+        );
+    }
+
+    #[test]
+    fn high_and_monadic_tactics_short_circuit_rfl_before_vdec_fuse() {
+        // 1. Cyclic monadic-high block with store + call + trailing store + jump.
+        let ir_call = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64, ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64, ParamTy::I64],
+                    ops: vec![
+                        Op::Store {
+                            width: crate::decode::MemWidth::X64,
+                            addr: 1,
+                            val: 0,
+                        },
+                        Op::Call {
+                            sym: 0,
+                            args: vec![1],
+                            ret_count: 1,
+                            vret_count: 0,
+                        },
+                        Op::Store {
+                            width: crate::decode::MemWidth::X64,
+                            addr: 2,
+                            val: 0,
+                        },
+                    ],
+                    term: Term::CondBr {
+                        cond: Cond::EqZero64(0),
+                        t_bid: 1,
+                        t_args: vec![0],
+                        f_bid: 0,
+                        f_args: vec![2, 0],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+        let hints = DwarfHints::default();
+        let opts_eq = HighEmitOptions {
+            hints: &hints,
+            emit_lenses: false,
+            typed_calls: false,
+        };
+        let eq_code = emit_monadic_high_section("rflFast", &ir_call, &opts_eq).unwrap();
+        assert!(
+            eq_code.contains("· first | done | with_reducible rfl | ((try vdec_fuse)"),
+            "expected `first | done | with_reducible rfl |` on MProg.bind steps:\n{eq_code}"
+        );
+        assert!(
+            eq_code.contains("all_goals first | done | with_reducible rfl | ((try vdec_fuse)"),
+            "expected `all_goals first | done | with_reducible rfl |` on fallback arms and leaf tails:\n{eq_code}"
+        );
+        assert!(
+            eq_code.contains("all_goals first | done | (simp only [hkt, hkf] <;> with_reducible rfl) | ((try vdec_fuse)"),
+            "expected successor-simp short-circuit with `done |` on cyclic step tail:\n{eq_code}"
+        );
+        assert!(
+            !eq_code.contains("· (try vdec_fuse)"),
+            "MProg.bind step must not invoke vdec_fuse before with_reducible rfl:\n{eq_code}"
+        );
+        assert!(
+            !eq_code.contains("all_goals try vdec_fuse"),
+            "fallback/tail tactics must not invoke bare `all_goals try vdec_fuse` before with_reducible rfl:\n{eq_code}"
+        );
+
+        // 2. Typed-calls refinement mode (`MProgTypedRefines.of_eq` and `ite_congr`).
+        let opts_typed = HighEmitOptions {
+            hints: &hints,
+            emit_lenses: false,
+            typed_calls: true,
+        };
+        let ref_code = emit_monadic_high_section("rflFast", &ir_call, &opts_typed).unwrap();
+        assert!(
+            ref_code.contains("refine VDec.Extract.MProgTypedRefines.of_eq ?_\n    first | done | with_reducible rfl | ((try vdec_fuse)")
+                || ref_code.contains("first | done | with_reducible rfl | ((try vdec_fuse)"),
+            "expected `first | done | with_reducible rfl |` on MProgTypedRefines.of_eq goals:\n{ref_code}"
+        );
+        assert!(
+            ref_code.contains(
+                "first | (refine VDec.Extract.MProgTypedRefines.ite_congr (fun _ => ?_) (fun _ => ?_)) |"
+            ),
+            "expected fast `ite_congr` before cond normalization:\n{ref_code}"
+        );
+
+        // 3. Pure high-IR emitter (`fmt_high_block_eq_tactics`).
+        let pure_ir = IrFn {
+            entry: 0,
+            params: vec![ParamTy::I64],
+            ret_tys: vec![ParamTy::I64],
+            allocas: vec![],
+            blocks: vec![
+                BasicBlock {
+                    id: 0,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Jump {
+                        target: 1,
+                        args: vec![0],
+                    },
+                },
+                BasicBlock {
+                    id: 1,
+                    params: vec![ParamTy::I64],
+                    ops: vec![],
+                    term: Term::Ret(vec![0]),
+                },
+            ],
+        };
+        let pure_code = emit_high_section("rflPure", &pure_ir, &opts_eq).unwrap();
+        assert!(
+            pure_code.contains("  first | done | with_reducible rfl | ((try vdec_fuse)"),
+            "expected `first | done | with_reducible rfl |` on pure leaf block:\n{pure_code}"
+        );
+        assert!(
+            pure_code.contains("  first | done | (simp only [rflPureHighBlk1_eq_pure]; done) | ((try vdec_fuse)"),
+            "expected acyclic successor-simp `; done` short-circuit with `done |` without unfolding acyclic defs:\n{pure_code}"
+        );
+    }
+
+    #[test]
+    fn high_block_eq_tactics_guard_zero_goals_with_done() {
+        let stats = BlockEmitStats::default();
+        let mut cases = Vec::new();
+
+        let mut leaf = String::new();
+        fmt_high_block_eq_tactics(&mut leaf, "  ", &stats, false, false, &[], false, false);
+        cases.push(("leaf", leaf));
+
+        let mut cyclic_succ = String::new();
+        fmt_high_block_eq_tactics(
+            &mut cyclic_succ,
+            "  ",
+            &stats,
+            false,
+            false,
+            &["hk".to_string()],
+            false,
+            true,
+        );
+        cases.push(("cyclic_succ", cyclic_succ));
+
+        let mut acyclic_succ = String::new();
+        fmt_high_block_eq_tactics(
+            &mut acyclic_succ,
+            "  ",
+            &stats,
+            false,
+            false,
+            &["fHighBlk1_eq_pure".to_string()],
+            false,
+            false,
+        );
+        cases.push(("acyclic_succ", acyclic_succ));
+
+        let mut diamond = String::new();
+        fmt_high_block_eq_tactics(
+            &mut diamond,
+            "  ",
+            &stats,
+            false,
+            false,
+            &["fHighBlk2_eq_pure".to_string()],
+            true,
+            false,
+        );
+        cases.push(("diamond", diamond));
+
+        for (label, out) in cases {
+            assert!(
+                out.trim_start().starts_with("first | done | "),
+                "{label}: expected tactic line to start with `first | done | `, got:\n{out}"
+            );
+        }
+        assert!(
+            MONADIC_NORM_EQ_LINE.starts_with("first | done | "),
+            "MONADIC_NORM_EQ_LINE must start with `first | done | `: {MONADIC_NORM_EQ_LINE}"
         );
     }
 }

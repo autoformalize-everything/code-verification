@@ -11,29 +11,18 @@ module
 
 public meta import Lean.Elab.Tactic.Basic
 
-/-!
-# `kernel_rfl`
-
-Closes a goal `lhs = rhs` with `Eq.refl lhs` without the elaborator's definitional check; the kernel
-checks `lhs ≡ rhs` when the declaration is added (a failing check is a kernel error, never an
-unsound proof). Used for the `LenAI` `ListsOK` checks on concrete reduction programs, whose
-evaluation is cheap in the kernel but times out in `whnf` (the programs are open in `S`, `b`).
--/
+/-! # `kernel_rfl` tactic (`LenAIRfl`) -/
 
 public section
 
 namespace Computational.Proofs.WordRAM.Compile.LenAIRfl
 
 open Lean Elab Tactic Meta in
-/-- `lhs = rhs` by `Eq.refl lhs`, checked by the kernel only. -/
 elab "kernel_rfl" : tactic => do
   let g ← getMainGoal
-  let t ← instantiateMVars (← g.getType)
-  let some (_, l, _) := t.eq? | throwError "kernel_rfl: goal is not an equation"
+  let some (_, l, _) := (← instantiateMVars (← g.getType)).eq? | throwError "kernel_rfl: not eq"
   g.assign (← mkEqRefl l)
   replaceMainGoal []
-
-/-! ## Negative control: a false claim is a kernel error -/
 
 /--
 error: (kernel) declaration type mismatch, 'Computational.Proofs.WordRAM.Compile.LenAIRfl.kernel_rfl_rejects_false' has type

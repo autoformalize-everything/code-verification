@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.SpqrV1Sync.TopStateTight
 public import Computational.Proofs.ReductionDsl.MacroLift -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.SM.GameCosted -- proof-setup: allow-public-import
 import Computational.Proofs.Tactics.RdslBoundTactic
@@ -78,18 +77,16 @@ theorem bits_zero : bits 0 = 1 := by unfold bits; simp
 
 theorem bits_eq_of_bounds {n k : ℕ} (hk : 1 ≤ k) (h0 : n ≠ 0)
     (hlo : 2 ^ (k - 1) ≤ n) (hhi : n < 2 ^ k) : bits n = k := by
+  have h1 := (Nat.le_log_iff_pow_le (by omega) h0).mpr hlo
+  have h2 := Nat.log_lt_of_lt_pow h0 hhi
   unfold bits
-  have h1 : k - 1 ≤ Nat.log 2 n := (Nat.le_log_iff_pow_le (by omega) h0).mpr hlo
-  have h2 : Nat.log 2 n < k := Nat.log_lt_of_lt_pow h0 hhi
   omega
 
 theorem bits_le_of_lt_pow {n k : ℕ} (hk : 1 ≤ k) (hhi : n < 2 ^ k) : bits n ≤ k := by
-  by_cases h0 : n = 0
-  · subst h0
-    have hb0 : bits 0 = 1 := bits_zero
-    omega
-  · unfold bits
-    have h2 : Nat.log 2 n < k := Nat.log_lt_of_lt_pow h0 hhi
+  rcases Nat.eq_zero_or_pos n with rfl | h0
+  · rw [bits_zero]; exact hk
+  · have h2 := Nat.log_lt_of_lt_pow (Nat.ne_of_gt h0) hhi
+    unfold bits
     omega
 
 section SessionIrreducibleOps
@@ -135,122 +132,94 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
 @[simp] theorem eval_sOpPure {Γ : List (Ty ASig)} (o : AtomicPureOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sOpPure (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).eval ρ = o.eval ℓ Pt (a.eval ρ) := rfl
+    (sOpPure o a).eval ρ = o.eval ℓ Pt (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpPure {Γ : List (Ty ASig)} (o : AtomicPureOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sOpPure (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).cost = a.cost + o.cost ℓ := rfl
+    (sOpPure o a).cost = a.cost + o.cost ℓ := rfl
 
 @[simp] theorem descBits_sOpPure {Γ : List (Ty ASig)} (o : AtomicPureOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpPure (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpPure o a) =
       atomicPureOpDescBits o + 4 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpPtEnc {Γ : List (Ty ASig)}
     (a : Expr AOps Γ (PtT (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ) :
-    (sOpPtEnc (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptEncPk a).eval ρ = encT (a.eval ρ) := rfl
+    (sOpPtEnc .ptEncPk a).eval ρ = encT (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpPtEnc {Γ : List (Ty ASig)}
     (a : Expr AOps Γ (PtT (ℓ := ℓ) (Pt := Pt))) :
-    (sOpPtEnc (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptEncPk a).cost = a.cost + 4 := rfl
+    (sOpPtEnc .ptEncPk a).cost = a.cost + 4 := rfl
 
 @[simp] theorem descBits_sOpPtEnc {Γ : List (Ty ASig)} (o : AtomicPtEncOp)
     (a : Expr AOps Γ ((atomicPtEncOps ℓ encT).dom o)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpPtEnc (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpPtEnc o a) =
       13 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpSym {Γ : List (Ty ASig)} (o : AtomicSymOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sOpSym (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).eval ρ = o.eval ℓ Pt C (a.eval ρ) := rfl
+    (sOpSym o a).eval ρ = o.eval ℓ Pt C (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpSym {Γ : List (Ty ASig)} (o : AtomicSymOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sOpSym (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).cost = a.cost + o.cost ℓ := rfl
+    (sOpSym o a).cost = a.cost + o.cost ℓ := rfl
 
 @[simp] theorem descBits_sOpSym {Γ : List (Ty ASig)} (o : AtomicSymOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpSym (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpSym o a) =
       atomicSymOpDescBits o + 5 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpGrp {Γ : List (Ty ASig)} (o : AtomicGroupOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).eval ρ = o.eval ℓ Pt C Dh encPt lam (a.eval ρ) := rfl
+    (sOpGrp o a).eval ρ = o.eval ℓ Pt C Dh encPt lam (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpGrp {Γ : List (Ty ASig)} (o : AtomicGroupOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).cost = a.cost + o.cost := rfl
+    (sOpGrp o a).cost = a.cost + o.cost := rfl
 
 @[simp] theorem descBits_sOpGrp {Γ : List (Ty ASig)} (o : AtomicGroupOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpGrp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpGrp o a) =
       11 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpPtDec {Γ : List (Ty ASig)}
     (a : Expr AOps Γ (PK (ℓ := ℓ) (Pt := Pt))) (ρ : Env Γ) :
-    (sOpPtDec (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptDecPk a).eval ρ = decT (a.eval ρ) := rfl
+    (sOpPtDec .ptDecPk a).eval ρ = decT (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpPtDec {Γ : List (Ty ASig)}
     (a : Expr AOps Γ (PK (ℓ := ℓ) (Pt := Pt))) :
-    (sOpPtDec (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptDecPk a).cost = a.cost + 8 := rfl
+    (sOpPtDec .ptDecPk a).cost = a.cost + 8 := rfl
 
 @[simp] theorem descBits_sOpPtDec {Γ : List (Ty ASig)} (o : AtomicPtDecOp)
     (a : Expr AOps Γ ((atomicPtDecOps ℓ decT).dom o)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpPtDec (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpPtDec o a) =
       11 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpCurve {Γ : List (Ty ASig)} (o : AtomicCurveCheckOp)
     (a : Expr AOps Γ ((atomicCurveCheckOps ℓ decT encT).dom o)) (ρ : Env Γ) :
-    (sOpCurve (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).eval ρ =
+    (sOpCurve o a).eval ρ =
       (atomicCurveCheckOps ℓ decT encT).eval o (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpCurve {Γ : List (Ty ASig)} (o : AtomicCurveCheckOp)
     (a : Expr AOps Γ ((atomicCurveCheckOps ℓ decT encT).dom o)) :
-    (sOpCurve (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).cost = a.cost + (atomicCurveCheckOps ℓ decT encT).cost o := rfl
+    (sOpCurve o a).cost = a.cost + (atomicCurveCheckOps ℓ decT encT).cost o := rfl
 
 @[simp] theorem descBits_sOpCurve {Γ : List (Ty ASig)} (o : AtomicCurveCheckOp)
     (a : Expr AOps Γ ((atomicCurveCheckOps ℓ decT encT).dom o)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpCurve (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpCurve o a) =
       11 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 @[simp] theorem eval_sOpSpqr {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) (ρ : Env Γ) :
-    (sOpSpqr (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).eval ρ = o.eval ℓ Pt C K (a.eval ρ) := rfl
+    (sOpSpqr o a).eval ρ = o.eval ℓ Pt C K (a.eval ρ) := rfl
 
 @[simp] theorem cost_sOpSpqr {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    (sOpSpqr (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a).cost = a.cost + o.cost := rfl
+    (sOpSpqr o a).cost = a.cost + o.cost := rfl
 
 @[simp] theorem descBits_sOpSpqr {Γ : List (Ty ASig)} (o : AtomicSpqrKemOp)
     (a : Expr AOps Γ (o.dom ℓ Pt)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (sOpSpqr (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) =
+    atomicExprDescBits atomicSessionOpDescBits (sOpSpqr o a) =
       9 + atomicExprDescBits atomicSessionOpDescBits a + 6 := rfl
 
 end SessionIrreducibleOps
@@ -313,42 +282,41 @@ omit [DecidableEq Pt] [Zero Pt] in
         (atomicExprDescBits opB f + 6) + 6 := rfl
 
 @[expose] def srecPos {O' : Ops ASig} {Γ} (r : Expr O' Γ (simRecT ℓ Pt)) : Expr O' Γ posTy := .fst r
-@[expose] def srecMsg {O' : Ops ASig} {Γ} (r : Expr O' Γ (simRecT ℓ Pt)) : Expr O' Γ PlainT := .fst (.snd r)
-@[expose] def srecCt {O' : Ops ASig} {Γ} (r : Expr O' Γ (simRecT ℓ Pt)) : Expr O' Γ (B 32) := .snd (.snd r)
+@[expose] def srecMsg {O' : Ops ASig} {Γ} (r : Expr O' Γ (simRecT ℓ Pt)) : Expr O' Γ PlainT :=
+  .fst (.snd r)
+@[expose] def srecCt {O' : Ops ASig} {Γ} (r : Expr O' Γ (simRecT ℓ Pt)) : Expr O' Γ (B 32) :=
+  .snd (.snd r)
 
 @[expose] def mB {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ .bool := .fst s
-@[expose] def mWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ .bool := .fst (.snd s)
-@[expose] def mEpoch {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.prod .nat .nat) :=
-  .fst (.snd (.snd s))
-@[expose] def mIdx {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.prod .nat .nat) :=
-  .fst (.snd (.snd (.snd s)))
+@[expose] def mWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ .bool :=
+  .fst (.snd s)
+@[expose] def mEpoch {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
+    Expr O' Γ (.prod .nat .nat) := .fst (.snd (.snd s))
+@[expose] def mIdx {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
+    Expr O' Γ (.prod .nat .nat) := .fst (.snd (.snd (.snd s)))
 @[expose] def mTL {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.opt .nat) :=
   .fst (.snd (.snd (.snd (.snd s))))
 @[expose] def mTrans {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
-    Expr O' Γ (.list (simRecT ℓ Pt)) :=
-  .fst (.snd (.snd (.snd (.snd (.snd s)))))
-@[expose] def mChall {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.list posTy) :=
-  .fst (.snd (.snd (.snd (.snd (.snd (.snd s))))))
-@[expose] def mComp {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.list posTy) :=
-  .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd s)))))))
+    Expr O' Γ (.list (simRecT ℓ Pt)) := .fst (.snd (.snd (.snd (.snd (.snd s)))))
+@[expose] def mChall {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
+    Expr O' Γ (.list posTy) := .fst (.snd (.snd (.snd (.snd (.snd (.snd s))))))
+@[expose] def mComp {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
+    Expr O' Γ (.list posTy) := .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd s)))))))
 @[expose] def mMaxAcc {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
     Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)) :=
   .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd s))))))))
-@[expose] def mLeaks {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) : Expr O' Γ (.list .nat) :=
-  .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd s)))))))))
+@[expose] def mLeaks {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
+    Expr O' Γ (.list .nat) := .fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd s)))))))))
 @[expose] def mCorrs {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
     Expr O' Γ (.list (.prod .bool .nat)) :=
   .snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd s)))))))))
 
 @[expose] def mMk {O' : Ops ASig} {Γ}
-    (b win : Expr O' Γ .bool)
-    (ep idx : Expr O' Γ (.prod .nat .nat))
-    (tL : Expr O' Γ (.opt .nat))
-    (trs : Expr O' Γ (.list (simRecT ℓ Pt)))
-    (chall comp : Expr O' Γ (.list posTy))
-    (ma : Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)))
-    (leaks : Expr O' Γ (.list .nat))
-    (corrs : Expr O' Γ (.list (.prod .bool .nat))) : Expr O' Γ (simMirT ℓ Pt) :=
+    (b win : Expr O' Γ .bool) (ep idx : Expr O' Γ (.prod .nat .nat))
+    (tL : Expr O' Γ (.opt .nat)) (trs : Expr O' Γ (.list (simRecT ℓ Pt)))
+    (chall comp : Expr O' Γ (.list posTy)) (ma : Expr O' Γ (.prod (.tbl .nat) (.tbl .nat)))
+    (leaks : Expr O' Γ (.list .nat)) (corrs : Expr O' Γ (.list (.prod .bool .nat))) :
+    Expr O' Γ (simMirT ℓ Pt) :=
   .pair b (.pair win (.pair ep (.pair idx (.pair tL (.pair trs
     (.pair chall (.pair comp (.pair ma (.pair leaks corrs)))))))))
 
@@ -402,8 +370,7 @@ omit [DecidableEq Pt] [Zero Pt] in
      let r0 : Expr O' _ (simRecT ℓ Pt) := .fst (.snd (.snd .v0))
      let ch0 : Expr O' _ .bool := .snd (.snd (.snd .v0))
      mMk (mB s0) (mWin s0) (mEpoch s0)
-       (pSet (mIdx s0) p0 (posIdx (srecPos r0)))
-       (mTL s0)
+       (pSet (mIdx s0) p0 (posIdx (srecPos r0))) (mTL s0)
        (.cons r0 (mTrans s0))
        (.ite ch0 (.cons (srecPos r0) (mChall s0)) (mChall s0))
        (.ite (mSafeChE s0 p0) (mComp s0) (.cons (srecPos r0) (mComp s0)))
@@ -560,12 +527,12 @@ abbrev compTblTy : Ty ASig :=
     Expr O' Γ .bool :=
   eLet (.pair s p) (.not (sendsInE (.snd .v0) (pGet (mEpoch (.fst .v0)) (.snd .v0))))
 
-@[expose] def mNoBobEpoch0E {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
-    Expr O' Γ .bool :=
+@[expose] def mNoBobEpoch0E {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
+    (p : Expr O' Γ .bool) : Expr O' Γ .bool :=
   eLet (.pair s p) (.not (.and (.snd .v0) (.eqN (.snd (mEpoch (.fst .v0))) (.nat 0))))
 
-@[expose] def mNoSpkCorrE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
-    Expr O' Γ .bool :=
+@[expose] def mNoSpkCorrE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
+    (p : Expr O' Γ .bool) : Expr O' Γ .bool :=
   eLet (.pair s p) (.not (.and (.not (.snd .v0)) (.lt (.fst (mEpoch (.fst .v0))) (.nat 10))))
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -589,17 +556,15 @@ omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem mSafeInjE_eval {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
     (ρ : Env Γ) (st : GameState Unit (Plain ℓ) Bytes) (hs : s.eval ρ = simMirEnc st) :
     (mSafeInjE s).eval ρ = st.safeInj 3 := by
-  simp only [mSafeInjE, eval_eLet, Expr.eval, hs, healedByE_eval, minN_eval]
-  simp [GameState.safeInj, mTL, mEpoch, Expr.eval, Expr.v0, simMirEnc]
+  simp [mSafeInjE, GameState.safeInj, mTL, mEpoch, hs, Expr.eval, Expr.v0, simMirEnc]
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem mLeakE_eval {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
     (l : Expr O' Γ .nat) (ρ : Env Γ) (st : GameState Unit (Plain ℓ) Bytes)
     (hs : s.eval ρ = simMirEnc st) :
     (mLeakE s l).eval ρ = simMirEnc (st.leak (l.eval ρ)) := by
-  simp only [mLeakE, eval_eLet, mMk, Expr.eval, hs, maxOptE_eval]
-  simp [GameState.leak, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks,
-    mCorrs, Expr.eval, Expr.v0, Expr.v1, simMirEnc]
+  simp [mLeakE, mMk, GameState.leak, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc,
+    mLeaks, mCorrs, hs, Expr.eval, Expr.v0, Expr.v1, simMirEnc]
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem mEpMgmtE_eval {O' : Ops ASig} {Γ} (qep : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
@@ -607,63 +572,42 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) :
     (mEpMgmtE qep s p bad).eval ρ = (st.epMgmt 3 qep Q (bad.eval ρ)).map simMirEnc := by
   unfold mEpMgmtE GameState.epMgmt
-  rw [eval_eLet]
-  have h0 : (Expr.pair s (.pair p bad)).eval ρ = (simMirEnc st, partyEnc Q, bad.eval ρ) := by
-    simp [Expr.eval, hs, hp]
-  rw [h0]; clear h0
+  rw [eval_eLet, show (Expr.pair s (.pair p bad)).eval ρ = (simMirEnc st, partyEnc Q, bad.eval ρ)
+    by simp [Expr.eval, hs, hp]]
   set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) (.prod .bool .bool))
     (simMirEnc st, partyEnc Q, bad.eval ρ) ρ
-  rw [ite_eval]
-  have hSends : (sendsInE (.fst (.snd (Expr.v0 (O := O'))))
-      (.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O')))))
-        (.nat 1))).eval ρ₁ = Q.sendsIn (st.epoch Q + 1) := by
-    rw [sendsInE_eval _ _ ρ₁ Q rfl]
-    congr 1
+  have hEp : (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))).eval ρ₁ = st.epoch Q := by
     cases Q <;> simp [ρ₁, pGet, mEpoch, simMirEnc, partyEnc, Expr.eval, Expr.v0]
-  rw [hSends]
+  rw [ite_eval, sendsInE_eval _ _ ρ₁ Q rfl]
+  rw [show (Expr.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd .v0))) (.nat 1)).eval ρ₁ =
+      st.epoch Q + 1 by simp only [Expr.eval, hEp]]
   by_cases h1 : Q.sendsIn (st.epoch Q + 1)
   · simp only [h1, ↓reduceIte]
-    rw [ite_eval]
-    have hlt1 : (Expr.lt (.nat qep) (.add (pGet (mEpoch (.fst (Expr.v0 (O := O'))))
-        (.fst (.snd (Expr.v0 (O := O'))))) (.nat 1))).eval ρ₁ =
-        decide (qep < st.epoch Q + 1) := by
-      cases Q <;> simp [ρ₁, pGet, mEpoch, simMirEnc, partyEnc, Expr.eval, Expr.v0]
-    rw [hlt1]
+    rw [ite_eval, show (Expr.lt (.nat qep) (.add (pGet (mEpoch (.fst (Expr.v0 (O := O'))))
+        (.fst (.snd .v0))) (.nat 1))).eval ρ₁ = decide (qep < st.epoch Q + 1) by simp only [Expr.eval, hEp]]
     by_cases h2 : qep < st.epoch Q + 1
     · simp [h2, Expr.eval]
     · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte, Option.map_some]
       rw [eval_eLet, ite_eval]
       have hCond : (Expr.and (.snd (.snd (Expr.v0 (O := O'))))
-          (.not (mSafeChE (.fst (Expr.v0 (O := O')))
-            (.fst (.snd (Expr.v0 (O := O'))))))).eval ρ₁ =
-          (bad.eval ρ && !(st.safeCh 3 Q)) := by
-        have hsafe := mSafeChE_eval (.fst (Expr.v0 (O := O')))
-          (.fst (.snd (Expr.v0 (O := O')))) ρ₁ st Q rfl rfl
-        simp only [Expr.eval, hsafe]; rfl
-      have hLeak : (mLeakE (.fst (Expr.v0 (O := O')))
-          (.add (pGet (mEpoch (.fst (Expr.v0 (O := O')))) (.fst (.snd (Expr.v0 (O := O')))))
-            (.nat 1))).eval ρ₁ = simMirEnc (st.leak (st.epoch Q + 1)) := by
-        rw [mLeakE_eval (.fst (Expr.v0 (O := O'))) _ ρ₁ st rfl]
-        congr 2
-        cases Q <;> simp [ρ₁, pGet, mEpoch, simMirEnc, partyEnc, Expr.eval, Expr.v0]
-      have hBase : (Expr.fst (Expr.v0 (O := O'))).eval ρ₁ = simMirEnc st := rfl
-      rw [hCond, hLeak, hBase]
-      set st₁ := if (bad.eval ρ && !(st.safeCh 3 Q)) = true then st.leak (st.epoch Q + 1) else st
-      have hst₁ : (if (bad.eval ρ && !(st.safeCh 3 Q)) = true
+          (.not (mSafeChE (.fst .v0) (.fst (.snd .v0))))).eval ρ₁ =
+          (bad.eval ρ && !st.safeCh 3 Q) := by
+        rw [Expr.eval, Expr.eval, mSafeChE_eval (O' := O') (.fst .v0) (.fst (.snd .v0)) ρ₁ st Q rfl rfl]
+        rfl
+      have hLeak := mLeakE_eval (O' := O') (.fst .v0)
+        (.add (pGet (mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)) ρ₁ st rfl
+      simp only [Expr.eval, hEp] at hLeak
+      rw [hCond, hLeak, show (Expr.fst (Expr.v0 (O := O'))).eval ρ₁ = simMirEnc st from rfl]
+      set st₁ := if (bad.eval ρ && !st.safeCh 3 Q) = true then st.leak (st.epoch Q + 1) else st
+      rw [show (if (bad.eval ρ && !st.safeCh 3 Q) = true
           then (simMirEnc (st.leak (st.epoch Q + 1)) : (simMirT ℓ Pt).denote)
-          else simMirEnc st) = simMirEnc st₁ := by
-        dsimp only [st₁]; split_ifs <;> rfl
-      rw [hst₁]
+          else simMirEnc st) = simMirEnc st₁ by dsimp only [st₁]; split_ifs <;> rfl]
       cases Q <;>
-        simp [ρ₁, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp,
-          mMaxAcc, mLeaks, mCorrs, pGet, pSet, simMirEnc, partyEnc, Function.update,
-          Expr.eval, Expr.v0, Expr.v1]
+        simp [ρ₁, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks,
+          mCorrs, pGet, pSet, simMirEnc, partyEnc, Function.update, Expr.eval, Expr.v0, Expr.v1]
   · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-    rw [ite_eval]
-    have hlt2 : (Expr.lt (.nat qep) (pGet (mEpoch (.fst (Expr.v0 (O := O'))))
-        (.fst (.snd (Expr.v0 (O := O')))))).eval ρ₁ = decide (qep < st.epoch Q) := by
-      cases Q <;> simp [ρ₁, pGet, mEpoch, simMirEnc, partyEnc, Expr.eval, Expr.v0]
-    rw [hlt2]
+    rw [ite_eval, show (Expr.lt (.nat qep) (pGet (mEpoch (.fst (Expr.v0 (O := O'))))
+        (.fst (.snd .v0)))).eval ρ₁ = decide (qep < st.epoch Q) by simp only [Expr.eval, hEp]]
     by_cases h2 : qep < st.epoch Q <;> simp [ρ₁, h2, Expr.eval, Expr.v0]
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -673,39 +617,27 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) (hr : r.eval ρ = simRecEnc rec_) :
     (mRecordE s p r isChall).eval ρ = simMirEnc (st.record 3 Q () rec_ (isChall.eval ρ)) := by
   unfold mRecordE
-  rw [eval_eLet]
-  have h0 : (Expr.pair s (.pair p (.pair r isChall))).eval ρ =
-      (simMirEnc st, partyEnc Q, simRecEnc rec_, isChall.eval ρ) := by
-    simp [Expr.eval, hs, hp, hr]
-  rw [h0]; clear h0
+  simp only [eval_eLet, Expr.eval, hs, hp, hr]
   set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) (.prod .bool (.prod (simRecT ℓ Pt) .bool)))
     (simMirEnc st, partyEnc Q, simRecEnc rec_, isChall.eval ρ) ρ
-  have hSafe : (mSafeChE (.fst (Expr.v0 (O := O'))) (.fst (.snd (Expr.v0 (O := O'))))).eval ρ₁ =
-      st.safeCh 3 Q :=
-    mSafeChE_eval (.fst .v0) (.fst (.snd .v0)) ρ₁ st Q rfl rfl
+  have hSafe := mSafeChE_eval (O' := O') (.fst .v0) (.fst (.snd .v0)) ρ₁ st Q rfl rfl
   simp only [mMk, Expr.eval, hSafe]
-  cases Q <;> cases hch : isChall.eval ρ <;>
-    by_cases hsafeA : st.safeCh 3 .A <;> by_cases hsafeB : st.safeCh 3 .B <;>
-    simp [ρ₁, GameState.record, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-      mChall, mComp, mMaxAcc, mLeaks, mCorrs, posIdx, srecPos, pSet,
-      hch, hsafeA, hsafeB, simMirEnc, simRecEnc, posEnc, partyEnc, Function.update,
-      Expr.eval, Expr.v0]
+  cases Q <;> cases hch : isChall.eval ρ <;> cases hsf : st.safeCh 3 _ <;>
+    simp [ρ₁, GameState.record, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc,
+      mLeaks, mCorrs, posIdx, srecPos, pSet, hch, hsf, simMirEnc, simRecEnc, posEnc, partyEnc,
+      Function.update, Expr.eval, Expr.v0]
 
 @[simp] theorem mInTransitE_eval {Γ} (Lq : ℕ) (s : Expr AOps Γ (simMirT ℓ Pt))
     (qParty : Expr AOps Γ .bool) (w : Expr AOps Γ (B 32)) (ρ : Env Γ)
     (st : GameState Unit (Plain ℓ) Bytes) (Q : Party)
     (hLq : st.trans.length ≤ Lq)
     (hs : s.eval ρ = simMirEnc st) (hq : qParty.eval ρ = partyEnc Q) :
-    (mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) Lq s qParty w).eval ρ =
-      (st.inTransit Q (w.eval ρ)).map simRecEnc := by
+    (mInTransitE Lq s qParty w).eval ρ = (st.inTransit Q (w.eval ρ)).map simRecEnc := by
   have htake : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
-    List.take_of_length_le (by simpa using hLq)
+      st.trans.map simRecEnc := List.take_of_length_le (by simpa using hLq)
   simp only [mInTransitE, eval_eLet, GameState.inTransit, mTrans, srecPos, posSender, srecCt,
     Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-    boolEq_eval, eval_sOpPure, AtomicPureOp.eval, hs, hq, simMirEnc, htake]
-  rw [find?_map_eq]
+    boolEq_eval, eval_sOpPure, AtomicPureOp.eval, hs, hq, simMirEnc, htake, find?_map_eq]
   congr 2
   funext ⟨⟨sender, ep, idx⟩, msg, ct⟩
   cases sender <;> cases Q <;> by_cases h : ct = w.eval ρ <;>
@@ -717,28 +649,20 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hTrans : st.trans.length ≤ Lq) (hChall : st.chall.length ≤ Lq) (hComp : st.comp.length ≤ Lq)
     (hs : s.eval ρ = simMirEnc st) (hp : pos.eval ρ = posEnc p) :
     (mDeleteE Lq s pos).eval ρ = simMirEnc (st.delete p) := by
-  have ht1 : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
+  have ht1 : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq = st.trans.map simRecEnc :=
     List.take_of_length_le (by simpa using hTrans)
   have ht2 : (st.chall.map posEnc).take Lq = st.chall.map posEnc :=
     List.take_of_length_le (by simpa using hChall)
   have ht3 : (st.comp.map posEnc).take Lq = st.comp.map posEnc :=
     List.take_of_length_le (by simpa using hComp)
+  have hflip : ∀ {α : Type} (f : α → Bool),
+      (fun x (acc : List α) => if f x = true then acc else x :: acc) =
+      (fun x acc => if (!f x) = true then x :: acc else acc) := by
+    intro α f; funext x acc; cases f x <;> rfl
   simp only [mDeleteE, eval_eLet, GameState.delete, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans,
     mChall, mComp, mMaxAcc, mLeaks, mCorrs, srecPos, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
     Env.get_cons_zero, Env.get_cons_succ, posEq_eval, hs, hp, simMirEnc, ht1, ht2, ht3,
-    posDec_posEnc]
-  have hstep1 :
-      (fun (x : (simRecT ℓ Pt).denote) (acc : List (simRecT ℓ Pt).denote) =>
-        if (posDec x.1 == p) = true then acc else x :: acc) =
-      (fun x acc => if (!(posDec x.1 == p)) = true then x :: acc else acc) := by
-    funext x acc; cases (posDec x.1 == p) <;> rfl
-  have hstep2 :
-      (fun (x : Bool × (ℕ × ℕ)) (acc : List (Bool × (ℕ × ℕ))) =>
-        if (posDec x == p) = true then acc else x :: acc) =
-      (fun x acc => if (!(posDec x == p)) = true then x :: acc else acc) := by
-    funext x acc; cases (posDec x == p) <;> rfl
-  rw [hstep1, hstep2, foldr_filter_map, foldr_filter_map, foldr_filter_map]
+    posDec_posEnc, hflip, foldr_filter_map]
   simp [simRecEnc, posDec_posEnc, bne]
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -751,10 +675,9 @@ omit [DecidableEq Pt] [Zero Pt] in
   have hdel := mDeleteE_eval Lq s pos ρ st pos₀ hTrans hChall hComp hs hpos
   simp only [mAcceptE, eval_eLet, mMk, Expr.eval, hdel, hp, hpos]
   cases Q <;>
-  · simp [GameState.accept, mB, mWin, mEpoch, mIdx, mTL, mTrans,
-      mChall, mComp, mMaxAcc, mLeaks, mCorrs, posEpoch, posIdx, pGet, pSet,
-      maxAccGet, maxAccSet, maxN_eval, simMirEnc, posEnc, partyEnc,
-      Function.update, Expr.eval, Expr.v0]
+  · simp [GameState.accept, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks,
+      mCorrs, posEpoch, posIdx, pGet, pSet, maxAccGet, maxAccSet, maxN_eval, simMirEnc, posEnc,
+      partyEnc, Function.update, Expr.eval, Expr.v0]
     funext j; split_ifs with hj <;> simp [hj]
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -766,9 +689,8 @@ omit [DecidableEq Pt] [Zero Pt] in
   have ht : (st.comp.map posEnc).take Lq = st.comp.map posEnc :=
     List.take_of_length_le (by simpa using hComp)
   simp only [mCompContainsE, eval_eLet, mComp, Expr.eval, Expr.v0, Expr.v1,
-    Env.get_cons_zero, Env.get_cons_succ, posEq_eval, hs, hpos, simMirEnc, ht]
-  rw [any_map_eq]
-  simp only [posDec_posEnc]
+    Env.get_cons_zero, Env.get_cons_succ, posEq_eval, hs, hpos, simMirEnc, ht,
+    any_map_eq, posDec_posEnc]
   exact any_beq_eq_contains pos₀ st.comp
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -780,9 +702,8 @@ omit [DecidableEq Pt] [Zero Pt] in
   have ht : (st.chall.map posEnc).take Lq = st.chall.map posEnc :=
     List.take_of_length_le (by simpa using hChall)
   simp only [mChallContainsE, eval_eLet, mChall, Expr.eval, Expr.v0, Expr.v1,
-    Env.get_cons_zero, Env.get_cons_succ, posEq_eval, hs, hpos, simMirEnc, ht]
-  rw [any_map_eq]
-  simp only [posDec_posEnc]
+    Env.get_cons_zero, Env.get_cons_succ, posEq_eval, hs, hpos, simMirEnc, ht,
+    any_map_eq, posDec_posEnc]
   exact any_beq_eq_contains pos₀ st.chall
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -791,15 +712,12 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hTrans : st.trans.length ≤ Lq) (hComp : st.comp.length ≤ Lq)
     (hs : s.eval ρ = simMirEnc st) (hpos : pos.eval ρ = posEnc pos₀) :
     (mTrivialE Lq s pos).eval ρ = st.trivial 3 pos₀ := by
-  have ht : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
+  have ht : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq = st.trans.map simRecEnc :=
     List.take_of_length_le (by simpa using hTrans)
   simp only [mTrivialE, eval_eLet, Expr.eval, hs, hpos, orE_eval, healedByE_eval]
-  rw [mCompContainsE_eval Lq _ _ _ st pos₀ hComp rfl rfl]
-  simp only [GameState.trivial, mTrans, mTL, posEpoch, srecPos,
-    Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-    posEq_eval, simMirEnc, ht]
-  rw [any_map_eq]
+  rw [mCompContainsE_eval Lq (.fst .v0) (.snd .v0) _ st pos₀ hComp rfl rfl]
+  simp only [GameState.trivial, mTL, mTrans, srecPos, posEpoch, Expr.eval, Expr.v0, Expr.v1,
+    Env.get_cons_zero, Env.get_cons_succ, posEq_eval, simMirEnc, ht, any_map_eq]
   simp [simRecEnc, posEnc, posDec]
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -808,34 +726,26 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hTrans : st.trans.length ≤ Lq) (hChall : st.chall.length ≤ Lq) (hComp : st.comp.length ≤ Lq)
     (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) :
     (mCorrAllowedE Lq s p).eval ρ = st.corrAllowed Q := by
-  unfold mCorrAllowedE GameState.corrAllowed
-  rw [eval_eLet]
-  have h0 : (Expr.pair s p).eval ρ = (simMirEnc st, partyEnc Q) := by simp [Expr.eval, hs, hp]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) .bool) (simMirEnc st, partyEnc Q) ρ
   have htCh : (st.chall.map posEnc).take Lq = st.chall.map posEnc :=
     List.take_of_length_le (by simpa using hChall)
-  have htTr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
+  have htTr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq = st.trans.map simRecEnc :=
     List.take_of_length_le (by simpa using hTrans)
-  have hCh0 : (mChall (.fst (Expr.v0 (O := O')))).eval ρ₁ = st.chall.map posEnc := rfl
-  have hTr0 : (mTrans (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) := rfl
-  simp only [Expr.eval, hCh0, hTr0, htCh, htTr]
+  unfold mCorrAllowedE GameState.corrAllowed
+  simp only [eval_eLet, Expr.eval, hs, hp]
+  set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) .bool) (simMirEnc st, partyEnc Q) ρ
+  change (!((st.chall.map posEnc).take Lq).any _ &&
+    !((st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq).any _) = _
+  rw [htCh, htTr, any_map_eq, any_map_eq]
   congr 1
-  · congr 1
-    rw [any_map_eq]
-    congr 1; funext pos
-    simp [ρ₁, posSender, otherE, posEnc, ← partyEnc_other, partyEnc_beq, Expr.eval,
-      Expr.v0, Expr.v1]
-  · congr 1
-    rw [any_map_eq]
-    congr 1; funext r
-    have hcomp := mCompContainsE_eval (O' := O') Lq (.fst .v1) (srecPos .v0)
-      (Env.cons (t := simRecT ℓ Pt) (simRecEnc r) ρ₁) st r.pos hComp rfl rfl
-    rw [hcomp]
-    simp [ρ₁, srecPos, posSender, otherE, simRecEnc, posEnc, ← partyEnc_other, partyEnc_beq,
+  · congr 2; funext pos
+    simp [ρ₁, posSender, otherE, posEnc, ← partyEnc_other, partyEnc_beq,
       Expr.eval, Expr.v0, Expr.v1]
+  · congr 2; funext r
+    have hcomp := mCompContainsE_eval (O' := O') Lq (.fst .v1) (srecPos .v0)
+      (.cons (simRecEnc r) ρ₁) st r.pos hComp rfl rfl
+    rw [hcomp]
+    simp [ρ₁, srecPos, posSender, otherE, simRecEnc, posEnc, ← partyEnc_other,
+      partyEnc_beq, Expr.eval, Expr.v0, Expr.v1]
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem mAfterCorrE_eval {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
@@ -849,26 +759,19 @@ omit [DecidableEq Pt] [Zero Pt] in
     mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, posSender, srecPos, otherE,
     Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get_cons_zero, Env.get_cons_succ,
     boolEq_eval, posEq_eval, maxN_eval, hs, hp, simMirEnc]
-  have hfold := foldr_dedup_map_eq (K := Lq) (encR := simRecEnc (ℓ := ℓ) (Pt := Pt))
-    (encP := posEnc) (posOf := Record.pos)
-    (keep := fun r : Record (Plain ℓ) Bytes => r.pos.sender == Q.other)
-    (keepE := fun rE => rE.1.1 == !partyEnc Q)
-    (posE := fun rE => rE.1)
-    (eqP := fun p₁ p₂ => posDec p₁ == posDec p₂)
-    (rs := st.trans) (acc := st.comp) (U := U)
-    (by intro r; simp [simRecEnc, posEnc, ← partyEnc_other, partyEnc_beq])
-    (by intro r; rfl)
-    (by intro p₁ p₂; simp [posDec_posEnc])
-    hTrans hULq haccU (fun r hr _ => htransU r hr)
-  rw [hfold]
+  rw [foldr_dedup_map_eq (K := Lq) (encR := simRecEnc (ℓ := ℓ) (Pt := Pt)) (encP := posEnc)
+    (posOf := Record.pos) (keep := fun r : Record (Plain ℓ) Bytes => r.pos.sender == Q.other)
+    (keepE := fun rE => rE.1.1 == !partyEnc Q) (posE := fun rE => rE.1)
+    (eqP := fun p₁ p₂ => posDec p₁ == posDec p₂) (rs := st.trans) (acc := st.comp) (U := U)
+    (fun r => by simp [simRecEnc, posEnc, ← partyEnc_other, partyEnc_beq])
+    (fun _ => rfl) (fun _ _ => by simp [posDec_posEnc]) hTrans hULq haccU (fun r hr _ => htransU r hr)]
   cases Q <;>
   · simp only [afterCorrDedup, GameState.leak, maxOpt, pGet, partyEnc,
       Expr.eval, Expr.v0, Env.get_cons_zero]
     cases st.tL <;> rfl
 
 private def compTblEnc (l : List Pos) : (ℕ → ℕ → Bool) × (ℕ → ℕ → Bool) :=
-  ((fun ep idx => l.contains ⟨.A, ep, idx⟩),
-   (fun ep idx => l.contains ⟨.B, ep, idx⟩))
+  ((fun ep idx => l.contains ⟨.A, ep, idx⟩), (fun ep idx => l.contains ⟨.B, ep, idx⟩))
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem compTblInsertE_eval {O' : Ops ASig} {Γ}
@@ -877,30 +780,11 @@ private theorem compTblInsertE_eval {O' : Ops ASig} {Γ}
     (hm : m.eval ρ = compTblEnc l) (hpos : pos.eval ρ = posEnc p₀) :
     (compTblInsertE m pos).eval ρ = compTblEnc (p₀ :: l) := by
   rcases p₀ with ⟨sender, ep₀, idx₀⟩
-  cases sender
+  cases sender <;>
   · simp only [compTblInsertE, eval_eLet, compTblEnc, posSender, posEpoch, posIdx, pGet, pSet,
       hm, hpos, posEnc, partyEnc, Expr.eval, Expr.v0, Env.get, ↓reduceIte, Bool.false_eq_true,
       Prod.mk.injEq]
-    constructor
-    · funext ep idx
-      by_cases hep : ep = ep₀
-      · subst hep
-        by_cases hidx : idx = idx₀
-        · subst hidx; rw [Bool.eq_iff_iff]; simp
-        · rw [Bool.eq_iff_iff]; simp [hidx]
-      · rw [Bool.eq_iff_iff]; simp [hep]
-    · funext ep idx; rw [Bool.eq_iff_iff]; simp
-  · simp only [compTblInsertE, eval_eLet, compTblEnc, posSender, posEpoch, posIdx, pGet, pSet,
-      hm, hpos, posEnc, partyEnc, Expr.eval, Expr.v0, Env.get, ↓reduceIte, Prod.mk.injEq]
-    constructor
-    · funext ep idx; rw [Bool.eq_iff_iff]; simp
-    · funext ep idx
-      by_cases hep : ep = ep₀
-      · subst hep
-        by_cases hidx : idx = idx₀
-        · subst hidx; rw [Bool.eq_iff_iff]; simp
-        · rw [Bool.eq_iff_iff]; simp [hidx]
-      · rw [Bool.eq_iff_iff]; simp [hep]
+    constructor <;> (funext ep idx; rw [Bool.eq_iff_iff]; try split_ifs) <;> simp_all
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem compTblGetE_eval {O' : Ops ASig} {Γ}
@@ -915,8 +799,7 @@ private theorem compTblGetE_eval {O' : Ops ASig} {Γ}
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem compTblOfListE_eval {O' : Ops ASig} {Γ}
-    (Lq : ℕ) (xs : Expr O' Γ (.list posTy))
-    (ρ : Env Γ) (l : List Pos)
+    (Lq : ℕ) (xs : Expr O' Γ (.list posTy)) (ρ : Env Γ) (l : List Pos)
     (hlen : l.length ≤ Lq) (hxs : xs.eval ρ = l.map posEnc) :
     (compTblOfListE Lq xs).eval ρ = compTblEnc l := by
   have htake : (l.map posEnc).take Lq = l.map posEnc :=
@@ -938,56 +821,44 @@ omit [DecidableEq Pt] [Zero Pt] in
     (hTrans : st.trans.length ≤ Lq) (hChall : st.chall.length ≤ Lq) (hComp : st.comp.length ≤ Lq)
     (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) :
     (mCorrAllowedFastE Lq s p).eval ρ = st.corrAllowed Q := by
-  unfold mCorrAllowedFastE GameState.corrAllowed
-  rw [eval_eLet]
-  have h0 : (Expr.pair s p).eval ρ = (simMirEnc st, partyEnc Q) := by simp [Expr.eval, hs, hp]
-  rw [h0]; clear h0
-  set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) .bool) (simMirEnc st, partyEnc Q) ρ
-  rw [eval_eLet]
-  have htbl : (compTblOfListE Lq (mComp (.fst (Expr.v0 (O := O'))))).eval ρ₁ = compTblEnc st.comp :=
-    compTblOfListE_eval Lq _ ρ₁ st.comp hComp rfl
-  rw [htbl]; clear htbl
-  set ρ₂ := Env.cons (t := compTblTy (ℓ := ℓ) (Pt := Pt)) (compTblEnc st.comp) ρ₁
   have htCh : (st.chall.map posEnc).take Lq = st.chall.map posEnc :=
     List.take_of_length_le (by simpa using hChall)
-  have htTr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
+  have htTr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq = st.trans.map simRecEnc :=
     List.take_of_length_le (by simpa using hTrans)
-  have hCh0 : (mChall (.fst (Expr.v1 (O := O')))).eval ρ₂ = st.chall.map posEnc := rfl
-  have hTr0 : (mTrans (.fst (Expr.v1 (O := O')))).eval ρ₂ =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) := rfl
-  simp only [Expr.eval, hCh0, hTr0, htCh, htTr]
+  unfold mCorrAllowedFastE GameState.corrAllowed
+  simp only [eval_eLet, Expr.eval, hs, hp]
+  set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) .bool) (simMirEnc st, partyEnc Q) ρ
+  rw [compTblOfListE_eval Lq (mComp (.fst .v0)) ρ₁ st.comp hComp rfl]
+  set ρ₂ := Env.cons (t := compTblTy (ℓ := ℓ) (Pt := Pt)) (compTblEnc st.comp) ρ₁
+  change (!((st.chall.map posEnc).take Lq).any _ &&
+    !((st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq).any _) = _
+  rw [htCh, htTr, any_map_eq, any_map_eq]
   congr 1
-  · congr 1
-    rw [any_map_eq]
-    congr 1; funext pos
-    simp [ρ₂, ρ₁, posSender, otherE, posEnc, ← partyEnc_other, partyEnc_beq, Expr.eval,
-      Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
-  · congr 1
-    rw [any_map_eq]
-    congr 1; funext r
-    have hcomp := compTblGetE_eval (O' := O') .v1 (srecPos .v0)
-      (Env.cons (t := simRecT ℓ Pt) (simRecEnc r) ρ₂) st.comp r.pos rfl rfl
-    rw [hcomp]
-    simp [ρ₂, ρ₁, srecPos, posSender, otherE, simRecEnc, posEnc, ← partyEnc_other, partyEnc_beq,
+  · congr 2; funext pos
+    simp [ρ₂, ρ₁, posSender, otherE, posEnc, ← partyEnc_other, partyEnc_beq,
       Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
+  · congr 2; funext r
+    have hcomp := compTblGetE_eval (O' := O') .v1 (srecPos .v0)
+      (.cons (simRecEnc r) ρ₂) st.comp r.pos rfl rfl
+    rw [hcomp]
+    simp [ρ₂, ρ₁, srecPos, posSender, otherE, simRecEnc, posEnc, ← partyEnc_other,
+      partyEnc_beq, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
 
 omit [DecidableEq Pt] [Zero Pt] in
-theorem mAfterCorrFastE_eval_of_le {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
+@[simp] theorem mAfterCorrFastE_eval {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) (ρ : Env Γ) (st : GameState Unit (Plain ℓ) Bytes) (Q : Party)
-    (hTrans : st.trans.length ≤ Lq) (hComp : st.comp.length ≤ Lq)
+    (hTrans : st.trans.length ≤ Lq)
+    (hCompU : ∃ U : List Pos, U.length ≤ Lq ∧ CountLe st.comp U ∧ ∀ r ∈ st.trans, r.pos ∈ U)
     (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) :
     (mAfterCorrFastE Lq s p).eval ρ = simMirEnc (afterCorrDedup st Q) := by
+  rcases hCompU with ⟨U, hULq, haccU, _⟩
+  have hComp : st.comp.length ≤ Lq := (countLe_length_le haccU).trans hULq
   unfold mAfterCorrFastE
-  rw [eval_eLet]
-  have h0 : (Expr.pair s p).eval ρ = (simMirEnc st, partyEnc Q) := by simp [Expr.eval, hs, hp]
-  rw [h0]; clear h0
+  rw [eval_eLet, show (Expr.pair s p).eval ρ = (simMirEnc st, partyEnc Q) by simp [Expr.eval, hs, hp]]
   set ρ₁ := Env.cons (t := .prod (simMirT ℓ Pt) .bool) (simMirEnc st, partyEnc Q) ρ
   rw [eval_eLet]
-  have htbl : (compTblOfListE Lq (mComp (.fst (Expr.v0 (O := O'))))).eval ρ₁ = compTblEnc st.comp :=
-    compTblOfListE_eval Lq _ ρ₁ st.comp hComp rfl
-  have htr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) :=
+  have htbl := compTblOfListE_eval (O' := O') Lq (mComp (.fst .v0)) ρ₁ st.comp hComp rfl
+  have htr : (st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq = st.trans.map simRecEnc :=
     List.take_of_length_le (by simpa using hTrans)
   let compOut (rs : List (Record (Plain ℓ) Bytes)) : List Pos :=
     dedupPrepend ((rs.filter (fun r => r.pos.sender == Q.other)).map (·.pos)) st.comp
@@ -1002,45 +873,40 @@ theorem mAfterCorrFastE_eval_of_le {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' 
       .v1
   have hfold : ∀ rs : List (Record (Plain ℓ) Bytes),
       (rs.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).foldr
-        (fun x acc => stepE.eval (Env.cons x (Env.cons acc ρ₁)))
+        (fun x acc => stepE.eval (.cons x (.cons acc ρ₁)))
         (st.comp.map posEnc, compTblEnc st.comp) =
       ((compOut rs).map posEnc, compTblEnc (compOut rs)) := by
-    intro rs; induction rs with
+    intro rs
+    induction rs with
     | nil => rfl
     | cons r rs ih =>
       rw [List.map_cons, List.foldr_cons, ih]
       set c := compOut rs
-      let ρ_acc := Env.cons (t := .prod (.list posTy) (compTblTy (ℓ := ℓ) (Pt := Pt)))
-        (c.map posEnc, compTblEnc c) ρ₁
-      let ρ_step := Env.cons (t := simRecT ℓ Pt) (simRecEnc (ℓ := ℓ) (Pt := Pt) r) ρ_acc
-      have hsend_eq : (boolEq (posSender (srecPos (Expr.v0 (O := O')))) (otherE (.snd .v2))).eval ρ_step =
+      set ρ_step := Env.cons (t := simRecT ℓ Pt) (simRecEnc r)
+        (Env.cons (t := .prod (.list posTy) (compTblTy (ℓ := ℓ) (Pt := Pt)))
+          (c.map posEnc, compTblEnc c) ρ₁)
+      have hsend : (boolEq (posSender (srecPos (Expr.v0 (O := O')))) (otherE (.snd .v2))).eval ρ_step =
           (r.pos.sender == Q.other) := by
-        simp [ρ_step, ρ_acc, ρ₁, posSender, srecPos, otherE, simRecEnc, posEnc, ← partyEnc_other,
+        simp [ρ_step, ρ₁, posSender, srecPos, otherE, simRecEnc, posEnc, ← partyEnc_other,
           partyEnc_beq, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
       have hget := compTblGetE_eval (O' := O') (.snd .v1) (srecPos .v0) ρ_step c r.pos rfl rfl
       have hins := compTblInsertE_eval (O' := O') (.snd .v1) (srecPos .v0) ρ_step c r.pos rfl rfl
-      have hspos : (srecPos (Expr.v0 (O := O'))).eval ρ_step = posEnc r.pos := rfl
-      have hv1 : (Expr.v1 (O := O')).eval ρ_step = (c.map posEnc, compTblEnc c) := rfl
       change stepE.eval ρ_step = _
-      dsimp only [stepE]
-      simp only [Expr.eval, hsend_eq, hget, hins, hspos, hv1]
-      dsimp only [compOut, c]
+      simp only [stepE, Expr.eval, hsend, hget, hins]
+      dsimp only [compOut]
       rw [List.filter_cons]
-      by_cases hsnd : (r.pos.sender == Q.other) = true
-      · simp only [hsnd, Bool.true_and, ↓reduceIte, List.map_cons, dedupPrepend_cons]
-        cases hc : (dedupPrepend ((rs.filter (fun r => r.pos.sender == Q.other)).map (·.pos)) st.comp).contains r.pos <;>
-          simp
-      · have hsndF : (r.pos.sender == Q.other) = false := Bool.eq_false_iff.mpr hsnd
-        simp [hsndF]
-  have hTr0 : (mTrans (.fst (Expr.v0 (O := O')))).eval ρ₁ =
-      st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt)) := rfl
-  have hCp0 : (mComp (.fst (Expr.v0 (O := O')))).eval ρ₁ = st.comp.map posEnc := rfl
-  have hfsts :
-      (Expr.fst (Expr.foldrB Lq (mTrans (.fst .v0))
-        (.pair (mComp (.fst .v0)) (compTblOfListE Lq (mComp (.fst .v0)))) stepE)).eval ρ₁ =
+      cases hsnd : (r.pos.sender == Q.other)
+      · simp [c, compOut, ρ_step, Expr.eval, Expr.v1]
+      · simp only [↓reduceIte, Bool.true_and, List.map_cons, dedupPrepend_cons]
+        cases hc : (dedupPrepend ((rs.filter (fun r => r.pos.sender == Q.other)).map (·.pos))
+            st.comp).contains r.pos <;>
+          simp [c, compOut, ρ_step, srecPos, simRecEnc, Expr.eval, Expr.v0, Expr.v1]
+  have hfsts : (Expr.fst (.foldrB Lq (mTrans (.fst .v0))
+      (.pair (mComp (.fst .v0)) (compTblOfListE Lq (mComp (.fst .v0)))) stepE)).eval ρ₁ =
       (compOut st.trans).map posEnc := by
-    simp only [Expr.eval, hTr0, hCp0, htbl, htr]
-    exact congrArg Prod.fst (hfold st.trans)
+    change ((st.trans.map (simRecEnc (ℓ := ℓ) (Pt := Pt))).take Lq |>.foldr _
+      (st.comp.map posEnc, (compTblOfListE Lq (mComp (.fst .v0))).eval ρ₁)).1 = _
+    rw [htbl, htr, hfold st.trans]
   change _ = _
   rw [hfsts]
   simp only [ρ₁, compOut, eval_eLet, mLeakE, maxOptE, mMk, mB, mWin, mEpoch, mIdx, mTL,
@@ -1050,16 +916,6 @@ theorem mAfterCorrFastE_eval_of_le {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' 
   · simp only [afterCorrDedup, GameState.leak, maxOpt, pGet, partyEnc,
       Expr.eval, Expr.v0, Env.get_cons_zero]
     cases st.tL <;> rfl
-
-omit [DecidableEq Pt] [Zero Pt] in
-@[simp] theorem mAfterCorrFastE_eval {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
-    (p : Expr O' Γ .bool) (ρ : Env Γ) (st : GameState Unit (Plain ℓ) Bytes) (Q : Party)
-    (hTrans : st.trans.length ≤ Lq)
-    (hCompU : ∃ U : List Pos, U.length ≤ Lq ∧ CountLe st.comp U ∧ ∀ r ∈ st.trans, r.pos ∈ U)
-    (hs : s.eval ρ = simMirEnc st) (hp : p.eval ρ = partyEnc Q) :
-    (mAfterCorrFastE Lq s p).eval ρ = simMirEnc (afterCorrDedup st Q) := by
-  rcases hCompU with ⟨U, hULq, haccU, _⟩
-  exact mAfterCorrFastE_eval_of_le Lq s p ρ st Q hTrans ((countLe_length_le haccU).trans hULq) hs hp
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem mInWinE_eval {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt))
@@ -1086,20 +942,12 @@ omit [DecidableEq Pt] [Zero Pt] in
     hs, hp, simMirEnc, partyEnc, BEq.beq, Expr.eval, Expr.v0]
 
 omit [DecidableEq Pt] [Zero Pt] in
-theorem cost_mSetWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (w : Expr O' Γ .bool) :
-    (mSetWin s w).cost ≤ s.cost + w.cost + 200 := by rdsl_ub!
-
-omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mSafeChE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     (mSafeChE s p).cost ≤ 3 * s.cost + p.cost + 40 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mSafeInjE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) :
     (mSafeInjE s).cost ≤ s.cost + 50 := by rdsl_ub!
-
-omit [DecidableEq Pt] [Zero Pt] in
-theorem cost_mLeakE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (l : Expr O' Γ .nat) :
-    (mLeakE s l).cost ≤ s.cost + l.cost + 400 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mEpMgmtE {O' : Ops ASig} {Γ} (qep : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
@@ -1113,20 +961,13 @@ theorem cost_mRecordE {O' : Ops ASig} {Γ} (s : Expr O' Γ (simMirT ℓ Pt)) (p 
 
 theorem cost_mInTransitE {Γ} (Lq : ℕ) (s : Expr AOps Γ (simMirT ℓ Pt))
     (qParty : Expr AOps Γ .bool) (w : Expr AOps Γ (B 32)) :
-    (mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) Lq s qParty w).cost ≤
-      s.cost + qParty.cost + w.cost + 200 * Lq + 100 := by
+    (mInTransitE Lq s qParty w).cost ≤ s.cost + qParty.cost + w.cost + 200 * Lq + 100 := by
   rdsl_ub! using [cost_sOpPure]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mAcceptE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) (pos : Expr O' Γ posTy) :
     (mAcceptE Lq s p pos).cost ≤ s.cost + p.cost + 2 * pos.cost + 350 * Lq + 1500 := by rdsl_ub!
-
-omit [DecidableEq Pt] [Zero Pt] in
-theorem cost_mCompContainsE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
-    (pos : Expr O' Γ posTy) :
-    (mCompContainsE Lq s pos).cost ≤ s.cost + pos.cost + 100 * Lq + 80 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_mChallContainsE {O' : Ops ASig} {Γ} (Lq : ℕ) (s : Expr O' Γ (simMirT ℓ Pt))
@@ -1187,16 +1028,14 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-private theorem ofU8_toU8_local (bs : Bytes) : ofU8 (toU8 bs) = bs := by
-  simp [ofU8, toU8, List.map_map, Function.comp_def]
-
 private theorem u8Vec_toU8_vec_local {n : ℕ} (v : List.Vector (BitVec 8) n) :
     u8Vec n (toU8 v.toList) = v := by
   rcases v with ⟨xs, hxs⟩
   apply List.Vector.eq
   dsimp only [u8Vec, CryptoVerification.E2E.fitVec]
+  have hof : ofU8 (toU8 xs) = xs := by simp [ofU8, toU8, List.map_map, Function.comp_def]
   change List.take n (ofU8 (toU8 xs) ++ List.replicate n 0#8) = xs
-  rw [ofU8_toU8_local, List.take_append_of_le_length (Nat.le_of_eq hxs.symm)]
+  rw [hof, List.take_append_of_le_length (Nat.le_of_eq hxs.symm)]
   exact List.take_of_length_le (Nat.le_of_eq hxs)
 
 @[expose] def pkLitE {Γ : List (Ty ASig)} (pk : PublicKey) : Expr AOps Γ PK :=
@@ -1241,13 +1080,6 @@ omit [DecidableEq Pt] [Zero Pt] in
     (takeListE B xs).eval ρ = (xs.eval ρ).take B := by
   simp [takeListE, Expr.eval, Expr.v0]
 
-omit [DecidableEq Pt] [Zero Pt] in
-theorem cost_takeListE {O' : Ops ASig} {Γ : List (Ty ASig)} {t : Ty ASig} (B : ℕ)
-    (xs : Expr O' Γ (.list t)) :
-    (takeListE B xs).cost = xs.cost + 2 * B + 1 := by
-  simp [takeListE, Expr.cost, Expr.v0]
-  omega
-
 def eraseFoldStep {α : Type} (p : α → Bool) (x : α) (acc : List α × Bool) : List α × Bool :=
   if acc.2 then (x :: acc.1, true)
   else if p x then (acc.1, true)
@@ -1257,48 +1089,41 @@ private theorem foldML_pure {ι : Type} {T : OracleSpec ι} {α β : Type} (f : 
     ∀ (b : β) (xs : List α),
       (ReductionDsl.foldML (m := OracleComp T) (fun x acc => pure (f x acc)) b xs) =
         pure (xs.foldl (fun acc x => f x acc) b)
-  | b, [] => rfl
+  | _, [] => rfl
   | b, x :: xs => by
     simp only [ReductionDsl.foldML, pure_bind, List.foldl_cons]
     exact foldML_pure f (f x b) xs
 
 private theorem foldl_eraseFoldStep_true {α : Type} (p : α → Bool) :
-    ∀ (xs : List α) (revPfx : List α),
-      (xs.foldl (fun acc x => eraseFoldStep p x acc) (revPfx, true)).1 =
-        xs.reverse ++ revPfx
-  | [], revPfx => rfl
+    ∀ (xs revPfx : List α),
+      (xs.foldl (fun acc x => eraseFoldStep p x acc) (revPfx, true)).1 = xs.reverse ++ revPfx
+  | [], _ => rfl
   | x :: xs, revPfx => by
-    rw [List.foldl_cons]
-    have h0 : eraseFoldStep p x (revPfx, true) = (x :: revPfx, true) := rfl
-    rw [h0, foldl_eraseFoldStep_true p xs (x :: revPfx)]
+    rw [List.foldl_cons, show eraseFoldStep p x (revPfx, true) = (x :: revPfx, true) from rfl,
+      foldl_eraseFoldStep_true p xs (x :: revPfx)]
     simp [List.append_assoc]
 
 private theorem foldl_eraseFoldStep_false {α : Type} (p : α → Bool) :
-    ∀ (xs : List α) (revPfx : List α),
+    ∀ (xs revPfx : List α),
       (xs.foldl (fun acc x => eraseFoldStep p x acc) (revPfx, false)).1 =
         (xs.eraseP p).reverse ++ revPfx
-  | [], revPfx => rfl
+  | [], _ => rfl
   | x :: xs, revPfx => by
     rw [List.foldl_cons]
     cases hp : p x with
     | true =>
-      have h0 : eraseFoldStep p x (revPfx, false) = (revPfx, true) := by simp [eraseFoldStep, hp]
-      rw [h0, foldl_eraseFoldStep_true p xs revPfx]
+      rw [show eraseFoldStep p x (revPfx, false) = (revPfx, true) by simp [eraseFoldStep, hp],
+        foldl_eraseFoldStep_true p xs revPfx]
       simp [hp]
     | false =>
-      have h0 : eraseFoldStep p x (revPfx, false) = (x :: revPfx, false) := by
-        simp [eraseFoldStep, hp]
-      rw [h0, foldl_eraseFoldStep_false p xs (x :: revPfx)]
+      rw [show eraseFoldStep p x (revPfx, false) = (x :: revPfx, false) by simp [eraseFoldStep, hp],
+        foldl_eraseFoldStep_false p xs (x :: revPfx)]
       simp [hp, List.append_assoc]
 
 private theorem foldl_cons_eq_rev_append {α : Type} :
     ∀ (xs acc : List α), xs.foldl (fun a x => x :: a) acc = xs.reverse ++ acc
-  | [], acc => rfl
+  | [], _ => rfl
   | x :: xs, acc => by simp [foldl_cons_eq_rev_append xs (x :: acc), List.append_assoc]
-
-private theorem foldl_cons_nil {α : Type} (xs : List α) :
-    xs.foldl (fun acc x => x :: acc) [] = xs.reverse := by
-  rw [foldl_cons_eq_rev_append]; simp
 
 @[expose] def eraseFirstNatC {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (B : ℕ) {Γ : List (Ty ASig)}
@@ -1316,32 +1141,15 @@ private theorem foldl_cons_nil {α : Type} (xs : List α) :
       (.foldM B (.fst .v0) .nil (.ret (.cons .v0 .v1))))
 
 omit [DecidableEq Pt] [Zero Pt] in
-theorem eraseFirstNatC_queries {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
-    (B : ℕ) {Γ : List (Ty ASig)} (xs : Expr O' Γ (.list .nat)) (target : Expr O' Γ .nat)
-    (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
-    (eraseFirstNatC I' B xs target).queries w ws = 0 := by
-  simp [eraseFirstNatC, Comp.queries]
-
-omit [DecidableEq Pt] [Zero Pt] in
-theorem eraseFirstNatC_cost {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
-    (B : ℕ) {Γ : List (Ty ASig)} (xs : Expr O' Γ (.list .nat)) (target : Expr O' Γ .nat) :
-    (eraseFirstNatC I' B xs target).cost ≤ xs.cost + target.cost + 80 * B + 60 := by
-  simp only [eraseFirstNatC, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
-
-omit [DecidableEq Pt] [Zero Pt] in
-theorem eraseFirstNatC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
-    (B : ℕ) {Γ : List (Ty ASig)} (xs : Expr O' Γ (.list .nat)) (target : Expr O' Γ .nat)
-    (ρ : Env Γ) (hB : (xs.eval ρ).length ≤ B) :
+private theorem eraseFirstNatC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι}
+    (I' : Iface ASig T) (B : ℕ) {Γ : List (Ty ASig)} (xs : Expr O' Γ (.list .nat))
+    (target : Expr O' Γ .nat) (ρ : Env Γ) (hB : (xs.eval ρ).length ≤ B) :
     (eraseFirstNatC I' B xs target).eval ρ = pure ((xs.eval ρ).erase (target.eval ρ)) := by
   have ht0 : (xs.eval ρ).take B = xs.eval ρ := List.take_of_length_le hB
   let stepE : Expr O' (.nat :: .prod (.list .nat) .bool :: .prod (.list .nat) .nat :: Γ)
       (.prod (.list .nat) .bool) :=
-    .ite (.snd .v1)
-      (.pair (.cons .v0 (.fst .v1)) (.bool true))
-      (.ite (.eqN .v0 (.snd .v2))
-        (.pair (.fst .v1) (.bool true))
+    .ite (.snd .v1) (.pair (.cons .v0 (.fst .v1)) (.bool true))
+      (.ite (.eqN .v0 (.snd .v2)) (.pair (.fst .v1) (.bool true))
         (.pair (.cons .v0 (.fst .v1)) (.bool false)))
   have hbody : ∀ (x : ℕ) (acc : List ℕ × Bool),
       stepE.eval (.cons x (.cons acc (.cons (xs.eval ρ, target.eval ρ) ρ))) =
@@ -1352,71 +1160,52 @@ theorem eraseFirstNatC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' 
   change (do
     let p0 ← (pure (xs.eval ρ, target.eval ρ) : OracleComp T (List ℕ × ℕ))
     let r1 ← ReductionDsl.foldML (m := OracleComp T)
-      (fun x acc => pure (stepE.eval (.cons x (.cons acc (.cons p0 ρ)))))
-      ([], false) (p0.1.take B)
+      (fun x acc => pure (stepE.eval (.cons x (.cons acc (.cons p0 ρ))))) ([], false) (p0.1.take B)
     ReductionDsl.foldML (m := OracleComp T) (fun x acc => pure (x :: acc)) [] (r1.1.take B)) = _
-  simp only [pure_bind, ht0, hbody]
-  rw [foldML_pure, pure_bind]
-  set l0 : List ℕ := xs.eval ρ
-  set tgt : ℕ := target.eval ρ
-  set r1 := l0.foldl (fun acc x => eraseFoldStep (fun y => decide (y = tgt)) x acc) ([], false)
-  have hr1 : r1.1 = (l0.eraseP (fun y => decide (y = tgt))).reverse := by
-    simpa [r1] using foldl_eraseFoldStep_false (fun y => decide (y = tgt)) l0 []
-  have hr1Len : r1.1.length ≤ B := by
-    rw [hr1, List.length_reverse]
-    exact List.length_eraseP_le.trans hB
-  rw [List.take_of_length_le hr1Len, foldML_pure, foldl_cons_nil, hr1, List.reverse_reverse]
-  congr 1
-  rw [List.erase_eq_eraseP]
-  congr 1; funext x; simp [BEq.beq, eq_comm]
+  simp only [pure_bind, ht0, hbody, foldML_pure]
+  set r1 := (xs.eval ρ).foldl (fun acc x => eraseFoldStep (fun y => decide (y = target.eval ρ)) x acc)
+    ([], false)
+  have hr1 : r1.1 = ((xs.eval ρ).eraseP (fun y => decide (y = target.eval ρ))).reverse := by
+    simpa [r1] using foldl_eraseFoldStep_false (fun y => decide (y = target.eval ρ)) (xs.eval ρ) []
+  rw [List.take_of_length_le (by rw [hr1, List.length_reverse]; exact List.length_eraseP_le.trans hB),
+    foldl_cons_eq_rev_append, List.append_nil, hr1, List.reverse_reverse, List.erase_eq_eraseP]
+  congr 2; funext x; simp [BEq.beq, eq_comm]
 
-def descRangeStep : ℕ × (ℕ × List ℕ) → ℕ × (ℕ × List ℕ)
+private def descRangeStep : ℕ × (ℕ × List ℕ) → ℕ × (ℕ × List ℕ)
   | (cnt, (cur, acc)) =>
-    if cnt = 0 then (0, (cur, acc))
-    else (cnt - 1, (cur + 1, cur :: acc))
+    if cnt = 0 then (0, (cur, acc)) else (cnt - 1, (cur + 1, cur :: acc))
 
 private theorem iterate_descRangeStep_zero :
     ∀ (k cur : ℕ) (acc : List ℕ), (descRangeStep)^[k] (0, (cur, acc)) = (0, (cur, acc))
   | 0, _, _ => rfl
   | k + 1, cur, acc => by
     rw [Function.iterate_succ_apply]
-    have h0 : descRangeStep (0, (cur, acc)) = (0, (cur, acc)) := rfl
-    rw [h0]
     exact iterate_descRangeStep_zero k cur acc
 
 private theorem iterate_descRangeStep :
-    ∀ (cnt k cur : ℕ) (acc : List ℕ),
-      cnt ≤ k →
+    ∀ (cnt k cur : ℕ) (acc : List ℕ), cnt ≤ k →
       ((descRangeStep)^[k] (cnt, (cur, acc))).2.2 =
         (List.range cnt).map (fun d => cur + cnt - 1 - d) ++ acc
   | 0, k, cur, acc, _ => by simp [iterate_descRangeStep_zero]
   | _ + 1, 0, _, _, hle => by omega
   | cnt + 1, k + 1, cur, acc, hle => by
-    have hk : cnt ≤ k := by omega
-    rw [Function.iterate_succ_apply]
-    have hstep : descRangeStep (cnt + 1, (cur, acc)) = (cnt, (cur + 1, cur :: acc)) := by
-      simp [descRangeStep]
-    rw [hstep, iterate_descRangeStep cnt k (cur + 1) (cur :: acc) hk]
-    rw [List.range_succ, List.map_append, List.map_singleton, List.append_assoc]
-    have hlast : cur + (cnt + 1) - 1 - cnt = cur := by omega
-    rw [hlast, List.singleton_append]
+    rw [Function.iterate_succ_apply,
+      show descRangeStep (cnt + 1, (cur, acc)) = (cnt, (cur + 1, cur :: acc)) by simp [descRangeStep],
+      iterate_descRangeStep cnt k (cur + 1) (cur :: acc) (by omega),
+      List.range_succ, List.map_append, List.map_singleton, List.append_assoc,
+      show cur + (cnt + 1) - 1 - cnt = cur by omega, List.singleton_append]
     congr 1
-    apply List.map_congr_left
-    intro d hd
-    have hdlt : d < cnt := List.mem_range.mp hd
-    omega
+    exact List.map_congr_left fun d hd => by have := List.mem_range.mp hd; omega
 
 private theorem range_desc_take_2000 (N hi : ℕ) (sk : List ℕ) :
     ((List.range (min N 2000)).map (fun d => hi - d) ++ sk).take 2000 =
       ((List.range N).map (fun d => hi - d) ++ sk).take 2000 := by
   by_cases hle : N ≤ 2000
   · rw [Nat.min_eq_left hle]
-  · have hge : 2000 ≤ N := by omega
-    rw [Nat.min_eq_right hge]
-    refine List.ext_getElem (by simp; omega) fun j hj1 hj2 => ?_
-    have hj : j < 2000 := by simp at hj1; omega
-    have hjN : j < N := lt_of_lt_of_le hj hge
-    simp [List.getElem_take, List.getElem_append_left, hjN]
+  · rw [Nat.min_eq_right (by omega)]
+    refine List.ext_getElem (by simp; omega) fun j hj1 _ => ?_
+    simp at hj1
+    simp [List.getElem_take, List.getElem_append_left, show j < N by omega]
 
 /-- `GhostChain.accept g i` in `Comp` (exact for all `i : ℕ` whenever `g.skipped.length ≤ 2000`). -/
 @[expose] def ghostAcceptC {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -1452,23 +1241,12 @@ theorem ghostAcceptC_queries {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I'
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat)
     (w : I'.Tag → ℕ) (ws : I'.smp.Samp → ℕ) :
     (ghostAcceptC I' gE iE).queries w ws = 0 := by
-  simp [ghostAcceptC, Comp.queries, eraseFirstNatC_queries]
+  simp [ghostAcceptC, eraseFirstNatC, Comp.queries]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem ghostAcceptC_cost {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
-    (ghostAcceptC I' gE iE).cost ≤ gE.cost + iE.cost + 250000 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb2k : bits 2000 = 11 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have he := eraseFirstNatC_cost (O' := O')
-    (Γ := .prod (ghostChainT ℓ Pt) .nat :: Γ) I' 2000
-    (.snd (.snd (.snd (.fst .v0)))) (.snd .v0)
-  simp only [Expr.cost, Expr.v0] at he
-  simp only [ghostAcceptC, minN, CryptoGames.SM.leN, cost_takeListE, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, hb0, hb1, hb2k, Nat.reduceAdd, Nat.reduceMul,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte]
-  split_ifs <;> omega
+    (ghostAcceptC I' gE iE).cost ≤ gE.cost + iE.cost + 250000 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem ghostAcceptC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
@@ -1479,21 +1257,18 @@ theorem ghostAcceptC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : 
   have hiter : ∀ (k : ℕ) (st : ℕ × (ℕ × List ℕ)),
       (ReductionDsl.iterM (m := OracleComp T) (fun v => pure (descRangeStep v)) k st) =
         pure ((descRangeStep)^[k] st) := by
-    intro k st
-    induction k generalizing st with
-    | zero => rfl
+    intro k
+    induction k with
+    | zero => intro _; rfl
     | succ k ih =>
+      intro st
       simp only [ReductionDsl.iterM, pure_bind, Function.iterate_succ_apply]
       exact ih (descRangeStep st)
   set i : ℕ := iE.eval ρ
   set ρ0 := Env.cons (t := .prod (ghostChainT ℓ Pt) .nat) (ghostChainEnc g, i) ρ
   unfold ghostAcceptC
   simp only [Comp.eval, Expr.eval, hg, pure_bind]
-  have hcondE : (Expr.lt (.fst (.snd (.snd (.fst (Expr.v0 (O := O')))))) (.snd .v0)).eval ρ0 =
-      decide (g.last < i) := rfl
-  change (if (Expr.lt (.fst (.snd (.snd (.fst (Expr.v0 (O := O')))))) (.snd .v0)).eval ρ0 = true
-    then _ else _) = _
-  rw [hcondE]
+  change (if decide (g.last < i) = true then _ else _) = _
   by_cases hlt : g.last < i
   · simp only [hlt, decide_true, ↓reduceIte, Expr.eval, minN_eval, eval_takeListE,
       ghostChainEnc, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
@@ -1506,9 +1281,8 @@ theorem ghostAcceptC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : 
       by_cases hc : c = 0 <;> simp [descRangeStep, hc]
     simp only [hbody, hiter, pure_bind]
     set N : ℕ := i - 1 - g.last with hN_def
-    set m : ℕ := min N 2000 with hm_def
-    have hm2k : m ≤ 2000 := Nat.min_le_right _ _
-    rw [iterate_descRangeStep m 2000 (i - m) g.skipped hm2k]
+    set m : ℕ := min N 2000
+    rw [iterate_descRangeStep m 2000 (i - m) g.skipped (Nat.min_le_right _ _)]
     unfold GhostChain.accept
     simp only [hlt, ↓reduceIte]
     congr 1
@@ -1516,22 +1290,15 @@ theorem ghostAcceptC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι} (I' : 
     refine ⟨rfl, ?_⟩
     rcases Nat.eq_zero_or_pos m with hm0 | hmp
     · have hN0 : N = 0 := by omega
-      rw [← hN_def, hN0]
-      simp [hm0]
+      simp [hm0, ← hN_def, hN0]
     · have hmN : m ≤ N := Nat.min_le_left _ _
-      have hNi : N + g.last + 1 ≤ i := by omega
-      have hmi : m < i := by omega
-      have hmap : (List.range m).map (fun d => i - m + m - 1 - d) =
-          (List.range m).map (fun d => i - 1 - d) := by
-        apply List.map_congr_left
-        intro d _; omega
-      rw [hmap, ← hN_def]
+      rw [show (List.range m).map (fun d => i - m + m - 1 - d) =
+          (List.range m).map (fun d => i - 1 - d) from
+        List.map_congr_left fun _ _ => by omega, ← hN_def]
       exact range_desc_take_2000 N (i - 1) g.skipped
   · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
-    have her := eraseFirstNatC_eval (O' := O') I' 2000
-      (.snd (.snd (.snd (.fst .v0)))) (.snd .v0) ρ0
-      (by simpa [ρ0, ghostChainEnc, Expr.eval, Expr.v0] using hsk)
-    rw [her]
+    rw [eraseFirstNatC_eval (O' := O') I' 2000 (.snd (.snd (.snd (.fst .v0)))) (.snd .v0) ρ0
+      (by simpa [ρ0, ghostChainEnc, Expr.eval, Expr.v0] using hsk)]
     simp [ρ0, GhostChain.accept, hlt, ghostChainEnc, Expr.eval, Expr.v0, Expr.v1]
 
 /-- `GhostChain.rejects g i` in `Expr` (exact whenever `g.skipped.length ≤ 2000`). -/
@@ -1552,51 +1319,31 @@ theorem eval_ghostRejectsE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (hg : gE.eval ρ = ghostChainEnc g) (hsk : g.skipped.length ≤ 2000) :
     (ghostRejectsE gE iE).eval ρ = g.rejects (iE.eval ρ) := by
   have ht : g.skipped.take 2000 = g.skipped := List.take_of_length_le hsk
-  unfold ghostRejectsE GhostChain.rejects
-  rw [eval_eLet]
-  have h0 : (Expr.pair gE iE).eval ρ = (ghostChainEnc g, iE.eval ρ) := by simp [Expr.eval, hg]
-  rw [h0]; clear h0
   set i : ℕ := iE.eval ρ
+  unfold ghostRejectsE GhostChain.rejects
+  rw [eval_eLet, show (Expr.pair gE iE).eval ρ = (ghostChainEnc g, i) by simp [Expr.eval, hg, i]]
   set ρ0 := Env.cons (t := .prod (ghostChainT ℓ Pt) .nat) (ghostChainEnc g, i) ρ
-  rw [ite_eval]
-  have hcond : (Expr.not (.lt (.fst (.snd (.snd (.fst (Expr.v0 (O := O')))))) (.snd .v0))).eval ρ0 =
-      !decide (g.last < i) := rfl
-  rw [hcond]
+  rw [ite_eval,
+    show (Expr.not (.lt (.fst (.snd (.snd (.fst (Expr.v0 (O := O')))))) (.snd .v0))).eval ρ0 =
+      !decide (g.last < i) from rfl]
   by_cases hle : i ≤ g.last
-  · have hnotlt : ¬ (g.last < i) := by omega
+  · have hnotlt : ¬g.last < i := by omega
     simp only [ρ0, ghostChainEnc, hle, hnotlt, decide_false, Bool.not_false, ↓reduceIte,
       Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, ht]
     congr 1
-    have hany : ∀ (xs : List ℕ), (xs.any fun x => decide (x = i)) = xs.contains i := by
-      intro xs
-      induction xs with
-      | nil => rfl
-      | cons x xs ih =>
-        simp only [List.any_cons, List.contains_cons, ih]
-        by_cases h : x = i
-        · subst h; simp
-        · have hne : (i == x) = false := beq_eq_false_iff_ne.mpr (Ne.symm h)
-          simp [h, hne]
-    exact hany g.skipped
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.contains_iff_exists_mem_beq]
+    simp only [decide_eq_true_eq, beq_iff_eq]
+    exact ⟨fun ⟨x, hx, he⟩ => ⟨x, hx, he.symm⟩, fun ⟨x, hx, he⟩ => ⟨x, hx, he.symm⟩⟩
   · have hlt : g.last < i := by omega
     simp only [ρ0, ghostChainEnc, hle, hlt, decide_true, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, orE_eval, Expr.eval, Expr.v0, Env.get_cons_zero]
     congr 1
-    by_cases h : i < 4294967296
-    · have h2 : ¬ (4294967296 ≤ i) := by omega
-      simp [h, h2]
-    · have h2 : 4294967296 ≤ i := by omega
-      simp [h, h2]
+    by_cases h : i < 4294967296 <;> simp [h, show (4294967296 ≤ i) ↔ ¬i < 4294967296 by omega]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_ghostRejectsE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
-    (ghostRejectsE gE iE).cost ≤ gE.cost + iE.cost + 12500 := by
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb25k : bits 25000 = 15 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  have hb232 : bits (2 ^ 32) = 33 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [ghostRejectsE, cost_eLet, orE, Expr.cost, Expr.v0, Expr.v1, hb1, hb25k, hb232]
-  omega
+    (ghostRejectsE gE iE).cost ≤ gE.cost + iE.cost + 12500 := by rdsl_ub!
 
 def unconsList {α : Type} : List α → Option (α × List α)
   | [] => none
@@ -1614,13 +1361,11 @@ private theorem foldr_uncons_aux {α : Type} :
     ∀ (l : List α),
       l.foldr
         (fun x (acc : Option (α × List α)) =>
-          match acc with
-          | none => some (x, [])
-          | some p => some (x, p.1 :: p.2))
+          match acc with | none => some (x, []) | some p => some (x, p.1 :: p.2))
         none = unconsList l
   | [] => rfl
   | [_] => rfl
-  | h :: y :: ys => by
+  | _ :: y :: ys => by
     have ih := foldr_uncons_aux (y :: ys)
     simp only [List.foldr_cons] at ih ⊢
     rw [ih]; rfl
@@ -1629,11 +1374,8 @@ omit [DecidableEq Pt] [Zero Pt] in
 private theorem eval_caseOpt_local {O' : Ops ASig} {Γ : List (Ty ASig)} {a b : Ty ASig}
     (e : Expr O' Γ (.opt a)) (n : Expr O' Γ b) (s : Expr O' (a :: Γ) b) (ρ : Env Γ) :
     (Expr.caseOpt e n s).eval ρ =
-      match e.eval ρ with
-      | none => n.eval ρ
-      | some x => s.eval (.cons x ρ) := by
-  simp only [Expr.eval]
-  cases e.eval ρ <;> rfl
+      match e.eval ρ with | none => n.eval ρ | some x => s.eval (.cons x ρ) := by
+  simp only [Expr.eval]; cases e.eval ρ <;> rfl
 
 omit [DecidableEq Pt] [Zero Pt] in
 @[simp] theorem eval_unconsB {O' : Ops ASig} {Γ : List (Ty ASig)} {t : Ty ASig} (K : ℕ)
@@ -1673,47 +1415,37 @@ theorem eval_pushChainE {O' : Ops ASig} {Γ : List (Ty ASig)}
   have ht : (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).take 5 = cs.map ghostChainEnc :=
     List.take_of_length_le (by simpa using hlen)
   have hconsFold : ∀ (xs : List (ghostChainT ℓ Pt).denote) (y : (ghostChainT ℓ Pt).denote),
-      xs.foldr (fun x acc => x :: acc) [y] = xs ++ [y] := by
-    intro xs y; induction xs with | nil => rfl | cons _ xs ih => simp [ih]
-  dsimp only [pushChainE]
-  rw [eval_eLet]
-  have hp : (Expr.pair csE gE).eval ρ = (cs.map ghostChainEnc, ghostChainEnc g) := by
-    simp [Expr.eval, hcs, hg]
-  rw [hp]; clear hp
+      xs.foldr (fun x acc => x :: acc) [y] = xs ++ [y] := fun xs y => by
+    induction xs with | nil => rfl | cons _ _ ih => simp [ih]
+  unfold pushChainE pushChain
+  rw [eval_eLet, show (Expr.pair csE gE).eval ρ = (cs.map ghostChainEnc, ghostChainEnc g)
+    by simp [Expr.eval, hcs, hg]]
   set ρ1 := Env.cons (t := .prod (.list (ghostChainT ℓ Pt)) (ghostChainT ℓ Pt))
-    (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt)), ghostChainEnc (ℓ := ℓ) (Pt := Pt) g) ρ
-  have hcs1Eval :
-      (Expr.foldrB (O := O') 5 (.fst .v0) (.cons (.snd .v0) .nil) (.cons .v0 .v1)).eval ρ1 =
-        cs.map ghostChainEnc ++ [ghostChainEnc g] := by
+    (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt)), ghostChainEnc g) ρ
+  have hcs1 : (Expr.foldrB (O := O') 5 (.fst .v0) (.cons (.snd .v0) .nil) (.cons .v0 .v1)).eval ρ1 =
+      cs.map ghostChainEnc ++ [ghostChainEnc g] := by
     simp [ρ1, Expr.eval, Expr.v0, Expr.v1, ht, hconsFold]
   have hunc := eval_unconsB (O' := O') 6
     (Expr.foldrB 5 (.fst .v0) (.cons (.snd .v0) .nil) (.cons .v0 .v1)) ρ1
-    (cs.map ghostChainEnc ++ [ghostChainEnc g]) hcs1Eval (by simp; omega)
+    (cs.map ghostChainEnc ++ [ghostChainEnc g]) hcs1 (by simp; omega)
   rw [ite_eval]
   have hcond : (Expr.lt (.nat 4) (.len (.fst (Expr.v0 (O := O'))))).eval ρ1 =
-      decide (4 < cs.length) := by
-    simp [ρ1, Expr.eval, Expr.v0]
+      decide (4 < cs.length) := by simp [ρ1, Expr.eval, Expr.v0]
   rw [hcond]
-  unfold pushChain
   by_cases h4 : 4 < cs.length
-  · have h5 : cs.length = 5 := by omega
-    simp only [h4, decide_true, ↓reduceIte]
-    rw [eval_caseOpt_local, hunc]
+  · simp only [h4, decide_true, ↓reduceIte, eval_caseOpt_local, hunc]
     rcases cs with _ | ⟨c0, csTail⟩
-    · simp at h5
-    · have hcs4 : csTail.length = 4 := by simp at h5; omega
+    · simp at h4
+    · have hcs4 : csTail.length = 4 := by simp at h4 hlen; omega
       simp [unconsList, hcs4, Expr.eval, Expr.v0, List.map_append]
   · have hsub : (cs ++ [g]).length - 5 = 0 := by simp; omega
-    simp only [h4, decide_false, Bool.false_eq_true, ↓reduceIte, hcs1Eval, hsub, List.drop,
+    simp only [h4, decide_false, Bool.false_eq_true, ↓reduceIte, hcs1, hsub, List.drop,
       List.map_append, List.map_cons, List.map_nil]
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_pushChainE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (gE : Expr O' Γ (ghostChainT ℓ Pt)) :
-    (pushChainE csE gE).cost ≤ csE.cost + gE.cost + 150 := by
-  have hb4 : bits 4 = 3 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [pushChainE, cost_eLet, cost_unconsB, Expr.cost, Expr.v0, Expr.v1, hb4]
-  omega
+    (pushChainE csE gE).cost ≤ csE.cost + gE.cost + 150 := by rdsl_ub!
 
 /-- `(s.chains Q).findIdx? (fun g => g.key == some rk)` in `Expr` for `cs.length ≤ 5`. -/
 @[expose] def findChainIdxE {Γ : List (Ty ASig)}
@@ -1733,23 +1465,18 @@ theorem cost_pushChainE {O' : Ops ASig} {Γ : List (Ty ASig)}
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem foldr_findIdx_aux {α : Type} (p : α → Bool) :
     ∀ (xs : List α),
-      (xs.foldr
-        (fun x (acc : Option ℕ × ℕ) =>
-          (if p x then some 0 else acc.1.map (· + 1), acc.2 + 1))
-        (none, 0)).1 = xs.findIdx? p
+      (xs.foldr (fun x (acc : Option ℕ × ℕ) =>
+        (if p x then some 0 else acc.1.map (· + 1), acc.2 + 1)) (none, 0)).1 = xs.findIdx? p
   | [] => rfl
   | x :: xs => by
-    have ih := foldr_findIdx_aux p xs
-    rw [List.findIdx?_cons]
-    dsimp only [List.foldr]
-    rw [ih]
+    rw [List.findIdx?_cons, List.foldr_cons]
+    exact congrArg (fun r => if p x then some 0 else r.map (· + 1)) (foldr_findIdx_aux p xs)
 
 theorem eval_findChainIdxE {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt))) (rkE : Expr AOps Γ PK)
     (ρ : Env Γ) (cs : List GhostChain)
     (hcs : csE.eval ρ = cs.map ghostChainEnc) (hlen : cs.length ≤ 5) :
-    (findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) csE rkE).eval ρ =
+    (findChainIdxE csE rkE).eval ρ =
       cs.findIdx? (fun g => g.key == some (rkE.eval ρ)) := by
   have hstep : ∀ (xs : List GhostChain),
       (xs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).foldr
@@ -1759,38 +1486,27 @@ theorem eval_findChainIdxE {Γ : List (Ty ASig)}
            | some pk => if (pk == rkE.eval ρ) = true then some 0 else acc.1.map (· + 1),
            acc.2 + 1))
         (none, 0) =
-      xs.foldr
-        (fun g (acc : Option ℕ × ℕ) =>
-          (if g.key == some (rkE.eval ρ) then some 0 else acc.1.map (· + 1), acc.2 + 1))
-        (none, 0) := by
+      xs.foldr (fun g (acc : Option ℕ × ℕ) =>
+        (if g.key == some (rkE.eval ρ) then some 0 else acc.1.map (· + 1), acc.2 + 1)) (none, 0) := by
     intro xs
     induction xs with
     | nil => rfl
     | cons g rest ih =>
-      simp only [List.map_cons, List.foldr_cons]
-      rw [ih]
-      rcases g with ⟨_ | pk, ep, last, sk⟩
+      simp only [List.map_cons, List.foldr_cons, ih]
+      rcases g with ⟨_ | pk, _, _, _⟩
       · simp [ghostChainEnc]
       · by_cases h : pk = rkE.eval ρ <;> simp [ghostChainEnc, h]
   have ht : (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).take 5 = cs.map ghostChainEnc :=
     List.take_of_length_le (by simpa using hlen)
-  simp only [findChainIdxE, eval_eLet, eval_eMapOpt, Expr.eval, hcs,
-    eval_sOpPure, AtomicPureOp.eval,
+  simp only [findChainIdxE, eval_eLet, eval_eMapOpt, Expr.eval, hcs, eval_sOpPure, AtomicPureOp.eval,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get_cons_zero, Env.get_cons_succ, ht]
   rw [← foldr_findIdx_aux (fun g => g.key == some (rkE.eval ρ)) cs, ← hstep cs]
   congr 2; funext g acc; cases g.1 <;> rfl
 
 theorem cost_findChainIdxE {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt))) (rkE : Expr AOps Γ PK) :
-    (findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) csE rkE).cost ≤ csE.cost + rkE.cost + 500 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [findChainIdxE, cost_eLet, cost_eMapOpt,
-    Expr.cost, cost_sOpPure, AtomicPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0, hb1,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (findChainIdxE csE rkE).cost ≤ csE.cost + rkE.cost + 500 := by
+  rdsl_ub! using [cost_sOpPure]
 
 @[expose] def listGetDConstE {O' : Ops ASig} {t : Ty ASig} :
     (fuel : ℕ) → {Γ : List (Ty ASig)} →
@@ -1810,53 +1526,31 @@ theorem eval_listGetDConstE {O' : Ops ASig} {t : Ty ASig} :
       (defVal : Expr O' Γ t) (ρ : Env Γ),
       (xs.eval ρ).length ≤ fuel →
       (listGetDConstE fuel xs idx defVal).eval ρ = (xs.eval ρ).getD (idx.eval ρ) (defVal.eval ρ)
-  | 0, _, xs, idx, defVal, ρ, hlen => by
+  | 0, _, xs, idx, _, ρ, hlen => by
     cases hxs : (xs.eval ρ : List t.denote) with
-    | nil =>
-      rw [listGetDConstE]
-      cases idx.eval ρ <;> rfl
-    | cons _ _ => rw [hxs] at hlen; simp at hlen
+    | nil => rw [listGetDConstE]; cases idx.eval ρ <;> rfl
+    | cons _ _ => simp [hxs] at hlen
   | fuel + 1, _, xs, idx, defVal, ρ, hlen => by
     rw [listGetDConstE, eval_eLet]
-    have hp : (Expr.pair xs (.pair idx defVal)).eval ρ =
-        (xs.eval ρ, (idx.eval ρ, defVal.eval ρ)) := rfl
-    rw [hp, eval_caseOpt_local]; clear hp
+    change (Expr.caseOpt _ _ _).eval
+      (Env.cons (t := .prod (.list t) (.prod .nat t)) (xs.eval ρ, (idx.eval ρ, defVal.eval ρ)) ρ) = _
+    rw [eval_caseOpt_local, eval_unconsB (fuel + 1) (.fst .v0) _ (xs.eval ρ) rfl hlen]
     cases hxs : (xs.eval ρ : List t.denote) with
-    | nil =>
-      have hunc := eval_unconsB (O' := O') (fuel + 1) (.fst .v0)
-        (Env.cons (t := .prod (.list t) (.prod .nat t)) ([], (idx.eval ρ, defVal.eval ρ)) ρ)
-        [] rfl (by simp)
-      rw [hunc]
-      cases idx.eval ρ <;> rfl
+    | nil => cases idx.eval ρ <;> rfl
     | cons hd tl =>
-      have htl : tl.length ≤ fuel := by rw [hxs] at hlen; simp at hlen; omega
-      have hunc := eval_unconsB (O' := O') (fuel + 1) (.fst .v0)
-        (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (idx.eval ρ, defVal.eval ρ)) ρ)
-        (hd :: tl) rfl (by rw [hxs] at hlen; exact hlen)
-      rw [hunc]
+      have htl : tl.length ≤ fuel := by simp [hxs] at hlen; omega
       dsimp only [unconsList]
-      rw [ite_eval]
       cases hidx : (idx.eval ρ : ℕ) with
-      | zero =>
-        have hc :
-            (Expr.eqN (.fst (.snd (Expr.v1 (O := O')))) (.nat 0)).eval
-              (Env.cons (t := .prod t (.list t)) (hd, tl)
-                (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (0, defVal.eval ρ)) ρ)) =
-              true := rfl
-        rw [hc]; rfl
+      | zero => rfl
       | succ k =>
-        have hc :
-            (Expr.eqN (.fst (.snd (Expr.v1 (O := O')))) (.nat 0)).eval
-              (Env.cons (t := .prod t (.list t)) (hd, tl)
-                (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (k + 1, defVal.eval ρ)) ρ)) =
-              false := rfl
-        rw [hc]
-        simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [ite_eval]
         have ih := eval_listGetDConstE (O' := O') fuel (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1))
           (.snd (.snd .v1))
           (Env.cons (t := .prod t (.list t)) (hd, tl)
             (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (k + 1, defVal.eval ρ)) ρ))
           (by simpa [Expr.eval, Expr.v0] using htl)
+        change (if false = true then _ else (listGetDConstE fuel _ _ _).eval _) = _
+        simp only [Bool.false_eq_true, ↓reduceIte]
         rw [ih]; rfl
 
 @[expose] def getChainDE {O' : Ops ASig} {Γ : List (Ty ASig)}
@@ -1870,30 +1564,20 @@ theorem eval_getChainDE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (ρ : Env Γ) (cs : List GhostChain)
     (hcs : csE.eval ρ = cs.map ghostChainEnc) (hlen : cs.length ≤ 5) :
     (getChainDE csE ciE).eval ρ = ghostChainEnc (cs.getD (ciE.eval ρ) ⟨none, 0, 0, []⟩) := by
-  have h1 := eval_listGetDConstE (O' := O') 5 csE ciE
-    (.pair .none (.pair (.nat 0) (.pair (.nat 0) .nil))) ρ (by simpa [hcs] using hlen)
-  rw [getChainDE, h1, hcs]
-  have hgetD_map : ∀ (xs : List GhostChain) (k : ℕ),
+  rw [getChainDE, eval_listGetDConstE 5 csE ciE _ ρ (by simpa [hcs] using hlen), hcs]
+  have hmap : ∀ (xs : List GhostChain) (k : ℕ),
       (xs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).getD k (none, (0, (0, []))) =
         ghostChainEnc (xs.getD k ⟨none, 0, 0, []⟩) := by
-    intro xs k
-    induction xs generalizing k with
-    | nil => rfl
-    | cons x xs ih =>
-      cases k with
-      | zero => rfl
-      | succ k => exact ih k
-  exact hgetD_map cs (ciE.eval ρ)
+    intro xs
+    induction xs with
+    | nil => intro _; rfl
+    | cons _ _ ih => intro k; cases k with | zero => rfl | succ k => exact ih k
+  exact hmap cs (ciE.eval ρ)
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_getChainDE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (ciE : Expr O' Γ .nat) :
-    (getChainDE csE ciE).cost ≤ csE.cost + ciE.cost + 400 := by
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [getChainDE, listGetDConstE, cost_eLet, cost_unconsB, Expr.cost,
-    Expr.v0, Expr.v1, hb0, hb1]
-  omega
+    (getChainDE csE ciE).cost ≤ csE.cost + ciE.cost + 400 := by rdsl_ub!
 
 @[expose] def listSetAtConstE {O' : Ops ASig} {t : Ty ASig} :
     (fuel : ℕ) → {Γ : List (Ty ASig)} →
@@ -1909,60 +1593,36 @@ theorem cost_getChainDE {O' : Ops ASig} {Γ : List (Ty ASig)}
             (.snd (.snd .v1))))))
 
 omit [DecidableEq Pt] [Zero Pt] in
-theorem eval_listSetAtConstE {O' : Ops ASig} {t : Ty ASig} :
+private theorem eval_listSetAtConstE {O' : Ops ASig} {t : Ty ASig} :
     ∀ (fuel : ℕ) {Γ : List (Ty ASig)} (xs : Expr O' Γ (.list t)) (idx : Expr O' Γ .nat)
       (val : Expr O' Γ t) (ρ : Env Γ),
       (xs.eval ρ).length ≤ fuel →
       (listSetAtConstE fuel xs idx val).eval ρ = (xs.eval ρ).set (idx.eval ρ) (val.eval ρ)
-  | 0, _, xs, idx, val, ρ, hlen => by
+  | 0, _, xs, idx, _, ρ, hlen => by
     cases hxs : (xs.eval ρ : List t.denote) with
-    | nil =>
-      rw [listSetAtConstE, hxs]
-      cases idx.eval ρ <;> rfl
-    | cons _ _ => rw [hxs] at hlen; simp at hlen
+    | nil => rw [listSetAtConstE, hxs]; cases idx.eval ρ <;> rfl
+    | cons _ _ => simp [hxs] at hlen
   | fuel + 1, _, xs, idx, val, ρ, hlen => by
     rw [listSetAtConstE, eval_eLet]
-    have hp : (Expr.pair xs (.pair idx val)).eval ρ =
-        (xs.eval ρ, (idx.eval ρ, val.eval ρ)) := rfl
-    rw [hp, eval_caseOpt_local]; clear hp
+    change (Expr.caseOpt _ _ _).eval
+      (Env.cons (t := .prod (.list t) (.prod .nat t)) (xs.eval ρ, (idx.eval ρ, val.eval ρ)) ρ) = _
+    rw [eval_caseOpt_local, eval_unconsB (fuel + 1) (.fst .v0) _ (xs.eval ρ) rfl hlen]
     cases hxs : (xs.eval ρ : List t.denote) with
-    | nil =>
-      have hunc := eval_unconsB (O' := O') (fuel + 1) (.fst .v0)
-        (Env.cons (t := .prod (.list t) (.prod .nat t)) ([], (idx.eval ρ, val.eval ρ)) ρ)
-        [] rfl (by simp)
-      rw [hunc]
-      cases idx.eval ρ <;> rfl
+    | nil => cases idx.eval ρ <;> rfl
     | cons hd tl =>
-      have htl : tl.length ≤ fuel := by rw [hxs] at hlen; simp at hlen; omega
-      have hunc := eval_unconsB (O' := O') (fuel + 1) (.fst .v0)
-        (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (idx.eval ρ, val.eval ρ)) ρ)
-        (hd :: tl) rfl (by rw [hxs] at hlen; exact hlen)
-      rw [hunc]
+      have htl : tl.length ≤ fuel := by simp [hxs] at hlen; omega
       dsimp only [unconsList]
-      rw [ite_eval]
       cases hidx : (idx.eval ρ : ℕ) with
-      | zero =>
-        have hc :
-            (Expr.eqN (.fst (.snd (Expr.v1 (O := O')))) (.nat 0)).eval
-              (Env.cons (t := .prod t (.list t)) (hd, tl)
-                (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (0, val.eval ρ)) ρ)) =
-              true := rfl
-        rw [hc]; rfl
+      | zero => rfl
       | succ k =>
-        have hc :
-            (Expr.eqN (.fst (.snd (Expr.v1 (O := O')))) (.nat 0)).eval
-              (Env.cons (t := .prod t (.list t)) (hd, tl)
-                (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (k + 1, val.eval ρ)) ρ)) =
-              false := rfl
-        rw [hc]
-        simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [ite_eval]
         have ih := eval_listSetAtConstE (O' := O') fuel (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1))
           (.snd (.snd .v1))
           (Env.cons (t := .prod t (.list t)) (hd, tl)
             (Env.cons (t := .prod (.list t) (.prod .nat t)) (hd :: tl, (k + 1, val.eval ρ)) ρ))
           (by simpa [Expr.eval, Expr.v0] using htl)
-        change hd :: (listSetAtConstE fuel (.snd .v0) (.sub (.fst (.snd .v1)) (.nat 1))
-          (.snd (.snd .v1))).eval _ = hd :: tl.set k (val.eval ρ)
+        change (if false = true then _ else hd :: (listSetAtConstE fuel _ _ _).eval _) = _
+        simp only [Bool.false_eq_true, ↓reduceIte]
         rw [ih]; rfl
 
 /-- `cs.modify ci (·.accept i)` in `Comp` for `cs.length ≤ 5` and `skipped.length ≤ 2000`. -/
@@ -1987,21 +1647,7 @@ theorem modifyChainAcceptC_cost {O' : Ops ASig} {ι : Type} {T : OracleSpec ι}
     (I' : Iface ASig T) {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (ciE iE : Expr O' Γ .nat) :
     (modifyChainAcceptC I' csE ciE iE).cost ≤ csE.cost + ciE.cost + iE.cost + 252000 := by
-  let Γ1 := .prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat) :: Γ
-  have hg := cost_getChainDE (O' := O')
-    (.fst (.v0 : Expr O' Γ1 (.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat))))
-    (.fst (.snd (.v0 : Expr O' Γ1 (.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat)))))
-  have ha := ghostAcceptC_cost (O' := O') I'
-    (getChainDE (.fst (.v0 : Expr O' Γ1 (.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat))))
-      (.fst (.snd (.v0 : Expr O' Γ1 (.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat))))))
-    (.snd (.snd (.v0 : Expr O' Γ1 (.prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat)))))
-  have hb0 : bits 0 = 1 := bits_zero
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [Expr.cost, Expr.v0] at hg ha
-  simp only [modifyChainAcceptC, listSetAtConstE, cost_eLet, cost_unconsB, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, hb0, hb1, Nat.reduceMul, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte,
-    Nat.reduceAdd]
-  omega
+  rdsl_ub! using [cost_getChainDE, ghostAcceptC_cost]
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem set_getD_eq_modify {α : Type} (f : α → α) (d : α) :
@@ -2023,33 +1669,19 @@ theorem modifyChainAcceptC_eval {O' : Ops ASig} {ι : Type} {T : OracleSpec ι}
   set ci : ℕ := ciE.eval ρ
   set i : ℕ := iE.eval ρ
   have hgetD_sk : (cs.getD ci ⟨none, 0, 0, []⟩).skipped.length ≤ 2000 := by
-    have hmem_or : ∀ (xs : List GhostChain) (k : ℕ),
-        xs.getD k ⟨none, 0, 0, []⟩ ∈ xs ∨ xs.getD k ⟨none, 0, 0, []⟩ = ⟨none, 0, 0, []⟩ := by
-      intro xs k
-      induction xs generalizing k with
-      | nil => exact Or.inr rfl
-      | cons x xs ih =>
-        cases k with
-        | zero => exact Or.inl List.mem_cons_self
-        | succ k =>
-          rcases ih k with hm | hd
-          · exact Or.inl (List.mem_cons_of_mem _ hm)
-          · exact Or.inr hd
-    rcases hmem_or cs ci with hm | hd
-    · exact hsk _ hm
-    · rw [hd]; simp
+    rw [List.getD_eq_getElem?_getD]
+    rcases hg : cs[ci]? with _ | g
+    · simp
+    · exact hsk g (List.mem_of_getElem? hg)
   simp only [modifyChainAcceptC, Comp.eval, Expr.eval, hcs, pure_bind]
   set ρ1 := Env.cons (t := .prod (.list (ghostChainT ℓ Pt)) (.prod .nat .nat))
     (cs.map (ghostChainEnc (ℓ := ℓ) (Pt := Pt)), (ci, i)) ρ
   have hgd := eval_getChainDE (O' := O') (.fst .v0) (.fst (.snd .v0)) ρ1 cs rfl hlen
-  have hac := ghostAcceptC_eval (O' := O') I'
-    (getChainDE (.fst .v0) (.fst (.snd .v0))) (.snd (.snd .v0)) ρ1
-    (cs.getD ci ⟨none, 0, 0, []⟩) hgd hgetD_sk
-  rw [hac, pure_bind]
+  rw [ghostAcceptC_eval I' _ _ ρ1 _ hgd hgetD_sk, pure_bind]
   set g' := (cs.getD ci ⟨none, 0, 0, []⟩).accept i
   have hset := eval_listSetAtConstE (O' := O') 5 (.fst .v1) (.fst (.snd .v1)) .v0
     (.cons (ghostChainEnc g') ρ1) (by simpa [ρ1, Expr.eval, Expr.v1] using hlen)
-  change pure ((listSetAtConstE 5 (.fst .v1) (.fst (.snd .v1)) .v0).eval (.cons (ghostChainEnc g') ρ1)) = _
+  change pure ((listSetAtConstE 5 _ _ _).eval (.cons (ghostChainEnc g') ρ1)) = _
   rw [hset]
   dsimp only [ρ1, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ]
   rw [← List.map_set, set_getD_eq_modify (·.accept i) ⟨none, 0, 0, []⟩ cs ci]
@@ -2071,10 +1703,7 @@ theorem eval_anyChainKeyNoneE {O' : Ops ASig} {Γ : List (Ty ASig)}
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_anyChainKeyNoneE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) :
-    (anyChainKeyNoneE csE).cost ≤ csE.cost + 40 := by
-  simp only [anyChainKeyNoneE, Expr.cost, Expr.v0,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (anyChainKeyNoneE csE).cost ≤ csE.cost + 40 := by rdsl_ub!
 
 @[expose] def revealSpkChainsE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (pkE : Expr O' Γ PK) :
@@ -2102,25 +1731,13 @@ theorem eval_revealSpkChainsE {O' : Ops ASig} {Γ : List (Ty ASig)}
 omit [DecidableEq Pt] [Zero Pt] in
 theorem cost_revealSpkChainsE {O' : Ops ASig} {Γ : List (Ty ASig)}
     (csE : Expr O' Γ (.list (ghostChainT ℓ Pt))) (pkE : Expr O' Γ PK) :
-    (revealSpkChainsE csE pkE).cost ≤ csE.cost + pkE.cost + 60 := by
-  simp only [revealSpkChainsE, cost_eLet, Expr.cost, Expr.v0, Expr.v1,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+    (revealSpkChainsE csE pkE).cost ≤ csE.cost + pkE.cost + 60 := by rdsl_ub!
 
 omit [DecidableEq Pt] [Zero Pt] in
 theorem fig8StTruncSk_eq_self (B_skip : ℕ) (st : Fig8St Pt)
     (hsk : ∀ t v, st.vR t = some v → v.skippedKeys.length ≤ B_skip) :
-    fig8StTruncSk B_skip st = st := by
-  rcases st with ⟨idP, rk, vs?, vr, γ, cur?, tc⟩
-  simp only [fig8StTruncSk]
-  congr 1
-  funext t
-  cases ht : vr t with
-  | none => rfl
-  | some v =>
-    rcases v with ⟨ck, li, sk⟩
-    simp [List.take_of_length_le (hsk t _ ht)]
-
+    fig8StTruncSk B_skip st = st :=
+  SimFig8LoopAndCost.fig8StTruncSk_eq_self B_skip st hsk
 
 private theorem foldr_tset_lookup (xs : List (ℕ × BitVec 256)) (j : ℕ) :
     (xs.foldr (fun kv (tbl : ℕ → Option (BitVec 256)) k =>
@@ -2132,8 +1749,7 @@ private theorem foldr_tset_lookup (xs : List (ℕ × BitVec 256)) (j : ℕ) :
     simp only [List.foldr_cons, List.lookup_cons]
     by_cases hjk : j = k
     · subst hjk; simp
-    · have hbeq : (j == k) = false := beq_eq_false_iff_ne.mpr hjk
-      simp [hjk, hbeq, ih]
+    · simp [hjk, beq_eq_false_iff_ne.mpr hjk, ih]
 
 @[expose] def toGhostScE {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
@@ -2148,15 +1764,6 @@ private theorem foldr_tset_lookup (xs : List (ℕ × BitVec 256)) (j : ℕ) :
           (.pair
             (sOpSym .sessionKeyPairGen .v1)
             (.pair (.fst .v0) (sOpPure .u32OfNat (.snd .v0)))))))
-
-theorem cost_toGhostScE {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    (toGhostScE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) stE).cost ≤ stE.cost + 400 := by
-  simp only [toGhostScE, cost_eLet, Expr.cost, cost_sOpPure, cost_sOpSym,
-    AtomicPureOp.cost, AtomicSymOp.cost, Expr.v0, Expr.v1,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
 
 @[expose] def toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
     (gE : Expr AOps Γ (ghostChainT ℓ Pt))
@@ -2177,62 +1784,43 @@ theorem cost_toGhostScE {Γ : List (Ty ASig)}
                 (.pair .v0 (sOpPure .u32OfNat (.sub .v1 (.nat 1))))
                 .v2))))))
 
-theorem cost_toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
-    (gE : Expr AOps Γ (ghostChainT ℓ Pt))
-    (vrE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt))) :
-    (toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) B_skip gE vrE).cost ≤
-      gE.cost + vrE.cost + 160 * B_skip + 200000 := by
-  have hb1 : bits 1 = 1 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
-  simp only [toGhostRcSomeE, cost_eLet, Expr.cost, cost_sOpPure, cost_pkLitE,
-    AtomicPureOp.cost, Expr.v0, Expr.v1, Expr.v2, hb1,
-    Nat.reduceMul, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
-
-theorem eval_toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
+private theorem eval_toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
     (gE : Expr AOps Γ (ghostChainT ℓ Pt))
     (vrE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt)))
     {ρ : Env Γ} (g : GhostChain)
     (vr : CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
     (hg : gE.eval ρ = ghostChainEnc g) (hvr : vrE.eval ρ = fsRecvStV vr)
     (hsk : g.skipped.length ≤ 2000) :
-    (toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) B_skip gE vrE).eval ρ =
+    (toGhostRcSomeE B_skip gE vrE).eval ρ =
       (g.key.getD dummyKey,
         (some (vr.chainKey, BitVec.ofNat 32 vr.lastIndex),
           g.skipped.filterMap fun j =>
             ((vr.skippedKeys.take B_skip).lookup j).map fun mk =>
               (mk, BitVec.ofNat 32 (j - 1)))) := by
   rcases g with ⟨pk?, ep, last, sk⟩
-  dsimp only at hsk
   rcases vr with ⟨vck, vli, vsk⟩
   have htSk : sk.take 2000 = sk := List.take_of_length_le hsk
-  rw [toGhostRcSomeE, eval_eLet]
-  have hp : (Expr.pair gE vrE).eval ρ = (ghostChainEnc ⟨pk?, ep, last, sk⟩, fsRecvStV ⟨vck, vli, vsk⟩) := by
-    simp [Expr.eval, hg, hvr]
-  rw [hp]; clear hp hg hvr
-  rw [eval_eLet]
+  rw [toGhostRcSomeE, eval_eLet,
+    show (Expr.pair gE vrE).eval ρ = (ghostChainEnc ⟨pk?, ep, last, sk⟩, fsRecvStV ⟨vck, vli, vsk⟩)
+      by simp [Expr.eval, hg, hvr],
+    eval_eLet]
   simp only [ghostChainEnc, fsRecvStV, Expr.eval, eval_sOpPure, eval_pkLitE,
     AtomicPureOp.eval, Expr.v0, Expr.v1, Expr.v2,
     Env.get_cons_zero, Env.get_cons_succ, htSk]
-  cases pk? <;> dsimp only [Option.getD]
-  all_goals
-    congr 1; congr 1
-    have htbl :
-        ((vsk.take B_skip).foldr
-          (fun kv (tbl : ℕ → Option (BitVec 256)) k =>
-            if k = kv.1 then some kv.2 else tbl k)
-          (fun _ => none)) =
-        fun j => (vsk.take B_skip).lookup j := by
-      funext j; exact foldr_tset_lookup (vsk.take B_skip) j
-    clear hsk htSk
-    rw [htbl]
-    dsimp only []
-    induction sk with
-    | nil => rfl
-    | cons x xs ih =>
-      simp only [List.foldr_cons, List.filterMap_cons, ih]
-      cases List.lookup x (List.take B_skip vsk) <;> rfl
+  refine Prod.ext (by cases pk? <;> rfl) (Prod.ext rfl ?_)
+  clear hsk htSk hg hvr
+  have htbl : (vsk.take B_skip).foldr (fun kv (tbl : ℕ → Option (BitVec 256)) k =>
+      if k = kv.1 then some kv.2 else tbl k) (fun _ => none) =
+      fun j => (vsk.take B_skip).lookup j :=
+    funext (foldr_tset_lookup (vsk.take B_skip))
+  dsimp only []
+  rw [htbl]
+  dsimp only []
+  induction sk with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldr_cons, List.filterMap_cons, ih]
+    cases List.lookup x (List.take B_skip vsk) <;> rfl
 
 @[expose] def toGhostRcsE (B_skip : ℕ) {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
@@ -2247,21 +1835,6 @@ theorem eval_toGhostRcSomeE (B_skip : ℕ) {Γ : List (Ty ASig)}
          (.pair srkE (.pair .none .nil))
          (toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
            (decT := decT) (lam := lam) B_skip .v1 .v0)))
-
-theorem cost_toGhostRcsE (B_skip : ℕ) {Γ : List (Ty ASig)}
-    (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
-    (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    (toGhostRcsE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) B_skip csE stE).cost ≤
-      csE.cost + stE.cost + 1000 * B_skip + 1500000 := by
-  have hsome := cost_toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) B_skip
-    (Γ := fsRecvStT (ℓ := ℓ) (Pt := Pt) :: ghostChainT ℓ Pt ::
-      .prod (.list (ghostChainT ℓ Pt)) (fig8StT (ℓ := ℓ) (Pt := Pt)) :: Γ) .v1 .v0
-  simp only [Expr.cost, Expr.v0, Expr.v1] at hsome
-  simp only [toGhostRcsE, cost_eLet, Expr.cost, cost_pkLitE, Expr.v0, Expr.v1,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  split_ifs <;> omega
 
 @[expose] def toGhostTailE (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
@@ -2285,26 +1858,6 @@ theorem cost_toGhostRcsE (B_skip : ℕ) {Γ : List (Ty ASig)}
        (decT := decT) (lam := lam) B_skip cs0 st0
      .pair pendE (.pair ep0 (.pair cEpsE (.pair scE (.pair rcsE pq0)))))
 
-theorem cost_toGhostTailE (B_skip : ℕ) {Γ : List (Ty ASig)}
-    (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
-    (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    (toGhostTailE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) B_skip sE qE stE).cost ≤
-      sE.cost + qE.cost + stE.cost + 1000 * B_skip + 1550000 := by
-  have hsc := cost_toGhostScE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam)
-    (Γ := .prod (simBaseT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ)
-    (.snd (.snd .v0))
-  have hrcs := cost_toGhostRcsE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) B_skip
-    (Γ := .prod (simBaseT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ)
-    (pGet (.fst (.snd (.snd (.snd (.snd (.snd (.fst .v0))))))) (.fst (.snd .v0)))
-    (.snd (.snd .v0))
-  simp only [pGet, Expr.cost, Expr.v0, Nat.reduceAdd] at hsc hrcs
-  simp only [toGhostTailE, pGet, mEpoch, cost_eLet, Expr.cost, Expr.v0,
-    Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
-
 /-- `toGhost s Q st` in `Expr` over `AOps` using `.tbl`-accelerated `skippedKeys` lookup. -/
 @[expose] def toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
@@ -2327,17 +1880,9 @@ theorem cost_toGhostTailE (B_skip : ℕ) {Γ : List (Ty ASig)}
 theorem cost_toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    (toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idA idB B_skip sE qE stE).cost ≤
+    (toGhostE idA idB B_skip sE qE stE).cost ≤
       sE.cost + qE.cost + stE.cost + 1000 * B_skip + 1600000 := by
-  have htail := cost_toGhostTailE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) B_skip
-    (Γ := .prod (simBaseT ℓ Pt) (.prod .bool (fig8StT (ℓ := ℓ) (Pt := Pt))) :: Γ)
-    (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))
-  simp only [Expr.cost, Expr.v0] at htail
-  simp only [toGhostE, pGet, cost_eLet, Expr.cost, cost_sOpPure, cost_idKeyAtomLitE,
-    AtomicPureOp.cost, Expr.v0, Nat.max_def, Nat.reduceLeDiff, ↓reduceIte, Nat.reduceAdd]
-  omega
+  rdsl_ub! using [cost_sOpPure, cost_sOpSym, cost_pkLitE, cost_idKeyAtomLitE]
 
 theorem eval_toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
@@ -2347,69 +1892,48 @@ theorem eval_toGhostE (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig
     (hst : stE.eval ρ = fig8StV st)
     (hcs : (s.chains Q).length ≤ 5)
     (hsk : ∀ g ∈ s.chains Q, g.skipped.length ≤ 2000) :
-    (toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) idA idB B_skip sE qE stE).eval ρ =
+    (toGhostE idA idB B_skip sE qE stE).eval ρ =
       toGhost (P := paramsV1 C K idA idB) s Q (fig8StTruncSk B_skip st) := by
   have htCs : ((s.chains Q).map (ghostChainEnc (ℓ := ℓ) (Pt := Pt))).take 5 =
-      (s.chains Q).map ghostChainEnc :=
-    List.take_of_length_le (by simpa using hcs)
+      (s.chains Q).map ghostChainEnc := List.take_of_length_le (by simpa using hcs)
   have hpriv : ∀ (x : BitVec 256),
       keyToBytesVec32 (bytesToKey32 (KeyPair.generate C x).privateKey.bytes.toList) =
-        (KeyPair.generate C x).privateKey.bytes := by
-    intro x
+        (KeyPair.generate C x).privateKey.bytes := fun x => by
     rcases (KeyPair.generate C x).privateKey.bytes with ⟨xs, hxs⟩
-    apply List.Vector.eq
-    simp [keyToBytesVec32,
-      Computational.Proofs.ReductionDsl.Fig8Atomic.keyToBytes32_bytesToKey32 xs hxs]
+    exact List.Vector.eq _ _ (by
+      simp [keyToBytesVec32,
+        Computational.Proofs.ReductionDsl.Fig8Atomic.keyToBytes32_bytesToKey32 xs hxs])
   have hAA : (Party.A == Party.A) = true := rfl
   have hBA : (Party.B == Party.A) = false := rfl
-  rw [toGhostE, eval_eLet]
-  have hp : (Expr.pair sE (.pair qE stE)).eval ρ =
-      (simBaseEnc s, (partyEnc Q, fig8StV st)) := by
-    simp [Expr.eval, hs, hq, hst]
-  rw [hp]; clear hp hs hq hst
-  rw [eval_sOpPure]
-  dsimp only [AtomicPureOp.eval, ghostJoinEval]
-  unfold toGhost fig8StTruncSk
+  unfold toGhostE toGhost fig8StTruncSk
+  simp only [eval_eLet, Expr.eval, hs, hq, hst, eval_sOpPure, AtomicPureOp.eval, ghostJoinEval]
   cases Q <;>
-  · simp only [toGhostTailE, toGhostScE, toGhostRcsE, eval_eLet,
-      partyEnc, boolToParty, Party.other, hAA, hBA, simBaseEnc, simMirEnc, fig8StV, pGet, mEpoch,
+  · simp only [toGhostTailE, toGhostScE, toGhostRcsE, eval_eLet, partyEnc, boolToParty,
+      Party.other, hAA, hBA, simBaseEnc, simMirEnc, fig8StV, pGet, mEpoch,
       Expr.eval, eval_sOpPure, eval_sOpSym, AtomicPureOp.eval, AtomicSymOp.eval,
-      eval_idKeyAtomLitE, eval_pkLitE,
-      Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-      Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true,
-      Bool.true_and, Bool.false_and,
+      eval_idKeyAtomLitE, eval_pkLitE, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
+      Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, Bool.true_and, Bool.false_and,
       paramsV1, CryptoVerification.E2E.paramsIdsWithSpqr]
     congr 1
     · congr 1
-      · rcases st.γ with h | x <;> rcases st.vS with _ | ⟨ck, li⟩
-        · rfl
-        · rfl
-        · rfl
-        · simp only [ckaStV, fsSendStV, Option.map_some, hpriv]
+      · rcases st.γ with _ | _ <;> rcases st.vS with _ | ⟨_, _⟩ <;>
+          simp [ckaStV, fsSendStV, hpriv]
       · rw [htCs, List.map_map, List.take_of_length_le (by simp [hcs]), List.map_map]
-        apply List.map_congr_left
-        intro g hgMem
+        refine List.map_congr_left fun g hgMem => ?_
         dsimp only [Function.comp_def]
-        have hgSk : g.skipped.length ≤ 2000 := hsk g hgMem
         cases hvr : st.vR g.epoch with
         | none =>
-          have h1 : (ghostChainEnc (ℓ := ℓ) (Pt := Pt) g).2.1 = g.epoch := rfl
-          rw [h1, hvr]
-          rcases g with ⟨_ | pk, ep, last, sk⟩ <;> simp [ghostChainEnc, Option.getD]
+          rw [show (ghostChainEnc (ℓ := ℓ) (Pt := Pt) g).2.1 = g.epoch from rfl, hvr]
+          rcases g with ⟨_ | _, _, _, _⟩ <;> simp [ghostChainEnc, Option.getD]
         | some vr =>
-          have h1 : (ghostChainEnc (ℓ := ℓ) (Pt := Pt) g).2.1 = g.epoch := rfl
-          rw [h1, hvr]
+          rw [show (ghostChainEnc (ℓ := ℓ) (Pt := Pt) g).2.1 = g.epoch from rfl, hvr]
           dsimp only [Option.map]
-          rw [eval_toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam) B_skip
-            (Expr.var Var.zero.succ) (Expr.var Var.zero) g vr rfl rfl hgSk]
+          rw [eval_toGhostRcSomeE B_skip (Expr.var Var.zero.succ) (Expr.var Var.zero)
+            g vr rfl rfl (hsk g hgMem)]
           dsimp only []
           congr 1
           rw [List.map_filterMap]
-          apply List.filterMap_congr
-          intro j _
-          cases (vr.skippedKeys.take B_skip).lookup j <;> rfl
+          exact List.filterMap_congr fun j _ => by cases (vr.skippedKeys.take B_skip).lookup j <;> rfl
     · rw [List.take_of_length_le (by simp [hcs]), List.map_map]
       rfl
 
@@ -2495,17 +2019,16 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
     dsimp only [liftFig8Expr, Expr.eval]; rw [ihs ρ]; cases s.eval ρ <;> simp [ihl, ihr]
   | caseOpt o n s iho ihn ihs =>
     dsimp only [liftFig8Expr, Expr.eval]; rw [iho ρ]; cases o.eval ρ <;> simp [ihn, ihs]
-  | mapB _ xs f ihx ihf =>
+  | mapB _ _ _ ihx ihf =>
     dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihf (.cons x ρ)
-  | findB _ xs p ihx ihp =>
+  | findB _ _ _ ihx ihp =>
     dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihp (.cons x ρ)
-  | anyB _ xs p ihx ihp =>
+  | anyB _ _ _ ihx ihp =>
     dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ]; congr 1; funext x; exact ihp (.cons x ρ)
-  | foldrB _ xs init step ihx ihi ihs =>
+  | foldrB _ _ _ _ ihx ihi ihs =>
     dsimp only [liftFig8Expr, Expr.eval]; rw [ihx ρ, ihi ρ]
     congr 1; funext x acc; exact ihs (.cons x (.cons acc ρ))
-  | tconst d ihd =>
-    dsimp only [liftFig8Expr, Expr.eval]; funext k; exact ihd ρ
+  | tconst _ ihd => dsimp only [liftFig8Expr, Expr.eval]; funext _; exact ihd ρ
   | op o a iha =>
     change (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o ((liftFig8Expr a).eval ρ) =
       (atomicFig8Ops ℓ Pt C Dh encPt encT lam).eval o (a.eval ρ)
@@ -2522,13 +2045,10 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
     have hop : atomicSessionOpDescBits (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) =
-        atomicFig8OpDescBits o := by
-      rcases o with ((o | (o | o)) | o) <;> rfl
-    change atomicSessionOpDescBits
-        (show (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op from Sum.inl (Sum.inl o)) +
-        atomicExprDescBits atomicSessionOpDescBits (liftFig8Expr a) + 6 =
-      atomicFig8OpDescBits o + atomicExprDescBits atomicFig8OpDescBits a + 6
-    omega
+        atomicFig8OpDescBits o := by rcases o with ((_ | (_ | _)) | _) <;> rfl
+    change atomicSessionOpDescBits (Sum.inl (Sum.inl o)) +
+        atomicExprDescBits atomicSessionOpDescBits (liftFig8Expr a) + 6 = _
+    rw [hop, iha]; rfl
   | _ => simp [liftFig8Expr, atomicExprDescBits, *]
 
 omit [DecidableEq Pt] [Zero Pt] in
@@ -2538,31 +2058,27 @@ theorem rename_descBits_eq {O' : Ops ASig} (opB : O'.Op → ℕ) :
       (∀ u (v : Var Γ₁ u), varIdx (ren v) = varIdx v) →
       atomicExprDescBits opB (Expr.renameM ren e) = atomicExprDescBits opB e := by
   intro Γ₁ Γ₂ a ren e hren
+  have hlift : ∀ {Δ₁ Δ₂ : List (Ty ASig)} {t : Ty ASig}
+      (r : ∀ ⦃u⦄, Var Δ₁ u → Var Δ₂ u), (∀ u (v : Var Δ₁ u), varIdx (r v) = varIdx v) →
+      ∀ u (v : Var (t :: Δ₁) u), varIdx (ReductionDsl.liftRen r v) = varIdx v :=
+    fun r hr u v => by cases v <;> simp [ReductionDsl.liftRen, varIdx, hr]
   induction e generalizing Γ₂ with
   | letE _ _ ihe ihb =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihe ren hren, ihb _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihe ren hren, ihb _ (hlift ren hren)]
   | caseSum _ _ _ ihs ihl ihr =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihs ren hren, ihl _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren]),
-      ihr _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihs ren hren,
+      ihl _ (hlift ren hren), ihr _ (hlift ren hren)]
   | caseOpt _ _ _ iho ihn ihs =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [iho ren hren, ihn ren hren,
-      ihs _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, iho ren hren, ihn ren hren, ihs _ (hlift ren hren)]
   | mapB _ _ _ ihx ihf =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihx ren hren, ihf _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihx ren hren, ihf _ (hlift ren hren)]
   | findB _ _ _ ihx ihp =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihx ren hren, ihp _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihx ren hren, ihp _ (hlift ren hren)]
   | anyB _ _ _ ihx ihp =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihx ren hren, ihp _ (by intro u v; cases v <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihx ren hren, ihp _ (hlift ren hren)]
   | foldrB _ _ _ _ ihx ihi ihs =>
-    dsimp only [Expr.renameM, atomicExprDescBits]
-    rw [ihx ren hren, ihi ren hren, ihs _ (by intro u v; cases v with
-      | zero => rfl | succ w => cases w <;> simp [ReductionDsl.liftRen, varIdx, hren])]
+    simp only [Expr.renameM, atomicExprDescBits, ihx ren hren, ihi ren hren,
+      ihs _ (hlift _ (hlift ren hren))]
   | _ => simp [Expr.renameM, atomicExprDescBits, *]
 
 /-- Run a `Fig8Atomic` combinator `f : Expr FOps [a, .prod IdKey IdKey] b` on `arg : Expr AOps Γ a`
@@ -2582,12 +2098,8 @@ and literal identity keys `(idA, idB)` inside `AOps`. -/
 theorem cost_runFig8WithIds (idA idB : IdentityKey) {Γ : List (Ty ASig)} {a b : Ty ASig}
     (f : Expr FOps [a, .prod IdKey IdKey] b) (arg : Expr AOps Γ a) :
     (runFig8WithIds (K := K) (decT := decT) idA idB f arg).cost ≤ arg.cost + f.cost + 225 := by
-  have hidA := cost_idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) idA
-  have hidB := cost_idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) idB
   simp only [runFig8WithIds, cost_eLet, liftFig8Expr_cost, Expr.renameM_cost,
-    Expr.cost, Expr.v0, Expr.v1]
+    cost_idKeyAtomLitE, Expr.cost, Expr.v0, Expr.v1]
   omega
 
 @[simp] theorem eval_runFig8WithIds (idA idB : IdentityKey) {Γ : List (Ty ASig)} {a b : Ty ASig}
@@ -2596,27 +2108,17 @@ theorem cost_runFig8WithIds (idA idB : IdentityKey) {Γ : List (Ty ASig)} {a b :
       f.eval (Env.cons (arg.eval ρ) (Env.cons (idA, idB) Env.nil)) := by
   simp only [runFig8WithIds, eval_eLet, Expr.eval, eval_idKeyAtomLitE, Expr.v0, Expr.v1,
     Env.get_cons_zero, Env.get_cons_succ, liftFig8Expr_eval]
-  refine Expr.renameM_eval f ?_
-  intro u v
-  cases v with
-  | zero => rfl
-  | succ v =>
-    cases v with
-    | zero => rfl
-    | succ v => nomatch v
+  refine Expr.renameM_eval f fun _ v => ?_
+  rcases v with _ | (_ | v) <;> first | rfl | nomatch v
 
-theorem pkLitE_descBits_le {Γ : List (Ty ASig)} (pk : PublicKey) :
+private theorem pkLitE_descBits_le {Γ : List (Ty ASig)} (pk : PublicKey) :
     atomicExprDescBits atomicSessionOpDescBits
       (pkLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) pk) ≤ 350 := by
   have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hb32 : bits 32 = 6 :=
-    bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
+  have hb32 : bits 32 = 6 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
   have hlen : (toU8 pk.bytes.toList).length = 32 := by simp [toU8]
-  change atomicPureOpDescBits .pkOfPbytes + 4 +
-      (atomicPureOpDescBits (.pbytesLit 32 (toU8 pk.bytes.toList)) + 4 + 6 + 6) + 6 ≤ 350
-  dsimp only [atomicPureOpDescBits]
-  rw [h32, hlen, hb32]
+  simp only [pkLitE, descBits_sOpPure, atomicPureOpDescBits, atomicExprDescBits, h32, hlen, hb32]
   omega
 
 theorem idKeyAtomLitE_descBits_le {Γ : List (Ty ASig)} (ik : IdentityKey) :
@@ -2624,13 +2126,10 @@ theorem idKeyAtomLitE_descBits_le {Γ : List (Ty ASig)} (ik : IdentityKey) :
       (idKeyAtomLitE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) ik) ≤ 350 := by
   have h32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hb32 : bits 32 = 6 :=
-    bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
+  have hb32 : bits 32 = 6 := bits_eq_of_bounds (by omega) (by omega) (by omega) (by omega)
   have hlen : (toU8 ik.publicKey.bytes.toList).length = 32 := by simp [toU8]
-  change atomicPureOpDescBits .idKeyOfPbytes + 4 +
-      (atomicPureOpDescBits (.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)) + 4 + 6 + 6) + 6 ≤ 350
-  dsimp only [atomicPureOpDescBits]
-  rw [h32, hlen, hb32]
+  simp only [idKeyAtomLitE, descBits_sOpPure, atomicPureOpDescBits, atomicExprDescBits,
+    h32, hlen, hb32]
   omega
 
 theorem descBits_runFig8WithIds (idA idB : IdentityKey) {Γ : List (Ty ASig)} {a b : Ty ASig}
@@ -2647,22 +2146,15 @@ theorem descBits_runFig8WithIds (idA idB : IdentityKey) {Γ : List (Ty ASig)} {a
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ) idB
   let ren0 : ∀ ⦃u : Ty ASig⦄, Var [a, .prod IdKey IdKey] u →
       Var (a :: .prod IdKey IdKey :: .prod a (.prod IdKey IdKey) :: Γ) u :=
-    fun ⦃_⦄ v => match v with
-      | .zero => .zero
-      | .succ .zero => .succ .zero
-  have hren := rename_descBits_eq atomicFig8OpDescBits ren0 f
-    (by
-      intro u v
-      cases v with
-      | zero => rfl
-      | succ w => cases w with | zero => rfl | succ z => nomatch z)
+    fun ⦃_⦄ v => match v with | .zero => .zero | .succ .zero => .succ .zero
+  have hren := rename_descBits_eq atomicFig8OpDescBits ren0 f (fun _ v => by
+    cases v with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z)
   simp only [runFig8WithIds, descBits_eLet, liftFig8Expr_descBits,
     Expr.v0, Expr.v1, varIdx, atomicExprDescBits, Nat.reduceAdd, hb0, hb1]
   rw [hren]
   omega
 
 end LiftFig8Ops
-
 
 /-! ## State accessors and `descBits` bounds -/
 
@@ -2672,7 +2164,8 @@ variable {ℓ : ℕ} {Pt : Type}
 
 local notation "ASig" => atomicSig ℓ Pt
 
-@[expose] def ssMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) : Expr O' Γ (simMirT ℓ Pt) := .fst s
+@[expose] def ssMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
+    Expr O' Γ (simMirT ℓ Pt) := .fst s
 @[expose] def ssPq {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
     Expr O' Γ (.prod (B 32) (B 32)) := .fst (.snd s)
 @[expose] def ssPn {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
@@ -2680,8 +2173,7 @@ local notation "ASig" => atomicSig ℓ Pt
 @[expose] def ssUnackA {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) : Expr O' Γ .bool :=
   .fst (.snd (.snd (.snd s)))
 @[expose] def ssHonest {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
-    Expr O' Γ (.list (.prod (B 32) fig8CtT)) :=
-  .fst (.snd (.snd (.snd (.snd s))))
+    Expr O' Γ (.list (.prod (B 32) fig8CtT)) := .fst (.snd (.snd (.snd (.snd s))))
 @[expose] def ssChains {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
     Expr O' Γ (.prod (.list (ghostChainT ℓ Pt)) (.list (ghostChainT ℓ Pt))) :=
   .fst (.snd (.snd (.snd (.snd (.snd s)))))
@@ -2691,14 +2183,11 @@ local notation "ASig" => atomicSig ℓ Pt
   .snd (.snd (.snd (.snd (.snd (.snd (.snd s))))))
 
 @[expose] def ssMk {O' : Ops ASig} {Γ}
-    (mir : Expr O' Γ (simMirT ℓ Pt))
-    (pq : Expr O' Γ (.prod (B 32) (B 32)))
-    (pn : Expr O' Γ (.prod U32 U32))
-    (unackA : Expr O' Γ .bool)
+    (mir : Expr O' Γ (simMirT ℓ Pt)) (pq : Expr O' Γ (.prod (B 32) (B 32)))
+    (pn : Expr O' Γ (.prod U32 U32)) (unackA : Expr O' Γ .bool)
     (honest : Expr O' Γ (.list (.prod (B 32) fig8CtT)))
     (chains : Expr O' Γ (.prod (.list (ghostChainT ℓ Pt)) (.list (ghostChainT ℓ Pt))))
-    (amb : Expr O' Γ .nat)
-    (stopped : Expr O' Γ .bool) : Expr O' Γ (simBaseT ℓ Pt) :=
+    (amb : Expr O' Γ .nat) (stopped : Expr O' Γ .bool) : Expr O' Γ (simBaseT ℓ Pt) :=
   .pair mir (.pair pq (.pair pn (.pair unackA (.pair honest (.pair chains (.pair amb stopped))))))
 
 @[expose] def ssSetAmb {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (a : Expr O' Γ .nat) :
@@ -2708,7 +2197,8 @@ local notation "ASig" => atomicSig ℓ Pt
      ssMk (ssMir s0) (ssPq s0) (ssPn s0) (ssUnackA s0) (ssHonest s0) (ssChains s0)
        (.snd .v0) (ssStopped s0))
 
-@[expose] def ssSetMirWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) : Expr O' Γ (simBaseT ℓ Pt) :=
+@[expose] def ssSetMirWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
+    Expr O' Γ (simBaseT ℓ Pt) :=
   eLet s
     (let s0 : Expr O' _ (simBaseT ℓ Pt) := .v0
      ssMk (mSetWin (ssMir s0) (.bool true)) (ssPq s0) (ssPn s0) (ssUnackA s0)
@@ -2721,8 +2211,8 @@ def ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O
      ssMk (.snd .v0) (ssPq s0) (ssPn s0) (ssUnackA s0) (ssHonest s0) (ssChains s0)
        (ssAmb s0) (ssStopped s0))
 
-@[expose] def scBase {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt)) : Expr O' Γ (simBaseT ℓ Pt) :=
-  .fst sC
+@[expose] def scBase {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt)) :
+    Expr O' Γ (simBaseT ℓ Pt) := .fst sC
 @[expose] def scKept {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt)) :
     Expr O' Γ (.prod (keptT ℓ Pt) (keptT ℓ Pt)) := .fst (.snd sC)
 @[expose] def scSent {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt)) :
@@ -2731,10 +2221,9 @@ def ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O
     Expr O' Γ (.list (snapT ℓ Pt)) := .snd (.snd (.snd sC))
 
 @[expose] def scMk {O' : Ops ASig} {Γ}
-    (base : Expr O' Γ (simBaseT ℓ Pt))
-    (kept : Expr O' Γ (.prod (keptT ℓ Pt) (keptT ℓ Pt)))
-    (sent : Expr O' Γ (.list (sentEntryT ℓ Pt)))
-    (snaps : Expr O' Γ (.list (snapT ℓ Pt))) : Expr O' Γ (simFullT ℓ Pt) :=
+    (base : Expr O' Γ (simBaseT ℓ Pt)) (kept : Expr O' Γ (.prod (keptT ℓ Pt) (keptT ℓ Pt)))
+    (sent : Expr O' Γ (.list (sentEntryT ℓ Pt))) (snaps : Expr O' Γ (.list (snapT ℓ Pt))) :
+    Expr O' Γ (simFullT ℓ Pt) :=
   .pair base (.pair kept (.pair sent snaps))
 
 @[expose] def scSetBase {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt))
@@ -2753,14 +2242,9 @@ def ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O
 @[simp] theorem eval_ssSetMirWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt))
     (ρ : Env Γ) (st : SimState Bytes Pt ℓ) (hs : s.eval ρ = simBaseEnc st) :
     (ssSetMirWin s).eval ρ = simBaseEnc { st with mir := { st.mir with win := true } } := by
-  dsimp only [ssSetMirWin]
-  rw [eval_eLet, hs]
-  have hw := mSetWin_eval (O' := O') (ssMir (.v0 : Expr O' (simBaseT ℓ Pt :: Γ) _))
-    (.bool true) (.cons (simBaseEnc st) ρ) st.mir rfl
-  dsimp only [Expr.eval, Expr.v0] at hw
-  dsimp only [ssMk, Expr.eval, Expr.v0]
-  rw [hw]
-  simp [ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb, ssStopped, simBaseEnc, Expr.eval]
+  simp only [ssSetMirWin, eval_eLet, hs, ssMk, Expr.eval]
+  rw [mSetWin_eval (ssMir .v0) (.bool true) (.cons (simBaseEnc st) ρ) st.mir rfl]
+  simp [ssPq, ssPn, ssUnackA, ssHonest, ssChains, ssAmb, ssStopped, simBaseEnc, Expr.eval, Expr.v0]
 
 @[simp] theorem eval_ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt))
     (m : Expr O' Γ (simMirT ℓ Pt)) (ρ : Env Γ) (st : SimState Bytes Pt ℓ)
@@ -2781,11 +2265,7 @@ theorem cost_ssSetAmb {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) (a
     (ssSetAmb s a).cost ≤ s.cost + a.cost + 60 := by rdsl_ub!
 
 theorem cost_ssSetMirWin {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt)) :
-    (ssSetMirWin s).cost ≤ s.cost + 300 := by rdsl_ub! using [cost_mSetWin]
-
-theorem cost_ssSetMir {O' : Ops ASig} {Γ} (s : Expr O' Γ (simBaseT ℓ Pt))
-    (m : Expr O' Γ (simMirT ℓ Pt)) :
-    (ssSetMir s m).cost ≤ s.cost + m.cost + 60 := by rdsl_ub!
+    (ssSetMirWin s).cost ≤ s.cost + 300 := by rdsl_ub!
 
 theorem cost_scSetBase {O' : Ops ASig} {Γ} (sC : Expr O' Γ (simFullT ℓ Pt))
     (b : Expr O' Γ (simBaseT ℓ Pt)) :
@@ -2805,11 +2285,6 @@ theorem atomicTyDescBits_snapT : atomicTyDescBits (snapT ℓ Pt) ≤ 30 := by rd
 theorem atomicTyDescBits_sentEntryT : atomicTyDescBits (sentEntryT ℓ Pt) ≤ 160 := by rdsl_ub!
 theorem atomicTyDescBits_simFullT : atomicTyDescBits (simFullT ℓ Pt) ≤ 1800 := by rdsl_ub!
 
-theorem mSetWin_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
-    {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (w : Expr O' Γ .bool) :
-    atomicExprDescBits opB (mSetWin s w) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB w + 900 := by rdsl_ub!
-
 theorem mSafeChE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mSafeChE s p) ≤
@@ -2818,11 +2293,6 @@ theorem mSafeChE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
 theorem mSafeInjE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) :
     atomicExprDescBits opB (mSafeInjE s) ≤ atomicExprDescBits opB s + 350 := by rdsl_ub!
-
-theorem mLeakE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
-    {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (l : Expr O' Γ .nat) :
-    atomicExprDescBits opB (mLeakE s l) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB l + 1300 := by rdsl_ub!
 
 theorem mEpMgmtE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (qep : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p bad : Expr O' Γ .bool) :
@@ -2837,22 +2307,12 @@ theorem mRecordE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
       atomicExprDescBits opB s + atomicExprDescBits opB p +
       atomicExprDescBits opB r + atomicExprDescBits opB isChall + 1600 := by rdsl_ub!
 
-theorem mDeleteE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
-    {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
-    atomicExprDescBits opB (mDeleteE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 6 * bits Lq + 2000 := by rdsl_ub!
-
 theorem mAcceptE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt))
     (p : Expr O' Γ .bool) (pos : Expr O' Γ posTy) :
     atomicExprDescBits opB (mAcceptE Lq s p pos) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p +
       2 * atomicExprDescBits opB pos + 8 * bits Lq + 4500 := by rdsl_ub!
-
-theorem mCompContainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
-    {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
-    atomicExprDescBits opB (mCompContainsE Lq s pos) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB pos + 2 * bits Lq + 350 := by rdsl_ub!
 
 theorem mChallContainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (pos : Expr O' Γ posTy) :
@@ -2868,11 +2328,6 @@ theorem mCorrAllowedE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : �
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
     atomicExprDescBits opB (mCorrAllowedE Lq s p) ≤
       atomicExprDescBits opB s + atomicExprDescBits opB p + 6 * bits Lq + 800 := by rdsl_ub!
-
-theorem mAfterCorrE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
-    {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
-    atomicExprDescBits opB (mAfterCorrE Lq s p) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB p + 48 * bits Lq + 60000 := by rdsl_ub!
 
 theorem mCorrAllowedFastE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) (Lq : ℕ)
     {Γ : List (Ty ASig)} (s : Expr O' Γ (simMirT ℓ Pt)) (p : Expr O' Γ .bool) :
@@ -2906,39 +2361,19 @@ theorem ssSetAmb_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (T
 
 theorem ssSetMirWin_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (s : Expr O' Γ (simBaseT ℓ Pt)) :
-    atomicExprDescBits opB (ssSetMirWin s) ≤ atomicExprDescBits opB s + 1500 := by
-  rdsl_ub! using [mSetWin_descBits_le]
-
-theorem ssSetMir_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
-    (s : Expr O' Γ (simBaseT ℓ Pt)) (m : Expr O' Γ (simMirT ℓ Pt)) :
-    atomicExprDescBits opB (ssSetMir s m) ≤
-      atomicExprDescBits opB s + atomicExprDescBits opB m + 450 := by rdsl_ub!
+    atomicExprDescBits opB (ssSetMirWin s) ≤ atomicExprDescBits opB s + 1500 := by rdsl_ub!
 
 theorem scSetBase_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ) {Γ : List (Ty ASig)}
     (sC : Expr O' Γ (simFullT ℓ Pt)) (b : Expr O' Γ (simBaseT ℓ Pt)) :
     atomicExprDescBits opB (scSetBase sC b) ≤
       atomicExprDescBits opB sC + atomicExprDescBits opB b + 150 := by rdsl_ub!
 
-theorem takeListE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
-    {Γ : List (Ty ASig)} {t : Ty ASig} (B_cap : ℕ) (xs : Expr O' Γ (.list t)) :
-    atomicExprDescBits opB (takeListE B_cap xs) ≤
-      atomicExprDescBits opB xs + 2 * bits B_cap + 20 := by rdsl_ub!
-
-theorem eraseFirstNatC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
-    {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
-    (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ)
-    (B_cap : ℕ) {Γ : List (Ty ASig)}
-    (xs : Expr O' Γ (.list .nat)) (target : Expr O' Γ .nat) :
-    atomicCompDescBits opB sB qB (eraseFirstNatC I' B_cap xs target) ≤
-      atomicExprDescBits opB xs + atomicExprDescBits opB target + 8 * bits B_cap + 500 := by rdsl_ub!
-
 theorem ghostAcceptC_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     (sB : I'.smp.Samp → ℕ) (qB : I'.Tag → ℕ)
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
     atomicCompDescBits opB sB qB (ghostAcceptC I' gE iE) ≤
-      atomicExprDescBits opB gE + atomicExprDescBits opB iE + 2500 := by
-  rdsl_ub! using [eraseFirstNatC_descBits_le, takeListE_descBits_le]
+      atomicExprDescBits opB gE + atomicExprDescBits opB iE + 2500 := by rdsl_ub!
 
 theorem ghostRejectsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
     {Γ : List (Ty ASig)} (gE : Expr O' Γ (ghostChainT ℓ Pt)) (iE : Expr O' Γ .nat) :
@@ -2979,6 +2414,7 @@ theorem revealSpkChainsE_descBits_le {O' : Ops ASig} (opB : O'.Op → ℕ)
       atomicExprDescBits opB csE + atomicExprDescBits opB pkE + 250 := by rdsl_ub!
 
 end StateAccessorsAndDescBits
+
 section AtomicBaseDescBits
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -2990,9 +2426,7 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
 theorem mInTransitE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
     (s : Expr AOps Γ (simMirT ℓ Pt)) (qParty : Expr AOps Γ .bool) (w : Expr AOps Γ (B 32)) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (mInTransitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) Lq s qParty w) ≤
+    atomicExprDescBits atomicSessionOpDescBits (mInTransitE Lq s qParty w) ≤
       atomicExprDescBits atomicSessionOpDescBits s +
       atomicExprDescBits atomicSessionOpDescBits qParty +
       atomicExprDescBits atomicSessionOpDescBits w + 2 * bits Lq + 450 := by
@@ -3000,58 +2434,22 @@ theorem mInTransitE_descBits_le (Lq : ℕ) {Γ : List (Ty ASig)}
 
 theorem findChainIdxE_descBits_le {Γ : List (Ty ASig)}
     (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt))) (rkE : Expr AOps Γ PK) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (findChainIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) csE rkE) ≤
+    atomicExprDescBits atomicSessionOpDescBits (findChainIdxE csE rkE) ≤
       atomicExprDescBits atomicSessionOpDescBits csE +
       atomicExprDescBits atomicSessionOpDescBits rkE + 800 := by
   rdsl_ub! using [descBits_sOpPure]
 
-theorem toGhostScE_descBits_le {Γ : List (Ty ASig)}
-    (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (toGhostScE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) stE) ≤
-      atomicExprDescBits atomicSessionOpDescBits stE + 400 := by
-  rdsl_ub! using [descBits_sOpPure, descBits_sOpSym]
-
-theorem toGhostRcSomeE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
-    (gE : Expr AOps Γ (ghostChainT ℓ Pt))
-    (vrE : Expr AOps Γ (fsRecvStT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (toGhostRcSomeE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) B_skip gE vrE) ≤
-      atomicExprDescBits atomicSessionOpDescBits gE +
-      atomicExprDescBits atomicSessionOpDescBits vrE +
-      2 * bits B_skip + 1200 := by
-  rdsl_ub! using [pkLitE_descBits_le, descBits_sOpPure]
-
-theorem toGhostRcsE_descBits_le (B_skip : ℕ) {Γ : List (Ty ASig)}
-    (csE : Expr AOps Γ (.list (ghostChainT ℓ Pt)))
-    (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (toGhostRcsE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) B_skip csE stE) ≤
-      atomicExprDescBits atomicSessionOpDescBits csE +
-      atomicExprDescBits atomicSessionOpDescBits stE +
-      2 * bits B_skip + 2200 := by
-  rdsl_ub! using [pkLitE_descBits_le, toGhostRcSomeE_descBits_le]
-
 theorem toGhostE_descBits_le (idA idB : IdentityKey) (B_skip : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qE : Expr AOps Γ .bool)
     (stE : Expr AOps Γ (fig8StT (ℓ := ℓ) (Pt := Pt))) :
-    atomicExprDescBits atomicSessionOpDescBits
-      (toGhostE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) idA idB B_skip sE qE stE) ≤
+    atomicExprDescBits atomicSessionOpDescBits (toGhostE idA idB B_skip sE qE stE) ≤
       atomicExprDescBits atomicSessionOpDescBits sE +
       atomicExprDescBits atomicSessionOpDescBits qE +
       atomicExprDescBits atomicSessionOpDescBits stE +
       2 * bits B_skip + 8000 := by
-  have hver : bits (BitVec.ofNat 32 currentVersion.toNat).toNat ≤ 33 := by
-    apply bits_le_of_lt_pow (by omega)
-    exact lt_of_lt_of_le (BitVec.isLt _) (by omega)
-  rdsl_ub! using [idKeyAtomLitE_descBits_le, toGhostScE_descBits_le, toGhostRcsE_descBits_le,
-    descBits_sOpPure]
+  have hver : bits (BitVec.ofNat 32 currentVersion.toNat).toNat ≤ 33 :=
+    bits_le_of_lt_pow (by omega) (lt_of_lt_of_le (BitVec.isLt _) (by omega))
+  rdsl_ub! using [pkLitE_descBits_le, idKeyAtomLitE_descBits_le, descBits_sOpPure, descBits_sOpSym]
 
 end AtomicBaseDescBits
 

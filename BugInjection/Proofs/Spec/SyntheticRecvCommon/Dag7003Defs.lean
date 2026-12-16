@@ -18,9 +18,8 @@ public import Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
 # Certified Symbolic-SPQR DAG Definitions for Seed 7003 (`Dag7003Defs.lean`)
 
 Defines the 11-constructor concrete node algebra `DagOp` (including non-canonical wire encoding
-flag `useEv4Var` for `ev4Variation`), shape reconstruction `dagShape`, per-node byte/invariant
-checker `dagNodeOk` under `compI7003`, and `Trie`-bucketed `O(N)` pairwise non-collision checker
-`dagPairwiseOk`, parametric over all `S : OpaqueSymbolSemantics`.
+flag `useEv4Var` for `ev4Variation`), shape reconstruction `dagShape`, `Trie`-bucketed `O(N)`
+pairwise non-collision checker `dagPairwiseOkExcept`, and shared byte-predicate helpers.
 -/
 
 @[expose] public section
@@ -30,12 +29,8 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Defs
 
 open scoped DY.Libsignal.Composed
-open ByteSpecs (hmacWith)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.Composed.Refinement (clamp trWireBytes)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003
-  (compLookupPub compLookupDh compAesPerm compKyberEncaps)
-open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003Laws (F7)
+open DY.Libsignal.Composed.Refinement (ofByteArray litOf)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.TraceEvents7003
   (pt1M1Bytes pt1M2Bytes pt3M2Bytes ev4Variation)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm
@@ -107,41 +102,6 @@ def dagShape (opOf : Nat → DagOp) (id : Nat) : DY.Bytes :=
            (if ent < id then dagShape opOf ent else tLit [])
 termination_by id
 
-def dagOpBytesOk (bOf : Nat → HwBytes) (id : Nat) (op : DagOp) (v : HwBytes) : Bool :=
-  match op with
-  | .lit bs => bs == v
-  | .rand _ sz => decide (0 < sz)
-  | .concat l r => decide (l < id) && decide (r < id) && (bOf l ++ bOf r == v)
-  | .dhPk sk => decide (sk < id) && (compLookupPub (clamp (bOf sk)) == v)
-  | .dh pk sk =>
-    decide (pk < id) && decide (sk < id) && (compLookupDh (clamp (bOf sk)) (bOf pk) == v)
-  | .kdf salt ikm =>
-    decide (salt < id) && decide (ikm < id) && (hmacWith F7 (bOf salt) (bOf ikm) == v)
-  | .trunc8 inp => decide (inp < id) && ((bOf inp).take 8 == v)
-  | .symEncPt key iv _ pt =>
-    decide (key < id) && decide (iv < id) &&
-      (compAesPerm (bOf key) ((bOf iv).take 16) pt == v)
-  | .trWire ver rk cnt prev ct pq addr useEv4Var =>
-    decide (rk < id) && decide (ct < id) && decide (pq < id) &&
-      (trWireBytes addr (trWireEvOf useEv4Var)
-        { version := ver.toNat, ratchetKey := bOf rk, counter := cnt.toNat,
-          previousCounter := prev.toNat, ciphertext := bOf ct } (bOf pq) == v)
-  | .kemEncap pk ent =>
-    decide (pk < id) && decide (ent < id) && Nat.beq (bOf ent).length 32 &&
-      ((compKyberEncaps (bOf ent)).take 1568 == v)
-  | .kemSS pk ent =>
-    decide (pk < id) && decide (ent < id) && Nat.beq (bOf ent).length 32 &&
-      ((compKyberEncaps (bOf ent)).drop 1568 == v)
-
-def dagNodeOk (opOf : Nat → DagOp) (bOf : Nat → HwBytes) (id : Nat) : Bool :=
-  let op := opOf id
-  let v := bOf id
-  dagOpBytesOk bOf id op v &&
-    (!op.isAI || (!(v == pt1M1Bytes) && !(v == pt1M2Bytes) && !(v == pt3M2Bytes)))
-
-def checkAllDagNodes (dagSize : Nat) (opOf : Nat → DagOp) (bOf : Nat → HwBytes) : Bool :=
-  (List.range dagSize).all (dagNodeOk opOf bOf)
-
 def dagPairwiseOkExcept (dagSize : Nat) (opOf : Nat → DagOp) (bOf : Nat → HwBytes)
     (skipId : Nat) : Bool :=
   let ids := (List.range dagSize).filter (· != skipId)
@@ -151,22 +111,6 @@ def dagPairwiseOkExcept (dagSize : Nat) (opOf : Nat → DagOp) (bOf : Nat → Hw
       ids.all fun i =>
         (trieBucket mt (firstTwoBytesKey (bOf i))).all fun j =>
           Nat.beq i j || (!(opOf i).isAI && !(opOf j).isAI) || !(bOf i == bOf j)
-
-theorem dagNodeOk_of_all {dagSize : Nat} {opOf : Nat → DagOp} {bOf : Nat → HwBytes}
-    (hall : checkAllDagNodes dagSize opOf bOf = true)
-    {id : Nat} (hid : id < dagSize) :
-    dagNodeOk opOf bOf id = true :=
-  List.all_eq_true.mp hall id (List.mem_range.mpr hid)
-
-theorem ai_not_pts {dagSize : Nat} {opOf : Nat → DagOp} {bOf : Nat → HwBytes}
-    (hall : checkAllDagNodes dagSize opOf bOf = true)
-    {id : Nat} (hid : id < dagSize) (hai : (opOf id).isAI = true) :
-    bOf id ≠ pt1M1Bytes ∧ bOf id ≠ pt1M2Bytes ∧ bOf id ≠ pt3M2Bytes := by
-  have hok := dagNodeOk_of_all hall hid
-  unfold dagNodeOk at hok
-  simp only [Bool.and_eq_true, hai, Bool.not_true, Bool.false_or] at hok
-  obtain ⟨_, ⟨h1, h2⟩, h3⟩ := hok
-  exact ⟨by simpa using h1, by simpa using h2, by simpa using h3⟩
 
 theorem dagPairwiseOkExcept_eq_of_ai {dagSize : Nat} {opOf : Nat → DagOp} {bOf : Nat → HwBytes}
     {skipId : Nat}
@@ -196,5 +140,23 @@ theorem dagPairwiseOkExcept_eq_of_ai {dagSize : Nat} {opOf : Nat → DagOp} {bOf
   · exact Nat.beq_eq.mp heq
   · rcases hai with h1 | h2 <;> simp_all
   · exact absurd hbytes hne
+
+def IsPt7003Bytes (bs : HwBytes) : Prop :=
+  bs = pt1M1Bytes ∨ bs = pt1M2Bytes ∨ bs = pt3M2Bytes
+
+def IsU32SmallBytes (u : HwBytes) : Prop :=
+  u = [0#8, 0#8, 0#8, 0#8] ∨ u = [0#8, 0#8, 0#8, 1#8] ∨ u = [1#8, 0#8, 0#8, 0#8] ∨
+  u = [0#8, 0#8, 0#8, 2#8] ∨ u = [2#8, 0#8, 0#8, 0#8]
+
+theorem literalToBytes_eq_tLit (ba : ByteArray) :
+    DY.Literal.literalToBytes ba = tLit (ofByteArray ba) := by
+  rcases ba with ⟨⟨lst⟩⟩
+  have hl : (lst.map UInt8.toBitVec).map UInt8.ofBitVec = lst := by
+    induction lst with
+    | nil => rfl
+    | cons u rest ih => simp [ih]
+  dsimp only [DY.Literal.literalToBytes, DY.Literal.CanMkLiteral.literalToBytes,
+    tLit, litOf, ofByteArray]
+  rw [hl]
 
 end Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Defs

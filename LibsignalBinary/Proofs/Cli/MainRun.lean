@@ -75,6 +75,7 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Defs (
   Utf8ErrorInfo utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
+  openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
@@ -301,7 +302,7 @@ private theorem run_dispatch_01f8_send {onExit : ProcessOutcome → Prop} {pl : 
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.send rName rDev) ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEval hops entries (.send rName rDev) st input tape).isPanic then abortEnv else emp))
       (AbiRetPost rb0 ((remCap + 10736) + 96)
         (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
@@ -396,7 +397,7 @@ private theorem run_dispatch_01f8_some {onExit : ProcessOutcome → Prop} {pl : 
         ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full call ∗
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
         (if (cliRunEvalWith ops hops entries call st input tape).isPanic then abortEnv else emp))
       (AbiRetPost rb0 ((remCap + 10736) + 96)
         (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
@@ -563,7 +564,7 @@ private theorem cli_run_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
           ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full call ∗
           StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
           CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
           (if (cliRunEvalWith ops hops entries call st input tape).isPanic then abortEnv else emp))
         (AbiRetPost rb0 ((remCap + 10736) + 96)
           (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input

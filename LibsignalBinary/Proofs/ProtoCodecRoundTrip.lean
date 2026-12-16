@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodecDefs
 public import LibsignalBinary.Proofs.ProtoCodecKat
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
@@ -250,10 +251,6 @@ theorem mergeUint32_encode (x : BitVec 32) (rest : List (BitVec 8)) :
   have hx : x.toNat < 2 ^ 32 := x.isLt
   omega
 
-/-- `decodeLoop` reaches `r` from `m` on `bs` with any fuel that covers the input. -/
-@[expose] def LoopsTo (m : ProtoSignalMessage) (bs : List (BitVec 8)) (r : ProtoSignalMessage) : Prop :=
-  ∀ n, bs.length ≤ n → decodeLoop n m bs = some r
-
 theorem loopsTo_nil (m : ProtoSignalMessage) : LoopsTo m [] m := by
   intro n _
   cases n <;> rfl
@@ -282,11 +279,6 @@ theorem loopsTo_field (t : ℕ) (wt : WireType) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
       dsimp only
       rw [hmerge]
       exact h fuel (by omega)
-
-/-- Every `bytes` field of `m` has length strictly less than `2^64`. -/
-@[expose] def LengthsFit (m : ProtoSignalMessage) : Prop :=
-  ∀ v, m.ratchetKey = some v ∨ m.ciphertext = some v ∨ m.pqRatchet = some v ∨ m.addresses = some v →
-    v.length < 2 ^ 64
 
 private theorem loopsTo_opt_bytes (t : ℕ) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
     (opt : Option (List (BitVec 8))) (m m' r : ProtoSignalMessage) (rest : List (BitVec 8))

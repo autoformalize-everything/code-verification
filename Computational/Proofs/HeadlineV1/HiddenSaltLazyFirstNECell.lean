@@ -15,7 +15,7 @@ import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNECouple3
 import VCVio.EvalDist.Monad.Basic
 import Computational.Proofs.CryptoGames.Ratchet.LibsignalSessionStatementsShort
 import Computational.Proofs.CryptoGames.SM.GameProofDefs
-import LibsignalBinary.Proofs.SpqrV1Sync.InSyncEpoch
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Party
 import LibsignalBinary.Specifications.CryptoGames.SM.Game

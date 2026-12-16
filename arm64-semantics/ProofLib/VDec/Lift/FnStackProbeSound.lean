@@ -12,6 +12,7 @@ module
 public import ProofLib.VDec.Lift.FnFrameMemSound
 import ProofLib.VDec.Lift.FnAluArithSound
 import ProofLib.VDec.Lift.FnInstDelta
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level Inline Stack-Probe Loop Soundness (`VDec.Lift.FnStackProbeSound`)

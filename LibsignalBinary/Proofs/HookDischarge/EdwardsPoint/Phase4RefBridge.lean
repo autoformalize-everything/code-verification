@@ -11,6 +11,8 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
 public import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.CurveSpecs
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPointDefs
+public import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPointLiftDefs
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Birational
@@ -90,21 +92,7 @@ abbrev PqxdhHookPrims := PqxdhPrims
 /-- Identity projection (`PqxdhPrims` no longer carries the 7 Curve25519 operations under `D1.A`). -/
 @[expose] def pqxdhPrimsOfHooks (Qh : PqxdhHookPrims) (_Qd : DalekPrims) : PqxdhPrims := Qh
 
-/-- Birational lift from a 32-byte little-endian Montgomery `u`-coordinate (RFC 7748 §5 bit-255
-masked, reduced mod `p = 2^255 - 19`) and low sign bit `sign &&& 1` to the affine twisted Edwards
-curve (`y = (u - 1) / (u + 1) mod p`, rejecting `u = p - 1` where `u + 1 ≡ 0` and `u` on the
-quadratic twist (`u³+486662u²+u` non-square, detected by `recoverXEven`)). Reducing `u ≥ p` mod `p`
-deliberately follows `libsignal` / `curve25519-dalek` (`MontgomeryPoint::to_edwards`), not Perrin's
-XEdDSA §2.5 (which rejects `u ≥ p` in verify; e.g., `pk = edff…ff7f` reduces to `u = 0` and lifts to
-`(0, p - 1)`). -/
-@[expose] def montLiftEd (uBytes : List.Vector (BitVec 8) 32) (sign : BitVec 8) :
-    Option EdPoint :=
-  let u := (leBytesToNat uBytes.toList % (2 ^ 255)) % p25519
-  if u == p25519 - 1 then none
-  else
-    let y := fpMul (fpSub u 1) (fpInv (fpAdd u 1))
-    (recoverXEven y).map fun xEven =>
-      ⟨if (sign &&& 1#8) == 1#8 then fpNeg xEven else xEven, y⟩
+export LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint (montLiftEd)
 
 theorem natToLeBytes_len (len n : Nat) : (natToLeBytes len n).length = len := by
   unfold natToLeBytes

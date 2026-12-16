@@ -38,7 +38,7 @@ import Computational.Proofs.ReductionDsl.Soundness
 import Computational.Proofs.SessionCostedFig8.Bundles
 import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
 import Computational.Proofs.SpecLemmas.Reductions.Primitives.CKA.CostedTables
-import LibsignalBinary.Proofs.CryptoGames.AEAD.CBCProof.EtM
+import LibsignalBinary.UntrustedSpecs.Crypto.AeadCbc
 
 /-!
 # Per-Query Cell-Family Step Infrastructure
@@ -54,7 +54,6 @@ set_option autoImplicit false
 
 open scoped ENNReal BigOperators
 open OracleComp OracleSpec ENNReal MeasureTheory
-
 
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.SpqrV1Sync.SendTotal (Encaps1Total TopState)
@@ -1133,7 +1132,6 @@ and `bucketSimRun` on `(s_cell 0 none, none)` for `(tL, par)` buckets. -/
     𝒟[bucketSimRun P ℓ Dh encPt encT decT idOf lam qep tL par
         oa sC sent m' (s_cell 0 none, none) >>=
       fun z => pure (bucketWinPred tL z.2)] {true})
-
 
 end
 

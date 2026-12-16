@@ -22,7 +22,7 @@ public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 `LibsignalBinary/Specifications/CryptoGames/KEM/MlKem.lean`; not imported by promoted headlines.
 
 Expresses FIPS 203 ML-KEM-768 ($k = 3$) and Kyber-1024 ($k = 4$) polynomial ring algebra
-declaratively over $\mathbb{F}_q = \mathrm{ZMod}\,3329$ (matching `formal-rfcs` PR `#785`):
+declaratively over $\mathbb{F}_q = \mathrm{ZMod}\,3329$:
 * Cyclotomic ring $R_q = \mathbb{F}_q[X] / (X^{256} + 1)$ (`Rq`);
 * CRT / NTT product ring $T_q = \prod_{i=0}^{127} \mathbb{F}_q[X] / (X^2 - \zeta^{2 \mathrm{BitRev}_7(i) + 1})$
   with $\zeta = 17 \in \mathbb{F}_q$ (`Tq`);

@@ -35,7 +35,7 @@ open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   CodeAtomLoaded StackBelow Reaches
   regsOwn ptsTo ptsToU32 ptsToUninit tpidrOwn emp false_elim
-  fdOwn fdCredit fsEntries svc0InstrWord codeAt
+  fdOwn fdCredit fsEntries stdinStream svc0InstrWord codeAt
   ValidRelFilePath cStringOfBytes updateFsEntries spliceFileWrite
   sepConj_elim_left sepConj_elim_right sepExists_intro
   codeAtomLoaded_word_noReloc atomAddr_add_off_add4 zeroExtend_truncate32_of_lt sbfm64_sxtw
@@ -51,7 +51,8 @@ open VerifiedLibraries.RustStd (
   rustNoAllocShimSpec rdlAllocSpec rdlReallocGrowSpec
 )
 open LibsignalBinary.Generated.Runtime (openAtom)
-open LibsignalBinary.Proofs.Runtime.Defs (finishGrowU8FreshSpec finishGrowU8ReallocSpec)
+open LibsignalBinary.Proofs.Runtime.Defs (finishGrowU8FreshSpec finishGrowU8ReallocSpec
+  stdioOpenTok openatCap openatCap_intro)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Generated.Cli (
   rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4gLz47EVBAN_16libsignal_cli_ioAtom
@@ -78,10 +79,10 @@ abbrev ioFinishGrowAtom :=
       pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗ ErrnoOwn
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗ ErrnoOwn
   post := fun _ rb' =>
     ⌜rb'.x0 = -1#64⌝ ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoValOwn1 2#32
 
 @[expose] def muslReadFileSpec1 (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
@@ -308,10 +309,10 @@ private def sccpOpenatEnoentSpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
       0#8 ∉ pathBytes ∧ pathBytes.length < PATH_MAX ∧ ValidRelFilePath (cStringOfBytes pathBytes) ∧
       entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
       ancestorWalkErrno? { entries := entries } (cStringOfBytes pathBytes) = none⌝ ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
   post := fun _ rb' =>
     ⌜rb'.x0 = -ENOENT⌝ ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
 private theorem sccp_openat_enoent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -329,16 +330,26 @@ private theorem sccp_openat_enoent_ok {onExit : ProcessOutcome → Prop} {pl : L
     fun ⟨hnr, hdfd, hx2, hchk, hnocreat, hnul, hplen, hpath, hmiss, hanc⟩ => ?_
   subst hx2; sym_steps
   refine with_ctx_svc_word syscall_cp_cAtom 0x1c hatom fun hsvc halign => ?_
-  apply Reaches.mono_pre (P' :=
-    ctx ∗ regsOwn
-      { rb with x8 := rb.x0, x0 := rb.x1, x1 := rb.x2, x2 := rb.x3,
-                x3 := rb.x4, x4 := rb.x5, x5 := rb.x6 } ∗
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo rb.x2 dqPath (pathBytes ++ [0#8]) ∗
-    StackBelow rb.sp 0)
-  · sep_perm
-  refine Reaches.step_sys_openat_enoent_in_ctx hsvc halign hnr hdfd hchk hnocreat
-    hnul hplen hpath hmiss hanc ?_
-  rw [atomAddr_add_off_add4]; sym_steps; sym_ret
+  refine Reaches.mono_pre
+    (P' := (∃ₛ rem : List (BitVec 8), stdinStream rem) ∗
+      (ctx ∗ regsOwn
+        { rb with x8 := rb.x0, x0 := rb.x1, x1 := rb.x2, x2 := rb.x3,
+                  x3 := rb.x4, x4 := rb.x5, x5 := rb.x6 } ∗
+      fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo rb.x2 dqPath (pathBytes ++ [0#8]) ∗
+      StackBelow rb.sp 0))
+    (by unfold openatCap stdioOpenTok; sep_perm) ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  refine Reaches.exists_left fun rem => ?_
+  let rbS : MachineRegs :=
+    { rb with x8 := rb.x0, x0 := rb.x1, x1 := rb.x2, x2 := rb.x3,
+              x3 := rb.x4, x4 := rb.x5, x5 := rb.x6 }
+  refine Reaches.mono_pre (by dsimp only [rbS]; sep_perm)
+    (Reaches.step_sys_openat_enoent_in_ctx (rb := rbS) (dqFs := dqFs) (dqPath := dqPath)
+      (rem := rem) (R := StackBelow rb.sp 0) hsvc halign hnr hdfd hchk hnocreat
+      hnul hplen hpath hmiss hanc ?_)
+  rw [atomAddr_add_off_add4]; sym_steps
+  refine Reaches.mono_pre (by sep_rw [openatCap_intro rem]; sep_perm) ?_
+  sym_ret
 
 theorem musl_open_enoent_val_ok_aux {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

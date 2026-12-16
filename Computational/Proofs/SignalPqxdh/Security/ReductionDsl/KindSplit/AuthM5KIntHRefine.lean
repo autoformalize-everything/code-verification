@@ -1115,92 +1115,151 @@ private theorem prfHmacM5InitHC_elim_lift (S : Setup) (b : QueryBudget) (P : Pri
   simp only [Expr.eval, embedVal]
   rfl
 
-private theorem prfHmacM5HandleHC_elim_lift (S : Setup) (b : QueryBudget) (P : Primitives)
+private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {S : Setup} {Γ : List (Ty pqAtomicSig)} {out : Ty pqAtomicSig}
+    (qE : Expr pqAtomicOps Γ AuthCoreK.authQueryAtomicTy) (ρ : Env Γ) (t : AuthQuery S)
+    (hQ : qE.eval ρ = (authCodec S).qenc t)
+    (armInitPrin armCorrupt : Comp pqAtomicOps I (.nat :: Γ) out)
+    (armGenSpk : Comp pqAtomicOps I (.prod .nat .nat :: Γ) out)
+    (armGenOpk : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: Γ) out)
+    (armSendOpk armSendNoOpk : Comp pqAtomicOps I (authSendQAtomicTy :: Γ) out)
+    (armRecvOpk armRecvNoOpk : Comp pqAtomicOps I (authRecvQAtomicTy :: Γ) out)
+    (armRo : Comp pqAtomicOps I (PB 192 :: Γ) out)
+    (armRoRoot : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: Γ) out)
+    (armRevealDh : Comp pqAtomicOps I (.unit :: Γ) out)
+    (armRegister : Comp pqAtomicOps I (PB 32 :: Γ) out) :
+    (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk
+      armSendOpk armSendNoOpk armRecvOpk armRecvNoOpk
+      armRo armRoRoot armRevealDh armRegister).eval ρ =
+    match t with
+    | .initPrin u => armInitPrin.eval (.cons u.val ρ)
+    | .corruptIK u => armCorrupt.eval (.cons u.val ρ)
+    | .genSPK u j => armGenSpk.eval (.cons (u.val, j.val) ρ)
+    | .genOPK k j o => armGenOpk.eval (.cons (k.val, (j.val, o.val)) ρ)
+    | .sendOPK u i bu m0 m1 => armSendOpk.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) ρ)
+    | .sendNoOPK u i bu m0 m1 => armSendNoOpk.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) ρ)
+    | .recvOPK k j o msg => armRecvOpk.eval (.cons (k.val, (j.val, (o.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+    | .recvNoOPK k j l msg => armRecvNoOpk.eval (.cons (k.val, (j.val, (l.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) ρ)
+    | .roQuery sec => armRo.eval (.cons sec ρ)
+    | .roRootQuery rk dh => armRoRoot.eval (.cons (rk, dh) ρ)
+    | .revealDhSecrets => armRevealDh.eval (.cons () ρ)
+    | .registerKey sk => armRegister.eval (.cons sk ρ) := by
+  rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
+  cases t <;> rfl
+
+private theorem m5IntBaseArmC_shadow_elim_lift (S : Setup) (P : Primitives) {arg : PT}
+    (step : ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      Var Γ₁ authM5StateTy → Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ RSM5)
+    (hStep : ∀ (mv : authM5StateTy.denote) (xv : arg.denote),
+      ∀ r ∈ support ((step (Δ := [arg, authM5StateTy, .prod authM5StateTy arg])
+          (.zero : Var [authM5StateTy, .prod authM5StateTy arg] _)
+          (.zero : Var [arg, authM5StateTy, .prod authM5StateTy arg] _)).eval
+        (.cons xv (.cons mv (.cons (mv, xv) .nil)))),
+        m5IdealS r.2 = m5IdealS mv)
+    (xv : (embedTy arg).denote) (sR : intShadowStTy.denote) (qv : ((authCodec S).Q).denote) :
+    simulateQ (primElimL hmacPrfOracle.spec P)
+        ((shadowArmC (m5IntBaseArmC S step)).eval (.cons xv (.cons (liftM5Int P sR) (.cons qv .nil)))) =
+      Prod.map id (liftM5Int P) <$>
+        simulateQ (primElimL hmacPrfOracle.spec P)
+          ((m5IntBaseArmC S step).eval (.cons xv (.cons sR (.cons qv .nil)))) :=
+  shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS (m5IntBaseArmC S step)
+    xv sR (.cons qv .nil)
+    fun p hp => m5IntBaseArmC_idealS S step hStep xv sR (.cons qv .nil) p
+      (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+
+private theorem prfHmacM5HandleHC_elim_lift (S : Setup) (F : AuthKindFuels) (P : Primitives)
     (sR : intShadowStTy.denote) (t : AuthQuery S) :
-    let F := AuthKindFuels.ofBudget S b
     simulateQ (primElimL hmacPrfOracle.spec P)
         ((prfHmacM5HandleHC S F).eval (.cons (liftM5Int P sR) (.cons ((authCodec S).qenc t) .nil))) =
       Prod.map id (liftM5Int P) <$>
         simulateQ (primElimL hmacPrfOracle.spec P)
           ((prfHmacM5HandleC S F).eval (.cons sR (.cons ((authCodec S).qenc t) .nil))) := by
-  intro F
   dsimp only [prfHmacM5HandleHC, prfHmacM5HandleC]
-  erw [dispatchAuthQ_eval_qenc _ _ t rfl, dispatchAuthQ_eval_qenc _ _ t rfl]
+  erw [dispatchAuthQ_eval_match _ _ t rfl, dispatchAuthQ_eval_match _ _ t rfl]
   cases t with
   | initPrin u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntBaseArmC_idealS S _ (fun mv xv r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5InitPrin1KeyB_idealS false F.K_on (Δ := [.nat, authM5StateTy, .prod authM5StateTy .nat])
-            (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-            (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-            (.cons xv (.cons mv (.cons (t := .prod authM5StateTy .nat) (mv, xv) .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    with_reducible
+      refine m5IntBaseArmC_shadow_elim_lift S P (arg := .nat)
+        (fun mst u => m5InitPrin1KeyB false F.K_on mst u) ?_ u.val sR _
+    intro mv xv r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5InitPrin1KeyB_idealS false F.K_on (Δ := [.nat, authM5StateTy, .prod authM5StateTy .nat])
+        (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mv (.cons (t := .prod authM5StateTy .nat) (mv, xv) .nil))) r hr
   | corruptIK u =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntBaseArmC_idealS S _ (fun mv xv r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5CorruptB_idealS false F.K_on (Δ := [.nat, authM5StateTy, .prod authM5StateTy .nat])
-            (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
-            (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
-            (.cons xv (.cons mv (.cons (t := .prod authM5StateTy .nat) (mv, xv) .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    with_reducible
+      refine m5IntBaseArmC_shadow_elim_lift S P (arg := .nat)
+        (fun mst u => m5CorruptB false F.K_on mst u) ?_ u.val sR _
+    intro mv xv r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5CorruptB_idealS false F.K_on (Δ := [.nat, authM5StateTy, .prod authM5StateTy .nat])
+        (.zero : Var [authM5StateTy, .prod authM5StateTy .nat] _)
+        (.zero : Var [.nat, authM5StateTy, .prod authM5StateTy .nat] _)
+        (.cons xv (.cons mv (.cons (t := .prod authM5StateTy .nat) (mv, xv) .nil))) r hr
   | genSPK u j =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntBaseArmC_idealS S _ (fun mv xv r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5GenSpkB_idealS false F.K_on (Δ := [.prod .nat .nat, authM5StateTy, .prod authM5StateTy (.prod .nat .nat)])
-            (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (.prod .nat .nat)) (mv, xv) .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    with_reducible
+      refine m5IntBaseArmC_shadow_elim_lift S P (arg := .prod .nat .nat)
+        (fun mst x => m5GenSpkB false F.K_on mst x) ?_ (u.val, j.val) sR _
+    intro mv xv r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenSpkB_idealS false F.K_on (Δ := [.prod .nat .nat, authM5StateTy, .prod authM5StateTy (.prod .nat .nat)])
+        (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (.prod .nat .nat)) (mv, xv) .nil))) r hr
   | genOPK k j o =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntBaseArmC_idealS S _ (fun mv xv r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5GenOpkB_idealS false F.K_on
-            (Δ := [.prod .nat (.prod .nat .nat), authM5StateTy, .prod authM5StateTy (.prod .nat (.prod .nat .nat))])
-            (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (.prod .nat (.prod .nat .nat))) (mv, xv) .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    with_reducible
+      refine m5IntBaseArmC_shadow_elim_lift S P (arg := .prod .nat (.prod .nat .nat))
+        (fun mst x => m5GenOpkB false F.K_on mst x) ?_ (k.val, (j.val, o.val)) sR _
+    intro mv xv r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5GenOpkB_idealS false F.K_on
+        (Δ := [.prod .nat (.prod .nat .nat), authM5StateTy, .prod authM5StateTy (.prod .nat (.prod .nat .nat))])
+        (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (.prod .nat (.prod .nat .nat))) (mv, xv) .nil))) r hr
   | sendOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact m5IntSendArmHC_elim_lift S F P true _ sR _
+    dsimp only
+    with_reducible exact m5IntSendArmHC_elim_lift S F P true _ sR _
   | sendNoOPK u i bu m0 m1 =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact m5IntSendArmHC_elim_lift S F P false _ sR _
+    dsimp only
+    with_reducible exact m5IntSendArmHC_elim_lift S F P false _ sR _
   | recvOPK k j o msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact m5IntRecvArmHC_elim_lift S F P true _ sR _
+    dsimp only
+    with_reducible exact m5IntRecvArmHC_elim_lift S F P true _ sR _
   | recvNoOPK k j l msg =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact m5IntRecvArmHC_elim_lift S F P false _ sR _
+    dsimp only
+    with_reducible exact m5IntRecvArmHC_elim_lift S F P false _ sR _
   | roQuery sec =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntRoArmC_idealS S F.K_cap _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    refine shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ ?_
+    intro p hp
+    exact m5IntRoArmC_idealS S F.K_cap sec sR _ p
+      (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
   | roRootQuery rk dh =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntRoRootArmC_idealS S F.K_cap _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    refine shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ ?_
+    intro p hp
+    exact m5IntRoRootArmC_idealS S F.K_cap (rk, dh) sR _ p
+      (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
   | revealDhSecrets =>
-    dsimp only [dispatchAuthQEval, authCodec]
+    dsimp only
     simp only [Comp.eval, Expr.eval, Env.get, Expr.v1]; rfl
   | registerKey sk =>
-    dsimp only [dispatchAuthQEval, authCodec]
-    exact shadowArmC_elim_lift (primElimL hmacPrfOracle.spec P) P m5IntIdealS _ _ sR _ fun p hp =>
-      m5IntBaseArmC_idealS S _ (fun mv xv r hr => by
-        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
-          m5RegisterB_idealS false (Δ := [B 32, authM5StateTy, .prod authM5StateTy (B 32)])
-            (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
-            (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
-            (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (B 32)) (mv, xv) .nil))) r hr)
-        _ sR _ p (mem_support_simulateQ (primElimL hmacPrfOracle.spec P) _ hp)
+    dsimp only
+    with_reducible
+      refine m5IntBaseArmC_shadow_elim_lift S P (arg := B 32)
+        (fun mst sk => m5RegisterB false mst sk) ?_ sk sR _
+    intro mv xv r hr
+    simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using
+      m5RegisterB_idealS false (Δ := [B 32, authM5StateTy, .prod authM5StateTy (B 32)])
+        (.zero : Var [authM5StateTy, .prod authM5StateTy _] _)
+        (.zero : Var [_, authM5StateTy, .prod authM5StateTy _] _)
+        (.cons xv (.cons mv (.cons (t := .prod authM5StateTy (B 32)) (mv, xv) .nil))) r hr
 
 /-- One-stage `ForgetSimUnder (primElimL hmacPrfOracle.spec P)` witness from `prfHmacM5_1KeyKindProg S b`
 to `prfHmacM5_1KeyKindProgH S b` via `forget := liftM5Int P`. -/
@@ -1212,7 +1271,7 @@ theorem prfHmacM5_1KeyKindProgH_forgetSim (S : Setup) (b : QueryBudget) (P : Pri
   hInit :=
     ⟨by rw [simulateQ_map]; exact (prfHmacM5InitHC_elim_lift S b P ()).symm, fun _ _ => trivial⟩
   hHandle _ sR t _ _ _ :=
-    ⟨by rw [simulateQ_map]; exact (prfHmacM5HandleHC_elim_lift S b P sR t).symm, fun _ _ => trivial⟩
+    ⟨by rw [simulateQ_map]; exact (prfHmacM5HandleHC_elim_lift S (AuthKindFuels.ofBudget S b) P sR t).symm, fun _ _ => trivial⟩
   hFinish _ sR bOut _ _ := by
     dsimp only [prfHmacM5_1KeyKindProg, prfHmacM5_1KeyKindProgH, prfHmacM5FinishHC]
     exact (shadowFstC_elim_lift (primElimL hmacPrfOracle.spec P) (prfHmacM5FinishC _) sR _ (.cons bOut .nil)).symm

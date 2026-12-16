@@ -15,7 +15,7 @@ public import Computational.Proofs.SpecLemmas.Pqxdh.Security.Headline
 public meta import Computational.Proofs.SignalPqxdh.CwfPrimitives -- shake: keep
 public meta import Computational.Proofs.SignalPqxdh.TwoKeyAndAuthStatements -- shake: keep
 public meta import Computational.Specifications.Assumptions.Assumptions -- shake: keep
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
+import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
 import VCVio.EvalDist.Monad.Basic
 public meta import LibsignalBinary.Specifications.SignalPqxdh.Model -- shake: keep
 public import Computational.Proofs.SpecLemmas.Pqxdh.Security.BoundProofDefs
@@ -42,6 +42,7 @@ namespace SpecTests.SignalPqxdh
 open scoped ENNReal
 open _root_.SignalPqxdh
 open _root_.SignalPqxdh.Security (KeyIndReductionFamily KeyInd2KeyReductionFamily AuthReductionFamily)
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (aes256CbcHmac_roundtrip encodeEC_ne_encodeKEM sha512Ref_length xorBytes_length)
 
 theorem clamp32_length (bs : Bytes) : (clamp32 bs).length = 32 := by
   simp [clamp32, fitBytes_length]
@@ -515,7 +516,8 @@ theorem clampIdeal32_reduceCanonIdeal32 (bs : Bytes) :
 
 theorem clampIdeal32_clampScalar25519 (sk : Bytes) :
     clampIdeal32 (clampScalar25519 sk) = clampIdeal32 sk := by
-  have hlen : (clampScalar25519 sk).length = 32 := clampScalar25519_length sk
+  have hlen : (clampScalar25519 sk).length = 32 :=
+    LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.clampScalar25519_length sk
   unfold clampIdeal32
   rw [fitBytes_of_length_eq hlen]
   unfold clampScalar25519
@@ -908,7 +910,7 @@ theorem idealRoundtripPrimitives_wellFormed : WellFormedPrimitives idealRoundtri
   kemEncaps_isSome := fun _ _ _ _ => rfl
 
 theorem idealRoundtripPrimitives_pqxdhCorrect : PqxdhCorrect idealRoundtripPrimitives :=
-  wellFormed_pqxdhCorrect idealRoundtripPrimitives idealRoundtripPrimitives_wellFormed
+  LibsignalBinary.UntrustedSpecs.E2E.Pqxdh.wellFormed_pqxdhCorrect idealRoundtripPrimitives idealRoundtripPrimitives_wellFormed
 
 /-- Boundary checks for `xeddsaVerifyRef`, `scalarIsInRange`, and `isCanonicalRef` around the
     `2^255 - 19` (`0xED, 0xFF^30, 0x7F`) modulus and bit-255 mask. -/

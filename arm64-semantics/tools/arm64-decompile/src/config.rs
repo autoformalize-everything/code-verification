@@ -17,6 +17,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+/// Default straight-line basic-block instruction cap when `v4_atom_bridge = true` and
+/// `v4_max_block_insns` is omitted. Matches `max_block_insns` (`64`) so normal functions stay
+/// unsplit while huge straight-line blocks do not explode `checkArm64AtomBlocksSlice`'s
+/// `decide +kernel` reduction. Set `v4_max_block_insns = 0` (`--v4-max-block-insns 0`) to
+/// explicitly disable synthetic block splitting.
+pub const DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS: usize = 64;
+
 /// Parsed ABI register list split into GPR indices (`x0..x30`) and FP/SIMD indices (`v0..v7`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedRegList {
@@ -207,7 +214,6 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ConfigMode {
-    Leaf,
     Fn,
 }
 
@@ -220,6 +226,474 @@ pub enum ConfigMode {
 pub enum SplitArmsConfig {
     Bool(bool),
     Dir(PathBuf),
+}
+
+/// V4 pipeline selection for a `[[fn]]` target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum V4SynthMode {
+    /// Legacy VDec / `vdec-arm64` pipeline (default).
+    #[default]
+    Vdec,
+    /// Placement-generic `Arm64AtomBridge` offline synthesizer.
+    Synth,
+    /// Placement-generic CPS / exception-handling `Arm64AtomCps` offline synthesizer.
+    Cps,
+    /// Concrete-ELF `ConcreteAtom` offline synthesizer.
+    Concrete,
+    /// Placement-generic extended syscall/GOT `MuslAtomHints` offline synthesizer.
+    Musl,
+}
+
+impl V4SynthMode {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim() {
+            "vdec" => Ok(Self::Vdec),
+            "synth" => Ok(Self::Synth),
+            "cps" => Ok(Self::Cps),
+            "concrete" => Ok(Self::Concrete),
+            "musl" => Ok(Self::Musl),
+            other => bail!(
+                "invalid `v4_mode = \"{other}\"` (expected `\"vdec\"`, `\"synth\"`, `\"cps\"`, `\"concrete\"`, or `\"musl\"`)"
+            ),
+        }
+    }
+
+    pub fn is_synth_pipeline(self) -> bool {
+        !matches!(self, Self::Vdec)
+    }
+}
+
+/// One calling-convention table entry in `v4_cc_entries`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4CcEntryConfig {
+    pub id: u32,
+    #[serde(default)]
+    pub gpr_args: usize,
+    #[serde(default)]
+    pub gpr_rets: usize,
+    #[serde(default)]
+    pub v_args: usize,
+    #[serde(default)]
+    pub v_rets: usize,
+    #[serde(default)]
+    pub sret: bool,
+    #[serde(default)]
+    pub invoke: bool,
+    #[serde(default)]
+    pub arg_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub ret_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub preserved_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub lean_expr: Option<String>,
+}
+
+/// Inline calling-convention specification (`v4_cc`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4CcSpecConfig {
+    #[serde(default)]
+    pub id: Option<u32>,
+    #[serde(default)]
+    pub gpr_args: usize,
+    #[serde(default)]
+    pub gpr_rets: usize,
+    #[serde(default)]
+    pub v_args: usize,
+    #[serde(default)]
+    pub v_rets: usize,
+    #[serde(default)]
+    pub sret: bool,
+    #[serde(default)]
+    pub invoke: bool,
+    #[serde(default)]
+    pub arg_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub ret_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub preserved_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub lean_expr: Option<String>,
+}
+
+/// Direct callee descriptor (`v4_callees` / `v4_tail_alloc_callees`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4CalleeConfig {
+    pub sym_id: usize,
+    #[serde(default)]
+    pub sym: Option<String>,
+    #[serde(default)]
+    pub cc_id: usize,
+    #[serde(default)]
+    pub stack_need: usize,
+    #[serde(default)]
+    pub flavor: Option<String>,
+    #[serde(default)]
+    pub preserve_d_regs: Vec<usize>,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    #[serde(default)]
+    pub atom_name: Option<String>,
+    #[serde(default)]
+    pub is_external: Option<bool>,
+    #[serde(default)]
+    pub weak: Option<bool>,
+    #[serde(default)]
+    pub sec_off: Option<usize>,
+    #[serde(default)]
+    pub addend: i64,
+}
+
+/// Static data reference descriptor (`v4_data_refs`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4DataRefConfig {
+    pub sym_id: usize,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    pub target_name: String,
+    #[serde(default)]
+    pub is_external: Option<bool>,
+    #[serde(default)]
+    pub weak: Option<bool>,
+    #[serde(default)]
+    pub sec_off: Option<usize>,
+    #[serde(default)]
+    pub addend: i64,
+    #[serde(default)]
+    pub sym_addend: i64,
+}
+
+/// Extended indirect callee descriptor (`v4_ind_callees_ext`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4IndCalleeExtConfig {
+    pub off: u64,
+    #[serde(default)]
+    pub sym_id: Option<usize>,
+    #[serde(default)]
+    pub cc_id: usize,
+    #[serde(default)]
+    pub stack_need: usize,
+    #[serde(default)]
+    pub flavor: Option<String>,
+    #[serde(default)]
+    pub is_tail: bool,
+    #[serde(default)]
+    pub preserve_d_regs: Vec<usize>,
+}
+
+/// Jump-table `BR` descriptor (`v4_jump_tables`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4JumpTableConfig {
+    pub off: u64,
+    pub self_sym: usize,
+    #[serde(default)]
+    pub shift: usize,
+    pub scrut_loc: String,
+    #[serde(default)]
+    pub arm_offsets: Vec<u64>,
+    #[serde(default)]
+    pub def_offset: Option<u64>,
+    #[serde(default = "default_true")]
+    pub is_stride: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Extended relative jump-table descriptor (`v4_jump_tables_ext`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4JumpTableExtConfig {
+    pub off: u64,
+    #[serde(alias = "tbl_sym")]
+    pub table_sym_id: usize,
+    #[serde(default)]
+    pub tbl_addend: i64,
+    #[serde(default)]
+    pub idx_reg: Option<String>,
+    #[serde(default)]
+    pub base_off: Option<u64>,
+    #[serde(default)]
+    pub arm_offs: Vec<u64>,
+    #[serde(default)]
+    pub entries: Vec<u16>,
+    #[serde(default)]
+    pub default_off: Option<u64>,
+}
+
+/// CPS relocated `ADRP+ADD` symbol descriptor (`v4_adrp_syms`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4AdrpSymConfig {
+    pub off: u64,
+    pub sym_id: usize,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    pub target_name: String,
+    #[serde(default)]
+    pub is_external: Option<bool>,
+    #[serde(default)]
+    pub weak: Option<bool>,
+    #[serde(default)]
+    pub sec_off: Option<usize>,
+    #[serde(default)]
+    pub addend: i64,
+}
+
+/// CPS noreturn `.call26` site descriptor (`v4_cps_calls`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4CpsCallConfig {
+    pub off: u64,
+    pub sym_id: usize,
+    #[serde(default)]
+    pub sym: Option<String>,
+    #[serde(default)]
+    pub cc_id: usize,
+    #[serde(default)]
+    pub stack_need: usize,
+    #[serde(default)]
+    pub flavor: Option<String>,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    #[serde(default)]
+    pub atom_name: Option<String>,
+    #[serde(default)]
+    pub is_external: Option<bool>,
+    #[serde(default)]
+    pub weak: Option<bool>,
+    #[serde(default)]
+    pub sec_off: Option<usize>,
+    #[serde(default)]
+    pub addend: i64,
+    #[serde(default)]
+    pub arg_locs: Option<Vec<String>>,
+}
+
+/// CPS dual-exit invoke `.call26` site descriptor (`v4_invokes`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4CpsInvokeConfig {
+    pub off: u64,
+    pub sym_id: usize,
+    #[serde(default)]
+    pub sym: Option<String>,
+    #[serde(default)]
+    pub cc_id: usize,
+    #[serde(default)]
+    pub stack_need: usize,
+    #[serde(default)]
+    pub flavor: Option<String>,
+    pub lp_off: u64,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    #[serde(default)]
+    pub atom_name: Option<String>,
+    #[serde(default)]
+    pub is_external: Option<bool>,
+    #[serde(default)]
+    pub weak: Option<bool>,
+    #[serde(default)]
+    pub sec_off: Option<usize>,
+    #[serde(default)]
+    pub addend: i64,
+    #[serde(default)]
+    pub arg_locs: Option<Vec<String>>,
+}
+
+/// Concrete-ELF call/tail-call site descriptor (`v4_concrete_*callees`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4ConcreteCallSiteConfig {
+    pub off: u64,
+    pub sym_id: usize,
+    #[serde(default)]
+    pub cc_id: usize,
+}
+
+/// Concrete-ELF custom block descriptor (`v4_custom_blocks`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4ConcreteCustomConfig {
+    /// Custom block kind: `"invoke_call26"`, `"stop_at_off"`, or `"and_sp_neg16"`.
+    pub kind: String,
+    pub off: u64,
+    #[serde(default)]
+    pub sym_id: Option<usize>,
+    #[serde(default)]
+    pub cc_id: Option<usize>,
+    #[serde(default)]
+    pub arg_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub preserved_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub norm_off: Option<u64>,
+    #[serde(default)]
+    pub lp_off: Option<u64>,
+    #[serde(default)]
+    pub ret_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub next_off: Option<u64>,
+}
+
+/// Concrete-ELF mid-function entry state (`v4_init_entry`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4ConcreteInitEntryConfig {
+    #[serde(default)]
+    pub entry_off: u64,
+    #[serde(default)]
+    pub entry_locs: Vec<String>,
+    #[serde(default)]
+    pub sp_off: i64,
+    #[serde(default)]
+    pub saved: Vec<String>,
+    #[serde(default)]
+    pub ret_state: Option<String>,
+    #[serde(default)]
+    pub free_slots: Vec<i64>,
+}
+
+/// One GOT reference descriptor in `v4_musl_got_refs`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4MuslGotRefConfig {
+    pub sym_id: u32,
+    pub got_page_sym: u32,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    pub target_name: String,
+    #[serde(default)]
+    pub weak: bool,
+}
+
+/// One indirect call (`BLR`/`BR`) site in `v4_musl_ind_calls`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4MuslIndCallConfig {
+    pub off: u64,
+    pub cc_id: u32,
+    #[serde(default)]
+    pub stack_need: u64,
+    #[serde(default)]
+    pub flavor: Option<String>,
+}
+
+/// One `SVC #0` syscall site in `v4_musl_svc_calls`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4MuslSvcCallConfig {
+    pub off: u64,
+    pub sym_id: u32,
+    pub cc_id: u32,
+    #[serde(default)]
+    pub arg_locs: Vec<String>,
+    #[serde(default)]
+    pub exiting: bool,
+}
+
+/// One per-offset relocation target rename in `v4_reloc_renames`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4RelocRenameConfig {
+    pub off: u64,
+    pub sym: String,
+    #[serde(default)]
+    pub weak: bool,
+}
+
+/// Per-block undefined-location seed descriptor (`v4_block_undef_locs`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V4BlockUndefLocsConfig {
+    pub off: u64,
+    pub locs: Vec<String>,
+}
+
+/// Resolved V4 offline-synthesizer configuration attached to each `ResolvedTarget`.
+#[derive(Debug, Clone, Default)]
+pub struct ResolvedV4SynthConfig {
+    pub mode: V4SynthMode,
+    pub cc_table: Option<String>,
+    pub cc_entries: Vec<V4CcEntryConfig>,
+    pub cc_id: Option<u32>,
+    pub cc_expr: Option<String>,
+    pub cc: Option<V4CcSpecConfig>,
+    pub flavor: Option<String>,
+    pub frame_size: Option<u64>,
+    pub chunks: Vec<String>,
+    pub spills: Vec<String>,
+    pub callees: Vec<V4CalleeConfig>,
+    pub tail_alloc_callees: Vec<V4CalleeConfig>,
+    pub data_refs: Vec<V4DataRefConfig>,
+    pub got_pairs: Vec<V4DataRefConfig>,
+    pub tls_desc_refs: Vec<V4DataRefConfig>,
+    pub ind_callees: Vec<V4IndCalleeExtConfig>,
+    pub jump_tables: Vec<V4JumpTableConfig>,
+    pub ind_callees_ext: Vec<V4IndCalleeExtConfig>,
+    pub jump_tables_ext: Vec<V4JumpTableExtConfig>,
+    pub extra_block_starts: Vec<u64>,
+    pub block_undef_locs: Vec<V4BlockUndefLocsConfig>,
+    pub mask_dead_calls: Vec<u64>,
+    pub mask_dead_calls_name: Option<String>,
+    pub mask_dead_calls_fn: Option<String>,
+    pub slice_prefix: Option<u64>,
+    pub inline_shards: Option<usize>,
+    pub bridge_kind: Option<String>,
+    // CPS fields
+    pub entry_arg_locs: Option<Vec<String>>,
+    pub entry_saved: Option<Vec<String>>,
+    pub adrp_syms: Vec<V4AdrpSymConfig>,
+    pub cps_calls: Vec<V4CpsCallConfig>,
+    pub invokes: Vec<V4CpsInvokeConfig>,
+    pub sym_callee_stacks: bool,
+    pub sym_callee_stacks_helper: Option<String>,
+    // Concrete fields
+    pub concrete_bridge_import: Option<String>,
+    pub concrete_placement: Option<PathBuf>,
+    pub concrete_placement_import: Option<String>,
+    pub concrete_placement_expr: Option<String>,
+    pub concrete_sym_addrs_expr: Option<String>,
+    pub concrete_callees: Vec<V4ConcreteCallSiteConfig>,
+    pub concrete_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    pub concrete_tail_callees: Vec<V4ConcreteCallSiteConfig>,
+    pub concrete_tail_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    pub custom_blocks: Vec<V4ConcreteCustomConfig>,
+    pub init_entry: Option<V4ConcreteInitEntryConfig>,
+    pub emit_facts: bool,
+    // Extended syscall/GOT bridge fields
+    pub musl_got_refs: Vec<V4MuslGotRefConfig>,
+    pub musl_ind_calls: Vec<V4MuslIndCallConfig>,
+    pub musl_svc_calls: Vec<V4MuslSvcCallConfig>,
+    pub reloc_renames: Vec<V4RelocRenameConfig>,
+    pub append_atoms: Vec<String>,
+    pub atom_expr: Option<String>,
+    pub skip_cert1: bool,
+    // Naming / visibility / module header
+    pub hints_name: Option<String>,
+    pub l1_name: Option<String>,
+    pub l2_name: Option<String>,
+    pub chunks_name: Option<String>,
+    pub callees_name: Option<String>,
+    pub cert1_name: Option<String>,
+    pub cert2_name: Option<String>,
+    pub lower_name: Option<String>,
+    pub expose_hints: Option<bool>,
+    pub expose_l1: Option<bool>,
+    pub expose_l2: Option<bool>,
+    pub expose_chunks: Option<bool>,
+    pub expose_callees: Option<bool>,
+    pub expose_cert1: Option<bool>,
+    pub expose_cert2: Option<bool>,
+    pub private_imports: Vec<String>,
+    pub module_prefix: Option<String>,
 }
 
 /// Top-level `decompile.toml` schema.
@@ -239,7 +713,7 @@ pub struct DecompileConfig {
     /// Default `*Atoms.lean` path relative to `base_dir`.
     #[serde(default)]
     pub atoms: Option<PathBuf>,
-    /// Default lifting mode (`"fn"` or `"leaf"`, default: `"fn"`).
+    /// Default lifting mode (`"fn"`, default: `"fn"`).
     #[serde(default)]
     pub mode: Option<ConfigMode>,
     /// Default Lean import path for `*Atoms.lean` (auto-inferred when omitted).
@@ -265,6 +739,201 @@ pub struct DecompileConfig {
     /// switches `--emit-skeleton` / `--split-arms` to ProofLib V2 output.
     #[serde(default)]
     pub v2: Option<bool>,
+    /// Default ProofLib V4 mode (default: `false`). Lifts atoms through `vdec-arm64` and emits
+    /// V4 Cert 1 (`L0 -> L1`) and Cert 2 (`L1 -> L2`) modules.
+    #[serde(default)]
+    pub v4: Option<bool>,
+    /// Default V4 leakage model (`"erased"` or `"traced"`, default: `"erased"`).
+    #[serde(default)]
+    pub v4_leak_model: Option<String>,
+    /// Default V4 Cert 2 output path relative to `out_dir` (defaults to `<Stem>Cert2.lean`).
+    #[serde(default)]
+    pub v4_cert2_out: Option<PathBuf>,
+    /// Default maximum instructions per basic block for V4 lifting (`0` = unlimited; defaults to
+    /// [`DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS`] when `v4_atom_bridge = true` and `0` otherwise).
+    #[serde(default)]
+    pub v4_max_block_insns: Option<usize>,
+    /// Default V4 sharded `wf` assembly mode (prove `wf` from per-shard `wf` lemmas).
+    #[serde(default)]
+    pub v4_wf_from_shards: Option<bool>,
+    /// Default placement-generic `ProofLib.Arm64.V4.Arm64AtomBridge` mode (implies `v4 = true`).
+    #[serde(default)]
+    pub v4_atom_bridge: Option<bool>,
+    /// Default V4 L2 raising emission (`raiseFn .erased <fn>_l1 L2Hints.default`; default: `true`
+    /// when `v4_atom_bridge = true`).
+    #[serde(default)]
+    pub v4_l2: Option<bool>,
+    /// Default V4 materialized L2 block literal + Cert 2 `checkRaise` emission under
+    /// `v4_atom_bridge` (default: `false`).
+    #[serde(default)]
+    pub v4_l2_materialize: Option<bool>,
+    /// Default `L2Hints.storeCoalesceEnabled` under `v4_atom_bridge` (default: `true`).
+    #[serde(default)]
+    pub v4_l2_store_coalesce: Option<bool>,
+    /// Default `NoTpidr` emission (`checkAtomNoTpidr` + `Arm64AbiLowerSoundTermNoTpidr`) for
+    /// `v4_atom_bridge` (default: `false`).
+    #[serde(default)]
+    pub v4_no_tpidr: Option<bool>,
+    /// Default `With` (`FrameChunksAbLayout` + polymorphic callee stack bounds) lowering emission
+    /// (`<fn>_lowerSoundWith`) under `v4_atom_bridge` (default: `false`).
+    #[serde(default)]
+    pub v4_emit_with: Option<bool>,
+    /// Default minimum `maxCalleeStack` budget (bytes, 16-byte aligned) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_max_callee_stack: Option<u64>,
+    /// Default per-callee stack-need entries (`"sym:stack"`) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_callee_stacks: Vec<String>,
+    /// Default byte offsets marked as unreachable dead cold blocks (`dead := true`) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_dead_offsets: Vec<u64>,
+    /// Default V4 pipeline mode (`"vdec"` [default], `"synth"`, `"cps"`, or `"concrete"`).
+    #[serde(default)]
+    pub v4_mode: Option<String>,
+    /// Default Lean expression for the V4 calling-convention table (`v4_synth`).
+    #[serde(default)]
+    pub v4_cc_table: Option<String>,
+    /// Default calling-convention table entries (`v4_synth`).
+    #[serde(default)]
+    pub v4_cc_entries: Vec<V4CcEntryConfig>,
+    #[serde(default)]
+    pub v4_cc_id: Option<u32>,
+    #[serde(default)]
+    pub v4_cc_expr: Option<String>,
+    #[serde(default)]
+    pub v4_cc: Option<V4CcSpecConfig>,
+    #[serde(default)]
+    pub v4_flavor: Option<String>,
+    #[serde(default)]
+    pub v4_frame_size: Option<u64>,
+    #[serde(default)]
+    pub v4_chunks: Vec<String>,
+    #[serde(default)]
+    pub v4_spills: Vec<String>,
+    #[serde(default)]
+    pub v4_callees: Vec<V4CalleeConfig>,
+    #[serde(default)]
+    pub v4_tail_alloc_callees: Vec<V4CalleeConfig>,
+    #[serde(default)]
+    pub v4_data_refs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_got_pairs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_tls_desc_refs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_ind_callees: Vec<V4IndCalleeExtConfig>,
+    #[serde(default)]
+    pub v4_jump_tables: Vec<V4JumpTableConfig>,
+    #[serde(default)]
+    pub v4_ind_callees_ext: Vec<V4IndCalleeExtConfig>,
+    #[serde(default)]
+    pub v4_jump_tables_ext: Vec<V4JumpTableExtConfig>,
+    #[serde(default)]
+    pub v4_extra_block_starts: Vec<u64>,
+    #[serde(default)]
+    pub v4_block_undef_locs: Vec<V4BlockUndefLocsConfig>,
+    #[serde(default)]
+    pub v4_mask_dead_calls: Vec<u64>,
+    #[serde(default)]
+    pub v4_mask_dead_calls_name: Option<String>,
+    #[serde(default)]
+    pub v4_mask_dead_calls_fn: Option<String>,
+    #[serde(default)]
+    pub v4_slice_prefix: Option<u64>,
+    #[serde(default)]
+    pub v4_inline_shards: Option<usize>,
+    #[serde(default)]
+    pub v4_bridge_kind: Option<String>,
+    // CPS defaults
+    #[serde(default)]
+    pub v4_entry_arg_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub v4_entry_saved: Option<Vec<String>>,
+    #[serde(default)]
+    pub v4_adrp_syms: Vec<V4AdrpSymConfig>,
+    #[serde(default)]
+    pub v4_cps_calls: Vec<V4CpsCallConfig>,
+    #[serde(default)]
+    pub v4_invokes: Vec<V4CpsInvokeConfig>,
+    #[serde(default)]
+    pub v4_sym_callee_stacks: Option<bool>,
+    #[serde(default)]
+    pub v4_sym_callee_stacks_helper: Option<String>,
+    // Concrete defaults
+    #[serde(default)]
+    pub v4_concrete_bridge_import: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_placement: Option<PathBuf>,
+    #[serde(default)]
+    pub v4_concrete_placement_import: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_placement_expr: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_sym_addrs_expr: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_tail_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_tail_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_custom_blocks: Vec<V4ConcreteCustomConfig>,
+    #[serde(default)]
+    pub v4_init_entry: Option<V4ConcreteInitEntryConfig>,
+    #[serde(default)]
+    pub v4_emit_facts: Option<bool>,
+    // Extended syscall/GOT defaults
+    #[serde(default)]
+    pub v4_musl_got_refs: Vec<V4MuslGotRefConfig>,
+    #[serde(default)]
+    pub v4_musl_ind_calls: Vec<V4MuslIndCallConfig>,
+    #[serde(default)]
+    pub v4_musl_svc_calls: Vec<V4MuslSvcCallConfig>,
+    #[serde(default)]
+    pub v4_reloc_renames: Vec<V4RelocRenameConfig>,
+    #[serde(default)]
+    pub v4_append_atoms: Vec<String>,
+    #[serde(default)]
+    pub v4_atom_expr: Option<String>,
+    #[serde(default)]
+    pub v4_skip_cert1: Option<bool>,
+    // Naming / visibility / module defaults
+    #[serde(default)]
+    pub v4_hints_name: Option<String>,
+    #[serde(default)]
+    pub v4_l1_name: Option<String>,
+    #[serde(default)]
+    pub v4_l2_name: Option<String>,
+    #[serde(default)]
+    pub v4_chunks_name: Option<String>,
+    #[serde(default)]
+    pub v4_callees_name: Option<String>,
+    #[serde(default)]
+    pub v4_cert1_name: Option<String>,
+    #[serde(default)]
+    pub v4_cert2_name: Option<String>,
+    #[serde(default)]
+    pub v4_lower_name: Option<String>,
+    #[serde(default)]
+    pub v4_expose_hints: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_l1: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_l2: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_chunks: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_callees: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_cert1: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_cert2: Option<bool>,
+    #[serde(default)]
+    pub v4_private_imports: Vec<String>,
+    #[serde(default)]
+    pub v4_module_prefix: Option<String>,
     /// Default `VDec.Extract` policy: omitted = auto (or disabled when `v2 = true`), `true` = require, `false` = disable.
     #[serde(default)]
     pub emit_pure: Option<bool>,
@@ -410,6 +1079,197 @@ pub struct FnTargetConfig {
     /// Per-target ProofLib V2 override (inherits top-level `v2`).
     #[serde(default)]
     pub v2: Option<bool>,
+    /// Per-target ProofLib V4 override (inherits top-level `v4`).
+    #[serde(default)]
+    pub v4: Option<bool>,
+    /// Per-target V4 leakage model override (`"erased"` or `"traced"`).
+    #[serde(default)]
+    pub v4_leak_model: Option<String>,
+    /// Per-target V4 Cert 2 output path relative to `out_dir`.
+    #[serde(default)]
+    pub v4_cert2_out: Option<PathBuf>,
+    /// Per-target maximum instructions per basic block for V4 lifting (`0` = unlimited; inherits
+    /// top-level `v4_max_block_insns`, or [`DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS`] under
+    /// `v4_atom_bridge = true`).
+    #[serde(default)]
+    pub v4_max_block_insns: Option<usize>,
+    /// Per-target V4 sharded `wf` assembly mode override.
+    #[serde(default)]
+    pub v4_wf_from_shards: Option<bool>,
+    /// Per-target placement-generic `Arm64AtomBridge` override (inherits top-level `v4_atom_bridge`).
+    #[serde(default)]
+    pub v4_atom_bridge: Option<bool>,
+    /// Per-target V4 L2 raising override (`raiseFn .erased <fn>_l1 L2Hints.default`).
+    #[serde(default)]
+    pub v4_l2: Option<bool>,
+    /// Per-target V4 materialized L2 block literal + Cert 2 `checkRaise` override under
+    /// `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_l2_materialize: Option<bool>,
+    /// Per-target `L2Hints.storeCoalesceEnabled` override under `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_l2_store_coalesce: Option<bool>,
+    /// Per-target `NoTpidr` override (`checkAtomNoTpidr` + `Arm64AbiLowerSoundTermNoTpidr`) for
+    /// `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_no_tpidr: Option<bool>,
+    /// Per-target `With` (`FrameChunksAbLayout` + polymorphic callee stack) override under `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_emit_with: Option<bool>,
+    /// Per-target minimum `maxCalleeStack` budget (bytes, 16-byte aligned) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_max_callee_stack: Option<u64>,
+    /// Per-target per-callee stack-need overrides (`"sym:stack"`) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_callee_stacks: Vec<String>,
+    /// Per-target byte offsets marked as unreachable dead cold blocks (`dead := true`) for `v4_atom_bridge`.
+    #[serde(default)]
+    pub v4_dead_offsets: Vec<u64>,
+    /// Per-target V4 pipeline mode (`"vdec"`, `"synth"`, `"cps"`, or `"concrete"`).
+    #[serde(default)]
+    pub v4_mode: Option<String>,
+    #[serde(default)]
+    pub v4_cc_table: Option<String>,
+    #[serde(default)]
+    pub v4_cc_entries: Vec<V4CcEntryConfig>,
+    #[serde(default)]
+    pub v4_cc_id: Option<u32>,
+    #[serde(default)]
+    pub v4_cc_expr: Option<String>,
+    #[serde(default)]
+    pub v4_cc: Option<V4CcSpecConfig>,
+    #[serde(default)]
+    pub v4_flavor: Option<String>,
+    #[serde(default)]
+    pub v4_frame_size: Option<u64>,
+    #[serde(default)]
+    pub v4_chunks: Vec<String>,
+    #[serde(default)]
+    pub v4_spills: Vec<String>,
+    #[serde(default)]
+    pub v4_callees: Vec<V4CalleeConfig>,
+    #[serde(default)]
+    pub v4_tail_alloc_callees: Vec<V4CalleeConfig>,
+    #[serde(default)]
+    pub v4_data_refs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_got_pairs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_tls_desc_refs: Vec<V4DataRefConfig>,
+    #[serde(default)]
+    pub v4_ind_callees: Vec<V4IndCalleeExtConfig>,
+    #[serde(default)]
+    pub v4_jump_tables: Vec<V4JumpTableConfig>,
+    #[serde(default)]
+    pub v4_ind_callees_ext: Vec<V4IndCalleeExtConfig>,
+    #[serde(default)]
+    pub v4_jump_tables_ext: Vec<V4JumpTableExtConfig>,
+    #[serde(default)]
+    pub v4_extra_block_starts: Vec<u64>,
+    #[serde(default)]
+    pub v4_block_undef_locs: Vec<V4BlockUndefLocsConfig>,
+    #[serde(default)]
+    pub v4_mask_dead_calls: Vec<u64>,
+    #[serde(default)]
+    pub v4_mask_dead_calls_name: Option<String>,
+    #[serde(default)]
+    pub v4_mask_dead_calls_fn: Option<String>,
+    #[serde(default)]
+    pub v4_slice_prefix: Option<u64>,
+    #[serde(default)]
+    pub v4_inline_shards: Option<usize>,
+    #[serde(default)]
+    pub v4_bridge_kind: Option<String>,
+    // CPS overrides
+    #[serde(default)]
+    pub v4_entry_arg_locs: Option<Vec<String>>,
+    #[serde(default)]
+    pub v4_entry_saved: Option<Vec<String>>,
+    #[serde(default)]
+    pub v4_adrp_syms: Vec<V4AdrpSymConfig>,
+    #[serde(default)]
+    pub v4_cps_calls: Vec<V4CpsCallConfig>,
+    #[serde(default)]
+    pub v4_invokes: Vec<V4CpsInvokeConfig>,
+    #[serde(default)]
+    pub v4_sym_callee_stacks: Option<bool>,
+    #[serde(default)]
+    pub v4_sym_callee_stacks_helper: Option<String>,
+    // Concrete overrides
+    #[serde(default)]
+    pub v4_concrete_bridge_import: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_placement: Option<PathBuf>,
+    #[serde(default)]
+    pub v4_concrete_placement_import: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_placement_expr: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_sym_addrs_expr: Option<String>,
+    #[serde(default)]
+    pub v4_concrete_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_tail_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_concrete_tail_ind_callees: Vec<V4ConcreteCallSiteConfig>,
+    #[serde(default)]
+    pub v4_custom_blocks: Vec<V4ConcreteCustomConfig>,
+    #[serde(default)]
+    pub v4_init_entry: Option<V4ConcreteInitEntryConfig>,
+    #[serde(default)]
+    pub v4_emit_facts: Option<bool>,
+    // Extended syscall/GOT overrides
+    #[serde(default)]
+    pub v4_musl_got_refs: Vec<V4MuslGotRefConfig>,
+    #[serde(default)]
+    pub v4_musl_ind_calls: Vec<V4MuslIndCallConfig>,
+    #[serde(default)]
+    pub v4_musl_svc_calls: Vec<V4MuslSvcCallConfig>,
+    #[serde(default)]
+    pub v4_reloc_renames: Vec<V4RelocRenameConfig>,
+    #[serde(default)]
+    pub v4_append_atoms: Vec<String>,
+    #[serde(default)]
+    pub v4_atom_expr: Option<String>,
+    #[serde(default)]
+    pub v4_skip_cert1: Option<bool>,
+    // Naming / visibility / module overrides
+    #[serde(default)]
+    pub v4_hints_name: Option<String>,
+    #[serde(default)]
+    pub v4_l1_name: Option<String>,
+    #[serde(default)]
+    pub v4_l2_name: Option<String>,
+    #[serde(default)]
+    pub v4_chunks_name: Option<String>,
+    #[serde(default)]
+    pub v4_callees_name: Option<String>,
+    #[serde(default)]
+    pub v4_cert1_name: Option<String>,
+    #[serde(default)]
+    pub v4_cert2_name: Option<String>,
+    #[serde(default)]
+    pub v4_lower_name: Option<String>,
+    #[serde(default)]
+    pub v4_expose_hints: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_l1: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_l2: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_chunks: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_callees: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_cert1: Option<bool>,
+    #[serde(default)]
+    pub v4_expose_cert2: Option<bool>,
+    #[serde(default)]
+    pub v4_private_imports: Vec<String>,
+    #[serde(default)]
+    pub v4_module_prefix: Option<String>,
     /// `VDec.Extract` policy: omitted = inherit/auto (or disabled when `v2 = true`), `true` = require, `false` = disable.
     #[serde(default)]
     pub emit_pure: Option<bool>,
@@ -486,6 +1346,24 @@ pub struct ResolvedTarget {
     pub allocas: String,
     pub max_block_insns: usize,
     pub v2: bool,
+    pub v4: bool,
+    pub v4_leak_model: String,
+    pub v4_cert2_out: Option<PathBuf>,
+    pub v4_max_block_insns: usize,
+    /// Explicit TOML value (`target.v4_max_block_insns.or(cfg.v4_max_block_insns)`) prior to
+    /// applying mode-dependent defaults, so CLI `--v4-atom-bridge` never overrides an explicit `0`.
+    pub v4_max_block_insns_explicit: Option<usize>,
+    pub v4_wf_from_shards: bool,
+    pub v4_atom_bridge: bool,
+    pub v4_l2: bool,
+    pub v4_l2_materialize: bool,
+    pub v4_l2_store_coalesce: bool,
+    pub v4_no_tpidr: bool,
+    pub v4_emit_with: bool,
+    pub v4_max_callee_stack: Option<u64>,
+    pub v4_callee_stacks: Vec<String>,
+    pub v4_dead_offsets: Vec<u64>,
+    pub v4_synth: ResolvedV4SynthConfig,
     pub pure_policy: PurePolicy,
     pub emit_monadic: bool,
     pub emit_high: bool,
@@ -654,6 +1532,34 @@ fn merge_dedup(base: &[String], extra: &[String]) -> Vec<String> {
     out
 }
 
+fn merge_dedup_u64(base: &[u64], extra: &[u64]) -> Vec<u64> {
+    let mut out = Vec::with_capacity(base.len() + extra.len());
+    for &v in base.iter().chain(extra.iter()) {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+fn merge_cc_entries(base: &[V4CcEntryConfig], extra: &[V4CcEntryConfig]) -> Vec<V4CcEntryConfig> {
+    let mut out: Vec<V4CcEntryConfig> = base.to_vec();
+    for entry in extra {
+        if let Some(slot) = out.iter_mut().find(|e| e.id == entry.id) {
+            *slot = entry.clone();
+        } else {
+            out.push(entry.clone());
+        }
+    }
+    out
+}
+
+fn extend_vec<T: Clone>(base: &[T], extra: Vec<T>) -> Vec<T> {
+    let mut out = base.to_vec();
+    out.extend(extra);
+    out
+}
+
 /// Load and validate a TOML decompilation config file.
 pub fn load_config(config_path: &Path, cli_base_dir: Option<&Path>) -> Result<ResolvedBatch> {
     let raw = fs::read_to_string(config_path)
@@ -695,6 +1601,7 @@ pub fn resolve_config(
 
     let mut targets = Vec::with_capacity(cfg.targets.len());
     let mut seen_outs: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut seen_synth_outs: BTreeSet<PathBuf> = BTreeSet::new();
 
     let default_dwarf: Vec<PathBuf> = cfg
         .dwarf
@@ -772,12 +1679,32 @@ pub fn resolve_config(
                 out.display()
             );
         }
-        if !seen_outs.insert(out.clone()) {
-            bail!(
-                "duplicate output path `{}` in `{}`",
-                out.display(),
-                config_path.display()
-            );
+        let v4_mode_str = t
+            .v4_mode
+            .as_deref()
+            .or(cfg.v4_mode.as_deref())
+            .unwrap_or("vdec");
+        let v4_mode = V4SynthMode::parse(v4_mode_str).with_context(|| {
+            format!("target #{idx} (`{}`) in `{}`", t.atom, config_path.display())
+        })?;
+        if v4_mode.is_synth_pipeline() {
+            if seen_outs.contains(&out) {
+                bail!(
+                    "duplicate output path `{}` in `{}` (cannot mix v4_mode = \"{}\" with non-synth targets)",
+                    out.display(),
+                    config_path.display(),
+                    v4_mode_str
+                );
+            }
+            seen_synth_outs.insert(out.clone());
+        } else {
+            if seen_synth_outs.contains(&out) || !seen_outs.insert(out.clone()) {
+                bail!(
+                    "duplicate output path `{}` in `{}`",
+                    out.display(),
+                    config_path.display()
+                );
+            }
         }
 
         let shards = t.shards.or(cfg.shards).unwrap_or(1);
@@ -819,6 +1746,231 @@ pub fn resolve_config(
         }
 
         let v2 = t.v2.or(cfg.v2).unwrap_or(false);
+        let v4_atom_bridge = t.v4_atom_bridge.or(cfg.v4_atom_bridge).unwrap_or(false);
+        let v4 = v4_atom_bridge || t.v4.or(cfg.v4).unwrap_or(false);
+        let v4_l2 = t
+            .v4_l2
+            .or(cfg.v4_l2)
+            .unwrap_or(v4_atom_bridge || v4_mode.is_synth_pipeline());
+        let v4_l2_materialize = t
+            .v4_l2_materialize
+            .or(cfg.v4_l2_materialize)
+            .unwrap_or(false);
+        let v4_l2_store_coalesce = t
+            .v4_l2_store_coalesce
+            .or(cfg.v4_l2_store_coalesce)
+            .unwrap_or(true);
+        let v4_no_tpidr = t.v4_no_tpidr.or(cfg.v4_no_tpidr).unwrap_or(false);
+        let v4_emit_with = t.v4_emit_with.or(cfg.v4_emit_with).unwrap_or(false);
+        let v4_max_callee_stack = t.v4_max_callee_stack.or(cfg.v4_max_callee_stack);
+        if let Some(mcs) = v4_max_callee_stack
+            && mcs % 16 != 0
+        {
+            bail!(
+                "target #{idx} (`{}`) has `v4_max_callee_stack = {}` (must be 16-byte aligned)",
+                t.atom,
+                mcs
+            );
+        }
+        let mut v4_callee_stacks = cfg.v4_callee_stacks.clone();
+        v4_callee_stacks.extend(t.v4_callee_stacks);
+        let mut v4_dead_offsets = cfg.v4_dead_offsets.clone();
+        for off in t.v4_dead_offsets {
+            if !v4_dead_offsets.contains(&off) {
+                v4_dead_offsets.push(off);
+            }
+        }
+        for &off in &v4_dead_offsets {
+            if off % 4 != 0 {
+                bail!(
+                    "target #{idx} (`{}`) has unaligned `v4_dead_offsets` entry 0x{:x} (must be 4-byte aligned)",
+                    t.atom,
+                    off
+                );
+            }
+        }
+        let v4_extra_block_starts = merge_dedup_u64(&cfg.v4_extra_block_starts, &t.v4_extra_block_starts);
+        for &off in &v4_extra_block_starts {
+            if off % 4 != 0 {
+                bail!(
+                    "target #{idx} (`{}`) has unaligned `v4_extra_block_starts` entry 0x{:x} (must be 4-byte aligned)",
+                    t.atom,
+                    off
+                );
+            }
+        }
+        let v4_mask_dead_calls = merge_dedup_u64(&cfg.v4_mask_dead_calls, &t.v4_mask_dead_calls);
+        for &off in &v4_mask_dead_calls {
+            if off % 4 != 0 {
+                bail!(
+                    "target #{idx} (`{}`) has unaligned `v4_mask_dead_calls` entry 0x{:x} (must be 4-byte aligned)",
+                    t.atom,
+                    off
+                );
+            }
+        }
+        let v4_frame_size = t.v4_frame_size.or(cfg.v4_frame_size);
+        if let Some(fsz) = v4_frame_size
+            && fsz % 16 != 0
+        {
+            bail!(
+                "target #{idx} (`{}`) has `v4_frame_size = {}` (must be 16-byte aligned)",
+                t.atom,
+                fsz
+            );
+        }
+        let v4_concrete_placement = t
+            .v4_concrete_placement
+            .or_else(|| cfg.v4_concrete_placement.clone())
+            .map(|p| resolve_rel(&base_dir, &p));
+        let v4_synth = ResolvedV4SynthConfig {
+            mode: v4_mode,
+            cc_table: t.v4_cc_table.or_else(|| cfg.v4_cc_table.clone()),
+            cc_entries: merge_cc_entries(&cfg.v4_cc_entries, &t.v4_cc_entries),
+            cc_id: t.v4_cc_id.or(cfg.v4_cc_id),
+            cc_expr: t.v4_cc_expr.or_else(|| cfg.v4_cc_expr.clone()),
+            cc: t.v4_cc.or_else(|| cfg.v4_cc.clone()),
+            flavor: t.v4_flavor.or_else(|| cfg.v4_flavor.clone()),
+            frame_size: v4_frame_size,
+            chunks: if !t.v4_chunks.is_empty() {
+                t.v4_chunks
+            } else {
+                cfg.v4_chunks.clone()
+            },
+            spills: if !t.v4_spills.is_empty() {
+                t.v4_spills
+            } else {
+                cfg.v4_spills.clone()
+            },
+            callees: extend_vec(&cfg.v4_callees, t.v4_callees),
+            tail_alloc_callees: extend_vec(&cfg.v4_tail_alloc_callees, t.v4_tail_alloc_callees),
+            data_refs: extend_vec(&cfg.v4_data_refs, t.v4_data_refs),
+            got_pairs: extend_vec(&cfg.v4_got_pairs, t.v4_got_pairs),
+            tls_desc_refs: extend_vec(&cfg.v4_tls_desc_refs, t.v4_tls_desc_refs),
+            ind_callees: extend_vec(&cfg.v4_ind_callees, t.v4_ind_callees),
+            jump_tables: extend_vec(&cfg.v4_jump_tables, t.v4_jump_tables),
+            ind_callees_ext: extend_vec(&cfg.v4_ind_callees_ext, t.v4_ind_callees_ext),
+            jump_tables_ext: extend_vec(&cfg.v4_jump_tables_ext, t.v4_jump_tables_ext),
+            extra_block_starts: v4_extra_block_starts,
+            block_undef_locs: extend_vec(&cfg.v4_block_undef_locs, t.v4_block_undef_locs),
+            mask_dead_calls: v4_mask_dead_calls,
+            mask_dead_calls_name: t
+                .v4_mask_dead_calls_name
+                .or_else(|| cfg.v4_mask_dead_calls_name.clone()),
+            mask_dead_calls_fn: t
+                .v4_mask_dead_calls_fn
+                .or_else(|| cfg.v4_mask_dead_calls_fn.clone()),
+            slice_prefix: t.v4_slice_prefix.or(cfg.v4_slice_prefix),
+            inline_shards: t.v4_inline_shards.or(cfg.v4_inline_shards),
+            bridge_kind: t.v4_bridge_kind.or_else(|| cfg.v4_bridge_kind.clone()),
+            entry_arg_locs: t
+                .v4_entry_arg_locs
+                .or_else(|| cfg.v4_entry_arg_locs.clone()),
+            entry_saved: t.v4_entry_saved.or_else(|| cfg.v4_entry_saved.clone()),
+            adrp_syms: extend_vec(&cfg.v4_adrp_syms, t.v4_adrp_syms),
+            cps_calls: extend_vec(&cfg.v4_cps_calls, t.v4_cps_calls),
+            invokes: extend_vec(&cfg.v4_invokes, t.v4_invokes),
+            sym_callee_stacks: t
+                .v4_sym_callee_stacks
+                .or(cfg.v4_sym_callee_stacks)
+                .unwrap_or(false),
+            sym_callee_stacks_helper: t
+                .v4_sym_callee_stacks_helper
+                .or_else(|| cfg.v4_sym_callee_stacks_helper.clone()),
+            concrete_bridge_import: t
+                .v4_concrete_bridge_import
+                .or_else(|| cfg.v4_concrete_bridge_import.clone()),
+            concrete_placement: v4_concrete_placement,
+            concrete_placement_import: t
+                .v4_concrete_placement_import
+                .or_else(|| cfg.v4_concrete_placement_import.clone()),
+            concrete_placement_expr: t
+                .v4_concrete_placement_expr
+                .or_else(|| cfg.v4_concrete_placement_expr.clone()),
+            concrete_sym_addrs_expr: t
+                .v4_concrete_sym_addrs_expr
+                .or_else(|| cfg.v4_concrete_sym_addrs_expr.clone()),
+            concrete_callees: extend_vec(&cfg.v4_concrete_callees, t.v4_concrete_callees),
+            concrete_ind_callees: extend_vec(&cfg.v4_concrete_ind_callees, t.v4_concrete_ind_callees),
+            concrete_tail_callees: extend_vec(&cfg.v4_concrete_tail_callees, t.v4_concrete_tail_callees),
+            concrete_tail_ind_callees: extend_vec(
+                &cfg.v4_concrete_tail_ind_callees,
+                t.v4_concrete_tail_ind_callees,
+            ),
+            custom_blocks: extend_vec(&cfg.v4_custom_blocks, t.v4_custom_blocks),
+            init_entry: t.v4_init_entry.or_else(|| cfg.v4_init_entry.clone()),
+            emit_facts: t.v4_emit_facts.or(cfg.v4_emit_facts).unwrap_or(false),
+            musl_got_refs: extend_vec(&cfg.v4_musl_got_refs, t.v4_musl_got_refs),
+            musl_ind_calls: extend_vec(&cfg.v4_musl_ind_calls, t.v4_musl_ind_calls),
+            musl_svc_calls: extend_vec(&cfg.v4_musl_svc_calls, t.v4_musl_svc_calls),
+            reloc_renames: extend_vec(&cfg.v4_reloc_renames, t.v4_reloc_renames),
+            append_atoms: extend_vec(&cfg.v4_append_atoms, t.v4_append_atoms),
+            atom_expr: t.v4_atom_expr.or_else(|| cfg.v4_atom_expr.clone()),
+            skip_cert1: t.v4_skip_cert1.or(cfg.v4_skip_cert1).unwrap_or(false),
+            hints_name: t.v4_hints_name.or_else(|| cfg.v4_hints_name.clone()),
+            l1_name: t.v4_l1_name.or_else(|| cfg.v4_l1_name.clone()),
+            l2_name: t.v4_l2_name.or_else(|| cfg.v4_l2_name.clone()),
+            chunks_name: t.v4_chunks_name.or_else(|| cfg.v4_chunks_name.clone()),
+            callees_name: t.v4_callees_name.or_else(|| cfg.v4_callees_name.clone()),
+            cert1_name: t.v4_cert1_name.or_else(|| cfg.v4_cert1_name.clone()),
+            cert2_name: t.v4_cert2_name.or_else(|| cfg.v4_cert2_name.clone()),
+            lower_name: t.v4_lower_name.or_else(|| cfg.v4_lower_name.clone()),
+            expose_hints: t.v4_expose_hints.or(cfg.v4_expose_hints),
+            expose_l1: t.v4_expose_l1.or(cfg.v4_expose_l1),
+            expose_l2: t.v4_expose_l2.or(cfg.v4_expose_l2),
+            expose_chunks: t.v4_expose_chunks.or(cfg.v4_expose_chunks),
+            expose_callees: t.v4_expose_callees.or(cfg.v4_expose_callees),
+            expose_cert1: t.v4_expose_cert1.or(cfg.v4_expose_cert1),
+            expose_cert2: t.v4_expose_cert2.or(cfg.v4_expose_cert2),
+            private_imports: merge_dedup(&cfg.v4_private_imports, &t.v4_private_imports),
+            module_prefix: t.v4_module_prefix.or_else(|| cfg.v4_module_prefix.clone()),
+        };
+        let v4_leak_model = t
+            .v4_leak_model
+            .or_else(|| cfg.v4_leak_model.clone())
+            .unwrap_or_else(|| "erased".to_string());
+        if !matches!(v4_leak_model.as_str(), "erased" | "traced") {
+            bail!(
+                "target #{idx} (`{}`) has invalid `v4_leak_model = \"{}\"` (expected `\"erased\"` or `\"traced\"`)",
+                t.atom,
+                v4_leak_model
+            );
+        }
+        let v4_cert2_out = t
+            .v4_cert2_out
+            .or_else(|| cfg.v4_cert2_out.clone())
+            .map(|p| resolve_rel(&out_dir, &p));
+        if let Some(ref cert2_out) = v4_cert2_out
+            && cert2_out.extension().and_then(|e| e.to_str()) != Some("lean")
+        {
+            bail!(
+                "target #{idx} (`{}`) `v4_cert2_out` `{}` must have a `.lean` extension",
+                t.atom,
+                cert2_out.display()
+            );
+        }
+        if v4 && !v4_atom_bridge && !v4_mode.is_synth_pipeline() {
+            let eff_cert2 = v4_cert2_out
+                .clone()
+                .unwrap_or_else(|| v4_cert2_path_for(&out));
+            if seen_synth_outs.contains(&eff_cert2) || !seen_outs.insert(eff_cert2.clone()) {
+                bail!(
+                    "duplicate output path `{}` in `{}`",
+                    eff_cert2.display(),
+                    config_path.display()
+                );
+            }
+        }
+        let v4_max_block_insns_explicit = t.v4_max_block_insns.or(cfg.v4_max_block_insns);
+        let v4_max_block_insns = v4_max_block_insns_explicit.unwrap_or(if v4_atom_bridge {
+            DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS
+        } else {
+            0
+        });
+        let v4_wf_from_shards = t
+            .v4_wf_from_shards
+            .or(cfg.v4_wf_from_shards)
+            .unwrap_or(false);
         let pure_policy = match t.emit_pure.or(cfg.emit_pure) {
             None => {
                 if v2 {
@@ -904,6 +2056,22 @@ pub fn resolve_config(
             allocas: t.allocas.join(","),
             max_block_insns: t.max_block_insns.or(cfg.max_block_insns).unwrap_or(64),
             v2,
+            v4,
+            v4_leak_model,
+            v4_cert2_out,
+            v4_max_block_insns,
+            v4_max_block_insns_explicit,
+            v4_wf_from_shards,
+            v4_atom_bridge,
+            v4_l2,
+            v4_l2_materialize,
+            v4_l2_store_coalesce,
+            v4_no_tpidr,
+            v4_emit_with,
+            v4_max_callee_stack,
+            v4_callee_stacks,
+            v4_dead_offsets,
+            v4_synth,
             pure_policy,
             emit_monadic,
             emit_high,
@@ -964,7 +2132,7 @@ pub fn resolve_config(
                 out.display()
             );
         }
-        if !seen_outs.insert(out.clone()) {
+        if seen_synth_outs.contains(&out) || !seen_outs.insert(out.clone()) {
             bail!(
                 "duplicate output path `{}` in `{}`",
                 out.display(),
@@ -1061,6 +2229,18 @@ pub fn cleanup_stale_shards(out_path: &Path, active_shards: Option<usize>) -> Re
         let _ = fs::remove_dir(&shard_dir);
     }
     Ok(())
+}
+
+/// Derive the default ProofLib V4 Cert 2 module path for `out_path` (`<Stem>Cert2.lean`).
+pub fn v4_cert2_path_for(out_path: &Path) -> PathBuf {
+    let stem = out_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("V4");
+    out_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!("{stem}Cert2.lean"))
 }
 
 /// Atomically write the sorted list of generated output paths (relative to `base_dir`, `/`
@@ -1639,5 +2819,481 @@ typed_calls = false
         assert!(batch.targets[1].emit_monadic);
         assert!(!batch.targets[1].typed_calls);
         assert!(!batch.targets[1].emit_high);
+    }
+
+    #[test]
+    fn parse_v4_config_defaults_overrides_and_validation() {
+        let toml_str = r#"
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+v4 = true
+v4_leak_model = "traced"
+v4_max_block_insns = 48
+v4_wf_from_shards = true
+
+[[fn]]
+atom = "inherit_v4"
+out = "InheritV4.lean"
+
+[[fn]]
+atom = "override_v4"
+out = "OverrideV4.lean"
+v4_leak_model = "erased"
+v4_cert2_out = "CustomCert2.lean"
+v4_max_block_insns = 0
+v4_wf_from_shards = false
+
+[[fn]]
+atom = "override_v2_only"
+v4 = false
+v2 = true
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
+        assert!(batch.targets[0].v4);
+        assert_eq!(batch.targets[0].v4_leak_model, "traced");
+        assert_eq!(batch.targets[0].v4_cert2_out, None);
+        assert_eq!(batch.targets[0].v4_max_block_insns, 48);
+        assert!(batch.targets[0].v4_wf_from_shards);
+
+        assert!(batch.targets[1].v4);
+        assert_eq!(batch.targets[1].v4_leak_model, "erased");
+        assert_eq!(
+            batch.targets[1].v4_cert2_out.as_deref(),
+            Some(Path::new("Generated/CustomCert2.lean"))
+        );
+        assert_eq!(batch.targets[1].v4_max_block_insns, 0);
+        assert!(!batch.targets[1].v4_wf_from_shards);
+
+        assert!(!batch.targets[2].v4);
+        assert!(batch.targets[2].v2);
+
+        let bad_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4 = true
+v4_leak_model = "bogus"
+[[fn]]
+atom = "bad_leak"
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_toml).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("v4_leak_model"));
+
+        let bad_ext_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4 = true
+[[fn]]
+atom = "bad_ext"
+v4_cert2_out = "BadCert2.txt"
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_ext_toml).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains(".lean"));
+
+        let dup_top_cert2_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4 = true
+v4_cert2_out = "SharedCert2.lean"
+[[fn]]
+atom = "fn_a"
+out = "FnA.lean"
+[[fn]]
+atom = "fn_b"
+out = "FnB.lean"
+"#;
+        let err = resolve_config(
+            toml::from_str(dup_top_cert2_toml).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("duplicate output path"));
+
+        let implicit_collision_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4 = true
+[[fn]]
+atom = "fn_a"
+out = "FnA.lean"
+[[fn]]
+atom = "fn_b"
+out = "FnACert2.lean"
+"#;
+        let err = resolve_config(
+            toml::from_str(implicit_collision_toml).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("duplicate output path"));
+    }
+
+    #[test]
+    fn parse_v4_atom_bridge_config_defaults_overrides_and_validation() {
+        let toml_str = r#"
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_max_callee_stack = 64
+v4_callee_stacks = ["helper_a:32"]
+v4_dead_offsets = [0x100]
+
+[[fn]]
+atom = "inherit_ab"
+out = "InheritAb.lean"
+
+[[fn]]
+atom = "override_ab"
+out = "OverrideAb.lean"
+v4_l2 = false
+v4_no_tpidr = false
+v4_emit_with = false
+v4_max_callee_stack = 128
+v4_callee_stacks = ["helper_b:96"]
+v4_dead_offsets = [0x200]
+
+[[fn]]
+atom = "no_cert2_collision"
+out = "InheritAbCert2.lean"
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
+        assert!(batch.targets[0].v4);
+        assert!(batch.targets[0].v4_atom_bridge);
+        assert!(batch.targets[0].v4_l2);
+        assert!(batch.targets[0].v4_no_tpidr);
+        assert!(batch.targets[0].v4_emit_with);
+        assert_eq!(
+            batch.targets[0].v4_max_block_insns,
+            DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS
+        );
+        assert_eq!(batch.targets[0].v4_max_callee_stack, Some(64));
+        assert_eq!(batch.targets[0].v4_callee_stacks, vec!["helper_a:32"]);
+        assert_eq!(batch.targets[0].v4_dead_offsets, vec![0x100]);
+
+        assert!(batch.targets[1].v4);
+        assert!(batch.targets[1].v4_atom_bridge);
+        assert!(!batch.targets[1].v4_l2);
+        assert!(!batch.targets[1].v4_no_tpidr);
+        assert!(!batch.targets[1].v4_emit_with);
+        assert_eq!(batch.targets[1].v4_max_callee_stack, Some(128));
+        assert_eq!(
+            batch.targets[1].v4_callee_stacks,
+            vec!["helper_a:32", "helper_b:96"]
+        );
+        assert_eq!(batch.targets[1].v4_dead_offsets, vec![0x100, 0x200]);
+
+        // Unaligned `v4_max_callee_stack` must fail.
+        let bad_stack = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4_atom_bridge = true
+v4_max_callee_stack = 24
+[[fn]]
+atom = "bad"
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_stack).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("v4_max_callee_stack"));
+
+        // Unaligned `v4_dead_offsets` must fail.
+        let bad_dead = r#"
+atoms = "Generated/WidgetAtoms.lean"
+v4_atom_bridge = true
+[[fn]]
+atom = "bad"
+v4_dead_offsets = [0x12]
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_dead).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("v4_dead_offsets"));
+    }
+
+    #[test]
+    fn parse_v4_atom_bridge_max_block_insns_default_and_explicit_zero_opt_out() {
+        let toml_str = r#"
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+v4_atom_bridge = true
+
+[[fn]]
+atom = "default_cap"
+out = "DefaultCap.lean"
+
+[[fn]]
+atom = "explicit_zero"
+out = "ExplicitZero.lean"
+v4_max_block_insns = 0
+
+[[fn]]
+atom = "explicit_tight"
+out = "ExplicitTight.lean"
+v4_max_block_insns = 16
+
+[[fn]]
+atom = "plain_v4_default"
+out = "PlainV4.lean"
+v4 = true
+v4_atom_bridge = false
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
+        assert_eq!(
+            batch.targets[0].v4_max_block_insns,
+            DEFAULT_V4_ATOM_BRIDGE_MAX_BLOCK_INSNS
+        );
+        assert_eq!(batch.targets[0].v4_max_block_insns_explicit, None);
+        assert_eq!(batch.targets[1].v4_max_block_insns, 0);
+        assert_eq!(batch.targets[1].v4_max_block_insns_explicit, Some(0));
+        assert_eq!(batch.targets[2].v4_max_block_insns, 16);
+        assert_eq!(batch.targets[2].v4_max_block_insns_explicit, Some(16));
+        assert_eq!(batch.targets[3].v4_max_block_insns, 0);
+        assert_eq!(batch.targets[3].v4_max_block_insns_explicit, None);
+
+        // Top-level explicit `v4_max_block_insns = 0` opts out all inheriting targets.
+        let top_zero_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+out_dir = "Generated"
+v4_atom_bridge = true
+v4_max_block_insns = 0
+
+[[fn]]
+atom = "inherit_zero"
+out = "InheritZero.lean"
+
+[[fn]]
+atom = "override_cap"
+out = "OverrideCap.lean"
+v4_max_block_insns = 24
+"#;
+        let cfg2: DecompileConfig = toml::from_str(top_zero_toml).unwrap();
+        let batch2 = resolve_config(cfg2, Path::new("decompile.toml"), None).unwrap();
+        assert_eq!(batch2.targets[0].v4_max_block_insns, 0);
+        assert_eq!(batch2.targets[1].v4_max_block_insns, 24);
+    }
+
+    #[test]
+    fn parse_v4_synth_grouped_and_validate_modes() {
+        let toml_str = r#"
+base_dir = "../.."
+atoms = "Generated/AlphaAtoms.lean"
+out_dir = "Generated"
+v4_mode = "synth"
+v4_cc_table = "myCcTable"
+v4_module_prefix = "MyPkg"
+v4_private_imports = ["MyPkg.PrivHelper"]
+v4_cc_entries = [
+  { id = 0, gpr_args = 2, gpr_rets = 1 },
+  { id = 1, gpr_args = 1, gpr_rets = 0, invoke = true }
+]
+
+[[fn]]
+atom = "fn_a"
+out = "GroupedV4.lean"
+v4_cc_id = 0
+v4_frame_size = 32
+v4_chunks = ["local:0:16", "saved:x29", "saved:x30"]
+v4_bridge_kind = "tpidr_with"
+v4_mask_dead_calls = [0x10]
+
+[[fn]]
+atom = "fn_b"
+atoms = "Generated/BetaAtoms.lean"
+out = "GroupedV4.lean"
+v4_mode = "cps"
+v4_cc_id = 0
+v4_sym_callee_stacks = true
+entry_offset = 4
+v4_entry_arg_locs = ["x1"]
+v4_entry_saved = ["x19:inReg"]
+
+[[fn]]
+atom = "fn_c"
+out = "ConcreteV4.lean"
+v4_mode = "concrete"
+v4_concrete_placement = "Generated/BinPlacement.lean"
+v4_emit_facts = true
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(
+            cfg,
+            Path::new("Pkg/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(batch.targets.len(), 3);
+        assert_eq!(batch.targets[0].v4_synth.mode, V4SynthMode::Synth);
+        assert_eq!(batch.targets[1].v4_synth.mode, V4SynthMode::Cps);
+        assert_eq!(batch.targets[2].v4_synth.mode, V4SynthMode::Concrete);
+        assert_eq!(batch.targets[0].out, batch.targets[1].out);
+        assert_eq!(
+            batch.targets[2].v4_synth.concrete_placement,
+            Some(PathBuf::from("Pkg/Generated/BinPlacement.lean"))
+        );
+        assert!(batch.targets[0].v4_l2);
+        assert!(batch.targets[1].v4_synth.sym_callee_stacks);
+        assert!(batch.targets[2].v4_synth.emit_facts);
+
+        // Invalid `v4_mode` must fail.
+        let bad_mode = r#"
+atoms = "Generated/AlphaAtoms.lean"
+[[fn]]
+atom = "bad"
+v4_mode = "bogus"
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_mode).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("v4_mode"));
+
+        // Mixing `v4_mode = "vdec"` and `v4_mode = "synth"` on the same `out` must fail.
+        let mixed = r#"
+atoms = "Generated/AlphaAtoms.lean"
+[[fn]]
+atom = "a"
+out = "Same.lean"
+[[fn]]
+atom = "b"
+out = "Same.lean"
+v4_mode = "synth"
+"#;
+        let err = resolve_config(
+            toml::from_str(mixed).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("duplicate output path"));
+    }
+
+    #[test]
+    fn parse_v4_synth_extended_reloc_and_slice_fields() {
+        let toml_src = r#"
+base_dir = "../.."
+atoms = "Generated/AlphaAtoms.lean"
+out_dir = "Generated"
+v4_mode = "synth"
+
+[[fn]]
+atom = "widget_fn"
+out = "WidgetV4.lean"
+v4_cc_id = 0
+v4_slice_prefix = 24
+v4_got_pairs = [
+  { sym_id = 1, target_kind = "sym", target_name = "widget_global" },
+]
+v4_tls_desc_refs = [
+  { sym_id = 2, target_kind = "sym", target_name = "widget_tls", addend = 8 },
+]
+v4_ind_callees = [
+  { off = 0x30, sym_id = 3, cc_id = 2, stack_need = 32 },
+]
+v4_jump_tables = [
+  { off = 0x40, self_sym = 0, shift = 2, scrut_loc = "x0", arm_offsets = [0x44, 0x50] },
+]
+v4_block_undef_locs = [
+  { off = 0x60, locs = ["x17"] },
+]
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_src).unwrap();
+        let batch = resolve_config(
+            cfg,
+            Path::new("Pkg/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(batch.targets.len(), 1);
+        let vs = &batch.targets[0].v4_synth;
+        assert_eq!(vs.slice_prefix, Some(24));
+        assert_eq!(vs.got_pairs.len(), 1);
+        assert_eq!(vs.got_pairs[0].sym_id, 1);
+        assert_eq!(vs.got_pairs[0].target_name, "widget_global");
+        assert_eq!(vs.tls_desc_refs.len(), 1);
+        assert_eq!(vs.tls_desc_refs[0].sym_id, 2);
+        assert_eq!(vs.tls_desc_refs[0].addend, 8);
+        assert_eq!(vs.ind_callees.len(), 1);
+        assert_eq!(vs.ind_callees[0].off, 0x30);
+        assert_eq!(vs.ind_callees[0].stack_need, 32);
+        assert_eq!(vs.jump_tables.len(), 1);
+        assert_eq!(vs.jump_tables[0].off, 0x40);
+        assert_eq!(vs.jump_tables[0].arm_offsets, vec![0x44, 0x50]);
+        assert_eq!(vs.block_undef_locs.len(), 1);
+        assert_eq!(vs.block_undef_locs[0].off, 0x60);
+        assert_eq!(vs.block_undef_locs[0].locs, vec!["x17".to_string()]);
+    }
+
+    #[test]
+    fn parse_v4_musl_mode_config_fields() {
+        let toml_src = r#"
+base_dir = "../.."
+atoms = "Generated/AlphaAtoms.lean"
+out_dir = "Generated"
+v4_mode = "musl"
+
+[[fn]]
+atom = "widget_sys"
+v4_atom_expr = "widgetSysViewAtom"
+v4_append_atoms = ["widget_sys_tail"]
+v4_skip_cert1 = true
+out = "WidgetSysV4.lean"
+v4_cc_id = 1
+v4_reloc_renames = [
+  { off = 0x10, sym = "helper_a" },
+]
+v4_musl_got_refs = [
+  { sym_id = 10, got_page_sym = 11, target_kind = "sym", target_name = "global_fn", weak = true },
+]
+v4_musl_ind_calls = [
+  { off = 0x20, cc_id = 2, stack_need = 16 },
+]
+v4_musl_svc_calls = [
+  { off = 0x30, sym_id = 20, cc_id = 1, arg_locs = ["x8", "x0"], exiting = false },
+]
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_src).unwrap();
+        let batch = resolve_config(
+            cfg,
+            Path::new("Pkg/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(batch.targets.len(), 1);
+        let vs = &batch.targets[0].v4_synth;
+        assert_eq!(vs.mode, V4SynthMode::Musl);
+        assert_eq!(vs.atom_expr.as_deref(), Some("widgetSysViewAtom"));
+        assert_eq!(vs.append_atoms, vec!["widget_sys_tail".to_string()]);
+        assert!(vs.skip_cert1);
+        assert_eq!(vs.reloc_renames.len(), 1);
+        assert_eq!(vs.reloc_renames[0].off, 0x10);
+        assert_eq!(vs.reloc_renames[0].sym, "helper_a");
+        assert_eq!(vs.musl_got_refs.len(), 1);
+        assert_eq!(vs.musl_got_refs[0].sym_id, 10);
+        assert_eq!(vs.musl_got_refs[0].got_page_sym, 11);
+        assert!(vs.musl_got_refs[0].weak);
+        assert_eq!(vs.musl_ind_calls.len(), 1);
+        assert_eq!(vs.musl_ind_calls[0].stack_need, 16);
+        assert_eq!(vs.musl_svc_calls.len(), 1);
+        assert_eq!(vs.musl_svc_calls[0].sym_id, 20);
+        assert!(!vs.musl_svc_calls[0].exiting);
     }
 }

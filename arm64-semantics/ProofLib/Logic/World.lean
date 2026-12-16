@@ -10,15 +10,16 @@ limitations under the License.
 module
 
 public import ProofLib.Logic.SepProp
+public import ProofLib.Logic.WorldCore
+public import ProofLib.Pure.Bytes
 
 /-!
 # Typed Scalar Memory Assertions & Stack-Frame Ownership (`ProofLib.Logic.World`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, zero `Iris` imports).
-- **Purpose**: Builds typed little-endian scalar memory assertions (`ptsToU8`, `ptsToU16`,
-  `ptsToU32`, `ptsToU64`, `ptsToU128`), instruction-word code assertions (`codeWordAt`,
-  `codeWordsAt`), and downward-growing AAPCS64 stack capacity (`StackBelow`) with propositional
-  splitting, prologue allocation, and epilogue deallocation laws on top of `ProofLib.Logic.SepProp`.
+- **Purpose**: Specializes the architecture-neutral scalar memory and downward-growing stack laws
+  from `ProofLib.Logic.WorldCore` to the sealed AArch64 `SepProp` carrier, adding AArch64
+  instruction-word code assertions (`codeWordAt`, `codeWordsAt`) and `SepNoStop` instances.
 -/
 
 public section
@@ -27,100 +28,77 @@ namespace AtomSep
 
 open Arm64
 
-/-! ## Little-Endian Byte Length & Word Round-Trip Lemmas -/
-
-/-- Little-endian 16-bit byte encoding (`leBytes16`) always has length 2. -/
-@[simp] theorem length_leBytes16 (v : BitVec 16) : (leBytes16 v).length = 2 := rfl
-/-- Little-endian 32-bit byte encoding (`leBytes32`) always has length 4. -/
-@[simp] theorem length_leBytes32 (v : BitVec 32) : (leBytes32 v).length = 4 := rfl
-/-- Little-endian 64-bit byte encoding (`leBytes64`) always has length 8. -/
-@[simp] theorem length_leBytes64 (v : BitVec 64) : (leBytes64 v).length = 8 := rfl
-/-- Little-endian 128-bit byte encoding (`leBytes128`) always has length 16. -/
-@[simp] theorem length_leBytes128 (v : BitVec 128) : (leBytes128 v).length = 16 := rfl
-
-/-- Round-trip decoding a 16-bit little-endian halfword (`word16OfBytesLE` after `leBytes16`). -/
-@[simp]
-theorem word16OfBytesLE_leBytes16 (v : BitVec 16) :
-    word16OfBytesLE (leBytes16 v) 0 = v := by
-  change v.extractLsb' 8 8 ++ v.extractLsb' 0 8 = v
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-  by_cases h8 : i < 8
-  · simp [h8]
-  · have hlt : i - 8 < 8 := by omega
-    have heq : 8 + (i - 8) = i := by omega
-    simp [h8, hlt, heq]
-
-/-- Round-trip decoding a 32-bit little-endian word (`word32OfBytesLE` after `leBytes32`). -/
-@[simp]
-theorem word32OfBytesLE_leBytes32 (v : BitVec 32) :
-    word32OfBytesLE (leBytes32 v) 0 = v := by
-  change ((v.extractLsb' 24 8 ++ v.extractLsb' 16 8) ++ v.extractLsb' 8 8) ++ v.extractLsb' 0 8 = v
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-  by_cases h0 : i < 8
-  · simp [h0]
-  · by_cases h1 : i - 8 < 8
-    · have heq : 8 + (i - 8) = i := by omega
-      simp [h0, h1, heq]
-    · by_cases h2 : i - 8 - 8 < 8
-      · have heq : 16 + (i - 8 - 8) = i := by omega
-        simp [h0, h1, h2, heq]
-      · have h3 : i - 8 - 8 - 8 < 8 := by omega
-        have heq : 24 + (i - 8 - 8 - 8) = i := by omega
-        simp [h0, h1, h2, h3, heq]
-
-/-- Split a 64-bit little-endian encoding (`leBytes64`) into low and high 32-bit halves (`leBytes32`). -/
-theorem leBytes64_eq_append32 (v : BitVec 64) :
-    leBytes64 v = leBytes32 (v.extractLsb' 0 32) ++ leBytes32 (v.extractLsb' 32 32) := by
-  unfold leBytes64 leBytes32
-  have hex (off1 off2 : Nat) (h : off2 + 8 ≤ 32) :
-      (v.extractLsb' off1 32).extractLsb' off2 8 = v.extractLsb' (off1 + off2) 8 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hi32 : off2 + i < 32 := by omega
-    simp [hi, hi32, Nat.add_assoc]
-  rw [hex 0 0 (by omega), hex 0 8 (by omega), hex 0 16 (by omega), hex 0 24 (by omega),
-      hex 32 0 (by omega), hex 32 8 (by omega), hex 32 16 (by omega), hex 32 24 (by omega)]
-  rfl
-
-/-- Round-trip decoding a 64-bit little-endian doubleword (`word64OfBytesLE` after `leBytes64`). -/
-@[simp]
-theorem word64OfBytesLE_leBytes64 (v : BitVec 64) :
-    word64OfBytesLE (leBytes64 v) 0 = v := by
-  have hlo : word32OfBytesLE (leBytes64 v) 0 = word32OfBytesLE (leBytes32 (v.extractLsb' 0 32)) 0 := by
-    rw [leBytes64_eq_append32]; rfl
-  have hhi : word32OfBytesLE (leBytes64 v) 4 = word32OfBytesLE (leBytes32 (v.extractLsb' 32 32)) 0 := by
-    rw [leBytes64_eq_append32]; rfl
-  unfold word64OfBytesLE
-  rw [Nat.zero_add, hhi, hlo, word32OfBytesLE_leBytes32, word32OfBytesLE_leBytes32]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-  by_cases h32 : i < 32
-  · simp [h32]
-  · have hlt : i - 32 < 32 := by omega
-    have heq : 32 + (i - 32) = i := by omega
-    simp [h32, hlt, heq]
-
-/-- Round-trip decoding a 128-bit little-endian quadword (`word128OfBytesLE` after `leBytes128`). -/
-@[simp]
-theorem word128OfBytesLE_leBytes128 (v : BitVec 128) :
-    word128OfBytesLE (leBytes128 v) 0 = v := by
-  have hlo : word64OfBytesLE (leBytes128 v) 0 = word64OfBytesLE (leBytes64 (v.extractLsb' 0 64)) 0 := rfl
-  have hhi : word64OfBytesLE (leBytes128 v) 8 = word64OfBytesLE (leBytes64 (v.extractLsb' 64 64)) 0 := rfl
-  unfold word128OfBytesLE
-  rw [Nat.zero_add, hhi, hlo, word64OfBytesLE_leBytes64, word64OfBytesLE_leBytes64]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-  by_cases h64 : i < 64
-  · simp [h64]
-  · have hlt : i - 64 < 64 := by omega
-    have heq : 64 + (i - 64) = i := by omega
-    simp [h64, hlt, heq]
+@[reducible] private def worldIpmLogic : AtomSep.IPM.IpmLogic SepProp where
+  Entails := Entails
+  emp := emp
+  pure := pure
+  sepConj := sepConj
+  sepImp := sepImp
+  sepAnd := sepAnd
+  sepOr := sepOr
+  pers := pers
+  bupd := bupd
+  sepExistsT := fun Φ => sepExists Φ
+  sepForallT := fun Φ => sepForall Φ
+  Persistent := SepPersistent
+  ptsTo := ptsTo
+  ptsToUninit := ptsToUninit
+  entails_refl := Entails.refl
+  entails_trans := Entails.trans
+  entails_antisymm := Entails.antisymm
+  sepConj_assoc := sepConj_assoc
+  sepConj_comm := sepConj_comm
+  emp_sepConj := emp_sepConj
+  sepConj_mono := sepConj_mono
+  sepConj_elim_left := sepConj_elim_left
+  pure_true := pure_true
+  pure_intro := pure_intro
+  pure_elim := pure_elim
+  pure_sepConj_elim_left := pure_sepConj_elim_left
+  pure_sepConj_intro_left := pure_sepConj_intro_left
+  assert_pure_left := assert_pure_left
+  sepImp_intro := sepImp_intro
+  sepImp_elim := sepImp_elim
+  sepAnd_intro := sepAnd_intro
+  sepAnd_elim_left := sepAnd_elim_left
+  sepAnd_elim_right := sepAnd_elim_right
+  sepOr_intro_left := sepOr_intro_left
+  sepOr_intro_right := sepOr_intro_right
+  sepOr_elim := sepOr_elim
+  sepOr_sepConj_left := sepOr_sepConj_left
+  sepOr_sepConj_right := sepOr_sepConj_right
+  sepExistsT_intro := fun Φ x => sepExists_intro Φ x
+  sepExistsT_elim := fun h => sepExists_elim h
+  sepExistsT_sepConj_left := fun Φ Q => sepExists_sepConj_left Φ Q
+  sepForallT_intro := fun h => sepForall_intro h
+  sepForallT_elim := fun Φ x => sepForall_elim Φ x
+  pers_elim := pers_elim
+  pers_mono := pers_mono
+  pers_idem := pers_idem
+  pers_emp := pers_emp
+  pers_pure := pers_pure
+  pers_sepConj := pers_sepConj
+  pers_dup_box := pers_dup_box
+  pers_eq_self := fun P h => @pers_eq_self P h
+  persistent_of_pers_eq := fun _ h => ⟨Entails.of_eq h.symm⟩
+  bupd_intro := bupd_intro
+  bupd_mono := bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (bupd_trans P)
+  bupd_frame_r := bupd_frame_r
+  bupd_sepConj := bupd_sepConj
+  ptsTo_nil := ptsTo_nil
+  ptsTo_append := ptsTo_append
+  ptsTo_length_le := ptsTo_length_le
+  ptsToUninit_zero := ptsToUninit_zero
+  ptsToUninit_add := ptsToUninit_add
+  ptsToUninit_length_le := ptsToUninit_length_le
+  vaLimit := Arm64.USER_VA_LIMIT
+  vaLimit_lt := by decide
+  ptsTo_va_bound := ptsTo_va_bound
+  ptsToUninit_va_bound := ptsToUninit_va_bound
+  ptsTo_uninit_of_full := ptsTo_uninit_of_full
+  ptsTo_persist := ptsTo_persist
+  ptsTo_discarded_pers := fun addr bs => by infer_instance
 
 /-! ## Typed Little-Endian Scalar & Code Word Assertions -/
 
@@ -229,18 +207,14 @@ instance sepNoStop_codeWordsAt (pc : BitVec 64) (ws : List (BitVec 32)) :
 /-- Split or combine a 64-bit scalar points-to (`ptsToU64`) into two adjacent 32-bit halves (`ptsToU32`). -/
 theorem ptsToU64_split32 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 64) :
     ptsToU64 addr dq v =
-      (ptsToU32 addr dq (v.extractLsb' 0 32) ∗ ptsToU32 (addr + 4#64) dq (v.extractLsb' 32 32)) := by
-  unfold ptsToU64 ptsToU32
-  rw [leBytes64_eq_append32, ptsTo_append (by simp)]
-  rfl
+      (ptsToU32 addr dq (v.extractLsb' 0 32) ∗ ptsToU32 (addr + 4#64) dq (v.extractLsb' 32 32)) :=
+  @ptsToU64G_split32 SepProp worldIpmLogic addr dq v
 
 /-- Split or combine a 128-bit scalar points-to (`ptsToU128`) into two adjacent 64-bit halves (`ptsToU64`). -/
 theorem ptsToU128_split64 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 128) :
     ptsToU128 addr dq v =
-      (ptsToU64 addr dq (v.extractLsb' 0 64) ∗ ptsToU64 (addr + 8#64) dq (v.extractLsb' 64 64)) := by
-  unfold ptsToU128 ptsToU64 leBytes128
-  rw [ptsTo_append (by simp)]
-  rfl
+      (ptsToU64 addr dq (v.extractLsb' 0 64) ∗ ptsToU64 (addr + 8#64) dq (v.extractLsb' 64 64)) :=
+  @ptsToU128G_split64 SepProp worldIpmLogic addr dq v
 
 /-- Split or combine a contiguous `ptsTo` byte slice across a three-part append `b1 ++ b2 ++ b3`. -/
 theorem ptsTo_split3 {addr : BitVec 64} {dq : Dfrac} {b1 b2 b3 : List (BitVec 8)}
@@ -248,36 +222,58 @@ theorem ptsTo_split3 {addr : BitVec 64} {dq : Dfrac} {b1 b2 b3 : List (BitVec 8)
     ptsTo addr dq (b1 ++ b2 ++ b3) =
       (ptsTo addr dq b1 ∗
         ptsTo (addr + BitVec.ofNat 64 b1.length) dq b2 ∗
-        ptsTo (addr + BitVec.ofNat 64 (b1.length + b2.length)) dq b3) := by
-  rw [List.append_assoc,
-      ptsTo_append (by rw [List.length_append]; omega),
-      ptsTo_append (by omega),
-      BitVec.add_assoc, BitVec.ofNat_add]
+        ptsTo (addr + BitVec.ofNat 64 (b1.length + b2.length)) dq b3) :=
+  @ptsToG_split3 SepProp worldIpmLogic addr dq b1 b2 b3 h
 
 /-- Split `ptsTo addr dq bs` into its length-`n` prefix `bs.take n` and remaining suffix `bs.drop n`. -/
 theorem ptsTo_split_prefix {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {n : Nat}
     (hn : n ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64) :
     ptsTo addr dq bs =
-      (ptsTo addr dq (bs.take n) ∗ ptsTo (addr + BitVec.ofNat 64 n) dq (bs.drop n)) := by
-  have h1 : (bs.take n).length = n := List.length_take_of_le hn
-  have h2 : (bs.take n).length + (bs.drop n).length ≤ 2 ^ 64 := by
-    rw [h1, List.length_drop]; omega
-  conv => lhs; rw [← List.take_append_drop n bs]
-  rw [ptsTo_append h2, h1]
+      (ptsTo addr dq (bs.take n) ∗ ptsTo (addr + BitVec.ofNat 64 n) dq (bs.drop n)) :=
+  @ptsToG_split_prefix SepProp worldIpmLogic addr dq bs n hn hbs
+
+/-- Split `ptsTo addr dq bs` at index `n` into `bs.take n` and `bs.drop n`
+    (canonical `AtomSep.ptsTo_split_at` alias of `ptsTo_split_prefix` / `ptsTo_split_at_eq`;
+    `protected` to avoid colliding with downstream local helpers under `open AtomSep`). -/
+protected theorem ptsTo_split_at {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {n : Nat}
+    (hn : n ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64) :
+    ptsTo addr dq bs =
+      (ptsTo addr dq (bs.take n) ∗ ptsTo (addr + BitVec.ofNat 64 n) dq (bs.drop n)) :=
+  ptsTo_split_prefix hn hbs
+
+/-- Reclaim an exclusive 64-bit scalar cell (`ptsToU64 addr .full v`) into `ptsToUninit addr 8`
+    via `|==>` (canonical `AtomSep.ptsToU64_to_uninit` alias of
+    `AtomSep.IPM.EnvsEntails.ptsToU64_uninit_of_full`; `protected` to avoid colliding with
+    downstream local helpers or `AtomSep.IPM.ptsToU64_to_uninit` under `open AtomSep`). -/
+protected theorem ptsToU64_to_uninit (addr : BitVec 64) (v : BitVec 64) :
+    ptsToU64 addr .full v ⊢ |==> ptsToUninit addr 8 :=
+  ptsTo_uninit_of_full addr (leBytes64 v)
+
+/-- Reclaim an exclusive 32-bit scalar cell (`ptsToU32 addr .full v`) into `ptsToUninit addr 4`
+    via `|==>` (canonical `AtomSep.ptsToU32_to_uninit` alias of
+    `AtomSep.IPM.EnvsEntails.ptsToU32_uninit_of_full`; `protected` to avoid colliding with
+    downstream local helpers or `AtomSep.IPM.ptsToU32_to_uninit` under `open AtomSep`). -/
+protected theorem ptsToU32_to_uninit (addr : BitVec 64) (v : BitVec 32) :
+    ptsToU32 addr .full v ⊢ |==> ptsToUninit addr 4 :=
+  ptsTo_uninit_of_full addr (leBytes32 v)
 
 /-- Split or combine a 16-byte `ptsTo` of two little-endian 64-bit words into two adjacent `ptsToU64` cells. -/
 theorem ptsToU64_pair_eq (addr : BitVec 64) (dq : Dfrac) (v1 v2 : BitVec 64) :
     ptsTo addr dq (leBytes64 v1 ++ leBytes64 v2) =
-      (ptsToU64 addr dq v1 ∗ ptsToU64 (addr + 8#64) dq v2) := by
-  unfold ptsToU64
-  rw [ptsTo_append (by simp)]
-  rfl
+      (ptsToU64 addr dq v1 ∗ ptsToU64 (addr + 8#64) dq v2) :=
+  @ptsToU64G_pair_eq SepProp worldIpmLogic addr dq v1 v2
 
 /-- Combine two adjacent `ptsToU64` cells into a 16-byte `ptsTo` (`ptsToU64_pair_eq.symm`). -/
 theorem ptsTo_u64_pair_eq (a : BitVec 64) (dq : Dfrac) (x y : BitVec 64) :
     (ptsToU64 a dq x ∗ ptsToU64 (a + 8#64) dq y) =
       ptsTo a dq (leBytes64 x ++ leBytes64 y) :=
-  (ptsToU64_pair_eq a dq x y).symm
+  @ptsToG_u64_pair_eq SepProp worldIpmLogic a dq x y
+
+/-- Split a 16-byte `ptsTo` of two little-endian 64-bit words into two adjacent `ptsToU64` cells (alias of `ptsToU64_pair_eq`). -/
+theorem ptsTo_pair64_split (addr : BitVec 64) (dq : Dfrac) (v1 v2 : BitVec 64) :
+    ptsTo addr dq (leBytes64 v1 ++ leBytes64 v2) =
+      (ptsToU64 addr dq v1 ∗ ptsToU64 (addr + 8#64) dq v2) :=
+  ptsToU64_pair_eq addr dq v1 v2
 
 /-- Split `ptsTo base dq bs` around byte `idx` (`idx < bs.length`) into its prefix, single byte,
     and suffix. -/
@@ -286,34 +282,23 @@ theorem ptsTo_split_byte {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} 
     ptsTo base dq bs =
       (ptsTo base dq (bs.take idx) ∗
         ptsTo (base + BitVec.ofNat 64 idx) dq [bs[idx]] ∗
-        ptsTo (base + BitVec.ofNat 64 (idx + 1)) dq (bs.drop (idx + 1))) := by
-  have hdecomp : bs = bs.take idx ++ [bs[idx]] ++ bs.drop (idx + 1) := by
-    rw [List.append_assoc]
-    have hdrop : [bs[idx]] ++ bs.drop (idx + 1) = bs.drop idx :=
-      (List.drop_eq_getElem_cons hidx).symm
-    rw [hdrop, List.take_append_drop]
-  have htake : (bs.take idx).length = idx := List.length_take_of_le (Nat.le_of_lt hidx)
-  have hdrop : (bs.drop (idx + 1)).length = bs.length - (idx + 1) := List.length_drop
-  have hlen : (bs.take idx).length + ([bs[idx]] : List (BitVec 8)).length +
-      (bs.drop (idx + 1)).length ≤ 2 ^ 64 := by
-    simp only [htake, List.length_singleton, hdrop]; omega
-  conv => lhs; rw [hdecomp]
-  rw [ptsTo_split3 hlen, htake, List.length_singleton]
+        ptsTo (base + BitVec.ofNat 64 (idx + 1)) dq (bs.drop (idx + 1))) :=
+  @ptsToG_split_byte SepProp worldIpmLogic base dq bs idx hidx hbs
 
 /-- Split or combine uninitialized writable memory (`ptsToUninit base (m + n)`) at prefix length
     `m` (`ptsToUninit_add` with explicit `(base m n)` arguments). -/
 theorem ptsToUninit_split (base : BitVec 64) (m n : Nat) (h : m + n ≤ 2 ^ 64) :
     ptsToUninit base (m + n) =
       (ptsToUninit base m ∗ ptsToUninit (base + BitVec.ofNat 64 m) n) :=
-  ptsToUninit_add h
+  @ptsToUninitG_split SepProp worldIpmLogic base m n h
 
 /-- Split or combine uninitialized writable memory at a `BitVec.ofNat 64` offset `off`, folding
     `(base + ofNat off) + ofNat m` into `base + ofNat (off + m)`. -/
 theorem ptsToUninit_split_at (base : BitVec 64) (off m n : Nat) (h : m + n ≤ 2 ^ 64) :
     ptsToUninit (base + BitVec.ofNat 64 off) (m + n) =
       (ptsToUninit (base + BitVec.ofNat 64 off) m ∗
-       ptsToUninit (base + BitVec.ofNat 64 (off + m)) n) := by
-  rw [ptsToUninit_add h, BitVec.add_assoc, BitVec.ofNat_add]
+       ptsToUninit (base + BitVec.ofNat 64 (off + m)) n) :=
+  @ptsToUninitG_split_at SepProp worldIpmLogic base off m n h
 
 /-- Peel a leading 32-bit instruction word (`codeWordAt`) from a byte-level `codeAt` assertion. -/
 theorem codeAt_cons_word {pc : BitVec 64} {w : BitVec 32} {rest : List (BitVec 8)}
@@ -337,86 +322,29 @@ instance sepNoStop_stackBelow (sp : BitVec 64) (cap : Nat) :
   unfold StackBelow
   infer_instance
 
-private theorem bv_sub_add_cancel_mid {w : Nat} (sp a b : BitVec w) :
-    (sp - (a + b)) + a = sp - b := by
-  have h1 : ((sp - (a + b)) + a) + b = sp := by
-    rw [BitVec.add_assoc, BitVec.sub_add_cancel]
-  have h2 := congrArg (· - b) h1
-  simpa only [BitVec.add_sub_cancel] using h2
-
-private theorem bv_sub_sub_eq_sub_add {w : Nat} (sp a b : BitVec w) :
-    sp - b - a = sp - (a + b) := by
-  have h1 : (sp - b - a) + (a + b) = sp := by
-    rw [← BitVec.add_assoc, BitVec.sub_add_cancel, BitVec.sub_add_cancel]
-  have h2 := congrArg (· - (a + b)) h1
-  simpa only [BitVec.add_sub_cancel] using h2
-
-private theorem sub_ofNat_toNat_eq {sp : BitVec 64} {k : Nat} (hk : k ≤ sp.toNat) :
-    (sp - BitVec.ofNat 64 k).toNat = sp.toNat - k := by
-  have hsp : sp.toNat < 2 ^ 64 := sp.isLt
-  have hk_lt : k < 2 ^ 64 := Nat.lt_of_le_of_lt hk hsp
-  have hk_mod : (BitVec.ofNat 64 k).toNat = k := Nat.mod_eq_of_lt hk_lt
-  rw [BitVec.toNat_sub, hk_mod]
-  have heq : 2 ^ 64 - k + sp.toNat = (sp.toNat - k) + 1 * 2 ^ 64 := by omega
-  rw [heq, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
+/-- `SepNoTpidr` instance for `StackBelow`. -/
+instance sepNoTpidr_stackBelow (sp : BitVec 64) (cap : Nat) :
+    SepNoTpidr (StackBelow sp cap) := by
+  unfold StackBelow
+  infer_instance
 
 /-- Zero-byte downward stack capacity (`StackBelow sp 0`) simplifies to `emp`. -/
 @[simp]
-theorem stackBelow_zero (sp : BitVec 64) : StackBelow sp 0 = emp := by
-  unfold StackBelow
-  have hle : (0 ≤ sp.toNat) = True := propext ⟨fun _ => trivial, fun _ => Nat.zero_le _⟩
-  rw [hle, pure_true, ptsToUninit_zero, emp_sepConj]
+theorem stackBelow_zero (sp : BitVec 64) : StackBelow sp 0 = emp :=
+  @stackBelowG_zero SepProp worldIpmLogic sp
 
 /-- Carve out the top `need` bytes `[sp - need, sp)` from `StackBelow sp cap` (`need ≤ cap`),
     leaving the lower unused stack prefix `[sp - cap, sp - need)` as a frameable assertion. -/
 theorem stackBelow_split_bottom {sp : BitVec 64} {cap need : Nat} (hle : need ≤ cap) :
     StackBelow sp cap =
       (StackBelow sp need ∗
-        (⌜cap ≤ sp.toNat⌝ ∗ ptsToUninit (sp - BitVec.ofNat 64 cap) (cap - need))) := by
-  unfold StackBelow
-  apply Entails.antisymm
-  · refine pure_sepConj_elim_left fun hcap => ?_
-    have hneed : need ≤ sp.toNat := Nat.le_trans hle hcap
-    have hsum : (cap - need) + need = cap := Nat.sub_add_cancel hle
-    have h264 : (cap - need) + need ≤ 2 ^ 64 := by
-      have := sp.isLt; omega
-    have hbv_sum : BitVec.ofNat 64 (cap - need) + BitVec.ofNat 64 need = BitVec.ofNat 64 cap := by
-      rw [← BitVec.ofNat_add, hsum]
-    have haddr :
-        (sp - BitVec.ofNat 64 cap) + BitVec.ofNat 64 (cap - need) = sp - BitVec.ofNat 64 need := by
-      rw [← hbv_sum, bv_sub_add_cancel_mid]
-    rw [← hsum, ptsToUninit_add h264]
-    simp only [hsum, haddr]
-    rw [sepConj_comm (ptsToUninit (sp - BitVec.ofNat 64 cap) (cap - need))]
-    refine sepConj_mono (pure_sepConj_intro_left hneed Entails.rfl) ?_
-    exact pure_sepConj_intro_left hcap Entails.rfl
-  · rw [sepConj_assoc]
-    refine pure_sepConj_elim_left fun _ => ?_
-    rw [sepConj_left_comm]
-    refine pure_sepConj_elim_left fun hcap => ?_
-    refine pure_sepConj_intro_left hcap ?_
-    have hsum : (cap - need) + need = cap := Nat.sub_add_cancel hle
-    have h264 : (cap - need) + need ≤ 2 ^ 64 := by
-      have := sp.isLt; omega
-    have hbv_sum : BitVec.ofNat 64 (cap - need) + BitVec.ofNat 64 need = BitVec.ofNat 64 cap := by
-      rw [← BitVec.ofNat_add, hsum]
-    have haddr :
-        (sp - BitVec.ofNat 64 cap) + BitVec.ofNat 64 (cap - need) = sp - BitVec.ofNat 64 need := by
-      rw [← hbv_sum, bv_sub_add_cancel_mid]
-    have hpts :
-        ptsToUninit (sp - BitVec.ofNat 64 cap) cap =
-          (ptsToUninit (sp - BitVec.ofNat 64 cap) (cap - need) ∗
-            ptsToUninit (sp - BitVec.ofNat 64 need) need) := by
-      have h1 := ptsToUninit_add (addr := sp - BitVec.ofNat 64 cap) h264
-      rwa [hsum, haddr] at h1
-    rw [hpts, sepConj_comm]
-    exact Entails.rfl
+        (⌜cap ≤ sp.toNat⌝ ∗ ptsToUninit (sp - BitVec.ofNat 64 cap) (cap - need))) :=
+  @stackBelowG_split_bottom SepProp worldIpmLogic sp cap need hle
 
 /-- Monotonically shrink `StackBelow` capacity in the affine logic. -/
 theorem stackBelow_shrink {sp : BitVec 64} {need cap : Nat} (hle : need ≤ cap) :
-    StackBelow sp cap ⊢ StackBelow sp need := by
-  rw [stackBelow_split_bottom hle]
-  exact sepConj_elim_left _ _
+    StackBelow sp cap ⊢ StackBelow sp need :=
+  @stackBelowG_shrink SepProp worldIpmLogic sp need cap hle
 
 /-- Prologue allocation (`SUB sp, sp, #frame`): splits `StackBelow sp cap` (`frame ≤ cap`) into
     `⌜frame ≤ sp.toNat⌝`, the remaining `StackBelow (sp - frame) (cap - frame)`, and the fresh
@@ -425,27 +353,8 @@ theorem stackBelow_alloc {sp : BitVec 64} {cap frame : Nat} (hle : frame ≤ cap
     StackBelow sp cap ⊢
       (⌜frame ≤ sp.toNat⌝ ∗
         StackBelow (sp - BitVec.ofNat 64 frame) (cap - frame) ∗
-        ptsToUninit (sp - BitVec.ofNat 64 frame) frame) := by
-  unfold StackBelow
-  refine pure_sepConj_elim_left fun hcap => ?_
-  have hf : frame ≤ sp.toNat := Nat.le_trans hle hcap
-  have hrem : cap - frame ≤ (sp - BitVec.ofNat 64 frame).toNat := by
-    rw [sub_ofNat_toNat_eq hf]; omega
-  have hsum : (cap - frame) + frame = cap := Nat.sub_add_cancel hle
-  have h264 : (cap - frame) + frame ≤ 2 ^ 64 := by
-    have := sp.isLt; omega
-  have hbv_sum : BitVec.ofNat 64 (cap - frame) + BitVec.ofNat 64 frame = BitVec.ofNat 64 cap := by
-    rw [← BitVec.ofNat_add, hsum]
-  have hbase :
-      (sp - BitVec.ofNat 64 frame) - BitVec.ofNat 64 (cap - frame) = sp - BitVec.ofNat 64 cap := by
-    rw [bv_sub_sub_eq_sub_add, hbv_sum]
-  have haddr :
-      (sp - BitVec.ofNat 64 cap) + BitVec.ofNat 64 (cap - frame) = sp - BitVec.ofNat 64 frame := by
-    rw [← hbv_sum, bv_sub_add_cancel_mid]
-  rw [← hsum, ptsToUninit_add h264]
-  simp only [hsum, hbase, haddr]
-  refine pure_sepConj_intro_left hf ?_
-  exact sepConj_mono_left _ (pure_sepConj_intro_left hrem Entails.rfl)
+        ptsToUninit (sp - BitVec.ofNat 64 frame) frame) :=
+  @stackBelowG_alloc SepProp worldIpmLogic sp cap frame hle
 
 /-- Epilogue deallocation (`ADD sp, sp, #frame`) over uninitialized frame bytes: propositionally
     reunites `StackBelow (sp - frame) rem` and `ptsToUninit (sp - frame) frame` into
@@ -453,43 +362,8 @@ theorem stackBelow_alloc {sp : BitVec 64} {cap frame : Nat} (hle : frame ≤ cap
 theorem stackBelow_free_uninit {sp : BitVec 64} {rem frame : Nat} (hf : frame ≤ sp.toNat) :
     (StackBelow (sp - BitVec.ofNat 64 frame) rem ∗
       ptsToUninit (sp - BitVec.ofNat 64 frame) frame) =
-      StackBelow sp (rem + frame) := by
-  unfold StackBelow
-  have hsp_sub : (sp - BitVec.ofNat 64 frame).toNat = sp.toNat - frame :=
-    sub_ofNat_toNat_eq hf
-  have hiff : (rem ≤ (sp - BitVec.ofNat 64 frame).toNat) = (rem + frame ≤ sp.toNat) := by
-    rw [hsp_sub]
-    exact propext ⟨fun h => by omega, fun h => by omega⟩
-  rw [sepConj_assoc, hiff]
-  apply Entails.antisymm
-  · refine pure_sepConj_elim_left fun hcap => ?_
-    refine pure_sepConj_intro_left hcap ?_
-    have h264 : rem + frame ≤ 2 ^ 64 := by
-      have := sp.isLt; omega
-    have hbv_sum : BitVec.ofNat 64 rem + BitVec.ofNat 64 frame = BitVec.ofNat 64 (rem + frame) := by
-      rw [← BitVec.ofNat_add]
-    have hbase :
-        (sp - BitVec.ofNat 64 frame) - BitVec.ofNat 64 rem = sp - BitVec.ofNat 64 (rem + frame) := by
-      rw [bv_sub_sub_eq_sub_add, hbv_sum]
-    have haddr :
-        (sp - BitVec.ofNat 64 (rem + frame)) + BitVec.ofNat 64 rem = sp - BitVec.ofNat 64 frame := by
-      rw [← hbv_sum, bv_sub_add_cancel_mid]
-    rw [ptsToUninit_add h264, hbase, haddr]
-    exact Entails.rfl
-  · refine pure_sepConj_elim_left fun hcap => ?_
-    refine pure_sepConj_intro_left hcap ?_
-    have h264 : rem + frame ≤ 2 ^ 64 := by
-      have := sp.isLt; omega
-    have hbv_sum : BitVec.ofNat 64 rem + BitVec.ofNat 64 frame = BitVec.ofNat 64 (rem + frame) := by
-      rw [← BitVec.ofNat_add]
-    have hbase :
-        (sp - BitVec.ofNat 64 frame) - BitVec.ofNat 64 rem = sp - BitVec.ofNat 64 (rem + frame) := by
-      rw [bv_sub_sub_eq_sub_add, hbv_sum]
-    have haddr :
-        (sp - BitVec.ofNat 64 (rem + frame)) + BitVec.ofNat 64 rem = sp - BitVec.ofNat 64 frame := by
-      rw [← hbv_sum, bv_sub_add_cancel_mid]
-    rw [ptsToUninit_add h264, hbase, haddr]
-    exact Entails.rfl
+      StackBelow sp (rem + frame) :=
+  @stackBelowG_free_uninit SepProp worldIpmLogic sp rem frame hf
 
 /-- Epilogue deallocation (`ADD sp, sp, #frame`) over initialized `.full` frame bytes: forgets the
     frame contents via `bupd` (`ptsTo_uninit_of_full`) and reunites `StackBelow sp (rem + frame)`. -/
@@ -497,12 +371,7 @@ theorem stackBelow_free {sp : BitVec 64} {rem frame : Nat} {bs : List (BitVec 8)
     (hlen : bs.length = frame) (hf : frame ≤ sp.toNat) :
     (StackBelow (sp - BitVec.ofNat 64 frame) rem ∗
       ptsTo (sp - BitVec.ofNat 64 frame) .full bs) ⊢
-      |==> StackBelow sp (rem + frame) := by
-  refine Entails.trans
-    (Entails.trans
-      (sepConj_mono_right _ (ptsTo_uninit_of_full (sp - BitVec.ofNat 64 frame) bs))
-      (bupd_frame_l _ _)) ?_
-  rw [hlen, stackBelow_free_uninit hf]
-  exact Entails.rfl
+      |==> StackBelow sp (rem + frame) :=
+  @stackBelowG_free SepProp worldIpmLogic sp rem frame bs hlen hf
 
 end AtomSep

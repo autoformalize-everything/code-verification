@@ -932,6 +932,7 @@ theorem catCRust_syscallEquiv : CatCRustSyscallEquivStmt := by
   obtain ⟨imgRs, hparseRs, hwfRs, hentryRs, hbrkRs⟩ := catRs_parse_props
   refine elfSyscallEquiv_of_exec hparseC hparseRs
     (fun _ hv => stackTop_le_userVaLimit hv)
+    (fun _ hv => rlimits_eq_default_of_valid hv)
     (fun _ hv => loadState_ok_of_valid hwfC hbrkC hv)
     (fun _ hv => loadState_ok_of_valid hwfRs hbrkRs hv)
     (fun _ _ hv hload => catC_exec_exact hparseC hentryC hbrkC hv hload)
@@ -947,9 +948,11 @@ theorem catC_readDiffData_equiv : CatCReadDiffDataEquivStmt := by
   obtain ⟨imgC, hparseC, _, hentryC, hbrkC⟩ := catC_parse_props
   refine ⟨imgC, hparseC, ?_⟩
   intro i1 i2 s01 s02 out1 out2 tr1 tr2 hv1 hv2 hpub hload1 hex1 hload2 hex2
-  have hrun1 := elf_adequacy_sysc (oom := fun _ => False) (stackTop_le_userVaLimit hv1) hload1
+  have hrun1 := elf_adequacy_sysc (oom := fun _ => False) (stackTop_le_userVaLimit hv1)
+    (rlimits_eq_default_of_valid hv1) hload1
     (catC_exec_exact hparseC hentryC hbrkC hv1 hload1)
-  have hrun2 := elf_adequacy_sysc (oom := fun _ => False) (stackTop_le_userVaLimit hv2) hload2
+  have hrun2 := elf_adequacy_sysc (oom := fun _ => False) (stackTop_le_userVaLimit hv2)
+    (rlimits_eq_default_of_valid hv2) hload2
     (catC_exec_exact hparseC hentryC hbrkC hv2 hload2)
   have hlen : i1.stdin.length = i2.stdin.length := congrArg (fun t => t.2.2.2.2.2.2) hpub
   have ht1 : syscallTrace tr1 = catExpectedSyscalls i1.stdin :=

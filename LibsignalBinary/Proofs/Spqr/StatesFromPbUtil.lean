@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib
+import ProofLib.IPM
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Auth
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
@@ -33,12 +34,12 @@ namespace LibsignalBinary.Proofs.Spqr.StatesFromPbUtil
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
+  AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left
-  bupd_intro bupd_frame_r
+  bupd_intro bupd_frame_l bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
 )
 open AtomSep.ObjLink (LinkPlacement)
@@ -52,6 +53,7 @@ open LibsignalBinary.Proofs.Spqr.StatesFromPbBase (
   DropVecSlot leBytes64_length leBytes128_pair64 ptsTo_leBytes64_pair
   ofNat64_eq_iff_of_lt ofNat64_eq_zero_iff_of_lt add_ofNat_bound
   bupd_rest cmn_minus1_iff pack_byteVec_hdr
+  dqHalf split_byteVec_half rejoin_byteVec_half_reclaim spqrByteVecOwn_to_dropVecSlot
 )
 
 /-! ## 1. `CsAboveX22` Register Preservation & `sym_branch` Decoders -/
@@ -72,6 +74,14 @@ theorem regs_with_sp_x19_x0 {rb : MachineRegs} {sp x19 x0 : BitVec 64}
     (hsp : rb.sp = sp) (hx19 : rb.x19 = x19) (hx0 : rb.x0 = x0) :
     rb = { rb with sp := sp, x19 := x19, x0 := x0 } := by
   cases rb; subst hsp hx19 hx0; rfl
+
+theorem sp_sub_align16 {sp : BitVec 64} {k : Nat}
+    (hal : sp.toNat % 16 = 0) (hle : k ≤ sp.toNat) (hk : k % 16 = 0) :
+    (sp - BitVec.ofNat 64 k).toNat % 16 = 0 := by
+  have hlt : k < 2 ^ 64 := Nat.lt_of_le_of_lt hle sp.isLt
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]; exact hle),
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  omega
 
 theorem csAboveX22_step {rb0 rb : MachineRegs} (h : CsAboveX22 rb0 rb) (rb' : MachineRegs)
     (h23 : rb'.x23 = rb.x23 := by rfl) (h24 : rb'.x24 = rb.x24 := by rfl)
@@ -128,6 +138,36 @@ theorem csAboveX22_after_call {rb0 rb rb_pre rb_ret rb_post : MachineRegs}
     (by rw [hqd12]; exact hcs.d12_eq) (by rw [hqd13]; exact hcs.d13_eq)
     (by rw [hqd14]; exact hcs.d14_eq) (by rw [hqd15]; exact hcs.d15_eq)
 
+theorem csAboveX22_after_two_calls {rb0 rb1 rb2 rb3 rb4 rb5 : MachineRegs}
+    (h1 : CsAboveX22 rb0 rb1) (hcs1 : CalleeSavedPreserved rb1 rb2)
+    (hcs2 : CalleeSavedPreserved rb3 rb4)
+    (h23 : rb3.x23 = rb1.x23 := by rfl) (h24 : rb3.x24 = rb1.x24 := by rfl)
+    (h25 : rb3.x25 = rb1.x25 := by rfl) (h26 : rb3.x26 = rb1.x26 := by rfl)
+    (h27 : rb3.x27 = rb1.x27 := by rfl) (h28 : rb3.x28 = rb1.x28 := by rfl)
+    (hd8 : rb3.simd.v8 = rb2.simd.v8 := by rfl) (hd9 : rb3.simd.v9 = rb2.simd.v9 := by rfl)
+    (hd10 : rb3.simd.v10 = rb2.simd.v10 := by rfl) (hd11 : rb3.simd.v11 = rb2.simd.v11 := by rfl)
+    (hd12 : rb3.simd.v12 = rb2.simd.v12 := by rfl) (hd13 : rb3.simd.v13 = rb2.simd.v13 := by rfl)
+    (hd14 : rb3.simd.v14 = rb2.simd.v14 := by rfl) (hd15 : rb3.simd.v15 = rb2.simd.v15 := by rfl)
+    (hr23 : rb5.x23 = rb3.x23 := by rfl) (hr24 : rb5.x24 = rb3.x24 := by rfl)
+    (hr25 : rb5.x25 = rb3.x25 := by rfl) (hr26 : rb5.x26 = rb3.x26 := by rfl)
+    (hr27 : rb5.x27 = rb3.x27 := by rfl) (hr28 : rb5.x28 = rb3.x28 := by rfl)
+    (hrd8 : rb5.simd.v8 = rb4.simd.v8 := by rfl) (hrd9 : rb5.simd.v9 = rb4.simd.v9 := by rfl)
+    (hrd10 : rb5.simd.v10 = rb4.simd.v10 := by rfl) (hrd11 : rb5.simd.v11 = rb4.simd.v11 := by rfl)
+    (hrd12 : rb5.simd.v12 = rb4.simd.v12 := by rfl) (hrd13 : rb5.simd.v13 = rb4.simd.v13 := by rfl)
+    (hrd14 : rb5.simd.v14 = rb4.simd.v14 := by rfl) (hrd15 : rb5.simd.v15 = rb4.simd.v15 := by rfl) :
+    CsAboveX22 rb0 rb5 :=
+  { x23_eq := hr23.trans (h23.trans h1.x23_eq), x24_eq := hr24.trans (h24.trans h1.x24_eq)
+    x25_eq := hr25.trans (h25.trans h1.x25_eq), x26_eq := hr26.trans (h26.trans h1.x26_eq)
+    x27_eq := hr27.trans (h27.trans h1.x27_eq), x28_eq := hr28.trans (h28.trans h1.x28_eq)
+    d8_eq := (congrArg (BitVec.truncate 64) hrd8).trans (hcs2.d8_eq.trans ((congrArg (BitVec.truncate 64) hd8).trans (hcs1.d8_eq.trans h1.d8_eq)))
+    d9_eq := (congrArg (BitVec.truncate 64) hrd9).trans (hcs2.d9_eq.trans ((congrArg (BitVec.truncate 64) hd9).trans (hcs1.d9_eq.trans h1.d9_eq)))
+    d10_eq := (congrArg (BitVec.truncate 64) hrd10).trans (hcs2.d10_eq.trans ((congrArg (BitVec.truncate 64) hd10).trans (hcs1.d10_eq.trans h1.d10_eq)))
+    d11_eq := (congrArg (BitVec.truncate 64) hrd11).trans (hcs2.d11_eq.trans ((congrArg (BitVec.truncate 64) hd11).trans (hcs1.d11_eq.trans h1.d11_eq)))
+    d12_eq := (congrArg (BitVec.truncate 64) hrd12).trans (hcs2.d12_eq.trans ((congrArg (BitVec.truncate 64) hd12).trans (hcs1.d12_eq.trans h1.d12_eq)))
+    d13_eq := (congrArg (BitVec.truncate 64) hrd13).trans (hcs2.d13_eq.trans ((congrArg (BitVec.truncate 64) hd13).trans (hcs1.d13_eq.trans h1.d13_eq)))
+    d14_eq := (congrArg (BitVec.truncate 64) hrd14).trans (hcs2.d14_eq.trans ((congrArg (BitVec.truncate 64) hd14).trans (hcs1.d14_eq.trans h1.d14_eq)))
+    d15_eq := (congrArg (BitVec.truncate 64) hrd15).trans (hcs2.d15_eq.trans ((congrArg (BitVec.truncate 64) hd15).trans (hcs1.d15_eq.trans h1.d15_eq))) }
+
 theorem jump_join {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb : MachineRegs} {P Q : SepProp} {post : BitVec 64 → SepProp}
     (hk : Reaches onExit pc (ctx ∗ regsOwn rb ∗ Q) post) (h : P ⊢ Q) :
@@ -158,8 +198,7 @@ theorem cmp_bne_eq_of_lt {n k : Nat} {imm : BitVec 64}
     (hn : n < 2 ^ 63) (hk : k < 2 ^ 63)
     (h : (BitVec.ofNat 64 n != imm) = false)
     (himm : imm = BitVec.ofNat 64 k := by rfl) : n = k := by
-  subst himm
-  simp only [bne_eq_false_iff_eq] at h
+  subst himm; simp only [bne_eq_false_iff_eq] at h
   exact (ofNat64_eq_iff_of_lt hn hk).mp h
 
 theorem cmn_minus1_beq_iff (w : BitVec 64) :
@@ -168,8 +207,7 @@ theorem cmn_minus1_beq_iff (w : BitVec 64) :
 
 /-! ## 2. Position-Independent `Reaches` Sub-Resource Combinators -/
 
-theorem pure_sepConj_eq_exists (φ : Prop) (Q : SepProp) :
-    (⌜φ⌝ ∗ Q) = (∃ₛ _ : φ, Q) :=
+theorem pure_sepConj_eq_exists (φ : Prop) (Q : SepProp) : (⌜φ⌝ ∗ Q) = (∃ₛ _ : φ, Q) :=
   Entails.antisymm
     (pure_sepConj_elim_left fun h => sepExists_intro (fun _ : φ => Q) h)
     (sepExists_elim fun h => pure_sepConj_intro_left h Entails.rfl)
@@ -180,8 +218,7 @@ theorem reaches_bupd_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (hk : Reaches onExit pc (ctx ∗ regsOwn rb ∗ B ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post :=
   bupd_rest (B ∗ R)
-    (Entails.trans hperm (Entails.trans (sepConj_mono_left R hsub) (bupd_frame_r B R)))
-    hk
+    (Entails.trans hperm (Entails.trans (sepConj_mono_left R hsub) (bupd_frame_r B R))) hk
 
 theorem reaches_rw_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb : MachineRegs} {P A B R : SepProp} {post : BitVec 64 → SepProp}
@@ -190,8 +227,7 @@ theorem reaches_rw_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post :=
   Reaches.mono_pre
     (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb)
-      (Entails.trans hperm (sepConj_mono_left R hsub))))
-    hk
+      (Entails.trans hperm (sepConj_mono_left R hsub)))) hk
 
 theorem reaches_merge_uninit_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -216,15 +252,12 @@ theorem open_dropVecSlot_in {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
             (if cap = 0 then emp else ptsToUninit bufPtr cap ∗ m.Block bufPtr cap)) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   unfold DropVecSlot
   simp only [pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun cap => ?_
-  refine Reaches.exists_left fun bufPtr => ?_
-  refine Reaches.exists_left fun lenWord => ?_
-  refine Reaches.exists_left fun ⟨h24, h63, hne, hbnd⟩ => ?_
-  exact hk cap bufPtr lenWord h24 h63 hne hbnd
+  exact Reaches.exists_left fun cap => Reaches.exists_left fun bufPtr =>
+    Reaches.exists_left fun lenWord => Reaches.exists_left fun ⟨h24, h63, hne, hbnd⟩ =>
+      hk cap bufPtr lenWord h24 h63 hne hbnd
 
 theorem open_byteVec_in {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -245,14 +278,11 @@ theorem open_byteVec_in {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                m.Block bufPtr cap)) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   unfold SpqrByteVecOwn
   simp only [↓reduceIte, pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun cap => ?_
-  refine Reaches.exists_left fun bufPtr => ?_
-  refine Reaches.exists_left fun ⟨h24, hle, h63, hne, hbnd⟩ => ?_
-  exact hk cap bufPtr h24 hle h63 hne hbnd
+  exact Reaches.exists_left fun cap => Reaches.exists_left fun bufPtr =>
+    Reaches.exists_left fun ⟨h24, hle, h63, hne, hbnd⟩ => hk cap bufPtr h24 hle h63 hne hbnd
 
 theorem split_out_err (outPtr : BitVec 64) (total tailLen : Nat)
     (htot : total ≤ 2 ^ 64) (heq : 32 + tailLen = total) :
@@ -262,9 +292,9 @@ theorem split_out_err (outPtr : BitVec 64) (total tailLen : Nat)
   subst heq
   rw [ptsToUninit_add (m := 32) (n := tailLen) htot,
     ptsToUninit_add (addr := outPtr) (m := 8) (n := 24) (by omega),
-    ptsToUninit_add (addr := outPtr + 8#64) (m := 1) (n := 23) (by omega)]
-  have h9 : (outPtr + 8#64) + 1#64 = outPtr + 9#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h9]; simp only [sepConj_assoc]
+    ptsToUninit_add (addr := outPtr + 8#64) (m := 1) (n := 23) (by omega),
+    show (outPtr + 8#64) + 1#64 = outPtr + 9#64 by rw [BitVec.add_assoc]; rfl]
+  simp only [sepConj_assoc]
 
 theorem materialize_err_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb : MachineRegs} {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -279,28 +309,9 @@ theorem materialize_err_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
   refine reaches_rw_in (Entails.of_eq (split_out_err outPtr total tailLen htot heq)) hperm ?_
-  have hp1 : (ctx ∗ regsOwn rb ∗
-      (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗
-        ptsToUninit (outPtr + 9#64) 23 ∗ ptsToUninit (outPtr + 0x20#64) tailLen) ∗ R) =
-      (ptsToUninit (outPtr + 9#64) 23 ∗ (ptsToUninit (outPtr + 0x20#64) tailLen ∗
-        (ctx ∗ regsOwn rb ∗ ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ R))) := by
-    sep_perm
-  rw [hp1]
-  refine Reaches.materialize_uninit (outPtr + 9#64) 23 fun bs23 h23 => ?_
-  have hp2 : (ptsTo (outPtr + 9#64) .full bs23 ∗ (ptsToUninit (outPtr + 0x20#64) tailLen ∗
-      (ctx ∗ regsOwn rb ∗ ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ R))) =
-      (ptsToUninit (outPtr + 0x20#64) tailLen ∗ (ptsTo (outPtr + 9#64) .full bs23 ∗
-        (ctx ∗ regsOwn rb ∗ ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ R))) := by
-    sep_perm
-  rw [hp2]
-  refine Reaches.materialize_uninit (outPtr + 0x20#64) tailLen fun tail htail => ?_
-  have hp3 : (ptsTo (outPtr + 0x20#64) .full tail ∗ (ptsTo (outPtr + 9#64) .full bs23 ∗
-      (ctx ∗ regsOwn rb ∗ ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ R))) =
-      (ctx ∗ regsOwn rb ∗
-        (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗
-          ptsTo (outPtr + 9#64) .full bs23 ∗ ptsTo (outPtr + 0x20#64) .full tail) ∗
-        R) := by sep_perm
-  rw [hp3]; exact hk bs23 tail h23 htail
+  refine Reaches.mono_pre (by sep_perm) (Reaches.materialize_uninit (outPtr + 9#64) 23 fun bs23 h23 => ?_)
+  refine Reaches.mono_pre (by sep_perm) (Reaches.materialize_uninit (outPtr + 0x20#64) tailLen fun tail htail => ?_)
+  exact Reaches.mono_pre (by sep_perm) (hk bs23 tail h23 htail)
 
 theorem open_optProtoAuth_none_in {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -314,13 +325,10 @@ theorem open_optProtoAuth_none_in {onExit : ProcessOutcome → Prop}
           (ptsToU64 ptr .full vecNoneNicheWord ∗ ptsTo (ptr + 8#64) .full tail) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   unfold OptProtoAuthenticatorOwn
   simp only [pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun tail => ?_
-  refine Reaches.exists_left fun ⟨hbnd, hlen⟩ => ?_
-  exact hk tail hbnd hlen
+  exact Reaches.exists_left fun tail => Reaches.exists_left fun ⟨hbnd, hlen⟩ => hk tail hbnd hlen
 
 theorem open_protoAuth_in {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -334,12 +342,10 @@ theorem open_protoAuth_in {onExit : ProcessOutcome → Prop}
             SpqrByteVecOwn block (ptr + 24#64) .full a.macKey) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   unfold ProtoAuthenticatorOwn
   simp only [pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun hbnd => ?_
-  exact hk hbnd
+  exact Reaches.exists_left hk
 
 theorem open_auth_in {onExit : ProcessOutcome → Prop}
     {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -353,12 +359,10 @@ theorem open_auth_in {onExit : ProcessOutcome → Prop}
             SpqrByteVecOwn block (ptr + 24#64) .full auth.macKey) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   unfold AuthenticatorOwn
   simp only [pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun hbnd => ?_
-  exact hk hbnd
+  exact Reaches.exists_left hk
 
 theorem open_authCall_post_in {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
@@ -380,13 +384,113 @@ theorem open_authCall_post_in {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             m.Heap pa1 sa1) ∗
           R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
-  refine Reaches.mono_pre
-    (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
+  refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_right (regsOwn rb) hperm)) ?_
   simp only [pure_sepConj_eq_exists, sepExists_sepConj_left, sepExists_sepConj_right]
-  refine Reaches.exists_left fun pa1 => ?_
-  refine Reaches.exists_left fun sa1 => ?_
-  refine Reaches.exists_left fun ⟨hpa1, hsa1⟩ => ?_
-  exact hk pa1 sa1 hpa1 hsa1
+  exact Reaches.exists_left fun pa1 => Reaches.exists_left fun sa1 =>
+    Reaches.exists_left fun ⟨hpa1, hsa1⟩ => hk pa1 sa1 hpa1 hsa1
+
+theorem open_protoAuth_dropSlots_in {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {pc : BitVec 64} {ctx : SepProp} {rb : MachineRegs} {P R : SepProp}
+    {post : BitVec 64 → SepProp}
+    (m : MallocngIface onExit pl) (ptr : BitVec 64) (a : ProtoAuthenticator)
+    (hperm : P ⊢ ProtoAuthenticatorOwn m.Block ptr .full a ∗ R)
+    (hk : ∀ (capRk : Nat) (bufRk lenRk : BitVec 64) (capMk : Nat) (bufMk lenMk : BitVec 64),
+      ptr.toNat + 24 ≤ 2 ^ 64 → capRk < 2 ^ 63 → bufRk ≠ 0#64 →
+      (ptr + 24#64).toNat + 24 ≤ 2 ^ 64 → capMk < 2 ^ 63 → bufMk ≠ 0#64 →
+      Reaches onExit pc
+        (ctx ∗ regsOwn rb ∗
+          (ptsToU64 ptr .full (BitVec.ofNat 64 capRk) ∗
+            ptsToU64 (ptr + 8#64) .full bufRk ∗ ptsToU64 (ptr + 16#64) .full lenRk ∗
+            (if capRk = 0 then emp else ptsToUninit bufRk capRk ∗ m.Block bufRk capRk) ∗
+            ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 capMk) ∗
+            ptsToU64 (ptr + 32#64) .full bufMk ∗ ptsToU64 (ptr + 40#64) .full lenMk ∗
+            (if capMk = 0 then emp else ptsToUninit bufMk capMk ∗ m.Block bufMk capMk)) ∗
+          R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
+  refine open_protoAuth_in m.Block ptr a hperm fun _ => ?_
+  refine reaches_bupd_in (spqrByteVecOwn_to_dropVecSlot m ptr a.rootKey) (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_bupd_in (spqrByteVecOwn_to_dropVecSlot m (ptr + 24#64) a.macKey) (by sep_frame; exact Entails.rfl) ?_
+  refine open_dropVecSlot_in m ptr (by sep_frame; exact Entails.rfl) fun capRk bufRk lenRk hr24 hr63 hrne _ => ?_
+  refine open_dropVecSlot_in m (ptr + 24#64) (by sep_frame; exact Entails.rfl) fun capMk bufMk lenMk hm24 hm63 hmne _ => ?_
+  rw [show (ptr + 24#64) + 8#64 = ptr + 32#64 by rw [BitVec.add_assoc]; rfl,
+    show (ptr + 24#64) + 16#64 = ptr + 40#64 by rw [BitVec.add_assoc]; rfl]
+  exact jump_join (hk capRk bufRk lenRk capMk bufMk lenMk hr24 hr63 hrne hm24 hm63 hmne) (by sep_perm)
+
+theorem prepare_auth_half_split {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (ptr : BitVec 64) (a : ProtoAuthenticator)
+    (capRk : Nat) (bufRk : BitVec 64) (capMk : Nat) (bufMk : BitVec 64)
+    (ha48 : ptr.toNat + 0x30 ≤ 2 ^ 64)
+    (hr24 : ptr.toNat + 24 ≤ 2 ^ 64) (hr_le : a.rootKey.length ≤ capRk)
+    (hr63 : capRk < 2 ^ 63) (hr_ne : bufRk ≠ 0#64) (hr_bnd : bufRk.toNat + capRk ≤ 2 ^ 64)
+    (hm24 : (ptr + 24#64).toNat + 24 ≤ 2 ^ 64) (hm_le : a.macKey.length ≤ capMk)
+    (hm63 : capMk < 2 ^ 63) (hm_ne : bufMk ≠ 0#64) (hm_bnd : bufMk.toNat + capMk ≤ 2 ^ 64) :
+    (ptsToU64 ptr .full (BitVec.ofNat 64 capRk) ∗ ptsToU64 (ptr + 8#64) .full bufRk ∗
+      ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 a.rootKey.length) ∗
+      (if capRk = 0 then emp
+       else ptsTo bufRk .full a.rootKey ∗
+         ptsToUninit (bufRk + BitVec.ofNat 64 a.rootKey.length) (capRk - a.rootKey.length) ∗
+         m.Block bufRk capRk) ∗
+      ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 capMk) ∗ ptsToU64 ((ptr + 24#64) + 8#64) .full bufMk ∗
+      ptsToU64 ((ptr + 24#64) + 16#64) .full (BitVec.ofNat 64 a.macKey.length) ∗
+      (if capMk = 0 then emp
+       else ptsTo bufMk .full a.macKey ∗
+         ptsToUninit (bufMk + BitVec.ofNat 64 a.macKey.length) (capMk - a.macKey.length) ∗
+         m.Block bufMk capMk)) ⊢
+      ProtoAuthenticatorOwn m.Block ptr dqHalf a ∗
+      (ptsToU64 ptr dqHalf (BitVec.ofNat 64 capRk) ∗ ptsToU64 (ptr + 8#64) dqHalf bufRk ∗
+        ptsToU64 (ptr + 16#64) dqHalf (BitVec.ofNat 64 a.rootKey.length) ∗
+        (if capRk = 0 then emp
+         else ptsTo bufRk dqHalf a.rootKey ∗
+           ptsToUninit (bufRk + BitVec.ofNat 64 a.rootKey.length) (capRk - a.rootKey.length) ∗
+           m.Block bufRk capRk)) ∗
+      (ptsToU64 (ptr + 24#64) dqHalf (BitVec.ofNat 64 capMk) ∗ ptsToU64 ((ptr + 24#64) + 8#64) dqHalf bufMk ∗
+        ptsToU64 ((ptr + 24#64) + 16#64) dqHalf (BitVec.ofNat 64 a.macKey.length) ∗
+        (if capMk = 0 then emp
+         else ptsTo bufMk dqHalf a.macKey ∗
+           ptsToUninit (bufMk + BitVec.ofNat 64 a.macKey.length) (capMk - a.macKey.length) ∗
+           m.Block bufMk capMk)) := by
+  have h1 := split_byteVec_half m ptr a.rootKey capRk bufRk hr24 hr_le hr63 hr_ne hr_bnd
+  have h2 := split_byteVec_half m (ptr + 24#64) a.macKey capMk bufMk hm24 hm_le hm63 hm_ne hm_bnd
+  dsimp only [StatesFromPbBase.BorrowedVecHalf] at h1 h2
+  iStart as [r0 [r1 [r2 [rb [m0 [m1 [m2 mb]]]]]]]
+  iDestruct (h1) with [r0 r1 r2 rb] as [hRkH hRkR]
+  iDestruct (h2) with [m0 m1 m2 mb] as [hMkH hMkR]
+  iSplitL [hRkH hMkH]
+  · unfold ProtoAuthenticatorOwn; iSplitL []; · iPureIntro; exact ha48
+    iFrame!
+  · iFrame!
+
+theorem rejoin_auth_half_reclaim {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (ptr : BitVec 64) (a : ProtoAuthenticator)
+    (capRk : Nat) (bufRk : BitVec 64) (capMk : Nat) (bufMk : BitVec 64)
+    (hr_le : a.rootKey.length ≤ capRk) (hr63 : capRk < 2 ^ 63) (hr_bnd : bufRk.toNat + capRk ≤ 2 ^ 64)
+    (hm_le : a.macKey.length ≤ capMk) (hm63 : capMk < 2 ^ 63) (hm_bnd : bufMk.toNat + capMk ≤ 2 ^ 64) :
+    (ProtoAuthenticatorOwn m.Block ptr dqHalf a ∗
+      (ptsToU64 ptr dqHalf (BitVec.ofNat 64 capRk) ∗ ptsToU64 (ptr + 8#64) dqHalf bufRk ∗
+        ptsToU64 (ptr + 16#64) dqHalf (BitVec.ofNat 64 a.rootKey.length) ∗
+        (if capRk = 0 then emp
+         else ptsTo bufRk dqHalf a.rootKey ∗
+           ptsToUninit (bufRk + BitVec.ofNat 64 a.rootKey.length) (capRk - a.rootKey.length) ∗
+           m.Block bufRk capRk)) ∗
+      (ptsToU64 (ptr + 24#64) dqHalf (BitVec.ofNat 64 capMk) ∗ ptsToU64 ((ptr + 24#64) + 8#64) dqHalf bufMk ∗
+        ptsToU64 ((ptr + 24#64) + 16#64) dqHalf (BitVec.ofNat 64 a.macKey.length) ∗
+        (if capMk = 0 then emp
+         else ptsTo bufMk dqHalf a.macKey ∗
+           ptsToUninit (bufMk + BitVec.ofNat 64 a.macKey.length) (capMk - a.macKey.length) ∗
+           m.Block bufMk capMk))) ⊢
+      |==> ((ptsToU64 ptr .full (BitVec.ofNat 64 capRk) ∗ ptsToU64 (ptr + 8#64) .full bufRk ∗
+          ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 a.rootKey.length) ∗
+          (if capRk = 0 then emp else ptsToUninit bufRk capRk ∗ m.Block bufRk capRk)) ∗
+        (ptsToU64 (ptr + 24#64) .full (BitVec.ofNat 64 capMk) ∗ ptsToU64 ((ptr + 24#64) + 8#64) .full bufMk ∗
+          ptsToU64 ((ptr + 24#64) + 16#64) .full (BitVec.ofNat 64 a.macKey.length) ∗
+          (if capMk = 0 then emp else ptsToUninit bufMk capMk ∗ m.Block bufMk capMk))) := by
+  have h1 := rejoin_byteVec_half_reclaim m ptr a.rootKey capRk bufRk hr_le hr63 hr_bnd
+  have h2 := rejoin_byteVec_half_reclaim m (ptr + 24#64) a.macKey capMk bufMk hm_le hm63 hm_bnd
+  unfold ProtoAuthenticatorOwn
+  iStart as [[%h48 [hRkH hMkH]] [hRkR hMkR]]
+  iMod (h1) with [hRkH hRkR] as hRk
+  iMod (h2) with [hMkH hMkR] as hMk
+  iModIntro; iFrame!
 
 theorem forget_optNiche_none (ptr w : BitVec 64) (tail : List (BitVec 8)) (sz : Nat)
     (hsz : sz ≤ 2 ^ 64) (heq : 8 + tail.length = sz) :
@@ -416,12 +520,9 @@ theorem forget_merge_u64_in {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (hk : Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base (m + 8) ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ P) post := by
   refine reaches_bupd_in
-    (Entails.trans
-      (sepConj_mono_right (ptsToUninit base m) (forget_u64 (base + BitVec.ofNat 64 m) w))
-      (AtomSep.bupd_frame_l (ptsToUninit base m) _))
-    hperm ?_
-  rw [← ptsToUninit_add h]
-  exact hk
+    (Entails.trans (sepConj_mono_right (ptsToUninit base m) (forget_u64 _ w))
+      (bupd_frame_l (ptsToUninit base m) _)) hperm ?_
+  rw [← ptsToUninit_add h]; exact hk
 
 theorem split_ptsTo128 (addr : BitVec 64) (hi lo : BitVec 64) :
     ptsTo addr .full (leBytes128 (hi ++ lo)) =
@@ -443,8 +544,7 @@ theorem merge_4u64 (addr : BitVec 64) (w0 w1 w2 w3 : BitVec 64) :
     (ptsToU64 addr .full w0 ∗ ptsToU64 (addr + 8#64) .full w1 ∗
       ptsToU64 (addr + 16#64) .full w2 ∗ ptsToU64 (addr + 24#64) .full w3) ⊢
       ptsTo addr .full (leBytes128 (w1 ++ w0) ++ leBytes128 (w3 ++ w2)) := by
-  simp only [split_ptsTo256, split_ptsTo128, BitVec.add_assoc]
-  sep_perm
+  simp only [split_ptsTo256, split_ptsTo128, BitVec.add_assoc]; sep_perm
 
 theorem pack_auth_hdrs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (outPtr : BitVec 64) (auth : Authenticator)
@@ -474,8 +574,7 @@ theorem pack_auth_hdrs {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hp_mk := pack_byteVec_hdr m (outPtr + 24#64) auth.macKey capOmk bufOmk
     (add_ofNat_bound ho48 (by decide)) homk_le homk63 homk_ne homk_bnd
   simp only [BitVec.add_assoc] at hp_rk hp_mk
-  unfold AuthenticatorOwn
-  refine pure_sepConj_intro_left ho48 ?_
+  unfold AuthenticatorOwn; refine pure_sepConj_intro_left ho48 ?_
   sep_rw [hp_rk]; sep_rw [hp_mk]; sep_perm
 
 theorem reclaim_ite_buf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -488,5 +587,14 @@ theorem reclaim_ite_buf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   by_cases hc : cap = 0
   · simp only [hc, ↓reduceIte]; exact bupd_intro _
   · simp only [hc, ↓reduceIte]; exact m.reclaim_vec_prefix hle hcap
+
+theorem finish_budget_post {P : SepProp} {pa sa paLo saLo : Nat}
+    {Q : Nat → Nat → SepProp} (hpa : paLo ≤ pa) (hsa : saLo ≤ sa) (hPQ : P ⊢ Q pa sa) :
+    P ⊢ ∃ₛ physAfter slotsAfter : Nat,
+      ⌜paLo ≤ physAfter ∧ saLo ≤ slotsAfter⌝ ∗ Q physAfter slotsAfter := by
+  iStart as hP
+  iExists pa; iExists sa
+  iSplitL []; · iPureIntro; exact ⟨hpa, hsa⟩
+  iApply (hPQ); iExact hP
 
 end LibsignalBinary.Proofs.Spqr.StatesFromPbUtil

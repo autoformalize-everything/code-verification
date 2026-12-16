@@ -12,7 +12,7 @@ module
 public import ProofLib.BV.BvSmtLeaves
 public meta import Lean
 public meta import ProofLib.BV.BvSmtLeaves
-meta import ProofLib.BV.Flags
+meta import ProofLib.BV.FlagsCore
 
 /-!
 # Proof-Producing BitVector SMT Tactic (`ProofLib.BV.BvSmt`)
@@ -59,7 +59,26 @@ register_option proofLib.bv.smtMaxConflicts : Nat := {
   descr := "Maximum CDCL conflicts allowed in `bv-smt` before returning `unknown`."
 }
 
-/-- Locate the `bv-smt` executable (respecting `proofLib.bv.smtPath` and `LEAN_BV_SMT`). -/
+/-- Default candidate locations searched by `findBvSmt` when neither `proofLib.bv.smtPath` nor
+    `LEAN_BV_SMT` / `BV_SMT` overrides the binary path. Includes submodule paths
+    (`arm64-semantics/...`) for downstream repositories. -/
+def bvSmtCandidatePaths : Array System.FilePath := #[
+  ".lake/build/bin/bv-smt",
+  "tools/target/release/bv-smt",
+  "tools/target/debug/bv-smt",
+  "arm64-semantics/.lake/build/bin/bv-smt",
+  "arm64-semantics/tools/target/release/bv-smt",
+  "arm64-semantics/tools/target/debug/bv-smt",
+  "../.lake/build/bin/bv-smt",
+  "../../.lake/build/bin/bv-smt"
+]
+
+/-- Process-wide cache of the auto-discovered `bv-smt` binary path (bypassed whenever
+    `proofLib.bv.smtPath`, `LEAN_BV_SMT`, or `BV_SMT` is configured). -/
+initialize bvSmtPathCache : IO.Ref (Option System.FilePath) ← IO.mkRef none
+
+/-- Locate the `bv-smt` executable (respecting `proofLib.bv.smtPath`, `LEAN_BV_SMT`, and `BV_SMT`,
+    and caching the resolved default path across calls in `bvSmtPathCache`). -/
 def findBvSmt : CoreM System.FilePath := do
   let explicit := proofLib.bv.smtPath.get (← getOptions)
   if !explicit.isEmpty then
@@ -67,27 +86,26 @@ def findBvSmt : CoreM System.FilePath := do
     if ← p.pathExists then
       return p
     throwError "bv_smt: configured `proofLib.bv.smtPath` does not exist: `{explicit}`"
-  if let some envPath ← IO.getEnv "LEAN_BV_SMT" then
-    if !envPath.isEmpty then
-      let p : System.FilePath := envPath
-      if ← p.pathExists then
-        return p
-  let candidates : Array System.FilePath := #[
-    ".lake/build/bin/bv-smt",
-    "tools/target/release/bv-smt",
-    "tools/target/debug/bv-smt",
-    "../.lake/build/bin/bv-smt",
-    "../../.lake/build/bin/bv-smt"
-  ]
-  for c in candidates do
+  for envVar in #["LEAN_BV_SMT", "BV_SMT"] do
+    if let some envPath ← IO.getEnv envVar then
+      if !envPath.isEmpty then
+        let p : System.FilePath := envPath
+        if ← p.pathExists then
+          return p
+  if let some cached ← bvSmtPathCache.get then
+    return cached
+  for c in bvSmtCandidatePaths do
     if ← c.pathExists then
+      bvSmtPathCache.set (some c)
       return c
   -- Fallback: check `bv-smt` on PATH.
   let probe ← IO.Process.output { cmd := "which", args := #["bv-smt"] }
   if probe.exitCode == 0 then
     let trimmed := probe.stdout.trimAscii.toString
     if !trimmed.isEmpty then
-      return trimmed
+      let p : System.FilePath := trimmed
+      bvSmtPathCache.set (some p)
+      return p
   throwError "bv_smt: could not find `bv-smt` binary (build via `cargo build --release --manifest-path tools/Cargo.toml --bin bv-smt` or set `proofLib.bv.smtPath`)"
 
 /-- Run `bv-smt --proof --proof-format json` on `smtScript` via stdin/stdout. -/
@@ -568,17 +586,17 @@ private def isFlagTriggerConst (nm : Name) : Bool :=
   nm == ``AtomSep.AddWithCarry || nm == ``AtomSep.addPState || nm == ``AtomSep.subPState ||
   nm == ``AtomSep.logicalPState || nm == ``AtomSep.adcPState || nm == ``AtomSep.sbcPState ||
   nm == ``AtomSep.adcVal || nm == ``AtomSep.sbcVal ||
-  nm == ``Arm64.AddWithCarry64 || nm == ``Arm64.AddWithCarry32 ||
-  nm == ``Arm64.ConditionHolds || nm == ``Arm64.PState ||
-  nm == ``Arm64.PState.n || nm == ``Arm64.PState.z ||
-  nm == ``Arm64.PState.c || nm == ``Arm64.PState.v ||
-  nm == ``Arm64.PState.zero || nm == ``Arm64.PState.ofBits4
+  nm == ``AsmCore.AddWithCarry64 || nm == ``AsmCore.AddWithCarry32 ||
+  nm == ``AsmCore.ConditionHolds || nm == ``AsmCore.PState ||
+  nm == ``AsmCore.PState.n || nm == ``AsmCore.PState.z ||
+  nm == ``AsmCore.PState.c || nm == ``AsmCore.PState.v ||
+  nm == ``AsmCore.PState.zero || nm == ``AsmCore.PState.ofBits4
 
 private def exprHasFlags (e : Expr) : Bool :=
   (e.find? fun sub =>
     match sub with
     | .const nm _ => isFlagTriggerConst nm
-    | .proj structNm _ _ => structNm == ``Arm64.PState
+    | .proj structNm _ _ => structNm == ``AsmCore.PState
     | _ => false).isSome
 
 private def goalHasFlags (g : MVarId) : MetaM Bool := g.withContext do
@@ -662,11 +680,11 @@ private def flagBoolSimpLemmas : Array Name := #[
 ]
 
 private def flagUnfoldDefs : Array Name := #[
-  ``Arm64.ConditionHolds,
+  ``AsmCore.ConditionHolds,
   ``AtomSep.addPState, ``AtomSep.subPState, ``AtomSep.adcPState, ``AtomSep.sbcPState,
   ``AtomSep.logicalPState, ``AtomSep.adcVal, ``AtomSep.sbcVal,
-  ``AtomSep.AddWithCarry, ``Arm64.AddWithCarry64, ``Arm64.AddWithCarry32,
-  ``Arm64.PState.zero, ``Arm64.PState.ofBits4
+  ``AtomSep.AddWithCarry, ``AsmCore.AddWithCarry64, ``AsmCore.AddWithCarry32,
+  ``AsmCore.PState.zero, ``AsmCore.PState.ofBits4
 ]
 
 private def runBoundedSimpAll (g : MVarId) (lemmas : Array Name) (unfolds : Array Name := #[])
@@ -702,11 +720,11 @@ private def preNormalizeFlags (g : MVarId) : MetaM (Option MVarId) := do
     return some g
   -- Pass 2: unfold `ConditionHolds` to `.n`/`.z`/`.c`/`.v` and re-apply semantic flag lemmas.
   let some g ← runBoundedSimpAll g (flagStage1Lemmas ++ flagBoolSimpLemmas)
-    #[``Arm64.ConditionHolds] 12000 | return none
+    #[``AsmCore.ConditionHolds] 12000 | return none
   if !(← goalHasFlags g) then
     return some g
   -- Pass 3: unfold remaining `AddWithCarry*` / `*PState` into pure `BitVec` / `Bool` expressions.
-  runBoundedSimpAll g (flagBoolSimpLemmas ++ #[``Arm64.PState.ext_iff]) flagUnfoldDefs 20000
+  runBoundedSimpAll g (flagBoolSimpLemmas ++ #[``AsmCore.PState.ext_iff]) flagUnfoldDefs 20000
 
 /-! ## 6. Top-Level `bv_smt` Tactic -/
 

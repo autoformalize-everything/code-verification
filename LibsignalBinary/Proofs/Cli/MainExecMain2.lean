@@ -49,6 +49,7 @@ open AtomSep (SepProp SepPersistent Entails AbiSpec AbiCallOk CodeAtomLoaded Mac
   sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepExists_elim sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap openatCap_intro)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliCallVal)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainDataCtx CliMainDataCtxPart2 CliMainCoreLoadedCtx)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore)
@@ -473,10 +474,10 @@ theorem reaches_forget_coins24 {onExit : ProcessOutcome → Prop} {pc : BitVec 6
       sretPtr.toNat + 24 ≤ 2 ^ 64 ∧ pathPtr.toNat + 5 ≤ 2 ^ 64 ∧
       entries (normalizePath (cStringOfBytes coinsPathBytes)) = rawCoins?.map FsEntry.file ∧
       IO_CALL_PHYS ≤ physAvail ∧ IO_CALL_SLOTS ≤ slotsAvail⌝ ∗
-    ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗ m.Heap physAvail slotsAvail
+    ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗ m.Heap physAvail slotsAvail
   post := fun _ _ =>
     let coinsBs := rawCoins?.getD []
-    fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗
+    openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗
     if coinsBs.length ≤ FILE_CAP then
       ∃ₛ (cap : Nat) (ptr : BitVec 64) (pa1 sa1 : Nat),
         ⌜cap ≤ FILE_CAP ∧ physAvail - IO_CALL_PHYS ≤ pa1 ∧ slotsAvail - IO_CALL_SLOTS ≤ sa1⌝ ∗
@@ -501,7 +502,7 @@ theorem read_file_coins_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         entries (normalizePath (cStringOfBytes coinsPathBytes)) = rawCoins?.map FsEntry.file ∧
         IO_CALL_PHYS ≤ physAvail ∧ IO_CALL_SLOTS ≤ slotsAvail⌝ ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp (8432 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)) ∗
-        ptsToUninit sretPtr 24 ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗ m.Heap physAvail slotsAvail))
+        ptsToUninit sretPtr 24 ∗ openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗ m.Heap physAvail slotsAvail))
     (by sep_perm) (Reaches.pure_left fun ⟨hx8, hx0, hx1, hsnz, hsal, hs24, hpb, hent, hp, hs⟩ => ?_)
   have hrel : ValidRelFilePath (cStringOfBytes coinsPathBytes) := ⟨rfl, rfl, rfl, rfl, rfl⟩
   cases rawCoins? with
@@ -521,7 +522,7 @@ theorem read_file_coins_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       (Reaches.mono_post (fun _ => sepConj_mono_right _ (AtomSep.sepExists_mono fun _ =>
         sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))) hmiss)
     simp only [Option.getD_none, List.length_nil, Nat.zero_le, ↓reduceIte]
-    refine Entails.trans (by sep_perm : _ ⊢ fdCredit 1 ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗
+    refine Entails.trans (by sep_perm : _ ⊢ openatCap ∗ fsEntries dqFs entries ∗ ptsTo pathPtr .discarded coinsPathBytes ∗
       (ptsToU64 sretPtr .full 0#64 ∗ ptsToU64 (sretPtr + 8#64) .full 1#64 ∗ ptsToU64 (sretPtr + 16#64) .full 0#64 ∗
         (VerifiedLibraries.MuslRust.ErrnoOwn ∗ m.HeapCore physAvail slotsAvail))) ?_
     rw [← m.heap_eq_errno_sep physAvail slotsAvail]
@@ -642,7 +643,7 @@ theorem step_568_send_recv {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hsp : rb.sp = rb0.sp - 1248#64) (h19 : rb.x19 = cstrBufPtr) (h22 : rb.x22 = namePtr)
     (h24 : rb.x24 = BitVec.ofNat 64 pairsLen) (h25 : rb.x25 = x25Val)
     (h28 : rb.x28 = 0#64) (h29 : rb.x29 = rb0.sp - 96#64) (hsimd : MainSimdPreserved rb0 rb)
-    (hk : ∀ (rb5c8 : MachineRegs) (inPtr : BitVec 64) (pa1 sa1 : Nat) (stdinBuf stdinRem : SepProp),
+    (hk : ∀ (rb5c8 : MachineRegs) (inPtr : BitVec 64) (pa1 sa1 : Nat) (stdinBuf : SepProp),
       pa0 - IO_CALL_PHYS ≤ pa1 → sa0 - IO_CALL_SLOTS ≤ sa1 →
       rb5c8.sp = rb0.sp - 1248#64 → rb5c8.x19 = cstrBufPtr → rb5c8.x20 = tag →
       rb5c8.x22 = namePtr → rb5c8.x24 = BitVec.ofNat 64 pairsLen → rb5c8.x25 = x25Val →
@@ -659,8 +660,8 @@ theorem step_568_send_recv {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           ptsTo ((rb0.sp - 1248#64) + 0x50#64) .full (leBytes64 inPtr) ∗
           ptsTo ((rb0.sp - 1248#64) + 0x58#64) .full (leBytes64 (BitVec.ofNat 64 nameCap)) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x60#64) 344 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1d0#64) 688 ∗
-          VecHeapOwn m.Block nameCap namePtr peerName ∗ stdinBuf ∗ stdinRem ∗
-          fdCredit 1 ∗ fsEntries .full entries ∗ rest ∗
+          VecHeapOwn m.Block nameCap namePtr peerName ∗ stdinBuf ∗
+          openatCap ∗ fsEntries .full entries ∗ rest ∗
           CoinsSretPost m ((rb0.sp - 1248#64) + 0x1b8#64) rawCoins? pa1 sa1) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x568#64)
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
@@ -726,11 +727,12 @@ theorem step_568_send_recv {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       refine reaches_add_ro hcoins1 hcoins.2 fun hcp_bnd => ?_
       have hp1 : IO_CALL_PHYS ≤ pa1 := by omega
       have hs1 : IO_CALL_SLOTS ≤ sa1 := by omega
+      refine Reaches.mono_pre (by sep_rw [openatCap_intro []]; sep_perm) ?_
       sym_call (AbiCallOk.mono_ctx hctx_c (read_file_coins_sym_ok m (spF + 0x1b8#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_97Atom.id) .full entries rawCoins? pa1 sa1 deps.placement.io hio_ctx deps.mallocCtx))
       have hsm_rf := mainSimdPreserved_step hsm_rs hcs; clear hcs
       refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb5c8 hrb5c8 => ?_
-      exact reaches_perm (hk rb5c8 inPtr pa1 sa1 (RustVecU8Buf m.Block inCap inPtr origStdin) (stdinStream [])
+      exact reaches_perm (hk rb5c8 inPtr pa1 sa1 (RustVecU8Buf m.Block inCap inPtr origStdin)
         hpa1 hsa1 (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8])
         (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]; exact hsm_rf)
         (by simp only [decide_eq_true hcap_in, ↓reduceIte]; exact ⟨inCap, hinc_le, by rw [hrb5c8], by rw [hrb5c8], rfl⟩))
@@ -758,11 +760,12 @@ theorem step_568_send_recv {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       refine reaches_add_ro hcoins1 hcoins.2 fun hcp_bnd => ?_
       have hp1 : IO_CALL_PHYS ≤ pa1 := by omega
       have hs1 : IO_CALL_SLOTS ≤ sa1 := by omega
+      refine Reaches.mono_pre (by sep_rw [openatCap_intro remStdin]; sep_perm) ?_
       sym_call (AbiCallOk.mono_ctx hctx_c (read_file_coins_sym_ok m (spF + 0x1b8#64)
         (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_97Atom.id) .full entries rawCoins? pa1 sa1 deps.placement.io hio_ctx deps.mallocCtx))
       have hsm_rf := mainSimdPreserved_step hsm_rs hcs; clear hcs
       refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb5c8 hrb5c8 => ?_
-      exact reaches_perm (hk rb5c8 w68 pa1 sa1 emp (stdinStream remStdin)
+      exact reaches_perm (hk rb5c8 w68 pa1 sa1 emp
         hpa1 hsa1 (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8])
         (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]) (by rw [hrb5c8]; exact hsm_rf)
         (by simp [decide_eq_false hcap_in, hrb5c8]))

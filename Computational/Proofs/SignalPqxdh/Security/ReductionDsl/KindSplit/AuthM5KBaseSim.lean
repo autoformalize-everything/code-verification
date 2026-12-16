@@ -696,6 +696,13 @@ private theorem cacheStepAtMostOne_roCache_map {l l' : List (Bytes × DRKey)}
     simp only [List.find?_map, Function.comp_def, Prod.map, id_eq, Option.isNone_map]
     exact hNone
 
+private theorem eval_bind_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {τ₁ τ₂ : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ τ₁) (e : Expr pqAtomicOps (τ₁ :: Γ) τ₂) (ρ : Env Γ)
+    {β : Type} (k : τ₂.denote → OracleComp T β) :
+    ((c.bind (.ret e)).eval ρ >>= k) = (c.eval ρ >>= fun q => k (e.eval (.cons q ρ))) := by
+  simp only [Comp.eval, bind_assoc, pure_bind]
+
 /-- Direct coupled step simulation for `roM5ShadowArmC` against `evalHkdfRoPure` over ANY
     atomic interface `A` with `A.fwdU = I.fwdU` (`aiAuthPrim`, `aiPrfMk`, `aiPrfHmac`). -/
 theorem roM5ShadowArmC_sim_bind {ι : Type} {T : OracleSpec ι}
@@ -740,11 +747,11 @@ theorem roM5ShadowArmC_sim_bind {ι : Type} {T : OracleSpec ι}
         (.cons (ms, sec) ρ) (.nil : Env [])
         hInv.ro_shadow.both_valid.ro_valid hInv.ro_shadow.ro_nodup hCapStep
         (by rw [m5RoCacheE_eval]; rfl) rfl rfl
-    simp only [Comp.eval, bind_assoc, pure_bind]
+    rw [eval_bind_ret]
+    generalize (roShadowStepC A cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)).eval
+      (.cons (ms, sec) ρ) = step at hStepMap hStepSup ⊢
     have hMapEq :
-        Prod.map id Prod.fst <$>
-          (roShadowStepC A cap (m5RoCacheE (.fst (.fst .v0))) (.fst (.snd (.fst .v0))) (.snd .v0)).eval
-            (.cons (ms, sec) ρ) =
+        Prod.map id Prod.fst <$> step =
         Prod.map drKeyToVal (List.map (Prod.map id drKeyToVal)) <$>
           I.liftP (evalHkdfRoPure mst.hyb.base.roCache sec) := by
       rw [hStepMap, hRoList, List.find?_map]
@@ -890,11 +897,11 @@ theorem roRootM5ShadowArmC_sim_bind {ι : Type} {T : OracleSpec ι}
         (.cons (ms, (rk, dh)) ρ) (.nil : Env []) (fun _ => (.nil : Env []))
         hInv.ro_shadow.both_valid.root_valid hInv.ro_shadow.root_nodup hCapStep
         (by rw [m5RootRoCacheE_eval]; rfl) rfl rfl
-    simp only [Comp.eval, bind_assoc, pure_bind]
+    rw [eval_bind_ret]
+    generalize (roRootShadowStepC A cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)).eval
+      (.cons (ms, (rk, dh)) ρ) = step at hStepMap hStepSup ⊢
     have hMapEq :
-        Prod.map id Prod.fst <$>
-          (roRootShadowStepC A cap (m5RootRoCacheE (.fst (.fst .v0))) (.snd (.snd (.fst .v0))) (.snd .v0)).eval
-            (.cons (ms, (rk, dh)) ρ) =
+        Prod.map id Prod.fst <$> step =
         id <$> I.liftP (evalRootKdfRoPure mst.hyb.base.rootRoCache rk dh) := by
       rw [hStepMap, hRtList, id_map]
       unfold evalRootKdfRoPure

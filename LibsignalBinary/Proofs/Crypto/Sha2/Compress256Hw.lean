@@ -15,6 +15,7 @@ public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Defs
 public import LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwBase
+import LibsignalBinary.Proofs.Crypto.Sha2.HaclPure
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
 
@@ -36,7 +37,7 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress256Hw
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
-  SepProp SepPersistent Dfrac MachineRegs SimdRegs CalleeSavedPreserved AbiSpec AbiCallOk
+  SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   Reaches regsOwn ptsTo Entails
   ptsTo_append ptsTo_length_le sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_right pers_dup
@@ -52,6 +53,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math (
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Defs (
   packSha256State128 shaStateBytes
 )
+open LibsignalBinary.Proofs.Crypto.Sha2.HaclPure (chunks64_of_length_lt)
 open LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwBase (
   Sha2Cst16Loaded Sha2Cst16PtsTo sha2Cst16Loaded_ptsTo shaStateBytes_ptsTo_pair
   HwSavedRegs HwSavedInv hw_one_block
@@ -60,10 +62,6 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwBase (
 export LibsignalBinary.Proofs.Crypto.Sha2.Compress256HwBase (Sha2Cst16Loaded)
 
 /-! ## 1. Pure `chunks64` & Loop-Condition Lemmas -/
-
-private theorem chunks64_nil_of_lt {bs : List (BitVec 8)} (h : bs.length < 64) :
-    chunks64 bs = [] := by
-  unfold chunks64; rw [Nat.div_eq_zero_iff.mpr (Or.inr h)]; rfl
 
 private theorem chunks64_cons_of_len {bs : List (BitVec 8)} {k : Nat}
     (h : bs.length = 64 * (k + 1)) :
@@ -86,17 +84,13 @@ private theorem lsl6_ofNat (n : Nat) :
 private theorem ofNat_succ_beq_zero_false {m : Nat} (hb : 64 * (m + 1) ≤ 2 ^ 64) :
     (BitVec.ofNat 64 (m + 1) == 0#64) = false := by
   apply beq_false_of_ne; intro heq
-  have ht := congrArg BitVec.toNat heq
-  simp only [BitVec.toNat_ofNat] at ht
-  omega
+  have ht := congrArg BitVec.toNat heq; simp only [BitVec.toNat_ofNat] at ht; omega
 
 private theorem add64_ne_end_of_rem (p : BitVec 64) {r : Nat} (hb : 64 * (r + 2) ≤ 2 ^ 64) :
     ((p + 64#64) != (p + BitVec.ofNat 64 (64 * (r + 2)))) = true := by
   rw [bne_iff_ne]; intro heq
-  have hp := p.isLt
-  have ht := congrArg BitVec.toNat heq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at ht
-  omega
+  have hp := p.isLt; have ht := congrArg BitVec.toNat heq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at ht; omega
 
 /-! ## 2. Multi-Block Hardware Loop (`0x94..0x224`) -/
 
@@ -128,59 +122,47 @@ private theorem hw_block_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     have h64 : curBytes.length = 64 := by omega
     have hchunks : chunks64 curBytes = [curBytes] := by
       rw [chunks64_cons_of_len hlen, List.take_of_length_le (by omega),
-          chunks64_nil_of_lt (by rw [List.length_drop]; omega)]
+          chunks64_of_length_lt (by rw [List.length_drop]; omega)]
     refine hw_one_block hinv h64 hx1 hv1 hv0 fun rb' hinv' _hx1' hps' hv1' hv0' => ?_
-    have hrb' : rb' = { rb' with pstate := AtomSep.subPState (bPtr + 64#64) (bPtr + 64#64) } := by
-      cases rb'; dsimp only at hps'; subst hps'; rfl
-    rw [hrb']
+    rw [show rb' = { rb' with pstate := AtomSep.subPState (bPtr + 64#64) (bPtr + 64#64) } by
+      rw [← hps']]
     sym_branch hbr
     sym_bind_regs rbBr
-    have hk := hpost rbBr
+    have hk := hpost rbBr ⟨hinv'.cs.trans {}, hinv'.x30, hinv'.x0, hinv'.x8, hinv'.ks⟩
     rw [hchunks, List.foldl_cons, List.foldl_nil] at hk
-    refine Reaches.mono_pre ?_ (hk ?_ hv1' hv0')
-    · sep_perm
-    · exact ⟨hinv'.cs.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl⟩, hinv'.x30, hinv'.x0, hinv'.x8, hinv'.ks⟩
+    exact Reaches.mono_pre (by sep_perm) (hk hv1' hv0')
   | rem + 1, bPtr, curBytes, curSt, rb, R, post, hlen, hbnd, hinv, hx1, hv1, hv0, hpost => by
     have h64_take : (curBytes.take 64).length = 64 := List.length_take_of_le (by omega)
     have hsplit : ptsTo bPtr dqBlk curBytes =
         (ptsTo bPtr dqBlk (curBytes.take 64) ∗ ptsTo (bPtr + 64#64) dqBlk (curBytes.drop 64)) := by
       conv_lhs => rw [← List.take_append_drop 64 curBytes]
       rw [ptsTo_append (by rw [h64_take, List.length_drop]; omega), h64_take]
-    refine Reaches.mono_pre ?_
+    refine Reaches.mono_pre (by rw [hsplit]; sep_perm)
       (hw_one_block (dqBlk := dqBlk) (blk := curBytes.take 64)
         (R := ptsTo (bPtr + 64#64) dqBlk (curBytes.drop 64) ∗ R)
         hinv h64_take hx1 hv1 hv0
         fun rb1 hinv1 hx1_1 hps1 hv1_1 hv0_1 => ?_)
-    · rw [hsplit]; sep_perm
-    · have hrb1 : rb1 = { rb1 with
-          pstate := AtomSep.subPState (bPtr + 64#64) (bPtr + BitVec.ofNat 64 (64 * (rem + 2))) } := by
-        cases rb1; dsimp only at hps1; subst hps1; rfl
-      rw [hrb1]
-      sym_branch hbr
-      · sym_bind_regs rbBr
-        have hend_eq : bPtr + BitVec.ofNat 64 (64 * (rem + 2)) =
-            (bPtr + 64#64) + BitVec.ofNat 64 (64 * (rem + 1)) := by
-          rw [AtomSep.atomAddr_add_off_add, show 64 + 64 * (rem + 1) = 64 * (rem + 2) by omega]
-        have hinv1' : HwSavedInv rbSave rbBr
-            statePtr ((bPtr + 64#64) + BitVec.ofNat 64 (64 * (rem + 1))) :=
-          ⟨hinv1.cs.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            rfl, rfl, rfl, rfl, rfl⟩, hinv1.x30, hinv1.x0, hinv1.x8.trans hend_eq, hinv1.ks⟩
-        refine Reaches.mono_pre ?_
-          (hw_block_loop (onExit := onExit) (pl := pl) dqBlk rem (bPtr + 64#64) (curBytes.drop 64)
-            (sha256CompressState curSt (curBytes.take 64)) rbBr
-            (ptsTo bPtr dqBlk (curBytes.take 64) ∗ R) post
-            (by rw [List.length_drop]; omega) (by omega) hinv1' hx1_1 hv1_1 hv0_1 ?_)
-        · sep_perm
-        · intro rbEnd hinvE hv1E hv0E
-          have hchunks := chunks64_cons_of_len hlen
-          have hk := hpost rbEnd ⟨hinvE.cs, hinvE.x30, hinvE.x0, hinvE.x8.trans hend_eq.symm, hinvE.ks⟩
-          rw [hchunks, List.foldl_cons] at hk
-          refine Reaches.mono_pre ?_ (hk hv1E hv0E)
-          rw [hsplit]; sep_perm
-      · exfalso
-        have htrue := add64_ne_end_of_rem bPtr hbnd
-        rw [htrue] at hbr; cases hbr
+    rw [show rb1 = { rb1 with
+        pstate := AtomSep.subPState (bPtr + 64#64) (bPtr + BitVec.ofNat 64 (64 * (rem + 2))) } by
+      rw [← hps1]]
+    sym_branch hbr
+    · sym_bind_regs rbBr
+      have hend_eq : bPtr + BitVec.ofNat 64 (64 * (rem + 2)) =
+          (bPtr + 64#64) + BitVec.ofNat 64 (64 * (rem + 1)) := by
+        rw [AtomSep.atomAddr_add_off_add, show 64 + 64 * (rem + 1) = 64 * (rem + 2) by omega]
+      have hinv1' : HwSavedInv rbSave rbBr
+          statePtr ((bPtr + 64#64) + BitVec.ofNat 64 (64 * (rem + 1))) :=
+        ⟨hinv1.cs.trans {}, hinv1.x30, hinv1.x0, hinv1.x8.trans hend_eq, hinv1.ks⟩
+      refine Reaches.mono_pre (by sep_perm)
+        (hw_block_loop (onExit := onExit) (pl := pl) dqBlk rem (bPtr + 64#64) (curBytes.drop 64)
+          (sha256CompressState curSt (curBytes.take 64)) rbBr
+          (ptsTo bPtr dqBlk (curBytes.take 64) ∗ R) post
+          (by rw [List.length_drop]; omega) (by omega) hinv1' hx1_1 hv1_1 hv0_1 ?_)
+      intro rbEnd hinvE hv1E hv0E
+      have hk := hpost rbEnd ⟨hinvE.cs, hinvE.x30, hinvE.x0, hinvE.x8.trans hend_eq.symm, hinvE.ks⟩
+      rw [chunks64_cons_of_len hlen, List.foldl_cons] at hk
+      exact Reaches.mono_pre (by rw [hsplit]; sep_perm) (hk hv1E hv0E)
+    · exfalso; rw [add64_ne_end_of_rem bPtr hbnd] at hbr; cases hbr
 
 /-! ## 3. `AbiSpec` & Top-Level `aarch64_sha2_compress_atom_ok` -/
 
@@ -198,25 +180,6 @@ private theorem hw_block_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (shaStateBytes ((chunks64 blocksBytes).foldl sha256CompressState initState)) ∗
     ptsTo blocksPtr dqBlk blocksBytes
 
-private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C : SepProp} {φ : Prop} {R : SepProp} {post : BitVec 64 → SepProp}
-    (h : φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) post := by
-  have hp : (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) = (⌜φ⌝ ∗ (A ∗ B ∗ C ∗ R)) := by sep_perm
-  rw [hp]; exact Reaches.pure_left h
-
-private theorem with_ptsTo_len {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C D : SepProp} {ptr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {post : BitVec 64 → SepProp}
-    (hk : bs.length ≤ 2 ^ 64 → Reaches onExit pc (A ∗ B ∗ C ∗ (D ∗ ptsTo ptr dq bs)) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ (D ∗ ptsTo ptr dq bs)) post := by
-  refine Reaches.assert_pure ?_ hk
-  exact Entails.trans (sepConj_elim_right _ _)
-    (Entails.trans (sepConj_elim_right _ _)
-      (Entails.trans (sepConj_elim_right _ _)
-        (Entails.trans (sepConj_elim_right _ _) (ptsTo_length_le ptr dq bs))))
-
-set_option maxHeartbeats 400000 in
 /-- `rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom` satisfies
 `aarch64Sha2CompressSpec` (`0-sorry`). -/
 theorem aarch64_sha2_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -228,51 +191,50 @@ theorem aarch64_sha2_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit
       (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom.id) ctx
       (aarch64Sha2CompressSpec statePtr blocksPtr dqBlk initState blocksBytes nBlocks) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb0 _hsp0
+  apply AbiCallOk.of_exact_stack; intro rb0 _hsp0
   dsimp only [aarch64Sha2CompressSpec]
-  refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hblk_len⟩ => ?_
-  refine with_ptsTo_len fun hbnd_raw => ?_
+  have hpure : ∀ {A B C R : SepProp} {φ : Prop} {pc post},
+      (φ → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) →
+      Reaches onExit pc (A ∗ B ∗ C ∗ (⌜φ⌝ ∗ R)) post := fun h =>
+    Reaches.mono_pre (by sep_perm) (Reaches.pure_left h)
+  refine hpure fun ⟨hx0, hx1, hx2, hblk_len⟩ => ?_
+  refine Reaches.assert_pure
+    (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
+      (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
+        (ptsTo_length_le blocksPtr dqBlk blocksBytes))))) fun hbnd_raw => ?_
   have hbnd : 64 * nBlocks ≤ 2 ^ 64 := by omega
   have hctx_dup : ctx ⊢
       ctx ∗ CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom pl ∗
       Sha2Cst16PtsTo pl :=
     Entails.trans (Entails.of_eq (pers_dup ctx))
-      (sepConj_mono_right _
-        (Entails.trans (Entails.of_eq (pers_dup ctx))
-          (sepConj_mono hcode (Entails.trans hcst (sha2Cst16Loaded_ptsTo pl)))))
+      (sepConj_mono_right _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+        (sepConj_mono hcode (Entails.trans hcst (sha2Cst16Loaded_ptsTo pl)))))
   cases nBlocks with
   | zero =>
-    have hrb0 : rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := 0#64 } := by
-      cases rb0; dsimp only at hx0 hx1 hx2; subst hx0 hx1 hx2; rfl
-    have hchunks : chunks64 blocksBytes = [] := chunks64_nil_of_lt (by omega)
-    rw [hrb0, hchunks, List.foldl_nil, shaStateBytes_ptsTo_pair statePtr .full initState]
+    rw [show rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := 0#64 } by rw [← hx0, ← hx1, ← hx2],
+        chunks64_of_length_lt (by omega), List.foldl_nil, shaStateBytes_ptsTo_pair statePtr .full initState]
     refine Reaches.mono_pre (sepConj_mono_left _ hctx_dup) ?_
-    sym_steps
-    sym_ret
+    sym_steps; sym_ret
   | succ m =>
-    have hrb0 : rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } := by
-      cases rb0; dsimp only at hx0 hx1 hx2; subst hx0 hx1 hx2; rfl
-    rw [hrb0, shaStateBytes_ptsTo_pair statePtr .full initState,
+    rw [show rb0 = { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } by
+          rw [← hx0, ← hx1, ← hx2],
+        shaStateBytes_ptsTo_pair statePtr .full initState,
         shaStateBytes_ptsTo_pair statePtr .full
           ((chunks64 blocksBytes).foldl sha256CompressState initState)]
     refine Reaches.mono_pre (sepConj_mono_left _ hctx_dup) ?_
     dsimp only [Sha2Cst16PtsTo]
     sym_step
     sym_branch hcbz
-    · exfalso
-      have hf := ofNat_succ_beq_zero_false hbnd
-      rw [hf] at hcbz; cases hcbz
+    · exfalso; rw [ofNat_succ_beq_zero_false hbnd] at hcbz; cases hcbz
     · sym_stack_alloc 32
-      sym_steps to 0x94
+      sym_chunk_steps (chunk := 10) to 0x94
       sym_bind_regs rbLoop0
       have hvEnd : blocksPtr + (BitVec.ofNat 64 (m + 1) <<< 6) =
           blocksPtr + BitVec.ofNat 64 (64 * (m + 1)) := by rw [lsl6_ofNat]
       have hinv0 : HwSavedInv rbLoop0 rbLoop0 statePtr
           (blocksPtr + BitVec.ofNat 64 (64 * (m + 1))) :=
-        ⟨HwSavedRegs.refl _, rfl, rfl, hvEnd,
-         ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-      refine Reaches.mono_pre ?_
+        ⟨HwSavedRegs.refl _, rfl, rfl, hvEnd, rfl⟩
+      refine Reaches.mono_pre (by dsimp only [Sha2Cst16PtsTo]; sep_perm)
         (hw_block_loop (onExit := onExit) (pl := pl) dqBlk m blocksPtr blocksBytes initState rbLoop0
           (ctx ∗ Sha2Cst16PtsTo pl ∗ AtomSep.StackBelow (rb0.sp - 32#64) 0 ∗
            ptsTo (rb0.sp - 32#64) .full (leBytes64 (rb0.simd.v10.truncate 64)) ∗
@@ -282,54 +244,38 @@ theorem aarch64_sha2_compress_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
            AtomSep.ptsToU128 statePtr .full (packSha256State128 initState).1 ∗
            AtomSep.ptsToU128 (statePtr + 16#64) .full (packSha256State128 initState).2)
           _ hblk_len hbnd hinv0 rfl rfl rfl ?_)
-      · dsimp only [Sha2Cst16PtsTo]; sep_perm
-      · intro rbEnd hinvE hv1E hv0E
-        rcases hinvE with ⟨hcsE, hx30E, hx0E, _hx8E, _hksE⟩
-        have hspE : rbEnd.sp = rb0.sp - 32#64 := hcsE.sp.symm
-        have hx19E : rbEnd.x19 = rb0.x19 := hcsE.x19.symm
-        have hx20E : rbEnd.x20 = rb0.x20 := hcsE.x20.symm
-        have hx21E : rbEnd.x21 = rb0.x21 := hcsE.x21.symm
-        have hx22E : rbEnd.x22 = rb0.x22 := hcsE.x22.symm
-        have hx23E : rbEnd.x23 = rb0.x23 := hcsE.x23.symm
-        have hx24E : rbEnd.x24 = rb0.x24 := hcsE.x24.symm
-        have hx25E : rbEnd.x25 = rb0.x25 := hcsE.x25.symm
-        have hx26E : rbEnd.x26 = rb0.x26 := hcsE.x26.symm
-        have hx27E : rbEnd.x27 = rb0.x27 := hcsE.x27.symm
-        have hx28E : rbEnd.x28 = rb0.x28 := hcsE.x28.symm
-        have hx29E : rbEnd.x29 = rb0.x29 := hcsE.x29.symm
-        have hd11E : rbEnd.simd.v11.truncate 64 = rb0.simd.v11.truncate 64 := hcsE.d11.symm
-        have hd12E : rbEnd.simd.v12.truncate 64 = rb0.simd.v12.truncate 64 := hcsE.d12.symm
-        have hd13E : rbEnd.simd.v13.truncate 64 = rb0.simd.v13.truncate 64 := hcsE.d13.symm
-        have hd14E : rbEnd.simd.v14.truncate 64 = rb0.simd.v14.truncate 64 := hcsE.d14.symm
-        have hd15E : rbEnd.simd.v15.truncate 64 = rb0.simd.v15.truncate 64 := hcsE.d15.symm
-        have hrbEnd : rbEnd = { rbEnd with
-            sp := rb0.sp - 32#64, x0 := statePtr, x30 := rb0.x30,
-            x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
-            x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
-            x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29,
-            simd := { rbEnd.simd with
-              v1 := (packSha256State128 ((chunks64 blocksBytes).foldl sha256CompressState initState)).1,
-              v0 := (packSha256State128 ((chunks64 blocksBytes).foldl sha256CompressState initState)).2 } } := by
-          have hx30_0 : rbLoop0.x30 = rb0.x30 := rfl
-          rw [hx30_0] at hx30E
-          cases rbEnd; cases ‹SimdRegs›; dsimp only at *; subst_vars; rfl
-        rw [hrbEnd]
-        sym_steps to 0x230
-        stack_frame join (rb0.sp - 32#64)
-        sym_stack_free
-        sym_step
-        sym_bind_regs rbRet
-        refine Reaches.mono_post ?_ (Reaches.refl onExit rb0.x30 _)
-        intro _
-        refine sepConj_mono_right _ ?_
-        refine Entails.trans ?_ (AtomSep.sepExists_intro _ rbRet)
-        have hd_zext : ∀ v : BitVec 128, ((v.setWidth 64).setWidth 128).setWidth 64 = v.setWidth 64 :=
-          fun v => BitVec.setWidth_setWidth_of_le (v.setWidth 64) (by omega)
-        have hcs_final : CalleeSavedPreserved
-            { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } rbRet := by
-          constructor <;> simp [rbRet, BitVec.truncate_eq_setWidth,
-            hd_zext, hd11E, hd12E, hd13E, hd14E, hd15E]
-        refine AtomSep.pure_sepConj_intro_left hcs_final ?_
-        sep_frame
+      intro rbEnd hinvE hv1E hv0E
+      rcases hinvE with ⟨hcsE, hx30E, hx0E, _hx8E, _hksE⟩
+      let qFin := packSha256State128 ((chunks64 blocksBytes).foldl sha256CompressState initState)
+      have hrbEnd : rbEnd = { rbEnd with
+          sp := rb0.sp - 32#64, x0 := statePtr, x30 := rb0.x30,
+          x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+          x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+          x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29,
+          simd := { rbEnd.simd with v1 := qFin.1, v0 := qFin.2 } } := by
+        change rbEnd = { rbEnd with
+          sp := rbLoop0.sp, x0 := statePtr, x30 := rbLoop0.x30,
+          x19 := rbLoop0.x19, x20 := rbLoop0.x20, x21 := rbLoop0.x21, x22 := rbLoop0.x22,
+          x23 := rbLoop0.x23, x24 := rbLoop0.x24, x25 := rbLoop0.x25, x26 := rbLoop0.x26,
+          x27 := rbLoop0.x27, x28 := rbLoop0.x28, x29 := rbLoop0.x29,
+          simd := { rbEnd.simd with v1 := qFin.1, v0 := qFin.2 } }
+        rw [hcsE.sp, hcsE.x19, hcsE.x20, hcsE.x21, hcsE.x22, hcsE.x23, hcsE.x24, hcsE.x25,
+            hcsE.x26, hcsE.x27, hcsE.x28, hcsE.x29, ← hx0E, ← hx30E, ← hv1E, ← hv0E]
+      rw [hrbEnd]
+      sym_steps to 0x230
+      stack_frame join (rb0.sp - 32#64)
+      sym_stack_free
+      sym_step
+      sym_bind_regs rbRet
+      refine Reaches.mono_post (fun _ => sepConj_mono_right _ (Entails.trans ?_ (AtomSep.sepExists_intro _ rbRet)))
+        (Reaches.refl onExit rb0.x30 _)
+      have hd_zext (v : BitVec 128) : ((v.setWidth 64).setWidth 128).setWidth 64 = v.setWidth 64 :=
+        BitVec.setWidth_setWidth_of_le (v.setWidth 64) (by omega)
+      have hcs_final : CalleeSavedPreserved
+          { rb0 with x0 := statePtr, x1 := blocksPtr, x2 := BitVec.ofNat 64 (m + 1) } rbRet := by
+        constructor <;> simp [rbRet, rbLoop0, BitVec.truncate_eq_setWidth, hd_zext,
+          hcsE.d11.symm, hcsE.d12.symm, hcsE.d13.symm, hcsE.d14.symm, hcsE.d15.symm]
+      refine AtomSep.pure_sepConj_intro_left hcs_final ?_
+      sep_frame
 
 end LibsignalBinary.Proofs.Crypto.Sha2.Compress256Hw

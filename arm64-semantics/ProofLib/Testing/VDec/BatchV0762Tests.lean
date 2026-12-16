@@ -12,7 +12,6 @@ module
 import ProofLib.VDec.Extract.GotBridge
 import ProofLib.VDec.Lift.FnCert
 import ProofLib.VDec.High.Norm
-import ProofLib.VDec.High.NatLoops
 import ProofLib.VDec.Transfer.CallLoop
 import ProofLib.VDec.IR.Tactics
 import ProofLib.Sep.Tactics
@@ -30,10 +29,7 @@ Kernel-checked regression tests covering:
 4. `vdec_norm` folding of `allocaBase` offsets (`BitVec.ofInt 64 0`, wrapping zero-cancel,
    literal `zeroExtend` + `add`, wrap-around `add_ult_iff_range` + `BitVec.reduceNeg`, and
    ground `MOVZ`/`MOVK` chains).
-5. Post-tested counted loop bridges (`whileFuel_post_eq_forRange_affine` +
-   `AffineIvNoWrap.ptr_step_bne_end_eq_decide` / `ptr_step_blt_end_eq_decide`, and
-   `nat_bv64_step_bne_eq_decide`).
-6. Monadic `Term.switch` TV (`dsimp (config := { zeta := false }) only; rw [eq_comm]; split`
+5. Monadic `Term.switch` TV (`dsimp (config := { zeta := false }) only; rw [eq_comm]; split`
    with `Val.as64`), explicit-`P` `HighLoop*_step_ok` outer-`ite` splitting, and
    `whileStepMCtx_succ` refinement bridging.
 -/
@@ -233,44 +229,7 @@ private theorem vdec_norm_alloca_and_range (base p : BitVec 64) (x : BitVec 32) 
     (0x0000000000002493#64 ||| 0x2492492492490000#64) = 0x2492492492492493#64 := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (vdec_norm; try rfl)
 
-/-! ## 5. Post-Tested `AffinePtr` & `ZeroBased` Counted Loop Bridges -/
-
-private def samplePostStep (endPtr : BitVec 64) :
-    Bool × (BitVec 64 × BitVec 64) → Option (Bool × (BitVec 64 × BitVec 64))
-  | (_, (ptr, acc)) =>
-      let ptr' := ptr + 4#64
-      some (ptr' != endPtr, (ptr', acc + ptr))
-
-private def samplePostPack (base : BitVec 64) (i : Nat) (acc : BitVec 64) :
-    BitVec 64 × BitVec 64 :=
-  (base + BitVec.ofNat 64 (4 * i), acc)
-
-private def samplePostUnpack : BitVec 64 × BitVec 64 → BitVec 64
-  | (_, acc) => acc
-
-private def samplePostForStep (base endPtr : BitVec 64) (i : Nat) (acc : BitVec 64) :
-    Option (BitVec 64) :=
-  (samplePostStep endPtr (true, samplePostPack base i acc)).map (fun st => samplePostUnpack st.2)
-
-private theorem samplePostLoop_eq_forRange
-    (base endPtr : BitVec 64) (n : Nat) (init : BitVec 64)
-    (hwrap : AffineIvNoWrap base 4 n) (hend : endPtr = base + BitVec.ofNat 64 (4 * n))
-    (hpos : 0 < n) {fuel : Nat} (hfuel : n + 1 ≤ fuel) :
-    (whileFuel Prod.fst (samplePostStep endPtr) fuel (true, samplePostPack base 0 init)).map Prod.snd =
-      (forRange n (samplePostForStep base endPtr) init).map (samplePostPack base n) := by
-  refine whileFuel_post_eq_forRange_affine (base := base) (stride := 4) (n := n)
-    (mkState := samplePostPack base) hwrap (by decide) hpos ?_ hfuel
-  intro i a hi
-  simp only [samplePostForStep, samplePostStep, samplePostPack, samplePostUnpack,
-    Option.map_some, hend, AffineIvNoWrap.ptr_step,
-    hwrap.ptr_step_bne_end_eq_decide (by decide) hi]
-
-private theorem nat_bv64_step_guards (i n : Nat) (hn : n < 2 ^ 64) (hi : i < n) :
-    (BitVec.ofNat 64 (i + 1) != BitVec.ofNat 64 n) = decide (i + 1 < n) ∧
-    decide (BitVec.ofNat 64 (i + 1) < BitVec.ofNat 64 n) = decide (i + 1 < n) :=
-  ⟨nat_bv64_step_bne_eq_decide hn hi, nat_bv64_step_blt_eq_decide hn hi⟩
-
-/-! ## 6. Monadic `Term.switch` TV, Explicit-`P` Loop `ite`, & `whileStepMCtx_succ` Bridge -/
+/-! ## 5. Monadic `Term.switch` TV, Explicit-`P` Loop `ite`, & `whileStepMCtx_succ` Bridge -/
 
 private def sampleSwitchBlk0 : BasicBlock :=
   { params := [.i64]

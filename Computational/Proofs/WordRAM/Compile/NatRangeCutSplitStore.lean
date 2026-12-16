@@ -11,14 +11,7 @@ module
 
 public meta import Lean
 
-/-!
-# Part store for `sok_split` (`NatRangeCutSplitStore`)
-
-Untrusted proof automation. The walk configurations and recorded part statements that the
-`sok_split` command (`NatRangeCutSplit`) hands from its statement phase to the `theorem` commands
-it emits. A separate module because `initialize` declarations cannot be evaluated in the module
-that declares them.
--/
+/-! # Part store for `sok_split` (`NatRangeCutSplitStore`, untrusted). -/
 
 public section
 
@@ -28,7 +21,6 @@ namespace Computational.Proofs.WordRAM.Compile.NatRangeCutSplitStore
 
 open Lean Meta Elab
 
-/-- The walk configuration shared by every part of one `sok_split`. -/
 structure SplitCfg where
   H : Term
   hH : Term
@@ -38,11 +30,8 @@ structure SplitCfg where
   caps : TSyntax `tactic
   pre : TSyntax `tactic
   maxDepth : Nat
-  /-- Cut `ret (letE …)` with `sok_retLetE` (the `let_split` keyword). -/
   letSplit : Bool := false
 
-/-- A recorded part: closed statement, number of leading binders, walk levels, depth, the names of
-its child parts in walk order, and the root it belongs to. -/
 structure PartData where
   type : Expr
   nIntro : Nat
@@ -53,13 +42,8 @@ structure PartData where
   children : Array Name
   root : Name
 
-/-- Recorded part statements, by part name. -/
 meta initialize partStore : IO.Ref (NameMap PartData) ← IO.mkRef {}
-
-/-- Walk configurations, by root name. -/
 meta initialize cfgStore : IO.Ref (NameMap SplitCfg) ← IO.mkRef {}
-
-/-- Next part index, by root name. -/
 meta initialize counterStore : IO.Ref (NameMap Nat) ← IO.mkRef {}
 
 end Computational.Proofs.WordRAM.Compile.NatRangeCutSplitStore

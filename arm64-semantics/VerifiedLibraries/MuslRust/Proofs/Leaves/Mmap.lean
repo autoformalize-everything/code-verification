@@ -11,21 +11,24 @@ module
 
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-import VerifiedLibraries.MuslRust.Proofs.Pure.Mem
-import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import VerifiedLibraries.MuslRust.Proofs.Leaves.VmWaitDummy
+import VerifiedLibraries.MuslRust.Proofs.V4.VmSyscallsV4
 
 /-!
 # MuslRust `mmap` Proofs (`VerifiedLibraries.MuslRust.Proofs.Leaves.Mmap`)
 
 Verifies `mmapAtom` against:
 - `mmapAnonRwSpec` (`mmap(NULL, len, PROT_READ|PROT_WRITE, 0x22|0x20022, -1, 0)`)
+- `mmapAnonRwZeroSpec` (zero-filled `mmap(NULL, len, PROT_READ|PROT_WRITE, 0x22|0x20022, -1, 0)`)
 - `mmapAnonProtNoneSpec` (`mmap(NULL, len, PROT_NONE, 0x22|0x20022, -1, 0)`)
+- `mmapAnonProtNoneOomSpec` (OOM-mode unlimited-size `PROT_NONE` `mmap`)
+- `mmapAnonProtNoneFlexSpec` (strict/OOM-adaptive `PROT_NONE` `mmap`)
 - `mmapFixedProtNoneSpec` (`mmap(addr, len, PROT_NONE, 0x32, -1, 0)` calling `__vm_wait`)
+
+All contracts instantiate the shared 0-TCB ProofLib V4 generic theorems
+`V4.mmap_anon_v4_generic` and `V4.mmap_fixed_v4_generic` from `VmSyscallsV4.lean`.
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 8192
 
 public section
 
@@ -36,268 +39,47 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 
-private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
-    {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)
-    {post : BitVec 64 → SepProp}
-    (hk :
-      (CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord)) →
-      (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post)
-    (hoff_align : off % 4 = 0 := by decide)
-    (hoff_bound : off + 4 ≤ atom.bytes.length := by decide)
-    (hnone : relocSiteAt atom.relocs off = none := by decide)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hw : Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by decide) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (CodeAtomLoaded atom pl ∗ Q) post := by
-  have hw0 :=
-    codeAtomLoaded_word_noReloc (atom := atom) (pl := pl) hoff_align hoff_bound hnone halign_atom
-  have hpure : (CodeAtomLoaded atom pl ∗ Q) ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ :=
-    Entails.trans (sepConj_elim_left _ Q) (Entails.trans hw0 (sepConj_elim_left _ _))
-  have hcode :
-      CodeAtomLoaded atom pl ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 svc0InstrWord) := by
-    rw [← hw]
-    exact Entails.trans hw0 (sepConj_elim_right _ _)
-  exact Reaches.assert_pure hpure (hk hcode)
-
-private theorem reaches_frame_svc {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P R rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hframe : ctx ∗ regsOwn rb ∗ rest ⊢ (ctx ∗ regsOwn rb ∗ P) ∗ R)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post := by
-  refine Reaches.mono_pre (Entails.trans hframe ?_) h
-  sep_perm
-
-private theorem reaches_frame_svc2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {ctx P1 P2 R rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hframe : ctx ∗ regsOwn rb ∗ rest ⊢ (ctx ∗ regsOwn rb ∗ P1 ∗ P2) ∗ R)
-    (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ P1 ∗ P2 ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post := by
-  refine Reaches.mono_pre (Entails.trans hframe ?_) h
-  sep_perm
-
-private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold AtomSep.Pure.readSlice
-  rw [List.drop_zero, List.take_of_length_le (by simp)]
-
-private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
-    {rest : SepProp} :
-    (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (⌜φ⌝ ∗ rest)) ⊢
-    (⌜φ⌝ ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ rest)) := by
-  sep_perm
-
-private theorem atomAddr_add_off_add4 (pl : LinkPlacement) (id : AtomId) (off : BitVec 64) :
-    pl.atomAddr id + off + 4#64 = pl.atomAddr id + (off + 4#64) :=
-  BitVec.add_assoc _ _ _
-
-private theorem step_mmap_ccmn_eq {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (heq : ConditionHolds .EQ rb.pstate = true)
-    (hcont : Reaches onExit (pl.atomAddr mmapAtom.id + 88#64)
-      (CodeAtomLoaded mmapAtom pl ∗ regsOwn { rb with pstate := addPState rb.x0 1#64 } ∗ R) post) :
-    Reaches onExit (pl.atomAddr mmapAtom.id + 84#64)
-      (CodeAtomLoaded mmapAtom pl ∗ regsOwn rb ∗ R) post := by
-  have hlen : mmapAtom.bytes.length = 184 := rfl
-  have hw : word32OfBytesLE mmapAtom.bytes 84 = 0xba410800#32 := rfl
-  refine step_atom_pure_noReloc (ctx := CodeAtomLoaded mmapAtom pl) (atom := mmapAtom) (off := 84)
-    (inst := .condCompareImm .W64 false (.gpr 0#5) 1#5 0#4 .EQ) (Entails.refl _)
-    (hoff_align := by decide) (hoff_bound := by omega) (hnone := rfl) (halign_atom := by decide)
-    (hdec := by rw [hw]; rfl) (heval := ?_) (hcont := hcont)
-  dsimp only [evalPureInstr?, evalCondComparePure]
-  rw [heq]
-  simp only [↓reduceIte, evalAddSubNoCarry, applyOptPState, MachineRegs.readReg,
-    MachineRegs.readReg64, MachineRegs.readGpr, MachineRegs.setPState, atomAddr_add_off_add4]
-  rfl
-
-private theorem step_mmap_ccmn_ne {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {R : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
-    (hne : ConditionHolds .EQ rb.pstate = false)
-    (hcont : Reaches onExit (pl.atomAddr mmapAtom.id + 88#64)
-      (CodeAtomLoaded mmapAtom pl ∗ regsOwn { rb with pstate := PState.ofBits4 0#4 } ∗ R) post) :
-    Reaches onExit (pl.atomAddr mmapAtom.id + 84#64)
-      (CodeAtomLoaded mmapAtom pl ∗ regsOwn rb ∗ R) post := by
-  have hlen : mmapAtom.bytes.length = 184 := rfl
-  have hw : word32OfBytesLE mmapAtom.bytes 84 = 0xba410800#32 := rfl
-  refine step_atom_pure_noReloc (ctx := CodeAtomLoaded mmapAtom pl) (atom := mmapAtom) (off := 84)
-    (inst := .condCompareImm .W64 false (.gpr 0#5) 1#5 0#4 .EQ) (Entails.refl _)
-    (hoff_align := by decide) (hoff_bound := by omega) (hnone := rfl) (halign_atom := by decide)
-    (hdec := by rw [hw]; rfl) (heval := ?_) (hcont := hcont)
-  dsimp only [evalPureInstr?, evalCondComparePure]
-  rw [hne]
-  simp only [Bool.false_eq_true, ↓reduceIte, MachineRegs.setPState, atomAddr_add_off_add4]
-  rfl
-
-private theorem not_gt_off_max_of_size36 {len : BitVec 64}
-    (hsize36 : Arm64.pageAlignUp len.toNat ≤ 2 ^ 36) :
-    ¬ (0x7ffffffffffffffe#64 < len) := by
-  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := AtomSep.Pure.le_pageAlignUp len.toNat
-  have hpow : (2 : Nat) ^ 36 ≤ 2 ^ 48 := by decide
-  have hle := Pure.le_off_max_of_le_user_va (len := len) (by omega)
-  rw [BitVec.lt_def]
-  omega
-
-private theorem not_gt_off_max_of_lim {addr len : BitVec 64}
-    (hlim : addr.toNat + Arm64.pageAlignUp len.toNat ≤ USER_VA_LIMIT) :
-    ¬ (0x7ffffffffffffffe#64 < len) := by
-  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := AtomSep.Pure.le_pageAlignUp len.toNat
-  have hlim' : USER_VA_LIMIT = 2 ^ 48 := rfl
-  have hle := Pure.le_off_max_of_le_user_va (len := len) (by omega)
-  rw [BitVec.lt_def]
-  omega
-
-private theorem reaches_keep_pers_ret_post {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P : SepProp} (Q : SepProp) [SepPersistent Q] {rb : MachineRegs} {spCap : Nat}
-    {post : MachineRegs → SepProp} (post' : MachineRegs → SepProp)
-    (hq : P ⊢ Q)
-    (hpost : ∀ rb', (post' rb' ∗ Q) ⊢ post rb')
-    (h : Reaches onExit pc P (fun pc' => ⌜pc' = rb.x30⌝ ∗
-      ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp spCap ∗ post' rb')) :
-    Reaches onExit pc P (fun pc' => ⌜pc' = rb.x30⌝ ∗
-      ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp spCap ∗ post rb') := by
-  have hpq : P ⊢ (P ∗ Q) := by
-    rw [sepConj_comm, ← pers_and_eq_sepConj]
-    exact sepAnd_intro hq Entails.rfl
-  refine Reaches.mono_pre hpq (Reaches.mono_post (fun _ => ?_) (Reaches.frame Q h))
-  rw [sepConj_assoc, sepExists_sepConj_left]
-  refine sepConj_mono_right _ (sepExists_elim fun rb' => ?_)
-  refine Entails.trans ?_
-    (sepExists_intro
-      (fun y => ⌜CalleeSavedPreserved rb y⌝ ∗ regsOwn y ∗ StackBelow rb.sp spCap ∗ post y) rb')
-  rw [sepConj_assoc, sepConj_assoc, sepConj_assoc]
-  exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb')))
-
-private theorem mmap_anon_post_of_eq (φ : BitVec 64 → Prop) (S : BitVec 64 → SepProp)
-    {base : BitVec 64} {pgLen : Nat} (hφ : φ base) (rb' : MachineRegs) :
-    ((⌜rb'.x0 = base⌝ ∗ S base) ∗ anonRange base pgLen) ⊢
-      (⌜φ rb'.x0⌝ ∗ S rb'.x0 ∗ anonRange rb'.x0 pgLen) := by
-  rw [sepConj_assoc]
-  exact pure_sepConj_elim_left fun heq => by
-    rw [heq]
-    exact pure_sepConj_intro_left hφ Entails.rfl
-
-/-! ### 1. `mmapAnonRwSpec` -/
-
-private theorem mmap_anon_rw_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
-    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) mmapAnonRwSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hx0_0, hlen_pos, hsize36, hprot32, hflags32, hfd32, hoff0⟩
-  change Reaches onExit (pl.atomAddr mmapAtom.id)
-      ((CodeAtomLoaded mmapAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 64 ∗
-        (physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ mmapAnonRwSpec.post rb rb')
-  dsimp only [mmapAnonRwSpec]
-  sym_stack_alloc 64
-  sym_steps 3
-  rw [hoff0]
-  sym_steps 5
-  sym_branch hcond
-  · exfalso
-    simp only [decide_eq_true_eq] at hcond
-    exact not_gt_off_max_of_size36 hsize36 hcond
-  rcases hflags32 with hf | hf
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc2
-      (P1 := physMem (Arm64.pageAlignUp rb.x1.toNat))
-      (P2 := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_rw_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · left; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗ ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => ptsToUninit x (Arm64.pageAlignUp rb.x1.toNat)) ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc2
-      (P1 := physMem (Arm64.pageAlignUp rb.x1.toNat))
-      (P2 := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_rw_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · right; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗ ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => ptsToUninit x (Arm64.pageAlignUp rb.x1.toNat)) ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
-
 /-- `mmapAtom` satisfies `mmapAnonRwSpec`. -/
 theorem mmap_anon_rw_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonRwSpec := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  exact mmap_anon_rw_aux onExit pl hret hven_ret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonRwSpec := by
+  refine V4.mmap_anon_v4_generic pl mmapAnonRwSpec
+    (fun rb => rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36 ∧
+      rb.x2.truncate 32 = 3#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64)
+    (fun rb => physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2)
+    (fun rb base =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+        base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+      ptsToUninit base pgLen ∗ anonRange base pgLen)
+    3#32
+    hsym_ret hven_ret (Nat.le_refl 64)
+    (fun _ => Entails.refl _)
+    (fun rb ⟨hx0, _, h36, hp, hfl, hfd, hoff⟩ =>
+      ⟨hx0, by
+        have hle : rb.x1.toNat ≤ Arm64.pageAlignUp rb.x1.toNat := by
+          unfold Arm64.pageAlignUp PAGE_SIZE; omega
+        have : 2 ^ 36 ≤ USER_VA_LIMIT := by decide
+        omega, hp, hfl, hfd, hoff⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => inferInstance)
+    (fun _ _ _ => Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨_, hpos, h36, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
+      have hstep := Reaches.step_sys_mmap_anon_rw (onExit := onExit) (pc := pc0) (rb := rb)
+        hpc hx8 (by rw [hx1]; exact hpos) (by rw [hx1]; exact h36) hx2 hx3 hx5
+      refine Reaches.mono_pre (by rw [hx1]; sep_perm) (Reaches.mono_post (fun pc' => ?_) hstep)
+      refine sepConj_mono_right _ (sepExists_elim fun base => ?_)
+      refine Entails.trans ?_ (sepExists_intro _ base)
+      dsimp only; rw [hx1]
+      refine pure_sepConj_elim_left fun hb => ?_
+      have hmin : MMAP_MIN_ADDR ≤ base.toNat := hb.1
+      have hlim : base.toNat ≤ USER_VA_LIMIT := Nat.le_trans (Nat.le_add_right _ _) hb.2.2
+      refine pure_sepConj_intro_left ⟨hmin, hlim⟩ ?_
+      exact sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _)))
 
 @[fn_spec "mmap"]
 theorem mmap_anon_rw_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -305,135 +87,51 @@ theorem mmap_anon_rw_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.symAddr "mmap")
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonRwSpec := by
-  rw [hsym]
-  exact mmap_anon_rw_atom_ok onExit pl hsym_ret hven_ret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonRwSpec := by
+  rw [hsym]; exact mmap_anon_rw_atom_ok onExit pl hsym_ret hven_ret
 
-/-! ### 1b. `mmapAnonRwZeroSpec` -/
-
-private theorem mmap_anon_rw_zero_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
-    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) mmapAnonRwZeroSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hx0_0, hlen_pos, hsize36, hprot32, hflags32, hfd32, hoff0⟩
-  change Reaches onExit (pl.atomAddr mmapAtom.id)
-      ((CodeAtomLoaded mmapAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 64 ∗
-        (physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ mmapAnonRwZeroSpec.post rb rb')
-  dsimp only [mmapAnonRwZeroSpec]
-  sym_stack_alloc 64
-  sym_steps 3
-  rw [hoff0]
-  sym_steps 5
-  sym_branch hcond
-  · exfalso
-    simp only [decide_eq_true_eq] at hcond
-    exact not_gt_off_max_of_size36 hsize36 hcond
-  rcases hflags32 with hf | hf
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc2
-      (P1 := physMem (Arm64.pageAlignUp rb.x1.toNat))
-      (P2 := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_rw_zero_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · left; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗
-          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => ptsTo x .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8))
-          ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc2
-      (P1 := physMem (Arm64.pageAlignUp rb.x1.toNat))
-      (P2 := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_rw_zero_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · right; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗
-          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => ptsTo x .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8))
-          ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
-
-/-- `mmapAtom` satisfies `mmapAnonRwZeroSpec`. -/
+/-- `mmapAtom` satisfies `mmapAnonRwZeroSpec` (zero-filled pages). -/
 theorem mmap_anon_rw_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonRwZeroSpec := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  exact mmap_anon_rw_zero_aux onExit pl hret hven_ret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonRwZeroSpec := by
+  refine V4.mmap_anon_v4_generic pl mmapAnonRwZeroSpec
+    (fun rb => rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36 ∧
+      rb.x2.truncate 32 = 3#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64)
+    (fun rb => physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2)
+    (fun rb base =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+        base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+      ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen)
+    3#32
+    hsym_ret hven_ret (Nat.le_refl 64)
+    (fun _ => Entails.refl _)
+    (fun rb ⟨hx0, _, h36, hp, hfl, hfd, hoff⟩ =>
+      ⟨hx0, by
+        have hle : rb.x1.toNat ≤ Arm64.pageAlignUp rb.x1.toNat := by
+          unfold Arm64.pageAlignUp PAGE_SIZE; omega
+        have : 2 ^ 36 ≤ USER_VA_LIMIT := by decide
+        omega, hp, hfl, hfd, hoff⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => inferInstance)
+    (fun _ _ _ => Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨_, hpos, h36, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
+      have hstep := Reaches.step_sys_mmap_anon_rw_zero (onExit := onExit) (pc := pc0) (rb := rb)
+        hpc hx8 (by rw [hx1]; exact hpos) (by rw [hx1]; exact h36) hx2 hx3 hx5
+      refine Reaches.mono_pre (by rw [hx1]; sep_perm) (Reaches.mono_post (fun pc' => ?_) hstep)
+      refine sepConj_mono_right _ (sepExists_elim fun base => ?_)
+      refine Entails.trans ?_ (sepExists_intro _ base)
+      dsimp only; rw [hx1]
+      refine pure_sepConj_elim_left fun hb => ?_
+      have hmin : MMAP_MIN_ADDR ≤ base.toNat := hb.1
+      have hlim : base.toNat ≤ USER_VA_LIMIT := Nat.le_trans (Nat.le_add_right _ _) hb.2.2
+      refine pure_sepConj_intro_left ⟨hmin, hlim⟩ ?_
+      exact sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _)))
 
 @[fn_spec "mmap"]
 theorem mmap_anon_rw_zero_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -441,128 +139,51 @@ theorem mmap_anon_rw_zero_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.symAddr "mmap")
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonRwZeroSpec := by
-  rw [hsym]
-  exact mmap_anon_rw_zero_atom_ok onExit pl hsym_ret hven_ret
-
-/-! ### 2. `mmapAnonProtNoneSpec` -/
-
-private theorem mmap_anon_protNone_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
-    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) mmapAnonProtNoneSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hx0_0, hlen_pos, hsize36, hprot32, hflags32, hfd32, hoff0⟩
-  change Reaches onExit (pl.atomAddr mmapAtom.id)
-      ((CodeAtomLoaded mmapAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 64 ∗ vaSlots 2)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ mmapAnonProtNoneSpec.post rb rb')
-  dsimp only [mmapAnonProtNoneSpec]
-  sym_stack_alloc 64
-  sym_steps 3
-  rw [hoff0]
-  sym_steps 5
-  sym_branch hcond
-  · exfalso
-    simp only [decide_eq_true_eq] at hcond
-    exact not_gt_off_max_of_size36 hsize36 hcond
-  rcases hflags32 with hf | hf
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc
-      (P := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_protNone_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · left; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗ protNoneRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => protNoneRange x (Arm64.pageAlignUp rb.x1.toNat)) ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
-  · sym_steps 4
-    rw [hx0_0, hprot32, hf, hfd32]
-    sym_steps
-    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-    refine reaches_frame_svc
-      (P := vaSlots 2)
-      (by sep_frame; exact Entails.refl _) ?_
-    apply Reaches.step_sys_mmap_anon_protNone_in_ctx hcode halign
-    · rfl
-    · exact hlen_pos
-    · exact hsize36
-    · dsimp only; decide
-    · right; dsimp only; decide
-    · rfl
-    intro base hmin hpg hlim
-    dsimp only
-    rw [atomAddr_add_off_add4]
-    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin
-      (Nat.le_trans (Nat.le_add_right _ _) hlim)
-    have hlt_err : base < syscallErrThreshold := hlt_err0
-    sym_step
-    apply step_mmap_ccmn_eq rfl
-    sym_branch hcond2
-    · sym_steps 3
-      sym_stack_free
-      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-      refine reaches_keep_pers_ret_post (anonRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (fun rb' => ⌜rb'.x0 = base⌝ ∗ protNoneRange base (Arm64.pageAlignUp rb.x1.toNat))
-        (by sep_cancel)
-        (mmap_anon_post_of_eq
-          (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
-            x.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
-          (fun x => protNoneRange x (Arm64.pageAlignUp rb.x1.toNat)) ⟨hmin, hpg, hlim⟩) ?_
-      sym_call hret
-    · exfalso
-      simp only [bne_eq_false_iff_eq] at hcond2
-      exact hne_neg1 hcond2
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonRwZeroSpec := by
+  rw [hsym]; exact mmap_anon_rw_zero_atom_ok onExit pl hsym_ret hven_ret
 
 /-- `mmapAtom` satisfies `mmapAnonProtNoneSpec`. -/
 theorem mmap_anon_protNone_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonProtNoneSpec := by
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
-    (sepConj_elim_right _ _) hret0
-  exact mmap_anon_protNone_aux onExit pl hret hven_ret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonProtNoneSpec := by
+  refine V4.mmap_anon_v4_generic pl mmapAnonProtNoneSpec
+    (fun rb => rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36 ∧
+      rb.x2.truncate 32 = 0#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64)
+    (fun _ => vaSlots 2)
+    (fun rb base =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+        base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+      protNoneRange base pgLen ∗ anonRange base pgLen)
+    0#32
+    hsym_ret hven_ret (Nat.le_refl 64)
+    (fun _ => Entails.refl _)
+    (fun rb ⟨hx0, _, h36, hp, hfl, hfd, hoff⟩ =>
+      ⟨hx0, by
+        have hle : rb.x1.toNat ≤ Arm64.pageAlignUp rb.x1.toNat := by
+          unfold Arm64.pageAlignUp PAGE_SIZE; omega
+        have : 2 ^ 36 ≤ USER_VA_LIMIT := by decide
+        omega, hp, hfl, hfd, hoff⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => inferInstance)
+    (fun _ _ _ => Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨_, hpos, h36, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
+      have hstep := Reaches.step_sys_mmap_anon_protNone (onExit := onExit) (pc := pc0) (rb := rb)
+        hpc hx8 (by rw [hx1]; exact hpos) (by rw [hx1]; exact h36) hx2 hx3 hx5
+      refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun pc' => ?_) hstep)
+      refine sepConj_mono_right _ (sepExists_elim fun base => ?_)
+      refine Entails.trans ?_ (sepExists_intro _ base)
+      dsimp only; rw [hx1]
+      refine pure_sepConj_elim_left fun hb => ?_
+      have hmin : MMAP_MIN_ADDR ≤ base.toNat := hb.1
+      have hlim : base.toNat ≤ USER_VA_LIMIT := Nat.le_trans (Nat.le_add_right _ _) hb.2.2
+      refine pure_sepConj_intro_left ⟨hmin, hlim⟩ ?_
+      exact sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _)))
 
 @[fn_spec "mmap"]
 theorem mmap_anon_protNone_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -570,85 +191,154 @@ theorem mmap_anon_protNone_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.symAddr "mmap")
-      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) mmapAnonProtNoneSpec := by
-  rw [hsym]
-  exact mmap_anon_protNone_atom_ok onExit pl hsym_ret hven_ret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonProtNoneSpec := by
+  rw [hsym]; exact mmap_anon_protNone_atom_ok onExit pl hsym_ret hven_ret
 
-/-! ### 3. `mmapFixedProtNoneSpec` -/
-
-private theorem mmap_fixed_protNone_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (P : SepProp) (refund : Nat) {calleeCtx : SepProp} [SepPersistent calleeCtx]
-    (hvw : AbiCallOk onExit (pl.symAddr "__vm_wait")
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) dummyNoopSpec)
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hndef_vw : pl.undefWeak "__vm_wait" = false)
-    (hven_vw : pl.veneerAt mmapAtom.id 0xac = none)
+/-- `mmapAtom` satisfies `mmapAnonProtNoneFlexSpec extraSlots`, branching at `svc #0` via
+    `Reaches.vaSlots_le_or_oom` between the strict `≤ 2^36` rule and the unlimited OOM rule. -/
+theorem mmap_anon_protNone_flex_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (extraSlots : Nat)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
     AbiCallOk onExit (pl.atomAddr mmapAtom.id)
-      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) (mmapFixedProtNoneSpec P refund) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  refine Reaches.mono_pre extract_pre_pure ?_
-  apply Reaches.pure_left
-  rintro ⟨hpg, hmin, hlen_pos, hlim, hprot32, hflags32, hfd32, hoff0, hreg⟩
-  change Reaches onExit (pl.atomAddr mmapAtom.id)
-      ((CodeAtomLoaded mmapAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 64 ∗ P)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ (mmapFixedProtNoneSpec P refund).post rb rb')
-  dsimp only [mmapFixedProtNoneSpec]
-  sym_stack_alloc 64
-  sym_steps 3
-  rw [hoff0]
-  sym_steps 5
-  sym_branch hcond
-  · exfalso
-    simp only [decide_eq_true_eq] at hcond
-    exact not_gt_off_max_of_lim hlim hcond
-  sym_steps 4
-  rw [hprot32, hflags32, hfd32]
-  sym_steps
-  sym_call hvw
-  sym_steps
-  rw [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-    word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-  refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
-  refine reaches_frame_svc
-    (P := P)
-    (by sep_frame; exact Entails.refl _) ?_
-  apply Reaches.step_sys_mmap_fixed_protNone_in_ctx (P := P) (refund := refund) hcode halign
-  · rfl
-  · dsimp only; decide
-  · dsimp only; decide
-  · rfl
-  · exact hpg
-  · exact hmin
-  · exact hlen_pos
-  · exact hlim
-  · exact hreg
-  dsimp only
-  rw [atomAddr_add_off_add4]
-  have ⟨hlt_err0, hne0, _⟩ := Pure.user_va_mmap_facts hmin
-    (Nat.le_trans (Nat.le_add_right _ _) hlim)
-  have hlt_err : rb.x0 < syscallErrThreshold := hlt_err0
-  sym_step
-  apply step_mmap_ccmn_ne
-  · dsimp only
-    rw [conditionHolds_EQ_subPState]
-    exact beq_false_of_ne hne0
-  sym_steps 4
-  sym_stack_free
-  simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
-    word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
-  refine reaches_keep_pers_ret_post (anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
-    (fun rb' => ⌜rb'.x0 = rb.x0⌝ ∗ protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
-      physMem refund)
-    (by sep_cancel) (fun _ => by sep_perm) ?_
-  sym_call hret
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      (mmapAnonProtNoneFlexSpec extraSlots) := by
+  refine V4.mmap_anon_v4_generic pl (mmapAnonProtNoneFlexSpec extraSlots)
+    (fun rb => rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      (extraSlots + 2 ≤ VaGranularity.gib64.numSlots → Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36) ∧
+      rb.x2.truncate 32 = 0#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64)
+    (fun _ => vaSlots (extraSlots + 2))
+    (fun rb base =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+        base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+      vaSlots extraSlots ∗
+      protNoneRange base pgLen ∗
+      anonRange base pgLen)
+    0#32
+    hsym_ret hven_ret (Nat.le_refl 64)
+    (fun _ => Entails.refl _)
+    (fun _ ⟨hx0, _, hlim, _, hp, hfl, hfd, hoff⟩ => ⟨hx0, hlim, hp, hfl, hfd, hoff⟩)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => inferInstance)
+    (fun _ _ _ => Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨_, hpos, _, hcond, _, _, _, _⟩ hx8 _ hx1 hx2 hx3 _ hx5 => by
+      refine Reaches.mono_pre (by sep_perm) (Reaches.vaSlots_le_or_oom
+        (k := extraSlots + 2)
+        (P := codeAt pc0 (Arm64.leBytes32 AtomSep.svc0InstrWord) ∗ regsOwn rb)
+        (fun hle => ?_) ?_)
+      · have h36 : Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36 := by
+          rw [hx1]; exact hcond hle
+        have hstep := Reaches.step_sys_mmap_anon_protNone (onExit := onExit) (pc := pc0) (rb := rb)
+          hpc hx8 (by rw [hx1]; exact hpos) h36 hx2 hx3 hx5
+        have hfr := Reaches.frame (vaSlots extraSlots) hstep
+        refine Reaches.mono_pre (by rw [vaSlots_add extraSlots 2]; sep_perm)
+          (Reaches.mono_post (fun pc' => ?_) hfr)
+        refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (sepConj_mono_right _ ?_)
+        refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun base => ?_)
+        refine Entails.trans ?_ (sepExists_intro _ base)
+        dsimp only; rw [hx1]
+        refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hb => ?_)
+        have hmin : MMAP_MIN_ADDR ≤ base.toNat := hb.1
+        have hlim' : base.toNat ≤ USER_VA_LIMIT := Nat.le_trans (Nat.le_add_right _ _) hb.2.2
+        refine pure_sepConj_intro_left ⟨hmin, hlim'⟩ ?_
+        refine Entails.trans (by sep_perm) (sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _)))
+      · have hstep := Reaches.step_sys_mmap_anon_protNone_oom (onExit := onExit) (pc := pc0)
+          (rb := rb) hpc hx8 (by rw [hx1]; exact hpos) hx2 hx3 hx5
+        have hfr := Reaches.frame (vaSlots extraSlots) hstep
+        refine Reaches.mono_pre ?_ (Reaches.mono_post (fun pc' => ?_) hfr)
+        · rw [vaSlots_add extraSlots 2, show (2 : Nat) = 1 + 1 from rfl, vaSlots_add 1 1]
+          sep_cancel
+        · refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (sepConj_mono_right _ ?_)
+          refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun base => ?_)
+          refine Entails.trans ?_ (sepExists_intro _ base)
+          dsimp only; rw [hx1]
+          refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hb => ?_)
+          have hmin : MMAP_MIN_ADDR ≤ base.toNat := hb.1
+          have hlim' : base.toNat ≤ USER_VA_LIMIT := Nat.le_trans (Nat.le_add_right _ _) hb.2.2
+          refine pure_sepConj_intro_left ⟨hmin, hlim'⟩ ?_
+          refine Entails.trans (by sep_cancel)
+            (sepConj_mono_right _ (pure_sepConj_intro_left hb (Entails.refl _))))
 
-/-- `mmapAtom` satisfies `mmapFixedProtNoneSpec P refund`. -/
+@[fn_spec "mmap"]
+theorem mmap_anon_protNone_flex_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (extraSlots : Nat)
+    (hsym : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.symAddr "mmap")
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      (mmapAnonProtNoneFlexSpec extraSlots) := by
+  rw [hsym]; exact mmap_anon_protNone_flex_atom_ok onExit pl extraSlots hsym_ret hven_ret
+
+/-- `mmapAtom` satisfies `mmapAnonProtNoneOomSpec` (unlimited-size OOM-mode `PROT_NONE` `mmap`),
+    derived via `mmap_anon_protNone_flex_atom_ok` and `oomAllowed_mint_vaSlots`. -/
+theorem mmap_anon_protNone_oom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonProtNoneOomSpec := by
+  let k : Nat := VaGranularity.gib64.numSlots + 1
+  have hflex := mmap_anon_protNone_flex_atom_ok onExit pl k hsym_ret hven_ret
+  refine AbiCallOk.def_iff.mpr fun rb cap hsp hle => ?_
+  have hrun := Reaches.frame oomAllowed (AbiCallOk.def_iff.mp hflex rb cap hsp hle)
+  dsimp only [mmapAnonProtNoneOomSpec]
+  refine Reaches.mono_pre (by sep_perm)
+    (Reaches.pure_left
+      (φ := rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ rb.x1.toNat ≤ USER_VA_LIMIT ∧
+        rb.x2.truncate 32 = 0#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+        rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64)
+      (P := (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ∗
+        regsOwn rb ∗ StackBelow rb.sp cap ∗ oomAllowed ∗ vaSlots 1)
+      fun hphi => ?_)
+  refine Reaches.bupd_in_pre
+    (Pre := (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ∗
+      regsOwn rb ∗ StackBelow rb.sp cap)
+    (A := oomAllowed ∗ vaSlots 1)
+    (B := oomAllowed ∗ vaSlots (1 + (k + 1)))
+    (by sep_perm)
+    (oomAllowed_mint_vaSlots (k := 1) (by decide) (k + 1)) ?_
+  have hadd : 1 + (k + 1) = k + 2 := by omega
+  have hphiFlex :
+      rb.x0 = 0#64 ∧ 0 < rb.x1.toNat ∧ rb.x1.toNat ≤ USER_VA_LIMIT ∧
+      (k + 2 ≤ VaGranularity.gib64.numSlots → Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 36) ∧
+      rb.x2.truncate 32 = 0#32 ∧ (rb.x3.truncate 32 = 0x22#32 ∨ rb.x3.truncate 32 = 0x20022#32) ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧ rb.x5 = 0#64 :=
+    ⟨hphi.1, hphi.2.1, hphi.2.2.1, fun h => absurd h (by dsimp only [k]; omega),
+      hphi.2.2.2.1, hphi.2.2.2.2.1, hphi.2.2.2.2.2.1, hphi.2.2.2.2.2.2⟩
+  refine Reaches.mono_pre ?_ (Reaches.mono_post (fun pc' => ?_) hrun)
+  · dsimp only [mmapAnonProtNoneFlexSpec]
+    rw [hadd]
+    refine Entails.trans (by sep_perm :
+      ((CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ∗
+        regsOwn rb ∗ StackBelow rb.sp cap) ∗ oomAllowed ∗ vaSlots (k + 2) ⊢
+      ((CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ∗
+        regsOwn rb ∗ StackBelow rb.sp cap ∗ vaSlots (k + 2)) ∗ oomAllowed) ?_
+    refine sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    exact pure_sepConj_intro_left hphiFlex (Entails.refl _)
+  · dsimp only [mmapAnonProtNoneFlexSpec]
+    refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (sepConj_mono_right _ ?_)
+    refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun rb' => ?_)
+    refine Entails.trans ?_ (sepExists_intro _ rb')
+    have hk : k = 1 + VaGranularity.gib64.numSlots := by dsimp only [k]; omega
+    rw [hk, vaSlots_add 1 VaGranularity.gib64.numSlots]
+    sep_cancel
+
+@[fn_spec "mmap"]
+theorem mmap_anon_protNone_oom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hsym : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.symAddr "mmap")
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      mmapAnonProtNoneOomSpec := by
+  rw [hsym]; exact mmap_anon_protNone_oom_atom_ok onExit pl hsym_ret hven_ret
+
+/-- `mmapAtom` satisfies `mmapFixedProtNoneSpec P refund` (`MAP_FIXED | MAP_PRIVATE | MAP_ANON`
+    `PROT_NONE`, taking the `bl __vm_wait` branch before `svc #0` + `b __syscall_ret`). -/
 theorem mmap_fixed_protNone_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (P : SepProp) (refund : Nat)
     (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id)
@@ -660,16 +350,39 @@ theorem mmap_fixed_protNone_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       (CodeAtomLoaded mmapAtom pl ∗
         (CodeAtomLoaded vm_waitAtom pl ∗ CodeAtomLoaded syscall_retAtom pl))
       (mmapFixedProtNoneSpec P refund) := by
-  let calleeCtx := CodeAtomLoaded vm_waitAtom pl ∗ CodeAtomLoaded syscall_retAtom pl
-  have hvw0 := vm_wait_sym_ok (onExit := onExit) (pl := pl) hsym_vw
-  have hvw := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mmapAtom pl ∗ calleeCtx)
-    (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)) hvw0
-  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
-  have hret := AbiCallOk.mono_ctx
-    (ctx' := CodeAtomLoaded mmapAtom pl ∗ calleeCtx)
-    (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)) hret0
-  exact mmap_fixed_protNone_aux onExit pl P refund hvw hret hndef_vw hven_vw hven_ret
+  refine V4.mmap_fixed_v4_generic pl (mmapFixedProtNoneSpec P refund)
+    (fun rb =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      rb.x0.toNat % PAGE_SIZE = 0 ∧
+      MMAP_MIN_ADDR ≤ rb.x0.toNat ∧
+      0 < rb.x1.toNat ∧
+      rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
+      rb.x2.truncate 32 = 0#32 ∧
+      rb.x3.truncate 32 = 0x32#32 ∧
+      rb.x4.truncate 32 = 0xffffffff#32 ∧
+      rb.x5 = 0#64 ∧
+      MunmapRegion P rb.x0 pgLen refund)
+    (fun _ => P)
+    (fun rb =>
+      let pgLen := Arm64.pageAlignUp rb.x1.toNat
+      protNoneRange rb.x0 pgLen ∗ anonRange rb.x0 pgLen ∗ physMem refund)
+    hsym_vw hndef_vw hsym_ret hven_vw hven_ret (Nat.le_refl 64)
+    (fun _ => Entails.refl _)
+    (fun _ ⟨_, hmin, _, hlim, hp, hfl, hfd, hoff, _⟩ => ⟨hmin, hlim, hp, hfl, hfd, hoff⟩)
+    (fun _ ⟨_, _, _, _, _, _, _, _, hreg⟩ => V4.MunmapRegion.sepNoTpidr hreg)
+    (fun _ _ => inferInstance)
+    (fun _ _ _ => Entails.refl _)
+    (fun pc0 rb rbE hpc ⟨hpg, hmin, hpos, hlim, _, _, _, _, hreg⟩ hx8 hx0 hx1 hx2 hx3 _ hx5 => by
+      have hstep := Reaches.step_sys_mmap_fixed_protNone (onExit := onExit) (pc := pc0) (rb := rb)
+        hpc hx8 hx2 hx3 hx5 (by rw [hx0]; exact hpg) (by rw [hx0]; exact hmin)
+        (by rw [hx1]; exact hpos) (by rw [hx0, hx1]; exact hlim) (by rw [hx0, hx1]; exact hreg)
+      refine Reaches.mono_pre (by sep_perm) (Reaches.mono_post (fun pc' => ?_) hstep)
+      refine sepConj_mono_right _ ?_
+      dsimp only
+      have hregs : rb = { rb with x0 := rbE.x0 } := by
+        cases rb; simp only at hx0; subst hx0; rfl
+      refine sepConj_mono (by rw [hregs]; exact Entails.refl _) ?_
+      rw [hx0, hx1]; sep_perm)
 
 @[fn_spec "mmap"]
 theorem mmap_fixed_protNone_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -688,4 +401,3 @@ theorem mmap_fixed_protNone_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   exact mmap_fixed_protNone_atom_ok onExit pl P refund hsym_vw hndef_vw hsym_ret hven_vw hven_ret
 
 end VerifiedLibraries.MuslRust
-end

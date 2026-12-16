@@ -19,28 +19,9 @@ public import Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse  -- proo
 /-!
 # Concrete Word-RAM Code Bundle & Internal `WFits` for `FsSlice` (`Session/FsCodeDefs`, SC2)
 
-**Not trusted.** Defines the concrete compiler code bundle `fsCompileCodeInst : FsCompileCodeR`
-and internal `WFits` predicates (`fsWF_pub`, `fsWF_slot`) for `LinkSlices.FsSlice`:
-
-1. **Tag-indexed `n`-independent internal answer caps & `WFits` (`§1`)**:
-   * `fsSlotAnsCap ℓ`: `48 * ℓ + 2 ^ 23` on `.enc`, `9 * ℓ + 2 ^ 12` on `.dec`.
-   * `fsPubAnsCap ℓ q`: `2 ^ 12` on `.cs`, `2 ^ 25 * (fsQ q + 1)` on `.cr`,
-     `48 * ℓ + 2 ^ 24` on `.tr | .ch`, and `9 * ℓ + 2 ^ 12` on `.dl | .ij`.
-   * `fsWF_slot` and `fsWF_pub` (`ValFitsW w` + per-tag bit-length cap + `NatLeavesLt (2 ^ 58)` on
-     `FsPubG`).
-2. **66-byte `fitBytesN 66` native serializer & 5 `QueryCode` tables (`§2`)**:
-   * `wireBytesVec66SerCode` + `wireOtccaChalSerCode` emitting the exact 528-bit `SerializedIdentityKeys`
-     prefix of `WireG ℓ` queries alongside `wireSignalHdrT` / `PlainT` / `B 32` / `U64`.
-   * Native `QueryCode`s (`fsaeadPubQC`, `slotOtccaQC`, `saltPrfQC`, `wireOtccaQC`, `fsCoinQC`)
-     at `RAMMacros.none` using `SessQuerySer`, `pqLenGuardBlk`, `sLayPtDesCode`, and
-     `sLayPtDesCodeCap w hw (2 ^ 58 - 1)`.
-3. **Bit-exact 1-stage & 2-stage phase codecs and `fsCompileCodeInst` (`§3`)**:
-   * `serNatOKP_of_nwTSerCode` (bit-exact `SerNatOKP` for `TSerI` root serializers).
-   * `fsRatchetPreBitTSer` (1-bit stage-1 tag `false :: fsRatchetRTSer` / `[true]`), bit-exact
-     2-stage `cdPCN`, `resPCN`, `fin2PCN`, `prePCN`, and `nativeRC2` (zero `serPostCode` trailing
-     zero-padding and zero `shift1Code`).
-   * `fsCompileCodeInst` compiling all 9 re-sampled `fsCostedRedsInst` fields at `B = 35` with
-     `< 1024 * n` per-step slopes compatible with both `FsInstSimRW` and `SessionChainInLeafClasses`.
+**Not trusted.** Defines tag-indexed internal answer caps & `WFits` (`fsWF_slot`, `fsWF_pub`, §1),
+native `fitBytesN 66` serializer & the 5 FS `QueryCode` tables (§2), and bit-exact `TSerI`
+`SerNatOKP`, 2-stage `RedCode2`, and `fsCompileCodeInst` (§3).
 -/
 
 public section
@@ -58,102 +39,79 @@ open ReductionDsl (B BV256 CostedReduction FSAEADTag GameCodec OTCCATag PlainT S
   TwoStageCostedReduction Ty U64 atomicFsOps atomicSig fsaeadPubCodec fsaeadPubTargetIface
   fsaeadRatchetCodec saltPrfTargetIface slotOtccaCodec slotOtccaTargetIface wireOtccaTargetIface
   wireSignalHdrT)
+open SessionPrim (SessOp sessPrimSpec)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst)
 open Computational.Proofs.ReductionDsl.OpQuery (TEmbed)
 open Computational.Proofs.ReductionDsl.OpQueryPad (fsCov)
 open Computational.Proofs.ReductionDsl.OpQuerySess (fsTbl)
-open SessionPrim (SessOp sessPrimSpec)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst)
-open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
-open Computational.Proofs.WordRAM.Compile.CompileCodec2 (cdLoadCode finGlue preLoadCode resGlue)
-open Computational.Proofs.WordRAM.Compile.CompileRed (PhaseCode)
-open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode asmExtCodeC
-  concreteCompMapCfmCode)
-open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl)
-open Computational.Proofs.WordRAM.Compile.Interface (ValFitsW numRegs regFp regHp)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono navCode rC rD rI rN rONE rSB rX
-  rZ)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (iteC)
-open Computational.Proofs.WordRAM.Compile.Phase (finLoadCode pairLoadCode regC regLen regOut
-  regSt regX serPreCode stStoreCode)
-open Computational.Proofs.WordRAM.Compile.PhaseSim (haltOut)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (pqLenGuardBlk)
-open Computational.Proofs.WordRAM.Compile.QueryG (regQ unpackWords_writeWords_packBits
-  writeWords_below)
-open Computational.Proofs.WordRAM.Compile.QueryGN (codeQueryN)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR reSampR2)
-open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length)
-open Computational.Proofs.WordRAM.Native.Code (blobLen loopC putBit putBit_length rdBit
-  rdBit_length)
-open Computational.Proofs.WordRAM.Native.DesCost (ndesTD)
-open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.SerI (nwSerCode nwSerPost nwSerPre serKeepN_regFp_regQ
-  serKeepN_regOut_regQ serKeepN_regSt_regQ wrConstSeq wrConstSeq_length)
-open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl fsaeadPubCod_adm saltPrfCod_adm
-  sessCodLay sessCodTy slotOtccaCod_adm wireOtccaCod_adm)
-open Computational.Proofs.WordRAM.Native.SessLay (adm)
-open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt sLayPtDesCode sLayPtDesLen)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer fsaeadPubChalSer regQ_ge13
-  saltPrfChalSer sessDomSer sessDomTy sessOpFlat slotOtccaChalSer tyFlat)
-open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt)
-open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (sLayPtDesCodeCap sLayPtDesLenCap)
-open Computational.Proofs.WordRAM.Session.FsAssembly (FsAdv1Code FsAdv2Code fsCoinPadIface
-  fsLiftRest1 fsLiftRest2 fsPadIface)
-open Computational.Proofs.WordRAM.Session.FsExtCode (fsAdvSampCode fsCoinSampCode fsEMF fsEMF0)
-open Computational.Proofs.WordRAM.Session.FsPhaseCodec (TSerI flatNSer fsPubQL fsPubQL_adm
-  fsPubRTSer fsRatchetQL fsRatchetQL_adm fsRatchetRTSer nwTSerCode nwTSer_serFOK ofNSerI
-  oneStageGameCodecCode phaseDesAssoc6Code phaseDesAssoc6Code_length phaseDesAssoc6Len phaseDesCode
-  phaseDesCode_length phaseDesLen singlePhaseCodecCode slotQ_adm slotRTSer tserPrefixed
-  tserUntaggedSum)
-open Computational.Proofs.WordRAM.Session.FsReSamp (FsCoin2CodeR FsCompileCodeR coinOnlyBaseIfaceR
-  fsCoinPadIfaceR fsLiftCoin2R fsSampFn fsaeadPubTargetIfaceR saltPrfTargetIfaceR
-  slotOtccaTargetIfaceR wireOtccaTargetIfaceR)
-open Computational.Proofs.WordRAM.Session.FsWireSurj (fsaeadPubWireBij slotOtccaWireBij)
-open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt sessQueryMaxSlot)
-open Computational.Proofs.WordRAM.Session.SpkExtCode (SerNatOKP finishPCN handlePCN initPCN
-  nativeRC regLen_eq_regQ)
 
 namespace Computational.Proofs.WordRAM.Session.FsCodeDefs
 
+open Compile.CompCompile (ExtCodeC compLen compReq)
+open Compile.CompileCodec (CodecCode)
+open Compile.CompileCodec2 (cdLoadCode finGlue preLoadCode resGlue)
+open Compile.CompileRed (PhaseCode)
+open Compile.CompileRed2 (RedCode2)
+open Compile.ExprCompile (ExtCode Gen)
+open Compile.ExtAssembleC (QueryCode asmExtCodeC concreteCompMapCfmCode)
+open Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl)
+open Compile.Interface (ValFitsW numRegs regFp regHp)
+open Compile.MacroWord.Nav (fits_mono navCode rC rD rI rN rONE rSB rX rZ)
+open Compile.MacroWord.Ser (iteC)
+open Compile.Phase (finLoadCode pairLoadCode regC regLen regOut regSt regX serPreCode stStoreCode)
+open Compile.PhaseSim (haltOut)
+open Compile.PqQueryCodes (pqLenGuardBlk)
+open Compile.QueryG (regQ unpackWords_writeWords_packBits writeWords_below)
+open Compile.QueryGN (codeQueryN)
+open Compile.ReSamp (reSampR reSampR2)
+open DslWordCodecProofs (packBits_length)
+open Native.Code (blobLen loopC putBit putBit_length rdBit rdBit_length)
+open Native.DesCost (ndesTD)
+open Native.PqLay (aEnc)
+open Native.SerI (nwSerCode nwSerPost nwSerPre serKeepN_regFp_regQ serKeepN_regOut_regQ
+  serKeepN_regSt_regQ wrConstSeq wrConstSeq_length)
+open Native.SessAnsBridge (adm_noTbl fsaeadPubCod_adm saltPrfCod_adm sessCodTy slotOtccaCod_adm
+  wireOtccaCod_adm)
+open Native.SessLay (adm)
+open Native.SessLayPt (sLayPt sLayPtDesCode sLayPtDesLen)
+open Native.SessQuerySer (flatSer fsaeadPubChalSer regQ_ge13 saltPrfChalSer sessDomSer
+  slotOtccaChalSer tyFlat)
+open RamLib.Spec (BlockAt)
+open Session.Fig8ChallCodecs (sLayPtDesCodeCap sLayPtDesLenCap)
+open Session.FsAssembly (fsLiftRest1 fsLiftRest2 fsPadIface)
+open Session.FsExtCode (fsAdvSampCode fsCoinSampCode fsEMF fsEMF0)
+open Session.FsPhaseCodec (TSerI flatNSer fsPubQL_adm fsPubRTSer fsRatchetQL_adm fsRatchetRTSer
+  nwTSerCode nwTSerCode_length nwTSer_serFOK ofNSerI oneStageGameCodecCode phaseDesAssoc6Code
+  phaseDesAssoc6Code_length phaseDesAssoc6Len phaseDesCode phaseDesCode_length phaseDesLen
+  singlePhaseCodecCode slotQ_adm slotRTSer tserPrefixed tserUntaggedSum)
+open Session.FsReSamp (FsCompileCodeR fsCoinPadIfaceR fsLiftCoin2R fsSampFn fsaeadPubTargetIfaceR
+  saltPrfTargetIfaceR slotOtccaTargetIfaceR wireOtccaTargetIfaceR)
+open Session.FsWireSurj (fsaeadPubWireBij slotOtccaWireBij)
+open Session.LinkSlices (NatLeavesLt sessQueryMaxSlot)
+open Session.SpkExtCode (SerNatOKP finishPCN handlePCN initPCN nativeRC regLen_eq_regQ)
+
 /-! ## 1. Internal `FsSlice` answer caps and `WFits` (`fsWF_slot`, `fsWF_pub`) -/
 
-/-- Per-tag encoded answer bit-length ceiling on `SlotG Pt ℓ` (`n`-independent: `.enc` queries are
-capped at `sessSendMaxSlot ℓ = 36 * ℓ + 2 ^ 20 + 3 * 2 ^ 16`, and `.dec` returns `Option (Plain ℓ)`). -/
 @[expose] def fsSlotAnsCap (ℓ : ℕ) : OTCCATag → ℕ
   | .enc => 48 * ℓ + 2 ^ 23
   | .dec => 9 * ℓ + 2 ^ 12
 
-/-- Per-tag encoded answer bit-length ceiling on `FsPubG Pt ℓ` (`n`-independent across all 6 tags:
-`.tr | .ch` ciphertexts are `≤ 48 * ℓ + 2 ^ 24`, `.dl | .ij` return `Option (ReceiveResult (Plain ℓ))`
-with index `< 2 ^ 58`, `.cs` returns `Option (BitVec 256 × ℕ)`, and `.cr` returns `≤ 25000 * fsQ q`
-skipped keys). -/
 @[expose] def fsPubAnsCap (ℓ q : ℕ) : FSAEADTag → ℕ
   | .cs => 2 ^ 12
   | .cr => 2 ^ 25 * (fsQ q + 1)
   | .tr | .ch => 48 * ℓ + 2 ^ 24
   | .dl | .ij => 9 * ℓ + 2 ^ 12
 
-/-- Per-tag encoded answer bit-length ceiling on `WireG ℓ` (`wireAnsBudget ℓ`-compatible: `.enc`
-queries have `n`-independent `sessSendMaxSlot` size, while `.dec` echoes `SignalHeader` slices
-bounded by `sessQueryMaxSlot ℓ n`). -/
 @[expose] def fsWireAnsCap (ℓ n : ℕ) : OTCCATag → ℕ
   | .enc => 48 * ℓ + 2 ^ 22
   | .dec => sessQueryMaxSlot ℓ n + 9 * ℓ + 2 ^ 20
 
-/-- Per-`SessOp` encoded answer bit-length ceiling on `fsCov` primitive calls. Fully
-`n`-independent (so `maxForwardJumps` `chainStep`/`deriveMsgKeys` loops incur zero `n`-dependent
-cost): `24 * ℓ + 2 ^ 16` on the `Bytes`-producing `.aes256CbcEnc`/`.signalMsgEncode`,
-`9 * ℓ + 2 ^ 12` on `.aes256CbcDec` (an `ℓ`-byte vector option), and `2 ^ 12` on all fixed-width
-ops. Real answers are shown to fit by `FsSim1Inst.fsCovPrimAns_dflt`/`fsCovPrimAns_simAdv`. -/
 @[expose] def fsPrimAnsCap (ℓ _n : ℕ) : SessOp → ℕ
   | .sym .aes256CbcEnc | .sym .signalMsgEncode => 24 * ℓ + 2 ^ 16
   | .sym .aes256CbcDec => 9 * ℓ + 2 ^ 12
   | _ => 2 ^ 12
 
-/-- **Internal `WF.slot` invariant (`SlotG Pt ℓ`)** for `FsSlice`: `ValFitsW w` on the decoded DSL
-value plus the `n`-independent per-tag `fsSlotAnsCap ℓ` bit-length bound. -/
+/-- **Internal `WF.slot` invariant (`SlotG Pt ℓ`)** for `FsSlice`. -/
 @[expose] def fsWF_slot (Pt : Type) [BitCodec Pt] [Inhabited Pt] (ℓ w : ℕ)
     (t : (SlotG Pt ℓ).Domain) (y : (SlotG Pt ℓ).Range t) : Prop :=
   (∀ g x (h : t = (slotOtccaWireBij ℓ Pt).toQ g x),
@@ -162,9 +120,7 @@ value plus the `n`-independent per-tag `fsSlotAnsCap ℓ` bit-length bound. -/
   ((OracleRangeCodec.codec (G := SlotG Pt ℓ) t).encode y).length ≤
     fsSlotAnsCap ℓ ((slotOtccaWireBij ℓ Pt).ofQ t).1
 
-/-- **Internal `WF.pub` invariant (`FsPubG Pt ℓ`)** for `FsSlice`: `ValFitsW w` and
-`NatLeavesLt (2 ^ 58)` on the decoded DSL value plus the `n`-independent per-tag `fsPubAnsCap ℓ q`
-bit-length bound. -/
+/-- **Internal `WF.pub` invariant (`FsPubG Pt ℓ`)** for `FsSlice`. -/
 @[expose] def fsWF_pub (Pt : Type) [BitCodec Pt] [Inhabited Pt] (ℓ w q : ℕ)
     (t : (FsPubG Pt ℓ).Domain) (y : (FsPubG Pt ℓ).Range t) : Prop :=
   (∀ g x (h : t = (fsaeadPubWireBij ℓ Pt).toQ g x),
@@ -187,12 +143,9 @@ theorem copyBitsFromBlob_length (lenR : Fin numRegs) :
     ∀ (k o : Nat), (copyBitsFromBlob lenR k o).length = 19 * k
   | 0, _ => rfl
   | k + 1, o => by
-      simp [copyBitsFromBlob, rdBit_length, putBit_length, copyBitsFromBlob_length lenR k]
-      omega
+      simp [copyBitsFromBlob, rdBit_length, putBit_length, copyBitsFromBlob_length lenR k]; omega
 
-/-- One byte step of `wireBytesVec66SerCode` (`255` instructions): if `rSB + 1 < mem[rN - 1]`,
-skips the `true` list-cons bit and copies 8 bits of `ad[j]`; otherwise appends 8 `false` bits
-(`0#8`); then decrements `rI`. -/
+/-- One byte step of `wireBytesVec66SerCode` (`255` instructions). -/
 @[expose] def wireByte66Step (lenR : Fin numRegs) (o : Nat) : List (RAMInstr numRegs) :=
   blobLen ++ [.bin .add rX rSB rONE] ++
     (iteC (.lt rX rD) (o + 3)
@@ -204,8 +157,7 @@ theorem wireByte66Step_length (lenR : Fin numRegs) (o : Nat) :
     (wireByte66Step lenR o).length = 255 := by
   simp [wireByte66Step, blobLen, iteC, wrConstSeq_length, copyBitsFromBlob_length]
 
-/-- Path-based native serializer code for `B 66` emitting `BitCodec.encode (fitBytesN 66 ad)`
-(`528` raw bits) at navigation path `π`. -/
+/-- Path-based native serializer code for `B 66` emitting `528` raw bits at navigation path `π`. -/
 @[expose] def wireBytesVec66SerCode (π : List Bool) (lenR : Fin numRegs) (o : Nat) :
     List (RAMInstr numRegs) :=
   navCode π ++
@@ -216,37 +168,29 @@ theorem wireBytesVec66SerCode_length (π : List Bool) (lenR : Fin numRegs) (o : 
     (wireBytesVec66SerCode π lenR o).length = (navCode π).length + 261 := by
   simp [wireBytesVec66SerCode, loopC, wireByte66Step_length]
 
-/-- Wrapped `nwSerPre`/`nwSerPost` root serializer block for `.inr ((wireOtccaSurj ℓ Pt).toQ g₀ x)`
-on `(sessPrimSpec ℓ Pt + WireG ℓ).Domain` (`[true, false]` on `.enc`, `[true, true]` on `.dec`). -/
+/-- Wrapped `nwSerPre`/`nwSerPost` root serializer block for `.inr ((wireOtccaSurj ℓ Pt).toQ g₀ x)`. -/
 @[expose] def wireOtccaChalSerCode (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : Nat) (g₀ : OTCCATag)
     (o : Nat) : List (RAMInstr numRegs) :=
   let preBits : List Bool := match g₀ with | .enc => [true, false] | .dec => [true, true]
-  let tailCode : Nat → List (RAMInstr numRegs) :=
-    match g₀ with
-    | .enc =>
-        (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-          (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).code
-    | .dec =>
-        (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-          (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).code
+  let tailCode : Nat → List (RAMInstr numRegs) := match g₀ with
+    | .enc => (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+        (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).code
+    | .dec => (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+        (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).code
   let o1 := o + 5 + 12 * preBits.length
   let o2 := o1 + ([false] : List Bool).length * 2 + 261
   nwSerPre w regX regQ ++
     (wrConstSeq regQ preBits (o + 5) ++
-      (wireBytesVec66SerCode [false] regQ o1 ++
-        (tailCode o2 ++ nwSerPost regQ)))
+      (wireBytesVec66SerCode [false] regQ o1 ++ (tailCode o2 ++ nwSerPost regQ)))
 
 /-- Instruction length of `wireOtccaChalSerCode`. -/
 @[expose] def wireOtccaChalSerLen (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : Nat) (g₀ : OTCCATag) :
     Nat :=
-  let tailLen : Nat :=
-    match g₀ with
-    | .enc =>
-        (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-          (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).len
-    | .dec =>
-        (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-          (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).len
+  let tailLen : Nat := match g₀ with
+    | .enc => (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+        (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).len
+    | .dec => (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+        (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).len
   5 + 24 + (2 + 261) + tailLen + 5
 
 theorem wireOtccaChalSerCode_length (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : Nat) (g₀ : OTCCATag)
@@ -255,247 +199,153 @@ theorem wireOtccaChalSerCode_length (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : N
   have hnav : (navCode ([false] : List Bool)).length = 2 := rfl
   cases g₀
   · have htl := (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-      (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).code_length
-      (o + 5 + 24 + 2 + 261)
+        (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).code_length (o + 5 + 24 + 2 + 261)
     simp [wireOtccaChalSerCode, wireOtccaChalSerLen, nwSerPre, nwSerPost, wrConstSeq_length,
-      wireBytesVec66SerCode_length, hnav]
-    omega
+      wireBytesVec66SerCode_length, hnav]; omega
   · have htl := (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-      (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).code_length
-      (o + 5 + 24 + 2 + 261)
+        (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).code_length (o + 5 + 24 + 2 + 261)
     simp [wireOtccaChalSerCode, wireOtccaChalSerLen, nwSerPre, nwSerPost, wrConstSeq_length,
-      wireBytesVec66SerCode_length, hnav]
-    omega
+      wireBytesVec66SerCode_length, hnav]; omega
 
-/-- Shared `.inl (.inl o)` (`fsTbl` primitive call) query-code entry on any `fsPadIface` (`pre = [false]`)
-or `fsCoinPadIfaceR` (`pre = []`), using tight `66 * cap + 2 ^ 16` answer deserialization budget. -/
+local macro "mkPrimEntry" ℓ:term:max Pt:term:max w:term:max hw:term:max n:term:max pre:term:max
+    op:term:max hadm:term:max : term => `(
+  let S0 := sessDomSer (ℓ := $ℓ) (Pt := $Pt) $w regQ_ge13 $pre $op rfl
+  let cap := fsPrimAnsCap $ℓ $n $op
+  let hnt := adm_noTbl (sessCodTy $ℓ $Pt $op) $hadm
+  let lS := 5 + S0.len + 5
+  let lD := sLayPtDesLen $w $hw (sessCodTy $ℓ $Pt $op) hnt
+  (codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
+    (sLayPtDesCode $w $hw (sessCodTy $ℓ $Pt $op) hnt) lS 5,
+   lS + 5 + lD + 12,
+   1,
+   fun x =>
+     let Lx := (S0.bits x).length + cap
+     2 * (5 + S0.time x + 5) + Lx + 4 + (66 * cap + 2 ^ 16) + 12))
+
+/-- Shared `.inl (.inl o)` (`fsTbl` primitive call) query-code entry on any `fsPadIface` or
+`fsCoinPadIfaceR`. -/
 @[expose] def fsCovPrimCode (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
     {pe : TEmbed (sessPrimSpec ℓ Pt) T'}
     (w : Nat) (hw : 0 < w) (n : Nat) (pre : List Bool)
     (o : { o : (atomicFsOps ℓ Pt C encT).Op // (fsTbl ℓ Pt pe C encT o).isSome = true }) :
-    (Computational.Proofs.WordRAM.Compile.ExprCompile.Gen × Nat × Nat ×
-      (((atomicFsOps ℓ Pt C encT).dom o.1).denote → Nat)) :=
+    (Gen × Nat × Nat × (((atomicFsOps ℓ Pt C encT).dom o.1).denote → Nat)) :=
   match o with
   | ⟨.inl _, h⟩ => nomatch h
-  | ⟨.inr (.inl .ptEncPk), _⟩ =>
-      let S0 := sessDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre .ptEnc rfl
-      let cap := fsPrimAnsCap ℓ n .ptEnc
-      let hnt := adm_noTbl (sessCodTy ℓ Pt .ptEnc) rfl
-      let lS := 5 + S0.len + 5
-      let lD := sLayPtDesLen w hw (sessCodTy ℓ Pt .ptEnc) hnt
-      (codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
-        (sLayPtDesCode w hw (sessCodTy ℓ Pt .ptEnc) hnt) lS 5,
-       lS + 5 + lD + 12,
-       1,
-       fun x =>
-         let Lx := (S0.bits x).length + cap
-         2 * (5 + S0.time x + 5) + Lx + 4 + (66 * cap + 2 ^ 16) + 12)
+  | ⟨.inr (.inl .ptEncPk), _⟩ => mkPrimEntry ℓ Pt w hw n pre .ptEnc rfl
   | ⟨.inr (.inr symOp), _⟩ =>
-      let S0 := sessDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre (.sym symOp) rfl
-      let cap := fsPrimAnsCap ℓ n (.sym symOp)
-      have hadm : adm ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) = true := by cases symOp <;> rfl
-      let hnt := adm_noTbl (sessCodTy ℓ Pt (.sym symOp)) hadm
-      let lS := 5 + S0.len + 5
-      let lD := sLayPtDesLen w hw (sessCodTy ℓ Pt (.sym symOp)) hnt
-      (codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
-        (sLayPtDesCode w hw (sessCodTy ℓ Pt (.sym symOp)) hnt) lS 5,
-       lS + 5 + lD + 12,
-       1,
-       fun x =>
-         let Lx := (S0.bits x).length + cap
-         2 * (5 + S0.time x + 5) + Lx + 4 + (66 * cap + 2 ^ 16) + 12)
+      mkPrimEntry ℓ Pt w hw n pre (.sym symOp) (by cases symOp <;> rfl)
 
-/-- Native `QueryCode` for `pubRed` (`fsPadIface … (fsaeadPubTargetIfaceR ℓ Pt w hw)`), clamping
-`FsPubG` `.nat` leaves at `2 ^ 58 - 1` via `sLayPtDesCodeCap`. -/
+local macro "mkPadQC" ℓ:term:max Pt:term:max w:term:max hw:term:max n:term:max pre:term:max
+    gChal:term:max lChal:term:max xChal:term:max : term => `({
+  gQ := fun
+    | .inl (.inl o) => (fsCovPrimCode $ℓ $Pt $w $hw $n $pre o).1
+    | .inl (.inr (.inl s)) => nomatch s.2
+    | .inl (.inr (.inr g₀)) => $gChal g₀
+    | .inr _ => fun _ _ _ => []
+  lQ := fun
+    | .inl (.inl o) => (fsCovPrimCode $ℓ $Pt $w $hw $n $pre o).2.1
+    | .inl (.inr (.inl s)) => nomatch s.2
+    | .inl (.inr (.inr g₀)) => $lChal g₀
+    | .inr _ => 0
+  rQ := fun
+    | .inl (.inl _) => 1
+    | .inl (.inr (.inl s)) => nomatch s.2
+    | .inl (.inr (.inr _)) => 1
+    | .inr _ => 1
+  XQ := fun
+    | .inl (.inl o) => (fsCovPrimCode $ℓ $Pt $w $hw $n $pre o).2.2.2
+    | .inl (.inr (.inl s)) => nomatch s.2
+    | .inl (.inr (.inr g₀)) => $xChal g₀
+    | .inr _ => fun _ => 0 })
+
+local macro "mkStdPadQC" ℓ:term:max Pt:term:max w:term:max hw:term:max n:term:max
+    serF:term:max capF:term:max desCodeF:term:max desLenF:term:max desTimeF:term:max : term => `(
+  mkPadQC $ℓ $Pt $w $hw $n [false]
+    (fun g₀ =>
+      let S0 := $serF g₀; let cap := $capF g₀
+      codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap) ($desCodeF g₀) (5 + S0.len + 5) 5)
+    (fun g₀ =>
+      let S0 := $serF g₀
+      (5 + S0.len + 5) + 5 + $desLenF g₀ + 12)
+    (fun g₀ x =>
+      let S0 := $serF g₀; let cap := $capF g₀
+      let Lx := (S0.bits x).length + cap
+      2 * (5 + S0.time x + 5) + Lx + 4 + $desTimeF g₀ cap + 12))
+
+/-- Native `QueryCode` for `pubRed`, clamping `FsPubG` `.nat` leaves at `2 ^ 58 - 1`. -/
 @[expose] def fsaeadPubQC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n q : ℕ) :
-    QueryCode (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw)) where
-  gQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := fsaeadPubChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let cap := fsPubAnsCap ℓ q g₀
-        let hnt := adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
-          (sLayPtDesCodeCap w hw (2 ^ 58 - 1) ((fsaeadPubTargetIface ℓ Pt).cod g₀) hnt)
-          (5 + S0.len + 5) 5
-    | .inr _ => fun _ _ _ => []
-  lQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := fsaeadPubChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let hnt := adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        (5 + S0.len + 5) + 5 +
-          sLayPtDesLenCap w hw (2 ^ 58 - 1) ((fsaeadPubTargetIface ℓ Pt).cod g₀) hnt + 12
-    | .inr _ => 0
-  rQ
-    | .inl (.inl _) => 1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr _)) => 1
-    | .inr _ => 1
-  XQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.2.2
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => fun x =>
-        let S0 := fsaeadPubChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let cap := fsPubAnsCap ℓ q g₀
-        let hnt := adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        let Lx := (S0.bits x).length + cap
-        2 * (5 + S0.time x + 5) + Lx + 4 +
-          ndesTD (sLayPt ℓ Pt ((fsaeadPubTargetIface ℓ Pt).cod g₀) hnt) w cap + 12
-    | .inr _ => fun _ => 0
+    QueryCode (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw)) :=
+  mkStdPadQC ℓ Pt w hw n
+    (fun g₀ => fsaeadPubChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀)
+    (fun g₀ => fsPubAnsCap ℓ q g₀)
+    (fun g₀ => sLayPtDesCodeCap w hw (2 ^ 58 - 1) ((fsaeadPubTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀)))
+    (fun g₀ => sLayPtDesLenCap w hw (2 ^ 58 - 1) ((fsaeadPubTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀)))
+    (fun g₀ cap => ndesTD (sLayPt ℓ Pt ((fsaeadPubTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (fsaeadPubCod_adm (ℓ := ℓ) (Pt := Pt) g₀))) w cap)
 
-/-- Native `QueryCode` for `multiRed`, `multiRedAuth`, `slotSaltRed`, and `slotWireRed`
-(`fsPadIface … (slotOtccaTargetIfaceR ℓ Pt w hw)`). -/
+/-- Native `QueryCode` for `multiRed`, `multiRedAuth`, `slotSaltRed`, and `slotWireRed`. -/
 @[expose] def slotOtccaQC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n : ℕ) :
-    QueryCode (fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)) where
-  gQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := slotOtccaChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let cap := fsSlotAnsCap ℓ g₀
-        let hnt := adm_noTbl _ (slotOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
-          (sLayPtDesCode w hw ((slotOtccaTargetIface ℓ Pt).cod g₀) hnt) (5 + S0.len + 5) 5
-    | .inr _ => fun _ _ _ => []
-  lQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := slotOtccaChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let hnt := adm_noTbl _ (slotOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        (5 + S0.len + 5) + 5 + sLayPtDesLen w hw ((slotOtccaTargetIface ℓ Pt).cod g₀) hnt + 12
-    | .inr _ => 0
-  rQ
-    | .inl (.inl _) => 1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr _)) => 1
-    | .inr _ => 1
-  XQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.2.2
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => fun x =>
-        let S0 := slotOtccaChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
-        let cap := fsSlotAnsCap ℓ g₀
-        let Lx := (S0.bits x).length + cap
-        2 * (5 + S0.time x + 5) + Lx + 4 + (66 * cap + 2 ^ 16) + 12
-    | .inr _ => fun _ => 0
+    QueryCode (fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)) :=
+  mkStdPadQC ℓ Pt w hw n
+    (fun g₀ => slotOtccaChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀)
+    (fun g₀ => fsSlotAnsCap ℓ g₀)
+    (fun g₀ => sLayPtDesCode w hw ((slotOtccaTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (slotOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)))
+    (fun g₀ => sLayPtDesLen w hw ((slotOtccaTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (slotOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)))
+    (fun _ cap => 66 * cap + 2 ^ 16)
 
-/-- Native `QueryCode` for `lSaltRed` (`fsPadIface … (saltPrfTargetIfaceR ℓ Pt w hw)`). -/
+/-- Native `QueryCode` for `lSaltRed`. -/
 @[expose] def saltPrfQC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n : ℕ) :
-    QueryCode (fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw)) where
-  gQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := saltPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]
-        let hnt := adm_noTbl _ (saltPrfCod_adm (ℓ := ℓ) (Pt := Pt))
-        codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk 2048)
-          (sLayPtDesCode w hw ((saltPrfTargetIface ℓ Pt).cod g₀) hnt) (5 + S0.len + 5) 5
-    | .inr _ => fun _ _ _ => []
-  lQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let S0 := saltPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]
-        let hnt := adm_noTbl _ (saltPrfCod_adm (ℓ := ℓ) (Pt := Pt))
-        (5 + S0.len + 5) + 5 + sLayPtDesLen w hw ((saltPrfTargetIface ℓ Pt).cod g₀) hnt + 12
-    | .inr _ => 0
-  rQ
-    | .inl (.inl _) => 1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr _)) => 1
-    | .inr _ => 1
-  XQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.2.2
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr _)) => fun x =>
-        let S0 := saltPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]
-        let Lx := (S0.bits x).length + 2048
-        2 * (5 + S0.time x + 5) + Lx + 4 + (66 * 2048 + 2 ^ 16) + 12
-    | .inr _ => fun _ => 0
+    QueryCode (fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw)) :=
+  mkStdPadQC ℓ Pt w hw n
+    (fun _ => saltPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true])
+    (fun _ => 2048)
+    (fun g₀ => sLayPtDesCode w hw ((saltPrfTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (saltPrfCod_adm (ℓ := ℓ) (Pt := Pt))))
+    (fun g₀ => sLayPtDesLen w hw ((saltPrfTargetIface ℓ Pt).cod g₀)
+      (adm_noTbl _ (saltPrfCod_adm (ℓ := ℓ) (Pt := Pt))))
+    (fun _ cap => 66 * cap + 2 ^ 16)
 
-/-- Native `QueryCode` for `lWireRed` (`fsPadIface … (wireOtccaTargetIfaceR ℓ Pt w hw)`). -/
+/-- Native `QueryCode` for `lWireRed`. -/
 @[expose] def wireOtccaQC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n : ℕ) :
-    QueryCode (fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw)) where
-  gQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let lS := wireOtccaChalSerLen ℓ Pt w g₀
-        let cap := fsWireAnsCap ℓ n g₀
-        let hnt := adm_noTbl _ (wireOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        codeQueryN (wireOtccaChalSerCode ℓ Pt w g₀) (pqLenGuardBlk cap)
-          (sLayPtDesCode w hw ((wireOtccaTargetIface ℓ Pt).cod g₀) hnt) lS 5
-    | .inr _ => fun _ _ _ => []
-  lQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) =>
-        let lS := wireOtccaChalSerLen ℓ Pt w g₀
-        let hnt := adm_noTbl _ (wireOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)
-        lS + 5 + sLayPtDesLen w hw ((wireOtccaTargetIface ℓ Pt).cod g₀) hnt + 12
-    | .inr _ => 0
-  rQ
-    | .inl (.inl _) => 1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr _)) => 1
-    | .inr _ => 1
-  XQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [false] o).2.2.2
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => fun x =>
-        let cap := fsWireAnsCap ℓ n g₀
-        let tailBits : Nat :=
-          match g₀, x with
-          | .enc, (_, hm) =>
-              ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-                (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).bits hm).length
-          | .dec, (_, wc) =>
-              ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-                (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).bits wc).length
-        let qLen := 2 + 528 + tailBits
-        let tSer := 48 * qLen + 2 ^ 15
-        let Lx := qLen + cap
-        2 * tSer + Lx + 4 + (66 * cap + 2 ^ 16) + 12
-    | .inr _ => fun _ => 0
+    QueryCode (fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw)) :=
+  mkPadQC ℓ Pt w hw n [false]
+    (fun g₀ =>
+      let lS := wireOtccaChalSerLen ℓ Pt w g₀; let cap := fsWireAnsCap ℓ n g₀
+      codeQueryN (wireOtccaChalSerCode ℓ Pt w g₀) (pqLenGuardBlk cap)
+        (sLayPtDesCode w hw ((wireOtccaTargetIface ℓ Pt).cod g₀)
+          (adm_noTbl _ (wireOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀))) lS 5)
+    (fun g₀ => wireOtccaChalSerLen ℓ Pt w g₀ + 5 +
+      sLayPtDesLen w hw ((wireOtccaTargetIface ℓ Pt).cod g₀)
+        (adm_noTbl _ (wireOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀)) + 12)
+    (fun g₀ =>
+      let cap := fsWireAnsCap ℓ n g₀
+      let tailBits : ((wireOtccaTargetIface ℓ Pt).dom g₀).denote → Nat := match g₀ with
+        | .enc => fun (_, hm) => ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+            (.prod wireSignalHdrT PlainT) (rfl : tyFlat _ = true) [true]).bits hm).length
+        | .dec => fun (_, wc) => ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
+            (.prod (B 32) U64) (rfl : tyFlat _ = true) [true]).bits wc).length
+      fun x =>
+        let qLen := 2 + 528 + tailBits x
+        2 * (48 * qLen + 2 ^ 15) + (qLen + cap) + 4 + (66 * cap + 2 ^ 16) + 12)
 
-/-- Native `QueryCode` for `prgRedZero` and `prgRedAuth` (`fsCoinPadIfaceR ℓ Pt C encT w hw`). -/
+/-- Native `QueryCode` for `prgRedZero` and `prgRedAuth`. -/
 @[expose] def fsCoinQC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (C : Crypto)
     (encT : Pt → PublicKey) (w : ℕ) (hw : 0 < w) (n : ℕ) :
-    QueryCode (fsCoinPadIfaceR ℓ Pt C encT w hw) where
-  gQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [] o).1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => nomatch g₀
-    | .inr _ => fun _ _ _ => []
-  lQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [] o).2.1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => nomatch g₀
-    | .inr _ => 0
-  rQ
-    | .inl (.inl _) => 1
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => nomatch g₀
-    | .inr _ => 1
-  XQ
-    | .inl (.inl o) => (fsCovPrimCode ℓ Pt w hw n [] o).2.2.2
-    | .inl (.inr (.inl s)) => nomatch s.2
-    | .inl (.inr (.inr g₀)) => nomatch g₀
-    | .inr _ => fun _ => 0
+    QueryCode (fsCoinPadIfaceR ℓ Pt C encT w hw) :=
+  mkPadQC ℓ Pt w hw n [] (fun g₀ => nomatch g₀) (fun g₀ => nomatch g₀) (fun g₀ => nomatch g₀)
 
 /-! ## 3. Bit-exact `TSerI` `SerNatOKP`, 2-stage native `RedCode2`, and `fsCompileCodeInst` -/
 
-/-- **`nwTSerCode S0 regX` (`S0 : TSerI w enc regQ t []`) meets `SpkExtCode.SerNatOKP` with exact
-bit output `bs = S0.bits v`** whenever `2 * (5 + S0.time v + 5) ≤ tS` on `P`. -/
+/-- **`nwTSerCode S0 regX` meets `SpkExtCode.SerNatOKP` with exact bit output `bs = S0.bits v`**. -/
 theorem serNatOKP_of_nwTSerCode {S : Sig} {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {w : Nat} (hw : 0 < w) {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
@@ -515,27 +365,20 @@ theorem serNatOKP_of_nwTSerCode {S : Sig} {ι : Type} {spec : OracleSpec ι}
     exact ⟨hpc, hR, by omega, fits_mono hFit (by dsimp only; omega)⟩
   · rintro c c' ⟨_, -, hOut, hC, -, hHmax, hFit, -⟩
       ⟨hpc', ws, ⟨hws, hlen⟩, hwlen, hmem, _, hHp, _, hK⟩
-    have hKOut : c'.data.regs regOut = c.data.regs regOut := hK regOut serKeepN_regOut_regQ
-    have hKFp : c'.data.regs regFp = c.data.regs regFp := hK regFp serKeepN_regFp_regQ
-    have hKSt : c'.data.regs regSt = c.data.regs regSt := hK regSt serKeepN_regSt_regQ
+    have hKOut := hK regOut serKeepN_regOut_regQ
+    have hKFp := hK regFp serKeepN_regFp_regQ
+    have hKSt := hK regSt serKeepN_regSt_regQ
     subst hws
-    have hpkLen : (packBits w (S0.bits v)).length = wordsFor w (S0.bits v).length :=
-      packBits_length hw (S0.bits v)
-    dsimp only at hwlen
-    rw [hpkLen] at hwlen
+    have hpkLen := packBits_length hw (S0.bits v)
+    dsimp only at hwlen; rw [hpkLen] at hwlen
     have hlen' : c'.data.regs regLen = (S0.bits v).length := by rwa [regLen_eq_regQ]
-    refine ⟨hpc', ?_, ?_, ?_, hHp, hKFp, hKSt, fun a ha => ?_⟩
-    · simp only [haltOut]
-      rw [hmem, hKOut, hOut, hC, hlen']
+    refine ⟨hpc', ?_, ?_, by rw [hlen']; omega, hHp, hKFp, hKSt,
+      fun a ha => by rw [hmem, hC, writeWords_below c.data.mem _ _ ha]⟩
+    · simp only [haltOut]; rw [hmem, hKOut, hOut, hC, hlen']
       exact unpackWords_writeWords_packBits hw c.data.mem (c.data.regs regHp) (S0.bits v)
-    · rw [hKOut, hOut, hlen']
-      exact fits_mono hFit (by omega)
-    · rw [hlen']
-      omega
-    · rw [hmem, hC, writeWords_below c.data.mem _ _ ha]
+    · rw [hKOut, hOut, hlen']; exact fits_mono hFit (by omega)
 
-/-- 1-bit stage-1 tagged serializer for `(.sum (fsaeadRatchetCodec ℓ Pt).R .unit)` (`false :: bits r`
-on `.inl r`, `[true]` on `.inr ()`, with zero trailing zero-padding). -/
+/-- 1-bit stage-1 tagged serializer for `(.sum (fsaeadRatchetCodec ℓ Pt).R .unit)`. -/
 @[expose] def fsRatchetPreBitTSer {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w : Nat) :
     TSerI w (aEnc ℓ Pt) regQ (.sum (fsaeadRatchetCodec ℓ Pt).R .unit) [] :=
   tserUntaggedSum regQ_ge13
@@ -551,67 +394,36 @@ theorem fsRatchetPreBitTSer_bits_inl {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w : 
 theorem fsRatchetPreBitTSer_bits_inr {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w : Nat) :
     (fsRatchetPreBitTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr ()) = [true] := rfl
 
-/-- Bit-exact `chDone` `PhaseCode` (omits `serPostCode w`). -/
+local macro "mkPCN" pre:term:max suf:term:max offs:term:max dst:term:max room:term:max
+    tPre:term:max tSuf:term:max xMax:term:max : term => `({
+  pre := $pre, suf := $suf, ptr := regOut, len := regLen,
+  offs := $offs, dst := $dst, room := $room, tPre := $tPre, tSuf := $tSuf, xMax := $xMax })
+
 @[expose] def cdPCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : Nat)
-    (Bt Ot : Ty S) : PhaseCode where
-  pre := cc.des Bt 0 ++ stStoreCode FB
-  suf := cdLoadCode dst ++ (serPreCode ++ cc.ser Ot (cc.desLen Bt + 5 + lB + 4 + 2))
-  ptr := regOut
-  len := regLen
-  offs := [0, 1]
-  dst := dst
-  room := room
-  tPre := cc.tD + 5
-  tSuf := 4 + (2 + cc.tS)
-  xMax := xMax
+    (Bt Ot : Ty S) : PhaseCode :=
+  mkPCN (cc.des Bt 0 ++ stStoreCode FB)
+    (cdLoadCode dst ++ (serPreCode ++ cc.ser Ot (cc.desLen Bt + 5 + lB + 4 + 2)))
+    [0, 1] dst room (cc.tD + 5) (4 + (2 + cc.tS)) xMax
 
-/-- Bit-exact `resume` `PhaseCode` (omits `serPostCode w`). -/
 @[expose] def resPCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : Nat)
-    (Yt Rt : Ty S) : PhaseCode where
-  pre := cc.des Yt 0 ++ resGlue FB
-  suf := pairLoadCode dst ++ (serPreCode ++ cc.ser Rt (cc.desLen Yt + 11 + lB + 7 + 2))
-  ptr := regOut
-  len := regLen
-  offs := [0, 1, 2]
-  dst := dst
-  room := room
-  tPre := cc.tD + 11
-  tSuf := 7 + (2 + cc.tS)
-  xMax := xMax
+    (Yt Rt : Ty S) : PhaseCode :=
+  mkPCN (cc.des Yt 0 ++ resGlue FB)
+    (pairLoadCode dst ++ (serPreCode ++ cc.ser Rt (cc.desLen Yt + 11 + lB + 7 + 2)))
+    [0, 1, 2] dst room (cc.tD + 11) (7 + (2 + cc.tS)) xMax
 
-/-- Bit-exact two-stage `finish` `PhaseCode` (omits `serPostCode w`). -/
 @[expose] def fin2PCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : Nat)
-    (Bt Yt Ot : Ty S) : PhaseCode where
-  pre := cc.des (.prod Bt Yt) 0 ++ finGlue FB
-  suf := finLoadCode dst ++
-    (serPreCode ++ cc.ser Ot (cc.desLen (.prod Bt Yt) + 11 + lB + 3 + 2))
-  ptr := regOut
-  len := regLen
-  offs := [0, 1, 2]
-  dst := dst
-  room := room
-  tPre := cc.tD + 11
-  tSuf := 3 + (2 + cc.tS)
-  xMax := xMax
+    (Bt Yt Ot : Ty S) : PhaseCode :=
+  mkPCN (cc.des (.prod Bt Yt) 0 ++ finGlue FB)
+    (finLoadCode dst ++ (serPreCode ++ cc.ser Ot (cc.desLen (.prod Bt Yt) + 11 + lB + 3 + 2)))
+    [0, 1, 2] dst room (cc.tD + 11) (3 + (2 + cc.tS)) xMax
 
-/-- Bit-exact `handlePre` `PhaseCode` (omits both `shift1Code` and `serPostCode w`, since
-`cc.ser (.sum Rt Ct)` directly emits the 1-bit stage-1 tag via `fsRatchetPreBitTSer`). -/
 @[expose] def prePCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : Nat)
-    (Qt Rt Ct : Ty S) : PhaseCode where
-  pre := cc.des Qt 0 ++ stStoreCode FB
-  suf := preLoadCode dst ++
-    (serPreCode ++ cc.ser (.sum Rt Ct) (cc.desLen Qt + 5 + lB + 15 + 2))
-  ptr := regOut
-  len := regLen
-  offs := [0, 1]
-  dst := dst
-  room := room
-  tPre := cc.tD + 5
-  tSuf := 15 + (2 + cc.tS)
-  xMax := xMax
+    (Qt Rt Ct : Ty S) : PhaseCode :=
+  mkPCN (cc.des Qt 0 ++ stStoreCode FB)
+    (preLoadCode dst ++ (serPreCode ++ cc.ser (.sum Rt Ct) (cc.desLen Qt + 5 + lB + 15 + 2)))
+    [0, 1] dst room (cc.tD + 5) (15 + (2 + cc.tS)) xMax
 
-/-- Bit-exact 6-phase `RedCode2` built from `initPCN`, `prePCN`, `cdPCN`, `resPCN`, `handlePCN`,
-and `fin2PCN`. -/
+/-- Bit-exact 6-phase `RedCode2`. -/
 @[expose] def nativeRC2 {S : Sig} {O : ReductionDsl.Ops S} {ι : Type} {T : OracleSpec ι}
     {I : ReductionDsl.Iface S T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
     {rIn aIn aOut ch rIn2 out : Ty S}
@@ -628,13 +440,8 @@ and `fin2PCN`. -/
 
 /-! ### Explicit frame/heap bases and `< 1024 * n`-slope phase budgets -/
 
-/-- Frame base `FB` above all packed phase inputs (`≤ sessQueryMaxSlot ℓ n`). -/
 @[expose] def fsFB (ℓ n : ℕ) : ℕ := sessQueryMaxSlot ℓ n + 64
-
-/-- Persistent heap base `HB` (`2 ^ 15` frame slots above `fsFB`). -/
 @[expose] def fsHB (ℓ n : ℕ) : ℕ := fsFB ℓ n + 2 ^ 15
-
-/-- Shared frame destination slot (`2 < 4` for all 1-stage and 2-stage phases). -/
 @[expose] def fsDst : ℕ := 4
 
 @[expose] def fsPubTD (ℓ n : ℕ) : ℕ := 160 * n + 2 ^ 16 * ℓ + 2 ^ 32
@@ -653,11 +460,9 @@ and `fin2PCN`. -/
     (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hnt)
     (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hnt)
     (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hnt)
-    (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w []))
-    (fsPubTD ℓ n) (fsPubTS ℓ n q)
+    (.inr (fsPubRTSer (ℓ := ℓ) (Pt := Pt) w [])) (fsPubTD ℓ n) (fsPubTS ℓ n q)
 
-/-- 1-stage `CodecCode` for `slotSaltRed`, `lSaltRed`, `slotWireRed`, and `lWireRed`
-(`SlotG Pt ℓ`, `slotOtccaCodec`). -/
+/-- 1-stage `CodecCode` for `slotSaltRed`, `lSaltRed`, `slotWireRed`, and `lWireRed`. -/
 @[expose] def fsSlotCC (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Zero Pt] (w : ℕ) (hw : 0 < w)
     (n q : ℕ) : CodecCode (atomicSig ℓ Pt) :=
   let hnt := adm_noTbl _ (slotQ_adm (ℓ := ℓ) (Pt := Pt))
@@ -665,11 +470,9 @@ and `fin2PCN`. -/
     (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw (slotOtccaCodec ℓ Pt).Q hnt)
     (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw (slotOtccaCodec ℓ Pt).Q hnt)
     (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw (slotOtccaCodec ℓ Pt).Q hnt)
-    (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w))
-    (fsOtherTD ℓ n) (fsOtherTS ℓ q)
+    (.inl (slotRTSer (ℓ := ℓ) (Pt := Pt) w)) (fsOtherTD ℓ n) (fsOtherTS ℓ q)
 
-/-- Assemble the 6 per-phase `CodecCode`s of a 2-stage `FsPubG` reduction (`rIn = .unit` for
-`multiRed`/`multiRedAuth`, `rIn = .prod BV256 BV256` for `prgRedZero`/`prgRedAuth`). -/
+/-- Assemble the 6 per-phase `CodecCode`s of a 2-stage `FsPubG` reduction. -/
 @[expose] def fsRatchet2StageRC {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey}
     {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface (atomicSig ℓ Pt) T}
@@ -685,59 +488,37 @@ and `fin2PCN`. -/
   let sR := fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w []
   let tD0 : ℕ := 2 ^ 20
   let tS0 : ℕ := 2 ^ 16
-  let ccI := singlePhaseCodecCode
-    (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw rIn hrIn)
-    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw rIn hrIn)
-    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw rIn hrIn)
-    (nwTSerCode sUnit regX) (5 + sUnit.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sUnit regX)
-    tD0 tS0
-  let ccP := singlePhaseCodecCode
-    (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (nwTSerCode sPre regX) (5 + sPre.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sPre regX)
-    (fsOtherTD ℓ n) (fsOtherTS ℓ q)
-  let ccC := singlePhaseCodecCode
-    (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .bool trivial)
-    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .bool trivial)
-    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw .bool trivial)
-    (nwTSerCode sUnit regX) (5 + sUnit.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sUnit regX)
-    tD0 tS0
-  let ccR := singlePhaseCodecCode
-    (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw .unit trivial)
-    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw .unit trivial)
-    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw .unit trivial)
-    (nwTSerCode sR regX) (5 + sR.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sR regX)
-    tD0 (fsOtherTS ℓ q)
-  let ccO := singlePhaseCodecCode
-    (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
-    (nwTSerCode sR regX) (5 + sR.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sR regX)
-    (fsOtherTD ℓ n) (fsOtherTS ℓ q)
-  let ccF := singlePhaseCodecCode
-    (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw (.prod .bool .unit) ⟨trivial, trivial⟩)
-    (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw (.prod .bool .unit) ⟨trivial, trivial⟩)
-    (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw (.prod .bool .unit) ⟨trivial, trivial⟩)
-    (nwTSerCode sBool regX) (5 + sBool.len + 5)
-    (Computational.Proofs.WordRAM.Session.FsPhaseCodec.nwTSerCode_length sBool regX)
-    tD0 tS0
+  let mkFlat {t₁ t₂} (ht₁ : t₁.NoTbl) (s : TSerI w (aEnc ℓ Pt) regQ t₂ []) (tD tS : ℕ) :=
+    singlePhaseCodecCode (phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw t₁ ht₁)
+      (phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw t₁ ht₁)
+      (phaseDesCode_length (ℓ := ℓ) (Pt := Pt) w hw t₁ ht₁)
+      (nwTSerCode s regX) (5 + s.len + 5) (nwTSerCode_length s regX) tD tS
+  let mkAssoc {t₂} (s : TSerI w (aEnc ℓ Pt) regQ t₂ []) (tD tS : ℕ) :=
+    singlePhaseCodecCode (phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
+      (phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
+      (phaseDesAssoc6Code_length (ℓ := ℓ) (Pt := Pt) w hw _ _ _ _ _ _ hntQ)
+      (nwTSerCode s regX) (5 + s.len + 5) (nwTSerCode_length s regX) tD tS
   let xM := fsOtherXMax ℓ n q
-  nativeRC2 E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xM xM xM xM xM xM
+  nativeRC2 E EC R
+    (mkFlat hrIn sUnit tD0 tS0) (mkAssoc sPre (fsOtherTD ℓ n) (fsOtherTS ℓ q))
+    (mkFlat (t₁ := .bool) trivial sUnit tD0 tS0)
+    (mkFlat (t₁ := .unit) trivial sR tD0 (fsOtherTS ℓ q))
+    (mkAssoc sR (fsOtherTD ℓ n) (fsOtherTS ℓ q))
+    (mkFlat (t₁ := .prod .bool .unit) ⟨trivial, trivial⟩ sBool tD0 tS0)
+    (fsFB ℓ n) (fsHB ℓ n) fsDst xM xM xM xM xM xM
 
-/-- **Concrete `FsCompileCodeR` bundle for `LinkSlices.FsSlice.fs`** across all 9 FS reductions at
-`B = 35` and `RAMMacros.none`. -/
+local macro "mkFs1" E:term:max EC:term:max W:term:max iface:term:max red:term:max
+    cc:term:max FB:term:max HB:term:max xM:term:max ℓ:term:max Pt:term:max C:term:max
+    encT:term:max w:term:max hw:term:max : term => `(
+  let RL := fsLiftRest1 $ℓ $Pt $C $encT $W ($iface $ℓ $Pt $w $hw)
+    (reSampR (fsSampFn $ℓ $Pt $w $hw) $red)
+  { B := 35, E := $E, EC := $EC, rc := nativeRC $E $EC RL $cc $FB $HB fsDst $xM $xM $xM })
+
+/-- **Concrete `FsCompileCodeR` bundle for `LinkSlices.FsSlice.fs`** across all 9 FS reductions. -/
 @[expose] def fsCompileCodeInst (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
     (w : ℕ) (hw : 0 < w) (n q : ℕ) : FsCompileCodeR ℓ Pt C encT w hw :=
-  let idOf := idsOf idA idB
-  let qR := fsQ q
-  let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT idOf qR
+  let R0 := fsCostedRedsInst (Pt := Pt) C protoSignalCodec ℓ encT (idsOf idA idB) (fsQ q)
   let E_full := fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)
   let E_wire := fsEMF0 ℓ Pt C encT w
   let EC_pub := asmExtCodeC (fsAdvSampCode ℓ Pt C encT (FsPubG Pt ℓ) w hw)
@@ -750,74 +531,31 @@ and `fin2PCN`. -/
     (wireOtccaQC ℓ Pt C encT w hw n) concreteCompMapCfmCode
   let EC_coin := asmExtCodeC (fsCoinSampCode ℓ Pt C encT w hw)
     (fsCoinQC ℓ Pt C encT w hw n) concreteCompMapCfmCode
-  let FB := fsFB ℓ n
-  let HB := fsHB ℓ n
-  let ccPub := fsPubCC ℓ Pt w hw n q
-  let ccSlot := fsSlotCC ℓ Pt w hw n q
-  let xPub := fsPubXMax ℓ n q
-  let xOth := fsOtherXMax ℓ n q
-  { pubRed :=
-      let RL := fsLiftRest1 ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw)
-        (reSampR (fsSampFn ℓ Pt w hw) R0.pubRed)
-      { B := 35
-        E := E_full
-        EC := EC_pub
-        rc := nativeRC E_full EC_pub RL ccPub FB HB fsDst xPub xPub xPub }
-    prgRedZero := fun m =>
-      let RL := fsLiftCoin2R ℓ Pt C encT w hw
-        (reSampR2 (fsSampFn ℓ Pt w hw) (R0.prgRedZero m))
-      { B := 35
-        E := E_full
-        EC := EC_coin
-        rc := fsRatchet2StageRC (.prod BV256 BV256) ⟨trivial, trivial⟩ w hw n q E_full EC_coin RL }
-    multiRed := fun la =>
-      let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)
-        (reSampR2 (fsSampFn ℓ Pt w hw) (R0.multiRed la))
-      { B := 35
-        E := E_full
-        EC := EC_slot
-        rc := fsRatchet2StageRC .unit trivial w hw n q E_full EC_slot RL }
-    slotSaltRed := fun m =>
-      let RL := fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)
-        (reSampR (fsSampFn ℓ Pt w hw) (R0.slotSaltRed m))
-      { B := 35
-        E := E_full
-        EC := EC_slot
-        rc := nativeRC E_full EC_slot RL ccSlot FB HB fsDst xOth xOth xOth }
-    lSaltRed :=
-      let RL := fsLiftRest1 ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw)
-        (reSampR (fsSampFn ℓ Pt w hw) R0.lSaltRed)
-      { B := 35
-        E := E_full
-        EC := EC_salt
-        rc := nativeRC E_full EC_salt RL ccSlot FB HB fsDst xOth xOth xOth }
-    slotWireRed := fun m =>
-      let RL := fsLiftRest1 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)
-        (reSampR (fsSampFn ℓ Pt w hw) (R0.slotWireRed m))
-      { B := 35
-        E := E_full
-        EC := EC_slot
-        rc := nativeRC E_full EC_slot RL ccSlot FB HB fsDst xOth xOth xOth }
-    lWireRed :=
-      let RL := fsLiftRest1 ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw)
-        (reSampR (fsSampFn ℓ Pt w hw) R0.lWireRed)
-      { B := 35
-        E := E_wire
-        EC := EC_wire
-        rc := nativeRC E_wire EC_wire RL ccSlot FB HB fsDst xOth xOth xOth }
-    prgRedAuth := fun m =>
-      let RL := fsLiftCoin2R ℓ Pt C encT w hw
-        (reSampR2 (fsSampFn ℓ Pt w hw) (R0.prgRedAuth m))
-      { B := 35
-        E := E_full
-        EC := EC_coin
-        rc := fsRatchet2StageRC (.prod BV256 BV256) ⟨trivial, trivial⟩ w hw n q E_full EC_coin RL }
-    multiRedAuth := fun la =>
-      let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)
-        (reSampR2 (fsSampFn ℓ Pt w hw) (R0.multiRedAuth la))
-      { B := 35
-        E := E_full
-        EC := EC_slot
-        rc := fsRatchet2StageRC .unit trivial w hw n q E_full EC_slot RL } }
+  let FB := fsFB ℓ n; let HB := fsHB ℓ n
+  let ccPub := fsPubCC ℓ Pt w hw n q; let ccSlot := fsSlotCC ℓ Pt w hw n q
+  let xPub := fsPubXMax ℓ n q; let xOth := fsOtherXMax ℓ n q
+  let mkCoin2 R :=
+    let RL := fsLiftCoin2R ℓ Pt C encT w hw (reSampR2 (fsSampFn ℓ Pt w hw) R)
+    { B := 35, E := E_full, EC := EC_coin,
+      rc := fsRatchet2StageRC (.prod BV256 BV256) ⟨trivial, trivial⟩ w hw n q E_full EC_coin RL }
+  let mkSlot2 R :=
+    let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw)
+      (reSampR2 (fsSampFn ℓ Pt w hw) R)
+    { B := 35, E := E_full, EC := EC_slot,
+      rc := fsRatchet2StageRC .unit trivial w hw n q E_full EC_slot RL }
+  { pubRed := mkFs1 E_full EC_pub (FsPubG Pt ℓ) fsaeadPubTargetIfaceR R0.pubRed
+      ccPub FB HB xPub ℓ Pt C encT w hw
+    prgRedZero := fun m => mkCoin2 (R0.prgRedZero m)
+    multiRed := fun la => mkSlot2 (R0.multiRed la)
+    slotSaltRed := fun m => mkFs1 E_full EC_slot (SlotG Pt ℓ) slotOtccaTargetIfaceR
+      (R0.slotSaltRed m) ccSlot FB HB xOth ℓ Pt C encT w hw
+    lSaltRed := mkFs1 E_full EC_salt SaltPrfG saltPrfTargetIfaceR R0.lSaltRed
+      ccSlot FB HB xOth ℓ Pt C encT w hw
+    slotWireRed := fun m => mkFs1 E_full EC_slot (SlotG Pt ℓ) slotOtccaTargetIfaceR
+      (R0.slotWireRed m) ccSlot FB HB xOth ℓ Pt C encT w hw
+    lWireRed := mkFs1 E_wire EC_wire (WireG ℓ) wireOtccaTargetIfaceR R0.lWireRed
+      ccSlot FB HB xOth ℓ Pt C encT w hw
+    prgRedAuth := fun m => mkCoin2 (R0.prgRedAuth m)
+    multiRedAuth := fun la => mkSlot2 (R0.multiRedAuth la) }
 
 end Computational.Proofs.WordRAM.Session.FsCodeDefs

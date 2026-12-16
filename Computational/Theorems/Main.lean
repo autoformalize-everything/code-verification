@@ -35,7 +35,9 @@ exception (`DEV-CLI22`). See `Computational/docs/TRUSTED_BASE.md` for the truste
 | Concrete `T_A = 2 ^ 64` benchmark (Clause 2) | `CryptoVerification.LibsignalCli.libsignal_cli_pq_benchmark_clause2` | `Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean` |
 
 Post-quantum harvest-now-decrypt-later (HNDL) companions at the `OracleComp` level (standard model,
-with DH secrets revealed) are proved in `Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`.
+with DH secrets revealed) are proved in `Computational/Proofs/LibsignalCli/ElfHeadlinePq.lean`, and
+unconditional end-to-end Word-RAM post-quantum HNDL companions live in
+`Computational/Proofs/Hndl/WordRAM/CompCli/EndToEndHeadline.lean`.
 -/
 
 @[expose] public section
@@ -71,7 +73,12 @@ theorem libsignal_cli_pq_secure_standard_model :
 /-- **Theorem 2b (shared random-oracle HKDF binary security, `DEV-CLI16`).** Under the wire-length
 cap and a shared random-oracle soundness witness for HKDF, bounds multi-session advantage directly
 in terms of XEdDSA, Kyber-1024, X25519, and the Double Ratchet and SPQR session primitives, plus
-KEM decapsulation failures and `SampleNTT` divergence. -/
+KEM decapsulation failures and `SampleNTT` divergence. Note the fixed-SHA-256 auxiliary-input ROM
+caveat (`DEV-CLI16`, matching `ConcreteBenchmark.lean`): against non-uniform advice `D ≥ 768` bits
+for fixed concrete SHA-256, an adversary can hardcode `hkdfDerive96 []`; read Theorem 2b
+(`libsignal_cli_pq_secure_random_oracle_hkdf`) in an idealized black-box ROM or use Theorem 2a
+(`libsignal_cli_pq_secure_standard_model`) for a
+ROM-free standard-model guarantee. -/
 theorem libsignal_cli_pq_secure_random_oracle_hkdf :
     CliSecureRandomOracleHkdf cliElfBytes :=
   Abstract.libsignal_cli_pq_secure_random_oracle_hkdf_proof cliKeygenAbstractLinks_closed
@@ -86,7 +93,8 @@ theorem libsignal_cli_pq_benchmark_clause1 :
 
 /-- **Concrete `T_A = 2 ^ 64` benchmark corollary (Clause 2, shared RO-HKDF, `DEV-CLI16`).** Same
 concrete `1 / 4` advantage guarantee under concrete primitive hardness, shared-RO HKDF soundness,
-and `SampleNTT` rarity assumptions. -/
+and `SampleNTT` rarity assumptions (subject to the fixed-SHA-256 auxiliary-input ROM caveat
+documented in `ConcreteBenchmark.lean`; use Clause 1 for a ROM-free standard-model guarantee). -/
 theorem libsignal_cli_pq_benchmark_clause2 :
     CliBinaryBenchmarkClause2 cliElfBytes :=
   Abstract.libsignal_cli_pq_benchmark_clause2_proof cliKeygenAbstractLinks_closed

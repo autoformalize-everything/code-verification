@@ -620,6 +620,14 @@ private theorem caseSum_v0_inr {A B R : Ty pqAtomicSig} {Γ : List (Ty pqAtomicS
     (Comp.caseSum .v0 l r).eval (.cons x ρ) = r.eval (.cons b (.cons x ρ)) := by
   subst hx; rfl
 
+attribute [local irreducible] roShadowQueryC
+
+private theorem bind_map_snd_fst {ι : Type} {T : OracleSpec ι} {α β γ δ : Type}
+    (m : OracleComp T (α × β × γ)) (k : α → β → OracleComp T δ) :
+    (m >>= fun out => k out.1 out.2.1) =
+    ((Prod.map id Prod.fst <$> m) >>= fun dr => k dr.1 dr.2) := by
+  simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq]
+
 private theorem shcrInitArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (N_s : ℕ) (opk : Bool) (sK : shcrKindStTy.denote)
     (u : Fin S.N_id) (i : Fin N_s) (bu : _root_.SignalPqxdh.PreKeyBundleInput)
@@ -708,7 +716,8 @@ private theorem shcrInitArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3
     simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v1,
       support_pure, Set.mem_singleton_iff] at hvs'
     subst hvs'
-    obtain ⟨hAvlOut, hLenOut⟩ := hMemRo out hOutMem
+    have hRoOut := hMemRo out (by with_reducible exact hOutMem)
+    obtain ⟨hAvlOut, hLenOut⟩ := hRoOut
     rw [runAt4_eval] at hv0Mem
     simp only [env0, Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v4, hsK1] at hv0Mem
     rw [← embedVal_projVal _root_.SignalPqxdh.LegacyCosted.drKeyT out.1,
@@ -878,30 +887,12 @@ private theorem shcrInitArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3
         simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
         rfl
       conv_lhs => arg 2; ext out; rw [hStepPost]
-      have hBindFst :
-          (do
-            let out ← (roShadowQueryC tlPrimKeyInd f.roCap
-              (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval
-              (.cons (embedVal shcrInitMidTy mid)
-                (.cons (embedVal (.sum SCS shcrInitMidTy) (.inr mid)) env0))
-            let rsOut ← (shcrInitiatePostRoC S (keyIndLoopBound b)).eval
-              (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT out.1)
-                (.cons (projVal roListLegacyTy out.2.1)
-                  (.cons mid (.cons (fixShcrLegacySent S b sL) .nil))))
-            pure (embedVal SCS rsOut)) =
-          (do
-            let drK ← Prod.map id Prod.fst <$>
-              (roShadowQueryC tlPrimKeyInd f.roCap
-                (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval
-                (.cons (embedVal shcrInitMidTy mid)
-                  (.cons (embedVal (.sum SCS shcrInitMidTy) (.inr mid)) env0))
-            let rsOut ← (shcrInitiatePostRoC S (keyIndLoopBound b)).eval
-              (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT drK.1)
-                (.cons (projVal roListLegacyTy drK.2)
-                  (.cons mid (.cons (fixShcrLegacySent S b sL) .nil))))
-            pure (embedVal SCS rsOut)) := by
-        simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq]
-      rw [hBindFst, hSimRo]
+      rw [bind_map_snd_fst (k := fun a r => do
+          let rsOut ← (shcrInitiatePostRoC S (keyIndLoopBound b)).eval
+            (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT a)
+              (.cons (projVal roListLegacyTy r)
+                (.cons mid (.cons (fixShcrLegacySent S b sL) .nil))))
+          pure (embedVal SCS rsOut)), hSimRo]
       have hFixBSt : (fixShcrLegacySent S b sL).1 = sL.1 := by
         rcases sL with ⟨_, _, _, _, _, _, _, _, _⟩; rfl
       have hSumInr : Sum.map (Prod.map id (fixShcrLegacySent S b)) id
@@ -913,8 +904,9 @@ private theorem shcrInitArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3
       rw [hFixBSt, hSumInr]
       simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def,
         hDrPair, projVal_embedVal]
-  · exact shcrInitArmPost_inv_gen S b c N_s opk sK u i bu t hOn hInv hPreEval
-      (fun mid => (hMidSim mid).2)
+  · with_reducible
+      exact shcrInitArmPost_inv_gen S b c N_s opk sK u i bu t hOn hInv
+        (by with_reducible exact hPreEval) (fun mid => by with_reducible exact (hMidSim mid).2)
 
 theorem shcrInitOpkArmPost_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (sK : shcrKindStTy.denote) (u : Fin S.N_id) (i : Fin S.N_send_opk)
@@ -932,7 +924,7 @@ theorem shcrInitOpkArmPost_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrInitArmPost_sim_gen S b c S.N_send_opk true sK u i bu t hOn hInv hBound ?_
+  with_reducible refine shcrInitArmPost_sim_gen S b c S.N_send_opk true sK u i bu t hOn hInv hBound ?_
   simp only [activePostEval, shcr1KeyActivePostC, shcrActivePostTailC,
     _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
     _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
@@ -956,7 +948,7 @@ theorem shcrInitNoOpkArmPost_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → �
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrInitArmPost_sim_gen S b c S.N_send_no_opk false sK u i bu t hOn hInv hBound ?_
+  with_reducible refine shcrInitArmPost_sim_gen S b c S.N_send_no_opk false sK u i bu t hOn hInv hBound ?_
   simp only [activePostEval, shcr1KeyActivePostC, shcrActivePostTailC,
     _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
     _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
@@ -1781,7 +1773,8 @@ private theorem shcrAccArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3 
     simp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v1,
       support_pure, Set.mem_singleton_iff] at hvs'
     subst hvs'
-    obtain ⟨hAvlOut, hLenOut⟩ := hMemRo out hOutMem
+    have hRoOut := hMemRo out (by with_reducible exact hOutMem)
+    obtain ⟨hAvlOut, hLenOut⟩ := hRoOut
     rw [runAt5_eval, accPayToNatE_eval N_o S .v3 k j o hdr _
       (by simp only [env0, Expr.eval, Env.get, Expr.v3])] at hv0Mem
     simp only [env0, Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v4, hsK1] at hv0Mem
@@ -1893,8 +1886,10 @@ private theorem shcrAccArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3 
         out.2.1.length ≤ (stRoList sL.1).length + 1 := fun mid =>
     shcrMid_roShadow_sim S b hInv hLtK hRoom _ _ _ _ mid.1
       (by rw [shcrRoListAtomicE_eval]; simp only [env0, Expr.eval, Env.get, Expr.v3]) rfl rfl
-  refine ⟨?_, shcrAccArmPost_inv_gen S b c N_o opk sK k j o hdr t hOn hInv hPreEval
-    (fun mid => (hMidSim mid).2)⟩
+  refine ⟨?_, by
+    with_reducible
+      exact shcrAccArmPost_inv_gen S b c N_o opk sK k j o hdr t hOn hInv
+        (by with_reducible exact hPreEval) (fun mid => by with_reducible exact (hMidSim mid).2)⟩
   rw [hRhs, shcrAcceptB_eq_pre_ro_post,
     shcrAcceptPreRoC_fixSent_eq S b (keyIndLoopBound b) opk sL p,
     ← shcrAcceptPreRoC_fuel_eq S opk sL p hCoreOnline hc0 hM_le]
@@ -1969,30 +1964,12 @@ private theorem shcrAccArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3 
       rw [← hFuel, ← hFix]
       simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]; rfl
     conv_lhs => arg 2; ext out; rw [hStepPost]
-    have hBindFst :
-        (do
-          let out ← (roShadowQueryC tlPrimKeyInd f.roCap
-            (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval
-            (.cons (embedVal shcrAccMidTy mid)
-              (.cons (embedVal (.opt shcrAccMidTy) (some mid)) env0))
-          let rsOut ← (shcrAcceptPostRoC S (keyIndLoopBound b) opk).eval
-            (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT out.1)
-              (.cons (projVal roListLegacyTy out.2.1)
-                (.cons mid (.cons (fixShcrLegacySent S b sL) (.cons p .nil)))))
-          pure (embedVal SCS rsOut)) =
-        (do
-          let drK ← Prod.map id Prod.fst <$>
-            (roShadowQueryC tlPrimKeyInd f.roCap
-              (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval
-              (.cons (embedVal shcrAccMidTy mid)
-                (.cons (embedVal (.opt shcrAccMidTy) (some mid)) env0))
-          let rsOut ← (shcrAcceptPostRoC S (keyIndLoopBound b) opk).eval
-            (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT drK.1)
-              (.cons (projVal roListLegacyTy drK.2)
-                (.cons mid (.cons (fixShcrLegacySent S b sL) (.cons p .nil)))))
-          pure (embedVal SCS rsOut)) := by
-      simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Prod.map]; rfl
-    rw [hBindFst, hSimRo]
+    rw [bind_map_snd_fst (k := fun a r => do
+        let rsOut ← (shcrAcceptPostRoC S (keyIndLoopBound b) opk).eval
+          (.cons (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT a)
+            (.cons (projVal roListLegacyTy r)
+              (.cons mid (.cons (fixShcrLegacySent S b sL) (.cons p .nil)))))
+        pure (embedVal SCS rsOut)), hSimRo]
     have hFixBSt : (fixShcrLegacySent S b sL).1 = sL.1 := by
       rcases sL with ⟨_, _, _, _, _, _, _, _, _⟩; rfl
     rw [hFixBSt]
@@ -2015,7 +1992,7 @@ theorem shcrAccOpkArmPost_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrAccArmPost_sim_gen S b c S.N_opk true sK k j o hdr t hOn hInv hBound ?_
+  with_reducible refine shcrAccArmPost_sim_gen S b c S.N_opk true sK k j o hdr t hOn hInv hBound ?_
   simp only [activePostEval, shcr1KeyActivePostC, shcrActivePostTailC,
     _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
     _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
@@ -2039,7 +2016,7 @@ theorem shcrAccNoOpkArmPost_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrAccArmPost_sim_gen S b c S.N_no_opk false sK k j l hdr t hOn hInv hBound ?_
+  with_reducible refine shcrAccArmPost_sim_gen S b c S.N_no_opk false sK k j l hdr t hOn hInv hBound ?_
   simp only [activePostEval, shcr1KeyActivePostC, shcrActivePostTailC,
     _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
     _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
@@ -2375,11 +2352,19 @@ theorem shcrTestArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   dsimp only [shcrTestLeg]
   have hOn : isKeyIndOnlineQuery (.inr (.testSession sid)) = true := by simp [isKeyIndOnlineQuery]
   have hBInv : BaseOnlineLenInv c (projVal shcrStTy sK.1).1 := hInv.core_inv.online_len
-  exact shcrSidArm_sim_aux S b c sK sid (.testSession sid) hOn (fun K g s => testB K g s)
-    (shcrTestLeg_unsup _) hInv hBound
-    (fun _ _ hc0 hLe => testB_min_eq _ _ _ (by rwa [v_zero_eval]) hc0 hLe)
-    (fun _ => by rw [testB_eval_congr, eq_comm, testB_eval_congr]; simp only [v_zero_eval, v_succ2_eval])
-    (testB_mem_support _ hOn _ _ _ hBInv) (shcr1KeyActivePostC_test_eval S (keyIndLoopBound b) _ sid)
+  have hUnsup : (onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero fun g' =>
+      testB (keyIndCoreFuels S b).M_on g' (.succ (.succ .zero) : Var testRevCtx _)).queries
+      tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := by
+    have h := shcrTestLeg_unsup (keyIndCoreFuels S b).M_on
+    dsimp only [shcrTestLeg] at h
+    exact h
+  with_reducible
+    refine shcrSidArm_sim_aux S b c sK sid (.testSession sid) hOn (fun K g s => testB K g s)
+      hUnsup hInv hBound ?_ ?_ ?_ ?_
+  · exact fun _ _ hc0 hLe => testB_min_eq _ _ _ (by rwa [v_zero_eval]) hc0 hLe
+  · exact fun _ => by rw [testB_eval_congr, eq_comm, testB_eval_congr]; simp only [v_zero_eval, v_succ2_eval]
+  · exact testB_mem_support _ hOn _ _ _ hBInv
+  · exact shcr1KeyActivePostC_test_eval S (keyIndLoopBound b) _ sid
 
 theorem shcrRevSessArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (sK : shcrKindStTy.denote) (sid : _root_.SignalPqxdh.SessionId S)
@@ -2670,8 +2655,9 @@ theorem shcrInitOpkArmPre_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       ShcrPauseInv S b (bumpPred (keyIndSimPred S) c t) cp.2.1 cp.2.2) := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrInitArmPre_sim_gen S b c S.N_send_opk true sK u i bu t hOn hInv hBound
-    (shcrInitOpkArmPost_sim S b c sK u i bu hInv hBound) ?_ ?_
+  with_reducible
+    refine shcrInitArmPre_sim_gen S b c S.N_send_opk true sK u i bu t hOn hInv hBound
+      (by with_reducible exact shcrInitOpkArmPost_sim S b c sK u i bu hInv hBound) ?_ ?_
   · simp only [pauseCheckC, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
       _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
       Comp.eval, v_eval_cons, v_zero_eval, t]
@@ -2706,8 +2692,9 @@ theorem shcrInitNoOpkArmPre_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ
       ShcrPauseInv S b (bumpPred (keyIndSimPred S) c t) cp.2.1 cp.2.2) := by
   intro f t arm
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  refine shcrInitArmPre_sim_gen S b c S.N_send_no_opk false sK u i bu t hOn hInv hBound
-    (shcrInitNoOpkArmPost_sim S b c sK u i bu hInv hBound) ?_ ?_
+  with_reducible
+    refine shcrInitArmPre_sim_gen S b c S.N_send_no_opk false sK u i bu t hOn hInv hBound
+      (by with_reducible exact shcrInitNoOpkArmPost_sim S b c sK u i bu hInv hBound) ?_ ?_
   · simp only [pauseCheckC, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.caseSumV,
       _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
       Comp.eval, v_eval_cons, v_zero_eval, t]

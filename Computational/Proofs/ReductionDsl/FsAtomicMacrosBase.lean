@@ -11,17 +11,8 @@ module
 
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.TargetCodecs
-import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 public import Computational.Proofs.ReductionDsl.MacroLift -- proof-setup: allow-public-import
-import Computational.Proofs.ReductionDsl.FSAEAD.PubCosted
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWireCosted
-import Computational.Proofs.SpecLemmas.Session.ACD19.Ratchet.LibsignalBound
-import Computational.Proofs.ReductionDsl.PubRed
-import Computational.Proofs.ReductionDsl.FSAEAD.SaltWire
-import Computational.Proofs.GameHop.StateSim
 import Computational.Proofs.GameHop.Rnd
-
 
 /-! # Base codecs, `CoinSimEquiv`, and `PureMacroBundle` definitions -/
 
@@ -32,30 +23,27 @@ set_option autoImplicit false
 open OracleSpec OracleComp
 open ReductionDsl (Sig Ty Var Env Ops Samplers Iface Expr Comp GameCodec CostedReduction
   handlerImpl bits iterM findML anyML mapML consumeFirstML foldML atomicSig AtomicPureOp
-  AtomicSymOp atomicFsOps atomicBaseSamplers bytesToWordLE fitBytesN toLEBytes fig8PubAdOfV
-  fig8PubAdT fig8PubAdV fsRecvStOfV fsRecvStT fsRecvStV fsRrDec fsRrEnc fsSendStOfV fsSendStT
-  fsSendStV lctOfV lctT lctV lpubOfV lpubT lpubV salt32OfV salt32V slotAdOfV slotAdT slotAdV
+  AtomicSymOp bytesToWordLE fitBytesN toLEBytes fig8PubAdOfV fig8PubAdT fig8PubAdV
+  fsRecvStOfV fsRecvStT fsRecvStV fsRrDec fsRrEnc fsSendStOfV fsSendStT fsSendStV
+  lctOfV lctT lctV lpubOfV lpubT lpubV salt32OfV salt32V slotAdOfV slotAdT slotAdV
   wireSaltCtOfV wireSaltCtT wireSaltCtV wireSignalHdrOfV wireSignalHdrT wireSignalHdrV)
 
 namespace Computational.Proofs.ReductionDsl.FsAtomicMacros
-open CryptoGames (Party WireAEAD MACScheme AEADScheme CipherScheme)
-open CryptoGames.HMAC (toBEBytes keyToBytes32 hmacWith hmacSha256Trunc8 bytesToWord64LE hmacScheme)
-open CryptoGames.HKDF (bytesToKey32 deriveMessageKeys DerivedMessageKeys)
-open CryptoGames.CBC (Plain Block nBlocks cbcPkcs7EncryptOnly blockToBytesLE cbcDecRaw)
-open CryptoGames.Ratchet (keyToBytesVec32 padOrTruncatePlain)
-open CryptoGames.Ratchet.LibsignalInst (Salt32 LibsignalCiphertextWithSalt32
-  LibsignalMsgPublicPart dummyKey lIds lHeader lWire lAeadK lAead lAeadR lPubOf lChainPRG lIdeal
-  lSaltPRF32 lSaltRed lWireRed slotSaltRed slotWireRed LibsignalWireOracleSpec)
-open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey IdentityKey MessageKeyGenerator
-  ProtoSignalMessage SignalMessage SignalHeader SignalMessageProtoCodec serializeContent computeMac
-  macLength aesCbcEncrypt aesCbcDecrypt currentVersion signalWireCodec maxForwardJumps)
-open CryptoGames.LibsignalAead (SerializedIdentityKeys wireEncode libsignalReceiveWire
-  libsignalWireAead)
+
+open CryptoGames (WireAEAD MACScheme AEADScheme)
+open CryptoGames.HMAC (toBEBytes keyToBytes32 hmacWith hmacSha256Trunc8)
+open CryptoGames.HKDF (bytesToKey32 DerivedMessageKeys)
+open CryptoGames.CBC (Plain Block nBlocks blockToBytesLE)
+open CryptoGames.Ratchet (keyToBytesVec32)
+open CryptoGames.Ratchet.LibsignalInst (Salt32 LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart)
+open CryptoGames.LibsignalSession (Crypto ShaCompress PublicKey IdentityKey ProtoSignalMessage
+  SignalMessage SignalHeader SignalMessageProtoCodec serializeContent computeMac macLength
+  aesCbcEncrypt)
 open CryptoGames.SM.Construction (Header)
 open CryptoGames.FSAEAD (ReceiveResult RatchetSenderState RatchetReceiverState)
 open CryptoVerification.LibsignalProtoCodec (WireType decodeVarintAux decodeVarint decodeKey
   skipBytes skipScalar skipField skipGroup mergeBytes mergeUint32 mergeField decodeLoop
-  emptyProtoSignalMessage decode encodeVarintAux encodeVarint encodeKey encodeBytesField
+  emptyProtoSignalMessage encodeVarintAux encodeVarint encodeKey encodeBytesField
   encodeUint32Field encode protoSignalCodec)
 open CryptoVerification.E2E (Bytes u8Vec toU8 ofU8 vecU8 fitVec)
 
@@ -65,35 +53,30 @@ open CryptoVerification.E2E (Bytes u8Vec toU8 ofU8 vecU8 fitVec)
 
 /-! ## `TargetCodecs` roundtrips and `atomicShortB` -/
 
-private theorem ofU8_toU8 (bs : List (BitVec 8)) : ofU8 (toU8 bs) = bs := by
-  induction bs with
-  | nil => rfl
-  | cons _ _ ih => simp only [toU8, ofU8, List.map_cons] at *; rw [ih]
+private theorem ofU8_toU8 : ∀ bs : List (BitVec 8), ofU8 (toU8 bs) = bs
+  | [] => rfl
+  | _ :: tl => by simp only [toU8, ofU8, List.map_cons]; exact congrArg (_ :: ·) (ofU8_toU8 tl)
 
 theorem u8Vec_vecU8 {n : Nat} (v : List.Vector (BitVec 8) n) : u8Vec n (vecU8 v) = v := by
   apply List.Vector.eq; rcases v with ⟨l, hl⟩
   simp [u8Vec, vecU8, ofU8_toU8, fitVec, List.Vector.toList, hl]
 
-private theorem publicKey_serialize_length (pk : PublicKey) : pk.serialize.length = 33 := by
-  simp [PublicKey.serialize]
-
-private theorem extractLsb'_zero_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' 0 8 = b := by
+private theorem extractLsb'_zero_cons {w : ℕ} (hw : 8 ≤ w) (b : BitVec 8) (acc : BitVec w) :
+    ((acc <<< 8) ||| b.zeroExtend w).extractLsb' 0 8 = b := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, hi, decide_true, Bool.true_and,
     BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h256 : i < 256 := by omega
-  simp [hi, h256]
+  have : i < w := by omega
+  simp [hi, this]
 
-private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 256) (j : ℕ)
-    (hj : j + 1 < 32) :
-    ((acc <<< 8) ||| b.zeroExtend 256).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
+private theorem extractLsb'_succ_cons {w : ℕ} (b : BitVec 8) (acc : BitVec w) (j : ℕ)
+    (hj : 8 * (j + 2) ≤ w) :
+    ((acc <<< 8) ||| b.zeroExtend w).extractLsb' (8 * (j + 1)) 8 = acc.extractLsb' (8 * j) 8 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
     BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
   have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 256 := by omega
+  have h2 : 8 * (j + 1) + i < w := by omega
   have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
   have hb : b.getLsbD (8 * (j + 1) + i) = false := by
     unfold BitVec.getLsbD
@@ -101,45 +84,44 @@ private theorem extractLsb'_succ_bytesToKey32_cons (b : BitVec 8) (acc : BitVec 
       (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
   simp [h1, h2, h3, hb]
 
-private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : ℕ)
-    (hj : j < bs.length) (h32 : j < 32) :
-    (bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] := by
+private theorem extractLsb'_bytesToWordLE {w : ℕ} (bs : List (BitVec 8)) (j : ℕ)
+    (hj : j < bs.length) (hw : 8 * (j + 1) ≤ w) :
+    (bytesToWordLE w bs).extractLsb' (8 * j) 8 = bs[j] := by
   induction bs generalizing j with
   | nil => simp at hj
   | cons b rest ih =>
     cases j with
-    | zero =>
-      simpa [bytesToKey32] using extractLsb'_zero_bytesToKey32_cons b (bytesToKey32 rest)
+    | zero => simpa [bytesToWordLE] using extractLsb'_zero_cons (by omega) b (bytesToWordLE w rest)
     | succ j =>
-      have hcons : bytesToKey32 (b :: rest) =
-          (bytesToKey32 rest <<< 8) ||| b.zeroExtend 256 := rfl
-      rw [hcons, extractLsb'_succ_bytesToKey32_cons b (bytesToKey32 rest) j h32,
-        List.getElem_cons_succ]
+      have hc : bytesToWordLE w (b :: rest) = (bytesToWordLE w rest <<< 8) ||| b.zeroExtend w := rfl
+      rw [hc, extractLsb'_succ_cons b (bytesToWordLE w rest) j (by omega), List.getElem_cons_succ]
       exact ih j (by simpa using hj) (by omega)
 
-@[simp] theorem bytesToKey32_keyToBytes32 (k : BitVec 256) :
-    bytesToKey32 (keyToBytes32 k) = k := by
+private theorem extractLsb'_bytesToKey32 (bs : List (BitVec 8)) (j : ℕ)
+    (hj : j < bs.length) (h32 : j < 32) : (bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j] :=
+  extractLsb'_bytesToWordLE bs j hj (by omega)
+
+theorem extractLsb'_bytesToWordLE64 (bs : List (BitVec 8)) (j : ℕ)
+    (hj : j < bs.length) (h8 : j < 8) : (bytesToWordLE 64 bs).extractLsb' (8 * j) 8 = bs[j] :=
+  extractLsb'_bytesToWordLE bs j hj (by omega)
+
+@[simp] theorem bytesToKey32_keyToBytes32 (k : BitVec 256) : bytesToKey32 (keyToBytes32 k) = k := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hj : i / 8 < 32 := by omega
   have hr : i % 8 < 8 := by omega
   have hbyte := congrArg (fun b : BitVec 8 => b.getLsbD (i % 8))
     (extractLsb'_bytesToKey32 (keyToBytes32 k) (i / 8) (by simp [keyToBytes32, hj]) hj)
-  simp only [keyToBytes32, List.getElem_ofFn, BitVec.getLsbD_extractLsb', hr, decide_true,
-    Bool.true_and, Nat.div_add_mod] at hbyte
-  exact hbyte
+  simpa only [keyToBytes32, List.getElem_ofFn, BitVec.getLsbD_extractLsb', hr, decide_true,
+    Bool.true_and, Nat.div_add_mod] using hbyte
 
 theorem keyToBytes32_bytesToKey32 (bs : List (BitVec 8)) (h : bs.length = 32) :
-    keyToBytes32 (bytesToKey32 bs) = bs := by
-  refine List.ext_getElem (by simp [keyToBytes32, h]) fun j h1 h2 => ?_
-  simp only [keyToBytes32, List.getElem_ofFn]
-  exact extractLsb'_bytesToKey32 bs j h2 (by omega)
+    keyToBytes32 (bytesToKey32 bs) = bs :=
+  List.ext_getElem (by simp [keyToBytes32, h]) fun j _ h2 => by
+    simp only [keyToBytes32, List.getElem_ofFn]; exact extractLsb'_bytesToKey32 bs j h2 (by omega)
 
 theorem atomicShortB_iff (p : LibsignalMsgPublicPart) :
     atomicShortB p = true ↔ p.pqmsg.length ≤ 96 ∧ ∀ a ∈ p.addrs, a.length ≤ 128 := by
-  unfold atomicShortB
-  cases ha : p.addrs with
-  | none => simp
-  | some a => simp
+  unfold atomicShortB; cases p.addrs <;> simp
 
 @[simp] theorem keyToBytesVec32_toList (x : BitVec 256) :
     (keyToBytesVec32 x).toList = keyToBytes32 x := rfl
@@ -156,288 +138,133 @@ theorem atomicShortB_iff (p : LibsignalMsgPublicPart) :
   apply List.Vector.eq
   simp [fitBytesN, List.take_append_of_le_length (le_of_eq v.toList_length.symm)]
 
-@[simp] theorem wireSignalHdrOfV_wireSignalHdrV {ℓ : ℕ} {Pt : Type} (h : SignalHeader) :
-    wireSignalHdrOfV (ℓ := ℓ) (Pt := Pt) (wireSignalHdrV h) = h := by
-  cases h; rfl
+section Roundtrips
 
-@[simp] theorem wireSignalHdrV_wireSignalHdrOfV {ℓ : ℕ} {Pt : Type}
-    (v : (wireSignalHdrT (ℓ := ℓ) (Pt := Pt)).denote) :
+variable {ℓ : ℕ} {Pt : Type}
+
+@[simp] theorem wireSignalHdrOfV_wireSignalHdrV (h : SignalHeader) :
+    wireSignalHdrOfV (ℓ := ℓ) (Pt := Pt) (wireSignalHdrV h) = h := by cases h; rfl
+@[simp] theorem wireSignalHdrV_wireSignalHdrOfV (v : (wireSignalHdrT (ℓ := ℓ) (Pt := Pt)).denote) :
     wireSignalHdrV (ℓ := ℓ) (Pt := Pt) (wireSignalHdrOfV v) = v := by
-  rcases v with ⟨⟨ver, ⟨rk, ⟨ctr, pctr⟩⟩⟩, ⟨pq, addrs⟩⟩; rfl
-
-@[simp] theorem lpubOfV_lpubV {ℓ : ℕ} {Pt : Type} (p : LibsignalMsgPublicPart) :
-    lpubOfV (ℓ := ℓ) (Pt := Pt) (lpubV p) = p := by
-  cases p; simp [lpubV, lpubOfV]
-
-@[simp] theorem lpubV_lpubOfV {ℓ : ℕ} {Pt : Type} (v : (lpubT (ℓ := ℓ) (Pt := Pt)).denote) :
-    lpubV (ℓ := ℓ) (Pt := Pt) (lpubOfV v) = v := by
-  rcases v with ⟨pn, ⟨pq, ⟨sv, addrs⟩⟩⟩; simp [lpubV, lpubOfV]
-
-@[simp] theorem wireSaltCtOfV_wireSaltCtV {ℓ : ℕ} {Pt : Type}
-    (c : LibsignalCiphertextWithSalt32) :
-    wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) (wireSaltCtV c) = c := by
-  rcases c with ⟨w, s⟩; simp [wireSaltCtV, wireSaltCtOfV]
-
-@[simp] theorem wireSaltCtV_wireSaltCtOfV {ℓ : ℕ} {Pt : Type}
-    (v : (wireSaltCtT (ℓ := ℓ) (Pt := Pt)).denote) :
-    wireSaltCtV (ℓ := ℓ) (Pt := Pt) (wireSaltCtOfV v) = v := by
-  rcases v with ⟨w, sv⟩; simp [wireSaltCtV, wireSaltCtOfV]
-
-@[simp] theorem lctOfV_lctV {ℓ : ℕ} {Pt : Type} (c : ℕ × LibsignalCiphertextWithSalt32) :
-    lctOfV (ℓ := ℓ) (Pt := Pt) (lctV c) = c := by
-  rcases c with ⟨i, w⟩; simp [lctV, lctOfV]
-
-@[simp] theorem lctV_lctOfV {ℓ : ℕ} {Pt : Type} (v : (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
-    lctV (ℓ := ℓ) (Pt := Pt) (lctOfV v) = v := by
-  rcases v with ⟨i, w⟩; simp [lctV, lctOfV]
-
-@[simp] theorem fig8PubAdOfV_fig8PubAdV {ℓ : ℕ} {Pt : Type}
-    (a : Header Pt × LibsignalMsgPublicPart) :
-    fig8PubAdOfV (ℓ := ℓ) (Pt := Pt) (fig8PubAdV a) = a := by
-  rcases a with ⟨h, p⟩; simp [fig8PubAdV, fig8PubAdOfV]
-
-@[simp] theorem fig8PubAdV_fig8PubAdOfV {ℓ : ℕ} {Pt : Type}
-    (v : (fig8PubAdT (ℓ := ℓ) (Pt := Pt)).denote) :
-    fig8PubAdV (ℓ := ℓ) (Pt := Pt) (fig8PubAdOfV v) = v := by
-  rcases v with ⟨h, p⟩; simp [fig8PubAdV, fig8PubAdOfV]
-
-@[simp] theorem slotAdOfV_slotAdV {ℓ : ℕ} {Pt : Type}
-    (a : ℕ × (Header Pt × LibsignalMsgPublicPart)) :
-    slotAdOfV (ℓ := ℓ) (Pt := Pt) (slotAdV a) = a := by
-  rcases a with ⟨i, b⟩; simp [slotAdV, slotAdOfV]
-
-@[simp] theorem slotAdV_slotAdOfV {ℓ : ℕ} {Pt : Type}
-    (v : (slotAdT (ℓ := ℓ) (Pt := Pt)).denote) :
-    slotAdV (ℓ := ℓ) (Pt := Pt) (slotAdOfV v) = v := by
-  rcases v with ⟨i, b⟩; simp [slotAdV, slotAdOfV]
-
-@[simp] theorem fsSendStOfV_fsSendStV {ℓ : ℕ} {Pt : Type}
-    (s : RatchetSenderState (BitVec 256)) :
-    fsSendStOfV (ℓ := ℓ) (Pt := Pt) (fsSendStV s) = s := by
-  cases s; rfl
-
-@[simp] theorem fsSendStV_fsSendStOfV {ℓ : ℕ} {Pt : Type}
-    (v : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    fsSendStV (ℓ := ℓ) (Pt := Pt) (fsSendStOfV v) = v := by
-  cases v; rfl
-
-@[simp] theorem fsRecvStOfV_fsRecvStV {ℓ : ℕ} {Pt : Type}
-    (r : RatchetReceiverState (BitVec 256) (BitVec 256)) :
-    fsRecvStOfV (ℓ := ℓ) (Pt := Pt) (fsRecvStV r) = r := by
-  cases r; rfl
-
-@[simp] theorem fsRecvStV_fsRecvStOfV {ℓ : ℕ} {Pt : Type}
-    (v : (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) :
-    fsRecvStV (ℓ := ℓ) (Pt := Pt) (fsRecvStOfV v) = v := by
-  rcases v with ⟨ck, ⟨idx, sk⟩⟩; rfl
-
-@[simp] theorem fsRrDec_fsRrEnc {ℓ : ℕ} {Pt M : Type} {msgT : Ty (atomicSig ℓ Pt)}
+  rcases v with ⟨⟨_, ⟨_, ⟨_, _⟩⟩⟩, ⟨_, _⟩⟩; rfl
+@[simp] theorem lpubOfV_lpubV (p : LibsignalMsgPublicPart) :
+    lpubOfV (ℓ := ℓ) (Pt := Pt) (lpubV p) = p := by cases p; simp [lpubV, lpubOfV]
+@[simp] theorem lpubV_lpubOfV (v : (lpubT (ℓ := ℓ) (Pt := Pt)).denote) :
+    lpubV (ℓ := ℓ) (Pt := Pt) (lpubOfV v) = v := by rcases v with ⟨_, ⟨_, ⟨_, _⟩⟩⟩; simp [lpubV, lpubOfV]
+@[simp] theorem wireSaltCtOfV_wireSaltCtV (c : LibsignalCiphertextWithSalt32) :
+    wireSaltCtOfV (ℓ := ℓ) (Pt := Pt) (wireSaltCtV c) = c := by rcases c with ⟨_, _⟩; simp [wireSaltCtV, wireSaltCtOfV]
+@[simp] theorem wireSaltCtV_wireSaltCtOfV (v : (wireSaltCtT (ℓ := ℓ) (Pt := Pt)).denote) :
+    wireSaltCtV (ℓ := ℓ) (Pt := Pt) (wireSaltCtOfV v) = v := by rcases v with ⟨_, _⟩; simp [wireSaltCtV, wireSaltCtOfV]
+@[simp] theorem lctOfV_lctV (c : ℕ × LibsignalCiphertextWithSalt32) :
+    lctOfV (ℓ := ℓ) (Pt := Pt) (lctV c) = c := by rcases c with ⟨_, _⟩; simp [lctV, lctOfV]
+@[simp] theorem lctV_lctOfV (v : (lctT (ℓ := ℓ) (Pt := Pt)).denote) :
+    lctV (ℓ := ℓ) (Pt := Pt) (lctOfV v) = v := by rcases v with ⟨_, _⟩; simp [lctV, lctOfV]
+@[simp] theorem fig8PubAdOfV_fig8PubAdV (a : Header Pt × LibsignalMsgPublicPart) :
+    fig8PubAdOfV (ℓ := ℓ) (Pt := Pt) (fig8PubAdV a) = a := by rcases a with ⟨_, _⟩; simp [fig8PubAdV, fig8PubAdOfV]
+@[simp] theorem fig8PubAdV_fig8PubAdOfV (v : (fig8PubAdT (ℓ := ℓ) (Pt := Pt)).denote) :
+    fig8PubAdV (ℓ := ℓ) (Pt := Pt) (fig8PubAdOfV v) = v := by rcases v with ⟨_, _⟩; simp [fig8PubAdV, fig8PubAdOfV]
+@[simp] theorem slotAdOfV_slotAdV (a : ℕ × (Header Pt × LibsignalMsgPublicPart)) :
+    slotAdOfV (ℓ := ℓ) (Pt := Pt) (slotAdV a) = a := by rcases a with ⟨_, _⟩; simp [slotAdV, slotAdOfV]
+@[simp] theorem slotAdV_slotAdOfV (v : (slotAdT (ℓ := ℓ) (Pt := Pt)).denote) :
+    slotAdV (ℓ := ℓ) (Pt := Pt) (slotAdOfV v) = v := by rcases v with ⟨_, _⟩; simp [slotAdV, slotAdOfV]
+@[simp] theorem fsSendStOfV_fsSendStV (s : RatchetSenderState (BitVec 256)) :
+    fsSendStOfV (ℓ := ℓ) (Pt := Pt) (fsSendStV s) = s := by cases s; rfl
+@[simp] theorem fsSendStV_fsSendStOfV (v : (fsSendStT (ℓ := ℓ) (Pt := Pt)).denote) :
+    fsSendStV (ℓ := ℓ) (Pt := Pt) (fsSendStOfV v) = v := by cases v; rfl
+@[simp] theorem fsRecvStOfV_fsRecvStV (r : RatchetReceiverState (BitVec 256) (BitVec 256)) :
+    fsRecvStOfV (ℓ := ℓ) (Pt := Pt) (fsRecvStV r) = r := by cases r; rfl
+@[simp] theorem fsRecvStV_fsRecvStOfV (v : (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) :
+    fsRecvStV (ℓ := ℓ) (Pt := Pt) (fsRecvStOfV v) = v := by rcases v with ⟨_, ⟨_, _⟩⟩; rfl
+@[simp] theorem fsRrDec_fsRrEnc {M : Type} {msgT : Ty (atomicSig ℓ Pt)}
     (encM : M → msgT.denote) (decM : msgT.denote → M) (h : ∀ x, decM (encM x) = x)
     (r : ReceiveResult M) :
     fsRrDec (ℓ := ℓ) (Pt := Pt) decM (fsRrEnc (ℓ := ℓ) (Pt := Pt) encM r) = r := by
-  cases r with
-  | rejected => rfl
-  | accepted i m =>
-    cases m with
-    | none => rfl
-    | some x => simp [fsRrEnc, fsRrDec, h x]
+  rcases r with _ | ⟨i, _ | x⟩ <;> simp [fsRrEnc, fsRrDec, h]
+
+end Roundtrips
 
 /-! ## Clamp-losslessness of atomic wire and cipher ops -/
 
 private theorem prostDecodeVarintAux_length_le (i : ℕ) (acc : BitVec 64) (bs : Bytes)
-    {v : BitVec 64} {rest : Bytes}
-    (h : decodeVarintAux i acc bs = some (v, rest)) :
+    {v : BitVec 64} {rest : Bytes} (h : decodeVarintAux i acc bs = some (v, rest)) :
     rest.length ≤ bs.length := by
   induction bs generalizing i acc with
   | nil => simp [decodeVarintAux] at h
   | cons b tail ih =>
     simp only [decodeVarintAux] at h
-    split at h
-    · split at h
-      · cases h
-      · injection h with hp
-        injection hp with _ hr
-        subst hr
-        exact Nat.le_succ _
-    · split at h
-      · cases h
-      · exact Nat.le_trans (ih _ _ h) (Nat.le_succ _)
-
-private theorem prostDecodeVarint_length_le (bs : Bytes) {v : BitVec 64} {rest : Bytes}
-    (h : decodeVarint bs = some (v, rest)) :
-    rest.length ≤ bs.length :=
-  prostDecodeVarintAux_length_le 0 0 bs h
+    split at h <;> split at h
+    · cases h
+    · cases h; exact Nat.le_succ _
+    · cases h
+    · exact Nat.le_trans (ih _ _ h) (Nat.le_succ _)
 
 private theorem prostDecodeKey_length_le (bs : Bytes) {kw : ℕ × WireType} {rest : Bytes}
-    (h : decodeKey bs = some (kw, rest)) :
-    rest.length ≤ bs.length := by
+    (h : decodeKey bs = some (kw, rest)) : rest.length ≤ bs.length := by
   unfold decodeKey at h
-  cases hd : decodeVarint bs with
-  | none => rw [hd] at h; cases h
-  | some kr =>
-    rcases kr with ⟨key, r0⟩
-    have hr0 := prostDecodeVarint_length_le bs hd
-    rw [hd] at h
-    dsimp only at h
-    split at h
-    · cases h
-    · cases hw : WireType.ofNat? (key.toNat % 8) with
-      | none => rw [hw] at h; cases h
-      | some wt =>
-        rw [hw] at h
-        dsimp only at h
-        split at h
-        · cases h
-        · injection h with hp
-          injection hp with _ hr
-          subst hr
-          exact hr0
+  rcases hd : decodeVarint bs with _ | ⟨key, r0⟩; · simp [hd] at h
+  rw [hd] at h; dsimp only at h; split at h; · cases h
+  rcases hw : WireType.ofNat? (key.toNat % 8) with _ | wt; · simp [hw] at h
+  rw [hw] at h; dsimp only at h; split at h; · cases h
+  cases h; exact prostDecodeVarintAux_length_le 0 0 bs hd
 
 private theorem prostSkipBytes_length_le (n : ℕ) (bs : Bytes) {rest : Bytes}
-    (h : skipBytes n bs = some rest) :
-    rest.length ≤ bs.length := by
-  unfold skipBytes at h
-  split at h
-  · cases h
-  · injection h with hr
-    subst hr
-    simp
+    (h : skipBytes n bs = some rest) : rest.length ≤ bs.length := by
+  unfold skipBytes at h; split at h; · cases h
+  cases h; simp
 
 private theorem prostSkipScalar_length_le (wt : WireType) (bs : Bytes) {rest : Bytes}
-    (h : skipScalar wt bs = some rest) :
-    rest.length ≤ bs.length := by
+    (h : skipScalar wt bs = some rest) : rest.length ≤ bs.length := by
   unfold skipScalar at h
   cases wt with
-  | varint =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hd, rfl⟩
-    exact prostDecodeVarint_length_le bs hd
+  | varint => rcases Option.mem_map.mp h with ⟨⟨_, _⟩, hd, rfl⟩; exact prostDecodeVarintAux_length_le 0 0 bs hd
   | thirtyTwoBit => exact prostSkipBytes_length_le 4 bs h
   | sixtyFourBit => exact prostSkipBytes_length_le 8 bs h
   | lengthDelimited =>
-    cases hd : decodeVarint bs with
-    | none => rw [hd] at h; cases h
-    | some lr =>
-      rcases lr with ⟨len, r0⟩
-      rw [hd] at h
-      dsimp only at h
-      exact Nat.le_trans (prostSkipBytes_length_le len.toNat r0 h)
-        (prostDecodeVarint_length_le bs hd)
-  | startGroup => cases h
-  | endGroup => cases h
+    rcases hd : decodeVarint bs with _ | ⟨len, r0⟩; · simp [hd] at h
+    rw [hd] at h
+    exact (prostSkipBytes_length_le len.toNat r0 h).trans (prostDecodeVarintAux_length_le 0 0 bs hd)
+  | startGroup | endGroup => cases h
 
 private theorem prostSkipField_group_length_le :
     ∀ fuel : ℕ,
-      (∀ depth tag wt bs rest, skipField fuel depth tag wt bs = some rest →
-        rest.length ≤ bs.length) ∧
-      (∀ depth tag bs rest, skipGroup fuel depth tag bs = some rest →
-        rest.length ≤ bs.length)
-  | 0 => ⟨(fun _ _ _ _ _ h => by simp [skipField] at h),
-          (fun _ _ _ _ h => by simp [skipGroup] at h)⟩
+      (∀ depth tag wt bs rest, skipField fuel depth tag wt bs = some rest → rest.length ≤ bs.length) ∧
+      (∀ depth tag bs rest, skipGroup fuel depth tag bs = some rest → rest.length ≤ bs.length)
+  | 0 => ⟨fun _ _ _ _ _ h => by simp [skipField] at h, fun _ _ _ _ h => by simp [skipGroup] at h⟩
   | fuel + 1 => by
     obtain ⟨ihF, ihG⟩ := prostSkipField_group_length_le fuel
-    refine ⟨?_, ?_⟩
-    · intro depth tag wt bs rest h
-      unfold skipField at h
-      split at h
-      · cases h
-      · cases wt with
-        | endGroup => cases h
-        | startGroup => exact ihG depth tag bs rest h
-        | varint => exact prostSkipScalar_length_le .varint bs h
-        | sixtyFourBit => exact prostSkipScalar_length_le .sixtyFourBit bs h
-        | lengthDelimited => exact prostSkipScalar_length_le .lengthDelimited bs h
-        | thirtyTwoBit => exact prostSkipScalar_length_le .thirtyTwoBit bs h
-    · intro depth tag bs rest h
-      unfold skipGroup at h
-      cases hk : decodeKey bs with
-      | none => rw [hk] at h; cases h
-      | some kw =>
-        rcases kw with ⟨⟨itag, iwt⟩, r0⟩
-        have hr0 := prostDecodeKey_length_le bs hk
-        rw [hk] at h
-        cases iwt with
-        | endGroup =>
-          dsimp only at h
-          split at h
-          · injection h with hr; subst hr; exact hr0
-          · cases h
-        | varint =>
-          dsimp only at h
-          cases hf : skipField fuel (depth - 1) itag .varint r0 with
-          | none => rw [hf] at h; cases h
-          | some r1 =>
-            rw [hf] at h; dsimp only at h
-            exact Nat.le_trans (ihG depth tag r1 rest h) (Nat.le_trans (ihF _ _ _ r0 r1 hf) hr0)
-        | sixtyFourBit =>
-          dsimp only at h
-          cases hf : skipField fuel (depth - 1) itag .sixtyFourBit r0 with
-          | none => rw [hf] at h; cases h
-          | some r1 =>
-            rw [hf] at h; dsimp only at h
-            exact Nat.le_trans (ihG depth tag r1 rest h) (Nat.le_trans (ihF _ _ _ r0 r1 hf) hr0)
-        | lengthDelimited =>
-          dsimp only at h
-          cases hf : skipField fuel (depth - 1) itag .lengthDelimited r0 with
-          | none => rw [hf] at h; cases h
-          | some r1 =>
-            rw [hf] at h; dsimp only at h
-            exact Nat.le_trans (ihG depth tag r1 rest h) (Nat.le_trans (ihF _ _ _ r0 r1 hf) hr0)
-        | startGroup =>
-          dsimp only at h
-          cases hf : skipField fuel (depth - 1) itag .startGroup r0 with
-          | none => rw [hf] at h; cases h
-          | some r1 =>
-            rw [hf] at h; dsimp only at h
-            exact Nat.le_trans (ihG depth tag r1 rest h) (Nat.le_trans (ihF _ _ _ r0 r1 hf) hr0)
-        | thirtyTwoBit =>
-          dsimp only at h
-          cases hf : skipField fuel (depth - 1) itag .thirtyTwoBit r0 with
-          | none => rw [hf] at h; cases h
-          | some r1 =>
-            rw [hf] at h; dsimp only at h
-            exact Nat.le_trans (ihG depth tag r1 rest h) (Nat.le_trans (ihF _ _ _ r0 r1 hf) hr0)
+    refine ⟨fun depth tag wt bs rest h => ?_, fun depth tag bs rest h => ?_⟩
+    · unfold skipField at h; split at h; · cases h
+      cases wt with
+      | endGroup => cases h
+      | startGroup => exact ihG depth tag bs rest h
+      | _ => exact prostSkipScalar_length_le _ bs h
+    · unfold skipGroup at h
+      rcases hk : decodeKey bs with _ | ⟨⟨itag, iwt⟩, r0⟩; · simp [hk] at h
+      have hr0 := prostDecodeKey_length_le bs hk; rw [hk] at h
+      cases iwt with
+      | endGroup => dsimp only at h; split at h; · cases h; exact hr0
+                    · cases h
+      | _ =>
+        dsimp only at h; split at h; · cases h
+        rename_i r1 hf; exact (ihG depth tag r1 rest h).trans ((ihF _ _ _ r0 r1 hf).trans hr0)
 
 private theorem prostMergeBytes_length_le (wt : WireType) (bs : Bytes) {v rest : Bytes}
-    (h : mergeBytes wt bs = some (v, rest)) :
-    v.length ≤ bs.length ∧ rest.length ≤ bs.length := by
-  unfold mergeBytes at h
-  split at h
-  · cases h
-  · cases hd : decodeVarint bs with
-    | none => rw [hd] at h; cases h
-    | some lr =>
-      rcases lr with ⟨len, r0⟩
-      have hr0 := prostDecodeVarint_length_le bs hd
-      rw [hd] at h
-      dsimp only at h
-      split at h
-      · cases h
-      · injection h with hp
-        injection hp with hv hr
-        subst hv hr
-        exact ⟨Nat.le_trans (List.length_take_le' _ _) hr0, by simp; omega⟩
+    (h : mergeBytes wt bs = some (v, rest)) : v.length ≤ bs.length ∧ rest.length ≤ bs.length := by
+  unfold mergeBytes at h; split at h; · cases h
+  rcases hd : decodeVarint bs with _ | ⟨len, r0⟩; · simp [hd] at h
+  have hr0 := prostDecodeVarintAux_length_le 0 0 bs hd
+  rw [hd] at h; dsimp only at h; split at h; · cases h
+  cases h; exact ⟨(List.length_take_le' _ _).trans hr0, by simp; omega⟩
 
 private theorem prostMergeUint32_length_le (wt : WireType) (bs : Bytes)
-    {v : BitVec 32} {rest : Bytes}
-    (h : mergeUint32 wt bs = some (v, rest)) :
+    {v : BitVec 32} {rest : Bytes} (h : mergeUint32 wt bs = some (v, rest)) :
     rest.length ≤ bs.length := by
-  unfold mergeUint32 at h
-  split at h
-  · cases h
-  · cases hd : decodeVarint bs with
-    | none => rw [hd] at h; cases h
-    | some vr =>
-      rcases vr with ⟨v0, r0⟩
-      rw [hd] at h
-      dsimp only at h
-      injection h with hp
-      injection hp with _ hr
-      subst hr
-      exact prostDecodeVarint_length_le bs hd
+  unfold mergeUint32 at h; split at h; · cases h
+  rcases hd : decodeVarint bs with _ | ⟨_, _⟩; · simp [hd] at h
+  rw [hd] at h; cases h; exact prostDecodeVarintAux_length_le 0 0 bs hd
 
 private def ProtoSignalFieldsLe (N : ℕ) (p : ProtoSignalMessage) : Prop :=
-  (∀ v ∈ p.ciphertext, v.length ≤ N) ∧
-  (∀ v ∈ p.pqRatchet, v.length ≤ N) ∧
+  (∀ v ∈ p.ciphertext, v.length ≤ N) ∧ (∀ v ∈ p.pqRatchet, v.length ≤ N) ∧
   (∀ v ∈ p.addresses, v.length ≤ N)
 
 private theorem prostMergeField_preserves {N : ℕ} {p p' : ProtoSignalMessage}
@@ -448,71 +275,42 @@ private theorem prostMergeField_preserves {N : ℕ} {p p' : ProtoSignalMessage}
   unfold mergeField at h
   match tag with
   | 1 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
+    rcases Option.mem_map.mp h with ⟨⟨_, _⟩, hm, heq⟩; cases heq
     exact ⟨hp, (prostMergeBytes_length_le wt bs hm).2⟩
-  | 2 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
+  | 2 | 3 =>
+    rcases Option.mem_map.mp h with ⟨⟨_, _⟩, hm, heq⟩; cases heq
     exact ⟨hp, prostMergeUint32_length_le wt bs hm⟩
-  | 3 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
-    exact ⟨hp, prostMergeUint32_length_le wt bs hm⟩
-  | 4 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
+  | 4 | 5 | 6 =>
+    rcases Option.mem_map.mp h with ⟨⟨_, _⟩, hm, heq⟩; cases heq
     obtain ⟨hv, hr⟩ := prostMergeBytes_length_le wt bs hm
-    refine ⟨⟨?_, hp.2.1, hp.2.2⟩, hr⟩
-    intro w hw; simp only [Option.mem_def, Option.some.injEq] at hw; subst hw
-    exact Nat.le_trans hv hbs
-  | 5 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
-    obtain ⟨hv, hr⟩ := prostMergeBytes_length_le wt bs hm
-    refine ⟨⟨hp.1, ?_, hp.2.2⟩, hr⟩
-    intro w hw; simp only [Option.mem_def, Option.some.injEq] at hw; subst hw
-    exact Nat.le_trans hv hbs
-  | 6 =>
-    rcases Option.mem_map.mp h with ⟨⟨v, r⟩, hm, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
-    obtain ⟨hv, hr⟩ := prostMergeBytes_length_le wt bs hm
-    refine ⟨⟨hp.1, hp.2.1, ?_⟩, hr⟩
-    intro w hw; simp only [Option.mem_def, Option.some.injEq] at hw; subst hw
-    exact Nat.le_trans hv hbs
+    exact ⟨⟨by first | exact hp.1 | exact fun _ hw => by cases hw; exact hv.trans hbs,
+      by first | exact hp.2.1 | exact fun _ hw => by cases hw; exact hv.trans hbs,
+      by first | exact hp.2.2 | exact fun _ hw => by cases hw; exact hv.trans hbs⟩, hr⟩
   | 0 | _ + 7 =>
-    rcases Option.mem_map.mp h with ⟨r, hs, hp'⟩
-    injection hp' with hp_eq hr_eq; subst hp_eq hr_eq
-    exact ⟨hp, (prostSkipField_group_length_le (2 * bs.length + 2)).1 _ _ _ bs r hs⟩
+    rcases Option.mem_map.mp h with ⟨_, hs, heq⟩; cases heq
+    exact ⟨hp, (prostSkipField_group_length_le (2 * bs.length + 2)).1 _ _ _ bs rest hs⟩
 
 private theorem prostDecodeLoop_preserves (fuel N : ℕ) (p : ProtoSignalMessage) (bs : Bytes)
-    {p' : ProtoSignalMessage}
-    (hp : ProtoSignalFieldsLe N p) (hbs : bs.length ≤ N)
-    (h : decodeLoop fuel p bs = some p') :
-    ProtoSignalFieldsLe N p' := by
+    {p' : ProtoSignalMessage} (hp : ProtoSignalFieldsLe N p) (hbs : bs.length ≤ N)
+    (h : decodeLoop fuel p bs = some p') : ProtoSignalFieldsLe N p' := by
   induction fuel generalizing p bs with
-  | zero =>
-    cases bs with
-    | nil => simp only [decodeLoop, Option.some.injEq] at h; subst h; exact hp
-    | cons _ _ => simp [decodeLoop] at h
+  | zero => cases bs <;> simp [decodeLoop] at h; subst h; exact hp
   | succ fuel ih =>
     cases bs with
-    | nil => simp only [decodeLoop, Option.some.injEq] at h; subst h; exact hp
+    | nil => simp [decodeLoop] at h; subst h; exact hp
     | cons b tail =>
       simp only [decodeLoop] at h
       cases hk : decodeKey (b :: tail) with
-      | none => rw [hk] at h; cases h
+      | none => simp [hk] at h
       | some kw =>
         rcases kw with ⟨⟨tag, wt⟩, rest⟩
-        have hrest := Nat.le_trans (prostDecodeKey_length_le (b :: tail) hk) hbs
+        have hrest := (prostDecodeKey_length_le (b :: tail) hk).trans hbs
         rw [hk] at h; dsimp only at h
         cases hm : mergeField p tag wt rest with
-        | none => rw [hm] at h; cases h
+        | none => simp [hm] at h
         | some pr =>
-          rcases pr with ⟨p1, rest'⟩
-          obtain ⟨hp1, hrest'⟩ := prostMergeField_preserves hp hrest hm
-          rw [hm] at h; dsimp only at h
-          exact ih p1 rest' hp1 (Nat.le_trans hrest' hrest) h
+          rcases pr with ⟨p1, rest'⟩; obtain ⟨hp1, hr'⟩ := prostMergeField_preserves hp hrest hm
+          rw [hm] at h; exact ih p1 rest' hp1 (hr'.trans hrest) h
 
 theorem atomicPureOps_signalMsgParse_lossless (ℓ : ℕ) (Pt : Type) (body : Bytes) :
     AtomicPureOp.eval ℓ Pt .signalMsgParse body =
@@ -525,53 +323,32 @@ theorem atomicPureOps_signalMsgParse_lossless (ℓ : ℕ) (Pt : Type) (body : By
   rcases hm : SignalMessage.tryFrom protoSignalCodec body with _ | m
   · rfl
   · dsimp only
-    have hfields :
-        m.ciphertext.length ≤ body.length ∧
-        m.pqRatchet.length ≤ body.length ∧
+    have hfields : m.ciphertext.length ≤ body.length ∧ m.pqRatchet.length ≤ body.length ∧
         (∀ a ∈ m.addresses, a.length ≤ body.length) := by
       unfold SignalMessage.tryFrom at hm
       dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe,
         MonadExceptOf.throw] at hm
-      split at hm
-      · cases hm
-      · split at hm
-        · cases hm
-        · split at hm
-          · cases hm
-          · cases hdec : protoSignalCodec.decode ((body.take (body.length - macLength)).drop 1) with
-            | none => rw [hdec] at hm; cases hm
-            | some p =>
-              rw [hdec] at hm; dsimp only at hm
-              cases hrk : p.ratchetKey with
-              | none => rw [hrk] at hm; cases hm
-              | some rk =>
-                rw [hrk] at hm; dsimp only at hm
-                cases hdes : PublicKey.deserialize rk with
-                | error _ => rw [hdes] at hm; cases hm
-                | ok srk =>
-                  rw [hdes] at hm; dsimp only at hm
-                  cases hctr : p.counter with
-                  | none => rw [hctr] at hm; cases hm
-                  | some ctr =>
-                    rw [hctr] at hm; dsimp only at hm
-                    cases hct : p.ciphertext with
-                    | none => rw [hct] at hm; cases hm
-                    | some ct =>
-                      rw [hct] at hm; dsimp only at hm
-                      injection hm with hm'; subst hm'
-                      have hbuf : ((body.take (body.length - macLength)).drop 1).length ≤ body.length := by
-                        have := List.length_take_le (body.length - macLength) body
-                        simp only [List.length_drop]; omega
-                      have hemp : ProtoSignalFieldsLe body.length emptyProtoSignalMessage :=
-                        ⟨by simp [emptyProtoSignalMessage],
-                         by simp [emptyProtoSignalMessage],
-                         by simp [emptyProtoSignalMessage]⟩
-                      have hp := prostDecodeLoop_preserves _ body.length emptyProtoSignalMessage _
-                        hemp hbuf hdec
-                      refine ⟨hp.1 ct hct, ?_, hp.2.2⟩
-                      cases hpq : p.pqRatchet with
-                      | none => simp
-                      | some pq => exact hp.2.1 pq hpq
+      repeat (split at hm; · cases hm)
+      cases hdec : protoSignalCodec.decode ((body.take (body.length - macLength)).drop 1) with
+      | none => rw [hdec] at hm; cases hm
+      | some p =>
+        rw [hdec] at hm; dsimp only at hm
+        rcases hrk : p.ratchetKey with _ | rk; · simp [hrk] at hm
+        rw [hrk] at hm; dsimp only at hm
+        rcases hdes : PublicKey.deserialize rk with _ | srk; · simp [hdes] at hm
+        rw [hdes] at hm; dsimp only at hm
+        rcases hctr : p.counter with _ | ctr; · simp [hctr] at hm
+        rw [hctr] at hm; dsimp only at hm
+        rcases hct : p.ciphertext with _ | ct; · simp [hct] at hm
+        rw [hct] at hm; dsimp only at hm; cases hm
+        have hbuf : ((body.take (body.length - macLength)).drop 1).length ≤ body.length := by
+          have := List.length_take_le (body.length - macLength) body
+          simp only [List.length_drop]; omega
+        have hp := prostDecodeLoop_preserves _ body.length emptyProtoSignalMessage _
+          ⟨by simp [emptyProtoSignalMessage], by simp [emptyProtoSignalMessage],
+           by simp [emptyProtoSignalMessage]⟩ hbuf hdec
+        refine ⟨hp.1 ct hct, ?_, hp.2.2⟩
+        cases hpq : p.pqRatchet with | none => simp | some pq => exact hp.2.1 pq hpq
     obtain ⟨hct, hpq, haddr⟩ := hfields
     have hmap : m.addresses.map (·.take body.length) = m.addresses := by
       cases ha : m.addresses with
@@ -584,8 +361,7 @@ private theorem flatMap_blockToBytesLE_length :
   | [] => rfl
   | _ :: bs => by
     simp only [List.flatMap_cons, List.length_append, List.length_cons, blockToBytesLE,
-      List.length_ofFn, flatMap_blockToBytesLE_length bs]
-    omega
+      List.length_ofFn, flatMap_blockToBytesLE_length bs]; omega
 
 theorem aesCbcEncrypt_length_eq {ℓ : ℕ} (E : BitVec 256 → Block → Block)
     (k : BitVec 256) (iv : Block) (pt : Plain ℓ) :
@@ -595,34 +371,27 @@ theorem aesCbcEncrypt_length_eq {ℓ : ℕ} (E : BitVec 256 → Block → Block)
 
 theorem atomicSymOps_aes256CbcEnc_lossless (ℓ : ℕ) (Pt : Type) (C : Crypto)
     (k : BitVec 256) (iv : Block) (pt : Plain ℓ) :
-    AtomicSymOp.eval ℓ Pt C .aes256CbcEnc (k, (iv, pt)) =
-      aesCbcEncrypt C.E k iv pt.toList := by
+    AtomicSymOp.eval ℓ Pt C .aes256CbcEnc (k, (iv, pt)) = aesCbcEncrypt C.E k iv pt.toList := by
   dsimp only [AtomicSymOp.eval]
-  have hlen := aesCbcEncrypt_length_eq C.E k iv pt
-  exact List.take_of_length_le (by omega)
+  have := aesCbcEncrypt_length_eq C.E k iv pt; exact List.take_of_length_le (by omega)
 
 private theorem prostEncodeVarintAux_length_le :
     ∀ (k : ℕ) (v : BitVec 64), (encodeVarintAux k v).length ≤ k
   | 0, _ => by simp [encodeVarintAux]
   | k + 1, v => by
-    simp only [encodeVarintAux]
-    split
+    simp only [encodeVarintAux]; split
     · simp
-    · simp only [List.length_cons]
-      have ih := prostEncodeVarintAux_length_le k (v >>> 7)
-      omega
+    · simp only [List.length_cons]; have := prostEncodeVarintAux_length_le k (v >>> 7); omega
 
 private theorem prostEncodeBytesField_length_le (tag : ℕ) (opt : Option Bytes) (N : ℕ)
-    (h : ∀ b ∈ opt, b.length ≤ N) :
-    (encodeBytesField tag opt).length ≤ 20 + N := by
+    (h : ∀ b ∈ opt, b.length ≤ N) : (encodeBytesField tag opt).length ≤ 20 + N := by
   cases opt with
   | none => simp [encodeBytesField]
   | some b =>
     simp only [encodeBytesField, List.length_append]
-    have h1 := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
-    have h2 := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 b.length)
-    have h3 := h b rfl
-    unfold encodeKey encodeVarint; omega
+    have := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.lengthDelimited.toNat))
+    have := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 b.length)
+    have := h b rfl; unfold encodeKey encodeVarint; omega
 
 private theorem prostEncodeUint32Field_length_le (tag : ℕ) (opt : Option (BitVec 32)) :
     (encodeUint32Field tag opt).length ≤ 20 := by
@@ -630,15 +399,14 @@ private theorem prostEncodeUint32Field_length_le (tag : ℕ) (opt : Option (BitV
   | none => simp [encodeUint32Field]
   | some v =>
     simp only [encodeUint32Field, List.length_append]
-    have h1 := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
-    have h2 := prostEncodeVarintAux_length_le 10 (v.zeroExtend 64)
+    have := prostEncodeVarintAux_length_le 10 (BitVec.ofNat 64 (tag * 8 + WireType.varint.toNat))
+    have := prostEncodeVarintAux_length_le 10 (v.zeroExtend 64)
     unfold encodeKey encodeVarint; omega
 
 theorem signalMsgNew_serialized_length_le {ℓ : ℕ} (F : ShaCompress)
     (msgVer : BitVec 8) (macKey : BitVec 256) (addr? : Option Bytes) (senderRk : PublicKey)
     (ctr prevCtr : BitVec 32) (ct : Bytes) (idS idR : IdentityKey) (pqMsg : Bytes)
-    (hct : ct.length ≤ 32 * (ℓ / 32 + 2))
-    (hpq : pqMsg.length ≤ 96)
+    (hct : ct.length ≤ 32 * (ℓ / 32 + 2)) (hpq : pqMsg.length ≤ 96)
     (haddr : ∀ a ∈ addr?, a.length ≤ 128) :
     (SignalMessage.new F protoSignalCodec msgVer macKey addr? senderRk ctr prevCtr ct
       idS idR pqMsg).serialized.length ≤ 32 * (ℓ / 32) + 450 := by
@@ -646,39 +414,34 @@ theorem signalMsgNew_serialized_length_le {ℓ : ℕ} (F : ShaCompress)
       ((CryptoGames.LibsignalSession.macIds idS idR).toList ++
         serializeContent protoSignalCodec msgVer senderRk ctr prevCtr ct pqMsg addr?)).length ≤ 8 :=
     List.length_take_le 8 _
-  dsimp only [SignalMessage.new, computeMac]
-  rw [List.length_append]
+  dsimp only [SignalMessage.new, computeMac]; rw [List.length_append]
   have hser : (serializeContent protoSignalCodec msgVer senderRk ctr prevCtr ct pqMsg addr?).length ≤
       32 * (ℓ / 32) + 442 := by
     dsimp only [serializeContent, protoSignalCodec, encode]
     simp only [List.length_cons, List.length_append]
-    have f1 := prostEncodeBytesField_length_le 1 (some senderRk.serialize) 33
-      (fun b hb => by simp only [Option.mem_def, Option.some.injEq] at hb; subst hb; rw [publicKey_serialize_length])
-    have f2 := prostEncodeUint32Field_length_le 2 (some ctr)
-    have f3 := prostEncodeUint32Field_length_le 3 (some prevCtr)
-    have f4 := prostEncodeBytesField_length_le 4 (some ct) (32 * (ℓ / 32 + 2))
-      (fun b hb => by simp only [Option.mem_def, Option.some.injEq] at hb; subst hb; exact hct)
-    have f5 := prostEncodeBytesField_length_le 5 (if pqMsg.isEmpty then none else some pqMsg) 96
-      (fun b hb => by
-        split at hb
-        · cases hb
-        · simp only [Option.mem_def, Option.some.injEq] at hb; subst hb; exact hpq)
-    have f6 := prostEncodeBytesField_length_le 6 addr? 128 haddr
+    have := prostEncodeBytesField_length_le 1 (some senderRk.serialize) 33
+      (fun _ hb => by cases hb; simp [PublicKey.serialize])
+    have := prostEncodeUint32Field_length_le 2 (some ctr)
+    have := prostEncodeUint32Field_length_le 3 (some prevCtr)
+    have := prostEncodeBytesField_length_le 4 (some ct) (32 * (ℓ / 32 + 2))
+      (fun _ hb => by cases hb; exact hct)
+    have := prostEncodeBytesField_length_le 5 (if pqMsg.isEmpty then none else some pqMsg) 96
+      (fun _ hb => by split at hb <;> cases hb; exact hpq)
+    have := prostEncodeBytesField_length_le 6 addr? 128 haddr
     omega
   omega
 
 theorem atomicSymOps_signalMsgEncode_lossless (ℓ : ℕ) (Pt : Type) (C : Crypto)
     (msgVer : BitVec 8) (senderRk : PublicKey) (ctr prevCtr : BitVec 32)
     (ct pqMsg : Bytes) (addr? : Option Bytes) (idS idR : IdentityKey) (macKey : BitVec 256)
-    (hct : ct.length ≤ 32 * (ℓ / 32 + 2))
-    (hpq : pqMsg.length ≤ 96)
+    (hct : ct.length ≤ 32 * (ℓ / 32 + 2)) (hpq : pqMsg.length ≤ 96)
     (haddr : ∀ a ∈ addr?, a.length ≤ 128) :
     AtomicSymOp.eval ℓ Pt C .signalMsgEncode
       ((msgVer, (senderRk, (ctr, prevCtr))), (ct, (pqMsg, (addr?, (idS, (idR, macKey)))))) =
       (SignalMessage.new C.F protoSignalCodec msgVer macKey addr? senderRk ctr prevCtr ct
         idS idR pqMsg).serialized := by
   dsimp only [AtomicSymOp.eval]
-  have hlen := signalMsgNew_serialized_length_le C.F msgVer macKey addr? senderRk ctr prevCtr
+  have := signalMsgNew_serialized_length_le C.F msgVer macKey addr? senderRk ctr prevCtr
     ct idS idR pqMsg hct hpq haddr
   exact List.take_of_length_le (by omega)
 
@@ -687,17 +450,14 @@ private theorem flatMap_toBEBytes4_length :
   | [] => rfl
   | _ :: ws => by
     simp only [List.flatMap_cons, List.length_append, List.length_cons, toBEBytes, List.length_ofFn,
-      flatMap_toBEBytes4_length ws]
-    omega
+      flatMap_toBEBytes4_length ws]; omega
 
-@[simp] theorem hmacWith_length (F : ShaCompress) (k m : Bytes) :
-    (hmacWith F k m).length = 32 := by
+@[simp] theorem hmacWith_length (F : ShaCompress) (k m : Bytes) : (hmacWith F k m).length = 32 := by
   unfold hmacWith CryptoGames.HMAC.sha256With
   rw [flatMap_toBEBytes4_length, List.Vector.toList_length]
 
 theorem computeMac_length (F : ShaCompress) (idS idR : IdentityKey) (macKey : BitVec 256)
-    (msg : Bytes) :
-    (computeMac F idS idR macKey msg).length = 8 := by
+    (msg : Bytes) : (computeMac F idS idR macKey msg).length = 8 := by
   simp [computeMac, hmacSha256Trunc8]
 
 /-! ## `CoinSimEquiv` and atomic uniform samplers -/
@@ -707,7 +467,7 @@ section CoinSim
 open scoped ENNReal
 open Computational.Proofs.GameHop.Rnd (equivBitVecSplit evalDistEq_uniformSample_equiv
   evalDistEq_uniformSample_pair_of_bijective evalDistEq_uniformSample_prod
-  evalDistEq_marginal_fst_of_bijective evalDistEq_marginal_snd_of_bijective)
+  evalDistEq_marginal_snd_of_bijective)
 
 /-- Stateful simulator `impl` interpreting `fwdU` as fresh uniform coins in `ProbComp`. -/
 structure ValidCoinSim {ι : Type} {T : OracleSpec.{0, 0} ι}
@@ -732,13 +492,11 @@ variable {ι : Type} {T : OracleSpec.{0, 0} ι} {fwdU : (n : ℕ) → OracleComp
 theorem refl {α : Type} (oa : OracleComp T α) : CoinSimEquiv fwdU oa oa :=
   ⟨fun _ _ _ => EvalDistEq.rfl⟩
 
-theorem of_eq {α : Type} {oa₁ oa₂ : OracleComp T α} (h : oa₁ = oa₂) :
-    CoinSimEquiv fwdU oa₁ oa₂ :=
+theorem of_eq {α : Type} {oa₁ oa₂ : OracleComp T α} (h : oa₁ = oa₂) : CoinSimEquiv fwdU oa₁ oa₂ :=
   h ▸ refl oa₁
 
 theorem symm {α : Type} {oa₁ oa₂ : OracleComp T α} (h : CoinSimEquiv fwdU oa₁ oa₂) :
-    CoinSimEquiv fwdU oa₂ oa₁ :=
-  ⟨fun impl himpl s => (h.run_eq impl himpl s).symm⟩
+    CoinSimEquiv fwdU oa₂ oa₁ := ⟨fun impl himpl s => (h.run_eq impl himpl s).symm⟩
 
 theorem trans {α : Type} {oa₁ oa₂ oa₃ : OracleComp T α}
     (h₁ : CoinSimEquiv fwdU oa₁ oa₂) (h₂ : CoinSimEquiv fwdU oa₂ oa₃) :
@@ -746,18 +504,14 @@ theorem trans {α : Type} {oa₁ oa₂ oa₃ : OracleComp T α}
   ⟨fun impl himpl s => (h₁.run_eq impl himpl s).trans (h₂.run_eq impl himpl s)⟩
 
 theorem bind {α β : Type} {oa₁ oa₂ : OracleComp T α} {k₁ k₂ : α → OracleComp T β}
-    (hoa : CoinSimEquiv fwdU oa₁ oa₂)
-    (hk : ∀ a, CoinSimEquiv fwdU (k₁ a) (k₂ a)) :
-    CoinSimEquiv fwdU (oa₁ >>= k₁) (oa₂ >>= k₂) := ⟨by
-  intro σ impl himpl s
+    (hoa : CoinSimEquiv fwdU oa₁ oa₂) (hk : ∀ a, CoinSimEquiv fwdU (k₁ a) (k₂ a)) :
+    CoinSimEquiv fwdU (oa₁ >>= k₁) (oa₂ >>= k₂) := ⟨fun impl himpl s => by
   simp only [simulateQ_bind, StateT.run_bind]
   exact (hoa.run_eq impl himpl s).bind fun p => (hk p.1).run_eq impl himpl p.2⟩
 
-theorem map {α β : Type} (f : α → β) {oa₁ oa₂ : OracleComp T α}
-    (h : CoinSimEquiv fwdU oa₁ oa₂) :
+theorem map {α β : Type} (f : α → β) {oa₁ oa₂ : OracleComp T α} (h : CoinSimEquiv fwdU oa₁ oa₂) :
     CoinSimEquiv fwdU (f <$> oa₁) (f <$> oa₂) := by
-  simp only [map_eq_bind_pure_comp, Function.comp_def]
-  exact h.bind fun a => refl (pure (f a))
+  simp only [map_eq_bind_pure_comp, Function.comp_def]; exact h.bind fun a => refl (pure (f a))
 
 theorem iterM_congr {α : Type} {f₁ f₂ : α → OracleComp T α}
     (hf : ∀ a, CoinSimEquiv fwdU (f₁ a) (f₂ a)) :
@@ -769,21 +523,13 @@ theorem findML_congr {α : Type} {p₁ p₂ : α → OracleComp T Bool}
     (hp : ∀ a, CoinSimEquiv fwdU (p₁ a) (p₂ a)) :
     ∀ (xs : List α), CoinSimEquiv fwdU (findML p₁ xs) (findML p₂ xs)
   | [] => refl (pure none)
-  | x :: xs =>
-    (hp x).bind fun b => by
-      cases b
-      · exact findML_congr hp xs
-      · exact refl (pure (some x))
+  | x :: xs => (hp x).bind fun b => match b with | false => findML_congr hp xs | true => refl _
 
 theorem anyML_congr {α : Type} {p₁ p₂ : α → OracleComp T Bool}
     (hp : ∀ a, CoinSimEquiv fwdU (p₁ a) (p₂ a)) :
     ∀ (xs : List α), CoinSimEquiv fwdU (anyML p₁ xs) (anyML p₂ xs)
   | [] => refl (pure false)
-  | x :: xs =>
-    (hp x).bind fun b => by
-      cases b
-      · exact anyML_congr hp xs
-      · exact refl (pure true)
+  | x :: xs => (hp x).bind fun b => match b with | false => anyML_congr hp xs | true => refl _
 
 theorem mapML_congr {α β : Type} {f₁ f₂ : α → OracleComp T β}
     (hf : ∀ a, CoinSimEquiv fwdU (f₁ a) (f₂ a)) :
@@ -793,20 +539,15 @@ theorem mapML_congr {α β : Type} {f₁ f₂ : α → OracleComp T β}
 
 theorem consumeFirstML_congr {α : Type} {p₁ p₂ : α → OracleComp T Bool} (mk : α → α)
     (hp : ∀ a, CoinSimEquiv fwdU (p₁ a) (p₂ a)) :
-    ∀ (xs : List α),
-      CoinSimEquiv fwdU (consumeFirstML p₁ mk xs)
-        (consumeFirstML p₂ mk xs)
+    ∀ (xs : List α), CoinSimEquiv fwdU (consumeFirstML p₁ mk xs) (consumeFirstML p₂ mk xs)
   | [] => refl (pure (false, []))
-  | x :: xs =>
-    (hp x).bind fun b => by
-      cases b
-      · exact (consumeFirstML_congr mk hp xs).bind fun r => refl (pure (r.1, x :: r.2))
-      · exact refl (pure (true, mk x :: xs))
+  | x :: xs => (hp x).bind fun b => match b with
+    | false => (consumeFirstML_congr mk hp xs).bind fun r => refl (pure (r.1, x :: r.2))
+    | true => refl (pure (true, mk x :: xs))
 
 theorem foldML_congr {α β : Type} {f₁ f₂ : α → β → OracleComp T β}
     (hf : ∀ a b, CoinSimEquiv fwdU (f₁ a b) (f₂ a b)) :
-    ∀ (xs : List α) (b : β),
-      CoinSimEquiv fwdU (foldML f₁ b xs) (foldML f₂ b xs)
+    ∀ (xs : List α) (b : β), CoinSimEquiv fwdU (foldML f₁ b xs) (foldML f₂ b xs)
   | [], b => refl (pure b)
   | x :: xs, b => (hf x b).bind (foldML_congr hf xs)
 
@@ -819,20 +560,17 @@ theorem evalDistEq_simulateQ_liftP {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} 
   induction p using OracleComp.inductionOn with
   | pure a => intro s; simp [Iface.liftP]
   | query_bind n k ih =>
-    intro s
-    unfold Iface.liftP
+    intro s; unfold Iface.liftP
     rw [simulateQ_query_bind, simulateQ_bind, StateT.run_bind]
     change (simulateQ impl (I.fwdU n)).run s >>=
-        (fun z => (simulateQ impl (I.liftP (k z.1))).run z.2) =ᵈ _
+      (fun z => (simulateQ impl (I.liftP (k z.1))).run z.2) =ᵈ _
     refine ((himpl.coin_eq n s).bind fun z => ih z.1 z.2).trans ?_
-    simp only [bind_assoc, pure_bind]
-    exact EvalDistEq.rfl
+    simp only [bind_assoc, pure_bind]; exact EvalDistEq.rfl
 
 theorem coinSimEquiv_liftP {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
     (I : Iface S T) {α : Type} {p₁ p₂ : ProbComp α} (h : p₁ =ᵈ p₂) :
-    CoinSimEquiv I.fwdU (I.liftP p₁) (I.liftP p₂) := ⟨by
-  intro σ impl himpl s
-  exact (evalDistEq_simulateQ_liftP I impl himpl p₁ s).trans
+    CoinSimEquiv I.fwdU (I.liftP p₁) (I.liftP p₂) := ⟨fun impl himpl s =>
+  (evalDistEq_simulateQ_liftP I impl himpl p₁ s).trans
     ((h.bind fun _ => EvalDistEq.rfl).trans
       (evalDistEq_simulateQ_liftP I impl himpl p₂ s).symm)⟩
 
@@ -848,47 +586,30 @@ theorem coinSimEquiv_liftP {S : Sig} {ι : Type} {T : OracleSpec.{0, 0} ι}
 theorem simulateQ_compCoinImpl_run {κ ι : Type} {G : OracleSpec.{0, 0} κ}
     {T : OracleSpec.{0, 0} ι} {σ₁ σ₂ α : Type}
     (h : QueryImpl G (StateT σ₁ (OracleComp T)))
-    (impl : QueryImpl T (StateT σ₂ ProbComp))
-    (oa : OracleComp G α) :
+    (impl : QueryImpl T (StateT σ₂ ProbComp)) (oa : OracleComp G α) :
     ∀ (s₁ : σ₁) (s₂ : σ₂),
       (simulateQ impl ((simulateQ h oa).run s₁)).run s₂ =
         (fun p : α × (σ₁ × σ₂) => ((p.1, p.2.1), p.2.2)) <$>
           (simulateQ (compCoinImpl h impl) oa).run (s₁, s₂) := by
   induction oa using OracleComp.inductionOn with
-  | pure a => intro s₁ s₂; simp
+  | pure a => intro _ _; simp
   | query_bind q k ih =>
     intro s₁ s₂
     rw [simulateQ_query_bind, StateT.run_bind, simulateQ_bind, StateT.run_bind,
       simulateQ_query_bind, StateT.run_bind, map_bind]
-    change (do
-      let z ← (simulateQ impl ((h q).run s₁)).run s₂
-      (simulateQ impl ((simulateQ h (k z.1.1)).run z.1.2)).run z.2) =
-      (do
-        let w ← (do
-          let z ← (simulateQ impl ((h q).run s₁)).run s₂
-          pure (z.1.1, (z.1.2, z.2)))
-        (fun p : α × (σ₁ × σ₂) => ((p.1, p.2.1), p.2.2)) <$>
-          (simulateQ (compCoinImpl h impl) (k w.1)).run w.2)
+    dsimp only [compCoinImpl, StateT.run_mk, OracleSpec.query, liftM, monadLift, MonadLift.monadLift]
     rw [bind_assoc]
-    refine bind_congr fun z => ?_
-    rw [pure_bind]
-    exact ih z.1.1 z.1.2 z.2
+    exact bind_congr fun z => by rw [pure_bind]; exact ih z.1.1 z.1.2 z.2
 
 theorem validCoinSim_compCoinImpl {S : Sig} {O : Ops S} {ι κ : Type}
     {T : OracleSpec.{0, 0} ι} {I : Iface S T} {G : OracleSpec.{0, 0} κ} {C : GameCodec S G}
-    {rIn aIn aOut out : Ty S}
-    (R : CostedReduction O I G C rIn aIn aOut out)
-    {σ₂ : Type} {impl : QueryImpl T (StateT σ₂ ProbComp)}
-    (himpl : ValidCoinSim I.fwdU impl) :
+    {rIn aIn aOut out : Ty S} (R : CostedReduction O I G C rIn aIn aOut out)
+    {σ₂ : Type} {impl : QueryImpl T (StateT σ₂ ProbComp)} (himpl : ValidCoinSim I.fwdU impl) :
     ValidCoinSim (fun n => query (spec := unifSpec + G) (.inl n)) (compCoinImpl R.impl impl) := ⟨by
-  intro n ⟨s₁, s₂⟩
-  rw [simulateQ_HasQuery_query]
-  change (do
-    let z ← (simulateQ impl (I.fwdU n >>= fun x => pure (x, s₁))).run s₂
-    pure (z.1.1, (z.1.2, z.2))) =ᵈ
-    ((query (m := ProbComp) (spec := unifSpec) n) >>= fun u => pure (u, (s₁, s₂)))
-  simp only [simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure,
-    bind_assoc, pure_bind]
+  intro n ⟨s₁, s₂⟩; rw [simulateQ_HasQuery_query]
+  change (do let z ← (simulateQ impl (I.fwdU n >>= fun x => pure (x, s₁))).run s₂
+             pure (z.1.1, (z.1.2, z.2))) =ᵈ _
+  simp only [simulateQ_bind, StateT.run_bind, simulateQ_pure, StateT.run_pure, bind_assoc, pure_bind]
   have hb := (himpl.coin_eq n s₂).bind
     (f := fun z : Fin (n + 1) × σ₂ => (pure (z.1, (s₁, z.2)) : ProbComp _))
     (g := fun z : Fin (n + 1) × σ₂ => (pure (z.1, (s₁, z.2)) : ProbComp _))
@@ -897,19 +618,14 @@ theorem validCoinSim_compCoinImpl {S : Sig} {O : Ops S} {ι κ : Type}
 
 theorem CostedReduction.eval_coinSimEquiv_congr {S : Sig} {O : Ops S} {ι κ : Type}
     {T : OracleSpec.{0, 0} ι} {I : Iface S T} {G : OracleSpec.{0, 0} κ} {C : GameCodec S G}
-    {rIn aIn aOut out : Ty S}
-    (R : CostedReduction O I G C rIn aIn aOut out)
+    {rIn aIn aOut out : Ty S} (R : CostedReduction O I G C rIn aIn aOut out)
     {adv₁ adv₂ : aIn.denote → OracleComp (unifSpec + G) aOut.denote}
     (hA : ∀ a, CoinSimEquiv (fun n => query (spec := unifSpec + G) (.inl n)) (adv₁ a) (adv₂ a))
-    (x : rIn.denote) :
-    CoinSimEquiv I.fwdU (R.eval adv₁ x) (R.eval adv₂ x) := ⟨by
-  intro σ₂ impl himpl s₂
-  unfold CostedReduction.eval
+    (x : rIn.denote) : CoinSimEquiv I.fwdU (R.eval adv₁ x) (R.eval adv₂ x) := ⟨by
+  intro σ₂ impl himpl s₂; unfold CostedReduction.eval
   simp only [simulateQ_bind, StateT.run_bind]
-  refine EvalDistEq.rfl.bind fun p0 => ?_
-  rcases p0 with ⟨⟨a, s₁⟩, s₂'⟩
-  rw [simulateQ_compCoinImpl_run, simulateQ_compCoinImpl_run]
-  simp only [bind_map_left]
+  refine EvalDistEq.rfl.bind fun ⟨⟨a, s₁⟩, s₂'⟩ => ?_
+  rw [simulateQ_compCoinImpl_run, simulateQ_compCoinImpl_run]; simp only [bind_map_left]
   exact ((hA a).run_eq (compCoinImpl R.impl impl)
     (validCoinSim_compCoinImpl R himpl) (s₁, s₂')).bind fun _ => EvalDistEq.rfl⟩
 
@@ -922,213 +638,124 @@ private theorem simulateQ_idCoinImpl_run {α : Type} (oa : ProbComp α) :
   | pure a => simp
   | query_bind n k ih =>
     rw [simulateQ_query_bind, StateT.run_bind, map_bind]
-    change (do
-      let p ← (do let u ← query (m := ProbComp) (spec := unifSpec) n; pure (u, ()))
-      (simulateQ idCoinImpl (k p.1)).run p.2) =
-      (do
-        let u ← query (m := ProbComp) (spec := unifSpec) n
-        (·, ()) <$> k u)
-    rw [bind_assoc]
-    refine bind_congr fun u => ?_
-    rw [pure_bind]
-    exact ih u
+    dsimp only [idCoinImpl, StateT.run_lift, OracleSpec.query, liftM, monadLift,
+      MonadLift.monadLift, map_eq_bind_pure_comp, Function.comp_def]
+    rw [bind_assoc]; exact bind_congr fun u => by rw [pure_bind]; exact ih u
 
 theorem CoinSimEquiv.evalDistEq_unifSpec {α : Type} {oa₁ oa₂ : ProbComp α}
-    (h : CoinSimEquiv (fun n => query (spec := unifSpec) n) oa₁ oa₂) :
-    oa₁ =ᵈ oa₂ := by
-  have hv : ValidCoinSim (fun n => query (spec := unifSpec) n) idCoinImpl := ⟨fun n s => by
-    cases s
-    rw [simulateQ_HasQuery_query]
-    dsimp only [idCoinImpl, StateT.lift, StateT.run]
+    (h : CoinSimEquiv (fun n => query (spec := unifSpec) n) oa₁ oa₂) : oa₁ =ᵈ oa₂ := by
+  have hv : ValidCoinSim (fun n => query (spec := unifSpec) n) idCoinImpl := ⟨fun n ⟨⟩ => by
+    rw [simulateQ_HasQuery_query]; dsimp only [idCoinImpl, StateT.lift, StateT.run]
     exact EvalDistEq.rfl⟩
   have hrun := (h.run_eq idCoinImpl hv ()).map Prod.fst
   rw [simulateQ_idCoinImpl_run, simulateQ_idCoinImpl_run, Functor.map_map, Functor.map_map] at hrun
-  change id <$> oa₁ =ᵈ id <$> oa₂ at hrun
-  simpa only [id_map] using hrun
+  change id <$> oa₁ =ᵈ id <$> oa₂ at hrun; simpa only [id_map] using hrun
 
 theorem validCoinSim_challengerImpl {κ σ : Type} {H : OracleSpec.{0, 0} κ}
     (hOracle : QueryImpl H (StateT σ ProbComp)) :
     ValidCoinSim (fun n => query (spec := unifSpec + H) (.inl n))
       ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + hOracle) := ⟨by
-  intro n s
-  rw [simulateQ_HasQuery_query, QueryImpl.add_apply_inl]
-  dsimp only [QueryImpl.liftTarget, QueryImpl.ofLift, StateT.lift, StateT.run]
-  exact EvalDistEq.rfl⟩
+  intro n s; rw [simulateQ_HasQuery_query, QueryImpl.add_apply_inl]
+  dsimp only [QueryImpl.liftTarget, QueryImpl.ofLift, StateT.lift, StateT.run]; exact EvalDistEq.rfl⟩
 
 theorem prgAdvantage_congr {Seed R : Type} [SampleableType Seed] [SampleableType R]
-    (prg : PRGScheme Seed R) {adv₁ adv₂ : PRGScheme.PRGAdversary R}
-    (h : ∀ r, adv₁ r =ᵈ adv₂ r) :
+    (prg : PRGScheme Seed R) {adv₁ adv₂ : PRGScheme.PRGAdversary R} (h : ∀ r, adv₁ r =ᵈ adv₂ r) :
     prg.prgAdvantage adv₁ = prg.prgAdvantage adv₂ := by
   unfold PRGScheme.prgAdvantage PRGScheme.prgRealExperiment PRGScheme.prgIdealExperiment
   rw [(EvalDistEq.rfl.bind fun s => h (prg.gen s)).evalDist_eq,
     (EvalDistEq.rfl.bind h).evalDist_eq]
 
+private theorem coinGame_evalDistEq {κ σ : Type} {H : OracleSpec.{0, 0} κ}
+    (impl : QueryImpl H (StateT σ ProbComp)) (s : σ) (k : Bool → ProbComp Bool)
+    {adv₁ adv₂ : OracleComp (unifSpec + H) Bool}
+    (h : CoinSimEquiv (fun n => query (spec := unifSpec + H) (.inl n)) adv₁ adv₂) :
+    ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + impl)
+      adv₁).run' s >>= k) =ᵈ
+    ((simulateQ ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT σ ProbComp) + impl)
+      adv₂).run' s >>= k) := by
+  simp only [StateT.run']
+  exact ((h.run_eq _ (validCoinSim_challengerImpl _) s).map Prod.fst).bind fun _ => EvalDistEq.rfl
+
 theorem prfAdvantage_congr {Key Input Tag : Type} [DecidableEq Input]
     [SampleableType Key] [SampleableType Tag]
     (mac : MACScheme Key Input Tag) {adv₁ adv₂ : MACScheme.PRFAdversary Input Tag}
     (h : CoinSimEquiv (fun n => query (spec := unifSpec + MACScheme.prfSpec Input Tag) (.inl n))
-      adv₁ adv₂) :
-    mac.prfAdvantage adv₁ = mac.prfAdvantage adv₂ := by
-  unfold MACScheme.prfAdvantage
-  have hg : mac.prfGame adv₁ =ᵈ mac.prfGame adv₂ := by
-    unfold MACScheme.prfGame
-    refine EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key => ?_
-    simp only [StateT.run']
-    exact ((h.run_eq _ (validCoinSim_challengerImpl _)
-      ({ key := key, b := b } : MACScheme.PRFState Key Input Tag)).map Prod.fst).bind
-      fun _ => EvalDistEq.rfl
-  rw [hg.evalDist_eq]
+      adv₁ adv₂) : mac.prfAdvantage adv₁ = mac.prfAdvantage adv₂ := by
+  unfold MACScheme.prfAdvantage MACScheme.prfGame
+  rw [(EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key =>
+    coinGame_evalDistEq _ ({ key := key, b := b } : MACScheme.PRFState Key Input Tag) _ h).evalDist_eq]
 
 theorem wireOtccaAdvantage_congr {K AD H M M' C T : Type}
     [SampleableType K] [SampleableType C] [SampleableType T] [DecidableEq AD] [DecidableEq T]
     (ae : WireAEAD K AD H M M' C T) {adv₁ adv₂ : WireAEAD.WireAdversary AD H M M' T}
     (h : CoinSimEquiv (fun n => query (spec := unifSpec + WireAEAD.wireSpec AD H M M' T) (.inl n))
-      adv₁ adv₂) :
-    ae.wireOtccaAdvantage adv₁ = ae.wireOtccaAdvantage adv₂ := by
-  unfold WireAEAD.wireOtccaAdvantage
-  have hg : ae.wireOtccaGame adv₁ =ᵈ ae.wireOtccaGame adv₂ := by
-    unfold WireAEAD.wireOtccaGame
-    refine EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key => ?_
-    simp only [StateT.run']
-    exact ((h.run_eq _ (validCoinSim_challengerImpl _)
-      ({ key := key, b := b } : WireAEAD.WireState K AD T)).map Prod.fst).bind
-      fun _ => EvalDistEq.rfl
-  rw [hg.evalDist_eq]
+      adv₁ adv₂) : ae.wireOtccaAdvantage adv₁ = ae.wireOtccaAdvantage adv₂ := by
+  unfold WireAEAD.wireOtccaAdvantage WireAEAD.wireOtccaGame
+  rw [(EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key =>
+    coinGame_evalDistEq _ ({ key := key, b := b } : WireAEAD.WireState K AD T) _ h).evalDist_eq]
 
 theorem otccaAdvantage_congr {Key AD M C : Type}
     [DecidableEq AD] [DecidableEq C] [SampleableType Key] [SampleableType C]
     (ae : AEADScheme Key AD M C) {adv₁ adv₂ : AEADScheme.OTCCAAdversary AD M C}
     (h : CoinSimEquiv (fun n => query (spec := unifSpec + AEADScheme.otccaSpec AD M C) (.inl n))
-      adv₁ adv₂) :
-    ae.otccaAdvantage adv₁ = ae.otccaAdvantage adv₂ := by
-  unfold AEADScheme.otccaAdvantage
-  have hg : ae.otccaGame adv₁ =ᵈ ae.otccaGame adv₂ := by
-    unfold AEADScheme.otccaGame
-    refine EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key => ?_
-    simp only [StateT.run']
-    exact ((h.run_eq _ (validCoinSim_challengerImpl _)
-      ({ key := key, b := b } : AEADScheme.OTCCAState Key AD C)).map Prod.fst).bind
-      fun _ => EvalDistEq.rfl
-  rw [hg.evalDist_eq]
+      adv₁ adv₂) : ae.otccaAdvantage adv₁ = ae.otccaAdvantage adv₂ := by
+  unfold AEADScheme.otccaAdvantage AEADScheme.otccaGame
+  rw [(EvalDistEq.rfl.bind fun b => EvalDistEq.rfl.bind fun key =>
+    coinGame_evalDistEq _ ({ key := key, b := b } : AEADScheme.OTCCAState Key AD C) _ h).evalDist_eq]
 
 theorem sample_derivedMsgKeys_evalDistEq :
-    (do
-      let ck ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-      let iv ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
-      let mk ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-      pure ((ck, iv), mk)) =ᵈ ($ᵗ DerivedMessageKeys : ProbComp DerivedMessageKeys) := by
-  refine EvalDistEq.symm ?_
-  refine (evalDistEq_uniformSample_prod (α := BitVec 256 × BitVec 128) (β := BitVec 256)).trans ?_
-  refine ((evalDistEq_uniformSample_prod (α := BitVec 256) (β := BitVec 128)).bind
-    fun _ => EvalDistEq.rfl).trans ?_
-  simp only [bind_assoc, pure_bind]
-  rfl
-
-private theorem extractLsb'_zero_bytesToWordLE64_cons (b : BitVec 8) (acc : BitVec 64) :
-    ((acc <<< 8) ||| b.zeroExtend 64).extractLsb' 0 8 = b := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', Nat.zero_add, hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h64 : i < 64 := by omega
-  simp [hi, h64]
-
-private theorem extractLsb'_succ_bytesToWordLE64_cons (b : BitVec 8) (acc : BitVec 64) (j : ℕ)
-    (hj : j + 1 < 8) :
-    ((acc <<< 8) ||| b.zeroExtend 64).extractLsb' (8 * (j + 1)) 8 =
-      acc.extractLsb' (8 * j) 8 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-  have h1 : ¬ (8 * (j + 1) + i < 8) := by omega
-  have h2 : 8 * (j + 1) + i < 64 := by omega
-  have h3 : 8 * (j + 1) + i - 8 = 8 * j + i := by omega
-  have hb : b.getLsbD (8 * (j + 1) + i) = false := by
-    unfold BitVec.getLsbD
-    exact Nat.testBit_lt_two_pow
-      (lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-  simp [h1, h2, h3, hb]
-
-private theorem extractLsb'_bytesToWordLE64 (bs : List (BitVec 8)) (j : ℕ)
-    (hj : j < bs.length) (h8 : j < 8) :
-    (bytesToWordLE 64 bs).extractLsb' (8 * j) 8 = bs[j] := by
-  induction bs generalizing j with
-  | nil => simp at hj
-  | cons b rest ih =>
-    cases j with
-    | zero =>
-      simpa [bytesToWordLE] using
-        extractLsb'_zero_bytesToWordLE64_cons b (bytesToWordLE 64 rest)
-    | succ j =>
-      have hcons : bytesToWordLE 64 (b :: rest) =
-          (bytesToWordLE 64 rest <<< 8) ||| b.zeroExtend 64 := rfl
-      rw [hcons, extractLsb'_succ_bytesToWordLE64_cons b (bytesToWordLE 64 rest) j h8,
-        List.getElem_cons_succ]
-      exact ih j (by simpa using hj) (by omega)
+    (do let ck ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+        let iv ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
+        let mk ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+        pure ((ck, iv), mk)) =ᵈ ($ᵗ DerivedMessageKeys : ProbComp DerivedMessageKeys) := by
+  refine EvalDistEq.symm ((evalDistEq_uniformSample_prod (α := BitVec 256 × BitVec 128)
+    (β := BitVec 256)).trans (((evalDistEq_uniformSample_prod (α := BitVec 256)
+    (β := BitVec 128)).bind fun _ => EvalDistEq.rfl).trans ?_))
+  simp only [bind_assoc, pure_bind]; rfl
 
 theorem bytesToWordLE_64_toLEBytes_16_take_8 (x : BitVec 128) :
     bytesToWordLE 64 ((toLEBytes 16 x).take 8) = x.extractLsb' 0 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hj : i / 8 < 8 := by omega
   have hr : i % 8 < 8 := by omega
-  have hlen : i / 8 < ((toLEBytes 16 x).take 8).length := by simp [toLEBytes, hj]
   have hbyte := congrArg (fun b : BitVec 8 => b.getLsbD (i % 8))
-    (extractLsb'_bytesToWordLE64 ((toLEBytes 16 x).take 8) (i / 8) hlen hj)
-  simp only [toLEBytes, List.getElem_take, List.getElem_ofFn, BitVec.getLsbD_extractLsb',
-    hr, hi, Nat.zero_add, decide_true, Bool.true_and, Nat.div_add_mod] at hbyte ⊢
-  exact hbyte
+    (extractLsb'_bytesToWordLE64 ((toLEBytes 16 x).take 8) (i / 8) (by simp [toLEBytes, hj]) hj)
+  simpa only [toLEBytes, List.getElem_take, List.getElem_ofFn, BitVec.getLsbD_extractLsb',
+    hr, hi, Nat.zero_add, decide_true, Bool.true_and, Nat.div_add_mod] using hbyte
 
 theorem sample_u64_of_bv128_evalDistEq :
-    (do
-      let x ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
-      pure (bytesToWordLE 64 ((toLEBytes 16 x).take 8))) =ᵈ
+    (do let x ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
+        pure (bytesToWordLE 64 ((toLEBytes 16 x).take 8))) =ᵈ
       ($ᵗ (BitVec 64) : ProbComp (BitVec 64)) := by
   simp only [bytesToWordLE_64_toLEBytes_16_take_8]
   have hm := evalDistEq_marginal_snd_of_bijective (equivBitVecSplit 64 64).bijective
-  rw [map_eq_bind_pure_comp] at hm
-  exact hm
+  rwa [map_eq_bind_pure_comp] at hm
 
 private def equivBitVec1Bool : BitVec 1 ≃ Bool where
   toFun v := v == 1#1
   invFun b := if b then 1#1 else 0#1
-  left_inv v := by
-    rcases v with ⟨⟨_ | ⟨_ | _⟩, hv⟩⟩
-    · rfl
-    · rfl
-    · omega
+  left_inv v := by rcases v with ⟨⟨_ | ⟨_ | _⟩, _⟩⟩ <;> first | rfl | omega
   right_inv b := by cases b <;> rfl
 
 theorem sample_bool_of_bv128_evalDistEq :
-    (do
-      let x ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
-      pure (decide ((bytesToWordLE 64 ((toLEBytes 16 x).take 8)).toNat % 2 = 1))) =ᵈ
+    (do let x ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
+        pure (decide ((bytesToWordLE 64 ((toLEBytes 16 x).take 8)).toNat % 2 = 1))) =ᵈ
       ($ᵗ Bool : ProbComp Bool) := by
   let fBool : BitVec 64 → ProbComp Bool := fun u => pure (decide (u.toNat % 2 = 1))
-  have hstep :
-      (do
-        let x ← ($ᵗ (BitVec 128) : ProbComp (BitVec 128))
-        pure (decide ((bytesToWordLE 64 ((toLEBytes 16 x).take 8)).toNat % 2 = 1))) =ᵈ
-      (($ᵗ (BitVec 64) : ProbComp (BitVec 64)) >>= fBool) := by
-    have hb := sample_u64_of_bv128_evalDistEq.bind (f := fBool) (g := fBool)
-      fun _ => EvalDistEq.rfl
-    simpa only [fBool, bind_assoc, pure_bind] using hb
+  have hstep := sample_u64_of_bv128_evalDistEq.bind (f := fBool) (g := fBool) fun _ => EvalDistEq.rfl
+  simp only [fBool, bind_assoc, pure_bind] at hstep
   refine hstep.trans ?_
-  have hbit : ∀ u : BitVec 64,
-      decide (u.toNat % 2 = 1) = equivBitVec1Bool (u.extractLsb' 0 1) := by
-    intro u
-    change decide (u.toNat % 2 = 1) = (u.extractLsb' 0 1 == 1#1)
-    apply Bool.eq_iff_iff.mpr
-    rw [decide_eq_true_iff, beq_iff_eq, ← BitVec.toNat_inj]
-    dsimp only [BitVec.extractLsb']
-    simp [BitVec.toNat_ofNat]
-  dsimp only [fBool]
+  have hbit : ∀ u : BitVec 64, decide (u.toNat % 2 = 1) = equivBitVec1Bool (u.extractLsb' 0 1) := by
+    intro u; change decide (u.toNat % 2 = 1) = (u.extractLsb' 0 1 == 1#1)
+    apply Bool.eq_iff_iff.mpr; rw [decide_eq_true_iff, beq_iff_eq, ← BitVec.toNat_inj]
+    dsimp only [BitVec.extractLsb']; simp [BitVec.toNat_ofNat]
   simp only [hbit]
   have hm := (evalDistEq_marginal_snd_of_bijective (equivBitVecSplit 63 1).bijective).map
     equivBitVec1Bool
   rw [Functor.map_map, map_eq_bind_pure_comp] at hm
   exact hm.trans (evalDistEq_uniformSample_equiv equivBitVec1Bool)
 
-private def equivVectorCons (α : Type) (n : ℕ) :
-    α × List.Vector α n ≃ List.Vector α (n + 1) where
+private def equivVectorCons (α : Type) (n : ℕ) : α × List.Vector α n ≃ List.Vector α (n + 1) where
   toFun p := p.1 ::ᵥ p.2
   invFun v := (v.head, v.tail)
   left_inv := fun ⟨_, _⟩ => by simp
@@ -1136,55 +763,41 @@ private def equivVectorCons (α : Type) (n : ℕ) :
 
 theorem sample_blocks_iter_evalDistEq (n : ℕ) :
     ∀ (init : Bytes),
-      iterM
-        (fun acc : Bytes => do
+      iterM (fun acc : Bytes => do
           let b ← ($ᵗ Block : ProbComp Block)
-          pure (acc ++ (toLEBytes 16 b).take 16))
-        n init =ᵈ
+          pure (acc ++ (toLEBytes 16 b).take 16)) n init =ᵈ
       ((fun v : List.Vector Block n => init ++ v.toList.flatMap blockToBytesLE) <$>
         ($ᵗ (List.Vector Block n) : ProbComp (List.Vector Block n))) := by
   induction n with
   | zero =>
     intro init
-    have hconst : (fun v : List.Vector Block 0 => init ++ v.toList.flatMap blockToBytesLE) =
-        fun _ => init := by
-      funext v; rw [List.Vector.eq_nil v]; simp
-    rw [hconst]
-    refine EvalDistEq.of_forall_prEvent_eq fun p => ?_
-    by_cases hp : p init <;> simp [iterM, hp]
+    have hc : (fun v : List.Vector Block 0 => init ++ v.toList.flatMap blockToBytesLE) = fun _ => init :=
+      funext fun v => by rw [List.Vector.eq_nil v]; simp
+    rw [hc]; refine EvalDistEq.of_forall_prEvent_eq fun p => by by_cases hp : p init <;> simp [iterM, hp]
   | succ n ih =>
     intro init
     have htake : ∀ b : Block, (toLEBytes 16 b).take 16 = blockToBytesLE b := fun b => by
       rw [List.take_of_length_le (by simp [toLEBytes])]; rfl
-    dsimp only [iterM]
-    simp only [bind_assoc, pure_bind, htake]
+    dsimp only [iterM]; simp only [bind_assoc, pure_bind, htake]
     refine (EvalDistEq.rfl.bind fun b => ih (init ++ blockToBytesLE b)).trans ?_
     simp only [map_eq_bind_pure_comp, Function.comp_def, List.append_assoc]
-    have hcons :
-        (do
-          let b ← ($ᵗ Block : ProbComp Block)
-          let v ← ($ᵗ (List.Vector Block n) : ProbComp (List.Vector Block n))
-          pure (equivVectorCons Block n (b, v))) =ᵈ
-        ($ᵗ (List.Vector Block (n + 1)) : ProbComp (List.Vector Block (n + 1))) :=
-      evalDistEq_uniformSample_pair_of_bijective
-        (g := fun b v => equivVectorCons Block n (b, v))
-        (equivVectorCons Block n).bijective
-    have hm := hcons.bind fun w =>
-      (EvalDistEq.rfl : (pure (init ++ w.toList.flatMap blockToBytesLE) : ProbComp _) =ᵈ _)
-    simp only [bind_assoc, pure_bind] at hm
-    exact hm
+    have hcons := evalDistEq_uniformSample_pair_of_bijective
+      (g := fun (b : Block) (v : List.Vector Block n) => b ::ᵥ v) (equivVectorCons Block n).bijective
+    simpa only [bind_assoc, pure_bind, List.Vector.toList_cons, List.flatMap_cons] using hcons.bind
+      (f := fun w : List.Vector Block (n + 1) => pure (init ++ w.toList.flatMap blockToBytesLE))
+      (g := fun w : List.Vector Block (n + 1) => pure (init ++ w.toList.flatMap blockToBytesLE))
+      fun _ => EvalDistEq.rfl
 
 end CoinSim
 
 /-! ## `PureMacroBundle` compiler -/
 
-
 section PureMacro
 
 open Computational.Proofs.ReductionDsl.MacroLift (mapTy toVal)
 
-@[expose, reducible] def compWkTop1 {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    {Γ : List (Ty S)} {a t : Ty S} (c : Comp O I [a] t) : Comp O I (a :: Γ) t :=
+@[expose, reducible] def compWkTop1 {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {a t : Ty S} (c : Comp O I [a] t) : Comp O I (a :: Γ) t :=
   Comp.renameM (fun ⦃_⦄ v => match v with | .zero => .zero | .succ w => nomatch w) c
 
 theorem compWkTop1_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -1192,7 +805,8 @@ theorem compWkTop1_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I
     (compWkTop1 c).eval (.cons x ρ) = c.eval (.cons x .nil) :=
   Comp.renameM_eval c fun ⦃_⦄ v => by cases v with | zero => rfl | succ w => nomatch w
 
-@[expose, reducible] def mapPureCtx {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂) : List (Ty S₁) → List (Ty S₂)
+@[expose, reducible] def mapPureCtx {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂) :
+    List (Ty S₁) → List (Ty S₂)
   | [] => []
   | t :: Γ => mapTy f t :: mapPureCtx f Γ
 
@@ -1207,7 +821,7 @@ theorem compWkTop1_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I
   | _, .nil => .nil
   | _, .cons x ρ => .cons (toVal f toDen _ x) (mapPureEnv f toDen ρ)
 
-theorem get_mapPureEnv {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂)
+private theorem get_mapPureEnv {S₁ S₂ : Sig} (f : S₁.Base → Ty S₂)
     (toDen : (b : S₁.Base) → S₁.den b → (f b).denote)
     {Γ : List (Ty S₁)} {t : Ty S₁} (ρ : Env Γ) (v : Var Γ t) :
     (mapPureEnv f toDen ρ).get (mapPureVar f v) = toVal f toDen t (ρ.get v) := by
@@ -1333,217 +947,119 @@ structure PureMacroBundle {S₁ S₂ : Sig} (O₁ : Ops S₁) (O₂ : Ops S₂)
   | _, _, .foldM K l z f =>
     exprCostBound opC l + exprCostBound opC z + K * (compCostBound opC sC qC f + 1) + 1
 
-theorem compilePureExpr_cost_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (opC : O₁.Op → ℕ)
-    (hOp : ∀ o, (M.opMacro o).cost + 1 ≤ opC o)
+section CompileProps
+
+variable {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
+  {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
+  (M : PureMacroBundle O₁ O₂ I₁ I₂)
+
+theorem compilePureExpr_cost_le (opC : O₁.Op → ℕ) (hOp : ∀ o, (M.opMacro o).cost + 1 ≤ opC o)
     {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :
     (compilePureExpr M e).cost ≤ exprCostBound opC e := by
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => rfl
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | letE _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-    simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb =>
-    have hm := max_le_max iha ihb
-    simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
-  | op o _ iha =>
-    have ho := hOp o
+  | ite _ _ _ _ iha ihb | caseOpt _ _ _ _ iha ihb | caseSum _ _ _ _ iha ihb =>
+    have := max_le_max iha ihb; simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
+  | op o _ _ =>
+    have := hOp o
     simp only [compilePureExpr, Expr.cost, Expr.wkTop1, Expr.renameM_cost, exprCostBound]; omega
-  | findB K _ _ ihl ihp | anyB K _ _ ihl ihp | mapB K _ _ ihl ihp =>
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right ihp 1)
+  | findB K _ _ _ ih | anyB K _ _ _ ih | mapB K _ _ _ ih | foldrB K _ _ _ _ _ ih =>
+    have := Nat.mul_le_mul_left K (Nat.add_le_add_right ih 1)
     simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
-  | foldrB K _ _ _ ihl ihz ihf =>
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right ihf 1)
-    simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
-  | tset _ _ _ ihm ihi iha =>
-    simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
+  | _ => simp only [compilePureExpr, Expr.cost, exprCostBound]; omega
 
-theorem compilePureComp_cost_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂)
-    (opC : O₁.Op → ℕ) (sC : I₁.smp.Samp → ℕ) (qC : I₁.Tag → ℕ)
+theorem compilePureComp_cost_le (opC : O₁.Op → ℕ) (sC : I₁.smp.Samp → ℕ) (qC : I₁.Tag → ℕ)
     (hOp : ∀ o, (M.opMacro o).cost + 1 ≤ opC o)
     (hSamp : ∀ s, (M.sampMacro s).cost + 2 ≤ sC s)
     (hQuery : ∀ g, (M.queryMacro g).cost + 2 ≤ qC g)
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :
     (compilePureComp M c).cost ≤ compCostBound opC sC qC c := by
+  have he := fun {Δ u} e => compilePureExpr_cost_le M opC hOp (Γ := Δ) (t := u) e
   induction c with
-  | ret e =>
-    have he := compilePureExpr_cost_le M opC hOp e
-    simp only [compilePureComp, Comp.cost, compCostBound]; omega
-  | bind _ _ ihc ihk =>
-    simp only [compilePureComp, Comp.cost, compCostBound]; omega
+  | ret e => have := he e; simp only [compilePureComp, Comp.cost, compCostBound]; omega
+  | bind _ _ _ _ => simp only [compilePureComp, Comp.cost, compCostBound]; omega
   | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := compilePureExpr_cost_le M opC hOp b
-    have hm := max_le_max ihc ihd
+    have := he b; have := max_le_max ihc ihd
     simp only [compilePureComp, Comp.cost, compCostBound]; omega
   | sample s e =>
-    have he := compilePureExpr_cost_le M opC hOp e
-    have hs := hSamp s
+    have := he e; have := hSamp s
     simp only [compilePureComp, Comp.cost, compWkTop1, Comp.renameM_cost, compCostBound]; omega
   | query g e =>
-    have he := compilePureExpr_cost_le M opC hOp e
-    have hq := hQuery g
+    have := he e; have := hQuery g
     simp only [compilePureComp, Comp.cost, compWkTop1, Comp.renameM_cost, compCostBound]; omega
-  | iter n e _ ihb =>
-    have he := compilePureExpr_cost_le M opC hOp e
-    have hm := Nat.mul_le_mul_left n (Nat.add_le_add_right ihb 1)
+  | iter K l _ ih | findM K l _ ih | anyM K l _ ih | mapM K l _ ih =>
+    have := he l; have := Nat.mul_le_mul_left K (Nat.add_le_add_right ih 1)
     simp only [compilePureComp, Comp.cost, compCostBound]; omega
-  | findM K l _ ihp | anyM K l _ ihp | mapM K l _ ihp =>
-    have hl := compilePureExpr_cost_le M opC hOp l
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right ihp 1)
+  | consumeFirstM K l _ mk ih =>
+    have := he l; have hmk := he mk
+    have := Nat.mul_le_mul_left K (Nat.add_le_add_right (Nat.add_le_add ih hmk) 1)
     simp only [compilePureComp, Comp.cost, compCostBound]; omega
-  | consumeFirstM K l _ mk ihp =>
-    have hl := compilePureExpr_cost_le M opC hOp l
-    have hmk := compilePureExpr_cost_le M opC hOp mk
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right (Nat.add_le_add ihp hmk) 1)
-    simp only [compilePureComp, Comp.cost, compCostBound]; omega
-  | foldM K l z _ ihf =>
-    have hl := compilePureExpr_cost_le M opC hOp l
-    have hz := compilePureExpr_cost_le M opC hOp z
-    have hm := Nat.mul_le_mul_left K (Nat.add_le_add_right ihf 1)
+  | foldM K l z _ ih =>
+    have := he l; have := he z; have := Nat.mul_le_mul_left K (Nat.add_le_add_right ih 1)
     simp only [compilePureComp, Comp.cost, compCostBound]; omega
 
-theorem compilePureExpr_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (S_max : ℕ) (hS : 1 ≤ S_max)
+theorem compilePureExpr_size_le (S_max : ℕ) (hS : 1 ≤ S_max)
     (hOp : ∀ o, (M.opMacro o).size + 1 ≤ S_max)
     {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :
     (compilePureExpr M e).size ≤ S_max * e.size := by
   induction e with
-  | var _ | unit | bool _ | none | nil =>
-    simp only [compilePureExpr, Expr.size]; omega
-  | nat n =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | letE _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | op o _ iha =>
-    have ho := hOp o
-    simp only [compilePureExpr, Expr.size, Expr.wkTop1, Expr.renameM_size]; nlinarith
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | foldrB _ _ _ _ ihl ihz ihf =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
-  | tset _ _ _ ihm ihi iha =>
-    simp only [compilePureExpr, Expr.size]; nlinarith
+  | op o _ _ =>
+    have := hOp o; simp only [compilePureExpr, Expr.size, Expr.wkTop1, Expr.renameM_size]; nlinarith
+  | _ => simp only [compilePureExpr, Expr.size]; nlinarith
 
-theorem compilePureComp_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (S_max : ℕ) (hS : 1 ≤ S_max)
+theorem compilePureComp_size_le (S_max : ℕ) (hS : 1 ≤ S_max)
     (hOp : ∀ o, (M.opMacro o).size + 1 ≤ S_max)
     (hSamp : ∀ s, (M.sampMacro s).size + 2 ≤ S_max)
     (hQuery : ∀ g, (M.queryMacro g).size + 2 ≤ S_max)
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :
     (compilePureComp M c).size ≤ S_max * c.size := by
+  have he := fun {Δ u} e => compilePureExpr_size_le M S_max hS hOp (Γ := Δ) (t := u) e
   induction c with
-  | ret e =>
-    have he := compilePureExpr_size_le M S_max hS hOp e
-    simp only [compilePureComp, Comp.size]; nlinarith
-  | bind _ _ ihc ihk =>
-    simp only [compilePureComp, Comp.size]; nlinarith
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := compilePureExpr_size_le M S_max hS hOp b
-    simp only [compilePureComp, Comp.size]; nlinarith
   | sample s e =>
-    have he := compilePureExpr_size_le M S_max hS hOp e
-    have hs := hSamp s
+    have := he e; have := hSamp s
     simp only [compilePureComp, Comp.size, compWkTop1, Comp.renameM_size]; nlinarith
   | query g e =>
-    have he := compilePureExpr_size_le M S_max hS hOp e
-    have hq := hQuery g
+    have := he e; have := hQuery g
     simp only [compilePureComp, Comp.size, compWkTop1, Comp.renameM_size]; nlinarith
-  | iter _ e _ ihb =>
-    have he := compilePureExpr_size_le M S_max hS hOp e
-    simp only [compilePureComp, Comp.size]; nlinarith
-  | findM _ l _ ihp | anyM _ l _ ihp | mapM _ l _ ihp =>
-    have hl := compilePureExpr_size_le M S_max hS hOp l
-    simp only [compilePureComp, Comp.size]; nlinarith
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := compilePureExpr_size_le M S_max hS hOp l
-    have hmk := compilePureExpr_size_le M S_max hS hOp mk
-    simp only [compilePureComp, Comp.size]; nlinarith
-  | foldM _ l z _ ihf =>
-    have hl := compilePureExpr_size_le M S_max hS hOp l
-    have hz := compilePureExpr_size_le M S_max hS hOp z
-    simp only [compilePureComp, Comp.size]; nlinarith
+  | ret e | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _
+  | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
+    have := he e; simp only [compilePureComp, Comp.size]; nlinarith
+  | bind _ _ _ _ => simp only [compilePureComp, Comp.size]; nlinarith
+  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
+    have := he l; have := he mk; simp only [compilePureComp, Comp.size]; nlinarith
 
-theorem compilePureExpr_size_le_nodes {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (S_max : ℕ)
+private theorem compilePureExpr_size_le_nodes (S_max : ℕ)
     (hOp : ∀ o, (M.opMacro o).size ≤ S_max)
     {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t) :
     (compilePureExpr M e).size ≤ e.size + S_max * e.nodes := by
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil =>
-    simp only [compilePureExpr, Expr.size, Expr.nodes]; omega
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | letE _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb
-  | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb =>
-    simp only [compilePureExpr, Expr.size, Expr.nodes]; nlinarith
-  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
-  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-    simp only [compilePureExpr, Expr.size, Expr.nodes]; nlinarith
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
-  | foldrB _ _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    simp only [compilePureExpr, Expr.size, Expr.nodes]; nlinarith
-  | op o _ iha =>
-    have ho := hOp o
+  | op o _ _ =>
+    have := hOp o
     simp only [compilePureExpr, Expr.size, Expr.nodes, Expr.wkTop1, Expr.renameM_size]; nlinarith
+  | _ => simp only [compilePureExpr, Expr.size, Expr.nodes]; nlinarith
 
-theorem compilePureComp_size_le_nodes {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) (S_max : ℕ)
+theorem compilePureComp_size_le_nodes (S_max : ℕ)
     (hOp : ∀ o, (M.opMacro o).size ≤ S_max)
     (hSamp : ∀ s, (M.sampMacro s).size + 1 ≤ S_max)
     (hQuery : ∀ g, (M.queryMacro g).size + 1 ≤ S_max)
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) :
     (compilePureComp M c).size ≤ c.size + S_max * c.nodes := by
+  have he := fun {Δ u} e => compilePureExpr_size_le_nodes M S_max hOp (Γ := Δ) (t := u) e
   induction c with
-  | ret e =>
-    have he := compilePureExpr_size_le_nodes M S_max hOp e
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
-  | bind _ _ ihc ihk =>
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have hb := compilePureExpr_size_le_nodes M S_max hOp b
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
   | sample s e =>
-    have he := compilePureExpr_size_le_nodes M S_max hOp e
-    have hs := hSamp s
+    have := he e; have := hSamp s
     simp only [compilePureComp, Comp.size, Comp.nodes, compWkTop1, Comp.renameM_size]; nlinarith
   | query g e =>
-    have he := compilePureExpr_size_le_nodes M S_max hOp e
-    have hq := hQuery g
+    have := he e; have := hQuery g
     simp only [compilePureComp, Comp.size, Comp.nodes, compWkTop1, Comp.renameM_size]; nlinarith
-  | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have he := compilePureExpr_size_le_nodes M S_max hOp e
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
-  | consumeFirstM _ l _ mk ihp =>
-    have hl := compilePureExpr_size_le_nodes M S_max hOp l
-    have hmk := compilePureExpr_size_le_nodes M S_max hOp mk
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
-  | foldM _ l z _ ihf =>
-    have hl := compilePureExpr_size_le_nodes M S_max hOp l
-    have hz := compilePureExpr_size_le_nodes M S_max hOp z
-    simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
+  | ret e | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _
+  | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
+    have := he e; simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
+  | bind _ _ _ _ => simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
+  | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
+    have := he l; have := he mk; simp only [compilePureComp, Comp.size, Comp.nodes]; nlinarith
 
-theorem compilePureComp_queries_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂)
-    (w₁ : I₁.Tag → ℕ) (ws₁ : I₁.smp.Samp → ℕ)
+theorem compilePureComp_queries_le (w₁ : I₁.Tag → ℕ) (ws₁ : I₁.smp.Samp → ℕ)
     (w₂ : I₂.Tag → ℕ) (ws₂ : I₂.smp.Samp → ℕ)
     (hSamp : ∀ s, (M.sampMacro s).queries w₂ ws₂ ≤ ws₁ s)
     (hQuery : ∀ g, (M.queryMacro g).queries w₂ ws₂ ≤ w₁ g)
@@ -1551,7 +1067,7 @@ theorem compilePureComp_queries_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
     (compilePureComp M c).queries w₂ ws₂ ≤ c.queries w₁ ws₁ := by
   induction c with
   | ret _ => rfl
-  | bind _ _ ihc ihk => simp only [compilePureComp, Comp.queries]; omega
+  | bind _ _ _ _ => simp only [compilePureComp, Comp.queries]; omega
   | ite _ _ _ ihc ihd | caseOpt _ _ _ ihc ihd | caseSum _ _ _ ihc ihd =>
     simp only [compilePureComp, Comp.queries]; exact max_le_max ihc ihd
   | sample s _ =>
@@ -1560,21 +1076,19 @@ theorem compilePureComp_queries_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
   | query g _ =>
     simp only [compilePureComp, Comp.queries, compWkTop1, Comp.renameM_queries, zero_add]
     exact hQuery g
-  | iter n _ _ ih => simp only [compilePureComp, Comp.queries]; exact Nat.mul_le_mul_left n ih
-  | findM K _ _ ih | anyM K _ _ ih | mapM K _ _ ih | consumeFirstM K _ _ _ ih
-  | foldM K _ _ _ ih => simp only [compilePureComp, Comp.queries]; exact Nat.mul_le_mul_left K ih
+  | iter n _ _ ih | findM n _ _ ih | anyM n _ _ ih | mapM n _ _ ih
+  | consumeFirstM n _ _ _ ih | foldM n _ _ _ ih =>
+    simp only [compilePureComp, Comp.queries]; exact Nat.mul_le_mul_left n ih
 
 private theorem list_find_hom {α β : Type} (g : α → β) (p₁ : α → Bool) (p₂ : β → Bool)
-    (hp : ∀ x, p₂ (g x) = p₁ x) :
-    ∀ xs : List α, (xs.map g).find? p₂ = (xs.find? p₁).map g
+    (hp : ∀ x, p₂ (g x) = p₁ x) : ∀ xs : List α, (xs.map g).find? p₂ = (xs.find? p₁).map g
   | [] => rfl
   | x :: xs => by
     simp only [List.map_cons, List.find?_cons, hp x]
     cases p₁ x <;> [exact list_find_hom g p₁ p₂ hp xs; rfl]
 
 private theorem list_any_hom {α β : Type} (g : α → β) (p₁ : α → Bool) (p₂ : β → Bool)
-    (hp : ∀ x, p₂ (g x) = p₁ x) :
-    ∀ xs : List α, (xs.map g).any p₂ = xs.any p₁
+    (hp : ∀ x, p₂ (g x) = p₁ x) : ∀ xs : List α, (xs.map g).any p₂ = xs.any p₁
   | [] => rfl
   | x :: xs => by
     simp only [List.map_cons, List.any_cons, hp x]
@@ -1585,12 +1099,9 @@ private theorem list_foldr_hom {α₁ α₂ β₁ β₂ : Type} (g : α₁ → �
     (hf : ∀ x acc, f₂ (g x) (h acc) = h (f₁ x acc)) (z : β₁) :
     ∀ xs : List α₁, (xs.map g).foldr f₂ (h z) = h (xs.foldr f₁ z)
   | [] => rfl
-  | x :: xs => by
-    simp only [List.map_cons, List.foldr_cons, list_foldr_hom g h f₁ f₂ hf z xs, hf]
+  | x :: xs => by simp only [List.map_cons, List.foldr_cons, list_foldr_hom g h f₁ f₂ hf z xs, hf]
 
-theorem compilePureExpr_eval {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂)
+theorem compilePureExpr_eval
     (hOp : ∀ o x,
       (M.opMacro o).eval (.cons (toVal M.baseTy M.toDen (O₁.dom o) x) .nil) =
         toVal M.baseTy M.toDen (O₁.cod o) (O₁.eval o x))
@@ -1600,378 +1111,203 @@ theorem compilePureExpr_eval {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S�
   induction e with
   | var v => exact get_mapPureEnv M.baseTy M.toDen ρ v
   | unit | bool _ | nat _ | none | nil => rfl
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb
-  | and a b iha ihb | pair a b iha ihb | cons a b iha ihb | tget a b iha ihb =>
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
+  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | tget _ _ iha ihb =>
     simp [compilePureExpr, Expr.eval, iha ρ, ihb ρ, toVal]
-  | take n l ihn ihl =>
-    simp [compilePureExpr, Expr.eval, ihn ρ, ihl ρ, toVal, List.map_take]
-  | appendL K a b iha ihb =>
+  | take _ _ ihn ihl => simp [compilePureExpr, Expr.eval, ihn ρ, ihl ρ, toVal, List.map_take]
+  | appendL _ _ _ iha ihb =>
     simp [compilePureExpr, Expr.eval, iha ρ, ihb ρ, toVal, ← List.map_append, List.map_take]
-  | mulK k a iha | divK k a iha | modK k a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
+  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
     simp [compilePureExpr, Expr.eval, iha ρ, toVal]
-  | ite c a b ihc iha ihb =>
-    simp only [compilePureExpr, Expr.eval, ihc ρ, toVal]
-    split_ifs <;> [exact iha ρ; exact ihb ρ]
-  | caseOpt e n s ihe ihn ihs =>
+  | ite _ _ _ ihc iha ihb =>
+    simp only [compilePureExpr, Expr.eval, ihc ρ, toVal]; split_ifs <;> [exact iha ρ; exact ihb ρ]
+  | caseOpt e _ _ ihe ihn ihs =>
     simp only [compilePureExpr, Expr.eval, ihe ρ, toVal]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihe ihl ihr =>
+    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihe ihl ihr =>
     simp only [compilePureExpr, Expr.eval, ihe ρ, toVal]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | letE e b ihe ihb =>
-    simp only [compilePureExpr, Expr.eval, ihe ρ]
-    exact ihb (.cons (e.eval ρ) ρ)
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
+  | letE e _ ihe ihb => simp only [compilePureExpr, Expr.eval, ihe ρ]; exact ihb (.cons (e.eval ρ) ρ)
   | op o a iha =>
-    simp only [compilePureExpr, Expr.eval, iha ρ, Expr.wkTop1_eval]
-    exact hOp o (a.eval ρ)
+    simp only [compilePureExpr, Expr.eval, iha ρ, Expr.wkTop1_eval]; exact hOp o (a.eval ρ)
   | findB K l p ihl ihp =>
     simp only [compilePureExpr, Expr.eval, ihl ρ, toVal, ← List.map_take]
-    exact list_find_hom (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ))
-      (fun y => (compilePureExpr M p).eval (.cons y (mapPureEnv M.baseTy M.toDen ρ)))
+    exact list_find_hom (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ)) _
       (fun x => ihp (.cons x ρ)) ((l.eval ρ).take K)
   | anyB K l p ihl ihp =>
     simp only [compilePureExpr, Expr.eval, ihl ρ, toVal, ← List.map_take]
-    exact list_any_hom (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ))
-      (fun y => (compilePureExpr M p).eval (.cons y (mapPureEnv M.baseTy M.toDen ρ)))
+    exact list_any_hom (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ)) _
       (fun x => ihp (.cons x ρ)) ((l.eval ρ).take K)
-  | mapB K l f ihl ihf =>
+  | mapB K l _ ihl ihf =>
     simp only [compilePureExpr, Expr.eval, ihl ρ, toVal, ← List.map_take, List.map_map]
-    congr 1; funext x; exact ihf (.cons x ρ)
-  | foldrB K l z f ihl ihz ihf =>
+    congr 1; exact funext fun x => ihf (.cons x ρ)
+  | foldrB K l z _ ihl ihz ihf =>
     simp only [compilePureExpr, Expr.eval, ihl ρ, ihz ρ, toVal, ← List.map_take]
     exact list_foldr_hom _ _ _ _ (fun x acc => ihf (.cons x (.cons acc ρ))) (z.eval ρ)
       ((l.eval ρ).take K)
-  | tset m i a ihm ihi iha =>
+  | tset _ _ _ ihm ihi iha =>
     simp only [compilePureExpr, Expr.eval, ihm ρ, ihi ρ, iha ρ, toVal]
     funext j; split_ifs <;> rfl
 
-private theorem iterM_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α β : Type} (g : α → β) (f₁ : α → OracleComp T α) (f₂ : β → OracleComp T β)
-    (hf : ∀ a, CoinSimEquiv fwdU (f₂ (g a)) (g <$> f₁ a)) :
-    ∀ (n : ℕ) (a : α), CoinSimEquiv fwdU (iterM f₂ n (g a)) (g <$> iterM f₁ n a)
-  | 0, _ => CoinSimEquiv.of_eq (by simp [iterM])
-  | n + 1, a => by
-    dsimp only [iterM]
-    refine ((hf a).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left, map_bind]
-    exact (CoinSimEquiv.refl (f₁ a)).bind fun a' => iterM_coinSimEquiv_hom fwdU g f₁ f₂ hf n a'
+private structure CompRel {ι : Type} (T : OracleSpec.{0, 0} ι) where
+  R : ∀ {α : Type}, OracleComp T α → OracleComp T α → Prop
+  of_eq : ∀ {α} {a b : OracleComp T α}, a = b → R a b
+  trans : ∀ {α} {a b c : OracleComp T α}, R a b → R b c → R a c
+  bind : ∀ {α β} {a₁ a₂ : OracleComp T α} {k₁ k₂ : α → OracleComp T β},
+    R a₁ a₂ → (∀ x, R (k₁ x) (k₂ x)) → R (a₁ >>= k₁) (a₂ >>= k₂)
 
-private theorem findML_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α β : Type} (g : α → β) (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool)
-    (hp : ∀ x, CoinSimEquiv fwdU (p₂ (g x)) (p₁ x)) :
-    ∀ xs : List α, CoinSimEquiv fwdU (findML p₂ (xs.map g)) (Option.map g <$> findML p₁ xs)
-  | [] => CoinSimEquiv.of_eq (by simp [findML])
+private def CompRel.eq {ι : Type} (T : OracleSpec.{0, 0} ι) : CompRel T :=
+  ⟨Eq, id, Eq.trans, fun h hk => h ▸ bind_congr hk⟩
+
+private def CompRel.coinSim {ι : Type} {T : OracleSpec.{0, 0} ι}
+    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1))) : CompRel T :=
+  ⟨CoinSimEquiv fwdU, .of_eq, .trans, .bind⟩
+
+private theorem CompRel.bind_map {ι : Type} {T : OracleSpec.{0, 0} ι} (K : CompRel T)
+    {α β γ : Type} {ma : OracleComp T α} {mb : OracleComp T β} {f : β → α}
+    {ka : α → OracleComp T γ} {kb : β → OracleComp T γ}
+    (h : K.R ma (f <$> mb)) (hk : ∀ x, K.R (ka (f x)) (kb x)) :
+    K.R (ma >>= ka) (mb >>= kb) :=
+  K.trans (K.bind h fun _ => K.of_eq rfl) (by rw [bind_map_left]; exact K.bind (K.of_eq rfl) hk)
+
+private theorem iterM_rel_hom (K : CompRel T) {α β : Type} (g : α → β)
+    (f₁ : α → OracleComp T α) (f₂ : β → OracleComp T β) (hf : ∀ a, K.R (f₂ (g a)) (g <$> f₁ a)) :
+    ∀ (n : ℕ) (a : α), K.R (iterM f₂ n (g a)) (g <$> iterM f₁ n a)
+  | 0, _ => K.of_eq (by simp [iterM])
+  | n + 1, a => by
+    dsimp only [iterM]; rw [map_bind]; exact K.bind_map (hf a) fun a' => iterM_rel_hom K g f₁ f₂ hf n a'
+
+private theorem findML_rel_hom (K : CompRel T) {α β : Type} (g : α → β)
+    (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool) (hp : ∀ x, K.R (p₂ (g x)) (p₁ x)) :
+    ∀ xs : List α, K.R (findML p₂ (xs.map g)) (Option.map g <$> findML p₁ xs)
+  | [] => K.of_eq (by simp [findML])
   | x :: xs => by
     dsimp only [List.map_cons, findML]; rw [map_bind]
-    exact (hp x).bind fun b => match b with
-      | true => CoinSimEquiv.of_eq (by simp)
-      | false => findML_coinSimEquiv_hom fwdU g p₁ p₂ hp xs
+    exact K.bind (hp x) fun b => match b with
+      | true => K.of_eq (by simp) | false => findML_rel_hom K g p₁ p₂ hp xs
 
-private theorem anyML_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α β : Type} (g : α → β) (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool)
-    (hp : ∀ x, CoinSimEquiv fwdU (p₂ (g x)) (p₁ x)) :
-    ∀ xs : List α, CoinSimEquiv fwdU (anyML p₂ (xs.map g)) (anyML p₁ xs)
-  | [] => CoinSimEquiv.refl _
+private theorem anyML_rel_hom (K : CompRel T) {α β : Type} (g : α → β)
+    (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool) (hp : ∀ x, K.R (p₂ (g x)) (p₁ x)) :
+    ∀ xs : List α, K.R (anyML p₂ (xs.map g)) (anyML p₁ xs)
+  | [] => K.of_eq rfl
   | x :: xs => by
     dsimp only [List.map_cons, anyML]
-    exact (hp x).bind fun b => match b with
-      | true => CoinSimEquiv.refl _
-      | false => anyML_coinSimEquiv_hom fwdU g p₁ p₂ hp xs
+    exact K.bind (hp x) fun b => match b with
+      | true => K.of_eq rfl | false => anyML_rel_hom K g p₁ p₂ hp xs
 
-private theorem mapML_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
+private theorem mapML_rel_hom (K : CompRel T) {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
     (f₁ : α₁ → OracleComp T β₁) (f₂ : α₂ → OracleComp T β₂)
-    (hf : ∀ x, CoinSimEquiv fwdU (f₂ (g x)) (h <$> f₁ x)) :
-    ∀ xs : List α₁, CoinSimEquiv fwdU (mapML f₂ (xs.map g)) (List.map h <$> mapML f₁ xs)
-  | [] => CoinSimEquiv.of_eq (by simp [mapML])
+    (hf : ∀ x, K.R (f₂ (g x)) (h <$> f₁ x)) :
+    ∀ xs : List α₁, K.R (mapML f₂ (xs.map g)) (List.map h <$> mapML f₁ xs)
+  | [] => K.of_eq (by simp [mapML])
   | x :: xs => by
-    dsimp only [List.map_cons, mapML]
-    refine ((hf x).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left, map_bind]
-    refine (CoinSimEquiv.refl (f₁ x)).bind fun y => ?_
-    rw [map_bind]
-    refine ((mapML_coinSimEquiv_hom fwdU g h f₁ f₂ hf xs).bind fun _ =>
-      CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left]; exact CoinSimEquiv.of_eq (by simp)
+    dsimp only [List.map_cons, mapML]; rw [map_bind]
+    refine K.bind_map (hf x) fun _ => ?_; rw [map_bind]
+    exact K.bind_map (mapML_rel_hom K g h f₁ f₂ hf xs) fun _ => K.of_eq (by simp)
 
-private theorem consumeFirstML_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α β : Type} (g : α → β)
-    (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool)
-    (mk₁ : α → α) (mk₂ : β → β)
-    (hp : ∀ x, CoinSimEquiv fwdU (p₂ (g x)) (p₁ x))
-    (hmk : ∀ x, mk₂ (g x) = g (mk₁ x)) :
-    ∀ xs : List α,
-      CoinSimEquiv fwdU (consumeFirstML p₂ mk₂ (xs.map g))
-        (Prod.map id (List.map g) <$> consumeFirstML p₁ mk₁ xs)
-  | [] => CoinSimEquiv.of_eq (by simp [consumeFirstML])
+private theorem consumeFirstML_rel_hom (K : CompRel T) {α β : Type} (g : α → β)
+    (p₁ : α → OracleComp T Bool) (p₂ : β → OracleComp T Bool) (mk₁ : α → α) (mk₂ : β → β)
+    (hp : ∀ x, K.R (p₂ (g x)) (p₁ x)) (hmk : ∀ x, mk₂ (g x) = g (mk₁ x)) :
+    ∀ xs : List α, K.R (consumeFirstML p₂ mk₂ (xs.map g))
+      (Prod.map id (List.map g) <$> consumeFirstML p₁ mk₁ xs)
+  | [] => K.of_eq (by simp [consumeFirstML])
   | x :: xs => by
     dsimp only [List.map_cons, consumeFirstML]; rw [map_bind]
-    refine (hp x).bind fun b => ?_
-    cases b with
-    | true => exact CoinSimEquiv.of_eq (by simp [hmk x])
+    refine K.bind (hp x) fun b => ?_; cases b with
+    | true => exact K.of_eq (by simp [hmk x])
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [map_bind]
-      refine ((consumeFirstML_coinSimEquiv_hom fwdU g p₁ p₂ mk₁ mk₂ hp hmk xs).bind fun _ =>
-        CoinSimEquiv.refl _).trans ?_
-      rw [bind_map_left]; exact CoinSimEquiv.of_eq (by simp)
+      simp only [Bool.false_eq_true, ↓reduceIte]; rw [map_bind]
+      exact K.bind_map (consumeFirstML_rel_hom K g p₁ p₂ mk₁ mk₂ hp hmk xs) fun _ => K.of_eq (by simp)
 
-private theorem foldML_coinSimEquiv_hom {ι : Type} {T : OracleSpec.{0, 0} ι}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
+private theorem foldML_rel_hom (K : CompRel T) {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
     (f₁ : α₁ → β₁ → OracleComp T β₁) (f₂ : α₂ → β₂ → OracleComp T β₂)
-    (hf : ∀ x b, CoinSimEquiv fwdU (f₂ (g x) (h b)) (h <$> f₁ x b)) :
-    ∀ (b : β₁) (xs : List α₁),
-      CoinSimEquiv fwdU (foldML f₂ (h b) (xs.map g)) (h <$> foldML f₁ b xs)
-  | _, [] => CoinSimEquiv.of_eq (by simp [foldML])
+    (hf : ∀ x b, K.R (f₂ (g x) (h b)) (h <$> f₁ x b)) :
+    ∀ (b : β₁) (xs : List α₁), K.R (foldML f₂ (h b) (xs.map g)) (h <$> foldML f₁ b xs)
+  | _, [] => K.of_eq (by simp [foldML])
   | b, x :: xs => by
-    dsimp only [List.map_cons, foldML]
-    refine ((hf x b).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left, map_bind]
-    exact (CoinSimEquiv.refl (f₁ x b)).bind fun b' =>
-      foldML_coinSimEquiv_hom fwdU g h f₁ f₂ hf b' xs
+    dsimp only [List.map_cons, foldML]; rw [map_bind]
+    exact K.bind_map (hf x b) fun b' => foldML_rel_hom K g h f₁ f₂ hf b' xs
 
-theorem compilePureComp_coinSimEquiv {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂)
-    (hOp : ∀ o x,
-      (M.opMacro o).eval (.cons (toVal M.baseTy M.toDen (O₁.dom o) x) .nil) =
-        toVal M.baseTy M.toDen (O₁.cod o) (O₁.eval o x))
-    (hSamp : ∀ s x,
-      CoinSimEquiv I₂.fwdU
-        ((M.sampMacro s).eval (.cons (toVal M.baseTy M.toDen (I₁.smp.sDom s) x) .nil))
-        (toVal M.baseTy M.toDen (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
-    (hQuery : ∀ g x,
-      CoinSimEquiv I₂.fwdU
-        ((M.queryMacro g).eval (.cons (toVal M.baseTy M.toDen (I₁.dom g) x) .nil))
-        (toVal M.baseTy M.toDen (I₁.cod g) <$>
-          (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
+local notation "toV" => toVal M.baseTy M.toDen
+
+private theorem compilePureComp_rel (K : CompRel T)
+    (hOp : ∀ o x, (M.opMacro o).eval (.cons (toV (O₁.dom o) x) .nil) = toV (O₁.cod o) (O₁.eval o x))
+    (hSamp : ∀ s x, K.R ((M.sampMacro s).eval (.cons (toV (I₁.smp.sDom s) x) .nil))
+      (toV (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
+    (hQuery : ∀ g x, K.R ((M.queryMacro g).eval (.cons (toV (I₁.dom g) x) .nil))
+      (toV (I₁.cod g) <$> (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) (ρ : Env Γ) :
-    CoinSimEquiv I₂.fwdU
-      ((compilePureComp M c).eval (mapPureEnv M.baseTy M.toDen ρ))
-      (toVal M.baseTy M.toDen t <$> c.eval ρ) := by
+    K.R ((compilePureComp M c).eval (mapPureEnv M.baseTy M.toDen ρ)) (toV t <$> c.eval ρ) := by
   induction c with
-  | ret e =>
-    exact CoinSimEquiv.of_eq (by simp [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ])
-  | bind c k ihc ihk =>
-    dsimp only [compilePureComp, Comp.eval]
-    refine ((ihc ρ).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left, map_bind]
-    exact (CoinSimEquiv.refl (c.eval ρ)).bind fun x => ihk (.cons x ρ)
-  | ite b c d ihc ihd =>
-    dsimp only [compilePureComp, Comp.eval]
-    rw [compilePureExpr_eval M hOp b ρ]; dsimp only [toVal]
-    cases b.eval ρ with
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact ihd ρ
-    | true => simp only [↓reduceIte]; exact ihc ρ
-  | caseOpt e n s ihn ihs =>
-    dsimp only [compilePureComp, Comp.eval]
-    rw [compilePureExpr_eval M hOp e ρ]; dsimp only [toVal]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihl ihr =>
-    dsimp only [compilePureComp, Comp.eval]
-    rw [compilePureExpr_eval M hOp e ρ]; dsimp only [toVal]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
+  | ret e => exact K.of_eq (by simp [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ])
+  | bind _ _ ihc ihk =>
+    dsimp only [compilePureComp, Comp.eval]; rw [map_bind]
+    exact K.bind_map (ihc ρ) fun x => ihk (.cons x ρ)
+  | ite b _ _ ihc ihd =>
+    dsimp only [compilePureComp, Comp.eval]; rw [compilePureExpr_eval M hOp b ρ]; dsimp only [toVal]
+    cases b.eval ρ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> [exact ihd ρ; exact ihc ρ]
+  | caseOpt e _ _ ihn ihs =>
+    dsimp only [compilePureComp, Comp.eval]; rw [compilePureExpr_eval M hOp e ρ]; dsimp only [toVal]
+    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihl ihr =>
+    dsimp only [compilePureComp, Comp.eval]; rw [compilePureExpr_eval M hOp e ρ]; dsimp only [toVal]
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
   | sample s e =>
     dsimp only [compilePureComp, Comp.eval]
-    rw [pure_bind, compWkTop1_eval, compilePureExpr_eval M hOp e ρ]
-    exact hSamp s (e.eval ρ)
+    rw [pure_bind, compWkTop1_eval, compilePureExpr_eval M hOp e ρ]; exact hSamp s (e.eval ρ)
   | query g e =>
     dsimp only [compilePureComp, Comp.eval]
-    rw [pure_bind, compWkTop1_eval, compilePureExpr_eval M hOp e ρ]
-    exact hQuery g (e.eval ρ)
+    rw [pure_bind, compWkTop1_eval, compilePureExpr_eval M hOp e ρ]; exact hQuery g (e.eval ρ)
   | iter n e body ihb =>
-    dsimp only [compilePureComp, Comp.eval]
-    rw [compilePureExpr_eval M hOp e ρ]
-    exact iterM_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _)
-      (fun a => body.eval (.cons a ρ)) _ (fun a => ihb (.cons a ρ)) n (e.eval ρ)
-  | findM K l p ihp =>
-    dsimp only [compilePureComp, Comp.eval]
-    rw [compilePureExpr_eval M hOp l ρ]; dsimp only [toVal]; rw [← List.map_take]
-    exact findML_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _)
-      (fun x => p.eval (.cons x ρ)) _ (fun x => (ihp (.cons x ρ)).trans
-        (CoinSimEquiv.of_eq (show id <$> p.eval (.cons x ρ) = _ from id_map _))) ((l.eval ρ).take K)
-  | anyM K l p ihp =>
+    dsimp only [compilePureComp, Comp.eval]; rw [compilePureExpr_eval M hOp e ρ]
+    exact iterM_rel_hom K (toV _) (fun a => body.eval (.cons a ρ)) _
+      (fun a => ihb (.cons a ρ)) n (e.eval ρ)
+  | findM K' l p ihp =>
     dsimp only [compilePureComp, Comp.eval]
     rw [compilePureExpr_eval M hOp l ρ]; dsimp only [toVal]; rw [← List.map_take]
-    refine (anyML_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _)
-      (fun x => p.eval (.cons x ρ)) _ (fun x => (ihp (.cons x ρ)).trans
-        (CoinSimEquiv.of_eq (show id <$> p.eval (.cons x ρ) = _ from id_map _)))
-      ((l.eval ρ).take K)).trans ?_
-    exact CoinSimEquiv.of_eq (show _ = id <$> _ from (id_map _).symm)
-  | mapM K l f ihf =>
+    exact findML_rel_hom K (toV _) (fun x => p.eval (.cons x ρ)) _
+      (fun x => K.trans (ihp (.cons x ρ)) (K.of_eq (show id <$> _ = _ from id_map _))) ((l.eval ρ).take K')
+  | anyM K' l p ihp =>
     dsimp only [compilePureComp, Comp.eval]
     rw [compilePureExpr_eval M hOp l ρ]; dsimp only [toVal]; rw [← List.map_take]
-    exact mapML_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _) (toVal M.baseTy M.toDen _)
-      (fun x => f.eval (.cons x ρ)) _ (fun x => ihf (.cons x ρ)) ((l.eval ρ).take K)
-  | consumeFirstM K l p mk ihp =>
+    exact K.trans (anyML_rel_hom K (toV _) (fun x => p.eval (.cons x ρ)) _
+      (fun x => K.trans (ihp (.cons x ρ)) (K.of_eq (show id <$> _ = _ from id_map _)))
+      ((l.eval ρ).take K')) (K.of_eq (show _ = id <$> _ from (id_map _).symm))
+  | mapM K' l f ihf =>
     dsimp only [compilePureComp, Comp.eval]
     rw [compilePureExpr_eval M hOp l ρ]; dsimp only [toVal]; rw [← List.map_take]
-    exact consumeFirstML_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _)
-      (fun x => p.eval (.cons x ρ)) _ (fun x => mk.eval (.cons x ρ)) _
-      (fun x => (ihp (.cons x ρ)).trans
-        (CoinSimEquiv.of_eq (show id <$> p.eval (.cons x ρ) = _ from id_map _)))
-      (fun x => compilePureExpr_eval M hOp mk (.cons x ρ)) ((l.eval ρ).take K)
-  | foldM K l z f ihf =>
+    exact mapML_rel_hom K (toV _) (toV _) (fun x => f.eval (.cons x ρ)) _
+      (fun x => ihf (.cons x ρ)) ((l.eval ρ).take K')
+  | consumeFirstM K' l p mk ihp =>
+    dsimp only [compilePureComp, Comp.eval]
+    rw [compilePureExpr_eval M hOp l ρ]; dsimp only [toVal]; rw [← List.map_take]
+    exact consumeFirstML_rel_hom K (toV _) (fun x => p.eval (.cons x ρ)) _
+      (fun x => mk.eval (.cons x ρ)) _
+      (fun x => K.trans (ihp (.cons x ρ)) (K.of_eq (show id <$> _ = _ from id_map _)))
+      (fun x => compilePureExpr_eval M hOp mk (.cons x ρ)) ((l.eval ρ).take K')
+  | foldM K' l z f ihf =>
     dsimp only [compilePureComp, Comp.eval]
     rw [compilePureExpr_eval M hOp l ρ, compilePureExpr_eval M hOp z ρ]
     dsimp only [toVal]; rw [← List.map_take]
-    exact foldML_coinSimEquiv_hom I₂.fwdU (toVal M.baseTy M.toDen _) (toVal M.baseTy M.toDen _)
-      (fun x acc => f.eval (.cons x (.cons acc ρ))) _
-      (fun x acc => ihf (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take K)
+    exact foldML_rel_hom K (toV _) (toV _) (fun x acc => f.eval (.cons x (.cons acc ρ))) _
+      (fun x acc => ihf (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take K')
 
-private theorem iterM_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β : Type} (g : α → β) (f₁ : α → m α) (f₂ : β → m β)
-    (hf : ∀ a, f₂ (g a) = g <$> f₁ a) :
-    ∀ (n : ℕ) (a : α), iterM f₂ n (g a) = g <$> iterM f₁ n a
-  | 0, _ => by simp [iterM]
-  | n + 1, a => by
-    simp only [iterM, hf a, bind_map_left, map_bind]
-    exact bind_congr fun a' => iterM_map_eq g f₁ f₂ hf n a'
-
-private theorem findML_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β : Type} (g : α → β) (p₁ : α → m Bool) (p₂ : β → m Bool)
-    (hp : ∀ x, p₂ (g x) = p₁ x) :
-    ∀ xs : List α, findML p₂ (xs.map g) = Option.map g <$> findML p₁ xs
-  | [] => by simp [findML]
-  | x :: xs => by
-    simp only [List.map_cons, findML, hp x, map_bind]
-    exact bind_congr fun b => match b with
-      | true => by simp
-      | false => findML_map_eq g p₁ p₂ hp xs
-
-private theorem anyML_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β : Type} (g : α → β) (p₁ : α → m Bool) (p₂ : β → m Bool)
-    (hp : ∀ x, p₂ (g x) = p₁ x) :
-    ∀ xs : List α, anyML p₂ (xs.map g) = anyML p₁ xs
-  | [] => rfl
-  | x :: xs => by
-    simp only [List.map_cons, anyML, hp x]
-    exact bind_congr fun b => match b with
-      | true => rfl
-      | false => anyML_map_eq g p₁ p₂ hp xs
-
-private theorem mapML_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
-    (f₁ : α₁ → m β₁) (f₂ : α₂ → m β₂)
-    (hf : ∀ x, f₂ (g x) = h <$> f₁ x) :
-    ∀ xs : List α₁, mapML f₂ (xs.map g) = List.map h <$> mapML f₁ xs
-  | [] => by simp [mapML]
-  | x :: xs => by
-    simp only [List.map_cons, mapML, hf x, bind_map_left, map_bind]
-    refine bind_congr fun _ => ?_
-    rw [mapML_map_eq g h f₁ f₂ hf xs, bind_map_left]; simp
-
-private theorem foldML_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α₁ α₂ β₁ β₂ : Type} (g : α₁ → α₂) (h : β₁ → β₂)
-    (f₁ : α₁ → β₁ → m β₁) (f₂ : α₂ → β₂ → m β₂)
-    (hf : ∀ x b, f₂ (g x) (h b) = h <$> f₁ x b) :
-    ∀ (b : β₁) (xs : List α₁), foldML f₂ (h b) (xs.map g) = h <$> foldML f₁ b xs
-  | _, [] => by simp [foldML]
-  | b, x :: xs => by
-    simp only [List.map_cons, foldML, hf x b, bind_map_left, map_bind]
-    exact bind_congr fun b' => foldML_map_eq g h f₁ f₂ hf b' xs
-
-private theorem consumeFirstML_map_eq {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β : Type} (g : α → β) (p₁ : α → m Bool) (p₂ : β → m Bool)
-    (mk₁ : α → α) (mk₂ : β → β)
-    (hp : ∀ x, p₂ (g x) = p₁ x) (hmk : ∀ x, mk₂ (g x) = g (mk₁ x)) :
-    ∀ xs : List α,
-      consumeFirstML p₂ mk₂ (xs.map g) = Prod.map id (List.map g) <$> consumeFirstML p₁ mk₁ xs
-  | [] => by simp [consumeFirstML]
-  | x :: xs => by
-    simp only [List.map_cons, consumeFirstML, hp x, map_bind]
-    refine bind_congr fun b => ?_
-    cases b with
-    | true => simp [hmk x]
-    | false => rw [consumeFirstML_map_eq g p₁ p₂ mk₁ mk₂ hp hmk xs, bind_map_left]; simp
-
-theorem compilePureComp_eval_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    (M : PureMacroBundle O₁ O₂ I₁ I₂)
-    (hOp : ∀ o x,
-      (M.opMacro o).eval (.cons (toVal M.baseTy M.toDen (O₁.dom o) x) .nil) =
-        toVal M.baseTy M.toDen (O₁.cod o) (O₁.eval o x))
-    (hSamp : ∀ s x,
-      (M.sampMacro s).eval (.cons (toVal M.baseTy M.toDen (I₁.smp.sDom s) x) .nil) =
-        toVal M.baseTy M.toDen (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x))
-    (hQuery : ∀ g x,
-      (M.queryMacro g).eval (.cons (toVal M.baseTy M.toDen (I₁.dom g) x) .nil) =
-        toVal M.baseTy M.toDen (I₁.cod g) <$>
-          (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _)))
+theorem compilePureComp_coinSimEquiv
+    (hOp : ∀ o x, (M.opMacro o).eval (.cons (toV (O₁.dom o) x) .nil) = toV (O₁.cod o) (O₁.eval o x))
+    (hSamp : ∀ s x, CoinSimEquiv I₂.fwdU ((M.sampMacro s).eval (.cons (toV (I₁.smp.sDom s) x) .nil))
+      (toV (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
+    (hQuery : ∀ g x, CoinSimEquiv I₂.fwdU ((M.queryMacro g).eval (.cons (toV (I₁.dom g) x) .nil))
+      (toV (I₁.cod g) <$> (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
     {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t) (ρ : Env Γ) :
-    (compilePureComp M c).eval (mapPureEnv M.baseTy M.toDen ρ) =
-      toVal M.baseTy M.toDen t <$> c.eval ρ := by
-  induction c with
-  | ret e => simp [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ]
-  | bind c k ihc ihk =>
-    simp only [compilePureComp, Comp.eval, ihc ρ, bind_map_left, map_bind]
-    exact bind_congr fun x => ihk (.cons x ρ)
-  | ite b _ _ ihc ihd =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp b ρ, toVal]
-    split_ifs <;> [exact ihc ρ; exact ihd ρ]
-  | caseOpt e _ _ ihn ihs =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ, toVal]
-    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
-  | caseSum e _ _ ihl ihr =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ, toVal]
-    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
-  | sample s e =>
-    simp only [compilePureComp, Comp.eval, pure_bind, compWkTop1_eval,
-      compilePureExpr_eval M hOp e ρ]
-    exact hSamp s (e.eval ρ)
-  | query g e =>
-    simp only [compilePureComp, Comp.eval, pure_bind, compWkTop1_eval,
-      compilePureExpr_eval M hOp e ρ]
-    exact hQuery g (e.eval ρ)
-  | iter n e body ihb =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp e ρ]
-    exact iterM_map_eq (toVal M.baseTy M.toDen _) (fun a => body.eval (.cons a ρ)) _
-      (fun a => ihb (.cons a ρ)) n (e.eval ρ)
-  | findM K l p ihp =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp l ρ, toVal, ← List.map_take]
-    exact findML_map_eq (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ)) _
-      (fun x => (ihp (.cons x ρ)).trans (show id <$> p.eval (.cons x ρ) = _ from id_map _))
-      ((l.eval ρ).take K)
-  | anyM K l p ihp =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp l ρ, toVal, ← List.map_take]
-    refine (anyML_map_eq (toVal M.baseTy M.toDen _) (fun x => p.eval (.cons x ρ)) _
-      (fun x => (ihp (.cons x ρ)).trans (show id <$> p.eval (.cons x ρ) = _ from id_map _))
-      ((l.eval ρ).take K)).trans ?_
-    exact (show id <$> _ = _ from id_map _).symm
-  | mapM K l f ihf =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp l ρ, toVal, ← List.map_take]
-    exact mapML_map_eq (toVal M.baseTy M.toDen _) (toVal M.baseTy M.toDen _)
-      (fun x => f.eval (.cons x ρ)) _ (fun x => ihf (.cons x ρ)) ((l.eval ρ).take K)
-  | consumeFirstM K l p mk ihp =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp l ρ, toVal, ← List.map_take]
-    exact consumeFirstML_map_eq (toVal M.baseTy M.toDen _) _ _ _ _
-      (fun x => (ihp (.cons x ρ)).trans (show id <$> p.eval (.cons x ρ) = _ from id_map _))
-      (fun x => compilePureExpr_eval M hOp mk (.cons x ρ)) ((l.eval ρ).take K)
-  | foldM K l z f ihf =>
-    simp only [compilePureComp, Comp.eval, compilePureExpr_eval M hOp l ρ,
-      compilePureExpr_eval M hOp z ρ, toVal, ← List.map_take]
-    exact foldML_map_eq (toVal M.baseTy M.toDen _) (toVal M.baseTy M.toDen _)
-      (fun x acc => f.eval (.cons x (.cons acc ρ))) _
-      (fun x acc => ihf (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take K)
+    CoinSimEquiv I₂.fwdU ((compilePureComp M c).eval (mapPureEnv M.baseTy M.toDen ρ))
+      (toV t <$> c.eval ρ) :=
+  compilePureComp_rel M (.coinSim I₂.fwdU) hOp hSamp hQuery c ρ
+
+end CompileProps
 
 @[expose, reducible] def castHandle {S₂ : Sig} {O₂ : Ops S₂} {ι : Type} {T : OracleSpec.{0, 0} ι}
-    {I₂ : Iface S₂ T} {σ Q₁ R₁ Q₂ R₂ : Ty S₂}
-    (hQ : Q₁ = Q₂) (hR : R₁ = R₂)
+    {I₂ : Iface S₂ T} {σ Q₁ R₁ Q₂ R₂ : Ty S₂} (hQ : Q₁ = Q₂) (hR : R₁ = R₂)
     (c : Comp O₂ I₂ [σ, Q₁] (.prod R₁ σ)) : Comp O₂ I₂ [σ, Q₂] (.prod R₂ σ) :=
   hQ ▸ hR ▸ c
 
@@ -1989,13 +1325,17 @@ theorem compilePureComp_eval_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops 
   handle := castHandle hQ hR (compilePureComp M R.handle)
   finish := compilePureComp M R.finish
 
-theorem compilePureRed_totalCost_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
+section CompileRedProps
+
+variable {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
+  {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
+  {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
+  {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
+  (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
+  (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
+  (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
+
+theorem compilePureRed_totalCost_le
     (opC : O₁.Op → ℕ) (sC : I₁.smp.Samp → ℕ) (qC : I₁.Tag → ℕ)
     (hOp : ∀ o, (M.opMacro o).cost + 1 ≤ opC o)
     (hSamp : ∀ s, (M.sampMacro s).cost + 2 ≤ sC s)
@@ -2004,270 +1344,129 @@ theorem compilePureRed_totalCost_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : 
       compCostBound opC sC qC R.init +
       q * max I₂.uCost (compCostBound opC sC qC R.handle + C₂.codecCost) +
       compCostBound opC sC qC R.finish := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  have hi := compilePureComp_cost_le M opC sC qC hOp hSamp hQuery R.init
-  have hh := compilePureComp_cost_le M opC sC qC hOp hSamp hQuery R.handle
-  have hf := compilePureComp_cost_le M opC sC qC hOp hSamp hQuery R.finish
-  have hmax : max I₂.uCost ((compilePureComp M R.handle).cost + cc₂) ≤
-      max I₂.uCost (compCostBound opC sC qC R.handle + cc₂) :=
-    max_le_max le_rfl (Nat.add_le_add_right hh cc₂)
-  have hmul := Nat.mul_le_mul_left q hmax
-  dsimp only [CostedReduction.totalCost, compilePureRed, castHandle]
-  omega
+  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩; dsimp only at hQ hR; subst hQ hR
+  have hc := fun {Γ t} c => compilePureComp_cost_le M opC sC qC hOp hSamp hQuery (Γ := Γ) (t := t) c
+  have := hc R.init; have hh := hc R.handle; have := hc R.finish
+  have := Nat.mul_le_mul_left q (max_le_max (le_refl I₂.uCost) (Nat.add_le_add_right hh cc₂))
+  dsimp only [CostedReduction.totalCost, compilePureRed, castHandle]; omega
 
-theorem compilePureRed_size_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
-    (S_max : ℕ) (hS : 1 ≤ S_max)
+theorem compilePureRed_size_le (S_max : ℕ) (hS : 1 ≤ S_max)
     (hOp : ∀ o, (M.opMacro o).size + 1 ≤ S_max)
     (hSamp : ∀ s, (M.sampMacro s).size + 2 ≤ S_max)
     (hQuery : ∀ g, (M.queryMacro g).size + 2 ≤ S_max) :
     (compilePureRed C₂ M R hQ hR).size ≤ S_max * R.size := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  have hi := compilePureComp_size_le M S_max hS hOp hSamp hQuery R.init
-  have hh := compilePureComp_size_le M S_max hS hOp hSamp hQuery R.handle
-  have hf := compilePureComp_size_le M S_max hS hOp hSamp hQuery R.finish
-  dsimp only [CostedReduction.size, compilePureRed, castHandle]
-  nlinarith
+  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩; dsimp only at hQ hR; subst hQ hR
+  have hs := fun {Γ t} c => compilePureComp_size_le M S_max hS hOp hSamp hQuery (Γ := Γ) (t := t) c
+  have := hs R.init; have := hs R.handle; have := hs R.finish
+  dsimp only [CostedReduction.size, compilePureRed, castHandle]; nlinarith
 
-theorem compilePureRed_size_le_nodes {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
-    (S_max : ℕ)
+theorem compilePureRed_size_le_nodes (S_max : ℕ)
     (hOp : ∀ o, (M.opMacro o).size ≤ S_max)
     (hSamp : ∀ s, (M.sampMacro s).size + 1 ≤ S_max)
     (hQuery : ∀ g, (M.queryMacro g).size + 1 ≤ S_max) :
     (compilePureRed C₂ M R hQ hR).size ≤ R.size + S_max * R.nodes := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  have hi := compilePureComp_size_le_nodes M S_max hOp hSamp hQuery R.init
-  have hh := compilePureComp_size_le_nodes M S_max hOp hSamp hQuery R.handle
-  have hf := compilePureComp_size_le_nodes M S_max hOp hSamp hQuery R.finish
-  dsimp only [CostedReduction.size, CostedReduction.nodes, compilePureRed, castHandle]
-  nlinarith
+  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩; dsimp only at hQ hR; subst hQ hR
+  have hs := fun {Γ t} c =>
+    compilePureComp_size_le_nodes M S_max hOp hSamp hQuery (Γ := Γ) (t := t) c
+  have := hs R.init; have := hs R.handle; have := hs R.finish
+  dsimp only [CostedReduction.size, CostedReduction.nodes, compilePureRed, castHandle]; nlinarith
 
-theorem compilePureRed_totalQueries_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
-    (w₁ : I₁.Tag → ℕ) (ws₁ : I₁.smp.Samp → ℕ)
+theorem compilePureRed_totalQueries_le (w₁ : I₁.Tag → ℕ) (ws₁ : I₁.smp.Samp → ℕ)
     (w₂ : I₂.Tag → ℕ) (ws₂ : I₂.smp.Samp → ℕ)
     (hSamp : ∀ s, (M.sampMacro s).queries w₂ ws₂ ≤ ws₁ s)
     (hQuery : ∀ g, (M.queryMacro g).queries w₂ ws₂ ≤ w₁ g) (q : ℕ) :
     (compilePureRed C₂ M R hQ hR).totalQueries w₂ ws₂ q ≤ R.totalQueries w₁ ws₁ q := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  have hi := compilePureComp_queries_le M w₁ ws₁ w₂ ws₂ hSamp hQuery R.init
-  have hh := compilePureComp_queries_le M w₁ ws₁ w₂ ws₂ hSamp hQuery R.handle
-  have hf := compilePureComp_queries_le M w₁ ws₁ w₂ ws₂ hSamp hQuery R.finish
-  have hmul := Nat.mul_le_mul_left q hh
-  dsimp only [CostedReduction.totalQueries, compilePureRed, castHandle]
-  omega
+  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩; dsimp only at hQ hR; subst hQ hR
+  have hq := fun {Γ t} c =>
+    compilePureComp_queries_le M w₁ ws₁ w₂ ws₂ hSamp hQuery (Γ := Γ) (t := t) c
+  have := hq R.init; have := Nat.mul_le_mul_left q (hq R.handle); have := hq R.finish
+  dsimp only [CostedReduction.totalQueries, compilePureRed, castHandle]; omega
 
-private theorem simulateQ_state_coinSimEquiv {ι κ : Type}
-    {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    (fwdU : (n : ℕ) → OracleComp T (Fin (n + 1)))
-    {σ₁ σ₂ : Type} (proj : σ₁ → σ₂)
+local notation "toV" => toVal M.baseTy M.toDen
+
+private theorem simulateQ_state_rel (K : CompRel T) {σ₁ σ₂ : Type} (proj : σ₁ → σ₂)
     {impl₁ : QueryImpl G (StateT σ₁ (OracleComp T))}
     {impl₂ : QueryImpl G (StateT σ₂ (OracleComp T))}
-    (hStep : ∀ q s₁,
-      CoinSimEquiv fwdU ((impl₂ q).run (proj s₁)) (Prod.map id proj <$> (impl₁ q).run s₁))
+    (hStep : ∀ q s₁, K.R ((impl₂ q).run (proj s₁)) (Prod.map id proj <$> (impl₁ q).run s₁))
     {α : Type} (oa : OracleComp G α) :
-    ∀ s₁ : σ₁,
-      CoinSimEquiv fwdU ((simulateQ impl₂ oa).run (proj s₁))
-        (Prod.map id proj <$> (simulateQ impl₁ oa).run s₁) := by
+    ∀ s₁ : σ₁, K.R ((simulateQ impl₂ oa).run (proj s₁)) (Prod.map id proj <$> (simulateQ impl₁ oa).run s₁) := by
   induction oa using OracleComp.inductionOn with
-  | pure a => intro s₁; exact CoinSimEquiv.of_eq (by simp)
-  | query_bind q mx ih =>
+  | pure _ => intro _; exact K.of_eq (by simp)
+  | query_bind q _ ih =>
     intro s₁
-    rw [simulateQ_query_bind, StateT.run_bind, simulateQ_query_bind, StateT.run_bind]
-    change CoinSimEquiv fwdU
-      ((impl₂ q).run (proj s₁) >>= fun p => (simulateQ impl₂ (mx p.1)).run p.2)
-      (Prod.map id proj <$> ((impl₁ q).run s₁ >>= fun p => (simulateQ impl₁ (mx p.1)).run p.2))
-    rw [map_bind]
-    refine ((hStep q s₁).bind fun _ => CoinSimEquiv.refl _).trans ?_
-    rw [bind_map_left]
-    exact (CoinSimEquiv.refl ((impl₁ q).run s₁)).bind fun p => ih p.1 p.2
+    rw [simulateQ_query_bind, StateT.run_bind, simulateQ_query_bind, StateT.run_bind, map_bind]
+    exact K.bind_map (hStep q s₁) fun p => ih p.1 p.2
 
-private theorem simulateQ_state_eq {ι κ : Type}
-    {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {σ₁ σ₂ : Type} (proj : σ₁ → σ₂)
-    {impl₁ : QueryImpl G (StateT σ₁ (OracleComp T))}
-    {impl₂ : QueryImpl G (StateT σ₂ (OracleComp T))}
-    (hStep : ∀ q s₁, (impl₂ q).run (proj s₁) = Prod.map id proj <$> (impl₁ q).run s₁)
-    {α : Type} (oa : OracleComp G α) :
-    ∀ s₁ : σ₁,
-      (simulateQ impl₂ oa).run (proj s₁) = Prod.map id proj <$> (simulateQ impl₁ oa).run s₁ := by
-  induction oa using OracleComp.inductionOn with
-  | pure a => intro s₁; simp
-  | query_bind q mx ih =>
-    intro s₁
-    rw [simulateQ_query_bind, StateT.run_bind, simulateQ_query_bind, StateT.run_bind]
-    change ((impl₂ q).run (proj s₁) >>= fun p => (simulateQ impl₂ (mx p.1)).run p.2) =
-      Prod.map id proj <$> ((impl₁ q).run s₁ >>= fun p => (simulateQ impl₁ (mx p.1)).run p.2)
-    rw [hStep q s₁, bind_map_left, map_bind]
-    exact bind_congr fun p => ih p.1 p.2
-
-theorem compilePureRed_eval_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
-    (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
-    (hOp : ∀ o x,
-      (M.opMacro o).eval (.cons (toVal M.baseTy M.toDen (O₁.dom o) x) .nil) =
-        toVal M.baseTy M.toDen (O₁.cod o) (O₁.eval o x))
-    (hSamp : ∀ s x,
-      (M.sampMacro s).eval (.cons (toVal M.baseTy M.toDen (I₁.smp.sDom s) x) .nil) =
-        toVal M.baseTy M.toDen (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x))
-    (hQuery : ∀ g x,
-      (M.queryMacro g).eval (.cons (toVal M.baseTy M.toDen (I₁.dom g) x) .nil) =
-        toVal M.baseTy M.toDen (I₁.cod g) <$>
-          (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _)))
-    (hQenc : ∀ t : κ, C₂.qenc t = hQ ▸ toVal M.baseTy M.toDen C₁.Q (C₁.qenc t))
-    (hRdec : ∀ (t : κ) (r₁ : C₁.R.denote),
-      C₂.rdec t (hR ▸ toVal M.baseTy M.toDen C₁.R r₁) = C₁.rdec t r₁)
+private theorem compilePureRed_rel (K : CompRel T) (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
+    (hOp : ∀ o x, (M.opMacro o).eval (.cons (toV (O₁.dom o) x) .nil) = toV (O₁.cod o) (O₁.eval o x))
+    (hSamp : ∀ s x, K.R ((M.sampMacro s).eval (.cons (toV (I₁.smp.sDom s) x) .nil))
+      (toV (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
+    (hQuery : ∀ g x, K.R ((M.queryMacro g).eval (.cons (toV (I₁.dom g) x) .nil))
+      (toV (I₁.cod g) <$> (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
+    (hQenc : ∀ t : κ, C₂.qenc t = hQ ▸ toV C₁.Q (C₁.qenc t))
+    (hRdec : ∀ (t : κ) (r₁ : C₁.R.denote), C₂.rdec t (hR ▸ toV C₁.R r₁) = C₁.rdec t r₁)
     (A : Unit → OracleComp (unifSpec + G) Bool) (x : rIn₁.denote) :
-    (compilePureRed C₂ M R hQ hR).eval A (toVal M.baseTy M.toDen rIn₁ x) = R.eval A x := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
+    K.R ((compilePureRed C₂ M R hQ hR).eval A (toV rIn₁ x)) (R.eval A x) := by
+  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩; dsimp only at hQ hR; subst hQ hR
   let C₂' : GameCodec S₂ G := ⟨mapTy M.baseTy C₁.Q, mapTy M.baseTy C₁.R, qenc₂, rdec₂, cc₂⟩
+  have hcc := fun {Γ t} c ρ => compilePureComp_rel M K hOp hSamp hQuery (Γ := Γ) (t := t) c ρ
   dsimp only [CostedReduction.eval, compilePureRed, castHandle]
-  change (do
+  change K.R (do
     let p ← (compilePureComp M R.init).eval (mapPureEnv M.baseTy M.toDen (.cons x .nil))
     let q ← (simulateQ (handlerImpl (C := C₂') (compilePureComp M R.handle)) (A p.1)).run p.2
-    (compilePureComp M R.finish).eval (.cons q.2 (.cons q.1 .nil))) = _
-  rw [compilePureComp_eval_eq M hOp hSamp hQuery R.init (.cons x .nil), bind_map_left]
-  refine bind_congr fun ⟨a, s⟩ => ?_
+    (compilePureComp M R.finish).eval (.cons q.2 (.cons q.1 .nil))) _
+  refine K.bind_map (hcc R.init (.cons x .nil)) fun ⟨a, s⟩ => ?_
   have hStep : ∀ q s₁,
-      (handlerImpl (C := C₂') (compilePureComp M R.handle) q).run
-        (toVal M.baseTy M.toDen R.σ s₁) =
-        Prod.map id (toVal M.baseTy M.toDen R.σ) <$> (R.impl q).run s₁ := by
-    intro q s₁
-    cases q with
-    | inl n => simp [CostedReduction.impl, handlerImpl, StateT.lift, StateT.run, hFwdU n]
+      K.R ((handlerImpl (C := C₂') (compilePureComp M R.handle) q).run (toV R.σ s₁))
+        (Prod.map id (toV R.σ) <$> (R.impl q).run s₁) := by
+    intro q s₁; cases q with
+    | inl n => exact K.of_eq (by simp [CostedReduction.impl, handlerImpl, StateT.lift, StateT.run, hFwdU n])
     | inr t =>
       dsimp only [CostedReduction.impl, handlerImpl, StateT.run, StateT.mk, C₂'] at hQenc hRdec ⊢
-      rw [hQenc t]
-      change (do
-        let p ← (compilePureComp M R.handle).eval
-          (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons (C₁.qenc t) .nil)))
-        pure (rdec₂ t p.1, p.2)) = _
-      rw [compilePureComp_eval_eq M hOp hSamp hQuery R.handle (.cons s₁ (.cons (C₁.qenc t) .nil)),
-        bind_map_left, map_bind]
-      exact bind_congr fun ⟨r₁, s₁'⟩ => by dsimp [toVal]; rw [hRdec t r₁]; rfl
-  rw [show (toVal M.baseTy M.toDen (.prod .unit R.σ) (a, s)).1 = a from rfl,
-    show (toVal M.baseTy M.toDen (.prod .unit R.σ) (a, s)).2 = toVal M.baseTy M.toDen R.σ s from rfl,
-    simulateQ_state_eq (toVal M.baseTy M.toDen R.σ) hStep (A a) s, bind_map_left]
-  refine bind_congr fun ⟨b, s'⟩ => ?_
-  dsimp only [Prod.map, id]
-  change (compilePureComp M R.finish).eval (mapPureEnv M.baseTy M.toDen (.cons s' (.cons b .nil))) = _
-  exact (compilePureComp_eval_eq M hOp hSamp hQuery R.finish (.cons s' (.cons b .nil))).trans
-    (show id <$> _ = _ from id_map _)
-
-theorem compilePureRed_coinSimEquiv {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
-    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
-    {C₁ : GameCodec S₁ G} (C₂ : GameCodec S₂ G)
-    (M : PureMacroBundle O₁ O₂ I₁ I₂) {rIn₁ : Ty S₁}
-    (R : CostedReduction O₁ I₁ G C₁ rIn₁ .unit .bool .bool)
-    (hQ : mapTy M.baseTy C₁.Q = C₂.Q) (hR : mapTy M.baseTy C₁.R = C₂.R)
-    (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
-    (hOp : ∀ o x,
-      (M.opMacro o).eval (.cons (toVal M.baseTy M.toDen (O₁.dom o) x) .nil) =
-        toVal M.baseTy M.toDen (O₁.cod o) (O₁.eval o x))
-    (hSamp : ∀ s x,
-      CoinSimEquiv I₂.fwdU
-        ((M.sampMacro s).eval (.cons (toVal M.baseTy M.toDen (I₁.smp.sDom s) x) .nil))
-        (toVal M.baseTy M.toDen (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
-    (hQuery : ∀ g x,
-      CoinSimEquiv I₂.fwdU
-        ((M.queryMacro g).eval (.cons (toVal M.baseTy M.toDen (I₁.dom g) x) .nil))
-        (toVal M.baseTy M.toDen (I₁.cod g) <$>
-          (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
-    (hQenc : ∀ t : κ, C₂.qenc t = hQ ▸ toVal M.baseTy M.toDen C₁.Q (C₁.qenc t))
-    (hRdec : ∀ (t : κ) (r₁ : C₁.R.denote),
-      C₂.rdec t (hR ▸ toVal M.baseTy M.toDen C₁.R r₁) = C₁.rdec t r₁)
-    (A : Unit → OracleComp (unifSpec + G) Bool) (x : rIn₁.denote) :
-    CoinSimEquiv I₂.fwdU
-      ((compilePureRed C₂ M R hQ hR).eval A (toVal M.baseTy M.toDen rIn₁ x))
-      (R.eval A x) := by
-  rcases C₂ with ⟨Q₂, R₂, qenc₂, rdec₂, cc₂⟩
-  dsimp only at hQ hR; subst hQ; subst hR
-  let C₂' : GameCodec S₂ G := ⟨mapTy M.baseTy C₁.Q, mapTy M.baseTy C₁.R, qenc₂, rdec₂, cc₂⟩
-  dsimp only [CostedReduction.eval, compilePureRed, castHandle]
-  change CoinSimEquiv I₂.fwdU
-    (do
-      let p ← (compilePureComp M R.init).eval (mapPureEnv M.baseTy M.toDen (.cons x .nil))
-      let q ← (simulateQ (handlerImpl (C := C₂') (compilePureComp M R.handle)) (A p.1)).run p.2
-      (compilePureComp M R.finish).eval (.cons q.2 (.cons q.1 .nil)))
-    _
-  refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.init (.cons x .nil)).bind
-    fun _ => CoinSimEquiv.refl _).trans ?_
-  rw [bind_map_left]
-  refine (CoinSimEquiv.refl (R.init.eval (.cons x .nil))).bind fun ⟨a, s⟩ => ?_
-  have hStep : ∀ q s₁,
-      CoinSimEquiv I₂.fwdU
-        ((handlerImpl (C := C₂') (compilePureComp M R.handle) q).run
-          (toVal M.baseTy M.toDen R.σ s₁))
-        (Prod.map id (toVal M.baseTy M.toDen R.σ) <$> (R.impl q).run s₁) := by
-    intro q s₁
-    cases q with
-    | inl n =>
-      exact CoinSimEquiv.of_eq (by simp [CostedReduction.impl, handlerImpl, StateT.lift,
-        StateT.run, hFwdU n])
-    | inr t =>
-      dsimp only [CostedReduction.impl, handlerImpl, StateT.run, StateT.mk, C₂'] at hQenc hRdec ⊢
-      rw [hQenc t]
-      change CoinSimEquiv I₂.fwdU
-        (do
-          let p ← (compilePureComp M R.handle).eval
-            (mapPureEnv M.baseTy M.toDen (.cons s₁ (.cons (C₁.qenc t) .nil)))
-          pure (rdec₂ t p.1, p.2)) _
-      refine ((compilePureComp_coinSimEquiv M hOp hSamp hQuery R.handle
-        (.cons s₁ (.cons (C₁.qenc t) .nil))).bind fun _ => CoinSimEquiv.refl _).trans ?_
-      rw [bind_map_left, map_bind]
-      exact (CoinSimEquiv.refl _).bind fun ⟨r₁, s₁'⟩ =>
-        CoinSimEquiv.of_eq (by dsimp [toVal]; rw [hRdec t r₁]; rfl)
+      rw [hQenc t, map_bind]
+      exact K.bind_map (hcc R.handle (.cons s₁ (.cons (C₁.qenc t) .nil))) fun ⟨r₁, _⟩ =>
+        K.of_eq (by dsimp [toVal]; rw [hRdec t r₁]; rfl)
   dsimp only [toVal]
-  refine ((simulateQ_state_coinSimEquiv I₂.fwdU (toVal M.baseTy M.toDen R.σ) hStep (A a) s).bind
-    fun _ => CoinSimEquiv.refl _).trans ?_
-  rw [bind_map_left]
-  refine (CoinSimEquiv.refl _).bind fun ⟨b, s'⟩ => ?_
+  refine K.bind_map (simulateQ_state_rel K (toV R.σ) hStep (A a) s) fun ⟨b, s'⟩ => ?_
   dsimp only [Prod.map, id]
-  change CoinSimEquiv I₂.fwdU
-    ((compilePureComp M R.finish).eval (mapPureEnv M.baseTy M.toDen (.cons s' (.cons b .nil)))) _
-  exact (compilePureComp_coinSimEquiv M hOp hSamp hQuery R.finish
-    (.cons s' (.cons b .nil))).trans (CoinSimEquiv.of_eq (show id <$> _ = _ from id_map _))
+  exact K.trans (hcc R.finish (.cons s' (.cons b .nil))) (K.of_eq (show id <$> _ = _ from id_map _))
 
-open _root_.ReductionDsl (TwoStageCostedReduction Mid runFuel)
-open CryptoVerification.LibsignalSession (evalTwoStage1)
+theorem compilePureRed_eval_eq (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
+    (hOp : ∀ o x, (M.opMacro o).eval (.cons (toV (O₁.dom o) x) .nil) = toV (O₁.cod o) (O₁.eval o x))
+    (hSamp : ∀ s x, (M.sampMacro s).eval (.cons (toV (I₁.smp.sDom s) x) .nil) =
+      toV (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x))
+    (hQuery : ∀ g x, (M.queryMacro g).eval (.cons (toV (I₁.dom g) x) .nil) =
+      toV (I₁.cod g) <$> (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _)))
+    (hQenc : ∀ t : κ, C₂.qenc t = hQ ▸ toV C₁.Q (C₁.qenc t))
+    (hRdec : ∀ (t : κ) (r₁ : C₁.R.denote), C₂.rdec t (hR ▸ toV C₁.R r₁) = C₁.rdec t r₁)
+    (A : Unit → OracleComp (unifSpec + G) Bool) (x : rIn₁.denote) :
+    (compilePureRed C₂ M R hQ hR).eval A (toV rIn₁ x) = R.eval A x :=
+  compilePureRed_rel C₂ M R hQ hR (.eq T) hFwdU hOp hSamp hQuery hQenc hRdec A x
+
+theorem compilePureRed_coinSimEquiv (hFwdU : ∀ n, I₂.fwdU n = I₁.fwdU n)
+    (hOp : ∀ o x, (M.opMacro o).eval (.cons (toV (O₁.dom o) x) .nil) = toV (O₁.cod o) (O₁.eval o x))
+    (hSamp : ∀ s x, CoinSimEquiv I₂.fwdU ((M.sampMacro s).eval (.cons (toV (I₁.smp.sDom s) x) .nil))
+      (toV (I₁.smp.sTy s) <$> I₁.liftP (I₁.smp.samp s x)))
+    (hQuery : ∀ g x, CoinSimEquiv I₂.fwdU ((M.queryMacro g).eval (.cons (toV (I₁.dom g) x) .nil))
+      (toV (I₁.cod g) <$> (I₁.dec g x <$> (liftM (T.query (I₁.enc g x)) : OracleComp T _))))
+    (hQenc : ∀ t : κ, C₂.qenc t = hQ ▸ toV C₁.Q (C₁.qenc t))
+    (hRdec : ∀ (t : κ) (r₁ : C₁.R.denote), C₂.rdec t (hR ▸ toV C₁.R r₁) = C₁.rdec t r₁)
+    (A : Unit → OracleComp (unifSpec + G) Bool) (x : rIn₁.denote) :
+    CoinSimEquiv I₂.fwdU ((compilePureRed C₂ M R hQ hR).eval A (toV rIn₁ x)) (R.eval A x) :=
+  compilePureRed_rel C₂ M R hQ hR (.coinSim I₂.fwdU) hFwdU hOp hSamp hQuery hQenc hRdec A x
+
+end CompileRedProps
+
+open _root_.ReductionDsl (TwoStageCostedReduction Mid)
 
 @[expose, reducible] def castHandlePre {S₂ : Sig} {O₂ : Ops S₂} {ι : Type} {T : OracleSpec.{0, 0} ι}
-    {I₂ : Iface S₂ T} {σ π ch Q₁ R₁ Q₂ R₂ : Ty S₂}
-    (hQ : Q₁ = Q₂) (hR : R₁ = R₂)
+    {I₂ : Iface S₂ T} {σ π ch Q₁ R₁ Q₂ R₂ : Ty S₂} (hQ : Q₁ = Q₂) (hR : R₁ = R₂)
     (c : Comp O₂ I₂ [σ, Q₁] (.sum (.prod R₁ σ) (.prod ch (.prod π σ)))) :
     Comp O₂ I₂ [σ, Q₂] (.sum (.prod R₂ σ) (.prod ch (.prod π σ))) :=
   hQ ▸ hR ▸ c
 
 @[expose, reducible] def castResume {S₂ : Sig} {O₂ : Ops S₂} {ι : Type} {T : OracleSpec.{0, 0} ι}
-    {I₂ : Iface S₂ T} {σ π rIn2 R₁ R₂ : Ty S₂}
-    (hR : R₁ = R₂)
+    {I₂ : Iface S₂ T} {σ π rIn2 R₁ R₂ : Ty S₂} (hR : R₁ = R₂)
     (c : Comp O₂ I₂ [σ, π, rIn2] (.prod R₁ σ)) : Comp O₂ I₂ [σ, π, rIn2] (.prod R₂ σ) :=
   hR ▸ c
 
@@ -2289,14 +1488,12 @@ open CryptoVerification.LibsignalSession (evalTwoStage1)
   handlePost := castHandle hQ hR (compilePureComp M R.handlePost)
   finish := compilePureComp M R.finish
 
-
-@[simp, expose] def _root_.ReductionDsl.TwoStageCostedReduction.nodes {S : Sig} {O : Ops S} {ι κ : Type}
-    {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
+@[simp, expose] def _root_.ReductionDsl.TwoStageCostedReduction.nodes {S : Sig} {O : Ops S}
+    {ι κ : Type} {T : OracleSpec ι} {I : Iface S T} {G : OracleSpec κ}
     {C : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
     (R : TwoStageCostedReduction O I G C rIn aIn aOut ch rIn2 out) : ℕ :=
   R.init.nodes + R.handlePre.nodes + R.chDone.nodes + R.resume.nodes + R.handlePost.nodes +
     R.finish.nodes
-
 
 @[expose] def compilePureTwoStageMid {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι κ : Type} {T : OracleSpec.{0, 0} ι} {G : OracleSpec.{0, 0} κ}
@@ -2314,7 +1511,6 @@ open CryptoVerification.LibsignalSession (evalTwoStage1)
     .paused t c
       (toVal M.baseTy M.toDen R.π p : (compilePureTwoStageRed C₂ M R hQ hR).π.denote)
       (toVal M.baseTy M.toDen R.σ s : (compilePureTwoStageRed C₂ M R hQ hR).σ.denote) k
-
 
 end PureMacro
 

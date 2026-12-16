@@ -24,7 +24,8 @@ Umbrella module re-exporting the ground separation logic (`Specs.Dsl.SepLogic`),
 ABI-parametric subroutine Hoare specifications (`Specs.Dsl.Core`), RFC 2603 Rust v0 symbol
 demangling (`Specs.Dsl.RustDemangle`), Linux user-space subroutine and ELF library wrappers
 (`Specs.Dsl.Linux`), Rust ABI encoders (`Specs.Dsl.RustAbi`), functional refinement types
-(`Specs.Dsl.Types`), and the unified `c_spec` / `rust_spec` macros (`Specs.Dsl.Abi`).
+(`Specs.Dsl.Types`), and the unified `c_spec` / `rust_spec` macros (`Specs.Dsl.Abi`). Constant-time
+subroutine specifications live in the separate opt-in module `Specs.Dsl.Ct`.
 
 Zero `ProofLib` or `Iris` imports; gated by `LIBRARY_SPEC_MODULES` in `tools/tcb-map` so
 whole-process campaigns incur zero TCB expansion.

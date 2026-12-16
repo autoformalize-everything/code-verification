@@ -17,17 +17,25 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.Getauxval
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Mmap
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.Mprotect
 
+import ProofLib.Arm64.V4.Upper
+import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.RustStd.Proofs.CcTable
+import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
+import VerifiedLibraries.RustStd.Proofs.Rt.StackOverflowMakeV4
+
 /-!
 # Rust `std::sys::pal::unix::stack_overflow::imp::make_handler` Proofs (`StackOverflowMake`)
 
-Verifies `make_handler` (`main_thread = true`) in `VerifiedLibraries.RustStd`:
-allocates an alternate signal stack via `sigaltstack` query, `getauxval(AT_MINSIGSTKSZ = 51)`,
-`mmap`, `mprotect` guard page, and `sigaltstack` install, returning `base + 4096#64`.
+Verifies `make_handler` (`main_thread = true`) in `VerifiedLibraries.RustStd` via ProofLib V4
+(`StackOverflowMakeV4`): allocates an alternate signal stack via `sigaltstack` query,
+`getauxval(AT_MINSIGSTKSZ = 51)`, `mmap`, `mprotect` guard page, and `sigaltstack` install,
+returning `base + 4096#64`.
 -/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -35,7 +43,12 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
+open ProofLib.V4
+open ProofLib.V4.Tactics
+open ProofLib.Arm64.V4
+open ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.MuslRust
+open VerifiedLibraries.RustStd.RtV4
 
 /-- Base address of the merged `std::sys::pal::unix` `.bss` globals atom (`124` B, `8`-byte aligned). -/
 abbrev unixGlobalsAddr (pl : LinkPlacement) : BitVec 64 :=
@@ -43,7 +56,7 @@ abbrev unixGlobalsAddr (pl : LinkPlacement) : BitVec 64 :=
 
 /-- Usable alternate-signal-stack size `max(getauxval(51), 0x3000)` computed by `make_handler`
     and `drop_handler`. -/
-def altStackDataSize (auxPairs : List (BitVec 64 × BitVec 64)) : BitVec 64 :=
+@[expose] def altStackDataSize (auxPairs : List (BitVec 64 × BitVec 64)) : BitVec 64 :=
   let v := lookupAuxvFirst auxPairs 51#64
   if 0x3000#64 < v then v else 0x3000#64
 
@@ -53,7 +66,7 @@ abbrev altStackTotalPgLen (auxPairs : List (BitVec 64 × BitVec 64)) : Nat :=
 
 /-- Granularity-indexed upper bound on `AT_MINSIGSTKSZ` (`lookupAuxvFirst auxPairs 51#64`)
     ensuring `altStackTotalPgLen auxPairs ≤ vg.slotBytes`. -/
-def altStackAuxBound : VaGranularity → Nat
+@[expose] def altStackAuxBound : VaGranularity → Nat
   | .gib64  => 2 ^ 35
   | .gib2   => 2 ^ 30
   | .gib1   => 2 ^ 29
@@ -62,7 +75,7 @@ def altStackAuxBound : VaGranularity → Nat
   | .mib64  => 2 ^ 25
 
 /-- Contract for `make_handler(main_thread = true)` (`stackNeed := 208` = `144` local + `64` `mmap`). -/
-def makeHandlerMainSpecAt (vg : VaGranularity) (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
+@[expose] def makeHandlerMainSpecAt (vg : VaGranularity) (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
     (dqNeed dqPage dqLibc dqAuxv : Dfrac)
     (auxPairs : List (BitVec 64 × BitVec 64)) : AbiSpec where
   stackNeed := 208
@@ -102,7 +115,7 @@ def makeHandlerMainSpecAt (vg : VaGranularity) (pl : LinkPlacement) (libcAddr au
       ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
       anonRange base pgLen
 
-def makeHandlerMainSpec (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
+@[expose] def makeHandlerMainSpec (pl : LinkPlacement) (libcAddr auxvPtr : BitVec 64)
     (dqNeed dqPage dqLibc dqAuxv : Dfrac)
     (auxPairs : List (BitVec 64 × BitVec 64)) : AbiSpec where
   stackNeed := 208
@@ -230,6 +243,26 @@ private theorem sp_sub144_bounds {sp : BitVec 64} (hcap : 208 ≤ sp.toNat) :
   have h0 : (sp - 144#64).toNat = 0 := by rw [heq]; rfl
   omega
 
+private theorem makeHandler_ab_facts {ab : AllocaId → BitVec 64}
+    (hAb : FrameChunksAbLayoutMin 208 144
+      [.localAlloca 0 24, .pad 72, .saved, .saved, .saved, .pad 8, .saved, .saved] ab) :
+    ab 0 ≠ 0#64 ∧ (ab 0).toNat + 24 ≤ 2 ^ 64 := by
+  rcases hAb with ⟨sp0, _, hSpGe, hEq⟩
+  have h0 : ab 0 = sp0 - 144#64 := by
+    rw [hEq, BitVec.sub_eq_add_neg]; rfl
+  rw [h0]
+  exact sp_sub144_bounds (hSpGe (by decide))
+
+private theorem x0_and_1_eq_1 {x0 : BitVec 64} (h : x0.truncate 32 = 1#32) :
+    x0 &&& 1#64 = 1#64 := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 : (x0.truncate 32).toNat = 1 := by rw [h]; rfl
+  rw [BitVec.toNat_setWidth] at h1
+  have hmod : x0.toNat % 2 = 1 := by omega
+  rw [BitVec.toNat_and]
+  change (x0.toNat &&& 1) = 1
+  rw [Nat.and_one_is_mod, hmod]
+
 private theorem mmap_base_facts {base : BitVec 64} {pgLen : Nat}
     (hmin : MMAP_MIN_ADDR ≤ base.toNat)
     (hlim : base.toNat + pgLen ≤ USER_VA_LIMIT)
@@ -266,18 +299,25 @@ private theorem default_sigAltStack_toBytes (sp : BitVec 64) :
     ({} : SigAltStack).toBytes sp =
       leBytes64 0#64 ++ leBytes32 2#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 0#64 := rfl
 
-private theorem uninit24_of_zero_stores (sp1 : BitVec 64) :
-    (ptsTo sp1 .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-      ptsTo (sp1 + 16#64) .full (leBytes64 0#64)) ⊢
-      |==> ptsToUninit sp1 24 := by
-  have h1 := ptsTo_uninit_of_full sp1 (leBytes64 0#64 ++ leBytes64 0#64)
-  have h2 := ptsTo_uninit_of_full (sp1 + 16#64) (leBytes64 0#64)
-  have hl1 : (leBytes64 0#64 ++ leBytes64 0#64).length = 16 := rfl
-  have hl2 : (leBytes64 0#64).length = 8 := rfl
-  rw [hl1] at h1
-  rw [hl2] at h2
-  refine Entails.trans (sepConj_mono h1 h2) (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_))
-  rw [← ptsToUninit_add (addr := sp1) (m := 16) (n := 8) (by decide)]
+private theorem split_uninit24_three (a : BitVec 64) :
+    ptsToUninit a 24 =
+      (ptsToUninit a 8 ∗ ptsToUninit (a + 8#64) 8 ∗ ptsToUninit (a + 16#64) 8) := by
+  rw [ptsToUninit_add (addr := a) (m := 8) (n := 16) (by decide),
+      ptsToUninit_add (addr := a + 8#64) (m := 8) (n := 8) (by decide), BitVec.add_assoc]; rfl
+
+private theorem uninit24_of_three_zero_stores (a : BitVec 64) :
+    (ptsTo a .full (leBytes64 0#64) ∗ ptsTo (a + 8#64) .full (leBytes64 0#64) ∗
+      ptsTo (a + 16#64) .full (leBytes64 0#64)) ⊢ |==> ptsToUninit a 24 := by
+  have h0 : ptsTo a .full (leBytes64 0#64) ⊢ |==> ptsToUninit a 8 :=
+    ptsTo_uninit_of_full a (leBytes64 0#64)
+  have h1 : ptsTo (a + 8#64) .full (leBytes64 0#64) ⊢ |==> ptsToUninit (a + 8#64) 8 :=
+    ptsTo_uninit_of_full (a + 8#64) (leBytes64 0#64)
+  have h2 : ptsTo (a + 16#64) .full (leBytes64 0#64) ⊢ |==> ptsToUninit (a + 16#64) 8 :=
+    ptsTo_uninit_of_full (a + 16#64) (leBytes64 0#64)
+  refine Entails.trans (sepConj_mono h0 (sepConj_mono h1 h2)) ?_
+  refine Entails.trans (sepConj_mono_right _ (bupd_sepConj _ _)) ?_
+  refine Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)
+  rw [← split_uninit24_three a]
   exact Entails.rfl
 
 private theorem merge_install_uss (sp1 addr sz : BitVec 64) :
@@ -315,6 +355,12 @@ private theorem split_default_uoss (sp1 : BitVec 64) :
   rw [ptsTo_append (by simp only [hp4, h8]; decide), hp4]
   simp only [BitVec.add_assoc]
   rfl
+
+private theorem split_leBytes32_2 (a : BitVec 64) :
+    ptsTo a .full (leBytes32 2#32) =
+      (ptsTo a .full [2#8] ∗ ptsTo (a + 1#64) .full [0#8, 0#8, 0#8]) := by
+  have h : leBytes32 2#32 = [2#8] ++ [0#8, 0#8, 0#8] := rfl
+  rw [h, ptsTo_append (by decide)]; rfl
 
 private theorem install_uss_words (addr sz : BitVec 64) :
     word64OfBytesLE
@@ -378,10 +424,15 @@ private theorem validMuslSigAltStackSet_install (spCall addr sz : BitVec 64)
   · rw [hw8]; decide
   · rw [hw16]; omega
 
+private theorem reaches_pull_pure_mk {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {A B C : SepProp} {P : Prop} {R : SepProp} {post : BitVec 64 → SepProp}
+    (h : P → Reaches onExit pc (A ∗ B ∗ C ∗ R) post) :
+    Reaches onExit pc (A ∗ B ∗ C ∗ (⌜P⌝ ∗ R)) post :=
+  Reaches.mono_pre (P' := ⌜P⌝ ∗ (A ∗ B ∗ C ∗ R)) (by sep_perm) (Reaches.pure_left h)
+
 abbrev makeHandlerAtom : CodeAtom :=
   rNvNtNtNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix14stack_overflow3imp12make_handlerAtom
 
-set_option maxHeartbeats 400000 in
 /-- Granularity-parameterized `CodeAtom` proof of `make_handler` (`main_thread = true`). -/
 theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement)
@@ -408,138 +459,613 @@ theorem make_handler_main_at_ok_of_deps (vg : VaGranularity) (onExit : ProcessOu
     AbiCallOk onExit (pl.atomAddr makeHandlerAtom.id)
       (CodeAtomLoaded makeHandlerAtom pl ∗ calleeCtx)
       (makeHandlerMainSpecAt vg pl libcAddr auxvPtr dqNeed dqPage dqLibc dqAuxv auxPairs) := by
-  have hmmap16 := mmapAnonRwSpecAt_frameX16 vg
-  have hmmap30 := mmapAnonRwSpecAt_frameX30 vg
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [makeHandlerMainSpecAt]
-  apply Reaches.assert_pure (φ :=
-    rb.x0.truncate 32 = 1#32 ∧
-    (unixGlobalsAddr pl).toNat % 8 = 0 ∧
-    (unixGlobalsAddr pl).toNat + 96 ≤ 2 ^ 64 ∧
-    (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound vg ∧
-    (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧
-    auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64) (by sep_frame)
-  rintro ⟨hx0_1, hunix_align, hunix_bnd, haux_hi, haux_keys, haux_ptr⟩
-  apply Reaches.assert_pure (φ := 208 ≤ rb.sp.toNat) (by
-    dsimp only [StackBelow]; sep_frame)
-  intro hsp_cap
-  obtain ⟨hsp1_ne, hsp1_24⟩ := sp_sub144_bounds hsp_cap
-  have hsp1_le : (rb.sp - 144#64).toNat ≤ 18446744073709551592 := by omega
-  obtain ⟨hsz_lo, _hsz_hi, hsz_add, hsz_pos, hpg_lo, hpg_hi⟩ := altStackDataSize_bounds_at haux_hi
-  sym_stack_alloc 144
-  sym_steps 8
-  sym_branch htbnz_main
-  · sym_steps 4
-    sep_rw [uninit24_of_zero_stores (rb.sp - 144#64)]
-    sym_call hsas_query
-    rw [default_sigAltStack_toBytes, split_default_uoss]
-    sym_steps 4
-    rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 51#64) = 51#64 from rfl]
-    sym_call hgetauxval
-    apply Reaches.assert_pure (φ := rb_ret.x0 = lookupAuxvFirst auxPairs 51#64) (by sep_frame)
-    intro hx0_aux
-    rw [hx0_aux]
-    sym_steps 12
-    norm_regs
-    have hcsel : (if decide (12288#64 < lookupAuxvFirst auxPairs 51#64) = true
-        then lookupAuxvFirst auxPairs 51#64
-        else BitVec.zeroExtend 64 (BitVec.truncate 32 12288#64)) = altStackDataSize auxPairs := by
-      unfold altStackDataSize
-      dsimp only
-      by_cases h : 12288#64 < lookupAuxvFirst auxPairs 51#64
-      · simp [h]
-      · simp [h]
-    rw [hcsel]
-    sym_call hmmap
-    obtain ⟨base, hbase_eq⟩ : ∃ base, rb_ret.x0 = base := ⟨_, rfl⟩
-    rw [hbase_eq]
-    apply Reaches.assert_pure (φ :=
-      MMAP_MIN_ADDR ≤ base.toNat ∧
-      base.toNat % PAGE_SIZE = 0 ∧
-      base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT) (by sep_frame)
-    rintro ⟨hbase_min, hbase_pg, hbase_lim⟩
-    obtain ⟨hbase_ne_m1, hbase_add_ne0, hbase_cmn_false⟩ :=
-      mmap_base_facts hbase_min hbase_lim hpg_lo
-    sym_steps 1
-    sym_branch hbeq_mmap
-    sym_steps 3
-    norm_regs
-    have hsplit_pg : ptsToUninit base (altStackTotalPgLen auxPairs) =
-        (ptsToUninit base 4096 ∗
-          ptsToUninit (base + 4096#64) (altStackTotalPgLen auxPairs - 4096)) := by
-      have heq_len : 4096 + (altStackTotalPgLen auxPairs - 4096) =
-          altStackTotalPgLen auxPairs := by omega
-      conv => lhs; rw [← heq_len]
-      exact ptsToUninit_add (by
-        have hlim_val : USER_VA_LIMIT = 2 ^ 48 := rfl
-        omega)
-    rw [hsplit_pg]
-    have hbase_pg4096 : base.toNat % 4096 = 0 := hbase_pg
-    have hbase_4096_lim : base.toNat + 4096 ≤ USER_VA_LIMIT := by omega
-    have hbase_4096_sub : base.toNat ≤ 281474976706560 := by
-      have hlim_val : USER_VA_LIMIT = 281474976710656 := rfl
-      omega
-    sym_call hmprotect
-    apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
-    intro hx0_mprot
-    rw [hx0_mprot]
-    sym_steps 7
-    norm_regs
-    sep_rw [merge_install_uss (rb.sp - 144#64) (base + 4096#64) (altStackDataSize auxPairs)]
-    have hvalid_set := validMuslSigAltStackSet_install (rb.sp - 144#64)
-      (base + 4096#64) (altStackDataSize auxPairs) hsz_lo
-    sym_call (hsas_set (base + 4096#64) (altStackDataSize auxPairs))
-    rw [evalSigAltStackUpdate_install]
-    sym_steps 6
-    sym_stack_free
-    apply Reaches.mono_post (post' := fun pc' =>
-      ⌜pc' = rb.x30⌝ ∗
-        sepExists fun rb' =>
-          ⌜CalleeSavedPreserved rb rb'⌝ ∗
-            regsOwn rb' ∗
-              StackBelow rb.sp 208 ∗
-                (⌜rb'.x0 = base + 4096#64 ∧
-                  rb'.x0 ≠ 0#64 ∧
-                  MMAP_MIN_ADDR ≤ base.toNat ∧
-                  base.toNat % PAGE_SIZE = 0 ∧
-                  base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT⌝ ∗
-                  ptsToU8 (unixGlobalsAddr pl + 4#64) dqNeed 1#8 ∗
-                  ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗
-                  ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-                  ptsToU64 (libcAddr + 48#64) dqLibc 4096#64 ∗
-                  ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
-                  ErrnoOwn ∗
-                  sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs } ∗
-                  protNoneRange base 4096 ∗
-                  ptsToUninit (base + 4096#64) (altStackTotalPgLen auxPairs - 4096) ∗
-                  anonRange base (altStackTotalPgLen auxPairs)))
-    · intro pc'
-      refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-      exact sepExists_intro (fun base =>
-        ⌜rb'.x0 = base + 4096#64 ∧
-          rb'.x0 ≠ 0#64 ∧
-          MMAP_MIN_ADDR ≤ base.toNat ∧
-          base.toNat % PAGE_SIZE = 0 ∧
-          base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT⌝ ∗
+  let stackSz := altStackDataSize auxPairs
+  let pgLen := altStackTotalPgLen auxPairs
+  let ctx := CodeAtomLoaded makeHandlerAtom pl ∗ calleeCtx
+  let sasQueryV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 2 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0, .int .w64 x1] =>
+          ⌜x0 = 0#64 ∧ x1 ≠ 0#64 ∧ x1.toNat + 24 ≤ 2 ^ 64⌝ ∗
+          sigAltStackOwn {} ∗
+          ptsTo x1 .full (leBytes64 0#64) ∗
+          ptsTo (x1 + 8#64) .full (leBytes64 0#64) ∗
+          ptsTo (x1 + 16#64) .full (leBytes64 0#64)
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args with
+      | [.int .w64 _, .int .w64 x1] =>
+          ⌜rets = [.int .w64 0#64]⌝ ∗
+          sigAltStackOwn {} ∗
+          ptsTo x1 .full (leBytes64 0#64 ++ leBytes32 2#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 0#64)
+      | _ => ⌜False⌝
+  }
+  let sasSetV4 (addr : BitVec 64) : V4CallSpec SepProp := {
+    cc := ccId_gpr 2 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0, .int .w64 x1] =>
+          ⌜x0 ≠ 0#64 ∧ x0.toNat + 24 ≤ 2 ^ 64 ∧ x1 = 0#64 ∧ 0x3000 ≤ stackSz.toNat⌝ ∗
+          sigAltStackOwn {} ∗
+          ptsTo x0 .full (leBytes64 addr ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz)
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args with
+      | [.int .w64 x0, .int .w64 _] =>
+          ⌜rets = [.int .w64 0#64]⌝ ∗
+          sigAltStackOwn { sp := addr, size := stackSz, ssFlags := 0#32 } ∗
+          ptsTo x0 .full (leBytes64 addr ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz)
+      | _ => ⌜False⌝
+  }
+  let getauxvalV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0] =>
+          ⌜x0 ≠ 23#64 ∧ x0 ≠ 0#64 ∧ (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧
+            auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗
+          ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+          ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+          ErrnoOwn
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args with
+      | [.int .w64 x0] =>
+          ⌜rets = [.int .w64 (lookupAuxvFirst auxPairs x0)]⌝ ∗
+          ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+          ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+          ErrnoOwn
+      | _ => ⌜False⌝
+  }
+  let mmapV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 6 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0, .int .w64 x1, .int .w64 x2, .int .w64 x3, .int .w64 x4, .int .w64 x5] =>
+          ⌜x0 = 0#64 ∧ 0 < x1.toNat ∧ Arm64.pageAlignUp x1.toNat ≤ vg.slotBytes ∧
+            x2.truncate 32 = 3#32 ∧
+            (x3.truncate 32 = 0x22#32 ∨ x3.truncate 32 = 0x20022#32) ∧
+            x4.truncate 32 = 0xffffffff#32 ∧ x5 = 0#64⌝ ∗
+          physMem (Arm64.pageAlignUp x1.toNat) ∗ vaSlotsAt vg 2
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args with
+      | [.int .w64 _, .int .w64 x1, .int .w64 _, .int .w64 _, .int .w64 _, .int .w64 _] =>
+          let pg := Arm64.pageAlignUp x1.toNat
+          ∃ₛ base : BitVec 64,
+            ⌜rets = [.int .w64 base] ∧ MMAP_MIN_ADDR ≤ base.toNat ∧
+              base.toNat % PAGE_SIZE = 0 ∧ base.toNat + pg ≤ USER_VA_LIMIT⌝ ∗
+            ptsToUninit base pg ∗ anonRange base pg
+      | _ => ⌜False⌝
+  }
+  let mprotectV4 : V4CallSpec SepProp := {
+    cc := ccId_gpr 3 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0, .int .w64 x1, .int .w64 x2] =>
+          let pg := Arm64.pageAlignUp x1.toNat
+          ⌜x0.toNat % PAGE_SIZE = 0 ∧ 0 < x1.toNat ∧
+            x0.toNat + pg ≤ USER_VA_LIMIT ∧ x2.truncate 32 = 0#32⌝ ∗
+          ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
+          ptsToUninit x0 pg
+      | _ => ⌜False⌝,
+    post := fun args rets =>
+      match args with
+      | [.int .w64 x0, .int .w64 x1, .int .w64 _] =>
+          let pg := Arm64.pageAlignUp x1.toNat
+          ⌜rets = [.int .w64 0#64]⌝ ∗
+          ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
+          protNoneRange x0 pg
+      | _ => ⌜False⌝
+  }
+  let envCtx : Arm64EnvCtx := {
+    symAddr := fun _ => unixGlobalsAddr pl,
+    calls := fun sym cc spec =>
+      (sym = 0 ∧ cc = ccId_gpr 2 1 ∧ spec = sasQueryV4) ∨
+      (∃ addr : BitVec 64, sym = 0 ∧ cc = ccId_gpr 2 1 ∧ spec = sasSetV4 addr) ∨
+      (sym = 1 ∧ cc = ccId_gpr 1 1 ∧ spec = getauxvalV4) ∨
+      (sym = 2 ∧ cc = ccId_gpr 6 1 ∧ spec = mmapV4) ∨
+      (sym = 3 ∧ cc = ccId_gpr 3 1 ∧ spec = mprotectV4),
+    callsInd := fun _ _ _ => False
+  }
+  have hCall0 : ∀ spec : V4CallSpec SepProp, envCtx.calls 0 (ccId_gpr 2 1) spec →
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "sigaltstack")
+        (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 2 1 48 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨_, _, rfl⟩ | ⟨addr, _, _, rfl⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩
+    · refine fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := 48)
+        (abiSpec := V4CallSpec.toAbiSpec cc2_1 48 sasQueryV4)
+        (callConvToCallSig?_cc2_1 48 .sysv) (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+      rw [AbiCallOk.def_iff]
+      intro rb cap hsp hcap
+      dsimp only [V4CallSpec.toAbiSpec]
+      rw [show readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] from rfl]
+      dsimp only [sasQueryV4]
+      refine reaches_pull_pure_mk fun hp => ?_
+      refine Reaches.bupd_left
+        (Entails.trans (Q := (ptsTo rb.x1 .full (leBytes64 0#64) ∗
+            ptsTo (rb.x1 + 8#64) .full (leBytes64 0#64) ∗
+            ptsTo (rb.x1 + 16#64) .full (leBytes64 0#64)) ∗
+          (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ sigAltStackOwn {})) (by sep_perm)
+          (Entails.trans (sepConj_mono_left _ (uninit24_of_three_zero_stores rb.x1)) (bupd_frame_r _ _))) ?_
+      have h1 := (AbiCallOk.def_iff.mp (AbiCallOk.mono_ctx (ctx' := ctx) (by dsimp only [ctx]; sep_cancel) hsas_query)) rb cap hsp hcap
+      dsimp only [sigaltstackQueryUossSpec] at h1
+      refine Reaches.conseq ?_ (fun pc' => ?_) h1
+      · refine Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+      · refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
+        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+        rw [show readCallConvRets cc2_1 rb' = [.int .w64 rb'.x0] from rfl, default_sigAltStack_toBytes]
+        refine pure_sepConj_elim_left fun hr0 => ?_
+        exact pure_sepConj_intro_left (by simp [hr0]) Entails.rfl
+    · refine fnSpecAt_of_abiCallOk_v4 (cc := cc2_1) (stackNeed := 48)
+        (abiSpec := V4CallSpec.toAbiSpec cc2_1 48 (sasSetV4 addr))
+        (callConvToCallSig?_cc2_1 48 .sysv) (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+      rw [AbiCallOk.def_iff]
+      intro rb cap hsp hcap
+      dsimp only [V4CallSpec.toAbiSpec]
+      rw [show readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] from rfl]
+      dsimp only [sasSetV4]
+      refine reaches_pull_pure_mk fun ⟨hx0ne, hx0nw, hx1, hsz⟩ => ?_
+      have h1 := (AbiCallOk.def_iff.mp (AbiCallOk.mono_ctx (ctx' := ctx) (by dsimp only [ctx]; sep_cancel) (hsas_set addr stackSz)))
+        rb cap hsp hcap
+      dsimp only [sigaltstackSetNullSpec] at h1
+      refine Reaches.conseq ?_ (fun pc' => ?_) h1
+      · have hp : rb.x0 ≠ 0#64 ∧ rb.x0.toNat + 24 ≤ 2 ^ 64 ∧ rb.x1 = 0#64 ∧
+            ValidMuslSigAltStackSet {} rb.sp
+              (leBytes64 addr ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz) :=
+          ⟨hx0ne, hx0nw, hx1, validMuslSigAltStackSet_install rb.sp addr stackSz hsz⟩
+        refine Entails.trans (pure_sepConj_intro_left hp Entails.rfl) (by sep_perm)
+      · refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
+        refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+        rw [show readCallConvRets cc2_1 rb' = [.int .w64 rb'.x0] from rfl, evalSigAltStackUpdate_install]
+        refine pure_sepConj_elim_left fun hr0 => ?_
+        exact pure_sepConj_intro_left (by simp [hr0]) Entails.rfl
+    · nomatch h
+    · nomatch h
+    · nomatch h
+  have hCall1 : ∀ spec : V4CallSpec SepProp, envCtx.calls 1 (ccId_gpr 1 1) spec →
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "getauxval")
+        (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 1 1 32 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨_, h, _, _⟩ | ⟨_, _, rfl⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩
+    · nomatch h
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc1_1 32 .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc1_1 rb = [.int .w64 rb.x0] from rfl]
+          dsimp only [getauxvalV4, getauxvalSpec]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc1_1 rb = [.int .w64 rb.x0] from rfl,
+              show readCallConvRets cc1_1 rb' = [.int .w64 rb'.x0] from rfl]
+          dsimp only [getauxvalV4, getauxvalSpec]
+          refine pure_sepConj_elim_left fun hr0 => ?_
+          exact pure_sepConj_intro_left (by simp [hr0]) Entails.rfl)
+        (AbiCallOk.mono_ctx (ctx' := ctx) (by dsimp only [ctx]; sep_cancel) hgetauxval)
+    · nomatch h
+    · nomatch h
+  have hCall2 : ∀ spec : V4CallSpec SepProp, envCtx.calls 2 (ccId_gpr 6 1) spec →
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "mmap")
+        (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 6 1 64 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨_, h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, rfl⟩ | ⟨h, _, _⟩
+    · nomatch h
+    · nomatch h
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc6_1 64 .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc6_1 rb =
+            [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3, .int .w64 rb.x4, .int .w64 rb.x5] from rfl]
+          dsimp only [mmapV4, mmapAnonRwSpecAt]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc6_1 rb =
+            [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3, .int .w64 rb.x4, .int .w64 rb.x5] from rfl,
+              show readCallConvRets cc6_1 rb' = [.int .w64 rb'.x0] from rfl]
+          dsimp only [mmapV4, mmapAnonRwSpecAt]
+          refine pure_sepConj_elim_left fun ⟨hmin, hpg, hlim⟩ => ?_
+          refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+          exact pure_sepConj_intro_left ⟨rfl, hmin, hpg, hlim⟩ Entails.rfl)
+        (AbiCallOk.mono_ctx (ctx' := ctx) (by dsimp only [ctx]; sep_cancel) hmmap)
+    · nomatch h
+  have hCall3 : ∀ spec : V4CallSpec SepProp, envCtx.calls 3 (ccId_gpr 3 1) spec →
+      ctx ⊢ AtomSep.ABI.V2.FnSpecAt onExit (pl.symAddr "mprotect")
+        (V4CallSpec.toCallSpec (AtomSep.ABI.V2.CallSig.c 3 1 48 .sysv) spec) := by
+    intro spec hc
+    rcases hc with ⟨h, _, _⟩ | ⟨_, h, _, _⟩ | ⟨h, _, _⟩ | ⟨h, _, _⟩ | ⟨_, _, rfl⟩
+    · nomatch h
+    · nomatch h
+    · nomatch h
+    · nomatch h
+    · exact fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_cc3_1 48 .sysv) (Nat.le_refl _)
+        (fun rb => by
+          rw [show readCallConvArgs cc3_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] from rfl]
+          dsimp only [mprotectV4, mprotectUninitToProtNoneSpec]; exact Entails.rfl)
+        (fun rb rb' => by
+          rw [show readCallConvArgs cc3_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2] from rfl,
+              show readCallConvRets cc3_1 rb' = [.int .w64 rb'.x0] from rfl]
+          dsimp only [mprotectV4, mprotectUninitToProtNoneSpec]
+          refine pure_sepConj_elim_left fun hr0 => ?_
+          exact pure_sepConj_intro_left (by simp [hr0]) Entails.rfl)
+        (AbiCallOk.mono_ctx (ctx' := ctx) (by dsimp only [ctx]; sep_cancel) hmprotect)
+  have hLower := makeHandlerMain_lower_l2 (onExit := onExit) (pl := pl) (ctx := ctx) (envCtx := envCtx)
+    (by dsimp only [ctx]; sep_cancel) hven_c8 hven_dc hven_110 hven_128 hven_148 rfl
+    hCall0 hCall1 hCall2 hCall3
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId_gpr 1 1,
+    pre := fun args =>
+      match args with
+      | [.int .w64 x0] =>
+          ⌜x0.truncate 32 = 1#32 ∧
+            (unixGlobalsAddr pl).toNat % 8 = 0 ∧
+            (unixGlobalsAddr pl).toNat + 96 ≤ 2 ^ 64 ∧
+            (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound vg ∧
+            (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧
+            auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗
           ptsToU8 (unixGlobalsAddr pl + 4#64) dqNeed 1#8 ∗
           ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗
           ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-          ptsToU64 (libcAddr + 48#64) dqLibc 4096#64 ∗
+          ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
           ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
           ErrnoOwn ∗
-          sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs } ∗
-          protNoneRange base 4096 ∗
-          ptsToUninit (base + 4096#64) (altStackTotalPgLen auxPairs - 4096) ∗
-          anonRange base (altStackTotalPgLen auxPairs)) base
-    · sym_ret
-  · exfalso
-    have h0 := BitVec.getElem_setWidth 32 rb.x0 0 (by decide)
-    change (BitVec.truncate 32 rb.x0)[0]'(by decide) = rb.x0.getLsbD 0 at h0
-    rw [hx0_1] at h0
-    rw [← h0] at htbnz_main
-    revert htbnz_main; decide
+          sigAltStackOwn {} ∗
+          physMem pgLen ∗
+          vaSlotsAt vg 2
+      | _ => ⌜False⌝,
+    post := fun _ rets =>
+      ∃ₛ base : BitVec 64,
+        ⌜rets = [.int .w64 (base + 4096#64)] ∧
+          base + 4096#64 ≠ 0#64 ∧
+          MMAP_MIN_ADDR ≤ base.toNat ∧
+          base.toNat % PAGE_SIZE = 0 ∧
+          base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
+        ptsToU8 (unixGlobalsAddr pl + 4#64) dqNeed 1#8 ∗
+        ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗
+        ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+        ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
+        ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+        ErrnoOwn ∗
+        sigAltStackOwn { sp := base + 4096#64, size := stackSz, ssFlags := 0#32 } ∗
+        protNoneRange base 4096 ∗
+        ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+        anonRange base pgLen
+  }
+  have hBase := abiCallOk_of_abiLowerSoundTermNoTpidrWithMin (spec := v4Spec) hLower fun args ab hAb => by
+    obtain ⟨hAb0Ne, hAb0Nw⟩ := makeHandler_ab_facts hAb
+    dsimp only [v4Spec]
+    cases args with
+    | nil => exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+    | cons a0 aRest =>
+      cases aRest with
+      | cons _ _ =>
+        cases a0 with
+        | bool _ | v128 _ => exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+        | int w _ => cases w <;> exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+      | nil =>
+        cases a0 with
+        | bool _ | v128 _ => exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+        | int w x0 =>
+          cases w with
+          | w8 | w16 | w32 => exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
+          | w64 =>
+            have hAlloca : allocaRes makeHandlerMain_l2.allocas ab =
+                (⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp) := rfl
+            rw [hAlloca]
+            refine Entails.trans (by dsimp only; sep_cancel : _ ⊢
+              ⌜x0.truncate 32 = 1#32 ∧ (unixGlobalsAddr pl).toNat % 8 = 0 ∧
+                (unixGlobalsAddr pl).toNat + 96 ≤ 2 ^ 64 ∧
+                (lookupAuxvFirst auxPairs 51#64).toNat ≤ altStackAuxBound vg ∧
+                (∀ p ∈ auxPairs, p.1 ≠ 0#64) ∧
+                auxvPtr.toNat + (auxPairs.length + 1) * 16 ≤ 2 ^ 64⌝ ∗
+              (ptsToU8 (unixGlobalsAddr pl + 4#64) dqNeed 1#8 ∗
+               ptsToU64 (unixGlobalsAddr pl + 88#64) dqPage 4096#64 ∗
+               ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+               ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
+               ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+               ErrnoOwn ∗ sigAltStackOwn {} ∗ physMem pgLen ∗ vaSlotsAt vg 2 ∗
+               ptsToUninit (ab 0) 24)) ?_
+            refine pure_sepConj_elim_left fun ⟨hx0_1, _, _, haux_hi, haux_keys, haux_ptr⟩ => ?_
+            obtain ⟨hsz_lo, _hsz_hi, _hsz_add, hsz_pos, hpg_lo, hpg_hi⟩ := altStackDataSize_bounds_at haux_hi
+            -- Block 0
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[0]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 4#64)) rfl
+            apply wpOps_loadAtm_eq (unixGlobalsAddr pl + 4#64) dqNeed [1#8] (.int .w8 1#8) rfl rfl (decodeLE_w8 1#8)
+            apply wpOps_pure_eq (.int .w32 1#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.bool false) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [.int .w64 x0] rfl rfl
+            -- Block 1
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[1]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 1#64) rfl
+            apply wpOps_pure_eq (.int .w64 1#64) (by
+              change Val.int .w64 (x0 &&& 1#64) = Val.int .w64 1#64
+              rw [x0_and_1_eq_1 hx0_1])
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.bool true) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_true [] rfl rfl
+            -- Block 3
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[3]!) (hBlk := rfl)
+            rw [split_uninit24_three (ab 0)]
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0) MemW.w64.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0) (leBytes64 0#64) rfl (encodeLE_w64 0#64)
+            apply wpOps_pure_eq (.int .w64 8#64) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 8#64)) rfl
+            refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 8#64) MemW.w64.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0 + 8#64) (leBytes64 0#64) rfl (encodeLE_w64 0#64)
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 16#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 16#64) MemW.w64.bytes ∗ _) ?_
+            apply wpOps_store_uninit_eq (ab 0 + 16#64) (leBytes64 0#64) rfl (encodeLE_w64 0#64)
+            -- Call 0: sigaltstack(0, ab 0)
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (sigAltStackOwn {} ∗
+                 ptsTo (ab 0) .full (leBytes64 0#64) ∗
+                 ptsTo (ab 0 + 8#64) .full (leBytes64 0#64) ∗
+                 ptsTo (ab 0 + 16#64) .full (leBytes64 0#64)) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [sasQueryV4]
+              exact pure_sepConj_intro_left ⟨rfl, hAb0Ne, hAb0Nw⟩ Entails.rfl :
+                _ ⊢ sasQueryV4.pre [.int .w64 0#64, .int .w64 (ab 0)])) ?_
+            apply wpOps_call_eq sasQueryV4 [.int .w64 0#64, .int .w64 (ab 0)] rfl (Or.inl ⟨rfl, rfl, rfl⟩)
+            intro retSasQ
+            dsimp only [sasQueryV4]
+            refine Entails.trans (by sep_perm : _ ⊢ ⌜retSasQ = [.int .w64 0#64]⌝ ∗ _) ?_
+            refine pure_sepConj_elim_left fun hRetSasQ => ?_
+            subst hRetSasQ
+            dsimp only [List.reverse_cons, List.reverse_nil, List.nil_append]
+            rw [split_default_uoss (ab 0), split_leBytes32_2 (ab 0 + 8#64)]
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 8#64)) rfl
+            refine Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0 + 8#64) .full [2#8] ∗ _) ?_
+            apply wpOps_load_eq (ab 0 + 8#64) .full [2#8] (.int .w8 2#8) rfl rfl (decodeLE_w8 2#8)
+            apply wpOps_pure_eq (.int .w64 2#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 2#64) rfl
+            apply wpOps_pure_eq (.int .w64 2#64) (by
+              change Val.int .w64 (2#64 &&& 2#64) = Val.int .w64 2#64
+              exact congrArg (Val.int .w64) (by decide))
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.bool false) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [] rfl rfl
+            -- Block 4
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[4]!) (hBlk := rfl)
+            dsimp only [List.reverse_nil]
+            apply wpOps_pure_eq (.int .w32 0x33#32) rfl
+            apply wpOps_pure_eq (.int .w64 0x33#64) rfl
+            -- Call 1: getauxval(51)
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
+                 ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
+                 ErrnoOwn) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [getauxvalV4]
+              exact pure_sepConj_intro_left ⟨by decide, by decide, haux_keys, haux_ptr⟩ Entails.rfl :
+                _ ⊢ getauxvalV4.pre [.int .w64 0x33#64])) ?_
+            apply wpOps_call_eq getauxvalV4 [.int .w64 0x33#64] rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)))
+            intro retAux
+            dsimp only [getauxvalV4]
+            refine Entails.trans (by sep_perm : _ ⊢ ⌜retAux = [.int .w64 (lookupAuxvFirst auxPairs 0x33#64)]⌝ ∗ _) ?_
+            refine pure_sepConj_elim_left fun hRetAux => ?_
+            subst hRetAux
+            let auxV := lookupAuxvFirst auxPairs 51#64
+            apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 88#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0xfffffffffffff000#64) rfl
+            apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 88#64) &&& 0xfffffffffffff000#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0x3000#64) rfl
+            apply wpOps_pure_eq (.int .w64 (auxV - 0x3000#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.bool ((auxV - 0x3000#64).slt 0#64)) rfl
+            apply wpOps_pure_eq (.bool (auxV == 0x3000#64)) rfl
+            apply wpOps_pure_eq (.bool (BitVec.ule 0x3000#64 auxV)) rfl
+            apply wpOps_pure_eq _ rfl
+            apply wpOps_pure_eq (.int .w32 0x3000#32) rfl
+            apply wpOps_pure_eq (.int .w64 0x3000#64) rfl
+            apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 88#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0x0fff#64) rfl
+            apply wpOps_pure_eq (.int .w64 ((unixGlobalsAddr pl + 88#64) &&& 0x0fff#64)) rfl
+            apply wpOps_pure_eq (.int .w64 (unixGlobalsAddr pl + 88#64)) (by
+              change Val.int .w64 (((unixGlobalsAddr pl + 88#64) &&& 0xfffffffffffff000#64) +
+                ((unixGlobalsAddr pl + 88#64) &&& 0x0000000000000fff#64)) = Val.int .w64 (unixGlobalsAddr pl + 88#64)
+              rw [bv_page_lo12_add])
+            refine Entails.trans (by sep_perm : _ ⊢ ptsTo (unixGlobalsAddr pl + 88#64) dqPage (leBytes64 4096#64) ∗ _) ?_
+            apply wpOps_load_eq (unixGlobalsAddr pl + 88#64) dqPage (leBytes64 4096#64) (.int .w64 4096#64)
+              rfl (by decide) (decodeLE_w64 4096#64)
+            apply wpOps_pure_eq (.bool (auxV != 0x3000#64)) rfl
+            apply wpOps_pure_eq (.bool (BitVec.ult 0x3000#64 auxV)) rfl
+            apply wpOps_pure_eq (.int .w64 stackSz) (by
+              by_cases h : 0x3000#64 < auxV <;>
+                simp [evalCorePureOp, Val.ty, Val.asBool, stackSz, altStackDataSize, auxV, BitVec.ult_iff_lt, h])
+            apply wpOps_pure_eq (.int .w32 0x22#32) rfl
+            apply wpOps_pure_eq (.int .w64 0x22#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w32 3#32) rfl
+            apply wpOps_pure_eq (.int .w64 3#64) rfl
+            apply wpOps_pure_eq (.int .w32 0x22#32) rfl
+            apply wpOps_pure_eq (.int .w32 2#32) rfl
+            apply wpOps_pure_eq (.int .w32 0x20022#32) (by
+              simp only [evalCorePureOp, envGetList, envGet, List.map, List.getD,
+                List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD]
+              exact congrArg (Val.int .w32) (by decide))
+            apply wpOps_pure_eq (.int .w64 0x20022#64) rfl
+            apply wpOps_pure_eq (.int .w64 (stackSz + 4096#64)) rfl
+            apply wpOps_pure_eq (.int .w32 0xffffffff#32) rfl
+            apply wpOps_pure_eq (.int .w64 0xffffffff#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            -- Call 2: mmap(0, stackSz + 4096, 3, 0x20022, 0xffffffff, 0)
+            refine Entails.trans (by sep_perm : _ ⊢ (physMem pgLen ∗ vaSlotsAt vg 2) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [mmapV4]
+              exact pure_sepConj_intro_left ⟨rfl, hsz_pos, hpg_hi, rfl, Or.inr rfl, rfl, rfl⟩ Entails.rfl :
+                _ ⊢ mmapV4.pre [.int .w64 0#64, .int .w64 (stackSz + 4096#64), .int .w64 3#64,
+                  .int .w64 0x20022#64, .int .w64 0xffffffff#64, .int .w64 0#64])) ?_
+            apply wpOps_call_eq mmapV4
+              [.int .w64 0#64, .int .w64 (stackSz + 4096#64), .int .w64 3#64,
+               .int .w64 0x20022#64, .int .w64 0xffffffff#64, .int .w64 0#64]
+              rfl (Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩))))
+            intro retMmap
+            dsimp only [mmapV4]
+            rw [sepExists_sepConj_right]
+            refine sepExists_elim fun base => ?_
+            refine Entails.trans (by sep_perm : _ ⊢
+              ⌜retMmap = [.int .w64 base] ∧ MMAP_MIN_ADDR ≤ base.toNat ∧
+                base.toNat % PAGE_SIZE = 0 ∧ base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗ _) ?_
+            refine pure_sepConj_elim_left fun ⟨hRetMmap, hbase_min, hbase_pg, hbase_lim⟩ => ?_
+            subst hRetMmap
+            obtain ⟨_hbase_ne_m1, hbase_add_ne0, hbase_cmn_false⟩ := mmap_base_facts hbase_min hbase_lim hpg_lo
+            apply wpOps_pure_eq (.int .w64 1#64) rfl
+            apply wpOps_pure_eq (.int .w64 (base + 1#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.bool false) (by
+              change Val.bool (base + 1#64 == 0#64) = Val.bool false
+              rw [hbase_cmn_false])
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [.int .w64 base, .int .w64 4096#64, .int .w64 stackSz] rfl rfl
+            -- Block 5
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[5]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 4096#64) (by
+              change Val.int .w64 (0#64 ||| 4096#64) = Val.int .w64 4096#64
+              exact congrArg (Val.int .w64) (by decide))
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 base) (by
+              change Val.int .w64 (0#64 ||| base) = Val.int .w64 base; simp)
+            have hsplit_pg : ptsToUninit base pgLen =
+                (ptsToUninit base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096)) := by
+              have heq_len : 4096 + (pgLen - 4096) = pgLen := by omega
+              conv => lhs; rw [← heq_len]
+              exact ptsToUninit_add (by have hlim_val : USER_VA_LIMIT = 2 ^ 48 := rfl; omega)
+            rw [hsplit_pg]
+            -- Call 3: mprotect(base, 4096, 0)
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗ ptsToUninit base 4096) ∗ _) ?_
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [mprotectV4]
+              have hpg4096 : Arm64.pageAlignUp (4096#64 : BitVec 64).toNat = 4096 := by decide
+              rw [hpg4096]
+              exact pure_sepConj_intro_left ⟨hbase_pg, by decide, by omega, rfl⟩ Entails.rfl :
+                _ ⊢ mprotectV4.pre [.int .w64 base, .int .w64 4096#64, .int .w64 0#64])) ?_
+            apply wpOps_call_eq mprotectV4 [.int .w64 base, .int .w64 4096#64, .int .w64 0#64]
+              rfl (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))))
+            intro retMprot
+            dsimp only [mprotectV4]
+            have hpg4096 : Arm64.pageAlignUp (4096#64 : BitVec 64).toNat = 4096 := by decide
+            rw [hpg4096]
+            refine Entails.trans (by sep_perm : _ ⊢ ⌜retMprot = [.int .w64 0#64]⌝ ∗ _) ?_
+            refine pure_sepConj_elim_left fun hRetMprot => ?_
+            subst hRetMprot
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            apply wpOps_pure_eq (.bool false) rfl
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_condBr_false [.int .w64 4096#64, .int .w64 base, .int .w64 stackSz] rfl rfl
+            -- Block 6
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[6]!) (hBlk := rfl)
+            apply wpOps_pure_eq (.int .w64 (base + 4096#64)) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 8#64)) rfl
+            apply wpOps_pure_eq (.int .w64 0#64) rfl
+            apply wpOps_pure_eq (.int .w32 0#32) rfl
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (ptsTo (ab 0 + 8#64) .full [2#8] ∗ ptsTo (ab 0 + 8#64 + 1#64) .full [0#8, 0#8, 0#8]) ∗ _) ?_
+            rw [← split_leBytes32_2 (ab 0 + 8#64)]
+            apply wpOps_store_full_eq (ab 0 + 8#64) (leBytes32 2#32) (leBytes32 0#32)
+              rfl (by decide) (encodeLE_w32 0#32)
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            refine Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0) .full (leBytes64 0#64) ∗ _) ?_
+            apply wpOps_store_full_eq (ab 0) (leBytes64 0#64) (leBytes64 (base + 4096#64))
+              rfl (by decide) (encodeLE_w64 (base + 4096#64))
+            apply wpOps_pure_eq (.int .w64 (ab 0 + 16#64)) rfl
+            refine Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0 + 16#64) .full (leBytes64 0#64) ∗ _) ?_
+            apply wpOps_store_full_eq (ab 0 + 16#64) (leBytes64 0#64) (leBytes64 stackSz)
+              rfl (by decide) (encodeLE_w64 stackSz)
+            -- Call 4: sigaltstack(ab 0, 0)
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (sigAltStackOwn {} ∗
+                 (ptsTo (ab 0) .full (leBytes64 (base + 4096#64)) ∗
+                  ptsTo (ab 0 + 8#64) .full (leBytes32 0#32) ∗
+                  ptsTo (ab 0 + 12#64) .full [0#8, 0#8, 0#8, 0#8] ∗
+                  ptsTo (ab 0 + 16#64) .full (leBytes64 stackSz))) ∗ _) ?_
+            rw [merge_install_uss (ab 0) (base + 4096#64) stackSz]
+            refine Entails.trans (sepConj_mono_left _ (by
+              dsimp only [sasSetV4]
+              exact pure_sepConj_intro_left ⟨hAb0Ne, hAb0Nw, rfl, hsz_lo⟩ Entails.rfl :
+                _ ⊢ (sasSetV4 (base + 4096#64)).pre [.int .w64 (ab 0), .int .w64 0#64])) ?_
+            apply wpOps_call_eq (sasSetV4 (base + 4096#64)) [.int .w64 (ab 0), .int .w64 0#64]
+              rfl (Or.inr (Or.inl ⟨base + 4096#64, rfl, rfl, rfl⟩))
+            intro retSasS
+            dsimp only [sasSetV4]
+            refine Entails.trans (by sep_perm : _ ⊢ ⌜retSasS = [.int .w64 0#64]⌝ ∗ _) ?_
+            refine pure_sepConj_elim_left fun hRetSasS => ?_
+            subst hRetSasS
+            rw [← merge_install_uss (ab 0) (base + 4096#64) stackSz]
+            apply wpOps_pure_eq (.int .w64 (ab 0)) (by
+              change Val.int .w64 (ab 0 + 0#64) = Val.int .w64 (ab 0); rw [BitVec.add_zero])
+            refine Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0) .full (leBytes64 (base + 4096#64)) ∗ _) ?_
+            apply wpOps_load_eq (ab 0) .full (leBytes64 (base + 4096#64)) (.int .w64 (base + 4096#64))
+              rfl rfl (decodeLE_w64 (base + 4096#64))
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_br_eq [.int .w64 (base + 4096#64)] rfl
+            -- Block 7
+            apply wpBlockTerm_step_erased (blk := makeHandlerMain_l2.blocks[7]!) (hBlk := rfl)
+            apply wpOps_nil_erased (A := arm64V4Arch)
+            apply wpTerm_ret_eq [.int .w64 (base + 4096#64)] rfl
+            -- Convert stack alloca back to ptsToUninit (ab 0) 24 via |==>
+            refine Entails.trans (by
+              sep_perm : _ ⊢
+                (ptsTo (ab 0) .full (leBytes64 (base + 4096#64)) ∗
+                 ptsTo (ab 0 + 8#64) .full (leBytes32 0#32) ∗
+                 ptsTo (ab 0 + 12#64) .full [0#8, 0#8, 0#8, 0#8] ∗
+                 ptsTo (ab 0 + 16#64) .full (leBytes64 stackSz)) ∗ _) ?_
+            rw [merge_install_uss (ab 0) (base + 4096#64) stackSz]
+            have hUninit24 : ptsTo (ab 0) .full
+                (leBytes64 (base + 4096#64) ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz) ⊢
+                |==> ptsToUninit (ab 0) 24 := by
+              have hlen : (leBytes64 (base + 4096#64) ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz).length = 24 := by
+                simp [leBytes64, leBytes32]
+              simpa only [hlen] using ptsTo_uninit_of_full (ab 0)
+                (leBytes64 (base + 4096#64) ++ leBytes32 0#32 ++ [0#8, 0#8, 0#8, 0#8] ++ leBytes64 stackSz)
+            refine Entails.trans (sepConj_mono_left _ hUninit24) (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
+            refine sepConj_mono (pure_sepConj_intro_left hAb0Nw (by rw [← split_uninit24_three]; sep_perm)) ?_
+            refine Entails.trans ?_ (sepExists_intro _ base)
+            exact pure_sepConj_intro_left ⟨rfl, hbase_add_ne0, hbase_min, hbase_pg, hbase_lim⟩ (by sep_cancel)
+  refine AbiCallOk.conseq (Nat.le_refl 208) (fun rb => ?_) (fun rb rb' => ?_) hBase
+  · dsimp only [makeHandlerMainSpecAt, V4CallSpec.toAbiSpec, v4Spec]
+    rw [show readCallConvArgs cc1_1 rb = [.int .w64 rb.x0] from rfl]
+    exact Entails.rfl
+  · dsimp only [makeHandlerMainSpecAt, V4CallSpec.toAbiSpec, v4Spec]
+    rw [show readCallConvRets cc1_1 rb' = [.int .w64 rb'.x0] from rfl]
+    refine sepExists_mono fun base => ?_
+    refine pure_sepConj_elim_left fun ⟨hr, hne, hmin, hpg, hlim⟩ => ?_
+    have hr0 : rb'.x0 = base + 4096#64 := by injection hr with h1 _; injection h1
+    exact pure_sepConj_intro_left ⟨hr0, hr0 ▸ hne, hmin, hpg, hlim⟩ Entails.rfl
 
 /-- Parameterized `CodeAtom` proof of `make_handler` (`main_thread = true`) at `.gib64`. -/
 theorem make_handler_main_ok_of_deps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

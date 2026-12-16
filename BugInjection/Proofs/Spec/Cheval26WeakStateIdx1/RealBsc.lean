@@ -30,7 +30,6 @@ public section
 
 set_option autoImplicit false
 set_option maxRecDepth 200000
-set_option maxHeartbeats 800000
 
 namespace Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.RealBsc
 
@@ -169,39 +168,33 @@ theorem not_readCollisionCliClassical_of_real_recv
         ¬ StepReadsBobStartMismatch interp r S g tr_ss ev.input mh)) :
     ¬ ReadCollisionCliClassical interp r S g ss evs := by
   rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, hevs, hss, ⟨peer, hcmd⟩, hexit, hme₁, hscol⟩
+  have splitParty : m.cls = StepClass.party →
+      ∃ v initIds, ExplainsClassical interp r S g ss₁ vis₁ evs₁ ∧
+        RunMatches interp r S g (runTrace r ss₁) m ev v initIds := fun hm_cls => by
+    obtain ⟨hsub, v, initIds, hrm⟩ := matchesEventsClassical_split_party_sub evs₁ hme₁ hm_cls hexit
+      (by rw [← hss, ← hevs]; exact hex.2.2.2)
+    exact ⟨v, initIds, ⟨hex.1, ⟨fun ve hve => hex.2.1.1 ve (hsub ve hve), hex.2.1.2.1,
+      fun ve hve => hex.2.1.2.2 ve (hsub ve hve)⟩,
+      modelRunWF_of_append_local (hss ▸ hex.2.2.1), hme₁⟩, hrm⟩
   cases hm_eq : m with
   | bobStart b a kh regA mh pq spqr =>
-    have hm_cls : m.cls = StepClass.party := by rw [hm_eq]; rfl
-    have hme' : MatchesEventsClassical interp r S g (setupTrace r)
-        (ss₁ ++ m :: ss₂) (evs₁ ++ .run ev :: evs₂) vis := by
-      rw [← hss, ← hevs]; exact hex.2.2.2
-    obtain ⟨hsub, v, initIds, hrm⟩ := matchesEventsClassical_split_party_sub evs₁ hme₁ hm_cls hexit hme'
+    obtain ⟨_, _, hex₁, hrm⟩ := splitParty (by rw [hm_eq]; rfl)
     rw [hm_eq] at hrm hscol
-    have hex₁ : ExplainsClassical interp r S g ss₁ vis₁ evs₁ :=
-      ⟨hex.1,
-       ⟨fun ve hve => hex.2.1.1 ve (hsub ve hve), hex.2.1.2.1,
-        fun ve hve => hex.2.1.2.2 ve (hsub ve hve)⟩,
-       modelRunWF_of_append_local (hss ▸ hex.2.2.1), hme₁⟩
     obtain ⟨w_bob⟩ := bobStartOk_of_runMatches_recv hcmd hrm
     exact (hrecv evs₁ ev evs₂ out peer hevs hcmd hexit).2
       ss₁ vis₁ (runTrace r ss₁) b a kh regA mh pq spqr hex₁ rfl w_bob hscol
   | messageDecrypt _ _ msgIdx _ _ | messageDecryptSkipped _ _ msgIdx _ _ _ =>
-    have hm_cls : m.cls = StepClass.party := by rw [hm_eq]; rfl
-    have hme' : MatchesEventsClassical interp r S g (setupTrace r)
-        (ss₁ ++ m :: ss₂) (evs₁ ++ .run ev :: evs₂) vis := by
-      rw [← hss, ← hevs]; exact hex.2.2.2
-    obtain ⟨hsub, v, _, hrm⟩ := matchesEventsClassical_split_party_sub evs₁ hme₁ hm_cls hexit hme'
+    obtain ⟨_, _, hex₁, hrm⟩ := splitParty (by rw [hm_eq]; rfl)
     rw [hm_eq] at hrm
-    have hex₁ : ExplainsClassical interp r S g ss₁ vis₁ evs₁ :=
-      ⟨hex.1,
-       ⟨fun ve hve => hex.2.1.1 ve (hsub ve hve), hex.2.1.2.1,
-        fun ve hve => hex.2.1.2.2 ve (hsub ve hve)⟩,
-       modelRunWF_of_append_local (hss ▸ hex.2.2.1), hme₁⟩
     obtain ⟨p, hp, hnkb⟩ := (hrecv evs₁ ev evs₂ out peer hevs hcmd hexit).1
     obtain ⟨_, _, _, _, _, _, _, _, hpf_all⟩ := hrm.2.2.2.2.2.2.2
     obtain ⟨ek, hek, heq⟩ := hpf_all p hp
     exact hnkb ss₁ vis₁ hex₁ ⟨ek, hek, heq.symm⟩
   | _ => rw [hm_eq] at hscol; exact hscol
+
+private theorem step_runSteps_le (s : Step) (pre : List Step) (tr : ExecTrace) :
+    tr ≤ runSteps pre (s.next tr) :=
+  DY.Trace.le_trans _ _ _ (step_le_next_local s tr) (runSteps_le_local pre _)
 
 theorem matchesEventsClassical_take8_sendTerms_gen {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step}
@@ -282,19 +275,14 @@ theorem matchesEventsClassical_take16_sendTerms_gen {interp : ExternInterpretati
     simp only [tr_s₅, tr_s₄, tr_s₃, tr_s₂, tr_s₁, runSteps_append_local, runSteps]
   have hle₅ : tr_s₅ ≤ runTrace r (pre₀ ++ s₀ :: (pre₁ ++ s₁ :: (pre₂ ++ s₂ ::
       (pre₃ ++ s₃ :: (pre₄ ++ s₄ :: (pre₅ ++ s₅ :: ss₆)))))) := by
-    rw [htr_eq]; exact DY.Trace.le_trans _ _ _ (step_le_next_local s₅ _) (runSteps_le_local ss₆ _)
-  have hle₄ : tr_s₄ ≤ tr_s₅ := DY.Trace.le_trans _ _ _ (step_le_next_local s₄ _) (runSteps_le_local pre₅ _)
-  have hle₃ : tr_s₃ ≤ tr_s₄ := DY.Trace.le_trans _ _ _ (step_le_next_local s₃ _) (runSteps_le_local pre₄ _)
-  have hle₂ : tr_s₂ ≤ tr_s₃ := DY.Trace.le_trans _ _ _ (step_le_next_local s₂ _) (runSteps_le_local pre₃ _)
-  have hle₁ : tr_s₁ ≤ tr_s₂ := DY.Trace.le_trans _ _ _ (step_le_next_local s₁ _) (runSteps_le_local pre₂ _)
+    rw [htr_eq]; exact step_runSteps_le s₅ ss₆ tr_s₅
   have hle₂_tot : tr_s₂ ≤ runTrace r (pre₀ ++ s₀ :: (pre₁ ++ s₁ :: (pre₂ ++ s₂ ::
       (pre₃ ++ s₃ :: (pre₄ ++ s₄ :: (pre₅ ++ s₅ :: ss₆)))))) :=
-    DY.Trace.le_trans _ _ _ hle₂ (DY.Trace.le_trans _ _ _ hle₃ (DY.Trace.le_trans _ _ _ hle₄ hle₅))
-  have hle₁_tot : tr_s₁ ≤ runTrace r (pre₀ ++ s₀ :: (pre₁ ++ s₁ :: (pre₂ ++ s₂ ::
-      (pre₃ ++ s₃ :: (pre₄ ++ s₄ :: (pre₅ ++ s₅ :: ss₆)))))) :=
-    DY.Trace.le_trans _ _ _ hle₁ hle₂_tot
+    DY.Trace.le_trans _ _ _ (step_runSteps_le s₂ pre₃ tr_s₂)
+      (DY.Trace.le_trans _ _ _ (step_runSteps_le s₃ pre₄ tr_s₃)
+        (DY.Trace.le_trans _ _ _ (step_runSteps_le s₄ pre₅ tr_s₄) hle₅))
   refine ⟨tr_s₁, idx₁, ek₁, ct₁, m₁, tr_s₂, idx₂, ek₂, ct₂, m₂, tr_s₅, idx₅, ek₅, ct₅, m₅,
-    hle₁_tot, hppk₁, hle₂_tot, hppk₂, hle₅, hppk₅, ?_⟩
+    DY.Trace.le_trans _ _ _ (step_runSteps_le s₁ pre₂ tr_s₁) hle₂_tot, hppk₁, hle₂_tot, hppk₂, hle₅, hppk₅, ?_⟩
   simp only [List.append_nil, List.filter_append, hv₀, hv₁, hv₂, hv₃, hv₄, hv₅]; rfl
 
 open Symbolic.BugInjection.Proofs.Common443.WsIdx1Prefix40Enum
@@ -461,6 +449,181 @@ private theorem split40_no_leak_local {b1 b2 : List MachineEvent}
     · exact coinSplit_send_no_leak hc1 e he1
   · exact coinSplit_send_no_leak hc2 e he2
 
+private theorem encrypt2_swap_props {r : Records} {ms ms' : List Move}
+    (hsw : ∃ P₁ mid₂ post me s₁ cl₁ pq₁ s₂ cl₂ pq₂ w₁ w₂ w₁' w₂',
+      ms = P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: post ∧
+      ms' = P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂' :: post) :
+    runTraceMoves r ms' = runTraceMoves r ms ∧
+    honestSalts r ms' = honestSalts r ms ∧
+    plaintextTerms (runVis r ms') = plaintextTerms (runVis r ms) ∧
+    List.Forall₂ SendSwapRel
+      ((runVis r ms).filter (·.kind == .send)) ((runVis r ms').filter (·.kind == .send)) := by
+  obtain ⟨P₁, mid₂, post, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, w₁, w₂, w₁', w₂', rfl, rfl⟩ := hsw
+  have hA : ∀ u₁ u₂, P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post =
+      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post) := by
+    intros; simp only [List.append_assoc, List.cons_append]
+  refine ⟨by rw [runTraceMoves_encrypt_swap (w₁ := w₂), hA, runTraceMoves_encrypt_swap (w₁ := w₁), ← hA],
+    by rw [honestSalts_encrypt_swap (w₁ := w₂), hA, honestSalts_encrypt_swap (w₁ := w₁), ← hA],
+    by rw [plaintextTerms_runVis_encrypt_swap (w₁ := w₂), hA, plaintextTerms_runVis_encrypt_swap (w₁ := w₁), ← hA],
+    forall₂_sendSwapRel_trans ?_ (runVis_filter_send_encrypt_swap (w₁ := w₂) (w₂ := w₂'))⟩
+  rw [hA w₁ w₂, hA w₁' w₂]; exact runVis_filter_send_encrypt_swap (w₁ := w₁) (w₂ := w₁')
+
+private theorem encrypt3_swap_props {r : Records} {ms ms' : List Move}
+    (hsw : ∃ P₁ mid₂ P₂ post₅ me s₁ cl₁ pq₁ s₂ cl₂ pq₂ s₅ cl₅ pq₅ w₁ w₂ w₅ w₁' w₂' w₅',
+      ms = P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅ :: post₅ ∧
+      ms' = P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂' :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅' :: post₅) :
+    runTraceMoves r ms' = runTraceMoves r ms ∧
+    honestSalts r ms' = honestSalts r ms ∧
+    plaintextTerms (runVis r ms') = plaintextTerms (runVis r ms) ∧
+    List.Forall₂ SendSwapRel
+      ((runVis r ms).filter (·.kind == .send)) ((runVis r ms').filter (·.kind == .send)) := by
+  obtain ⟨P₁, mid₂, P₂, post₅, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, s₅, cl₅, pq₅,
+    w₁, w₂, w₅, w₁', w₂', w₅', rfl, rfl⟩ := hsw
+  have hA₁ : ∀ u₁ u₂ u₅, P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
+      .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
+      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by intros; simp only [List.append_assoc, List.cons_append]
+  have hA₂ : ∀ u₁ u₂ u₅, P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
+      .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
+      (P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂) ++ .encrypt me s₂ cl₂ pq₂ u₂ ::
+        (P₂ ++ .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by intros; simp only [List.append_assoc, List.cons_append]
+  have h12 : List.Forall₂ SendSwapRel
+      ((runVis r (P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)).filter (·.kind == .send))
+      ((runVis r (P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)).filter (·.kind == .send)) := by
+    rw [hA₁ w₁ w₂ w₅, hA₁ w₁' w₂ w₅]; exact runVis_filter_send_encrypt_swap (w₁ := w₁) (w₂ := w₁')
+  have h23 : List.Forall₂ SendSwapRel
+      ((runVis r (P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)).filter (·.kind == .send))
+      ((runVis r (P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂' :: P₂ ++
+        .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)).filter (·.kind == .send)) := by
+    rw [hA₂ w₁' w₂ w₅, hA₂ w₁' w₂' w₅]; exact runVis_filter_send_encrypt_swap (w₁ := w₂) (w₂ := w₂')
+  exact ⟨by rw [runTraceMoves_encrypt_swap (w₁ := w₅), hA₂, runTraceMoves_encrypt_swap (w₁ := w₂),
+              ← hA₂, hA₁, runTraceMoves_encrypt_swap (w₁ := w₁), ← hA₁],
+    by rw [honestSalts_encrypt_swap (w₁ := w₅), hA₂, honestSalts_encrypt_swap (w₁ := w₂),
+        ← hA₂, hA₁, honestSalts_encrypt_swap (w₁ := w₁), ← hA₁],
+    by rw [plaintextTerms_runVis_encrypt_swap (w₁ := w₅), hA₂, plaintextTerms_runVis_encrypt_swap (w₁ := w₂),
+        ← hA₂, hA₁, plaintextTerms_runVis_encrypt_swap (w₁ := w₁), ← hA₁],
+    forall₂_sendSwapRel_trans (forall₂_sendSwapRel_trans h12 h23)
+      (runVis_filter_send_encrypt_swap (w₁ := w₅) (w₂ := w₅'))⟩
+
+private theorem decomp81_pin_real {interp : ExternInterpretation} {W : CliHooks}
+    {r : Records} {S : Sem} {g : Ghost} {ms' : List Move}
+    {tr₁ tr₂ tr₃ tr₄ tr₅ : ExecTrace} {cl₁ cl₂ cl₅ : Nat}
+    {b1 b2 b5 : List MachineEvent}
+    (hfit : CliSetupMatchesRealPinned Witnesses.Cheval26WeakStateIdx1Cli.setup (interp, W) r)
+    (hnb' : CompSetupSecrecy.NoBrk r ms')
+    (hrf : RoleFaithful r Witnesses.Cheval26WeakStateIdx1.who ms')
+    (hc1 : CoinSplit (seg 35 3) b1) (hc2 : CoinSplit WsIdx1CensusDefs.seg38SplitSrc b2)
+    (hc5 : CoinSplit (seg 78 3) b5)
+    (hmp' : Symbolic.Swarm.CREF.MatchedPrefix interp r S g ms'
+      (((((seg 0 35 ++ b1) ++ b2) ++ seg 40 3) ++ seg 43 35) ++ b5))
+    (hlinks : WsIdx1PrefDefs.Links81Own r ms' tr₁ tr₂ tr₃ tr₄ tr₅ cl₁ cl₂ cl₅) :
+    ∃ (pre₀ mid₁' mid₂' mid₃' mid₄' mid₅' post₅' : List Move)
+      (hb₁ hb₂ : DY.Libsignal.PQXDH.BundleHandles) (sh₁ sh₂ s₁' s₂' s₅' : Nat)
+      (m₃ : Move) (tr_bob : ExecTrace)
+      (b_bob a_bob : Participant) (kh_s : DY.Libsignal.PQXDH.BobKeyHandles)
+      (regIdxA : Nat) (mh_s : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx_s : Nat)
+      (spqrMsgIdx_s : UInt32) (sh_bob : Nat)
+      (w_bob_s : CompSetupSecrecy.BobStartOk tr_bob b_bob a_bob kh_s regIdxA mh_s pqIdx_s spqrMsgIdx_s),
+      let m₀ := Move.aliceStart r.alice r.bob 4 6 hb₁ sh₁
+      let m₁ := Move.encrypt r.alice s₁' cl₁ (tr₂.length + 2) (some (tr₁.length + 3, tr₁.length + 4))
+      let m₂ := Move.encrypt r.alice s₂' cl₂ (tr₃.length + 2) (some (tr₁.length + 3, tr₁.length + 4))
+      let m₄ := Move.aliceStart r.alice r.bob 4 6 hb₂ sh₂
+      let m₅ := Move.encrypt r.alice s₅' cl₅ (tr₅.length + 2) (some (tr₄.length + 3, tr₄.length + 4))
+      let o₁ := CompPrefixInvAlice.iniAliceOut tr₁ (setupSecret r 0) (setupPublic r 2)
+        (setupPublic r 4) (setupPublic r 6) none
+      let stA₁ := CompPrefixInvAlice.iniAliceStartState tr₁ r.bob o₁
+      let o₂ := CompPrefixInvAlice.iniAliceOut tr₄ (setupSecret r 0) (setupPublic r 2)
+        (setupPublic r 4) (setupPublic r 6) none
+      m₃ = Move.bobStart b_bob a_bob kh_s regIdxA mh_s pqIdx_s spqrMsgIdx_s sh_bob ∧
+      ms' = pre₀ ++ m₀ :: mid₁' ++ m₁ :: mid₂' ++ m₂ :: mid₃' ++ m₃ :: mid₄' ++
+        m₄ :: mid₅' ++ m₅ :: post₅' ∧
+      tr₁ = (runMoves pre₀ (setupTrace r)).1 ∧
+      tr₂ = (runMoves mid₁' (m₀.next tr₁)).1 ∧
+      tr₃ = (runMoves mid₂' (m₁.next tr₂)).1 ∧
+      tr_bob = (runMoves mid₃' (m₂.next tr₃)).1 ∧
+      tr₄ = (runMoves mid₄' (m₃.next tr_bob)).1 ∧
+      tr₅ = (runMoves mid₅' (m₄.next tr₄)).1 ∧
+      MovesFrom InvisibleNoEffect (setupTrace r) pre₀ ∧
+      MovesFrom InvisibleNoEffect (m₀.next tr₁) mid₁' ∧
+      MovesFrom InvisibleNoEffect (m₁.next tr₂) mid₂' ∧
+      MovesFrom InvisibleNoEffect (m₂.next tr₃) mid₃' ∧
+      MovesFrom InvisibleNoEffect (m₃.next tr_bob) mid₄' ∧
+      MovesFrom InvisibleNoEffect (m₄.next tr₄) mid₅' ∧
+      MovesFrom InvisibleNoEffect (m₅.next tr₅) post₅' ∧
+      m₀.next tr₁ = CompPrefixInvAlice.iniAliceStartTr tr₁ r.alice r.bob o₁ ∧
+      m₁.next tr₂ = CompPrefixInvEnc.encNextTr tr₂ r.alice s₁' stA₁ cl₁ (tr₂.length + 2) ∧
+      m₂.next tr₃ = CompPrefixInvEnc.encNextTr tr₃ r.alice s₂'
+        (CompPrefixInvEnc.encSt tr₂ stA₁ cl₁) cl₂ (tr₃.length + 2) ∧
+      m₃.next tr_bob = PtPrefixInv78a.bobStartTr tr_bob b_bob a_bob w_bob_s ∧
+      m₄.next tr₄ = CompPrefixInvAlice.iniAliceStartTr tr₄ r.alice r.bob o₂ ∧
+      m₅.next tr₅ = CompPrefixInvEnc.encNextTr tr₅ r.alice s₅'
+        (CompPrefixInvAlice.iniAliceStartState tr₄ r.bob o₂) cl₅ (tr₅.length + 2) := by
+  obtain ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅',
+    hb₀, hb₄, sh₀, sh₄, cl₁', e₁, c₁, cl₂', e₂, c₂, cl₅', e₅, c₅,
+    b_bob, a_bob, kh_s, regIdxA, mh_s, pqIdx_s, spqrMsgIdx_s, sh_bob,
+    tr₁', tr₂', tr₃', tr_bob, tr₄', tr₅', w_bob_s, _, _, _, _,
+    htr₁', -, -, htr₂', htr₃', htr_bob, htr₄', -, -, htr₅',
+    hms'_decomp, -, -, -, hm₃', -, -, hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅', -⟩ :=
+    decomp81_full_real hfit hnb' hrf hc1 hc2 hc5 hmp'
+  let m₀ := Move.aliceStart r.alice r.bob 4 6 hb₀ sh₀
+  let m₁ := Move.encrypt r.alice (tr₁'.length + 8) cl₁' (tr₂'.length + 2) (some (e₁, c₁))
+  let m₂ := Move.encrypt r.alice (tr₂'.length + 5) cl₂' (tr₃'.length + 2) (some (e₂, c₂))
+  let m₃ := Move.bobStart b_bob a_bob kh_s regIdxA mh_s pqIdx_s spqrMsgIdx_s sh_bob
+  let m₄ := Move.aliceStart r.alice r.bob 4 6 hb₄ sh₄
+  let m₅ := Move.encrypt r.alice (tr₄'.length + 8) cl₅' (tr₅'.length + 2) (some (e₅, c₅))
+  have hmid₁_p : MovesFrom InvisibleNoEffect (m₀.next (runMoves pre₀ (setupTrace r)).1) mid₁' := by
+    rw [← htr₁']; exact hmid₁'
+  have hmid₂_p : MovesFrom InvisibleNoEffect
+      (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1) mid₂' := by
+    rw [← htr₁', ← htr₂']; exact hmid₂'
+  have hmid₃_p : MovesFrom InvisibleNoEffect
+      (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)
+      mid₃' := by rw [← htr₁', ← htr₂', ← htr₃']; exact hmid₃'
+  have hmid₄_p : MovesFrom InvisibleNoEffect
+      (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁'
+        (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1) mid₄' := by
+    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob]; exact hmid₄'
+  have hmid₅_p : MovesFrom InvisibleNoEffect
+      (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next
+        (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1) mid₅' := by
+    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob, ← htr₄']; exact hmid₅'
+  have hpost₅_p : MovesFrom InvisibleNoEffect
+      (m₅.next (runMoves mid₅' (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next
+        (runMoves mid₂' (m₁.next (runMoves mid₁'
+          (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1)).1) post₅' := by
+    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob, ← htr₄', ← htr₅']; exact hpost₅'
+  obtain ⟨hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', hm₀_eq, hm₁_eq, hm₂_eq, hm₄_eq, hm₅_eq,
+    htr₁, htr₂, htr₃, htr₄, htr₅, hm₀, hm₁', hm₂', hm₄, hm₅'⟩ :=
+    WsIdx1Prefix81Enum.decomp81_links_pin (m₀ := m₀) (m₁ := m₁) (m₂ := m₂) (m₃ := m₃) (m₄ := m₄)
+      (m₅ := m₅) hms'_decomp hpre₀ hmid₁_p hmid₂_p hmid₃_p hmid₄_p hmid₅_p hpost₅_p
+      (fun _ _ _ _ _ _ h => by dsimp only [m₃] at h; cases h)
+      (fun _ _ _ _ _ h => by dsimp only [m₃] at h; cases h) hlinks
+  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at hm₀_eq hm₁_eq hm₂_eq hm₄_eq hm₅_eq
+  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at htr₂ htr₃ htr₄ htr₅ hm₀ hm₁' hm₂' hm₄ hm₅'
+  have htr₁_eq : tr₁' = tr₁ := htr₁'.trans htr₁.symm
+  rw [htr₁_eq] at htr₂' htr₃' htr₃ hmid₁' hmid₂' hm₁_eq hm₁' hms'_decomp
+  have htr₂_eq : tr₂' = tr₂ := htr₂'.trans htr₂.symm
+  rw [htr₂_eq] at htr₃' htr₃ htr_bob htr₄ hmid₂' hmid₃' hm₁_eq hm₁' hm₂_eq hm₂' hms'_decomp
+  have htr₃_eq : tr₃' = tr₃ := htr₃'.trans htr₃.symm
+  rw [htr₃_eq] at htr_bob htr₄ hmid₃' hm₂_eq hm₂' hms'_decomp; rw [← htr_bob] at htr₄
+  have htr₄_eq : tr₄' = tr₄ := htr₄'.trans htr₄.symm
+  rw [htr₄_eq] at htr₅' hmid₅' hpost₅' hm₅_eq hm₅' hms'_decomp
+  have htr₅_eq : tr₅' = tr₅ := htr₅'.trans htr₅.symm
+  rw [htr₅_eq] at hpost₅' hm₅_eq hm₅' hms'_decomp
+  rw [hm₀_eq] at hmid₁' htr₂ hm₀; rw [hm₁_eq] at hmid₂' htr₃ hm₁'
+  rw [hm₂_eq] at hmid₃' htr_bob hm₂'; rw [hm₄_eq] at hmid₅' htr₅ hm₄
+  rw [hm₅_eq] at hpost₅' hm₅'
+  exact ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅', hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', m₃,
+    tr_bob, b_bob, a_bob, kh_s, regIdxA, mh_s, pqIdx_s, spqrMsgIdx_s, sh_bob, w_bob_s, rfl,
+    by dsimp only [m₃]; rw [← hm₀_eq, ← hm₁_eq, ← hm₂_eq, ← hm₄_eq, ← hm₅_eq]; exact hms'_decomp,
+    htr₁, htr₂, htr₃, htr_bob, htr₄, htr₅, hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅',
+    hm₀, hm₁', hm₂', hm₃', hm₄, hm₅'⟩
+
 /-! ## 2. Prefix `KnownBaseKeyOn`, `StepReadsBobStartMismatch`, & `ReadCollisionCliClassical` -/
 
 theorem not_readCollisionCliClassical_sub_take3_gen {interp : ExternInterpretation}
@@ -503,16 +666,11 @@ theorem not_bobStartMismatch_take3_real {interp : ExternInterpretation} {W : Cli
   obtain ⟨b1, b2, hc1, hc2, rfl⟩ := explainsCli_take8_cut_real hfit hex_cli
   obtain ⟨p40_c, hp40_c⟩ : ∃ p, parsePreKeyWire WsIdx1CensusDefs.wire3Idx1Bytes = some p := by
     rw [WsIdx1Decomp40.census_wire3_eq]; exact wireAt40_parses
-  obtain ⟨ms', tr₁, tr₂, tr₃, cl₁, cl₂, hex',
-    ⟨P₁, mid₂, post, me, s₁, pq₁, s₂, pq₂, w₁, w₂, w₁', w₂', hms_eq, hms'_eq⟩, w40⟩ :=
+  obtain ⟨ms', tr₁, tr₂, tr₃, cl₁, cl₂, hex', hsw, w40⟩ :=
     split40_real hfit hnb hc1 hc2 ⟨hex_cli.2.1, hex_cli.2.2.1.1⟩ hp40_c
-  have hA : ∀ (u₁ u₂ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post =
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have htr_ms' : runTraceMoves r ms' = runTraceMoves r ms := by
-    rw [hms'_eq, runTraceMoves_encrypt_swap (w₁ := w₂), hA,
-        runTraceMoves_encrypt_swap (w₁ := w₁), ← hA, ← hms_eq]
+  obtain ⟨htr_ms', _⟩ := encrypt2_swap_props (r := r)
+    (by obtain ⟨P₁, mid₂, post, me, s₁, pq₁, s₂, pq₂, w₁, w₂, w₁', w₂', h1, h2⟩ := hsw
+        exact ⟨P₁, mid₂, post, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, w₁, w₂, w₁', w₂', h1, h2⟩)
   have htr' : runTraceMoves r ms' = tr_ss := htr_ms'.trans (htr.trans htr_ss)
   have hnb' : CompSetupSecrecy.NoBrk r ms' := CompSetupSecrecy.noBrk_of_eq htr_ms' hnb
   have hmp' := Symbolic.Swarm.CREF.MatchedPrefix.of_composed hex'.1
@@ -608,25 +766,11 @@ theorem not_bobStartMismatch_take6_real {interp : ExternInterpretation} {W : Cli
   obtain ⟨p81_c, hp81_c⟩ : ∃ p, parsePreKeyWire WsIdx1CensusDefs.wire6Idx1Bytes = some p := by
     rw [WsIdx1Decomp81Aux.census_wire6_eq]; exact wireAt81_parses
   obtain ⟨ms', tr₁, tr₂, tr₃, tr_bob_s, tr₄, tr₅, cl₁, cl₂, cl₅, spqrMsgIdx₂, spqr₂',
-    hex', ⟨P₁, mid₂, P₂, post₅, me, s₁, pq₁, s₂, pq₂, s₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅',
-      hms_eq, hms'_eq⟩, w81⟩ :=
+    hex', hsw, w81⟩ :=
     split81_real hfit hnb hc1 hc2 hc5 ⟨hex_cli.2.1, hex_cli.2.2.1.1⟩ hp81_c
-  have hA₁ : ∀ (u₁ u₂ u₅ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
-        .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ ::
-        (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++ .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have hA₂ : ∀ (u₁ u₂ u₅ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
-        .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
-      (P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂) ++ .encrypt me s₂ cl₂ pq₂ u₂ ::
-        (P₂ ++ .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have htr_ms' : runTraceMoves r ms' = runTraceMoves r ms := by
-    rw [hms'_eq, runTraceMoves_encrypt_swap (w₁ := w₅), hA₂,
-        runTraceMoves_encrypt_swap (w₁ := w₂), ← hA₂, hA₁,
-        runTraceMoves_encrypt_swap (w₁ := w₁), ← hA₁, ← hms_eq]
+  obtain ⟨htr_ms', _⟩ := encrypt3_swap_props (r := r)
+    (by obtain ⟨P₁, mid₂, P₂, post₅, me, s₁, pq₁, s₂, pq₂, s₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅', h1, h2⟩ := hsw
+        exact ⟨P₁, mid₂, P₂, post₅, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, s₅, cl₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅', h1, h2⟩)
   have htr' : runTraceMoves r ms' = tr_ss := htr_ms'.trans (htr.trans htr_ss)
   have hnb' : CompSetupSecrecy.NoBrk r ms' := CompSetupSecrecy.noBrk_of_eq htr_ms' hnb
   have hmp' := Symbolic.Swarm.CREF.MatchedPrefix.of_composed hex'.1
@@ -635,68 +779,11 @@ theorem not_bobStartMismatch_take6_real {interp : ExternInterpretation} {W : Cli
   subst htr'
   obtain ⟨_, _, _, _, _, _, _, _, _, hAlice, _⟩ :=
     w_bob.aliceMatch_and_ek_dhPk_of_no_leak hNe hmp'.2.1.2.1 hmp'.2.1.2.2.1.1 hnoleak' hnb'
-  obtain ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅',
-    hb₀, hb₄, sh₀, sh₄, cl₁', e₁, c₁, cl₂', e₂, c₂, cl₅', e₅, c₅,
-    b_bob, a_bob, kh_s, regIdxA, mh_s, pqIdx_s, spqrMsgIdx_s, sh_bob,
-    tr₁', tr₂', tr₃', tr_bob', tr₄', tr₅', w_bob_s, _, _, _, _,
-    htr₁', -, -, htr₂', htr₃', htr_bob', htr₄', -, -, htr₅',
-    hms'_decomp, -, -, -, hm₃', -, -, hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅', -⟩ :=
-    decomp81_full_real hfit hnb' hex'.1.2.2.1 hc1 hc2 hc5 hmp'
-  let m₀ := Move.aliceStart r.alice r.bob 4 6 hb₀ sh₀
-  let m₁ := Move.encrypt r.alice (tr₁'.length + 8) cl₁' (tr₂'.length + 2) (some (e₁, c₁))
-  let m₂ := Move.encrypt r.alice (tr₂'.length + 5) cl₂' (tr₃'.length + 2) (some (e₂, c₂))
-  let m₃ := Move.bobStart b_bob a_bob kh_s regIdxA mh_s pqIdx_s spqrMsgIdx_s sh_bob
-  let m₄ := Move.aliceStart r.alice r.bob 4 6 hb₄ sh₄
-  let m₅ := Move.encrypt r.alice (tr₄'.length + 8) cl₅' (tr₅'.length + 2) (some (e₅, c₅))
-  have hmid₁_p : MovesFrom InvisibleNoEffect (m₀.next (runMoves pre₀ (setupTrace r)).1) mid₁' := by
-    rw [← htr₁']; exact hmid₁'
-  have hmid₂_p : MovesFrom InvisibleNoEffect
-      (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1) mid₂' := by
-    rw [← htr₁', ← htr₂']; exact hmid₂'
-  have hmid₃_p : MovesFrom InvisibleNoEffect
-      (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)
-      mid₃' := by
-    rw [← htr₁', ← htr₂', ← htr₃']; exact hmid₃'
-  have hmid₄_p : MovesFrom InvisibleNoEffect
-      (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁'
-        (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1) mid₄' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob']; exact hmid₄'
-  have hmid₅_p : MovesFrom InvisibleNoEffect
-      (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next
-        (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1) mid₅' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob', ← htr₄']; exact hmid₅'
-  have hpost₅_p : MovesFrom InvisibleNoEffect
-      (m₅.next (runMoves mid₅' (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next
-        (runMoves mid₂' (m₁.next (runMoves mid₁'
-          (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1)).1) post₅' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob', ← htr₄', ← htr₅']; exact hpost₅'
-  obtain ⟨hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', hm₀_eq, hm₁_eq, hm₂_eq, hm₄_eq, hm₅_eq,
-    htr₁, htr₂, htr₃, htr₄, htr₅, hm₀, hm₁', hm₂', hm₄, hm₅'⟩ :=
-    WsIdx1Prefix81Enum.decomp81_links_pin (m₀ := m₀) (m₁ := m₁) (m₂ := m₂) (m₃ := m₃) (m₄ := m₄)
-      (m₅ := m₅) hms'_decomp hpre₀ hmid₁_p hmid₂_p hmid₃_p hmid₄_p hmid₅_p hpost₅_p
-      (fun _ _ _ _ _ _ h => by dsimp only [m₃] at h; cases h)
-      (fun _ _ _ _ _ h => by dsimp only [m₃] at h; cases h) w81.links
-  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at hm₀_eq hm₁_eq hm₂_eq hm₄_eq hm₅_eq
-  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at htr₂ htr₃ htr₄ htr₅ hm₀ hm₁' hm₂' hm₄ hm₅'
-  have htr₁_eq : tr₁' = tr₁ := htr₁'.trans htr₁.symm
-  rw [htr₁_eq] at htr₂' htr₃' htr₃ hmid₁' hmid₂' hm₁_eq hm₁' hms'_decomp
-  have htr₂_eq : tr₂' = tr₂ := htr₂'.trans htr₂.symm
-  rw [htr₂_eq] at htr₃' htr₃ htr_bob' htr₄ hmid₂' hmid₃' hm₁_eq hm₁' hm₂_eq hm₂' hms'_decomp
-  have htr₃_eq : tr₃' = tr₃ := htr₃'.trans htr₃.symm
-  rw [htr₃_eq] at htr_bob' htr₄ hmid₃' hm₂_eq hm₂' hms'_decomp; rw [← htr_bob'] at htr₄
-  have htr₄_eq : tr₄' = tr₄ := htr₄'.trans htr₄.symm
-  rw [htr₄_eq] at htr₅' hmid₅' hpost₅' hm₅_eq hm₅' hms'_decomp
-  have htr₅_eq : tr₅' = tr₅ := htr₅'.trans htr₅.symm
-  rw [htr₅_eq] at hpost₅' hm₅_eq hm₅' hms'_decomp
-  rw [hm₀_eq] at hmid₁' htr₂ hm₀; rw [hm₁_eq] at hmid₂' htr₃ hm₁'
-  rw [hm₂_eq] at hmid₃' htr_bob' hm₂'; rw [hm₄_eq] at hmid₅' htr₅ hm₄
-  rw [hm₅_eq] at hpost₅' hm₅'
-  have hms'_pin : ms' = pre₀ ++ Move.aliceStart r.alice r.bob 4 6 hb₁ sh₁ :: mid₁' ++
-      Move.encrypt r.alice s₁' cl₁ (tr₂.length + 2) (some (tr₁.length + 3, tr₁.length + 4)) :: mid₂' ++
-      Move.encrypt r.alice s₂' cl₂ (tr₃.length + 2) (some (tr₁.length + 3, tr₁.length + 4)) :: mid₃' ++
-      m₃ :: mid₄' ++ Move.aliceStart r.alice r.bob 4 6 hb₂ sh₂ :: mid₅' ++
-      Move.encrypt r.alice s₅' cl₅ (tr₅.length + 2) (some (tr₄.length + 3, tr₄.length + 4)) :: post₅' := by
-    dsimp only [m₃]; rw [← hm₀_eq, ← hm₁_eq, ← hm₂_eq, ← hm₄_eq, ← hm₅_eq]; exact hms'_decomp
+  obtain ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅', hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', m₃,
+    tr_bob', _, _, _, _, _, _, _, _, _, hm₃_def, hms'_pin, htr₁, htr₂, htr₃, htr_bob', htr₄, htr₅,
+    hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅', hm₀, hm₁', hm₂', hm₃', hm₄, hm₅'⟩ :=
+    decomp81_pin_real hfit hnb' hex'.1.2.2.1 hc1 hc2 hc5 hmp' w81.links
+  subst hm₃_def
   have htr_pin : runTraceMoves r ms' = (runMoves post₅' ((Move.encrypt r.alice s₅' cl₅
       (tr₅.length + 2) (some (tr₄.length + 3, tr₄.length + 4))).next tr₅)).1 := by
     rw [hms'_pin, WsIdx1Prefix81Enum.runTrace_split81 htr₁ htr₂ htr₃ htr_bob' htr₄ htr₅]
@@ -750,27 +837,17 @@ theorem noBscCliAt_8_sub_real {interp : ExternInterpretation} {W : CliHooks}
   obtain ⟨b1, b2, hc1, hc2, rfl⟩ := explainsCli_take8_cut_real hfit hex_cli
   have hp_c : parsePreKeyWire WsIdx1CensusDefs.wire3Idx1Bytes = some p := by
     rwa [WsIdx1Decomp40.census_wire3_eq]
-  obtain ⟨ms', tr₁, tr₂, tr₃, cl₁, cl₂, hex',
-    ⟨P₁, mid₂, post, me, s₁, pq₁, s₂, pq₂, w₁, w₂, w₁', w₂', hms_eq, hms'_eq⟩, w40⟩ :=
+  obtain ⟨ms', tr₁, tr₂, tr₃, cl₁, cl₂, hex', hsw, w40⟩ :=
     split40_real hfit hnb hc1 hc2 ⟨hex_cli.2.1, hex_cli.2.2.1.1⟩ hp_c
-  have hA : ∀ (u₁ u₂ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post =
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: post) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have htr' : runTraceMoves r ms' = runTrace r ss := by
-    rw [hms'_eq, runTraceMoves_encrypt_swap (w₁ := w₂), hA,
-        runTraceMoves_encrypt_swap (w₁ := w₁), ← hA, ← hms_eq, htr]
-  have hsalts' : honestSalts r ms' = honestSaltsOf r ss := by
-    rw [hms'_eq, honestSalts_encrypt_swap (w₁ := w₂), hA,
-        honestSalts_encrypt_swap (w₁ := w₁), ← hA, ← hms_eq, hsalts]
-  have hpt' : plaintextTerms (runVis r ms') = plaintextTerms vis := by
-    rw [hms'_eq, plaintextTerms_runVis_encrypt_swap (w₁ := w₂), hA,
-        plaintextTerms_runVis_encrypt_swap (w₁ := w₁), ← hA, ← hms_eq, hpt]
+  obtain ⟨htr_ms', hsalts_ms', hpt_ms', hrel⟩ := encrypt2_swap_props (r := r)
+    (by obtain ⟨P₁, mid₂, post, me, s₁, pq₁, s₂, pq₂, w₁, w₂, w₁', w₂', h1, h2⟩ := hsw
+        exact ⟨P₁, mid₂, post, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, w₁, w₂, w₁', w₂', h1, h2⟩)
+  have htr' : runTraceMoves r ms' = runTrace r ss := htr_ms'.trans htr
   have hx : WsIdx1CensusDefs.x40Idx1 r tr₁ tr₂ tr₃ cl₁ cl₂ ∈
       preKeyRepresentations interp r S g ms' (wireAt 40) := by
     rw [← WsIdx1Decomp40.census_wire3_eq]; exact w40.rep
   have hmp' := Symbolic.Swarm.CREF.MatchedPrefix.of_composed hex'.1
-  refine ⟨ms', _, htr', hsalts', ?_, hpt', hx,
+  refine ⟨ms', _, htr', hsalts_ms'.trans hsalts, ?_, hpt_ms'.trans hpt, hx,
     noBsc_x40_real hfit hSpqr hmp'.1 hmp'.2.1.2.2.1.1 hmp'.2.1.2.1 hp w40⟩
   obtain ⟨pre₀, mid₁, mid₂', post', hb₁, sh₁, s₁', s₂', hms'_decomp,
     htr₁, htr₂, htr₃, hpre₀, hmid₁, hmid₂', hpost', hm₀, hm₁', hm₂'⟩ :=
@@ -787,11 +864,6 @@ theorem noBscCliAt_8_sub_real {interp : ExternInterpretation} {W : CliHooks}
     rw [hms'_decomp, WsIdx1Prefix40Enum.runVis_split40 hNe htr₁ htr₂ htr₃ hpre₀ hmid₁ hmid₂' hpost',
         List.filter_append, List.filter_append, filter_send_aliceStart_nil,
         filter_send_encrypt_encNextTr hm₁', filter_send_encrypt_encNextTr hm₂']; rfl
-  have hrel : List.Forall₂ SendSwapRel
-      ((runVis r ms).filter (·.kind == .send)) ((runVis r ms').filter (·.kind == .send)) := by
-    rw [hms_eq, hms'_eq]
-    refine forall₂_sendSwapRel_trans ?_ (runVis_filter_send_encrypt_swap (w₁ := w₂) (w₂ := w₂'))
-    rw [hA w₁ w₂, hA w₁' w₂]; exact runVis_filter_send_encrypt_swap (w₁ := w₁) (w₂ := w₁')
   obtain ⟨tr_s₁, idx₁, ek₁, ct₁, m₁, tr_s₂, idx₂, ek₂, ct₂, m₂,
     hle₁, hppk₁, hle₂, hppk₂, hvis_send⟩ :=
     matchesEventsClassical_take8_sendTerms_gen hex.2.2.2
@@ -847,103 +919,24 @@ theorem noBscCliAt_16_sub_real {interp : ExternInterpretation} {W : CliHooks}
   have hp_c : parsePreKeyWire WsIdx1CensusDefs.wire6Idx1Bytes = some p := by
     rwa [WsIdx1Decomp81Aux.census_wire6_eq]
   obtain ⟨ms', tr₁, tr₂, tr₃, tr_bob_s, tr₄, tr₅, cl₁, cl₂, cl₅, spqrMsgIdx₂, spqr₂',
-    hex', ⟨P₁, mid₂, P₂, post₅, me, s₁, pq₁, s₂, pq₂, s₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅',
-      hms_eq, hms'_eq⟩, w81⟩ :=
+    hex', hsw, w81⟩ :=
     split81_real hfit hnb hc1 hc2 hc5 ⟨hex_cli.2.1, hex_cli.2.2.1.1⟩ hp_c
-  have hA₁ : ∀ (u₁ u₂ u₅ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
-        .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ ::
-        (mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++ .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have hA₂ : ∀ (u₁ u₂ u₅ : Option (Nat × Nat)),
-      P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂ ++ .encrypt me s₂ cl₂ pq₂ u₂ :: P₂ ++
-        .encrypt me s₅ cl₅ pq₅ u₅ :: post₅ =
-      (P₁ ++ .encrypt me s₁ cl₁ pq₁ u₁ :: mid₂) ++ .encrypt me s₂ cl₂ pq₂ u₂ ::
-        (P₂ ++ .encrypt me s₅ cl₅ pq₅ u₅ :: post₅) := by
-    intros; simp only [List.append_assoc, List.cons_append]
-  have htr_ms' : runTraceMoves r ms' = runTraceMoves r ms := by
-    rw [hms'_eq, runTraceMoves_encrypt_swap (w₁ := w₅), hA₂,
-        runTraceMoves_encrypt_swap (w₁ := w₂), ← hA₂, hA₁,
-        runTraceMoves_encrypt_swap (w₁ := w₁), ← hA₁, ← hms_eq]
+  obtain ⟨htr_ms', hsalts_ms', hpt_ms', hrel⟩ := encrypt3_swap_props (r := r)
+    (by obtain ⟨P₁, mid₂, P₂, post₅, me, s₁, pq₁, s₂, pq₂, s₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅', h1, h2⟩ := hsw
+        exact ⟨P₁, mid₂, P₂, post₅, me, s₁, cl₁, pq₁, s₂, cl₂, pq₂, s₅, cl₅, pq₅, w₁, w₂, w₅, w₁', w₂', w₅', h1, h2⟩)
   have htr' : runTraceMoves r ms' = runTrace r ss := htr_ms'.trans htr
-  have hsalts' : honestSalts r ms' = honestSaltsOf r ss := by
-    rw [hms'_eq, honestSalts_encrypt_swap (w₁ := w₅), hA₂,
-        honestSalts_encrypt_swap (w₁ := w₂), ← hA₂, hA₁,
-        honestSalts_encrypt_swap (w₁ := w₁), ← hA₁, ← hms_eq, hsalts]
-  have hpt' : plaintextTerms (runVis r ms') = plaintextTerms vis := by
-    rw [hms'_eq, plaintextTerms_runVis_encrypt_swap (w₁ := w₅), hA₂,
-        plaintextTerms_runVis_encrypt_swap (w₁ := w₂), ← hA₂, hA₁,
-        plaintextTerms_runVis_encrypt_swap (w₁ := w₁), ← hA₁, ← hms_eq, hpt]
   have hx : WsIdx1CensusDefs.x81Idx1 r tr₁ tr₂ tr₄ cl₁ ∈
       preKeyRepresentations interp r S g ms' (wireAt 81) := by
     rw [← WsIdx1Decomp81Aux.census_wire6_eq]; exact w81.rep
   have hnb' : CompSetupSecrecy.NoBrk r ms' := CompSetupSecrecy.noBrk_of_eq htr_ms' hnb
   have hmp' := Symbolic.Swarm.CREF.MatchedPrefix.of_composed hex'.1
-  refine ⟨ms', _, htr', hsalts', ?_, hpt', hx,
+  refine ⟨ms', _, htr', hsalts_ms'.trans hsalts, ?_, hpt_ms'.trans hpt, hx,
     noBsc_x81_real hfit hSpqr hmp'.1 hmp'.2.1.2.2.1.1 hmp'.2.1.2.1 hp w81⟩
-  obtain ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅',
-    hb₀, hb₄, sh₀, sh₄, cl₁', e₁, c₁, cl₂', e₂, c₂, cl₅', e₅, c₅,
-    b_bob, a_bob, kh_s, regIdxA, mh_s, pqIdx_s, spqrMsgIdx_s, sh_bob,
-    tr₁', tr₂', tr₃', tr_bob, tr₄', tr₅', w_bob_s, _, _, _, _,
-    htr₁', -, -, htr₂', htr₃', htr_bob, htr₄', -, -, htr₅',
-    hms'_decomp, -, -, -, hm₃', -, -, hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅', -⟩ :=
-    decomp81_full_real hfit hnb' hex'.1.2.2.1 hc1 hc2 hc5 hmp'
-  let m₀ := Move.aliceStart r.alice r.bob 4 6 hb₀ sh₀
-  let m₁ := Move.encrypt r.alice (tr₁'.length + 8) cl₁' (tr₂'.length + 2) (some (e₁, c₁))
-  let m₂ := Move.encrypt r.alice (tr₂'.length + 5) cl₂' (tr₃'.length + 2) (some (e₂, c₂))
-  let m₃ := Move.bobStart b_bob a_bob kh_s regIdxA mh_s pqIdx_s spqrMsgIdx_s sh_bob
-  let m₄ := Move.aliceStart r.alice r.bob 4 6 hb₄ sh₄
-  let m₅ := Move.encrypt r.alice (tr₄'.length + 8) cl₅' (tr₅'.length + 2) (some (e₅, c₅))
-  have hmid₁_p : MovesFrom InvisibleNoEffect (m₀.next (runMoves pre₀ (setupTrace r)).1) mid₁' := by
-    rw [← htr₁']; exact hmid₁'
-  have hmid₂_p : MovesFrom InvisibleNoEffect
-      (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1) mid₂' := by
-    rw [← htr₁', ← htr₂']; exact hmid₂'
-  have hmid₃_p : MovesFrom InvisibleNoEffect
-      (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)
-      mid₃' := by
-    rw [← htr₁', ← htr₂', ← htr₃']; exact hmid₃'
-  have hmid₄_p : MovesFrom InvisibleNoEffect
-      (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next (runMoves mid₁'
-        (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1) mid₄' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob]; exact hmid₄'
-  have hmid₅_p : MovesFrom InvisibleNoEffect
-      (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next (runMoves mid₂' (m₁.next
-        (runMoves mid₁' (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1) mid₅' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob, ← htr₄']; exact hmid₅'
-  have hpost₅_p : MovesFrom InvisibleNoEffect
-      (m₅.next (runMoves mid₅' (m₄.next (runMoves mid₄' (m₃.next (runMoves mid₃' (m₂.next
-        (runMoves mid₂' (m₁.next (runMoves mid₁'
-          (m₀.next (runMoves pre₀ (setupTrace r)).1)).1)).1)).1)).1)).1) post₅' := by
-    rw [← htr₁', ← htr₂', ← htr₃', ← htr_bob, ← htr₄', ← htr₅']; exact hpost₅'
-  obtain ⟨hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', hm₀_eq, hm₁_eq, hm₂_eq, hm₄_eq, hm₅_eq,
-    htr₁, htr₂, htr₃, htr₄, htr₅, hm₀, hm₁', hm₂', hm₄, hm₅'⟩ :=
-    WsIdx1Prefix81Enum.decomp81_links_pin (m₀ := m₀) (m₁ := m₁) (m₂ := m₂) (m₃ := m₃) (m₄ := m₄)
-      (m₅ := m₅) hms'_decomp hpre₀ hmid₁_p hmid₂_p hmid₃_p hmid₄_p hmid₅_p hpost₅_p
-      (fun _ _ _ _ _ _ h => by dsimp only [m₃] at h; cases h)
-      (fun _ _ _ _ _ h => by dsimp only [m₃] at h; cases h) w81.links
-  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at hm₀_eq hm₁_eq hm₂_eq hm₄_eq hm₅_eq
-  dsimp only [m₀, m₁, m₂, m₃, m₄, m₅] at htr₂ htr₃ htr₄ htr₅ hm₀ hm₁' hm₂' hm₄ hm₅'
-  have htr₁_eq : tr₁' = tr₁ := htr₁'.trans htr₁.symm
-  rw [htr₁_eq] at htr₂' htr₃' htr₃ hmid₁' hmid₂' hm₁_eq hm₁' hms'_decomp
-  have htr₂_eq : tr₂' = tr₂ := htr₂'.trans htr₂.symm
-  rw [htr₂_eq] at htr₃' htr₃ htr_bob htr₄ hmid₂' hmid₃' hm₁_eq hm₁' hm₂_eq hm₂' hms'_decomp
-  have htr₃_eq : tr₃' = tr₃ := htr₃'.trans htr₃.symm
-  rw [htr₃_eq] at htr_bob htr₄ hmid₃' hm₂_eq hm₂' hms'_decomp; rw [← htr_bob] at htr₄
-  have htr₄_eq : tr₄' = tr₄ := htr₄'.trans htr₄.symm
-  rw [htr₄_eq] at htr₅' hmid₅' hpost₅' hm₅_eq hm₅' hms'_decomp
-  have htr₅_eq : tr₅' = tr₅ := htr₅'.trans htr₅.symm
-  rw [htr₅_eq] at hpost₅' hm₅_eq hm₅' hms'_decomp
-  rw [hm₀_eq] at hmid₁' htr₂ hm₀; rw [hm₁_eq] at hmid₂' htr₃ hm₁'
-  rw [hm₂_eq] at hmid₃' htr_bob hm₂'; rw [hm₄_eq] at hmid₅' htr₅ hm₄
-  rw [hm₅_eq] at hpost₅' hm₅'
-  have hms'_pin : ms' = pre₀ ++ Move.aliceStart r.alice r.bob 4 6 hb₁ sh₁ :: mid₁' ++
-      Move.encrypt r.alice s₁' cl₁ (tr₂.length + 2) (some (tr₁.length + 3, tr₁.length + 4)) :: mid₂' ++
-      Move.encrypt r.alice s₂' cl₂ (tr₃.length + 2) (some (tr₁.length + 3, tr₁.length + 4)) :: mid₃' ++
-      m₃ :: mid₄' ++ Move.aliceStart r.alice r.bob 4 6 hb₂ sh₂ :: mid₅' ++
-      Move.encrypt r.alice s₅' cl₅ (tr₅.length + 2) (some (tr₄.length + 3, tr₄.length + 4)) :: post₅' := by
-    dsimp only [m₃]; rw [← hm₀_eq, ← hm₁_eq, ← hm₂_eq, ← hm₄_eq, ← hm₅_eq]; exact hms'_decomp
+  obtain ⟨pre₀, mid₁', mid₂', mid₃', mid₄', mid₅', post₅', hb₁, hb₂, sh₁, sh₂, s₁', s₂', s₅', m₃,
+    tr_bob, _, _, _, _, _, _, _, _, _, hm₃_def, hms'_pin, htr₁, htr₂, htr₃, htr_bob, htr₄, htr₅,
+    hpre₀, hmid₁', hmid₂', hmid₃', hmid₄', hmid₅', hpost₅', hm₀, hm₁', hm₂', hm₃', hm₄, hm₅'⟩ :=
+    decomp81_pin_real hfit hnb' hex'.1.2.2.1 hc1 hc2 hc5 hmp' w81.links
+  subst hm₃_def
   let o₁ := CompPrefixInvAlice.iniAliceOut tr₁ (setupSecret r 0) (setupPublic r 2)
     (setupPublic r 4) (setupPublic r 6) none
   let stA₁ := CompPrefixInvAlice.iniAliceStartState tr₁ r.bob o₁
@@ -963,21 +956,6 @@ theorem noBscCliAt_16_sub_real {interp : ExternInterpretation} {W : CliHooks}
     simp only [List.filter_append, filter_send_aliceStart_nil, filter_send_bobStart_nil,
       filter_send_encrypt_encNextTr hm₁', filter_send_encrypt_encNextTr hm₂',
       filter_send_encrypt_encNextTr hm₅']; rfl
-  have hrel₁ := by
-    have h := runVis_filter_send_encrypt_swap (r := r) (P := P₁)
-      (Q := mid₂ ++ .encrypt me s₂ cl₂ pq₂ w₂ :: P₂ ++ .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)
-      (me := me) (s := s₁) (cl := cl₁) (pq := pq₁) (w₁ := w₁) (w₂ := w₁')
-    rwa [← hA₁ w₁ w₂ w₅, ← hA₁ w₁' w₂ w₅] at h
-  have hrel₂ := by
-    have h := runVis_filter_send_encrypt_swap (r := r) (P := P₁ ++ .encrypt me s₁ cl₁ pq₁ w₁' :: mid₂)
-      (Q := P₂ ++ .encrypt me s₅ cl₅ pq₅ w₅ :: post₅)
-      (me := me) (s := s₂) (cl := cl₂) (pq := pq₂) (w₁ := w₂) (w₂ := w₂')
-    rwa [← hA₂ w₁' w₂ w₅, ← hA₂ w₁' w₂' w₅] at h
-  have hrel : List.Forall₂ SendSwapRel
-      ((runVis r ms).filter (·.kind == .send)) ((runVis r ms').filter (·.kind == .send)) := by
-    rw [hms_eq, hms'_eq]
-    exact forall₂_sendSwapRel_trans (forall₂_sendSwapRel_trans hrel₁ hrel₂)
-      (runVis_filter_send_encrypt_swap (w₁ := w₅) (w₂ := w₅'))
   obtain ⟨tr_s₁, idx₁, ek₁, ct₁, m₁_out, tr_s₂, idx₂, ek₂, ct₂, m₂_out, tr_s₅, idx₅, ek₅, ct₅, m₅_out,
     hle₁, hppk₁, hle₂, hppk₂, hle₅, hppk₅, hvis_send⟩ :=
     matchesEventsClassical_take16_sendTerms_gen hex.2.2.2

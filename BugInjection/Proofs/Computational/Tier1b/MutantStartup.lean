@@ -237,75 +237,40 @@ private theorem codeAtomRealizesWords_eq_of_match {a1 a2 : CodeAtom}
         r1.offset = off ∧ (r1, r2) ∈ List.zip a1.relocs a2.relocs ∧
         relocPairMatches a1.id a2.id pl1 pl2 r1 r2) :=
     fun off => find_zip_match hlen hall' off
-  have hadrp : ∀ off,
-      (relaxableAdrpAddAt a1 off = none ∧ relaxableAdrpAddAt a2 off = none) ∨
-      (∃ rd r1 r2, relaxableAdrpAddAt a1 off = some (rd, r1) ∧
-        relaxableAdrpAddAt a2 off = some (rd, r2) ∧
-        relocPairMatches a1.id a2.id pl1 pl2 r1 r2) := by
+  have hrelax_aux :
+      ∀ (off : Nat),
+        ((relaxableAdrpAddAt a1 off = none ∧ relaxableAdrpAddAt a2 off = none) ∨
+          (∃ rd r1 r2, relaxableAdrpAddAt a1 off = some (rd, r1) ∧
+            relaxableAdrpAddAt a2 off = some (rd, r2) ∧
+            relocPairMatches a1.id a2.id pl1 pl2 r1 r2)) ∧
+        ((relaxableGotPairAt a1 off = none ∧ relaxableGotPairAt a2 off = none) ∨
+          (∃ rd r1 r2, relaxableGotPairAt a1 off = some (rd, r1) ∧
+            relaxableGotPairAt a2 off = some (rd, r2) ∧
+            relocPairMatches a1.id a2.id pl1 pl2 r1 r2)) ∧
+        ((relaxableTlsIePairAt a1 off = none ∧ relaxableTlsIePairAt a2 off = none) ∨
+          (∃ rd r1 r2, relaxableTlsIePairAt a1 off = some (rd, r1) ∧
+            relaxableTlsIePairAt a2 off = some (rd, r2) ∧
+            relocPairMatches a1.id a2.id pl1 pl2 r1 r2)) := by
     intro off
-    unfold relaxableAdrpAddAt
-    rcases hrelAt off with ⟨hn1, hn2⟩ | ⟨r1, r2, hs1, hs2, _, hm1, hpm1⟩
-    · rw [hn1, hn2]; exact Or.inl ⟨rfl, rfl⟩
-    · rw [hs1, hs2]
-      dsimp only
-      rw [hpm1.2.1]
-      by_cases hk : (r2.kind != .adrpHi21) = true
-      · simp [hk]
-      · simp only [hk, Bool.false_eq_true, ↓reduceIte]
-        rcases hrelAt (off + 4) with ⟨hn1', hn2'⟩ | ⟨r1', r2', hs1', hs2', _, hm2, hpm2⟩
-        · rw [hn1', hn2']; exact Or.inl ⟨rfl, rfl⟩
-        · rw [hs1', hs2']; dsimp only
-          rw [hbytes, hpm2.2.1, hpm1.2.2.1, hpm2.2.2.1,
-            htgt (r1, r2) hm1 (r1', r2') hm2]
-          split
-          · exact Or.inr ⟨_, r1, r2, rfl, rfl, hpm1⟩
-          · exact Or.inl ⟨rfl, rfl⟩
-  have hgot : ∀ off,
-      (relaxableGotPairAt a1 off = none ∧ relaxableGotPairAt a2 off = none) ∨
-      (∃ rd r1 r2, relaxableGotPairAt a1 off = some (rd, r1) ∧
-        relaxableGotPairAt a2 off = some (rd, r2) ∧
-        relocPairMatches a1.id a2.id pl1 pl2 r1 r2) := by
-    intro off
-    unfold relaxableGotPairAt
-    rcases hrelAt off with ⟨hn1, hn2⟩ | ⟨r1, r2, hs1, hs2, _, hm1, hpm1⟩
-    · rw [hn1, hn2]; exact Or.inl ⟨rfl, rfl⟩
-    · rw [hs1, hs2]
-      dsimp only
-      rw [hpm1.2.1, hpm1.2.2.1]
-      by_cases hk : (r2.kind != .adrGotPage || r2.addend != 0) = true
-      · simp [hk]
-      · simp only [hk, Bool.false_eq_true, ↓reduceIte]
-        rcases hrelAt (off + 4) with ⟨hn1', hn2'⟩ | ⟨r1', r2', hs1', hs2', _, hm2, hpm2⟩
-        · rw [hn1', hn2']; exact Or.inl ⟨rfl, rfl⟩
-        · rw [hs1', hs2']; dsimp only
-          rw [hbytes, hpm2.2.1, hpm2.2.2.1,
-            htgt (r1, r2) hm1 (r1', r2') hm2]
-          split
-          · exact Or.inr ⟨_, r1, r2, rfl, rfl, hpm1⟩
-          · exact Or.inl ⟨rfl, rfl⟩
-  have htls : ∀ off,
-      (relaxableTlsIePairAt a1 off = none ∧ relaxableTlsIePairAt a2 off = none) ∨
-      (∃ rd r1 r2, relaxableTlsIePairAt a1 off = some (rd, r1) ∧
-        relaxableTlsIePairAt a2 off = some (rd, r2) ∧
-        relocPairMatches a1.id a2.id pl1 pl2 r1 r2) := by
-    intro off
-    unfold relaxableTlsIePairAt
-    rcases hrelAt off with ⟨hn1, hn2⟩ | ⟨r1, r2, hs1, hs2, _, hm1, hpm1⟩
-    · rw [hn1, hn2]; exact Or.inl ⟨rfl, rfl⟩
-    · rw [hs1, hs2]
-      dsimp only
-      rw [hpm1.2.1, hpm1.2.2.1]
-      by_cases hk : (r2.kind != .tlsieAdrGottprelPage21 || r2.addend != 0) = true
-      · simp [hk]
-      · simp only [hk, Bool.false_eq_true, ↓reduceIte]
-        rcases hrelAt (off + 4) with ⟨hn1', hn2'⟩ | ⟨r1', r2', hs1', hs2', _, hm2, hpm2⟩
-        · rw [hn1', hn2']; exact Or.inl ⟨rfl, rfl⟩
-        · rw [hs1', hs2']; dsimp only
-          rw [hbytes, hpm2.2.1, hpm2.2.2.1,
-            htgt (r1, r2) hm1 (r1', r2') hm2]
-          split
-          · exact Or.inr ⟨_, r1, r2, rfl, rfl, hpm1⟩
-          · exact Or.inl ⟨rfl, rfl⟩
+    refine ⟨?_, ?_, ?_⟩ <;> (
+      first | unfold relaxableAdrpAddAt | unfold relaxableGotPairAt | unfold relaxableTlsIePairAt
+      rcases hrelAt off with ⟨hn1, hn2⟩ | ⟨r1, r2, hs1, hs2, _, hm1, hpm1⟩
+      · rw [hn1, hn2]; exact Or.inl ⟨rfl, rfl⟩
+      · rw [hs1, hs2]; dsimp only
+        rw [hpm1.2.1]; try rw [hpm1.2.2.1]
+        split
+        · exact Or.inl ⟨rfl, rfl⟩
+        · rcases hrelAt (off + 4) with ⟨hn1', hn2'⟩ | ⟨r1', r2', hs1', hs2', _, hm2, hpm2⟩
+          · rw [hn1', hn2']; exact Or.inl ⟨rfl, rfl⟩
+          · rw [hs1', hs2']; dsimp only
+            rw [hbytes, hpm2.2.1, hpm2.2.2.1, htgt (r1, r2) hm1 (r1', r2') hm2]
+            try rw [hpm1.2.2.1]
+            split
+            · exact Or.inr ⟨_, r1, r2, rfl, rfl, hpm1⟩
+            · exact Or.inl ⟨rfl, rfl⟩)
+  have hadrp := fun off => (hrelax_aux off).1
+  have hgot := fun off => (hrelax_aux off).2.1
+  have htls := fun off => (hrelax_aux off).2.2
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
@@ -373,23 +338,20 @@ theorem codeAtomLoaded_transfer {a1 a2 : CodeAtom} {pl1 pl2 : LinkPlacement}
       a1.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a1.bytes.length)) =
       a2.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a2.bytes.length)) := by
     rw [hbytes]
-    have haux : ∀ (l1 l2 : List RelocSite),
-        l1.length = l2.length →
+    have hmap : ∀ (l1 l2 : List RelocSite), l1.length = l2.length →
         (∀ p ∈ List.zip l1 l2, p.1.offset = p.2.offset) →
-        l1.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a2.bytes.length)) =
-        l2.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a2.bytes.length)) := by
-      intro l1 l2 hl ho
-      induction l1 generalizing l2 with
-      | nil => cases l2 with | nil => rfl | cons _ _ => simp at hl
+        l1.map (·.offset) = l2.map (·.offset) := fun l1 => by
+      induction l1 with
+      | nil => intro l2 hl _; cases l2 with | nil => rfl | cons _ _ => simp at hl
       | cons x1 xs1 ih =>
-        cases l2 with
+        intro l2 hl ho; cases l2 with
         | nil => simp at hl
         | cons x2 xs2 =>
-          have hhd : x1.offset = x2.offset := ho (x1, x2) (by simp)
-          simp only [List.all_cons, hhd]
-          congr 1
-          exact ih xs2 (by simpa using hl) (fun p hp => ho p (by simp [hp]))
-    exact haux a1.relocs a2.relocs hlen (fun p hp => (hall p hp).1)
+          exact congrArg₂ List.cons (ho (x1, x2) (by simp))
+            (ih xs2 (by simpa using hl) (fun p hp => ho p (by simp [hp])))
+    have hEq := hmap a1.relocs a2.relocs hlen (fun p hp => (hall p hp).1)
+    simpa [List.all_map, Function.comp_def] using
+      congrArg (List.all · fun o => o % 4 == 0 && decide (o + 4 ≤ a2.bytes.length)) hEq
   unfold CodeAtomLoaded
   refine sepExists_elim fun slice => pure_sepConj_elim_left fun hreal => ?_
   refine Entails.trans ?_ (sepExists_intro _ slice)
@@ -491,6 +453,14 @@ private theorem roDataAtomLoaded_abs64_single {atom : ObjDataAtom} {pl : LinkPla
     Bool.and_eq_true, beq_iff_eq] at hloop
   rw [hloop.1.2]; exact Entails.rfl
 
+private theorem roDataAtomLoaded_abs64_at {atom : ObjDataAtom} {pl : LinkPlacement}
+    {addr : BitVec 64} (hatom : pl.atomAddr atom.id = addr)
+    (tgt : TargetRef) (hsz : atom.size = 8 := by decide)
+    (hrel : relocSiteAt atom.relocs 0 =
+      some { offset := 0, kind := .abs64, target := tgt, addend := 0 } := by decide) :
+    RODataAtomLoaded atom pl ⊢ ptsToU64 addr .discarded (pl.resolveTarget tgt 0) :=
+  hatom ▸ roDataAtomLoaded_abs64_single tgt hsz hrel
+
 private theorem mutant_init_fini_arrays_of_rodata {pl : LinkPlacement} {entryAddr : BitVec 64}
     (hpl : MutantCliStartupPlacement pl entryAddr) :
     let fn0 := pl.atomAddr init_have_lse_atomicsAtom.id
@@ -506,41 +476,31 @@ private theorem mutant_init_fini_arrays_of_rodata {pl : LinkPlacement} {entryAdd
   intro fn0 fn1 fn2 fnFini0
   have h0 : RODataAtomLoaded s_00090Atom pl ⊢
       ptsToU64 (pl.symAddr "__init_array_start") .discarded fn0 := by
-    rw [← hpl.init_arr0]
     simpa [LinkPlacement.targetBase] using
-      (roDataAtomLoaded_abs64_single (.atom init_have_lse_atomicsAtom.id 0)
-        (atom := s_00090Atom) (pl := pl))
+      roDataAtomLoaded_abs64_at hpl.init_arr0 (.atom init_have_lse_atomicsAtom.id 0)
   have h1 : RODataAtomLoaded crtbegin_initAtom pl ⊢
       ptsToU64 (pl.symAddr "__init_array_start" + 8#64) .discarded fn1 := by
-    rw [← hpl.init_arr1]
     simpa [LinkPlacement.targetBase] using
-      (roDataAtomLoaded_abs64_single (.atom do_initAtom.id 0)
-        (atom := crtbegin_initAtom) (pl := pl))
+      roDataAtomLoaded_abs64_at hpl.init_arr1 (.atom do_initAtom.id 0)
   have h2 : RODataAtomLoaded cb_aarch64_cpu_features_init_array_s8Atom pl ⊢
       ptsToU64 (pl.symAddr "__init_array_start" + 16#64) .discarded fn2 := by
-    rw [← hpl.init_arr2]
     simpa [LinkPlacement.targetBase] using
-      (roDataAtomLoaded_abs64_single (.sym "__init_cpu_features" false)
-        (atom := cb_aarch64_cpu_features_init_array_s8Atom) (pl := pl))
+      roDataAtomLoaded_abs64_at hpl.init_arr2 (.sym "__init_cpu_features" false)
   have hf : RODataAtomLoaded crtbegin_finiAtom pl ⊢
       ptsToU64 (pl.symAddr "__fini_array_start") .discarded fnFini0 := by
-    rw [← hpl.fini_arr0]
     simpa [LinkPlacement.targetBase] using
-      (roDataAtomLoaded_abs64_single (.atom do_finiAtom.id 0)
-        (atom := crtbegin_finiAtom) (pl := pl))
+      roDataAtomLoaded_abs64_at hpl.fini_arr0 (.atom do_finiAtom.id 0)
   refine Entails.trans (sepConj_mono h0 (sepConj_mono h1 (sepConj_mono h2 hf))) ?_
-  have hb1 : (leBytes64 fn0 ++ leBytes64 fn1).length + (leBytes64 fn2).length ≤ 2 ^ 64 := by
-    change 16 + 8 ≤ 2 ^ 64; decide
-  have hb0 : (leBytes64 fn0).length + (leBytes64 fn1).length ≤ 2 ^ 64 := by
-    change 8 + 8 ≤ 2 ^ 64; decide
-  have hl01 : BitVec.ofNat 64 (leBytes64 fn0 ++ leBytes64 fn1).length = 16#64 := rfl
-  have hl0 : BitVec.ofNat 64 (leBytes64 fn0).length = 8#64 := rfl
   have hmerge : (ptsToU64 (pl.symAddr "__init_array_start") .discarded fn0 ∗
       ptsToU64 (pl.symAddr "__init_array_start" + 8#64) .discarded fn1 ∗
       ptsToU64 (pl.symAddr "__init_array_start" + 16#64) .discarded fn2) ⊢
       ptsTo (pl.symAddr "__init_array_start") .discarded
         (leBytes64 fn0 ++ leBytes64 fn1 ++ leBytes64 fn2) := by
-    unfold ptsToU64; rw [AtomSep.ptsTo_append hb1, AtomSep.ptsTo_append hb0, hl01, hl0]
+    unfold ptsToU64
+    rw [AtomSep.ptsTo_append (by change 16 + 8 ≤ 2 ^ 64; decide),
+        AtomSep.ptsTo_append (by change 8 + 8 ≤ 2 ^ 64; decide),
+        show BitVec.ofNat 64 (leBytes64 fn0 ++ leBytes64 fn1).length = 16#64 from rfl,
+        show BitVec.ofNat 64 (leBytes64 fn0).length = 8#64 from rfl]
     sep_cancel
   exact Entails.trans (by sep_cancel) (sepConj_mono_left _ hmerge)
 
@@ -635,25 +595,18 @@ private theorem cliWritableInit_to_coins_and_maxLog {pl : LinkPlacement}
     (hpl : CliAllPlacement pl) :
     CliWritableInit pl ⊢ |==> (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl) := by
   unfold CliWritableInit MaxLogOffCtx
-  have hcoins := coinsGlobals_of_writableInit pl
   have hlog0 : BssDataAtomInit rNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTERAtom pl ⊢
       |==> ptsToU64 (pl.symAddr maxLogLevelFilterSym) .discarded 0#64 := by
     rw [hpl.sym_max_log_filter]; unfold BssDataAtomInit ptsToU64
     rw [show List.replicate rNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTERAtom.size
       (0#8 : BitVec 8) = leBytes64 0#64 by decide]
     exact ptsTo_persist _ _ _
-  have hdrop :
-      (RWDataAtomInit rNvNtCs1I412x8Eqqt_13libsignal_cli5coins4NEXT_0Atom pl ∗
-        BssDataAtomInit rNvNtCs1I412x8Eqqt_13libsignal_cli5coins4LEFT_0Atom pl ∗
-        RWDataAtomInit rNvCsgkHwHkA7nyL_3log6LOGGER_0Atom pl ∗
-        BssDataAtomInit rNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTERAtom pl ∗
-        BssDataAtomInit rNvCsgkHwHkA7nyL_3log5STATEAtom pl) ⊢
+  refine Entails.trans (by sep_cancel : _ ⊢
       BssDataAtomInit rNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTERAtom pl ∗
         (RWDataAtomInit rNvNtCs1I412x8Eqqt_13libsignal_cli5coins4NEXT_0Atom pl ∗
-          BssDataAtomInit rNvNtCs1I412x8Eqqt_13libsignal_cli5coins4LEFT_0Atom pl) := by
-    sep_cancel
-  refine Entails.trans hdrop (Entails.trans (sepConj_mono hlog0 hcoins) ?_)
-  exact Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm))
+          BssDataAtomInit rNvNtCs1I412x8Eqqt_13libsignal_cli5coins4LEFT_0Atom pl)) ?_
+  exact Entails.trans (sepConj_mono hlog0 (coinsGlobals_of_writableInit pl))
+    (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
 
 private theorem cryptoWritableInit_to_storageInvs {pl : LinkPlacement}
     (hpl : CliAllPlacement pl) :
@@ -666,7 +619,8 @@ private theorem cryptoWritableInit_to_storageInvs {pl : LinkPlacement}
 private theorem processRunsTo_mono {prog : Program} {s0 : State}
     {p1 p2 : ProcessOutcome → Prop} (hp : ∀ out, p1 out → p2 out)
     (h : ProcessRunsTo prog s0 p1) : ProcessRunsTo prog s0 p2 := by
-  unfold ProcessRunsTo at h ⊢
+  unfold ProcessRunsTo AsmCore.Process.ProcessRunsTo at h ⊢
+  dsimp only [Arm64.Process.arm64Machine] at h ⊢
   generalize ([] : List Effect) = tr at h ⊢
   induction h with
   | here hd =>
@@ -699,10 +653,149 @@ private theorem processRunsTo_mono {prog : Program} {s0 : State}
         rb_in.x1 = execveArgvPtr sp0 →
         (innerSpec.post rb_in rb_out ∗ R_keep ∗ (if needAbort then emp else abortEnv)) ⊢ ⌜False⌝)
 
-set_option maxHeartbeats 600000 in
+abbrev CliMainStepGenAt (vg : VaGranularity) (pl : LinkPlacement)
+    (ExtraLoaded : SepProp) (sp0 : BitVec 64) (i : Inputs) (onExit : ProcessOutcome → Prop)
+    (mkM : GName → MallocngIface onExit pl) (phdrAddr entryAddr : BitVec 64) (phnum : Nat)
+    (tdataBytes : List (BitVec 8)) (outerPost : MachineRegs → SepProp) : Prop :=
+  let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
+  let entries0 := (initFsState (cliProcessInputs i)).entries
+  ∀ (γ : GName) (lseFlag : BitVec 8) (featWord : BitVec 64), featWord ≠ 0#64 →
+    let m := mkM γ
+    let mainCtx := CliMainStartupCtx m ExtraLoaded sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    let abortEnv := CliAbortEnv pl tp tdataBytes
+    ∃ (innerSpec : AbiSpec) (needAbort : Bool) (R_keep : SepProp),
+      innerSpec.stackNeed ≤ 6283264 ∧
+      AbiCallOk onExit (pl.symAddr cliMainSym) mainCtx innerSpec ∧
+      (∀ rb_in : MachineRegs,
+        rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
+        rb_in.x1 = execveArgvPtr sp0 →
+        (CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗
+          (if needAbort then abortEnv else emp)) ⊢ innerSpec.pre rb_in ∗ R_keep) ∧
+      (∀ rb_in rb_out : MachineRegs, CalleeSavedPreserved rb_in rb_out →
+        rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
+        rb_in.x1 = execveArgvPtr sp0 →
+        (innerSpec.post rb_in rb_out ∗ R_keep ∗ (if needAbort then emp else abortEnv)) ⊢
+          outerPost rb_out)
+
+private theorem mutant_outer_main_ok (vg : VaGranularity) {i : Inputs}
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {sp0 entryAddr phdrAddr : BitVec 64} {phnum : Nat}
+    {tdataBytes : List (BitVec 8)} {LoadedCtx ExtraCtx stage2Ctx mallocPre mainNonHeap abortCore : SepProp}
+    {outerPost : MachineRegs → SepProp}
+    [SepPersistent LoadedCtx] [SepPersistent ExtraCtx] [SepPersistent stage2Ctx]
+    (mkM : GName → MallocngIface onExit pl) (lseVal : BitVec 8)
+    (hmk_ctx : ∀ γ, stage2Ctx ⊢
+      (mkM γ).Ctx ∗ LibcPostInitCtx (pl.symAddr "__libc") (execveAuxvPtr sp0 (cliInputs0 i)) ∗
+      (LoadedCtx ∗ ExtraCtx) ∗ MaxLogOffCtx pl ∗
+      CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs (cliInputs0 i)) ∗
+      TransparentExecveStackLayout sp0 (cliInputs0 i) phdrAddr 56 phnum entryAddr)
+    (hmk_init : mallocPre ⊢ |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply)
+    (hnonHeap : ∀ m : MallocngIface onExit pl, (m.Heap (2 ^ 30) vg.initSupply ∗ mainNonHeap) ⊢
+      CliMainSpatialPre pl m sp0 i (initFsState (cliProcessInputs i)).entries vg.initSupply)
+    (habort :
+      let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
+      (ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+        tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32) ∗ abortCore ⊢
+        (tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32) ∗
+        CliAbortEnv pl tp tdataBytes)
+    (hmain_gen : CliMainStepGenAt vg pl (LoadedCtx ∗ ExtraCtx) sp0 i onExit mkM
+      phdrAddr entryAddr phnum tdataBytes outerPost) :
+    let inputs := cliInputs0 i
+    let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
+    let tlsTail := ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+      tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
+    let envSlot := ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs)
+    let P3 := ErrnoOwn ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
+      (∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗
+        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord) ∗ envSlot ∗ tlsTail
+    AbiCallOk onExit (pl.symAddr "main") stage2Ctx
+      { stackNeed := 6283264
+        pre := fun rb =>
+          ⌜rb.x0 = BitVec.ofNat 64 ((transparentArgvPairs inputs).length + 1) ∧
+            rb.x1 = execveArgvPtr sp0⌝ ∗
+          P3 ∗ mallocPre ∗ mainNonHeap ∗ abortCore
+        post := fun _ rbOut => outerPost rbOut } := by
+  let inputs := cliInputs0 i
+  let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
+  let lseP := pl.atomAddr aarch64_have_lse_atomicsAtom.id
+  let featP := pl.atomAddr aarch64_cpu_featuresAtom.id
+  let tlsTail := ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
+    tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
+  let envSlot := ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs)
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only
+  refine Reaches.mono_pre (P' :=
+      ⌜rb0.x0 = BitVec.ofNat 64 ((transparentArgvPairs inputs).length + 1) ∧
+        rb0.x1 = execveArgvPtr sp0⌝ ∗
+      (stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ ErrnoOwn ∗
+        ptsToU8 lseP .full lseVal ∗
+        (∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗ ptsToU64 featP .full featWord) ∗
+        envSlot ∗ tlsTail ∗ mallocPre ∗ mainNonHeap ∗ abortCore))
+    (by dsimp only [lseP, featP, envSlot, tlsTail]; sep_perm)
+    (Reaches.pure_left fun ⟨hx0, hx1⟩ => ?_)
+  let callKeep := stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ ErrnoOwn ∗
+    tlsTail ∗ mainNonHeap ∗ abortCore
+  refine Reaches.mono_pre (P' := ∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗
+      ((mallocPre ∗ ptsToU8 lseP .full lseVal ∗ ptsToU64 featP .full featWord ∗ envSlot) ∗ callKeep))
+    (by
+      dsimp only [callKeep, lseP, featP, envSlot, tlsTail]
+      simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+      exact sepExists_mono fun _ => by sep_perm)
+    (Reaches.exists_left fun featWord => Reaches.pure_left fun hfeat_nz => ?_)
+  let envPers := ptsToU64 (pl.symAddr "__environ") .discarded (AtomSep.Process.execveEnvpPtr sp0 inputs)
+  have hbupd_m :
+      (mallocPre ∗ ptsToU8 lseP .full lseVal ∗ ptsToU64 featP .full featWord ∗ envSlot) ⊢
+      |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply ∗
+        ptsToU8 lseP .discarded lseVal ∗ ptsToU64 featP .discarded featWord ∗ envPers := by
+    refine Entails.trans (sepConj_mono hmk_init (sepConj_mono (ptsTo_persist _ _ _)
+      (sepConj_mono (ptsTo_persist _ _ _) (ptsTo_persist _ _ _)))) ?_
+    refine Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _))) ?_
+    refine Entails.trans (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _)) ?_
+    refine Entails.trans (AtomSep.bupd_sepConj _ _) (bupd_mono ?_)
+    rw [AtomSep.sepExists_sepConj_left]; exact Entails.rfl
+  refine Reaches.bupd_left
+    (Entails.trans (sepConj_mono_left callKeep hbupd_m) (bupd_frame_r _ callKeep)) ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun γ => ?_
+  let m := mkM γ
+  let abortEnv := CliAbortEnv pl tp tdataBytes
+  obtain ⟨innerSpec, needAbort, R_keep, hneed, hinner_ok, hinner_pre, hinner_post⟩ :=
+    hmain_gen γ lseVal featWord hfeat_nz
+  have hcall := (AbiCallOk.frame (R_keep ∗ (if needAbort then emp else abortEnv)) hinner_ok)
+    rb0 6283264 hsp0 hneed
+  unfold cliMainSym at hcall
+  have habort_split :
+      abortEnv ⊢ (if needAbort then abortEnv else emp) ∗ (if needAbort then emp else abortEnv) := by
+    cases needAbort <;> simp [sepConj_emp] <;> sep_perm
+  refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hcall)
+  · dsimp only [callKeep, AbiSpec.frame]
+    refine Entails.trans (by sep_perm : _ ⊢
+      (tlsTail ∗ abortCore) ∗ stage2Ctx ∗
+      (ptsToU8 lseP .discarded lseVal ∗ ptsToU64 featP .discarded featWord ∗ envPers ∗
+        regsOwn rb0 ∗ StackBelow rb0.sp 6283264) ∗
+      (ErrnoOwn ∗ m.HeapCore (2 ^ 30) vg.initSupply) ∗ mainNonHeap) ?_
+    rw [(m.heap_eq_errno_sep (2 ^ 30) vg.initSupply).symm]
+    refine Entails.trans (sepConj_mono habort (sepConj_mono (hmk_ctx γ)
+      (sepConj_mono_right _ (hnonHeap m)))) ?_
+    refine Entails.trans (by
+        dsimp only [CliMainStartupCtx, lseP, featP, envPers, inputs]
+        sep_perm : _ ⊢
+      CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx) sp0 i phdrAddr entryAddr tp phnum lseVal featWord ∗
+      regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
+      (CliMainSpatialPre pl m sp0 i (initFsState (cliProcessInputs i)).entries vg.initSupply ∗ abortEnv)) ?_
+    refine sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_))
+    refine Entails.trans (sepConj_mono_right _ habort_split) ?_
+    refine Entails.trans (by sep_perm :
+      _ ⊢ (CliMainSpatialPre pl m sp0 i (initFsState (cliProcessInputs i)).entries vg.initSupply ∗
+        (if needAbort then abortEnv else emp)) ∗ (if needAbort then emp else abortEnv)) ?_
+    exact Entails.trans (sepConj_mono_left _ (hinner_pre rb0 hx0 hx1)) (by sep_perm)
+  · intro pc'; dsimp only [AbiSpec.frame]
+    refine sepConj_mono_right _ (sepExists_mono fun rb' =>
+      pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs ?_)
+    exact sepConj_mono_right _ (sepConj_mono_right _
+      (Entails.trans (by sep_perm) (hinner_post rb0 rb' hcs hx0 hx1)))
+
 /-- Core whole-process `_start → .init_array → main → .fini_array → exit` `ExecAt` bridge
 polymorphic in `onExit : ProcessOutcome → Prop` and `outerPost`. -/
-private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImage}
+theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImage}
     {i : Inputs} {s0 : State} {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum tlsIdx : Nat}
     {phdrBytes tdataBytes finalOut : List (BitVec 8)}
@@ -732,31 +825,12 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
       physMem (2 ^ 30) ∗ vaSlotsAt vg vg.initSupply) ∗
       (Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl)) ⊢
       |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply)
-    (hmain_gen :
-      let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
-      let entries0 := (initFsState (cliProcessInputs i)).entries
-      ∀ (γ : GName) (lseFlag : BitVec 8) (featWord : BitVec 64), featWord ≠ 0#64 →
-        let m := mkM γ
-        let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx) s0.sp i phdrAddr entryAddr
-          tp phnum lseFlag featWord
-        let abortEnv := CliAbortEnv pl tp tdataBytes
-        ∃ (innerSpec : AbiSpec) (needAbort : Bool) (R_keep : SepProp),
-          innerSpec.FrameX30 ∧ innerSpec.stackNeed ≤ 6283264 ∧
-          AbiCallOk onExit (pl.symAddr cliMainSym) mainCtx innerSpec ∧
-          (∀ rb_in : MachineRegs,
-            rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
-            rb_in.x1 = execveArgvPtr s0.sp →
-            (CliMainSpatialPre pl m s0.sp i entries0 vg.initSupply ∗
-              (if needAbort then abortEnv else emp)) ⊢ innerSpec.pre rb_in ∗ R_keep) ∧
-          (∀ rb_in rb_out : MachineRegs, CalleeSavedPreserved rb_in rb_out →
-            rb_in.x0 = BitVec.ofNat 64 ((transparentArgvPairs (cliInputs0 i)).length + 1) →
-            rb_in.x1 = execveArgvPtr s0.sp →
-            (innerSpec.post rb_in rb_out ∗ R_keep ∗ (if needAbort then emp else abortEnv)) ⊢
-              outerPost rb_out))
+    (hmain_gen : CliMainStepGenAt vg pl (LoadedCtx ∗ ExtraCtx) s0.sp i onExit mkM
+      phdrAddr entryAddr phnum tdataBytes outerPost)
     (hpost_to_exit : ∀ rb_main : MachineRegs,
       outerPost rb_main ⊢
         ⌜∀ fs : FsState, fs.entries = finalEntries →
-          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 255#64,
                    signal := none, stdout := finalOut, stderr := [], fs := fs }⌝ ∗
         stdoutStream finalOut ∗ stderrStream [] ∗ fsEntries .full finalEntries) :
     (fullStateWorldAt vg s0 ∗ ExtraCtx) ⊢ ExecAt onExit elf.entry := by
@@ -767,6 +841,10 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr builtin_tlsAtom.id)
   let entries0 := (initFsState (cliProcessInputs i)).entries
   let lseVal := lseFlagOfHwcap (lookupAuxvFirst auxvPairs 16#64)
+  let lseP := pl.atomAddr aarch64_have_lse_atomicsAtom.id
+  let initP := pl.atomAddr initialized_3266Atom.id
+  let featP := pl.atomAddr aarch64_cpu_featuresAtom.id
+  let finP := pl.atomAddr finalized_3275Atom.id
   obtain ⟨_, hsp_init, _, hcap_raw⟩ := cli_loadState_sp_and_cap hbrk hascii hfit hload
   have hv0 := cliInputs0_valid hascii hfit
   have hauxv_props := transparent_auxv_props (phdrAddr := phdrAddr) (phent := 56)
@@ -779,8 +857,7 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
           (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
             (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
             SpqrWritableInit pl ∗ (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl))) := by
-    refine Entails.trans hcarve (bupd_bind ?_)
-    refine Entails.trans (sepConj_mono_right LoadedCtx hwritable) ?_
+    refine Entails.trans hcarve (bupd_bind (Entails.trans (sepConj_mono_right LoadedCtx hwritable) ?_))
     unfold LibsignalCliStaticWritable
     refine Entails.trans (sepConj_mono_right LoadedCtx
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -788,8 +865,7 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
           (sepConj_mono_right _ (cliWritableInit_to_coins_and_maxLog hpl.cliAll))))))) ?_
     let RestW := LoadedCtx ∗ MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗
       LibsignalCliRustStdWritable pl ∗
-      (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
-      SpqrWritableInit pl
+      (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗ SpqrWritableInit pl
     refine Entails.trans (by dsimp only [RestW]; sep_perm :
       _ ⊢ (|==> (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗ RestW) ?_
     exact Entails.trans (bupd_frame_r _ RestW) (bupd_mono (by dsimp only [RestW]; sep_perm))
@@ -811,9 +887,7 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
       fdCredit (FsState.maxOpenFds - 3) = (fdCredit 1 ∗ fdCredit (FsState.maxOpenFds - 4)) := by
     conv => lhs; rw [show FsState.maxOpenFds - 3 = 1 + (FsState.maxOpenFds - 4) by decide]
     exact fdCredit_add 1 (FsState.maxOpenFds - 4)
-  have hfeat_bss :
-      BssDataAtomInit aarch64_cpu_featuresAtom pl =
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 := by
+  have hfeat_bss : BssDataAtomInit aarch64_cpu_featuresAtom pl = ptsToU64 featP .full 0#64 := by
     unfold BssDataAtomInit ptsToU64
     rw [show List.replicate aarch64_cpu_featuresAtom.size (0#8 : BitVec 8) =
       leBytes64 0#64 by decide]
@@ -828,14 +902,11 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
   have : SepPersistent crtCtx := by dsimp only [crtCtx, E]; unfold MaxLogOffCtx; infer_instance
   let initArrGlobals : SepProp :=
     ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-    ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 ∗
-    ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
-    ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64
+    ptsToU8 lseP .full 0#8 ∗ ptsTo initP .full [0#8] ∗ ptsToU64 featP .full 0#64
   let abortCore : SepProp :=
     RWDataAtomInit rNvNtNtNtCs2kXltWtc1W_4core2io5error12os_functions12OS_FUNCTIONSAtom pl ∗
     BssDataAtomInit rNvNtNtCsiKaSbYLw9fL_3std9panicking11panic_count18GLOBAL_PANIC_COUNTAtom pl ∗
-    PanicHookWritableInit pl ∗
-    BssDataAtomInit abort_lockAtom pl ∗
+    PanicHookWritableInit pl ∗ BssDataAtomInit abort_lockAtom pl ∗
     sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
     fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗ stderrStream []
   let mainNonHeap : SepProp :=
@@ -847,25 +918,13 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
     (MallocngGlobalsInit pl ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗
       vaSlotsAt vg vg.initSupply) ∗
       (Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl)
-  let mainRest : SepProp :=
-    mallocPre ∗ mainNonHeap ∗ ptsTo (pl.atomAddr finalized_3275Atom.id) .full [0#8] ∗ abortCore
-  have hprep :
-      ((LoadedCtx ∗
-          (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
-            (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
-            SpqrWritableInit pl ∗ (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗
-          regsOwn (initMachineRegs sp0) ∗ E ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
-          tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗
-          fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗
-          sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗
-          sigPendingOwn 0#64 ∗ stdinStream i.stdin ∗
-          fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-          stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0) ∗ ExtraCtx) ⊢
-      (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
+  let mainRest : SepProp := mallocPre ∗ mainNonHeap ∗ ptsTo finP .full [0#8] ∗ abortCore
+  refine Entails.trans (Q :=
+      crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
         StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
         ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
-        MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) := by
-    have hL4 := Entails.trans
+        MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) ?_ ?_
+  · have hL4 := Entails.trans
       (by rw [← pers_dup LoadedCtx, ← pers_dup LoadedCtx, ← pers_dup LoadedCtx]; exact Entails.rfl :
         LoadedCtx ⊢ LoadedCtx ∗ LoadedCtx ∗ LoadedCtx ∗ LoadedCtx)
       (sepConj_mono hmusl_loaded (sepConj_mono hphdr_tdata (sepConj_mono hloaded_cli Entails.rfl)))
@@ -879,119 +938,75 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
       exact Entails.trans hd (sepConj_mono_right E (sepConj_mono_right E
         (sepConj_mono hauxv_enc (sepConj_mono hauxv_enc
           (sepConj_mono hrand_pts (sepConj_mono hargv_own hargv_own))))))
-    let Wrest := (MuslRustWritableInit pl ∗ MallocngGlobalsInit pl ∗ LibsignalCliRustStdWritable pl ∗
-      (AesHwStorageInv pl ∗ Sha256HwStorageInv pl ∗ Sha512HwStorageInv pl) ∗
-      SpqrWritableInit pl ∗ (CoinsGlobalsOwn pl 1#64 0 ∗ MaxLogOffCtx pl)) ∗
-      regsOwn (initMachineRegs sp0) ∗ StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
-      tpidrOwn .full 0#64 ∗ brkOwn elf.brkStart elf.brkStart ∗ physMem (2 ^ 30) ∗
-      fdCredit (FsState.maxOpenFds - 3) ∗ vaSlotsAt vg vg.initSupply ∗
-      sigActionsOwn (fun _ => {}) ∗ sigAltStackOwn {} ∗ sigMaskOwn 0#64 ∗ sigPendingOwn 0#64 ∗
-      stdinStream i.stdin ∗ fdOwn 1#64 .full stdioOutFdEntry ∗ fdOwn 2#64 .full stdioOutFdEntry ∗
-      stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full entries0 ∗ ExtraCtx
-    refine Entails.trans (by dsimp only [Wrest]; sep_perm : _ ⊢ LoadedCtx ∗ E ∗ Wrest) ?_
-    refine Entails.trans (sepConj_mono hL4 (sepConj_mono_left Wrest hE7)) ?_
-    dsimp only [Wrest, crtCtx, initArrGlobals, mainRest, mallocPre, mainNonHeap, abortCore, E]
+    refine Entails.trans (by sep_perm : _ ⊢ LoadedCtx ∗ E ∗ _) ?_
+    refine Entails.trans (sepConj_mono hL4 (sepConj_mono_left _ hE7)) ?_
+    dsimp only [crtCtx, initArrGlobals, mainRest, mallocPre, mainNonHeap, abortCore, E,
+      lseP, initP, featP, finP]
     unfold MuslRustWritableInit LibsignalCliRustStdWritable
     rw [hfdc_split, hfeat_bss,
-      show BssDataAtomInit aarch64_have_lse_atomicsAtom pl =
-        ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 from rfl,
-      show BssDataAtomInit initialized_3266Atom pl =
-        ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] from rfl,
-      show BssDataAtomInit finalized_3275Atom pl =
-        ptsTo (pl.atomAddr finalized_3275Atom.id) .full [0#8] from rfl]
+      show BssDataAtomInit aarch64_have_lse_atomicsAtom pl = ptsToU8 lseP .full 0#8 from rfl,
+      show BssDataAtomInit initialized_3266Atom pl = ptsTo initP .full [0#8] from rfl,
+      show BssDataAtomInit finalized_3275Atom pl = ptsTo finP .full [0#8] from rfl]
     sep_cancel
-  refine Entails.trans hprep ?_; rw [hentry, hpl.entry_eq]
+  rw [hentry, hpl.entry_eq]
   refine Reaches.to_execAt (post := fun _ => ⌜False⌝) ?_ (fun _ => false_elim _)
-  have hunpack_stdio :
-      (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
-        StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
-        ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
-        MuslRustStartupGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest) ⊢
-      ∃ₛ fileBs, ⌜UntouchedFileBytes fileBs⌝ ∗
-        (crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
-          StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
-          (ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
-            initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals) ∗
-          (mainRest ∗ StdioExitUntouchedGlobals pl .full .full .full .full .full
-            (pl.atomAddr stderr_FILEAtom.id) fileBs)) := by
-    unfold MuslRustStartupGlobalsInit
-    let Urest := crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
+  unfold MuslRustStartupGlobalsInit
+  refine Reaches.mono_pre (Entails.trans (by sep_perm)
+      (sepConj_mono_left _ (unpack_muslRustStdioGlobalsInit hpl.startup))) ?_
+  rw [AtomSep.sepExists_sepConj_left]
+  refine Reaches.exists_left fun fileBs => ?_
+  rw [sepConj_assoc]
+  refine Reaches.pure_left fun hunt => ?_
+  refine Reaches.mono_pre (by sep_perm : _ ⊢
+    crtCtx ∗ regsOwn (initMachineRegs sp0) ∗ E ∗
       StackBelow sp0 (sp0.toNat - execveStackBaseNat inputs) ∗
-      ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
-      initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals ∗ mainRest
-    refine Entails.trans (by dsimp only [Urest]; sep_perm :
-      _ ⊢ MuslRustStdioGlobalsInit pl ∗ Urest) ?_
-    refine Entails.trans
-      (sepConj_mono_left Urest (unpack_muslRustStdioGlobalsInit hpl.startup)) ?_
-    rw [AtomSep.sepExists_sepConj_left]
-    exact sepExists_mono fun _ => by dsimp only [Urest]; sep_perm
-  refine Reaches.mono_pre hunpack_stdio
-    (Reaches.exists_left fun fileBs => Reaches.pure_left fun hunt => ?_)
+      (ptsTo phdrAddr .discarded phdrBytes ∗ ptsTo tdataVaddr .discarded tdataBytes ∗
+        initLibcRustGlobalsInit pl ∗ tpidrOwn .full 0#64 ∗ initArrGlobals) ∗
+      (mainRest ∗ StdioExitUntouchedGlobals pl .full .full .full .full .full
+        (pl.atomAddr stderr_FILEAtom.id) fileBs)) ?_
   let postCtx := LibcPostInitCtx (pl.symAddr "__libc") auxvPtr
   let stage2Ctx := crtCtx ∗ postCtx
   let auxCalleeCtx := CodeAtomLoaded getauxvalAtom pl ∗ CodeAtomLoaded errno_locationAtom pl
-  have hgetauxval : AbiCallOk onExit (pl.symAddr "getauxval") auxCalleeCtx
-      (getauxvalSpec (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs) :=
-    getauxval_sym_ok auxvPtr .discarded .discarded auxvPairs
-      hpl.sym_getauxval hpl.cliAll.sym_errno_alias hpl.ven_getauxval_errno
-  have hfn0_ok : AbiCallOk onExit fn0 stage2Ctx
-      (initHaveLseAtomicsSpec (pl.atomAddr aarch64_have_lse_atomicsAtom.id)
-        (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#8) :=
-    AbiCallOk.mono_ctx
-      (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
-      (init_have_lse_atomics_atom_ok onExit pl auxCalleeCtx (pl.symAddr "__libc") auxvPtr
-        .discarded .discarded auxvPairs 0#8 hgetauxval hpl.cliAll.ven_lse_aux)
-  have hfn1_ok : AbiCallOk onExit fn1 stage2Ctx (doInitSpec pl) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx]; sep_cancel)
-      (do_init_atom_ok onExit pl hpl.reg_frame_zero)
-  have hfn2_ok : AbiCallOk onExit fn2 stage2Ctx
-      (initCpuFeaturesSpec (pl.atomAddr aarch64_cpu_featuresAtom.id)
-        (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#64) :=
-    AbiCallOk.mono_ctx
-      (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
-      (init_cpu_features_sym_ok auxCalleeCtx (pl.symAddr "__libc") auxvPtr .discarded .discarded
-        auxvPairs 0#64 hpl.cliAll.sym_init_cpu_features hgetauxval
-        hpl.cliAll.ven_cpu_aux1 hpl.cliAll.ven_cpu_aux2 hpl.cliAll.ven_cpu_ctor)
-  have hfini_ok : AbiCallOk onExit fnFini0 stage2Ctx (doFiniSpec pl) :=
-    AbiCallOk.mono_ctx (by dsimp only [stage2Ctx, crtCtx]; sep_cancel)
-      (do_fini_atom_ok onExit pl hpl.cxa_fin_zero hpl.dereg_frame_zero)
-  have hlock_ok : AbiCallOk onExit (pl.symAddr "__lock") stage2Ctx
-      (lockNoopSpec (pl.symAddr "__libc") .discarded) :=
-    AbiCallOk.mono_ctx
-      (by dsimp only [stage2Ctx, crtCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
-      (lock_sym_ok .discarded hpl.cliAll.sym_lock)
+  have hgetauxval := getauxval_sym_ok (onExit := onExit) auxvPtr .discarded .discarded auxvPairs
+    hpl.sym_getauxval hpl.cliAll.sym_errno_alias hpl.ven_getauxval_errno
+  have hfn0_ok := AbiCallOk.mono_ctx (ctx' := stage2Ctx)
+    (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
+    (init_have_lse_atomics_atom_ok onExit pl auxCalleeCtx (pl.symAddr "__libc") auxvPtr
+      .discarded .discarded auxvPairs 0#8 hgetauxval hpl.cliAll.ven_lse_aux)
+  have hfn1_ok := AbiCallOk.mono_ctx (ctx' := stage2Ctx)
+    (by dsimp only [stage2Ctx, crtCtx]; sep_cancel) (do_init_atom_ok onExit pl hpl.reg_frame_zero)
+  have hfn2_ok := AbiCallOk.mono_ctx (ctx' := stage2Ctx)
+    (by dsimp only [stage2Ctx, crtCtx, auxCalleeCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
+    (init_cpu_features_sym_ok auxCalleeCtx (pl.symAddr "__libc") auxvPtr .discarded .discarded
+      auxvPairs 0#64 hpl.cliAll.sym_init_cpu_features hgetauxval
+      hpl.cliAll.ven_cpu_aux1 hpl.cliAll.ven_cpu_aux2 hpl.cliAll.ven_cpu_ctor)
+  have hfini_ok := AbiCallOk.mono_ctx (ctx' := stage2Ctx)
+    (by dsimp only [stage2Ctx, crtCtx]; sep_cancel)
+    (do_fini_atom_ok onExit pl hpl.cxa_fin_zero hpl.dereg_frame_zero)
+  have hlock_ok := AbiCallOk.mono_ctx (ctx' := stage2Ctx)
+    (by dsimp only [stage2Ctx, crtCtx]; unfold MutantStartupCliCtx MuslAllocDepsCtx; sep_cancel)
+    (lock_sym_ok (onExit := onExit) .discarded hpl.cliAll.sym_lock)
   let tlsTail := ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
     tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
   let envSlot := ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs)
   let auxShared := ptsToU64 (pl.symAddr "__libc" + 8#64) .discarded auxvPtr ∗
     ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗ ErrnoOwn
-  let P0 := auxShared ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 ∗
-    ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
-    ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗ envSlot ∗ tlsTail
-  let P1 := auxShared ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-    ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
-    ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗ envSlot ∗ tlsTail
-  let P2 := auxShared ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-    ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗ envSlot ∗ tlsTail
-  let P3 := ErrnoOwn ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-    (∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗
-      ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord) ∗ envSlot ∗ tlsTail
+  let P0 := auxShared ∗ ptsToU8 lseP .full 0#8 ∗ ptsTo initP .full [0#8] ∗ ptsToU64 featP .full 0#64 ∗ envSlot ∗ tlsTail
+  let P1 := auxShared ∗ ptsToU8 lseP .full lseVal ∗ ptsTo initP .full [0#8] ∗ ptsToU64 featP .full 0#64 ∗ envSlot ∗ tlsTail
+  let P2 := auxShared ∗ ptsToU8 lseP .full lseVal ∗ ptsToU64 featP .full 0#64 ∗ envSlot ∗ tlsTail
+  let P3 := ErrnoOwn ∗ ptsToU8 lseP .full lseVal ∗
+    (∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗ ptsToU64 featP .full featWord) ∗ envSlot ∗ tlsTail
   let hk : MuslRustStage2Hooks onExit pl stage2Ctx :=
     { fn0 := fn0, fn1 := fn1, fn2 := fn2, fnFini0 := fnFini0, sInit := 112, sFini := 0
-      spec0 := initHaveLseAtomicsSpec (pl.atomAddr aarch64_have_lse_atomicsAtom.id)
-        (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#8
+      spec0 := initHaveLseAtomicsSpec lseP (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#8
       spec1 := doInitSpec pl
-      spec2 := initCpuFeaturesSpec (pl.atomAddr aarch64_cpu_featuresAtom.id)
-        (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#64
+      spec2 := initCpuFeaturesSpec featP (pl.symAddr "__libc") auxvPtr .discarded .discarded auxvPairs 0#64
       specFini0 := doFiniSpec pl
       P0 := P0, P1 := P1, P2 := P2, P3 := P3
-      R0 := ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗ envSlot ∗ tlsTail
-      R1 := auxShared ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗ envSlot ∗ tlsTail
-      R2 := ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗ envSlot ∗ tlsTail
-      QFini0 := ptsTo (pl.atomAddr finalized_3275Atom.id) .full [0#8]
-      QFini1 := ptsTo (pl.atomAddr finalized_3275Atom.id) .full [1#8], RFini0 := emp
+      R0 := ptsTo initP .full [0#8] ∗ ptsToU64 featP .full 0#64 ∗ envSlot ∗ tlsTail
+      R1 := auxShared ∗ ptsToU8 lseP .full lseVal ∗ ptsToU64 featP .full 0#64 ∗ envSlot ∗ tlsTail
+      R2 := ptsToU8 lseP .full lseVal ∗ envSlot ∗ tlsTail
+      QFini0 := ptsTo finP .full [0#8], QFini1 := ptsTo finP .full [1#8], RFini0 := emp
       dqOfl := .full, dqStdin := .full, dqStdout := .full, dqStderr := .full, dqFile := .full
       fPtr := pl.atomAddr stderr_FILEAtom.id, fileBs := fileBs
       outBytes := finalOut, errBytes := [], dqFs := .full, entries := finalEntries
@@ -1020,157 +1035,41 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
     { stackNeed := 6283264
       pre := fun rb =>
         ⌜rb.x0 = BitVec.ofNat 64 ((transparentArgvPairs inputs).length + 1) ∧
-          rb.x1 = execveArgvPtr sp0⌝ ∗
-        P3 ∗ mallocPre ∗ mainNonHeap ∗ abortCore
+          rb.x1 = execveArgvPtr sp0⌝ ∗ P3 ∗ mallocPre ∗ mainNonHeap ∗ abortCore
       post := fun _ rbOut => outerPost rbOut }
-  have houter_ok : AbiCallOk onExit (pl.symAddr "main") stage2Ctx outerMainSpec := by
-    apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [outerMainSpec]
-    refine Reaches.mono_pre
-      (P' := ⌜rb0.x0 = BitVec.ofNat 64 ((transparentArgvPairs inputs).length + 1) ∧
-        rb0.x1 = execveArgvPtr sp0⌝ ∗
-        (stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ P3 ∗ mallocPre ∗
-          mainNonHeap ∗ abortCore))
-      (by sep_perm) (Reaches.pure_left fun ⟨hx0, hx1⟩ => ?_)
-    let callKeep := stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ ErrnoOwn ∗
-      tlsTail ∗ mainNonHeap ∗ abortCore
-    have hex_feat :
-        (stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ P3 ∗ mallocPre ∗
-          mainNonHeap ∗ abortCore) ⊢
-        ∃ₛ featWord : BitVec 64, ⌜featWord ≠ 0#64⌝ ∗
-          ((mallocPre ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-            ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord ∗ envSlot) ∗
-            callKeep) := by
-      dsimp only [P3, callKeep]
-      simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
-      exact sepExists_mono fun _ => by sep_perm
-    refine Reaches.mono_pre hex_feat
-      (Reaches.exists_left fun featWord => Reaches.pure_left fun hfeat_nz => ?_)
-    let envPers := ptsToU64 (pl.symAddr "__environ") .discarded
-      (AtomSep.Process.execveEnvpPtr sp0 inputs)
-    have hbupd_m :
-        (mallocPre ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full lseVal ∗
-          ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full featWord ∗ envSlot) ⊢
-        |==> ∃ₛ γ : GName, (mkM γ).HeapCore (2 ^ 30) vg.initSupply ∗
-          ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-          ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers := by
-      refine Entails.trans (sepConj_mono hmk_init (sepConj_mono (ptsTo_persist _ _ _)
-        (sepConj_mono (ptsTo_persist _ _ _) (ptsTo_persist _ _ _)))) ?_
-      refine Entails.trans
-        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _))) ?_
-      refine Entails.trans (sepConj_mono Entails.rfl (AtomSep.bupd_sepConj _ _)) ?_
-      refine Entails.trans (AtomSep.bupd_sepConj _ _) (bupd_mono ?_)
-      rw [AtomSep.sepExists_sepConj_left]; exact Entails.rfl
-    refine Reaches.bupd_left
-      (Entails.trans (sepConj_mono_left callKeep hbupd_m) (bupd_frame_r _ callKeep)) ?_
-    rw [AtomSep.sepExists_sepConj_left]; refine Reaches.exists_left fun γ => ?_
-    let m := mkM γ
-    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx) sp0 i phdrAddr entryAddr
-      tp phnum lseVal featWord
-    let abortEnv := CliAbortEnv pl tp tdataBytes
-    let tpTid := tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32
-    have hm_ctx : (stage2Ctx ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid) ⊢
-        mainCtx := by
-      have hm_aux : (postCtx ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-          ptsTo randPtr .discarded rand16) ⊢
-          MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr auxvPairs randPtr rand16 0#8 :=
-        pure_sepConj_intro_left ⟨hauxv_nz, hauxv_rand, hauxv_end, hrand_len, hrand_end⟩ Entails.rfl
-      have hm_in : (MallocngLoadedAtoms pl ∗ (postCtx ∗
-          ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-          ptsTo randPtr .discarded rand16) ∗ MutantStartupCliCtx pl) ⊢ m.Ctx :=
-        Entails.trans
-          (sepConj_mono Entails.rfl (sepConj_mono hm_aux (by unfold MutantStartupCliCtx; sep_cancel)))
-          (hmk_ctx γ)
-      have hdup_p : postCtx ⊢ postCtx ∗ postCtx := by rw [← pers_dup postCtx]; exact Entails.rfl
-      let Ckeep := (LoadedCtx ∗ ExtraCtx) ∗ MaxLogOffCtx pl ∗
-        CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs inputs) ∗
-        ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid ∗ E
-      let Min := MallocngLoadedAtoms pl ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-        ptsTo randPtr .discarded rand16 ∗ MutantStartupCliCtx pl
-      have h1 : (stage2Ctx ∗ ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-          ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers ∗ tpTid) ⊢
-          postCtx ∗ (Min ∗ Ckeep) := by dsimp only [stage2Ctx, crtCtx, Min, Ckeep]; sep_cancel
-      refine Entails.trans h1 (Entails.trans (sepConj_mono_left _ hdup_p) ?_)
-      have h2 : (postCtx ∗ postCtx) ∗ (Min ∗ Ckeep) ⊢
-          (MallocngLoadedAtoms pl ∗ (postCtx ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
-            ptsTo randPtr .discarded rand16) ∗ MutantStartupCliCtx pl) ∗ (postCtx ∗ Ckeep) := by
-        dsimp only [Min]; sep_perm
-      refine Entails.trans h2 (Entails.trans (sepConj_mono_left _ hm_in) ?_)
-      dsimp only [mainCtx, CliMainStartupCtx, postCtx, Ckeep, tpTid, envPers, inputs, E]; sep_perm
-    obtain ⟨innerSpec, needAbort, R_keep, _, hneed, hinner_ok, hinner_pre, hinner_post⟩ :=
-      hmain_gen γ lseVal featWord hfeat_nz
-    have hcall := (AbiCallOk.frame (R_keep ∗ (if needAbort then emp else abortEnv)) hinner_ok)
-      rb0 6283264 hsp0 hneed
-    unfold cliMainSym at hcall
-    have habort_split :
-        abortEnv ⊢ (if needAbort then abortEnv else emp) ∗ (if needAbort then emp else abortEnv) := by
-      cases needAbort <;> simp [sepConj_emp] <;> sep_perm
-    have htp_step : tlsTail ∗ abortCore ⊢ tpTid ∗ abortEnv := by
-      dsimp only [tlsTail, tpTid, abortEnv, CliAbortEnv, abortCore]
-      have hdup_tp : tpidrOwn .discarded tp ⊢ tpidrOwn .discarded tp ∗ tpidrOwn .discarded tp := by
-        rw [← pers_dup (tpidrOwn .discarded tp)]; exact Entails.rfl
-      have hdup_tid : ptsToU32 (tp - 0xa8#64) .discarded 1#32 ⊢
-          ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 := by
-        rw [← pers_dup (ptsToU32 (tp - 0xa8#64) .discarded 1#32)]; exact Entails.rfl
-      exact Entails.trans
-        (sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono hdup_tp hdup_tid)))
-        (by sep_perm)
-    have hheap_eq : (ErrnoOwn ∗ m.HeapCore (2 ^ 30) vg.initSupply) = m.Heap (2 ^ 30) vg.initSupply :=
-      (m.heap_eq_errno_sep (2 ^ 30) vg.initSupply).symm
-    have hpre_all :
-        ((m.HeapCore (2 ^ 30) vg.initSupply ∗
-            ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-            ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers) ∗
-          callKeep) ⊢
-        mainCtx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
-          (innerSpec.frame (R_keep ∗ (if needAbort then emp else abortEnv))).pre rb0 := by
-      dsimp only [callKeep, AbiSpec.frame]
-      let Cpre := stage2Ctx ∗
-        ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-        ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers
-      have hg1 :
-          ((m.HeapCore (2 ^ 30) vg.initSupply ∗
-              ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .discarded lseVal ∗
-              ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .discarded featWord ∗ envPers) ∗
-            stage2Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗ ErrnoOwn ∗ tlsTail ∗
-            mainNonHeap ∗ abortCore) ⊢
-          (tlsTail ∗ abortCore) ∗ Cpre ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
-            (ErrnoOwn ∗ m.HeapCore (2 ^ 30) vg.initSupply) ∗ mainNonHeap := by
-        dsimp only [Cpre]; sep_perm
-      rw [hheap_eq] at hg1
-      refine Entails.trans hg1 (Entails.trans (sepConj_mono_left _ htp_step) ?_)
-      have hg2 :
-          (tpTid ∗ abortEnv) ∗ Cpre ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
-            m.Heap (2 ^ 30) vg.initSupply ∗ mainNonHeap ⊢
-          (Cpre ∗ tpTid) ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6283264 ∗
-            (CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗ abortEnv) := by
-        dsimp only [Cpre, CliMainSpatialPre, mainNonHeap]; sep_perm
-      refine Entails.trans hg2 (sepConj_mono (Entails.trans (by dsimp only [Cpre]; sep_perm) hm_ctx)
-        (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl ?_)))
-      refine Entails.trans (sepConj_mono_right _ habort_split) ?_
-      let Arem := if needAbort then emp else abortEnv
-      have hsp_assoc : CliMainSpatialPre pl m sp0 i entries0 vg.initSupply ∗
-          ((if needAbort then abortEnv else emp) ∗ Arem) ⊢
-          (CliMainSpatialPre pl m s0.sp i (initFsState (cliProcessInputs i)).entries vg.initSupply ∗
-            (if needAbort then abortEnv else emp)) ∗ Arem := by
-        dsimp only [sp0, entries0, Arem, abortEnv, tp]; sep_perm
-      exact Entails.trans hsp_assoc
-        (Entails.trans (sepConj_mono_left Arem (hinner_pre rb0 hx0 hx1)) (by dsimp only [Arem]; sep_perm))
-    refine Reaches.mono_pre hpre_all (Reaches.mono_post ?_ hcall)
-    intro pc'; dsimp only [AbiSpec.frame]
-    refine sepConj_mono_right _ (sepExists_mono fun rb' =>
-      pure_sepConj_elim_left fun hcs => pure_sepConj_intro_left hcs ?_)
-    exact sepConj_mono_right _ (sepConj_mono_right _
-      (Entails.trans (by sep_perm) (hinner_post rb0 rb' hcs hx0 hx1)))
+  have houter_ok : AbiCallOk onExit (pl.symAddr "main") stage2Ctx outerMainSpec :=
+    mutant_outer_main_ok vg mkM lseVal
+      (fun γ => by
+        have hdup_p : postCtx ⊢ postCtx ∗ postCtx := by rw [← pers_dup postCtx]; exact Entails.rfl
+        have hm_in : (MallocngLoadedAtoms pl ∗ (postCtx ∗
+            ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
+            ptsTo randPtr .discarded rand16) ∗ MutantStartupCliCtx pl) ⊢ (mkM γ).Ctx :=
+          Entails.trans (sepConj_mono Entails.rfl (sepConj_mono
+            (pure_sepConj_intro_left ⟨hauxv_nz, hauxv_rand, hauxv_end, hrand_len, hrand_end⟩ Entails.rfl)
+            (by unfold MutantStartupCliCtx; sep_cancel))) (hmk_ctx γ)
+        refine Entails.trans (by dsimp only [stage2Ctx, crtCtx]; sep_cancel : stage2Ctx ⊢
+          postCtx ∗ (MallocngLoadedAtoms pl ∗ ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗
+            ptsTo randPtr .discarded rand16 ∗ MutantStartupCliCtx pl) ∗
+          ((LoadedCtx ∗ ExtraCtx) ∗ MaxLogOffCtx pl ∗
+            CliArgvCstrsOwn (execveArgvPtr sp0 + 8#64) (transparentArgvPairs inputs) ∗ E)) ?_
+        refine Entails.trans (sepConj_mono_left _ hdup_p) ?_
+        refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hm_in) (by sep_perm)))
+      hmk_init (fun m => by dsimp only [mainNonHeap, CliMainSpatialPre]; sep_perm)
+      (by
+        dsimp only [tlsTail, CliAbortEnv, abortCore]
+        have h1 := pers_dup (tpidrOwn .discarded tp)
+        have h2 := pers_dup (ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+        dsimp only [tp] at h1 h2; conv_lhs => rw [h1, h2]
+        sep_perm)
+      hmain_gen
   have hinit_libc_ok : AbiCallOk onExit (pl.symAddr "__init_libc") crtCtx
       ((initLibcTidSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
         phdrBytes tdataBytes 0#64).frame initArrGlobals) := by
-    have hmset : AbiCallOk onExit (pl.symAddr "memset") (initLibcRustCtx pl) _ :=
-      AbiCallOk.mono_ctx (by unfold initLibcRustCtx; sep_cancel) (memset_uninit_sym_ok hpl.sym_memset)
-    have hmcpy : AbiCallOk onExit (pl.symAddr "memcpy") (initLibcRustCtx pl) _ :=
-      AbiCallOk.mono_ctx (by unfold initLibcRustCtx; sep_cancel)
-        (memcpy_sym_ok .discarded (List.replicate 48 0#8) tdataBytes hpl.cliAll.hrm.sym_memcpy)
+    have hmset := AbiCallOk.mono_ctx (ctx' := initLibcRustCtx pl)
+      (by unfold initLibcRustCtx; sep_cancel) (memset_uninit_sym_ok (onExit := onExit) hpl.sym_memset)
+    have hmcpy := AbiCallOk.mono_ctx (ctx' := initLibcRustCtx pl)
+      (by unfold initLibcRustCtx; sep_cancel)
+      (memcpy_sym_ok (onExit := onExit) .discarded (List.replicate 48 0#8) tdataBytes hpl.cliAll.hrm.sym_memcpy)
     exact AbiCallOk.mono_ctx (by dsimp only [crtCtx]; sep_cancel) (AbiCallOk.frame initArrGlobals
       (init_libc_with_tid_sym_ok sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
         phdrBytes tdataBytes 0#64 hpl.startup.toMuslRustInitLibcPlacement hmset hmcpy))
@@ -1187,7 +1086,7 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
     (mainSpec := outerMainSpec)
     (R := mainRest ∗ StdioExitUntouchedGlobals pl .full .full .full .full .full
       (pl.atomAddr stderr_FILEAtom.id) fileBs)
-    (R_main := ptsTo (pl.atomAddr finalized_3275Atom.id) .full [0#8] ∗
+    (R_main := ptsTo finP .full [0#8] ∗
       StdioExitUntouchedGlobals pl .full .full .full .full .full
         (pl.atomAddr stderr_FILEAtom.id) fileBs)
     (R_exit := emp)
@@ -1213,9 +1112,7 @@ private theorem cli_mutant_start_execAt_core (vg : VaGranularity) {elf : ElfImag
         exact sepConj_mono_right _ (by unfold LibcPostInitCtx; sep_cancel)
       refine Entails.trans (by sep_cancel : _ ⊢ LibcPostInitCtx (pl.symAddr "__libc") auxvPtr ∗
         (ptsTo auxvPtr .discarded (encodeAuxvPairs auxvPairs) ∗ ErrnoOwn ∗
-          ptsToU8 (pl.atomAddr aarch64_have_lse_atomicsAtom.id) .full 0#8 ∗
-          ptsTo (pl.atomAddr initialized_3266Atom.id) .full [0#8] ∗
-          ptsToU64 (pl.atomAddr aarch64_cpu_featuresAtom.id) .full 0#64 ∗
+          ptsToU8 lseP .full 0#8 ∗ ptsTo initP .full [0#8] ∗ ptsToU64 featP .full 0#64 ∗
           ptsToU64 (pl.symAddr "__environ") .full (AtomSep.Process.execveEnvpPtr sp0 inputs) ∗
           ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
           tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32)) ?_
@@ -1273,7 +1170,10 @@ theorem cli_mutant_start_execAt_of_mallocng (vg : VaGranularity) {elf : ElfImage
         stdoutStream finalOut ∗ stderrStream [] ∗ fsEntries .full finalEntries)
     hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload hcarve
     (Entails.trans hloaded_core libsignalCliCoreLoaded_to_mutantStartupCoreLoaded)
-    hloaded_cli hwritable mkM hmk_ctx hmk_init hmain
+    hloaded_cli hwritable mkM hmk_ctx hmk_init
+    (fun γ lse feat hnz =>
+      let ⟨s, b, R, _, h1, h2, h3, h4⟩ := hmain γ lse feat hnz
+      ⟨s, b, R, h1, h2, h3, h4⟩)
     (fun rb_main => by
       refine sepExists_elim fun code => ?_
       refine pure_sepConj_elim_left fun ⟨hcode, hx0_c, hP⟩ => ?_
@@ -1323,7 +1223,10 @@ theorem cli_mutant_start_execAt_abort (vg : VaGranularity) {elf : ElfImage}
     (outerPost := fun _ => ⌜False⌝)
     hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload hcarve
     hloaded_core
-    hloaded_cli hwritable mkM hmk_ctx hmk_init hmain
+    hloaded_cli hwritable mkM hmk_ctx hmk_init
+    (fun γ lse feat hnz =>
+      let ⟨s, b, R, _, h1, h2, h3, h4⟩ := hmain γ lse feat hnz
+      ⟨s, b, R, h1, h2, h3, h4⟩)
     (fun _ => AtomSep.pure_elim fun hf => False.elim hf)
 
 /-- Unconditional (`0`-excuse) `.gib2` `cliRun elf i = some o` adequacy for mutant ELFs
@@ -1386,7 +1289,7 @@ theorem cli_mutant_runsTo_of_main_gib2 {elf : ElfImage} {i : Inputs} {o : Outcom
     decide
   have hruns : CliRunsTo elf i o :=
     ⟨s0, hload, processRunsTo_mono (fun _ ⟨_, rfl, hm⟩ => hm)
-      (elf_loadState_adequacy_at .gib2 htop hload hexec)⟩
+      (elf_loadState_adequacy_at .gib2 htop rfl hload hexec)⟩
   exact ⟨hruns, cliRun_eq_some_of_runsTo hruns⟩
 
 end BugInjection.Proofs.Computational.Tier1b.MutantStartup

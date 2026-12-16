@@ -10,40 +10,28 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.Cli.HooksBridge -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.Cli.World.TopPure
 public import Symbolic.Proofs.Swarm.CREF.Cli.DirInvBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Cli.DirBridge
 import Symbolic.Proofs.Swarm.CREF.Cli.DirStepBridge
-
-/-!
-# Directory Invariant Initialization and Caller Dispatch
-
-Specializes `pqDirInv_init` to `interpOfParams` and extracts the caller's `PqPartyInv` state,
-domain invariant, and encoded session record for guarded CLI calls.
--/
 
 public section
 
 set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.Cli
-open Symbolic.Swarm.CREF.CliPure
 
-open DY DY.Comparse
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal (HwBytes)
-open DY.Libsignal.Composed
-open DY.Libsignal.Composed.Refinement
+open DY.Libsignal.Composed.Refinement (ProtocolSetup ProtocolSetupWF)
 open DY.Libsignal.Composed.Refinement.Cli
-open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
-open CryptoVerification.E2E
-open CryptoVerification.LibsignalProtoCodec
-open CryptoVerification.SignalSession
-open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
+  (CliCall CliTurn FilesBounded ModelAgree BobCallAllowed initDirs)
+open CryptoVerification.E2E (PEParams encodeRecordUnderExtras)
+open CryptoVerification.SignalSession (PqParty PqxdhPartyInSpecDomain)
 
-theorem pqDirInv_init_interpOfParams {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
-    (hr : ProtocolSetupWF r) (hagree : ModelAgree interp P) :
-    PqDirInv (interpOfParams interp P) P r (CliTurn.init (initDirs (interpOfParams interp P) r)) [] :=
+theorem pqDirInv_init_interpOfParams {interp : ExternInterpretation} {P : PEParams}
+    {r : ProtocolSetup} (hr : ProtocolSetupWF r) (hagree : ModelAgree interp P) :
+    PqDirInv (interpOfParams interp P) P r
+      (CliTurn.init (initDirs (interpOfParams interp P) r)) [] :=
   pqDirInv_init hr ((modelAgree_interpOfParams interp P).mpr hagree)
 
 theorem pqDispatch_send_party {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}

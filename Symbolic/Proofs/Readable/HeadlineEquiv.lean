@@ -9,9 +9,7 @@ limitations under the License.
 
 module
 
-public import Symbolic.Specifications.Refinement.ElfBinding
 public import Symbolic.Specifications.Refinement.RefinementPreservation
-public import Symbolic.Specifications.Security.Binary
 public import Symbolic.Specifications.Security.Readable
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsSecBridge
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrimsWitness

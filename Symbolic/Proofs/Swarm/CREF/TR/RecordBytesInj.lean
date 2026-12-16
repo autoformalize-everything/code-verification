@@ -11,19 +11,14 @@ module
 
 public import Symbolic.Proofs.LegacyFromInit.TraceExplanation
 public import Symbolic.Specifications.Concrete.SessionRecordDecidable
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Symbolic.Proofs.Refinement.EncodeWithCovered
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import VCVio.EvalDist.ProbabilityNotation
 import Symbolic.Proofs.Swarm.SharedLowHelpers
 
 /-!
 # Session-Record Encoding Injectivity
 
-Proves `recordBytes_injective` (equal `recordBytes` encodings imply equal `normPending` records,
-where `normPending` normalizes each pending pre-key pair `p` to `(p.1 ++ p.2, [])`), derives
-`keyInRecord_of_recordBytes_eq` transferring `KeyInRecord` across equal `recordBytes`, and provides
-`decodeRecordBytes?_eq_none_iff` for `DY.Libsignal.Rust.decodeRecordBytes?`.
+Proves `recordBytes_injective` (equal `recordBytes` encodings imply equal `normPending` records),
+derives `keyInRecord_of_recordBytes_eq`, and proves `decodeRecordBytes?_eq_none_iff`.
 -/
 
 public section
@@ -38,228 +33,167 @@ cref_open
 
 section RecordBytes
 
-open DY.Libsignal.Refinement (PbValue encodeField readVarint paddedVarint readVarint_paddedVarint)
+open DY.Libsignal.Refinement (PbValue encodeField)
 
 /-- Normalizes each pending pre-key pair `p` of `s` to `(p.1 ++ p.2, [])`. -/
 @[expose] def normPendingS (s : SessionRec) : SessionRec :=
-  { s with pendingPreKey := s.pendingPreKey.map fun p => (p.1 ++ p.2, [])
-           pendingKyberPreKey := s.pendingKyberPreKey.map fun p => (p.1 ++ p.2, []) }
+  { s with
+    pendingPreKey := s.pendingPreKey.map fun p => (p.1 ++ p.2, [])
+    pendingKyberPreKey := s.pendingKyberPreKey.map fun p => (p.1 ++ p.2, []) }
 
 /-- `normPendingS` on the current session of a record. -/
-@[expose] def normPending (rec : RecordRec) : RecordRec := { rec with current := normPendingS rec.current }
+@[expose] def normPending (rec : RecordRec) : RecordRec :=
+  { rec with current := normPendingS rec.current }
 
-private def pbFields (l : List (Nat × PbValue)) : HwBytes := l.flatMap (fun p => encodeField p.1 0 0 p.2)
+private def pbFields (l : List (Nat × PbValue)) : HwBytes :=
+  l.flatMap fun p => encodeField p.1 0 0 p.2
 
 private def PbOk (p : Nat × PbValue) : Prop :=
-  match p.2 with
-  | .varint _ | .bytes _ => True
-  | .unknown _ _ => False
+  match p.2 with | .varint _ | .bytes _ => True | .unknown _ _ => False
 
-private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x) (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ :=
-  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj h₁ h₂ h
-
-private theorem pbFields_append (l₁ l₂ : List (Nat × PbValue)) :
-    pbFields (l₁ ++ l₂) = pbFields l₁ ++ pbFields l₂ := by simp [pbFields, List.flatMap_append]
-
-private def bytesFieldList (tag : Nat) (b : HwBytes) : List (Nat × PbValue) :=
+private def bytesFL (tag : Nat) (b : HwBytes) : List (Nat × PbValue) :=
   if b = [] then [] else [(tag, .bytes b)]
 
-private def u32FieldList (tag : Nat) (v : BitVec 32) : List (Nat × PbValue) :=
+private def u32FL (tag : Nat) (v : BitVec 32) : List (Nat × PbValue) :=
   if v = 0 then [] else [(tag, .varint v.toNat)]
 
-private theorem pbFields_bytesFieldList (tag : Nat) (b : HwBytes) :
-    pbFields (bytesFieldList tag b) = bytesField tag b := by
-  unfold bytesFieldList bytesField; split <;> simp [pbFields]
+private def optFL {α : Type} (tag : Nat) (f : α → HwBytes) (o : Option α) :
+    List (Nat × PbValue) :=
+  (o.map fun x => [(tag, .bytes (f x))]).getD []
 
-private theorem pbFields_u32FieldList (tag : Nat) (v : BitVec 32) :
-    pbFields (u32FieldList tag v) = u32Field tag v := by
-  unfold u32FieldList u32Field; split <;> simp [pbFields]
+private def mapFL {α : Type} (tag : Nat) (f : α → HwBytes) (l : List α) :
+    List (Nat × PbValue) :=
+  l.map fun x => (tag, .bytes (f x))
 
-private theorem bytesFieldList_inj {tag₁ tag₂ : Nat} {b₁ b₂ : HwBytes}
-    (h : bytesFieldList tag₁ b₁ = bytesFieldList tag₂ b₂) : b₁ = b₂ := by
-  unfold bytesFieldList at h
-  by_cases h₁ : b₁ = [] <;> by_cases h₂ : b₂ = [] <;> simp_all
+private theorem pbFields_append (l₁ l₂ : List (Nat × PbValue)) :
+    pbFields (l₁ ++ l₂) = pbFields l₁ ++ pbFields l₂ := List.flatMap_append
 
-private theorem u32FieldList_inj {tag₁ tag₂ : Nat} {v₁ v₂ : BitVec 32}
-    (h : u32FieldList tag₁ v₁ = u32FieldList tag₂ v₂) : v₁ = v₂ := by
-  unfold u32FieldList at h
-  by_cases h₁ : v₁ = 0 <;> by_cases h₂ : v₂ = 0
-  · rw [h₁, h₂]
-  · simp [h₁] at h; contradiction
-  · simp [h₂] at h; contradiction
-  · simp only [h₁, h₂, ↓reduceIte, List.cons.injEq, Prod.mk.injEq, PbValue.varint.injEq, and_true] at h
-    exact BitVec.eq_of_toNat_eq h.2
+private theorem pbFields_bytesFL (tag : Nat) (b : HwBytes) :
+    pbFields (bytesFL tag b) = bytesField tag b := by
+  unfold bytesFL bytesField; split <;> simp [pbFields]
 
-private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFieldList tag b, PbOk x := by
-  intro x hx; unfold bytesFieldList at hx; split at hx
-  · cases hx
-  · simp only [List.mem_singleton] at hx; subst hx; trivial
+private theorem pbFields_u32FL (tag : Nat) (v : BitVec 32) :
+    pbFields (u32FL tag v) = u32Field tag v := by
+  unfold u32FL u32Field; split <;> simp [pbFields]
 
-private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FieldList tag v, PbOk x := by
-  intro x hx; unfold u32FieldList at hx; split at hx
-  · cases hx
-  · simp only [List.mem_singleton] at hx; subst hx; trivial
+private theorem pbFields_optFL {α : Type} (tag : Nat) (f : α → HwBytes) (o : Option α) :
+    pbFields (optFL tag f o) = (o.map fun x => msgField tag (f x)).getD [] := by
+  cases o <;> simp [optFL, pbFields, msgField]
+
+private theorem pbFields_mapFL {α : Type} (tag : Nat) (f : α → HwBytes) (l : List α) :
+    pbFields (mapFL tag f l) = l.flatMap fun x => msgField tag (f x) := by
+  induction l with
+  | nil => rfl
+  | cons _ _ ih => simp only [mapFL, List.map_cons, pbFields, List.flatMap_cons, msgField]; congr 1
+
+private theorem bytesFL_inj {tag : Nat} {b₁ b₂ : HwBytes}
+    (h : bytesFL tag b₁ = bytesFL tag b₂) : b₁ = b₂ := by
+  unfold bytesFL at h; by_cases h₁ : b₁ = [] <;> by_cases h₂ : b₂ = [] <;> simp_all
+
+private theorem u32FL_inj {tag : Nat} {v₁ v₂ : BitVec 32}
+    (h : u32FL tag v₁ = u32FL tag v₂) : v₁ = v₂ := by
+  unfold u32FL at h
+  by_cases h₁ : v₁ = 0 <;> by_cases h₂ : v₂ = 0 <;> simp_all
+  exact BitVec.eq_of_toNat_eq h
+
+private theorem optFL_map_eq {α : Type} {tag : Nat} {f : α → HwBytes} {o₁ o₂ : Option α}
+    (h : optFL tag f o₁ = optFL tag f o₂) : o₁.map f = o₂.map f := by
+  cases o₁ <;> cases o₂ <;> simp_all [optFL]
+
+private theorem optFL_inj {α : Type} {tag : Nat} {f : α → HwBytes}
+    (hf : Function.Injective f) {o₁ o₂ : Option α}
+    (h : optFL tag f o₁ = optFL tag f o₂) : o₁ = o₂ := by
+  have hm := optFL_map_eq h; cases o₁ <;> cases o₂ <;> simp_all [hf.eq_iff]
+
+private theorem mapFL_inj {α : Type} {tag : Nat} {f : α → HwBytes}
+    (hf : Function.Injective f) : ∀ {l₁ l₂ : List α}, mapFL tag f l₁ = mapFL tag f l₂ → l₁ = l₂
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, h => by
+    simp only [mapFL, List.map_cons, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq,
+      true_and] at h
+    exact congrArg₂ List.cons (hf h.1) (mapFL_inj hf h.2)
 
 private theorem pbOk_append {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x) : ∀ x ∈ l₁ ++ l₂, PbOk x := by
-  intro x hx; rcases List.mem_append.mp hx with h | h
-  · exact h₁ x h
-  · exact h₂ x h
+    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x) : ∀ x ∈ l₁ ++ l₂, PbOk x :=
+  fun x hx => (List.mem_append.mp hx).elim (h₁ x) (h₂ x)
 
-private theorem list_map_inj {α β : Type} {f : α → β} (h : ∀ x y, f x = f y → x = y)
-    {l₁ l₂ : List α} (heq : l₁.map f = l₂.map f) : l₁ = l₂ := by
-  induction l₁ generalizing l₂ with
-  | nil => cases l₂ <;> first | rfl | contradiction
-  | cons x xs ih =>
-    cases l₂ with
-    | nil => contradiction
-    | cons y ys =>
-      simp only [List.map_cons, List.cons.injEq] at heq
-      rw [h x y heq.1, ih heq.2]
+private theorem pbOk_bytesFL (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFL tag b, PbOk x := by
+  unfold bytesFL; split <;> simp [PbOk]
 
-private theorem filter_bytesFieldList_ne {tag t : Nat} (h : (tag == t) = false) (b : HwBytes) :
-    (bytesFieldList tag b).filter (fun p => p.1 == t) = [] := by
-  unfold bytesFieldList; split <;> simp [h]
+private theorem pbOk_u32FL (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FL tag v, PbOk x := by
+  unfold u32FL; split <;> simp [PbOk]
 
-private theorem filter_bytesFieldList_self (tag : Nat) (b : HwBytes) :
-    (bytesFieldList tag b).filter (fun p => p.1 == tag) = bytesFieldList tag b := by
-  unfold bytesFieldList; split <;> simp
+private theorem pbOk_optFL {α : Type} (tag : Nat) (f : α → HwBytes) (o : Option α) :
+    ∀ x ∈ optFL tag f o, PbOk x := by
+  cases o <;> simp [optFL, PbOk]
 
-private theorem filter_u32FieldList_ne {tag t : Nat} (h : (tag == t) = false) (v : BitVec 32) :
-    (u32FieldList tag v).filter (fun p => p.1 == t) = [] := by
-  unfold u32FieldList; split <;> simp [h]
+private theorem pbOk_mapFL {α : Type} (tag : Nat) (f : α → HwBytes) (l : List α) :
+    ∀ x ∈ mapFL tag f l, PbOk x := fun x hx => by
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx; trivial
 
-private theorem filter_u32FieldList_self (tag : Nat) (v : BitVec 32) :
-    (u32FieldList tag v).filter (fun p => p.1 == tag) = u32FieldList tag v := by
-  unfold u32FieldList; split <;> simp
+private theorem filter_bytesFL {tag t : Nat} (b : HwBytes) :
+    (bytesFL tag b).filter (·.1 == t) = if tag == t then bytesFL tag b else [] := by
+  unfold bytesFL; split <;> by_cases h : (tag == t) = true <;> simp [h]
 
-private theorem filter_option_bytes_ne {α : Type} {tag t : Nat} (h : (tag == t) = false)
-    (f : α → HwBytes) (o : Option α) :
-    ((o.map fun x => [(tag, PbValue.bytes (f x))]).getD []).filter (fun p => p.1 == t) = [] := by
-  cases o <;> simp [h]
+private theorem filter_u32FL {tag t : Nat} (v : BitVec 32) :
+    (u32FL tag v).filter (·.1 == t) = if tag == t then u32FL tag v else [] := by
+  unfold u32FL; split <;> by_cases h : (tag == t) = true <;> simp [h]
 
-private theorem filter_option_bytes_self {α : Type} (tag : Nat) (f : α → HwBytes) (o : Option α) :
-    ((o.map fun x => [(tag, PbValue.bytes (f x))]).getD []).filter (fun p => p.1 == tag) =
-    (o.map fun x => [(tag, PbValue.bytes (f x))]).getD [] := by
-  cases o <;> simp
+private theorem filter_optFL {α : Type} {tag t : Nat} (f : α → HwBytes) (o : Option α) :
+    (optFL tag f o).filter (·.1 == t) = if tag == t then optFL tag f o else [] := by
+  cases o <;> by_cases h : (tag == t) = true <;> simp [optFL, h]
 
-private theorem filter_map_bytes_ne {α : Type} {tag t : Nat} (h : (tag == t) = false) (f : α → HwBytes) (l : List α) :
-    (l.map fun x => (tag, PbValue.bytes (f x))).filter (fun p => p.1 == t) = [] := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih => simp [h, ih]
+private theorem filter_mapFL {α : Type} {tag t : Nat} (f : α → HwBytes) (l : List α) :
+    (mapFL tag f l).filter (·.1 == t) = if tag == t then mapFL tag f l else [] := by
+  by_cases h : (tag == t) = true
+  · simp only [h, ↓reduceIte]
+    induction l with
+    | nil => rfl
+    | cons _ _ ih => simp only [mapFL, List.map_cons, List.filter_cons, h, ↓reduceIte] at ih ⊢; rw [ih]
+  · simp only [h, Bool.false_eq_true, ↓reduceIte]
+    induction l with
+    | nil => rfl
+    | cons _ _ ih => simp only [mapFL, List.map_cons, List.filter_cons, h] at ih ⊢; exact ih
 
-private theorem filter_map_bytes_self {α : Type} (tag : Nat) (f : α → HwBytes) (l : List α) :
-    (l.map fun x => (tag, PbValue.bytes (f x))).filter (fun p => p.1 == tag) =
-    l.map fun x => (tag, PbValue.bytes (f x)) := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-
-private theorem option_bytes_inj {α : Type} {tag : Nat} {f : α → HwBytes}
-    (hf : ∀ x y, f x = f y → x = y) {o₁ o₂ : Option α} (h : (o₁.map fun x => [(tag, PbValue.bytes (f x))]).getD [] =
-         (o₂.map fun x => [(tag, PbValue.bytes (f x))]).getD []) : o₁ = o₂ := by
-  cases o₁ with
-  | none => cases o₂ <;> first | rfl | cases h
-  | some x =>
-    cases o₂ with
-    | none => cases h
-    | some y =>
-      simp only [Option.map_some, Option.getD_some, List.cons.injEq, Prod.mk.injEq,
-        PbValue.bytes.injEq, and_true] at h
-      rw [hf x y h.2]
-
-private def chainKeyFields (k : BitVec 32 × List (BitVec 8)) : List (Nat × PbValue) :=
-  u32FieldList 1 k.1 ++ bytesFieldList 2 k.2
-
-private theorem pbFields_chainKeyFields (k : BitVec 32 × List (BitVec 8)) :
-    pbFields (chainKeyFields k) = u32Field 1 k.1 ++ bytesField 2 k.2 := by
-  simp [chainKeyFields, pbFields_append, pbFields_u32FieldList, pbFields_bytesFieldList]
-
-private theorem pbOk_chainKeyFields (k : BitVec 32 × List (BitVec 8)) : ∀ x ∈ chainKeyFields k, PbOk x :=
-  pbOk_append (pbOk_u32FieldList 1 k.1) (pbOk_bytesFieldList 2 k.2)
-
-private theorem chainKey_injective {k₁ k₂ : BitVec 32 × List (BitVec 8)}
-    (h : u32Field 1 k₁.1 ++ bytesField 2 k₁.2 = u32Field 1 k₂.1 ++ bytesField 2 k₂.2) :
+private theorem pairKey_injective {t₂ : Nat} (hne : (1 == t₂) = false) (hne' : (t₂ == 1) = false)
+    {k₁ k₂ : BitVec 32 × List (BitVec 8)}
+    (h : u32Field 1 k₁.1 ++ bytesField t₂ k₁.2 = u32Field 1 k₂.1 ++ bytesField t₂ k₂.2) :
     k₁ = k₂ := by
-  have h1 : pbFields (chainKeyFields k₁) = pbFields (chainKeyFields k₂) := by
-    rw [pbFields_chainKeyFields, pbFields_chainKeyFields, h]
-  have h2 := pbFields_inj (pbOk_chainKeyFields k₁) (pbOk_chainKeyFields k₂) h1
-  have hf1 := congrArg (List.filter (fun p => p.1 == 1)) h2
-  have hf2 := congrArg (List.filter (fun p => p.1 == 2)) h2
-  simp [chainKeyFields, List.filter_append, filter_u32FieldList_ne, filter_u32FieldList_self,
-    filter_bytesFieldList_ne, filter_bytesFieldList_self] at hf1 hf2
-  exact Prod.ext (u32FieldList_inj hf1) (bytesFieldList_inj hf2)
-
-private def msgKeyFields (k : BitVec 32 × List (BitVec 8)) : List (Nat × PbValue) :=
-  u32FieldList 1 k.1 ++ bytesFieldList 5 k.2
-
-private theorem pbFields_msgKeyFields (k : BitVec 32 × List (BitVec 8)) :
-    pbFields (msgKeyFields k) = u32Field 1 k.1 ++ bytesField 5 k.2 := by
-  simp [msgKeyFields, pbFields_append, pbFields_u32FieldList, pbFields_bytesFieldList]
-
-private theorem pbOk_msgKeyFields (k : BitVec 32 × List (BitVec 8)) : ∀ x ∈ msgKeyFields k, PbOk x :=
-  pbOk_append (pbOk_u32FieldList 1 k.1) (pbOk_bytesFieldList 5 k.2)
-
-private theorem msgKey_injective {k₁ k₂ : BitVec 32 × List (BitVec 8)}
-    (h : u32Field 1 k₁.1 ++ bytesField 5 k₁.2 = u32Field 1 k₂.1 ++ bytesField 5 k₂.2) :
-    k₁ = k₂ := by
-  have h1 : pbFields (msgKeyFields k₁) = pbFields (msgKeyFields k₂) := by
-    rw [pbFields_msgKeyFields, pbFields_msgKeyFields, h]
-  have h2 := pbFields_inj (pbOk_msgKeyFields k₁) (pbOk_msgKeyFields k₂) h1
-  have hf1 := congrArg (List.filter (fun p => p.1 == 1)) h2
-  have hf5 := congrArg (List.filter (fun p => p.1 == 5)) h2
-  simp [msgKeyFields, List.filter_append, filter_u32FieldList_ne, filter_u32FieldList_self,
-    filter_bytesFieldList_ne, filter_bytesFieldList_self] at hf1 hf5
-  exact Prod.ext (u32FieldList_inj hf1) (bytesFieldList_inj hf5)
-
-private theorem pbFields_map_msgField4 (l : List (BitVec 32 × List (BitVec 8))) :
-    pbFields (l.map fun k => (4, PbValue.bytes (u32Field 1 k.1 ++ bytesField 5 k.2))) =
-    l.flatMap fun k => msgField 4 (u32Field 1 k.1 ++ bytesField 5 k.2) := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih => simp only [List.map_cons, pbFields, List.flatMap_cons, msgField]; congr 1
+  let F (k : BitVec 32 × List (BitVec 8)) := u32FL 1 k.1 ++ bytesFL t₂ k.2
+  have h2 := _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj
+    (pbOk_append (pbOk_u32FL 1 k₁.1) (pbOk_bytesFL t₂ k₁.2))
+    (pbOk_append (pbOk_u32FL 1 k₂.1) (pbOk_bytesFL t₂ k₂.2))
+    (by change pbFields (F k₁) = pbFields (F k₂)
+        rw [pbFields_append, pbFields_append, pbFields_u32FL, pbFields_bytesFL,
+          pbFields_u32FL, pbFields_bytesFL, h])
+  have hf1 := congrArg (List.filter (·.1 == 1)) h2
+  have hf2 := congrArg (List.filter (·.1 == t₂)) h2
+  simp [List.filter_append, filter_u32FL, filter_bytesFL, hne, hne'] at hf1 hf2
+  exact Prod.ext (u32FL_inj hf1) (bytesFL_inj hf2)
 
 private def chainFields (c : ChainRec) : List (Nat × PbValue) :=
-  bytesFieldList 1 c.senderRatchetKey ++
-  bytesFieldList 2 c.senderRatchetKeyPrivate ++
-  ((c.chainKey.map fun k => [(3, PbValue.bytes (u32Field 1 k.1 ++ bytesField 2 k.2))]).getD []) ++
-  c.messageKeys.map fun k => (4, PbValue.bytes (u32Field 1 k.1 ++ bytesField 5 k.2))
+  bytesFL 1 c.senderRatchetKey ++ bytesFL 2 c.senderRatchetKeyPrivate ++
+  optFL 3 (fun k => u32Field 1 k.1 ++ bytesField 2 k.2) c.chainKey ++
+  mapFL 4 (fun k => u32Field 1 k.1 ++ bytesField 5 k.2) c.messageKeys
 
-private theorem pbFields_chainFields (c : ChainRec) : pbFields (chainFields c) = chainBytes c := by
-  unfold chainFields chainBytes
-  repeat rw [pbFields_append]
-  rw [pbFields_bytesFieldList, pbFields_bytesFieldList]
-  congr 1; congr 1
-  · cases c.chainKey <;> simp [pbFields, msgField]
-  · exact pbFields_map_msgField4 c.messageKeys
-
-private theorem pbOk_chainFields (c : ChainRec) : ∀ x ∈ chainFields c, PbOk x := by
-  unfold chainFields; repeat apply pbOk_append
-  · exact pbOk_bytesFieldList 1 c.senderRatchetKey
-  · exact pbOk_bytesFieldList 2 c.senderRatchetKeyPrivate
-  · cases c.chainKey with
-    | none => simp
-    | some _ => intro x hx; simp only [Option.map_some, Option.getD_some, List.mem_singleton] at hx; subst hx; trivial
-  · intro x hx; rcases List.mem_map.mp hx with ⟨_, _, rfl⟩; trivial
-
-private theorem chainBytes_injective {c₁ c₂ : ChainRec} (h : chainBytes c₁ = chainBytes c₂) : c₁ = c₂ := by
-  have h1 : pbFields (chainFields c₁) = pbFields (chainFields c₂) := by
-    rw [pbFields_chainFields, pbFields_chainFields, h]
-  have h2 := pbFields_inj (pbOk_chainFields c₁) (pbOk_chainFields c₂) h1
-  have hf1 := congrArg (List.filter (fun p => p.1 == 1)) h2
-  have hf2 := congrArg (List.filter (fun p => p.1 == 2)) h2
-  have hf3 := congrArg (List.filter (fun p => p.1 == 3)) h2
-  have hf4 := congrArg (List.filter (fun p => p.1 == 4)) h2
-  simp [chainFields, List.filter_append, filter_bytesFieldList_ne, filter_bytesFieldList_self,
-    filter_option_bytes_ne, filter_option_bytes_self,
-    filter_map_bytes_ne, filter_map_bytes_self] at hf1 hf2 hf3 hf4
-  have heq3 := option_bytes_inj (fun _ _ => chainKey_injective) hf3
-  have heq4 := list_map_inj (f := fun k => (4, PbValue.bytes (u32Field 1 k.1 ++ bytesField 5 k.2)))
-    (fun _ _ hxy => msgKey_injective (by simpa using hxy)) hf4
+private theorem chainBytes_injective : Function.Injective chainBytes := by
+  intro c₁ c₂ h
+  have hpb : ∀ c, pbFields (chainFields c) = chainBytes c := fun c => by
+    simp only [chainFields, chainBytes, pbFields_append, pbFields_bytesFL,
+      pbFields_optFL, pbFields_mapFL]
+  have hok : ∀ c, ∀ x ∈ chainFields c, PbOk x := fun c =>
+    pbOk_append (pbOk_append (pbOk_append (pbOk_bytesFL _ _) (pbOk_bytesFL _ _))
+      (pbOk_optFL _ _ _)) (pbOk_mapFL _ _ _)
+  have h2 := _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj
+    (hok c₁) (hok c₂) ((hpb c₁).trans (h.trans (hpb c₂).symm))
+  have hf (t : Nat) := congrArg (List.filter (·.1 == t)) h2
+  have hf1 := hf 1; have hf2 := hf 2; have hf3 := hf 3; have hf4 := hf 4
+  simp [chainFields, List.filter_append, filter_bytesFL, filter_optFL, filter_mapFL]
+    at hf1 hf2 hf3 hf4
   cases c₁; cases c₂; simp only [ChainRec.mk.injEq]
-  exact ⟨bytesFieldList_inj hf1, bytesFieldList_inj hf2, heq3, heq4⟩
+  exact ⟨bytesFL_inj hf1, bytesFL_inj hf2,
+    optFL_inj (fun _ _ => pairKey_injective rfl rfl) hf3,
+    mapFL_inj (fun _ _ => pairKey_injective rfl rfl) hf4⟩
 
 private def sessionBytes (s : SessionRec) : HwBytes :=
   u32Field 1 s.sessionVersion ++ bytesField 2 s.localIdentityPublic ++
@@ -272,159 +206,82 @@ private def sessionBytes (s : SessionRec) : HwBytes :=
   ((s.pendingKyberPreKey.map fun p => msgField 14 (p.1 ++ p.2)).getD []) ++
   bytesField 15 s.pqRatchetState
 
-private theorem pbFields_map_msgField7 (l : List ChainRec) :
-    pbFields (l.map fun c => (7, PbValue.bytes (chainBytes c))) =
-    l.flatMap (msgField 7 ∘ chainBytes) := by
-  induction l with
-  | nil => rfl
-  | cons _ _ ih =>
-    simp only [List.map_cons, pbFields, List.flatMap_cons, msgField, Function.comp_apply]; congr 1
-
-private def sessionFields (s : SessionRec) : List (Nat × PbValue) := u32FieldList 1 s.sessionVersion ++
-  bytesFieldList 2 s.localIdentityPublic ++
-  bytesFieldList 3 s.remoteIdentityPublic ++
-  bytesFieldList 4 s.rootKey ++
-  u32FieldList 5 s.previousCounter ++
-  ((s.senderChain.map (fun c => [(6, PbValue.bytes (chainBytes c))])).getD []) ++
-  s.receiverChains.map (fun c => (7, PbValue.bytes (chainBytes c))) ++
-  ((s.pendingPreKey.map (fun p => [(9, PbValue.bytes (p.1 ++ p.2))])).getD []) ++
-  u32FieldList 10 s.remoteRegistrationId ++
-  u32FieldList 11 s.localRegistrationId ++
-  bytesFieldList 13 s.aliceBaseKey ++
-  ((s.pendingKyberPreKey.map (fun p => [(14, PbValue.bytes (p.1 ++ p.2))])).getD []) ++
-  bytesFieldList 15 s.pqRatchetState
-
-private theorem pbFields_sessionFields (s : SessionRec) : pbFields (sessionFields s) = sessionBytes s := by
-  unfold sessionFields sessionBytes
-  repeat rw [pbFields_append]
-  rw [pbFields_u32FieldList, pbFields_bytesFieldList, pbFields_bytesFieldList,
-      pbFields_bytesFieldList, pbFields_u32FieldList, pbFields_map_msgField7,
-      pbFields_u32FieldList, pbFields_u32FieldList, pbFields_bytesFieldList, pbFields_bytesFieldList]
-  cases s.senderChain <;> cases s.pendingPreKey <;> cases s.pendingKyberPreKey <;>
-    simp [pbFields, msgField]
-
-private theorem pbOk_sessionFields (s : SessionRec) : ∀ x ∈ sessionFields s, PbOk x := by
-  unfold sessionFields; repeat apply pbOk_append
-  · exact pbOk_u32FieldList 1 s.sessionVersion
-  · exact pbOk_bytesFieldList 2 s.localIdentityPublic
-  · exact pbOk_bytesFieldList 3 s.remoteIdentityPublic
-  · exact pbOk_bytesFieldList 4 s.rootKey
-  · exact pbOk_u32FieldList 5 s.previousCounter
-  · cases s.senderChain with
-    | none => simp
-    | some _ => intro x hx; simp only [Option.map_some, Option.getD_some, List.mem_singleton] at hx; subst hx; trivial
-  · intro x hx; rcases List.mem_map.mp hx with ⟨_, _, rfl⟩; trivial
-  · cases s.pendingPreKey with
-    | none => simp
-    | some _ => intro x hx; simp only [Option.map_some, Option.getD_some, List.mem_singleton] at hx; subst hx; trivial
-  · exact pbOk_u32FieldList 10 s.remoteRegistrationId
-  · exact pbOk_u32FieldList 11 s.localRegistrationId
-  · exact pbOk_bytesFieldList 13 s.aliceBaseKey
-  · cases s.pendingKyberPreKey with
-    | none => simp
-    | some _ => intro x hx; simp only [Option.map_some, Option.getD_some, List.mem_singleton] at hx; subst hx; trivial
-  · exact pbOk_bytesFieldList 15 s.pqRatchetState
-
-private theorem option_bytes_map_eq {α : Type} {tag : Nat} {f : α → HwBytes} {o₁ o₂ : Option α}
-    (h : (o₁.map fun x => [(tag, PbValue.bytes (f x))]).getD [] =
-         (o₂.map fun x => [(tag, PbValue.bytes (f x))]).getD []) : o₁.map f = o₂.map f := by
-  cases o₁ with
-  | none => cases o₂ <;> first | rfl | cases h
-  | some x =>
-    cases o₂ with
-    | none => cases h
-    | some y =>
-      simp only [Option.map_some, Option.getD_some, List.cons.injEq, Prod.mk.injEq,
-        PbValue.bytes.injEq, and_true, true_and] at h
-      simp only [Option.map_some, h]
-
-private theorem pending_norm_eq {o₁ o₂ : Option (List (BitVec 8) × List (BitVec 8))}
-    (h : o₁.map (fun p => p.1 ++ p.2) = o₂.map (fun p => p.1 ++ p.2)) :
-    o₁.map (fun p => (p.1 ++ p.2, ([] : List (BitVec 8)))) =
-    o₂.map (fun p => (p.1 ++ p.2, ([] : List (BitVec 8)))) := by
-  have := congrArg (Option.map fun b => (b, ([] : List (BitVec 8)))) h
-  simpa [Option.map_map, Function.comp_def] using this
+private def sessionFields (s : SessionRec) : List (Nat × PbValue) :=
+  u32FL 1 s.sessionVersion ++ bytesFL 2 s.localIdentityPublic ++
+  bytesFL 3 s.remoteIdentityPublic ++ bytesFL 4 s.rootKey ++
+  u32FL 5 s.previousCounter ++ optFL 6 chainBytes s.senderChain ++
+  mapFL 7 chainBytes s.receiverChains ++
+  optFL 9 (fun p => p.1 ++ p.2) s.pendingPreKey ++
+  u32FL 10 s.remoteRegistrationId ++ u32FL 11 s.localRegistrationId ++
+  bytesFL 13 s.aliceBaseKey ++
+  optFL 14 (fun p => p.1 ++ p.2) s.pendingKyberPreKey ++
+  bytesFL 15 s.pqRatchetState
 
 private theorem sessionBytes_injective {s₁ s₂ : SessionRec}
     (h : sessionBytes s₁ = sessionBytes s₂) : normPendingS s₁ = normPendingS s₂ := by
-  have h1 : pbFields (sessionFields s₁) = pbFields (sessionFields s₂) := by
-    rw [pbFields_sessionFields, pbFields_sessionFields, h]
-  have h2 := pbFields_inj (pbOk_sessionFields s₁) (pbOk_sessionFields s₂) h1
-  have hf1 := congrArg (List.filter (fun p => p.1 == 1)) h2
-  have hf2 := congrArg (List.filter (fun p => p.1 == 2)) h2
-  have hf3 := congrArg (List.filter (fun p => p.1 == 3)) h2
-  have hf4 := congrArg (List.filter (fun p => p.1 == 4)) h2
-  have hf5 := congrArg (List.filter (fun p => p.1 == 5)) h2
-  have hf6 := congrArg (List.filter (fun p => p.1 == 6)) h2
-  have hf7 := congrArg (List.filter (fun p => p.1 == 7)) h2
-  have hf9 := congrArg (List.filter (fun p => p.1 == 9)) h2
-  have hf10 := congrArg (List.filter (fun p => p.1 == 10)) h2
-  have hf11 := congrArg (List.filter (fun p => p.1 == 11)) h2
-  have hf13 := congrArg (List.filter (fun p => p.1 == 13)) h2
-  have hf14 := congrArg (List.filter (fun p => p.1 == 14)) h2
-  have hf15 := congrArg (List.filter (fun p => p.1 == 15)) h2
-  simp [sessionFields, List.filter_append, filter_u32FieldList_ne, filter_u32FieldList_self,
-    filter_bytesFieldList_ne, filter_bytesFieldList_self,
-    filter_option_bytes_ne, filter_option_bytes_self,
-    filter_map_bytes_ne, filter_map_bytes_self] at hf1 hf2 hf3 hf4 hf5 hf6 hf7 hf9 hf10 hf11 hf13 hf14 hf15
-  have heq6 := option_bytes_inj (fun _ _ => chainBytes_injective) hf6
-  have heq7 := list_map_inj (f := fun c => (7, PbValue.bytes (chainBytes c)))
-    (fun _ _ hxy => chainBytes_injective (by simpa using hxy)) hf7
-  have heq9 := pending_norm_eq (option_bytes_map_eq hf9)
-  have heq14 := pending_norm_eq (option_bytes_map_eq hf14)
+  have hpb : ∀ s, pbFields (sessionFields s) = sessionBytes s := fun s => by
+    simp only [sessionFields, sessionBytes, pbFields_append, pbFields_u32FL,
+      pbFields_bytesFL, pbFields_optFL, pbFields_mapFL, Function.comp_def]
+  have hok : ∀ s, ∀ x ∈ sessionFields s, PbOk x := fun s => by
+    unfold sessionFields; repeat apply pbOk_append
+    all_goals first
+      | exact pbOk_u32FL _ _ | exact pbOk_bytesFL _ _
+      | exact pbOk_optFL _ _ _ | exact pbOk_mapFL _ _ _
+  have h2 := _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj
+    (hok s₁) (hok s₂) ((hpb s₁).trans (h.trans (hpb s₂).symm))
+  have hf (t : Nat) := congrArg (List.filter (·.1 == t)) h2
+  have hf1 := hf 1; have hf2 := hf 2; have hf3 := hf 3; have hf4 := hf 4; have hf5 := hf 5
+  have hf6 := hf 6; have hf7 := hf 7; have hf9 := hf 9; have hf10 := hf 10
+  have hf11 := hf 11; have hf13 := hf 13; have hf14 := hf 14; have hf15 := hf 15
+  simp [sessionFields, List.filter_append, filter_u32FL, filter_bytesFL, filter_optFL,
+    filter_mapFL] at hf1 hf2 hf3 hf4 hf5 hf6 hf7 hf9 hf10 hf11 hf13 hf14 hf15
+  have hnorm : ∀ {o₁ o₂ : Option (HwBytes × HwBytes)},
+      o₁.map (fun p => p.1 ++ p.2) = o₂.map (fun p => p.1 ++ p.2) →
+      o₁.map (fun p => (p.1 ++ p.2, ([] : HwBytes))) =
+      o₂.map (fun p => (p.1 ++ p.2, ([] : HwBytes))) := fun h => by
+    simpa [Option.map_map, Function.comp_def] using
+      congrArg (Option.map fun b => (b, ([] : HwBytes))) h
   cases s₁; cases s₂; simp only [normPendingS, SessionRec.mk.injEq]
-  exact ⟨u32FieldList_inj hf1, bytesFieldList_inj hf2, bytesFieldList_inj hf3,
-    bytesFieldList_inj hf4, u32FieldList_inj hf5, heq6, heq7, heq9, heq14,
-    u32FieldList_inj hf10, u32FieldList_inj hf11, bytesFieldList_inj hf13, bytesFieldList_inj hf15⟩
-
-private def recordFields (rec : RecordRec) : List (Nat × PbValue) :=
-  (1, PbValue.bytes (sessionBytes rec.current)) :: rec.previous.map (fun p => (2, PbValue.bytes p))
-
-private theorem pbFields_recordFields (rec : RecordRec) : pbFields (recordFields rec) = recordBytes rec := by
-  unfold recordFields recordBytes sessionBytes
-  simp only [pbFields, List.flatMap_cons, msgField]
-  congr 1
-  induction rec.previous with
-  | nil => rfl
-  | cons _ _ ih => simp only [List.map_cons, List.flatMap_cons, msgField]; congr 1
-
-private theorem pbOk_recordFields (rec : RecordRec) : ∀ x ∈ recordFields rec, PbOk x := by
-  intro x hx; simp only [recordFields, List.mem_cons, List.mem_map] at hx
-  rcases hx with rfl | ⟨_, _, rfl⟩ <;> trivial
+  exact ⟨u32FL_inj hf1, bytesFL_inj hf2, bytesFL_inj hf3, bytesFL_inj hf4,
+    u32FL_inj hf5, optFL_inj chainBytes_injective hf6, mapFL_inj chainBytes_injective hf7,
+    hnorm (optFL_map_eq hf9), hnorm (optFL_map_eq hf14),
+    u32FL_inj hf10, u32FL_inj hf11, bytesFL_inj hf13, bytesFL_inj hf15⟩
 
 /-- `recordBytes` is injective up to `normPending`. -/
 theorem recordBytes_injective {r₁ r₂ : RecordRec} (h : recordBytes r₁ = recordBytes r₂) :
     normPending r₁ = normPending r₂ := by
-  have h1 : pbFields (recordFields r₁) = pbFields (recordFields r₂) := by
-    rw [pbFields_recordFields, pbFields_recordFields, h]
-  have h2 := pbFields_inj (pbOk_recordFields r₁) (pbOk_recordFields r₂) h1
-  simp only [recordFields, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq] at h2
-  have hcurr := sessionBytes_injective h2.1.2
-  have hprev := list_map_inj (f := fun p => (2, PbValue.bytes p)) (fun _ _ hxy => by simpa using hxy) h2.2
-  cases r₁; cases r₂; simp only [normPending, RecordRec.mk.injEq]; exact ⟨hcurr, hprev⟩
-
-theorem keyInRecord_normPending (rec : RecordRec) (k : HwBytes) :
-    KeyInRecord (normPending rec) k ↔ KeyInRecord rec k := Iff.rfl
+  let RF (rec : RecordRec) : List (Nat × PbValue) :=
+    (1, .bytes (sessionBytes rec.current)) :: mapFL 2 id rec.previous
+  have hpb : ∀ rec, pbFields (RF rec) = recordBytes rec := fun rec => by
+    simp only [RF, pbFields, List.flatMap_cons, recordBytes, sessionBytes, msgField]
+    exact congrArg _ (pbFields_mapFL 2 id rec.previous)
+  have hok : ∀ rec, ∀ x ∈ RF rec, PbOk x := fun rec x hx =>
+    (List.mem_cons.mp hx).elim (fun h => h ▸ trivial) (pbOk_mapFL 2 id rec.previous x)
+  have h2 := _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj
+    (hok r₁) (hok r₂) ((hpb r₁).trans (h.trans (hpb r₂).symm))
+  simp only [RF, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq] at h2
+  cases r₁; cases r₂; simp only [normPending, RecordRec.mk.injEq]
+  exact ⟨sessionBytes_injective h2.1.2, mapFL_inj Function.injective_id h2.2⟩
 
 /-- `KeyInRecord` transfers along equal `recordBytes`. -/
 theorem keyInRecord_of_recordBytes_eq {r₁ r₂ : RecordRec} {k : HwBytes}
     (h : recordBytes r₁ = recordBytes r₂) (hk : KeyInRecord r₁ k) : KeyInRecord r₂ k := by
-  have hn := recordBytes_injective h
-  rw [← keyInRecord_normPending] at hk ⊢
-  rw [← hn]; exact hk
+  change KeyInRecord (normPending r₁) k at hk
+  change KeyInRecord (normPending r₂) k
+  rwa [← recordBytes_injective h]
 
 /-- `recordBytes` is invariant under `normPending`. -/
-theorem recordBytes_normPending (rec : RecordRec) : recordBytes (normPending rec) = recordBytes rec := by
+theorem recordBytes_normPending (rec : RecordRec) :
+    recordBytes (normPending rec) = recordBytes rec := by
   obtain ⟨⟨_, _, _, _, _, _, _, pp, pk, _, _, _, _⟩, _⟩ := rec
   cases pp <;> cases pk <;> simp [recordBytes, normPending, normPendingS]
 
-/-- `DY.Libsignal.Rust.decodeRecordBytes?` returns `none` if and only if `b` is outside the image of `recordBytes`. -/
+/-- `DY.Libsignal.Rust.decodeRecordBytes?` returns `none` iff `b` is outside the image of
+`recordBytes`. -/
 theorem decodeRecordBytes?_eq_none_iff (b : HwBytes) :
     DY.Libsignal.Rust.decodeRecordBytes? b = none ↔ ¬ ∃ r : RecordRec, b = recordBytes r := by
   constructor
-  · rintro hd ⟨r, rfl⟩
-    rw [DY.Libsignal.Rust.decodeRecordBytes?_recordBytes] at hd
-    cases hd
+  · rintro hd ⟨r, rfl⟩; rw [DY.Libsignal.Rust.decodeRecordBytes?_recordBytes] at hd; cases hd
   · intro h
     cases hd : DY.Libsignal.Rust.decodeRecordBytes? b with
     | none => rfl

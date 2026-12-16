@@ -10,7 +10,7 @@
 //! # Purpose & Trust Role
 //! - **Trust Role:** `[OUTSIDE TCB]`. Lets `snapshot-link --stock` link exactly the trimmed object
 //!   the proofs are about, not the whole codegen unit it was cut from.
-//! - **Purpose:** `rust-obj2lean` extracts a `[[sysroot_objects]]` entry as a *trim* of one sysroot
+//! - **Purpose:** `elf2lean` extracts a `[[sysroot_objects]]` entry as a *trim* of one sysroot
 //!   rlib member: only the sections reachable from the `roots` through relocations against local
 //!   symbols, with every global defined in a dropped section turned undefined. The bytes on disk
 //!   (`ObjObject::elf_bytes`) are still the whole member. Linking that member, even with
@@ -41,11 +41,11 @@ use object::elf;
 use object::write::StringId;
 use object::write::elf::{FileHeader, Rel, SectionHeader, Sym, Writer};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol};
-use rust_obj2lean::trusted_common::{
+use elf2lean::trusted_common::{
     ObjObject, ObjReloc, ObjSection, ObjSymbol, RelocType, SymBind, SymKind, SymSection,
 };
-use rust_obj2lean::trusted_extractor::{Trim, parse_object, parse_object_with};
-use rust_obj2lean::untrusted_driver::root_section_closure;
+use elf2lean::trusted_extractor::{Trim, parse_object, parse_object_with};
+use elf2lean::untrusted_driver::root_section_closure;
 use std::path::Path;
 
 /// The raw `R_AARCH64_*` number of `t` (the inverse of [`RelocType::from_r_type`]).
@@ -117,7 +117,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
     let rel_sec_names: Vec<String> = o
         .sections
         .iter()
-        .map(|s| format!("{}{}", if s.is_rel { ".rel" } else { ".rela" }, s.name))
+        .map(|s| format!(".rela{}", s.name))
         .collect();
     let mut buf = Vec::new();
     let mut w = Writer::new(Endianness::Little, true, &mut buf);
@@ -206,7 +206,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
             if s.relocs.is_empty() {
                 0
             } else {
-                w.reserve_relocations(s.relocs.len(), !s.is_rel)
+                w.reserve_relocations(s.relocs.len(), true)
             }
         })
         .collect();
@@ -234,7 +234,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
         w.write_align_relocation();
         for r in &s.relocs {
             w.write_relocation(
-                !s.is_rel,
+                true,
                 &Rel {
                     r_offset: r.offset,
                     r_sym: r.sym as u32,
@@ -273,7 +273,7 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
                 symtab_idx,
                 rel_offsets[k],
                 s.relocs.len(),
-                !s.is_rel,
+                true,
             );
         }
     }
@@ -289,10 +289,9 @@ pub fn emit(o: &ObjObject) -> Result<Vec<u8>> {
 
 /// The fields of a section that the proofs see (everything but its position in the file).
 #[allow(clippy::type_complexity)]
-fn section_key(s: &ObjSection) -> (&str, u32, u64, u64, u64, u64, u64, &[u8], &[ObjReloc], bool) {
+fn section_key(s: &ObjSection) -> (&str, u32, u64, u64, u64, u64, u64, &[u8], &[ObjReloc]) {
     (
         &s.name, s.sh_type, s.sh_flags, s.addr, s.align, s.entsize, s.size, &s.bytes, &s.relocs,
-        s.is_rel,
     )
 }
 

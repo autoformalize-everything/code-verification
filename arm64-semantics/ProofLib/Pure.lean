@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure
+public import AsmCore.Pure
 public import ProofLib.Pure.Align
 public import ProofLib.Pure.Bytes
 public import ProofLib.Pure.BitOps
@@ -23,8 +23,8 @@ public import ProofLib.Pure.Protobuf
 # Untrusted Pure Proof Library Umbrella (`ProofLib.Pure`)
 
 - **Layer / Role**: Untrusted pure proof library barrel (`ProofLib.Pure`, `Init` +
-  `Arm64.Trusted.Pure` only, enforced by `pure-import-boundary`).
-- **Purpose**: Re-exports `Arm64.Trusted.Pure` together with `ProofLib.Pure.{Align, Bytes, BitOps,
+  `AsmCore.Pure` only, enforced by `pure-import-boundary`).
+- **Purpose**: Re-exports `AsmCore.Pure` together with `ProofLib.Pure.{Align, Bytes, BitOps,
   Slice, Ascii, SimdLanes, Limbs, Protobuf}` (`namespace AtomSep.Pure`) for use by pure functional
   models (`**/Proofs/Pure/**`) and higher-level `ProofLib` layers without importing AArch64
   ISA/Process state or separation logic.

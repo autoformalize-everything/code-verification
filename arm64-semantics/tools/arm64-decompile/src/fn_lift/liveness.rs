@@ -888,6 +888,17 @@ pub(super) fn split_undef_vreg_rmw_blocks(cfg: &mut FnMachCfg) {
     cfg.entry = new_entry;
 }
 
+/// Ordering strategy for non-entry block SSA parameter locations (`FnBlockInHint::ssa_locs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SsaLocOrder {
+    /// Legacy BFS first-use / definition-distance heuristic (V1/V2 default).
+    #[default]
+    FirstUse,
+    /// Canonical register/location order (`Gpr(0..30) < Vreg(0..31) < Slot(0..) < StackArg(0..)`).
+    /// Entry block always retains exact ABI order (`[x8?], x0..x7, v0..v7, stackArgs`).
+    CanonicalReg,
+}
+
 /// Compute `FnHints` via forward symbolic dataflow + backward unified-`Loc` liveness.
 /// Automatically promotes conditionally-undefined non-callee-spill private slots to escaped
 /// `Alloca` regions and re-runs liveness until convergence.
@@ -897,21 +908,69 @@ pub fn compute_fn_hints(
     entry_args: &[u8],
     ret_regs: &[u8],
 ) -> Result<FnHints> {
-    compute_fn_hints_with_vregs(cfg, layout, entry_args, &[], ret_regs, &[])
+    compute_fn_hints_with_order(cfg, layout, entry_args, ret_regs, SsaLocOrder::FirstUse)
+}
+
+/// Compute `FnHints` with an explicit non-entry block SSA location ordering strategy.
+pub fn compute_fn_hints_with_order(
+    cfg: &FnMachCfg,
+    layout: FrameLayout,
+    entry_args: &[u8],
+    ret_regs: &[u8],
+    ssa_loc_order: SsaLocOrder,
+) -> Result<FnHints> {
+    compute_fn_hints_with_vregs_and_order(
+        cfg,
+        layout,
+        entry_args,
+        &[],
+        ret_regs,
+        &[],
+        ssa_loc_order,
+    )
 }
 
 /// Compute `FnHints` with explicit FP/SIMD entry argument (`v0..v7`) and return (`v0..v7`) lists.
 pub fn compute_fn_hints_with_vregs(
+    cfg: &FnMachCfg,
+    layout: FrameLayout,
+    entry_args: &[u8],
+    entry_vargs: &[u8],
+    ret_regs: &[u8],
+    ret_vregs: &[u8],
+) -> Result<FnHints> {
+    compute_fn_hints_with_vregs_and_order(
+        cfg,
+        layout,
+        entry_args,
+        entry_vargs,
+        ret_regs,
+        ret_vregs,
+        SsaLocOrder::FirstUse,
+    )
+}
+
+/// Compute `FnHints` with explicit FP/SIMD entry/return lists and SSA location ordering.
+pub fn compute_fn_hints_with_vregs_and_order(
     cfg: &FnMachCfg,
     mut layout: FrameLayout,
     entry_args: &[u8],
     entry_vargs: &[u8],
     ret_regs: &[u8],
     ret_vregs: &[u8],
+    ssa_loc_order: SsaLocOrder,
 ) -> Result<FnHints> {
     let max_rounds = layout.num_slots().min(16) + 1;
     for _ in 0..max_rounds {
-        match compute_fn_hints_once(cfg, &layout, entry_args, entry_vargs, ret_regs, ret_vregs)? {
+        match compute_fn_hints_once(
+            cfg,
+            &layout,
+            entry_args,
+            entry_vargs,
+            ret_regs,
+            ret_vregs,
+            ssa_loc_order,
+        )? {
             HintsRound::Done(hints, _) => return Ok(hints),
             HintsRound::Promote(new_layout) => layout = new_layout,
         }
@@ -933,15 +992,44 @@ pub fn compute_fn_hints_with_masks(
 /// Compute `FnHints` with explicit FP/SIMD entry/return registers and populate `preserve_d_mask`.
 pub fn compute_fn_hints_with_masks_and_vregs(
     cfg: &mut FnMachCfg,
-    mut layout: FrameLayout,
+    layout: FrameLayout,
     entry_args: &[u8],
     entry_vargs: &[u8],
     ret_regs: &[u8],
     ret_vregs: &[u8],
 ) -> Result<FnHints> {
+    compute_fn_hints_with_masks_vregs_and_order(
+        cfg,
+        layout,
+        entry_args,
+        entry_vargs,
+        ret_regs,
+        ret_vregs,
+        SsaLocOrder::FirstUse,
+    )
+}
+
+/// Compute `FnHints` with explicit FP/SIMD registers, `preserve_d_mask` population, and SSA location ordering.
+pub fn compute_fn_hints_with_masks_vregs_and_order(
+    cfg: &mut FnMachCfg,
+    mut layout: FrameLayout,
+    entry_args: &[u8],
+    entry_vargs: &[u8],
+    ret_regs: &[u8],
+    ret_vregs: &[u8],
+    ssa_loc_order: SsaLocOrder,
+) -> Result<FnHints> {
     let max_rounds = layout.num_slots().min(16) + 1;
     for _ in 0..max_rounds {
-        match compute_fn_hints_once(cfg, &layout, entry_args, entry_vargs, ret_regs, ret_vregs)? {
+        match compute_fn_hints_once(
+            cfg,
+            &layout,
+            entry_args,
+            entry_vargs,
+            ret_regs,
+            ret_vregs,
+            ssa_loc_order,
+        )? {
             HintsRound::Done(hints, call_masks) => {
                 apply_preserve_d_masks(cfg, &call_masks);
                 return Ok(hints);
@@ -964,6 +1052,7 @@ fn compute_fn_hints_once(
     entry_vargs: &[u8],
     ret_regs: &[u8],
     ret_vregs: &[u8],
+    ssa_loc_order: SsaLocOrder,
 ) -> Result<HintsRound> {
     let n = cfg.blocks.len();
     let succs = build_succs(cfg)?;
@@ -1287,10 +1376,19 @@ fn compute_fn_hints_once(
                     }
                 }
             }
-            let bfs_ranks = compute_block_bfs_ranks(&succs, bid);
-            ssa_locs.sort_by_key(|&(loc, _)| {
-                canonical_ssa_loc_key(bid, loc, &succs, &bfs_ranks, &first_use, &blk_def, &live_in)
-            });
+            match ssa_loc_order {
+                SsaLocOrder::FirstUse => {
+                    let bfs_ranks = compute_block_bfs_ranks(&succs, bid);
+                    ssa_locs.sort_by_key(|&(loc, _)| {
+                        canonical_ssa_loc_key(
+                            bid, loc, &succs, &bfs_ranks, &first_use, &blk_def, &live_in,
+                        )
+                    });
+                }
+                SsaLocOrder::CanonicalReg => {
+                    ssa_locs.sort_by_key(|&(loc, _)| loc);
+                }
+            }
             block_ins.push(FnBlockInHint {
                 sp_off: st.sp_off,
                 sym_locs,

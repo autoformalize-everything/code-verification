@@ -12,36 +12,9 @@ module
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedBaseKeysKi  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedQb  -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.Dsl.ClampsLossless
 import Computational.Proofs.E2E.Dsl.CompositionHaltedReds
-import Computational.Proofs.E2E.Dsl.E2EStateRepr
-import Computational.Proofs.E2E.Dsl.HaltedDrSessionSim
-import Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch
-import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs
-import Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogsAux
-import Computational.Proofs.E2E.Dsl.HaltedStartSessionSim
-import Computational.Proofs.E2E.Dsl.M3Interfaces
 import Computational.Proofs.E2E.Dsl.M4ReductionsIface
-import Computational.Proofs.E2E.Dsl.PqxdhSim
-import Computational.Proofs.E2E.Dsl.PqxdhSimBranches
-import Computational.Proofs.E2E.Dsl.PqxdhSimTypes
-import Computational.Proofs.E2E.Dsl.PrefixRedHalted
 import Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval
-import Computational.Proofs.E2E.Dsl.StartAndExtSm
-import Computational.Proofs.E2E.Dsl.StartAndExtSmAux
-import Computational.Proofs.E2E.Dsl.TablesHonest
-import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQueryE2EBij
-import Computational.Proofs.ReductionDsl.OpQueryModelSim
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Compile.CodeSize
-import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
-import Computational.Proofs.WordRAM.Compile.CodeSizeFuel
-import Computational.Proofs.WordRAM.Compile.CompCompileOn
-import Computational.Proofs.WordRAM.Compile.CompileSim2
-import Computational.Proofs.WordRAM.Compile.CompileSim2On
-import Computational.Proofs.WordRAM.Compile.ExprCompile
 import Computational.Proofs.WordRAM.Compile.GuardInv
 import Computational.Proofs.WordRAM.Compile.Interface
 import Computational.Proofs.WordRAM.Compile.ReSamp
@@ -50,47 +23,24 @@ import Computational.Proofs.WordRAM.Compile.Simulation
 import Computational.Proofs.WordRAM.Compile.StatefulChal
 import Computational.Proofs.WordRAM.Compile.TwoStage
 import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
-import Computational.Proofs.WordRAM.Form1.Cli.AdapterKinds
 import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompiledInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedCoupling
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
-import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
-import Computational.Proofs.WordRAM.Form1.LiftModelCaps
-import Computational.Proofs.WordRAM.Form1.ModelRunSim
 import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly
 import Computational.Proofs.WordRAM.Form1.QueryCapTransfer
-import Computational.Proofs.WordRAM.Form1.QueryCapTransfer2
-import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Session.LiftCompile
-import Computational.Proofs.WordRAM.Session.LiftCompileJ
 import Computational.Proofs.WordRAM.Session.MapsCongr
 import Computational.Proofs.WordRAM.Session.WireBijIso
 import Computational.Proofs.WordRAM.Session.WireTransport
 
 /-!
-# Guarded 2-Stage Prefix Reduction & Semantic Simulation (`HaltedPrefixGuardedSim`, L3)
+# Guarded 2-Stage Prefix Reduction & Semantic Simulation (`HaltedPrefixGuardedSim`)
 
-Untrusted, proofs only (`Computational/Proofs/`). Wraps `Rp := haltedPurePrefixRed2Sat` in a tiny
-pure `atomicPureOps` 32-byte bundle-key length guard (`qEncBundle32OkPureE`) on `.initiateOPK` /
-`.initiateNoOPK` (`guardPurePrefixRed2 Rp`):
-
-1. **Pure 32-Byte Bundle Guard `qEncBundle32OkPureE` (§1):**
-   * Evaluates `b.ikB.length = 32 ∧ b.spkB.length = 32 ∧ ∀ o ∈ b.opkB?, o.2.length = 32` on
-     `.initiateOPK` / `.initiateNoOPK` and `true` on all other `BhG` queries (`Bundle32OkProp t`),
-     with constant `.cost ≤ 90`, `.size ≤ 110`, `exprExtra ≤ 39` (`= 0` on `.roQuery`), and
-     `exprFitsW` from `sat_prefixQueryShp_of_qIn`.
-2. **Guarded 2-Stage Reduction, `IsQueryBoundP` Caps, & `MP.sim` Equivalence (§2):**
-   * Preserves `![0, c]` and `![qTot, c]` `modelCls` caps and per-instance `![qs k, c]` `SessG`
-     caps with `1×` `c = bhE2ECostBudget`.
-   * Under `CryptoWellFormedPrimitivesδ P` (`hP.pow8_base_len`), all public keys stored in
-     `stPrin`, `stSpk`, `stOpk`, and `stAdv` have the form `P.x25519Base sk`, so whenever
-     `¬ Bundle32OkProp t`, `koskBundleOkCFuel` evaluates deterministically to `pure false` and
-     `prefixRedHalted` returns `.noneResp` with unchanged driver state `s` — proving
-     `haltedPrefixGuardedKernel_qb_and_joint`.
+Untrusted, proofs only (`Computational/Proofs/`). Re-exports `HaltedPrefixGuardedDefs`/`Qb`/
+`BaseKeysKi` and proves the complete 2-stage semantic closer `haltedPrefixGuardedKernel_qb_and_joint`.
 -/
 
 public section
@@ -99,83 +49,49 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim
 
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  Bundle32OkProp
-  instDecidableBundle32OkProp
-  pbytesLen32PureOp
-  bundle32OkPureE
-  qEncBundle32OkPureE
-)
+export HaltedPrefixGuardedDefs (
+  Bundle32OkProp instDecidableBundle32OkProp pbytesLen32PureOp bundle32OkPureE qEncBundle32OkPureE)
+export HaltedPrefixGuardedDefs (
+  bundle32OkPureE_eval qEncBundle32OkPureE_eval qEncBundle32OkPureE_cost_le
+  qEncBundle32OkPureE_size_le qEncBundle32OkPureE_nodes_le)
+export HaltedPrefixGuardedDefs (
+  qEncBundle32OkPureE_exprOps_cap qEncBundle32OkPureE_roQuery_costAtL_le
+  qEncBundle32OkPureE_exprExtra_le qEncBundle32OkPureE_roQuery_exprExtra_eq_zero
+  qEncBundle32OkPureE_exprFitsW)
+export HaltedPrefixGuardedDefs (
+  guardPurePrefixRed2 haltedPurePrefixRed2Guarded guardPurePrefixRed2_handlePre_cost_le
+  guardPurePrefixRed2_handlePost_cost_le guardPurePrefixRed2_size_le)
+export HaltedPrefixGuardedDefs (
+  guardPurePrefixRed2_nodes_le haltedPurePrefixRed2Guarded_opSize_le_cap
+  haltedPurePrefixRed2Guarded_queriesIn_active haltedPurePrefixRed2Guarded_size_and_nodes_le
+  bhE2ECostBudget_ge_qTot)
+export HaltedPrefixGuardedDefs (
+  bhE2ECostBudgetByKindN_ge_counts haltedPurePrefixRed2Guarded_totalCost_le
+  haltedPurePrefixRed2Guarded_perKind_cost_le)
 
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  bundle32OkPureE_eval
-  qEncBundle32OkPureE_eval
-  qEncBundle32OkPureE_cost_le
-  qEncBundle32OkPureE_size_le
-  qEncBundle32OkPureE_nodes_le
-)
+export HaltedPrefixGuardedQb (
+  haltedPurePrefixRed2Guarded_modelCls_bounds haltedPurePrefixRed2Guarded_eval2_sess_isQueryBoundP)
 
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  qEncBundle32OkPureE_exprOps_cap
-  qEncBundle32OkPureE_roQuery_costAtL_le
-  qEncBundle32OkPureE_exprExtra_le
-  qEncBundle32OkPureE_roQuery_exprExtra_eq_zero
-  qEncBundle32OkPureE_exprFitsW
-)
-
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  guardPurePrefixRed2
-  haltedPurePrefixRed2Guarded
-  guardPurePrefixRed2_handlePre_cost_le
-  guardPurePrefixRed2_handlePost_cost_le
-  guardPurePrefixRed2_size_le
-)
-
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  guardPurePrefixRed2_nodes_le
-  haltedPurePrefixRed2Guarded_opSize_le_cap
-  haltedPurePrefixRed2Guarded_queriesIn_active
-  haltedPurePrefixRed2Guarded_size_and_nodes_le
-  bhE2ECostBudget_ge_qTot
-)
-
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedDefs (
-  bhE2ECostBudgetByKindN_ge_counts
-  haltedPurePrefixRed2Guarded_totalCost_le
-  haltedPurePrefixRed2Guarded_perKind_cost_le
-)
-
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedQb (
-  haltedPurePrefixRed2Guarded_modelCls_bounds
-  haltedPurePrefixRed2Guarded_eval2_sess_isQueryBoundP
-)
-
-export Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedBaseKeysKi (
-  BaseKeysInv
-)
+export HaltedPrefixGuardedBaseKeysKi (BaseKeysInv)
 
 open scoped BigOperators ENNReal
 open OracleComp OracleSpec
 open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ QueryBudget Setup)
 open _root_.MainSecurity (AllGameQueriesFit BitCodec RAMMacros RAMSnapshot RAMTransducerMid
   RAMWordWindow TwoStageRAMTransducer)
-open _root_.ReductionDsl (Comp GameCodec Iface Mid Ops Sig TwoStageCostedReduction Ty atomicPureOps
-  atomicSig e2eSessionTargetIface prefixCtxT)
-open CryptoVerification.E2E (bhE2ECostBudgetMin bhIdKeyOf bhKindCounts bhModelSmDefault isSmTargetQuery
-  stageOneAsProbComp)
+open _root_.ReductionDsl (GameCodec Iface Mid Ops Sig TwoStageCostedReduction Ty atomicPureOps
+  atomicSig prefixCtxT)
+open CryptoVerification.E2E (bhE2ECostBudgetMin bhIdKeyOf bhKindCounts bhModelSmDefault
+  isSmTargetQuery stageOneAsProbComp)
 open CryptoVerification.E2E.Abstract (sessionIOBound)
 open CryptoVerification.E2E.RAM (BhG MPrimG ModelPrimArgs PrefixCtx SessG modelCls modelDflt
   prefixStage1 prefixStage2 prefixWire)
 open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted redsHalted_familyBounded)
 open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
-open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (koskBundleOkCFuel stAdv stOpk stPrin stSpk v)
-open Computational.Proofs.E2E.Dsl.PrefixRedHalted (prefixRedHalted)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedEval (mem_support_of_mem_support_stageOneAsProbComp)
-open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR Comp.inlR_eval Iface.addRest)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (exprExtra)
 open Computational.Proofs.WordRAM.Compile.GuardInv (AnswersInSInv)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred exprFitsW wireBridge)
-open Computational.Proofs.WordRAM.Compile.ReSamp (queries_reSampC reSampI reSampR2)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred wireBridge)
+open Computational.Proofs.WordRAM.Compile.ReSamp (queries_reSampC reSampR2)
 open Computational.Proofs.WordRAM.Compile.ReSampDist (DEqS eval2_reSampR2)
 open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl)
 open Computational.Proofs.WordRAM.Compile.StatefulChal (implA run_eq_of_implA)
@@ -186,9 +102,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (deqOnAnsPred
   specAnsPred)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompiledInst (eval1_prefixWire_eq_eval1Kernel
   eval2_prefixWire_eq_eval2Kernel exists_joint_run'_of_coup_implA)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat
-  haltedPurePrefixRed2Sat)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixSOKD (sat_prefixQueryShp_of_qIn)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (bridgeCompatJ_prefixLift₁
   bridgeCompatJ_prefixLift₂ e2eSessionReSampFn prefixLiftIface prefixWireBij stageOneModelImpl
@@ -202,35 +116,30 @@ open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT wireBridgeT_t
 open Computational.Proofs.WordRAM.Session.MapsCongr (AdvEq)
 open Computational.Proofs.WordRAM.Session.WireBijIso (WireIso.ofBij)
 open Computational.Proofs.WordRAM.Session.WireTransport (eval1_transport eval2_transport)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedCoupling.Internal (guardOrigPrefixRed2
-  guardOrigPrefixRed2_eval1_and_eval2_eq guardOrig_withCodec2Sat_reSampR2_eval1_and_eval2
-  guardPure_liftPureRed2_eval1_and_eval2_eq)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedQb.Internal (isQueryBoundP_simulateQ_of_imp
-  isQueryBoundP_single_query)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedCoupling.Internal
+  (guardOrigPrefixRed2 guardOrigPrefixRed2_eval1_and_eval2_eq
+    guardOrig_withCodec2Sat_reSampR2_eval1_and_eval2 guardPure_liftPureRed2_eval1_and_eval2_eq)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedQb.Internal
+  (isQueryBoundP_simulateQ_of_imp isQueryBoundP_single_query)
 
 section GuardedQueryBoundsAndSim
 
-/-! ### Complete 2-Stage Semantic Closer for `haltedPurePrefixRed2Guarded` -/
-
-private theorem run'_lift_stateless {ι : Type} {spec₀ : OracleSpec ι}
-    {ιx : Type} {specX : OracleSpec ιx}
-    (implX : QueryImpl spec₀ (OracleComp specX))
-    {α : Type} (X : OracleComp spec₀ α) :
+private theorem run'_lift_stateless {ι ιx : Type} {spec₀ : OracleSpec ι} {specX : OracleSpec ιx}
+    (implX : QueryImpl spec₀ (OracleComp specX)) {α : Type} (X : OracleComp spec₀ α) :
     (simulateQ (fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run' () = simulateQ implX X := by
   have hrun : (simulateQ (fun q => StateT.lift (implX q) :
       QueryImpl spec₀ (StateT Unit (OracleComp specX))) X).run () =
       (fun a => (a, ())) <$> simulateQ implX X := by
     induction X using OracleComp.inductionOn with
-    | pure a => simp
+    | pure _ => simp
     | query_bind q kX ih =>
       simp only [simulateQ_bind, StateT.run_bind, simulateQ_spec_query, StateT.run_lift, bind_assoc,
         pure_bind, ih, map_bind]
-  rw [StateT.run'_eq, hrun, Functor.map_map]
-  exact id_map _
+  rw [StateT.run'_eq, hrun, Functor.map_map]; exact id_map _
 
-private theorem answersInSInv_stateless {S₀ : Sig} {ι : Type} {T : OracleSpec ι} {J : Iface S₀ T}
-    {A : AnsPred J} {ιx : Type} {specX : OracleSpec ιx}
+private theorem answersInSInv_stateless {S₀ : Sig} {ι ιx : Type} {T : OracleSpec ι}
+    {J : Iface S₀ T} {A : AnsPred J} {specX : OracleSpec ιx}
     (implX : QueryImpl T (OracleComp specX))
     (himplX : ∀ g z u, u ∈ support (implX (J.enc g z)) → A g z (J.dec g z u)) :
     AnswersInSInv ((fun q => StateT.lift (implX q) :
@@ -247,44 +156,86 @@ private theorem answersInSInv_stateless {S₀ : Sig} {ι : Type} {T : OracleSpec
   rw [StateT.run_lift, mem_support_bind_iff] at hu
   obtain ⟨u', hu', hPure⟩ := hu
   simp only [support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hPure
-  obtain ⟨rfl, -⟩ := hPure
-  exact himplX g z u hu'
+  obtain ⟨rfl, -⟩ := hPure; exact himplX g z u hu'
 
-private theorem simulateQ_compose_stateT {ι₁ ι₂ : Type} {spec₁ : OracleSpec ι₁}
-    {spec₂ : OracleSpec ι₂} {σ : Type} {m : Type → Type} [Monad m] [LawfulMonad m]
-    (so' : QueryImpl spec₂ (StateT σ m)) (so : QueryImpl spec₁ (OracleComp spec₂))
-    {α : Type} (oa : OracleComp spec₁ α) :
-    simulateQ (so' ∘ₛ so) oa = simulateQ so' (simulateQ so oa) :=
-  QueryImpl.simulateQ_compose so' so oa
-
-private theorem eval1_isSmTargetQuery_zero_orig {Pt : Type} {ℓ qTot : ℕ}
-    {O : Ops (atomicSig ℓ Pt)} {κ : Type} {G : OracleSpec κ}
-    {Cd : GameCodec (atomicSig ℓ Pt) G} {ch rIn2 out : Ty (atomicSig ℓ Pt)}
-    (R_orig : TwoStageCostedReduction O (e2eSessionTargetIface ℓ Pt) G Cd .unit .unit .bool
-      ch rIn2 out)
-    (hq1 : R_orig.init.queries (fun _ => 1) (fun _ => 0) +
-      R_orig.handlePre.queries (fun _ => 1) (fun _ => 0) +
-      R_orig.chDone.queries (fun _ => 1) (fun _ => 0) = 0)
+private theorem eval1_isSmTargetQuery_zero {Pt : Type} {ℓ qTot : ℕ}
+    {O : Ops (atomicSig ℓ Pt)} {I : Iface (atomicSig ℓ Pt) (unifSpec + SessG ℓ)}
+    {κ : Type} {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G}
+    {ch rIn2 out : Ty (atomicSig ℓ Pt)}
+    (R0 : TwoStageCostedReduction O I G Cd .unit .unit .bool ch rIn2 out)
+    (hU : ∀ m', (I.fwdU m').IsQueryBoundP (isSmTargetQuery ℓ) 0)
+    (hq1 : R0.init.queries (fun _ => 1) (fun _ => 0) +
+      R0.handlePre.queries (fun _ => 1) (fun _ => 0) +
+      R0.chDone.queries (fun _ => 1) (fun _ => 0) = 0)
     (B_A : OracleComp (unifSpec + G) Bool) :
-    IsQueryBoundP (R_orig.eval1 (fun _ => B_A) () qTot false) (isSmTargetQuery ℓ) 0 := by
-  have hU : ∀ m', ((e2eSessionTargetIface ℓ Pt).fwdU m').IsQueryBoundP (isSmTargetQuery ℓ) 0 :=
-    fun m' => (isQueryBoundP_query_iff (spec := unifSpec + SessG ℓ) (isSmTargetQuery ℓ)
-      (Sum.inl m') 0).2 (by simp [isSmTargetQuery])
-  have h0_i : R_orig.init.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-  have h0_p : R_orig.handlePre.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-  have h0_d : R_orig.chDone.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-  exact (TwoStageCostedReduction.eval1_queryBound R_orig (isSmTargetQuery ℓ)
+    IsQueryBoundP (R0.eval1 (fun _ => B_A) () qTot false) (isSmTargetQuery ℓ) 0 := by
+  have hi : R0.init.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
+  have hp : R0.handlePre.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
+  have hd : R0.chDone.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
+  exact (TwoStageCostedReduction.eval1_queryBound R0 (isSmTargetQuery ℓ)
     (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU (fun _ => B_A) () qTot false).mono
-    (by rw [h0_i, h0_p, h0_d]; simp)
+    (by rw [hi, hp, hd]; simp)
 
 private def chalPredB (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (j : Fin 2) :
     (unifSpec + specAnsPred (MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ)).Domain → Bool :=
   Sum.elim (fun _ => false) (modelSessChalPreds ℓ Pt j)
 
-/-- **Complete 2-stage semantic closer for `haltedPurePrefixRed2Guarded`:**
-discharges both the uncapped `IsQueryBoundP` `![0, c]` / `![qs k, c]` obligations and the explicit
-`ProbComp` joint coupling `J_prob` against `reSampR2 (e2eSessionReSampFn …) (Re.prefixRed k)` under
-`CryptoWellFormedPrimitivesδ MP_args.P`! -/
+private theorem restrict_step_qb0 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (j : Fin 2)
+    (q : (unifSpec + (MPrimG ℓ Pt + SessG ℓ)).Domain)
+    (hqf : modelCls ℓ Pt (SessG ℓ).Domain j q ≠ true) :
+    IsQueryBoundP (restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ) q)
+      (fun q => chalPredB ℓ Pt j q = true) 0 := by
+  rcases q with u | (pq | sq)
+  · exact isQueryBoundP_single_query _ (Sum.inl u) 0 (by intro h; cases h)
+  · simp only [restrictAnsPred, isQueryBoundP_map_iff]
+    exact isQueryBoundP_single_query _ (Sum.inr (Sum.inl pq)) 0
+      (fun h => by fin_cases j <;> simp_all [modelCls, chalPredB, modelSessChalPreds])
+  · simp only [restrictAnsPred, isQueryBoundP_map_iff]
+    exact isQueryBoundP_single_query _ (Sum.inr (Sum.inr sq)) 0
+      (fun h => by fin_cases j <;> simp_all [modelCls, chalPredB, modelSessChalPreds])
+
+private theorem restrict_step_qb1 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (j : Fin 2)
+    (q : (unifSpec + (MPrimG ℓ Pt + SessG ℓ)).Domain)
+    (hqt : modelCls ℓ Pt (SessG ℓ).Domain j q = true) :
+    IsQueryBoundP (restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ) q)
+      (fun q => chalPredB ℓ Pt j q = true) 1 := by
+  rcases q with u | (pq | sq)
+  · simp [modelCls] at hqt
+  · simp only [restrictAnsPred, isQueryBoundP_map_iff]
+    exact isQueryBoundP_single_query _ (Sum.inr (Sum.inl pq)) 1 (fun _ => Nat.zero_lt_one)
+  · simp only [restrictAnsPred, isQueryBoundP_map_iff]
+    exact isQueryBoundP_single_query _ (Sum.inr (Sum.inr sq)) 1 (fun _ => Nat.zero_lt_one)
+
+private theorem reSamp_guardOrig_stage1_queries {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {P : _root_.SignalPqxdh.Primitives} {C : _root_.CryptoGames.LibsignalSession.Crypto}
+    {K : CryptoVerification.LibsignalSpqrV1.MlKem}
+    {decT : _root_.CryptoGames.LibsignalSession.PublicKey → Option Pt}
+    {encT : Pt → _root_.CryptoGames.LibsignalSession.PublicKey}
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn
+      (_root_.ReductionDsl.e2eSessionTargetIface ℓ Pt))
+    (R0 : TwoStageCostedReduction (_root_.ReductionDsl.atomicE2EOps ℓ P C K decT encT)
+      (_root_.ReductionDsl.e2eSessionTargetIface ℓ Pt)
+      (BhG S ℓ) (CryptoVerification.E2E.e2eTargetGameCodec S ℓ Pt)
+      .unit .unit .bool (prefixCtxT (ℓ := ℓ) (Pt := Pt)) .bool .bool)
+    (h0 : R0.init.queries (fun _ => 1) (fun _ => 0) +
+      R0.handlePre.queries (fun _ => 1) (fun _ => 0) +
+      R0.chDone.queries (fun _ => 1) (fun _ => 0) = 0) :
+    let Rg := guardOrigPrefixRed2 (S := S) (ℓ := ℓ) rfl rfl R0
+    (reSampR2 f Rg).init.queries (fun _ => 1) (fun _ => 0) +
+      (reSampR2 f Rg).handlePre.queries (fun _ => 1) (fun _ => 0) +
+      (reSampR2 f Rg).chDone.queries (fun _ => 1) (fun _ => 0) = 0 := by
+  intro Rg
+  have h1 := queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.init
+  have h2 := queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.handlePre
+  have h3 := queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.chDone
+  dsimp only [reSampR2]
+  erw [h1, h2, h3]
+  dsimp only [Rg, guardOrigPrefixRed2, _root_.ReductionDsl.Comp.queries]
+  rw [Nat.max_zero]; exact h0
+
+/-- Complete 2-stage semantic closer for `haltedPurePrefixRed2Guarded`: discharges both uncapped
+`IsQueryBoundP` `![0, c]` / `![qs k, c]` obligations and the explicit `ProbComp` joint coupling
+`J_prob` against `reSampR2 (e2eSessionReSampFn …) (Re.prefixRed k)`. -/
 theorem haltedPrefixGuardedKernel_qb_and_joint {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (S : Setup) (ℓ : ℕ) (MP_args : ModelPrimArgs ℓ Pt) (hP : CryptoWellFormedPrimitivesδ MP_args.P)
@@ -396,202 +347,99 @@ theorem haltedPrefixGuardedKernel_qb_and_joint {Pt : Type} [DecidableEq Pt] [Zer
       IsQueryBoundP (Rp'.eval2 m y qTot dflt)
         (fun i => modelCls ℓ Pt (SessG ℓ).Domain j i = true) (![qTot, c] j) := by
     rw [hRp']; exact hMC0.2
-  have hTr1 : ∀ oa, R.eval1Kernel w RAMMacros.none (prefixWire S ℓ Pt) (fun _ => oa) () qTot =
-      simulateQ ws'.bridge₁.toQueryImpl (R.eval1Kernel w RAMMacros.none ws' (fun _ => oa) () qTot) := by
-    intro oa
-    rw [← eval1_prefixWire_eq_eval1Kernel S ℓ R]
-    rw [eval1_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0))
-      (b₁ := wireBridgeT J) (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none)
-      (w := prefixWire S ℓ Pt)
+  have hEv1W : ∀ oa, R.eval1 w RAMMacros.none (prefixWire S ℓ Pt) (fun _ => oa) () qTot =
+      simulateQ (wireBridge J) (R.eval1Kernel w RAMMacros.none ws' (fun _ => oa) () qTot) := fun oa => by
+    rw [eval1_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0)) (b₁ := wireBridgeT J)
+      (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none) (w := prefixWire S ℓ Pt)
       (fun q => by rw [bridgeCompatJ_prefixLift₁ ℓ Pt S MP_args w hw0 q, wireBridgeT_toQueryImpl])
       (fun _ => oa) () qTot]
-    rfl
-  have hTr2 : ∀ mid flip, R.eval2Kernel w RAMMacros.none (prefixWire S ℓ Pt) mid flip qTot =
-      simulateQ ws'.bridge₂.toQueryImpl (R.eval2Kernel w RAMMacros.none ws' mid flip qTot) := by
-    intro mid flip
-    rw [← eval2_prefixWire_eq_eval2Kernel S ℓ R]
-    rw [eval2_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0))
-      (b₁ := wireBridgeT J) (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none)
-      (w := prefixWire S ℓ Pt)
+    change simulateQ (wireBridgeT J).toQueryImpl _ = _; rw [wireBridgeT_toQueryImpl]
+  have hEv2W : ∀ mid flip, R.eval2 w RAMMacros.none (prefixWire S ℓ Pt) mid flip qTot =
+      simulateQ (wireBridge J) (R.eval2Kernel w RAMMacros.none ws' mid flip qTot) := fun mid flip => by
+    rw [eval2_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0)) (b₁ := wireBridgeT J)
+      (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none) (w := prefixWire S ℓ Pt)
       (fun q => by rw [bridgeCompatJ_prefixLift₂ ℓ Pt S MP_args w hw0 q, wireBridgeT_toQueryImpl])
       mid flip qTot]
-    rfl
+    change simulateQ (wireBridgeT J).toQueryImpl _ = _; rw [wireBridgeT_toQueryImpl]
+  let dfltCtx : PrefixCtx := (bhIdKeyOf [], bhIdKeyOf [], 0)
+  let dfltA : PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r := (dfltCtx, .done false (RAMSnapshot.empty R.r))
+  let dfltB : PrefixCtx × Mid (BhG S ℓ) Bool Rp'.π.denote Rp'.σ.denote PrefixCtx := (dfltCtx, .done false s_dflt)
   refine ⟨fun oa hBh hAGB => ?_, fun B_A hBh hFit flip => ?_⟩
   · have hFitOa : AllGameQueriesFit nIO oa := by
-      have hfit0 := hAGB.2.2
-      clear hBh hAGB
+      have hfit0 := hAGB.2.2; clear hBh hAGB
       induction oa using OracleComp.inductionOn with
       | pure _ => trivial
-      | query_bind q kX ih =>
-        rcases q with u | t
-        · exact fun v => ih v (hfit0 v)
-        · exact ⟨hfit0.1, fun v => ih v (hfit0.2 v)⟩
-    let dfltCtx : PrefixCtx := (bhIdKeyOf [], bhIdKeyOf [], 0)
-    let dfltA : PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r :=
-      (dfltCtx, .done false (RAMSnapshot.empty R.r))
-    let dfltB : PrefixCtx × Mid (BhG S ℓ) Bool Rp'.π.denote Rp'.σ.denote PrefixCtx :=
-      (dfltCtx, .done false s_dflt)
+      | query_bind q _ ih => rcases q with _ | _ <;> [exact fun v => ih v (hfit0 v); exact ⟨hfit0.1, fun v => ih v (hfit0.2 v)⟩]
     let implH := restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ)
     let chalH : QueryImpl _ (StateT Unit _) := fun q => StateT.lift (implH q)
     obtain ⟨Jp, hJp1, hJp2, hJpRel⟩ := exists_joint_run'_of_coup_implA A
       (chalH ∘ₛ wireBridge J) (fun _ => True) (answersInSInv_stateless implH hHonest)
       dfltA dfltB (hK1 oa hBh hFitOa) () trivial
-    rw [simulateQ_compose_stateT, run'_lift_stateless,
-      show wireBridge J = ws'.bridge₁.toQueryImpl from (wireBridgeT_toQueryImpl J).symm,
-      ← hTr1 oa] at hJp1
-    rw [simulateQ_compose_stateT, run'_lift_stateless, simulateQ_wireEval1] at hJp2
+    rw [QueryImpl.simulateQ_compose, run'_lift_stateless, ← hEv1W oa,
+      eval1_prefixWire_eq_eval1Kernel S ℓ R] at hJp1
+    rw [QueryImpl.simulateQ_compose, run'_lift_stateless, simulateQ_wireEval1] at hJp2
     have hImplH_pres : ∀ (j : Fin 2) {α : Type}
         (X : OracleComp (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) α) {m : ℕ},
         IsQueryBoundP X (fun q => modelCls ℓ Pt (SessG ℓ).Domain j q = true) m →
-        IsQueryBoundP (simulateQ implH X) (fun q => chalPredB ℓ Pt j q = true) m := by
-      intro j α X m hX
-      refine isQueryBoundP_simulateQ_of_imp implH
-        (fun q => modelCls ℓ Pt (SessG ℓ).Domain j q = true) (fun q => chalPredB ℓ Pt j q = true)
-        (fun q hqf => ?_) (fun q hqt => ?_) X hX
-      · rcases q with u | (pq | sq)
-        · simp only [implH, restrictAnsPred]
-          exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt j q = true) (.inl u) 0
-            (by simp [chalPredB])
-        · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-          exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt j q = true) (.inr (.inl pq)) 0
-            (by simp [modelCls] at hqf; simp [chalPredB, modelSessChalPreds, hqf])
-        · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-          exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt j q = true) (.inr (.inr sq)) 0
-            (by simp [modelCls] at hqf; simp [chalPredB, modelSessChalPreds, hqf])
-      · rcases q with u | (pq | sq)
-        · simp [modelCls] at hqt
-        · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-          exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt j q = true) (.inr (.inl pq)) 1
-            (fun _ => Nat.zero_lt_one)
-        · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-          exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt j q = true) (.inr (.inr sq)) 1
-            (fun _ => Nat.zero_lt_one)
-    refine ⟨fun j => ?_, fun p hp flip j => ?_⟩
-    · have hGoal : IsQueryBoundP
-          (simulateQ (restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ))
-            (R.eval1Kernel w RAMMacros.none (prefixWire S ℓ Pt) (fun _ => oa) () qTot))
-          (fun q => chalPredB ℓ Pt j q = true) (![0, c] j) := by
-        have hMapEq := congrArg (Prod.fst <$> ·) hJp1
-        have hMapEq2 := congrArg (Prod.fst <$> ·) hJp2
-        simp only [Functor.map_map] at hMapEq hMapEq2
-        have hUnitEq : Prod.fst <$> simulateQ implH
-            (R.eval1Kernel w RAMMacros.none (prefixWire S ℓ Pt) (fun _ => oa) () qTot) =
-          Prod.fst <$> simulateQ implH (Rp'.eval1 (fun _ => oa) () qTot false) := by
-          rw [← hMapEq, ← hMapEq2, map_eq_bind_pure_comp, map_eq_bind_pure_comp]
-          refine OracleComp.bind_congr_of_forall_mem_support Jp fun pair hpair => ?_
-          exact congrArg pure (hJpRel pair hpair).1
-        have hBnd := hImplH_pres j _ (hMC1 (fun _ => oa) () false j)
-        rw [← isQueryBoundP_map_iff (f := Prod.fst), ← hUnitEq, isQueryBoundP_map_iff] at hBnd
-        exact hBnd
-      exact IsQueryBoundP.of_imp (fun q hq => by cases q <;> exact hq) hGoal
-    · have hGoal : IsQueryBoundP
-          (simulateQ (restrictAnsPred (spec := MPrimG ℓ Pt + SessG ℓ) (MPrimSessHonest ℓ))
-            (R.eval2Kernel w RAMMacros.none (prefixWire S ℓ Pt) p.2 flip qTot))
-          (fun q => chalPredB ℓ Pt j q = true) (![qs k, c] j) := by
-        rw [← hJp1, support_map, Set.mem_image] at hp
-        obtain ⟨pair, hpair, rfl⟩ := hp
-        have hRel := hJpRel pair hpair
-        have hPair2Mem : pair.2 ∈ support (simulateQ implH (Rp'.eval1 (fun _ => oa) () qTot false)) := by
-          rw [← hJp2, support_map, Set.mem_image]
-          exact ⟨pair, hpair, rfl⟩
-        have hK2Eq := hK2 pair.1.2 pair.2.2 hRel.2 flip
-        have hRun2 := run_eq_of_implA A (chalH ∘ₛ wireBridge J) (fun _ => True)
-          (answersInSInv_stateless implH hHonest) false hK2Eq () trivial
-        have hRun2' := congrArg (Prod.fst <$> ·) hRun2
-        change (simulateQ (chalH ∘ₛ wireBridge J) _).run' () =
-          (simulateQ (chalH ∘ₛ wireBridge J) _).run' () at hRun2'
-        rw [simulateQ_compose_stateT, simulateQ_compose_stateT, run'_lift_stateless,
-          run'_lift_stateless, simulateQ_wireEval2,
-          show wireBridge J = ws'.bridge₂.toQueryImpl from (wireBridgeT_toQueryImpl J).symm,
-          ← hTr2 pair.1.2 flip] at hRun2'
-        rw [hRun2']
-        fin_cases j
-        · simp only [Fin.zero_eta, Fin.isValue, Matrix.cons_val_zero]
-          exact haltedPurePrefixRed2Guarded_eval2_sess_isQueryBoundP S ℓ MP_args qep w hw0 b qStart qs hk
-            hwInst oa hBh implH (fun q => chalPredB ℓ Pt 0 q = true)
-            (fun q hqf => by
-              rcases q with u | (pq | sq)
-              · simp only [implH, restrictAnsPred]
-                exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt 0 q = true) (.inl u) 0
-                  (by simp [chalPredB])
-              · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-                exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt 0 q = true)
-                  (.inr (.inl pq)) 0 (by simp [chalPredB, modelSessChalPreds])
-              · simp [modelCls] at hqf)
-            (fun q hqt => by
-              rcases q with u | (pq | sq)
-              · simp [modelCls] at hqt
-              · simp [modelCls] at hqt
-              · simp only [implH, restrictAnsPred, isQueryBoundP_map_iff]
-                exact isQueryBoundP_single_query (fun q => chalPredB ℓ Pt 0 q = true)
-                  (.inr (.inr sq)) 1 (fun _ => Nat.zero_lt_one))
-            Rp' hRp' pair.2 hPair2Mem flip
-        · simp only [Fin.mk_one, Fin.isValue, Matrix.cons_val_one, Matrix.cons_val_zero]
-          have hBnd1 := hImplH_pres 1 _ (hMC2 pair.2.2 flip false 1)
-          simp only [Matrix.cons_val_one, Matrix.cons_val_zero] at hBnd1
-          exact hBnd1
-      exact IsQueryBoundP.of_imp (fun q hq => by cases q <;> exact hq) hGoal
+        IsQueryBoundP (simulateQ implH X) (fun q => chalPredB ℓ Pt j q = true) m := fun j _ X _ =>
+      isQueryBoundP_simulateQ_of_imp implH _ _ (restrict_step_qb0 j) (restrict_step_qb1 j) X
+    refine ⟨fun j => IsQueryBoundP.of_imp (p' := fun q => chalPredB ℓ Pt j q = true)
+        (fun q hq => by cases q <;> exact hq) ?_,
+      fun p hp flip j => IsQueryBoundP.of_imp (p' := fun q => chalPredB ℓ Pt j q = true)
+        (fun q hq => by cases q <;> exact hq) ?_⟩
+    · have hUnitEq : Prod.fst <$> simulateQ implH
+          (R.eval1Kernel w RAMMacros.none (prefixWire S ℓ Pt) (fun _ => oa) () qTot) =
+        Prod.fst <$> simulateQ implH (Rp'.eval1 (fun _ => oa) () qTot false) := by
+        rw [← hJp1, ← hJp2, Functor.map_map, Functor.map_map, map_eq_bind_pure_comp, map_eq_bind_pure_comp]
+        exact OracleComp.bind_congr_of_forall_mem_support Jp fun pair hpair => congrArg pure (hJpRel pair hpair).1
+      have hBnd := hImplH_pres j _ (hMC1 (fun _ => oa) () false j)
+      rwa [← isQueryBoundP_map_iff (f := Prod.fst), ← hUnitEq, isQueryBoundP_map_iff] at hBnd
+    · rw [← hJp1, support_map, Set.mem_image] at hp; obtain ⟨pair, hpair, rfl⟩ := hp
+      have hPair2Mem : pair.2 ∈ support (simulateQ implH (Rp'.eval1 (fun _ => oa) () qTot false)) := by
+        rw [← hJp2, support_map, Set.mem_image]; exact ⟨pair, hpair, rfl⟩
+      have hRun2' := congrArg (Prod.fst <$> ·) (run_eq_of_implA A (chalH ∘ₛ wireBridge J)
+        (fun _ => True) (answersInSInv_stateless implH hHonest) false
+        (hK2 pair.1.2 pair.2.2 (hJpRel pair hpair).2 flip) () trivial)
+      change (simulateQ (chalH ∘ₛ wireBridge J) _).run' () = (simulateQ (chalH ∘ₛ wireBridge J) _).run' () at hRun2'
+      rw [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, run'_lift_stateless,
+        run'_lift_stateless, simulateQ_wireEval2, ← hEv2W pair.1.2 flip,
+        eval2_prefixWire_eq_eval2Kernel S ℓ R] at hRun2'
+      rw [hRun2']
+      fin_cases j
+      · exact haltedPurePrefixRed2Guarded_eval2_sess_isQueryBoundP S ℓ MP_args qep w hw0 b qStart qs
+          hk hwInst oa hBh implH _
+          (fun q hqf => restrict_step_qb0 0 q (by rw [hqf]; exact Bool.false_ne_true))
+          (restrict_step_qb1 0) Rp' hRp' pair.2 hPair2Mem flip
+      · exact hImplH_pres 1 _ (hMC2 pair.2.2 flip false 1)
   · intro MidT oa_raw oa_rs
-    let dfltCtx : PrefixCtx := (bhIdKeyOf [], bhIdKeyOf [], 0)
-    let dfltA : PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r :=
-      (dfltCtx, .done false (RAMSnapshot.empty R.r))
-    let dfltB : PrefixCtx × Mid (BhG S ℓ) Bool Rp'.π.denote Rp'.σ.denote PrefixCtx :=
-      (dfltCtx, .done false s_dflt)
     let ps := modelCls ℓ Pt (SessG ℓ).Domain
     let dflt := modelDflt ℓ Pt (SessG ℓ) bhModelSmDefault
-    have hA1 := answersInSInv_capChal ps dflt (stageOneModelImpl MP_args) A hd himpl₁
     obtain ⟨Jp, hJp1, hJp2, hJpRel⟩ := exists_joint_run'_of_coup_implA A
-      (capChal ps dflt (stageOneModelImpl MP_args) ∘ₛ wireBridge J) (fun _ => True) hA1
+      (capChal ps dflt (stageOneModelImpl MP_args) ∘ₛ wireBridge J) (fun _ => True)
+      (answersInSInv_capChal ps dflt (stageOneModelImpl MP_args) A hd himpl₁)
       dfltA dfltB (hK1 B_A hBh hFit) ![0, c] trivial
     have hRawEq : oa_raw = Prod.fst <$> Jp := by
-      rw [hJp1]
-      unfold oa_raw stageOneAsProbComp prefixStage1 ModelPrimArgs.run
+      rw [hJp1]; unfold oa_raw stageOneAsProbComp prefixStage1 ModelPrimArgs.run
       rw [← QueryImpl.simulateQ_compose]
       change simulateQ (stageOneModelImpl MP_args) _ = _
-      rw [eval1_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0))
-        (b₁ := wireBridgeT J) (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none)
-        (w := prefixWire S ℓ Pt)
-        (fun q => by rw [bridgeCompatJ_prefixLift₁ ℓ Pt S MP_args w hw0 q, wireBridgeT_toQueryImpl])
-        (fun _ => B_A) () qTot]
-      have hEv1 : R.eval1 w RAMMacros.none ws' (fun _ => B_A) () qTot =
-          simulateQ (wireBridge J) (R.eval1Kernel w RAMMacros.none ws' (fun _ => B_A) () qTot) := by
-        change simulateQ ws'.bridge₁.toQueryImpl _ = _
-        rw [show ws'.bridge₁ = wireBridgeT J from rfl, wireBridgeT_toQueryImpl]
-      rw [hEv1, simulateQ_capQ, ← simulateQ_compose_stateT]
+      rw [hEv1W B_A, simulateQ_capQ, ← QueryImpl.simulateQ_compose]
     have hJp2' : Prod.snd <$> Jp =
         simulateQ (stageOneModelImpl MP_args) (Rp'.eval1 (fun _ => B_A) () qTot false) := by
-      rw [hJp2, simulateQ_compose_stateT, simulateQ_wireEval1, ← simulateQ_capQ,
+      rw [hJp2, QueryImpl.simulateQ_compose, simulateQ_wireEval1, ← simulateQ_capQ,
         capQ_eq_self ps ![0, c] dflt _ (hMC1 (fun _ => B_A) () false)]
     let impl2 := restrictAnsPred (spec := SessG ℓ) (SessHonestAns ℓ) ∘ₛ MP_args.sim (SessG ℓ)
-    have hA2 := answersInSInv_capChal ps dflt impl2 A hd hSimHonest
-    have hEval2_raw : ∀ (mRaw : RAMTransducerMid (BhG S ℓ) Bool R.r)
-        (mDsl : Mid (BhG S ℓ) Bool Rp'.π.denote Rp'.σ.denote PrefixCtx),
-        RelM mRaw mDsl →
+    have hEval2_raw : ∀ mRaw mDsl, RelM mRaw mDsl →
         simulateQ (restrictAnsPred (spec := SessG ℓ) (SessHonestAns ℓ))
           (prefixStage2 (S := S) MP_args w qTot c R mRaw flip) =
-        simulateQ impl2 (Rp'.eval2 mDsl flip qTot false) := by
-      intro mRaw mDsl hmRel
-      have hK2Eq := hK2 mRaw mDsl hmRel flip
-      have hRun2 := run_eq_of_implA A (capChal ps dflt impl2 ∘ₛ wireBridge J) (fun _ => True) hA2
-        false hK2Eq ![qTot, c] trivial
-      rw [simulateQ_compose_stateT, simulateQ_compose_stateT, simulateQ_wireEval2] at hRun2
-      have hCapEq := simulateQ_capQ_eq_of_stateful ps ![qTot, c] dflt impl2
-        (simulateQ (wireBridge J) (R.eval2Kernel w RAMMacros.none ws' mRaw flip qTot))
-        (Rp'.eval2 mDsl flip qTot false)
-        hRun2 (hMC2 mDsl flip false)
-      unfold prefixStage2 ModelPrimArgs.run
-      rw [← QueryImpl.simulateQ_compose]
+        simulateQ impl2 (Rp'.eval2 mDsl flip qTot false) := fun mRaw mDsl hmRel => by
+      have hRun2 := run_eq_of_implA A (capChal ps dflt impl2 ∘ₛ wireBridge J) (fun _ => True)
+        (answersInSInv_capChal ps dflt impl2 A hd hSimHonest) false (hK2 mRaw mDsl hmRel flip)
+        ![qTot, c] trivial
+      rw [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireEval2] at hRun2
+      unfold prefixStage2 ModelPrimArgs.run; rw [← QueryImpl.simulateQ_compose]
       change simulateQ impl2 _ = _
-      rw [eval2_transport (WireIso.ofBij (prefixWireBij ℓ Pt MP_args w hw0))
-        (b₁ := wireBridgeT J) (b₂ := wireBridgeT J) (R := R) (wd := w) (M := RAMMacros.none)
-        (w := prefixWire S ℓ Pt)
-        (fun q => by rw [bridgeCompatJ_prefixLift₂ ℓ Pt S MP_args w hw0 q, wireBridgeT_toQueryImpl])
-        mRaw flip qTot]
-      have hEv2 : R.eval2 w RAMMacros.none ws' mRaw flip qTot =
-          simulateQ (wireBridge J) (R.eval2Kernel w RAMMacros.none ws' mRaw flip qTot) := by
-        change simulateQ ws'.bridge₂.toQueryImpl _ = _
-        rw [show ws'.bridge₂ = wireBridgeT J from rfl, wireBridgeT_toQueryImpl]
-      rw [hEv2, hCapEq]
+      rw [hEv2W mRaw flip, simulateQ_capQ_eq_of_stateful ps ![qTot, c] dflt impl2 _ _ hRun2
+        (hMC2 mDsl flip false)]
     subst hRp'
     let Rg := guardOrigPrefixRed2 (S := S) (ℓ := ℓ) rfl rfl (Re.prefixRed k)
     let f := e2eSessionReSampFn ℓ Pt w hw0
@@ -603,128 +451,52 @@ theorem haltedPrefixGuardedKernel_qb_and_joint {Pt : Type} [DecidableEq Pt] [Zer
       (fun _ => B_A) false
     have hComm := guardPure_liftPureRed2_eval1_and_eval2_eq S ℓ MP_args w qTot hw0
       (Re.prefixRed k) (fun _ => B_A) false
-    have hSim1 : simulateQ (MP_args.sim (SessG ℓ))
-        ((haltedPurePrefixRed2Guarded S ℓ MP_args qep w hw0 b qStart qDR qInst k).eval1
-          (fun _ => B_A) () qTot false) =
-        (reSampR2 f Rg).eval1 (fun _ => B_A) () qTot false :=
-      hComm.1.trans hSatRg.1
-    have hSim2 : ∀ o ∈ support ((reSampR2 f Rg).eval1 (fun _ => B_A) () qTot false),
-        simulateQ (MP_args.sim (SessG ℓ))
-          ((haltedPurePrefixRed2Guarded S ℓ MP_args qep w hw0 b qStart qDR qInst k).eval2
-            o.2 flip qTot false) =
-          (reSampR2 f Rg).eval2 o.2 flip qTot false :=
-      fun o ho => (hComm.2 o.2 flip).trans (hSatRg.2 o ho flip)
     let oa_rs_guard : ProbComp (PrefixCtx × MidT) :=
       stageOneAsProbComp ((reSampR2 f Rg).eval1 (fun _ => B_A) () qTot false)
-    let Jp0 : ProbComp ((PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r) × (PrefixCtx × MidT)) :=
-      Jp
-    have hRawEq0 : oa_raw = Prod.fst <$> Jp0 := hRawEq
+    let Jp0 : ProbComp ((PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r) × (PrefixCtx × MidT)) := Jp
+    let RpG := guardPurePrefixRed2 S ℓ w (Inst2.liftPureRed2 MP_args
+      (HaltedInst.withCodec2Sat w (reSampR2 f (Re.prefixRed k))))
     have hRsGuardEq : oa_rs_guard = Prod.snd <$> Jp0 := by
       change oa_rs_guard = Prod.snd <$> Jp
-      rw [hJp2']
-      unfold oa_rs_guard stageOneAsProbComp stageOneModelImpl
-      rw [QueryImpl.simulateQ_compose, hSim1]
-      rfl
-    have hRsDeq : oa_rs_guard =ᵈ oa_rs := by
-      have h1 := stageOne_reSampR2_deq w hw0 Rg (fun _ => B_A) () qTot false
-      have h2 := stageOne_reSampR2_deq w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false
-      refine h1.trans ?_
-      rw [hOrigRg.1]
-      exact h2.symm
-    let J_prob : ProbComp ((PrefixCtx × MidT) × (PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r)) :=
-      Prod.swap <$> Jp0
-    refine ⟨J_prob, ?_, ?_, ?_⟩
-    · have hEq : Prod.fst <$> J_prob = oa_rs_guard := by
-        dsimp only [J_prob]
-        rw [Functor.map_map]
-        have hComp :
-            (fun a : (PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r) × (PrefixCtx × MidT) =>
-              a.swap.1) = Prod.snd := by funext ⟨_, _⟩; rfl
-        rw [hComp, ← hRsGuardEq]
-      rw [hEq]
-      exact hRsDeq
-    · have hEq : Prod.snd <$> J_prob = oa_raw := by
-        dsimp only [J_prob]
-        rw [Functor.map_map]
-        have hComp :
-            (fun a : (PrefixCtx × RAMTransducerMid (BhG S ℓ) Bool R.r) × (PrefixCtx × MidT) =>
-              a.swap.2) = Prod.fst := by funext ⟨_, _⟩; rfl
-        rw [hComp, ← hRawEq0]
-      rw [hEq]
-    · intro p hp
-      dsimp only [J_prob] at hp
-      rw [support_map, Set.mem_image] at hp
-      obtain ⟨⟨pRaw, pDsl⟩, hpJ0, rfl⟩ := hp
-      dsimp only [Prod.swap]
-      have hpJ : (pRaw, pDsl) ∈ support Jp := hpJ0
-      have hRel := hJpRel (pRaw, pDsl) hpJ
+      rw [hJp2']; unfold oa_rs_guard stageOneAsProbComp stageOneModelImpl
+      rw [QueryImpl.simulateQ_compose]
+      change simulateQ _ _ = simulateQ _ (simulateQ (MP_args.sim (SessG ℓ)) (RpG.eval1 (fun _ => B_A) () qTot false))
+      rw [hComm.1, hSatRg.1]
+    refine ⟨Prod.swap <$> Jp0, ?_, ?_, ?_⟩
+    · rw [Functor.map_map]; change Prod.snd <$> Jp0 =ᵈ oa_rs; rw [← hRsGuardEq]
+      refine (stageOne_reSampR2_deq w hw0 Rg (fun _ => B_A) () qTot false).trans ?_
+      rw [hOrigRg.1]; exact (stageOne_reSampR2_deq w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false).symm
+    · rw [Functor.map_map]; change Prod.fst <$> Jp =ᵈ oa_raw; rw [← hRawEq]
+    · intro p hp; rw [support_map, Set.mem_image] at hp; obtain ⟨⟨pRaw, pDsl⟩, hpJ0, rfl⟩ := hp
+      have hRel := hJpRel (pRaw, pDsl) hpJ0
       refine ⟨hRel.1.symm, ?_⟩
       have hpGuardStage1 : pDsl ∈ support oa_rs_guard := by
-        rw [hRsGuardEq, support_map, Set.mem_image]
-        exact ⟨(pRaw, pDsl), hpJ0, rfl⟩
+        rw [hRsGuardEq, support_map, Set.mem_image]; exact ⟨(pRaw, pDsl), hpJ0, rfl⟩
       have hFam := (redsHalted_familyBounded (Pt := Pt) S ℓ MP_args.P MP_args.sp.C
         MP_args.sp.K qep MP_args.sp.decT MP_args.sp.encT b qStart qs).1.2 k hk
-      have hqg1 : Rg.init.queries (fun _ => 1) (fun _ => 0) +
-          Rg.handlePre.queries (fun _ => 1) (fun _ => 0) +
-          Rg.chDone.queries (fun _ => 1) (fun _ => 0) = 0 := by
-        dsimp only [Rg, guardOrigPrefixRed2, Comp.queries]
-        rw [Nat.max_zero]
-        exact hFam.2.2.1
-      have hqRsGuard0 : IsQueryBoundP ((reSampR2 f Rg).eval1 (fun _ => B_A) () qTot false)
-          (isSmTargetQuery ℓ) 0 := by
-        have hU : ∀ m', ((reSampI (e2eSessionTargetIface ℓ Pt) f).fwdU m').IsQueryBoundP
-            (isSmTargetQuery ℓ) 0 :=
-          fun m' => (isQueryBoundP_query_iff (spec := unifSpec + SessG ℓ) (isSmTargetQuery ℓ)
-            (Sum.inl m') 0).2 (by simp [isSmTargetQuery])
-        have h0_i : Rg.init.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-        have h0_p : Rg.handlePre.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-        have h0_d : Rg.chDone.queries (fun _ => 1) (fun _ => 0) = 0 := by omega
-        have hqi : (reSampR2 f Rg).init.queries (fun _ => 1) (fun _ => 0) = 0 :=
-          (queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.init).trans h0_i
-        have hqp : (reSampR2 f Rg).handlePre.queries (fun _ => 1) (fun _ => 0) = 0 :=
-          (queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.handlePre).trans h0_p
-        have hqd : (reSampR2 f Rg).chDone.queries (fun _ => 1) (fun _ => 0) = 0 :=
-          (queries_reSampC f (fun _ => 1) (fun _ => 0) Rg.chDone).trans h0_d
-        exact (TwoStageCostedReduction.eval1_queryBound (reSampR2 f Rg) (isSmTargetQuery ℓ)
-          (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU (fun _ => B_A) () qTot false).mono
-          (by rw [hqi, hqp, hqd]; simp)
+      let hU0 := fun m' =>
+        (isQueryBoundP_query_iff (spec := unifSpec + SessG ℓ) (isSmTargetQuery ℓ) (.inl m') 0).2
+          (by simp [isSmTargetQuery])
       have hpRsGuardRaw : pDsl ∈ support ((reSampR2 f Rg).eval1 (fun _ => B_A) () qTot false) :=
-        mem_support_of_mem_support_stageOneAsProbComp _ hpGuardStage1 hqRsGuard0
-      have hpOrigStage1 : pDsl ∈ support
-          (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)) := by
-        have h1 : pDsl ∈ support (stageOneAsProbComp (Rg.eval1 (fun _ => B_A) () qTot false)) := by
-          rwa [← support_stageOne_reSampR2 w hw0 Rg (fun _ => B_A) () qTot false]
-        rwa [hOrigRg.1] at h1
+        mem_support_of_mem_support_stageOneAsProbComp _ hpGuardStage1
+          (eval1_isSmTargetQuery_zero (reSampR2 f Rg) hU0 (reSamp_guardOrig_stage1_queries f (Re.prefixRed k) hFam.2.2.1) B_A)
       have hpOrigRaw : pDsl ∈ support ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) :=
-        mem_support_of_mem_support_stageOneAsProbComp _ hpOrigStage1
-          (eval1_isSmTargetQuery_zero_orig (Re.prefixRed k) hFam.2.2.1 B_A)
-      have hStage2RawEq :
-          simulateQ (restrictAnsPred (spec := SessG ℓ) (SessHonestAns ℓ))
-            (prefixStage2 (S := S) MP_args w qTot c R pRaw.2 flip) =
-          simulateQ (restrictAnsPred (spec := SessG ℓ) (SessHonestAns ℓ))
-            ((reSampR2 f Rg).eval2 pDsl.2 flip qTot false) := by
-        rw [hEval2_raw pRaw.2 pDsl.2 hRel.2]
-        unfold impl2
-        rw [QueryImpl.simulateQ_compose, hSim2 pDsl hpRsGuardRaw]
-      have hAdv1 : AdvEq ((reSampR2 f (Re.prefixRed k)).eval2 pDsl.2 flip qTot false)
-          ((Re.prefixRed k).eval2 pDsl.2 flip qTot false) :=
-        eval2_reSampR2 f (atomicSampR_deq w hw0) (Re.prefixRed k) pDsl.2 flip qTot false
-      have hAdv2 : AdvEq (Rg.eval2 pDsl.2 flip qTot false)
-          ((reSampR2 f Rg).eval2 pDsl.2 flip qTot false) :=
-        (eval2_reSampR2 f (atomicSampR_deq w hw0) Rg pDsl.2 flip qTot false).symm
-      refine (deqOnAnsPred.of_advEq (SessHonestAns ℓ) hAdv1).trans ?_
+        mem_support_of_mem_support_stageOneAsProbComp _
+          (by have h1 : pDsl ∈ support (stageOneAsProbComp (Rg.eval1 (fun _ => B_A) () qTot false)) := by
+                rwa [← support_stageOne_reSampR2 w hw0 Rg (fun _ => B_A) () qTot false]
+              rwa [hOrigRg.1] at h1)
+          (eval1_isSmTargetQuery_zero (Re.prefixRed k) hU0 hFam.2.2.1 B_A)
+      refine (deqOnAnsPred.of_advEq (SessHonestAns ℓ)
+        (eval2_reSampR2 f (atomicSampR_deq w hw0) (Re.prefixRed k) pDsl.2 flip qTot false)).trans ?_
       rw [← hOrigRg.2 pDsl hpOrigRaw flip]
-      refine (deqOnAnsPred.of_advEq (SessHonestAns ℓ) hAdv2).trans ?_
-      unfold deqOnAnsPred
-      rw [hStage2RawEq]
-      exact DEqS.refl _
+      refine (deqOnAnsPred.of_advEq (SessHonestAns ℓ)
+        (eval2_reSampR2 f (atomicSampR_deq w hw0) Rg pDsl.2 flip qTot false).symm).trans ?_
+      unfold deqOnAnsPred; dsimp only [Prod.swap]
+      rw [hEval2_raw pRaw.2 pDsl.2 hRel.2]; unfold impl2; rw [QueryImpl.simulateQ_compose]
+      change DEqS _ (simulateQ _ ((reSampR2 f Rg).eval2 pDsl.2 flip qTot false))
+        (simulateQ _ (simulateQ (MP_args.sim (SessG ℓ)) (RpG.eval2 pDsl.2 flip qTot false)))
+      rw [hComm.2 pDsl.2 flip, hSatRg.2 pDsl hpRsGuardRaw flip]; exact DEqS.refl _
 
 end GuardedQueryBoundsAndSim
-
-/-! ## §3. Machine-Checked Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130`) Witnesses -/
-
-section RegimeWitnesses
-
-end RegimeWitnesses
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixGuardedSim

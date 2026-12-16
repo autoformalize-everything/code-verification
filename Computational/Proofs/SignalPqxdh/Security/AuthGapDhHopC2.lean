@@ -84,12 +84,6 @@ theorem AuthAdvCutoffState.hyb_empty (S : Setup) (secb : Bool) :
     let (resp, h') ← (pqxdhAuthHybridKoskImpl stage true true S P q).run hst.hyb
     return (resp, { hst with hyb := h' }))
 
-theorem map_hyb_pqxdhAuthAdvStageImpl (stage : AuthHybridStage) (S : Setup) (P : Primitives)
-    (q : AuthQuery S) (hst : AuthAdvCutoffState S) :
-    Prod.map id AuthAdvCutoffState.hyb <$> ((pqxdhAuthAdvStageImpl stage S P q).run hst) =
-      (pqxdhAuthHybridKoskImpl stage true true S P q).run hst.hyb := by
-  cases q <;> simp [pqxdhAuthAdvStageImpl, StateT.run_mk, Prod.map]
-
 /-- Combined Hop 1–3 abort predicate on `AuthHybridState S`. -/
 @[expose] def isAuthG3Abort {S : Setup} (P : Primitives) (hst : AuthHybridState S) : Bool :=
   hasEcPkCollisionAuth P hst || hasBadSigAuth hst ||
@@ -216,28 +210,6 @@ theorem isAuthG3Abort_mono_of_extends {S : Setup} (P : Primitives)
     rw [List.any_eq_true]
     exact ⟨r, hExt.recvRecs_sub.subset hr, hPair⟩
 
-private theorem map_prin_ikAPk_corrupt {P : Primitives} (u : ℕ)
-    (principals : List (Nat × PrincipalEntry)) :
-    (principals.map (fun (idx, e) =>
-      if idx == u then (idx, { e with corrupted := true }) else (idx, e))).map
-        (fun (_, e) => P.pow8 e.ikAPk) =
-    principals.map (fun (_, e) => P.pow8 e.ikAPk) := by
-  rw [List.map_map]
-  congr 1; funext ⟨idx, e⟩
-  dsimp only [Function.comp_apply]
-  split_ifs <;> rfl
-
-private theorem map_opk_opkPk_consume {P : Primitives} (key : Nat × Nat × Nat)
-    (opkEntries : List ((Nat × Nat × Nat) × OpkEntry)) :
-    (opkEntries.map (fun (idx, e) =>
-      if idx == key then (idx, { e with consumed := true }) else (idx, e))).map
-        (fun (_, o) => P.pow8 o.opkPk) =
-    opkEntries.map (fun (_, o) => P.pow8 o.opkPk) := by
-  rw [List.map_map]
-  congr 1; funext ⟨idx, e⟩
-  dsimp only [Function.comp_apply]
-  split_ifs <;> rfl
-
 private theorem state_eq_of_liftM {σ α : Type} (mx : ProbComp α) (s : σ) :
     ∀ p ∈ support ((liftM mx : StateT σ ProbComp α).run s), p.2 = s := by
   intro p hp
@@ -349,20 +321,6 @@ private theorem authHybridExtends_ite_bind4 {S : Setup} {α β : Type} (P : Prim
       hy)
   · exact authHybridExtends_bind_state_eq P hst hy (state_eq_of_pure _ hst) (fun x y hy => hk x y
       hy)
-
-private theorem authHybridExtends_of_liftAuthBase {S : Setup} (P : Primitives)
-    (m : StateT (AuthState S) ProbComp AuthResponse) (hst : AuthHybridState S)
-    (h : ∀ p ∈ support (m.run hst.base),
-      AuthHybridExtends P hst { hst with base := p.2 })
-    {y : AuthResponse × AuthHybridState S}
-    (hy : y ∈ support ((liftAuthBase m).run hst)) :
-    AuthHybridExtends P hst y.2 := by
-  unfold liftAuthBase at hy
-  simp only [StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-    StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-    support_bind, Set.mem_iUnion, mem_support_pure_iff] at hy
-  rcases hy with ⟨⟨resp, base'⟩, hp, _, rfl⟩
-  exact h (resp, base') hp
 
 theorem authHybridExtends_runAuthHybridSendKosk {S : Setup} (stage : AuthHybridStage)
     (useRo : Bool) (P : Primitives) (sid : SessionId S) (u : Fin S.N_id)
@@ -854,172 +812,6 @@ def badAuthFgDh1AtNonEmpty {S : Setup} (P : Primitives) (maxLen uIdx bIdx : ℕ)
      (respRecs.take S.N_sess_tot).any (fun r =>
        respAuthDh1Cand S P spkErased r == zTarget))
   | _, _ => false
-
-/-- Matching a `SentOPKEvent` whose responder SPK bundle already existed at send time implies an ideal send and `matchIdealAuthHandshake`. -/
-theorem subcase4A_matchSentOPK_imp_idealSend_and_matchIdealAuthHandshake {S : Setup} (P :
-    Primitives)
-    (st0 : AuthState S) (hst : AuthHybridState S)
-    (hNoEc : hasEcPkCollisionAuth P hst = false)
-    {uEntry pEntry0 kEntry : PrincipalEntry} {k_s k j : Nat}
-    {bEntry : SpkBundleEntry} {oEntry : OpkEntry}
-    {bundle : PreKeyBundleInput} {opkId : KeyId} {opkPk ekAPk kemCt msgPlain : Bytes}
-    {hdr : HandshakeHdr} {pt : Bytes}
-    {s_ev : SentOPKEvent} {recvEv : RecvdOPKEvent} {idealEntry : IdealAuthSession S}
-    (hSubPrin : ∀ x ∈ st0.principals, (x.1, x.2.ikAPk) ∈ hst.base.principals.map (fun (idx,
-      e) => (idx, e.ikAPk)))
-    (hFindPeer0 : findHonestPrincipal P st0.principals bundle.ikB = some (k_s, pEntry0))
-    (hkMem : (k, kEntry) ∈ hst.base.principals)
-    (hbMem0 : ((k, j), bEntry) ∈ st0.spkBundles)
-    (_hOpkB : bundle.opkB? = some (opkId, opkPk))
-    (hsEv : s_ev.a0 = uEntry.ikAPk ∧ s_ev.b0 = pEntry0.ikAPk ∧ s_ev.sb = bundle.spkB ∧
-      s_ev.ob = opkPk ∧ s_ev.a1 = ekAPk ∧ s_ev.pk1 = bundle.pqspkB ∧ s_ev.ct = kemCt ∧ s_ev.m =
-        msgPlain)
-    (hrEv : recvEv.bCorr = kEntry.corrupted ∧ recvEv.a0 = hdr.ikAPk ∧ recvEv.b0 = kEntry.ikAPk ∧
-      recvEv.sb = bEntry.spkPk ∧ recvEv.ob = oEntry.opkPk ∧ recvEv.a1 = hdr.ekAPk ∧
-      recvEv.pk1 = bEntry.pqspkPk ∧ recvEv.ct = hdr.kemCt ∧ recvEv.m = pt)
-    (hIdeal : idealEntry.ikAPk = uEntry.ikAPk ∧ idealEntry.peerIkPk = bundle.ikB ∧
-      idealEntry.peerSpkPk = bundle.spkB ∧ idealEntry.peerOpkPk? = some opkPk ∧
-      idealEntry.ekAPk = ekAPk ∧ idealEntry.peerPqspkPk = bundle.pqspkB ∧ idealEntry.kemCt = kemCt)
-    (hMatchSent : matchSentOPK P recvEv s_ev = true) :
-    (!pEntry0.corrupted ||
-      (checkBundleSpkHonIdeal P st0.principals st0.spkBundles bundle &&
-       (checkBundleProvenanceExact P st0.principals st0.spkBundles st0.opkEntries bundle).2.2)) =
-         true ∧
-    matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk (some oEntry.opkPk) bEntry.pqspkPk hdr
-      idealEntry = true := by
-  unfold matchSentOPK at hMatchSent
-  simp only [Bool.and_eq_true, beq_iff_eq] at hMatchSent
-  rcases hMatchSent with ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hPowA0⟩, hPowB0⟩, hPowOb⟩, hPowA1⟩, hPowSb⟩, _⟩, hPk1⟩, hCt⟩,
-    _⟩
-  rcases hsEv with ⟨hsA0, hsB0, hsSb, hsOb, hsA1, hsPk1, hsCt, _⟩
-  rcases hrEv with ⟨_, hrA0, hrB0, hrSb, hrOb, hrA1, hrPk1, hrCt, _⟩
-  rcases hIdeal with ⟨hiIkA, hiIkB, hiSpk, hiOpk, hiEk, hiPq, hiCt⟩
-  have hFindPeer0' : st0.principals.find? (fun (_, e) => P.pow8 bundle.ikB == P.pow8 e.ikAPk) =
-    some (k_s, pEntry0) := hFindPeer0
-  have hPeerMem0 : (k_s, pEntry0) ∈ st0.principals := List.mem_of_find?_eq_some hFindPeer0'
-  have hPeerPowIkB : P.pow8 pEntry0.ikAPk = P.pow8 bundle.ikB :=
-    (beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => P.pow8 bundle.ikB ==
-      P.pow8 x.2.ikAPk) hFindPeer0')).symm
-  have hPeerMapMem := hSubPrin (k_s, pEntry0) hPeerMem0
-  rw [List.mem_map] at hPeerMapMem
-  rcases hPeerMapMem with ⟨⟨k_s', pEntry1⟩, hPeerMem1, hPairEq⟩
-  have hks' : k_s' = k_s := congrArg Prod.fst hPairEq
-  have hIkEq1 : pEntry1.ikAPk = pEntry0.ikAPk := congrArg Prod.snd hPairEq
-  rw [hks'] at hPeerMem1
-  have hNodupPrin := nodup_principals_of_hasEcPkCollisionAuth_false P hst hNoEc
-  have hPrinEq : (k, kEntry) = (k_s, pEntry1) :=
-    eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodupPrin hkMem hPeerMem1
-      (by dsimp only; rw [← hrB0, hPowB0, hsB0, ← hIkEq1])
-  have hksEq : k = k_s := congrArg Prod.fst hPrinEq
-  refine ⟨?_, ?_⟩
-  · cases hC0 : pEntry0.corrupted
-    · rfl
-    · simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true]
-      refine ⟨?_, ?_⟩
-      · unfold checkBundleSpkHonIdeal
-        rw [hFindPeer0]
-        dsimp only
-        refine List.any_eq_true.mpr ⟨((k, j), bEntry), hbMem0, ?_⟩
-        simp only [hksEq, beq_self_eq_true, hC0, Bool.true_and, Bool.or_eq_true, beq_iff_eq]
-        left; rw [← hrSb, hPowSb, hsSb]
-      · unfold checkBundleProvenanceExact
-        rw [hFindPeer0]
-        dsimp only
-        refine List.any_eq_true.mpr ⟨((k, j), bEntry), hbMem0, ?_⟩
-        simp only [hksEq, beq_self_eq_true, Bool.true_and, beq_iff_eq]
-        rw [← hrPk1, hPk1, hsPk1]
-  · unfold matchIdealAuthHandshake
-    rw [hiOpk]
-    simp only [Bool.and_eq_true, beq_iff_eq]
-    refine ⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
-    · rw [← hrA0, hPowA0, hsA0, hiIkA]
-    · rw [← hrB0, hPowB0, hsB0, hPeerPowIkB, hiIkB]
-    · rw [← hrSb, hPowSb, hsSb, hiSpk]
-    · rw [← hrOb, hPowOb, hsOb]
-    · rw [← hrA1, hPowA1, hsA1, hiEk]
-    · rw [← hrPk1, hPk1, hsPk1, hiPq]
-    · rw [← hrCt, hCt, hsCt, hiCt]
-
-theorem subcase4A_matchSentNoOPK_imp_idealSend_and_matchIdealAuthHandshake {S : Setup} (P :
-    Primitives)
-    (st0 : AuthState S) (hst : AuthHybridState S)
-    (hNoEc : hasEcPkCollisionAuth P hst = false)
-    {uEntry pEntry0 kEntry : PrincipalEntry} {k_s k j : Nat}
-    {bEntry : SpkBundleEntry}
-    {bundle : PreKeyBundleInput} {ekAPk kemCt msgPlain : Bytes}
-    {hdr : HandshakeHdr} {pt : Bytes}
-    {s_ev : SentNoOPKEvent} {recvEv : RecvdNoOPKEvent} {idealEntry : IdealAuthSession S}
-    (hSubPrin : ∀ x ∈ st0.principals, (x.1, x.2.ikAPk) ∈ hst.base.principals.map (fun (idx,
-      e) => (idx, e.ikAPk)))
-    (hFindPeer0 : findHonestPrincipal P st0.principals bundle.ikB = some (k_s, pEntry0))
-    (hkMem : (k, kEntry) ∈ hst.base.principals)
-    (hbMem0 : ((k, j), bEntry) ∈ st0.spkBundles)
-    (_hOpkB : bundle.opkB? = none)
-    (hsEv : s_ev.a0 = uEntry.ikAPk ∧ s_ev.b0 = pEntry0.ikAPk ∧ s_ev.sb = bundle.spkB ∧
-      s_ev.a1 = ekAPk ∧ s_ev.pk1 = bundle.pqspkB ∧ s_ev.ct = kemCt ∧ s_ev.m = msgPlain)
-    (hrEv : recvEv.bCorr = kEntry.corrupted ∧ recvEv.a0 = hdr.ikAPk ∧ recvEv.b0 = kEntry.ikAPk ∧
-      recvEv.sb = bEntry.spkPk ∧ recvEv.a1 = hdr.ekAPk ∧
-      recvEv.pk1 = bEntry.pqspkPk ∧ recvEv.ct = hdr.kemCt ∧ recvEv.m = pt)
-    (hIdeal : idealEntry.ikAPk = uEntry.ikAPk ∧ idealEntry.peerIkPk = bundle.ikB ∧
-      idealEntry.peerSpkPk = bundle.spkB ∧ idealEntry.peerOpkPk? = none ∧
-      idealEntry.ekAPk = ekAPk ∧ idealEntry.peerPqspkPk = bundle.pqspkB ∧ idealEntry.kemCt = kemCt)
-    (hMatchSent : matchSentNoOPK P recvEv s_ev = true) :
-    (!pEntry0.corrupted ||
-      (checkBundleSpkHonIdeal P st0.principals st0.spkBundles bundle &&
-       (checkBundleProvenanceExact P st0.principals st0.spkBundles st0.opkEntries bundle).2.2)) =
-         true ∧
-    matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk none bEntry.pqspkPk hdr idealEntry = true :=
-      by
-  unfold matchSentNoOPK at hMatchSent
-  simp only [Bool.and_eq_true, beq_iff_eq] at hMatchSent
-  rcases hMatchSent with ⟨⟨⟨⟨⟨⟨⟨⟨_, hPowA0⟩, hPowB0⟩, hPowA1⟩, hPowSb⟩, _⟩, hPk1⟩, hCt⟩, _⟩
-  rcases hsEv with ⟨hsA0, hsB0, hsSb, hsA1, hsPk1, hsCt, _⟩
-  rcases hrEv with ⟨_, hrA0, hrB0, hrSb, hrA1, hrPk1, hrCt, _⟩
-  rcases hIdeal with ⟨hiIkA, hiIkB, hiSpk, hiOpk, hiEk, hiPq, hiCt⟩
-  have hFindPeer0' : st0.principals.find? (fun (_, e) => P.pow8 bundle.ikB == P.pow8 e.ikAPk) =
-    some (k_s, pEntry0) := hFindPeer0
-  have hPeerMem0 : (k_s, pEntry0) ∈ st0.principals := List.mem_of_find?_eq_some hFindPeer0'
-  have hPeerPowIkB : P.pow8 pEntry0.ikAPk = P.pow8 bundle.ikB :=
-    (beq_iff_eq.mp (List.find?_some (p := fun (x : Nat × PrincipalEntry) => P.pow8 bundle.ikB ==
-      P.pow8 x.2.ikAPk) hFindPeer0')).symm
-  have hPeerMapMem := hSubPrin (k_s, pEntry0) hPeerMem0
-  rw [List.mem_map] at hPeerMapMem
-  rcases hPeerMapMem with ⟨⟨k_s', pEntry1⟩, hPeerMem1, hPairEq⟩
-  have hks' : k_s' = k_s := congrArg Prod.fst hPairEq
-  have hIkEq1 : pEntry1.ikAPk = pEntry0.ikAPk := congrArg Prod.snd hPairEq
-  rw [hks'] at hPeerMem1
-  have hNodupPrin := nodup_principals_of_hasEcPkCollisionAuth_false P hst hNoEc
-  have hPrinEq : (k, kEntry) = (k_s, pEntry1) :=
-    eq_of_nodup_map_auth (fun (_, e) => P.pow8 e.ikAPk) hNodupPrin hkMem hPeerMem1
-      (by dsimp only; rw [← hrB0, hPowB0, hsB0, ← hIkEq1])
-  have hksEq : k = k_s := congrArg Prod.fst hPrinEq
-  refine ⟨?_, ?_⟩
-  · cases hC0 : pEntry0.corrupted
-    · rfl
-    · simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true]
-      refine ⟨?_, ?_⟩
-      · unfold checkBundleSpkHonIdeal
-        rw [hFindPeer0]
-        dsimp only
-        refine List.any_eq_true.mpr ⟨((k, j), bEntry), hbMem0, ?_⟩
-        simp only [hksEq, beq_self_eq_true, hC0, Bool.true_and, Bool.or_eq_true, beq_iff_eq]
-        left; rw [← hrSb, hPowSb, hsSb]
-      · unfold checkBundleProvenanceExact
-        rw [hFindPeer0]
-        dsimp only
-        refine List.any_eq_true.mpr ⟨((k, j), bEntry), hbMem0, ?_⟩
-        simp only [hksEq, beq_self_eq_true, Bool.true_and, beq_iff_eq]
-        rw [← hrPk1, hPk1, hsPk1]
-  · unfold matchIdealAuthHandshake
-    rw [hiOpk]
-    simp only [Bool.and_eq_true, beq_iff_eq]
-    refine ⟨⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, trivial⟩, ?_⟩, ?_⟩, ?_⟩
-    · rw [← hrA0, hPowA0, hsA0, hiIkA]
-    · rw [← hrB0, hPowB0, hsB0, hPeerPowIkB, hiIkB]
-    · rw [← hrSb, hPowSb, hsSb, hiSpk]
-    · rw [← hrA1, hPowA1, hsA1, hiEk]
-    · rw [← hrPk1, hPk1, hsPk1, hiPq]
-    · rw [← hrCt, hCt, hsCt, hiCt]
 
 /-- Matching an honest SPK bundle generated after send when `spkB` already matched an honest SPK triggers `hasEcPkCollisionAuth`. -/
 theorem subcase4B_honest_spk_imp_hasEcPkCollisionAuth {S : Setup} (P : Primitives)

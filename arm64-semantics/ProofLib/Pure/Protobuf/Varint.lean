@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure
+public import AsmCore.Pure
 public import ProofLib.Pure.Bytes
 public import ProofLib.Pure.Slice
 

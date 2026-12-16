@@ -10,19 +10,17 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsBounded -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFBounded -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsSim -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFSim -- proof-setup: allow-public-import
+public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB -- proof-setup: allow-public-import
+public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsEval -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsQueries -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFQueries -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsShort -- proof-setup: allow-public-import
-public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFShort -- proof-setup: allow-public-import
+public import Computational.Proofs.SessionCostedFig8.BundlesMultiFsSlot -- proof-setup: allow-public-import
 
 /-!
 # Multi-session atomic FS-AEAD compiler facade (`BundlesMultiFs`)
 
-Re-exports `BundlesMultiFsBase` and the eight `N07`/`N08` proof shards.-/
+Re-exports `BundlesMultiFsBase` and the `N07`/`N08` proof modules.
+-/
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
@@ -34,16 +32,11 @@ public section
 export Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (
   compileFsMultiAtomic compileFsMultiDFAtomic fsMultiQueryC fsMultiQueryS fsMultiQueryS_apply
 )
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsBounded (
-  compileFsMultiAtomic_gRedBounded
+export Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB (
+  compileFsMultiAtomic_gRedBounded compileFsMultiDFAtomic_gRedBounded
 )
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFBounded (
-  compileFsMultiDFAtomic_gRedBounded
-)
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsSim (
+export Computational.Proofs.SessionCostedFig8.BundlesMultiFsEval (
   compileFsMultiAtomic_coinSimEquiv compileFsMultiAtomic_routerAdvCompat
-)
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFSim (
   compileFsMultiDFAtomic_coinSimEquiv compileFsMultiDFAtomic_routerAdvCompat
 )
 export Computational.Proofs.SessionCostedFig8.BundlesMultiFsQueries (
@@ -52,10 +45,8 @@ export Computational.Proofs.SessionCostedFig8.BundlesMultiFsQueries (
 export Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFQueries (
   compileFsMultiDFAtomic_isQueryBoundP compileFsMultiDFAtomic_makesAtMostQueries
 )
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsShort (
+export Computational.Proofs.SessionCostedFig8.BundlesMultiFsSlot (
   compileFsMultiAtomic_encMsgsOk compileFsMultiAtomic_guardedFSInjectShort
-)
-export Computational.Proofs.SessionCostedFig8.BundlesMultiFsDFShort (
   compileFsMultiDFAtomic_encMsgsOk compileFsMultiDFAtomic_guardedFSInjectShort
 )
 

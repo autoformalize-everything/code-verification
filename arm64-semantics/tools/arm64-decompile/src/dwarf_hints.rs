@@ -8,7 +8,7 @@
 //! Untrusted DWARF, layout-JSON, and CLI hint loader (`[OUTSIDE TCB]`).
 //!
 //! Reads DWARF debug info from ELF executables (`.elf`), relocatable objects (`.o`),
-//! static archives (`.a`), and `rust-obj2lean` `*Index.json` sidecar files, plus
+//! static archives (`.a`), and `elf2lean` `*Index.json` sidecar files, plus
 //! `spec-oracle` `LayoutProbeReport` JSON files and lightweight CLI overrides
 //! (`--names`, `--struct-spec`, `--param-struct`) to supply human-readable parameter
 //! names, local variable hints, and struct layouts (with nested struct flattening)
@@ -16,7 +16,7 @@
 
 use crate::dwarf;
 use anyhow::{Context, Result, bail};
-use rust_obj2lean::untrusted_dwarf::{
+use elf2lean::untrusted_dwarf::{
     DwarfFunctionInfo, DwarfMember, DwarfObject, DwarfParam, DwarfTypeLayout, DwarfVarLocation,
     DwarfVariable, FoundFunction, reachable_layouts, read_elf_dwarf,
 };
@@ -62,12 +62,6 @@ pub struct DwarfHints {
     pub structs: BTreeMap<String, StructHint>,
     /// Mapping from entry parameter index (`0`-based) to sanitized `StructName` for pointer params.
     pub param_structs: BTreeMap<usize, String>,
-    /// Recovered DWARF5 enums and niche-packed ADTs keyed by DWARF qualified type name.
-    pub enums: BTreeMap<String, crate::dwarf_enum::EnumHint>,
-    /// Recovered fixed-length `[T; N]` struct fields keyed by DWARF qualified struct name.
-    pub struct_arrays: BTreeMap<String, Vec<crate::dwarf_enum::ArrayFieldHint>>,
-    /// Transparently unwrapped `MaybeUninit<T>` / `ManuallyDrop<T>` wrapper types (`outer -> inner`).
-    pub unwrapped_maybe_uninit: BTreeMap<String, String>,
 }
 
 impl DwarfHints {
@@ -120,39 +114,6 @@ impl DwarfHints {
         self.param_structs
             .values()
             .any(|sname| self.find_struct(sname).is_some_and(StructHint::has_scalar_lens_field))
-    }
-
-    /// Look up fixed-length `[T; N]` array fields for a struct by exact key, sanitized Lean type
-    /// name, or DWARF qualified suffix.
-    pub fn find_struct_arrays(&self, query: &str) -> Option<&[crate::dwarf_enum::ArrayFieldHint]> {
-        if let Some(v) = self.struct_arrays.get(query) {
-            return Some(v.as_slice());
-        }
-        let san = sanitize_lean_type_ident(query, "Struct");
-        if let Some(v) = self.struct_arrays.get(&san) {
-            return Some(v.as_slice());
-        }
-        self.struct_arrays
-            .iter()
-            .find(|(k, _)| {
-                sanitize_lean_type_ident(k, "Struct").eq_ignore_ascii_case(&san)
-                    || crate::dwarf_enum::sanitize_enum_type_name(k).eq_ignore_ascii_case(&san)
-            })
-            .map(|(_, v)| v.as_slice())
-    }
-
-    /// Merge extended DWARF5 type information (enums, fixed `[T; N]` struct arrays, and unwrapped
-    /// `MaybeUninit<T>` mappings) into `self`, preferring complete definitions over declarations.
-    pub fn merge_extended_dwarf(&mut self, ext: crate::dwarf_enum::DwarfExtendedTypes) {
-        let mut cur = crate::dwarf_enum::DwarfExtendedTypes {
-            enums: std::mem::take(&mut self.enums),
-            struct_arrays: std::mem::take(&mut self.struct_arrays),
-            unwrapped_maybe_uninit: std::mem::take(&mut self.unwrapped_maybe_uninit),
-        };
-        cur.merge(ext);
-        self.enums = cur.enums;
-        self.struct_arrays = cur.struct_arrays;
-        self.unwrapped_maybe_uninit = cur.unwrapped_maybe_uninit;
     }
 }
 
@@ -554,7 +515,7 @@ pub fn load_layout_json(path: &Path) -> Result<BTreeMap<String, StructHint>> {
 }
 
 // ---------------------------------------------------------------------------
-// DWARF `.o` / `.elf` / `.a` / `*Index.json` loader via `rust_obj2lean::untrusted_dwarf`
+// DWARF `.o` / `.elf` / `.a` / `*Index.json` loader via `elf2lean::untrusted_dwarf`
 // ---------------------------------------------------------------------------
 
 const MAX_NESTED_STRUCT_DEPTH: usize = 8;
@@ -1162,87 +1123,6 @@ pub fn hints_from_dwarf_object(
     hints
 }
 
-fn load_dwarf_bundle_from_bytes(
-    bytes: &[u8],
-    source_label: &str,
-) -> Result<(DwarfObject, crate::dwarf_enum::DwarfExtendedTypes)> {
-    let obj = load_dwarf_object_from_bytes(bytes, source_label)?;
-    let ext = crate::dwarf_enum::extract_extended_dwarf_from_bytes(bytes);
-    Ok((obj, ext))
-}
-
-fn load_dwarf_bundle_from_path(
-    path: &Path,
-) -> Result<(DwarfObject, crate::dwarf_enum::DwarfExtendedTypes)> {
-    let label = path.display().to_string();
-    if dwarf::is_json_path(path) {
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("failed to read DWARF index `{}`", path.display()))?;
-        let mut merged_obj = parse_index_json_dwarf_object(&text)
-            .with_context(|| format!("failed to parse `*Index.json` `{}`", path.display()))?;
-        let mut merged_ext = crate::dwarf_enum::DwarfExtendedTypes::default();
-        let linked = dwarf::resolve_index_json_linked_paths(path, &text);
-        for linked_path in &linked {
-            if let Ok((part_obj, part_ext)) = load_dwarf_bundle_from_path(linked_path) {
-                merged_obj.merge(part_obj);
-                merged_ext.merge(part_ext);
-            }
-        }
-        if merged_obj.layouts.is_empty() && linked.is_empty() {
-            for sibling in dwarf::discover_sibling_dwarf_binaries(path) {
-                if let Ok((part_obj, part_ext)) = load_dwarf_bundle_from_path(&sibling) {
-                    merged_obj.merge(part_obj);
-                    merged_ext.merge(part_ext);
-                }
-            }
-        }
-        return Ok((merged_obj, merged_ext));
-    }
-    let bytes =
-        fs::read(path).with_context(|| format!("failed to read --dwarf `{}`", path.display()))?;
-    load_dwarf_bundle_from_bytes(&bytes, &label)
-}
-
-fn load_dwarf_bundle_from_sources(
-    explicit_paths: &[&Path],
-    auto_paths: &[&Path],
-) -> Result<(DwarfObject, crate::dwarf_enum::DwarfExtendedTypes, Vec<String>)> {
-    let mut merged_obj = DwarfObject::default();
-    let mut merged_ext = crate::dwarf_enum::DwarfExtendedTypes::default();
-    let mut warnings = Vec::new();
-    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
-
-    for &p in explicit_paths {
-        let pb = p.to_path_buf();
-        if !seen.insert(pb) {
-            continue;
-        }
-        let (part_obj, part_ext) = load_dwarf_bundle_from_path(p)?;
-        merged_obj.merge(part_obj);
-        merged_ext.merge(part_ext);
-    }
-
-    for &p in auto_paths {
-        let pb = p.to_path_buf();
-        if !seen.insert(pb) {
-            continue;
-        }
-        match load_dwarf_bundle_from_path(p) {
-            Ok((part_obj, part_ext)) => {
-                merged_obj.merge(part_obj);
-                merged_ext.merge(part_ext);
-            }
-            Err(e) => warnings.push(format!(
-                "skipping auto-discovered DWARF `{}`: {}",
-                p.display(),
-                e
-            )),
-        }
-    }
-
-    Ok((merged_obj, merged_ext, warnings))
-}
-
 /// Extract [`DwarfHints`] from raw `.elf`, `.o`, or `.a` archive bytes for a function matching
 /// `fn_candidates`.
 #[allow(dead_code)]
@@ -1251,10 +1131,8 @@ pub fn load_dwarf_hints_bytes(
     fn_candidates: &[&str],
     extra_struct_queries: &[String],
 ) -> Result<DwarfHints> {
-    let (obj, ext) = load_dwarf_bundle_from_bytes(bytes, "<bytes>")?;
-    let mut hints = hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries);
-    hints.merge_extended_dwarf(ext);
-    Ok(hints)
+    let obj = load_dwarf_object_from_bytes(bytes, "<bytes>")?;
+    Ok(hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries))
 }
 
 /// Load [`DwarfHints`] from a `.o`, `.elf`, `.a` archive, or `*Index.json` file.
@@ -1264,10 +1142,8 @@ pub fn load_dwarf_hints(
     fn_candidates: &[&str],
     extra_struct_queries: &[String],
 ) -> Result<DwarfHints> {
-    let (obj, ext) = load_dwarf_bundle_from_path(path)?;
-    let mut hints = hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries);
-    hints.merge_extended_dwarf(ext);
-    Ok(hints)
+    let obj = load_dwarf_object_from_path(path)?;
+    Ok(hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries))
 }
 
 /// Alias for [`load_dwarf_hints`] supporting `.elf`, `.o`, `.a`, and `*Index.json`.
@@ -1287,9 +1163,8 @@ pub fn load_from_dwarf_sources(
     fn_candidates: &[&str],
     extra_struct_queries: &[String],
 ) -> Result<(DwarfHints, Vec<String>)> {
-    let (obj, ext, warnings) = load_dwarf_bundle_from_sources(explicit_paths, auto_paths)?;
-    let mut hints = hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries);
-    hints.merge_extended_dwarf(ext);
+    let (obj, warnings) = load_dwarf_object_from_sources(explicit_paths, auto_paths)?;
+    let hints = hints_from_dwarf_object(&obj, fn_candidates, extra_struct_queries);
     Ok((hints, warnings))
 }
 
@@ -1896,163 +1771,6 @@ uint64_t box_sum(struct Box *b, uint64_t extra) {
             let linked_hints = load_dwarf_hints_from_path(&link_idx, &["box_sum"], &[]).unwrap();
             assert_eq!(linked_hints.param_names, vec!["b".to_string(), "extra".to_string()]);
             assert_eq!(linked_hints.find_struct("Box").unwrap().fields, ar_box.fields);
-        }
-
-        let _ = fs::remove_dir_all(&tmp_dir);
-    }
-
-    #[test]
-    fn load_dwarf_hints_extracts_enums_and_struct_arrays_and_emits_lenses() {
-        use crate::dwarf_enum::{
-            ArrayFieldHint, DwarfExtendedTypes, EnumHint, EnumReprKind, EnumVariantHint,
-        };
-        use crate::lens_emit::{
-            SharedLensesConfig, emit_lenses_section, emit_shared_lenses_module,
-            needs_enum_lens_import,
-        };
-
-        // 1. Synthetic merge + lookup check (always executes even without an aarch64 C compiler).
-        let mut synth = DwarfHints::default();
-        let mut ext = DwarfExtendedTypes::default();
-        ext.enums.insert(
-            "demo::Mode".to_string(),
-            EnumHint {
-                name: "demo::Mode".to_string(),
-                size: 4,
-                repr: EnumReprKind::CEnum {
-                    tag_offset: 0,
-                    tag_size: 4,
-                },
-                variants: vec![
-                    EnumVariantHint {
-                        name: "Idle".into(),
-                        discr_value: Some(0),
-                        is_default_variant: false,
-                        fields: vec![],
-                    },
-                    EnumVariantHint {
-                        name: "Active".into(),
-                        discr_value: Some(1),
-                        is_default_variant: false,
-                        fields: vec![],
-                    },
-                    EnumVariantHint {
-                        name: "Error".into(),
-                        discr_value: Some(2),
-                        is_default_variant: false,
-                        fields: vec![],
-                    },
-                ],
-            },
-        );
-        ext.struct_arrays.insert(
-            "demo::Ring".to_string(),
-            vec![ArrayFieldHint {
-                name: "entries".to_string(),
-                offset: 8,
-                elem_size: 8,
-                elem_count: 4,
-                elem_type_name: Some("u64".to_string()),
-                is_elem_struct: false,
-            }],
-        );
-        ext.unwrapped_maybe_uninit.insert(
-            "core::mem::maybe_uninit::MaybeUninit<demo::Ring>".to_string(),
-            "demo::Ring".to_string(),
-        );
-        synth.merge_extended_dwarf(ext);
-        assert_eq!(synth.enums.len(), 1);
-        assert_eq!(synth.find_struct_arrays("Ring").unwrap().len(), 1);
-        assert_eq!(
-            synth
-                .unwrapped_maybe_uninit
-                .get("core::mem::maybe_uninit::MaybeUninit<demo::Ring>")
-                .map(String::as_str),
-            Some("demo::Ring")
-        );
-
-        // 2. End-to-end real compiled AArch64 object (`.o`) and static archive (`.a`).
-        let tmp_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../target/test-tmp/dwarf_hints_enum_array_test");
-        let _ = fs::remove_dir_all(&tmp_dir);
-        fs::create_dir_all(&tmp_dir).unwrap();
-        let c_path = tmp_dir.join("enum_arr.c");
-        let o_path = tmp_dir.join("enum_arr.o");
-
-        let c_src = r#"
-#include <stdint.h>
-
-enum Color {
-    COLOR_RED = 0,
-    COLOR_GREEN = 1,
-    COLOR_BLUE = 2
-};
-
-struct Bucket {
-    uint32_t count;
-    uint32_t items[4];
-    uint64_t checksum;
-};
-
-uint64_t bucket_fold(struct Bucket *b, enum Color c) {
-    uint64_t acc = b->checksum + (uint64_t)b->count + (uint64_t)c;
-    for (uint32_t i = 0; i < 4; ++i) {
-        acc += (uint64_t)b->items[i];
-    }
-    return acc;
-}
-"#;
-        fs::write(&c_path, c_src).unwrap();
-        let compiled = crate::test_compile_aarch64_c(&c_path, &o_path, &["-g", "-O2"]);
-        if compiled {
-            let o_bytes = fs::read(&o_path).unwrap();
-            let o_hints = load_dwarf_hints(&o_path, &["bucket_fold"], &[]).unwrap();
-            let b_hints = load_dwarf_hints_bytes(&o_bytes, &["bucket_fold"], &[]).unwrap();
-            assert_eq!(o_hints.enums, b_hints.enums);
-            assert_eq!(o_hints.struct_arrays, b_hints.struct_arrays);
-
-            assert!(
-                o_hints.enums.values().any(|e| e.name.contains("Color") && e.variants.len() == 3),
-                "expected 3-variant Color enum in DWARF hints, got: {:?}",
-                o_hints.enums
-            );
-            let arrs = o_hints
-                .find_struct_arrays("Bucket")
-                .expect("Bucket fixed array field should be extracted from DWARF");
-            assert_eq!(arrs.len(), 1);
-            assert_eq!(arrs[0].name, "items");
-            assert_eq!(arrs[0].offset, 4);
-            assert_eq!(arrs[0].elem_size, 4);
-            assert_eq!(arrs[0].elem_count, 4);
-
-            // Also verify `.a` static archive path populates the same extended DWARF fields.
-            let a_bytes = build_unix_archive(&[("enum_arr.o", &o_bytes)]);
-            let a_path = tmp_dir.join("libenum_arr.a");
-            fs::write(&a_path, &a_bytes).unwrap();
-            let a_hints = load_dwarf_hints_from_path(&a_path, &["bucket_fold"], &[]).unwrap();
-            assert_eq!(a_hints.find_struct_arrays("Bucket"), Some(arrs));
-            assert!(a_hints.enums.values().any(|e| e.name.contains("Color")));
-
-            // Verify lens emission on the real compiled `DwarfHints`.
-            assert!(needs_enum_lens_import(&o_hints));
-            let section = emit_lenses_section(&o_hints);
-            assert!(section.contains("structure Bucket where"), "{section}");
-            assert!(section.contains("def Bucket.countLens : VDec.High.FieldLens (BitVec 32)"), "{section}");
-            assert!(section.contains("def Bucket.itemsArrayLens : VDec.High.ArrayFieldLens where"), "{section}");
-            assert!(section.contains("def Bucket.itemsLens : VDec.High.ArrayLens (BitVec 32)"), "{section}");
-            assert!(section.contains("inductive Color where"), "{section}");
-            assert!(section.contains("def Color.codec : VDec.High.CEnumCodec Color"), "{section}");
-
-            let cfg = SharedLensesConfig {
-                namespace: "Demo.Generated.CrateLenses",
-                crate_label: "demo",
-                extra_imports: &[],
-            };
-            let shared = emit_shared_lenses_module(&cfg, &o_hints);
-            assert!(shared.contains("public import ProofLib.VDec.High.Lens"), "{shared}");
-            assert!(shared.contains("public import ProofLib.VDec.High.EnumLens"), "{shared}");
-            assert!(shared.contains("def Bucket.itemsArrayLens : VDec.High.ArrayFieldLens where"), "{shared}");
-            assert!(shared.contains("inductive Color where"), "{shared}");
         }
 
         let _ = fs::remove_dir_all(&tmp_dir);

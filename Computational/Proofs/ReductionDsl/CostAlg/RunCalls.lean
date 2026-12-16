@@ -15,20 +15,8 @@ public import Computational.Proofs.ReductionDsl.Size  -- proof-setup: allow-publ
 /-!
 # G2 (expression level): charged operator calls are `IoCapped` on width-bounded environments
 
-This file supplies the run-fit obligation `ExprCalls (IoCapped W) e ρ` that G3
-(`exprWork_le_honest_static`, `exprWork_le_honestSites`) consumes.
-
-* `io_le_ioCap`: under `SigIoCapSound S`, a value with `Ty.Fits W` has at most `Ty.ioCap W` words.
-* `CallFits W o x`: the argument and the result of the call `O.eval o x` both fit `W`.
-* `exprCalls_callFits`: under `OpsSizeHonest O`, if `ρ` fits `B` then every call charged by
-  `exprWork _ e ρ` is `CallFits (B + e.cost)`. Intermediate values grow by at most the static cost
-  (Size.lean, `Expr.fits_eval`).
-* **`exprCalls_ioCapped`**: if `ρ` fits `B` and `B + e.cost ≤ W`, then `ExprCalls (IoCapped W) e ρ`.
-  No monotonicity of `Ty.ioCap` in `W` is needed.
-
-`RunFits` bounds only phase-boundary values by the run width. Inside a phase, values fit that width
-plus the phase's static cost (and answer slack), so G2 is stated at any `W ≥ B + e.cost`. The
-headline closes it by doubling the width.
+Supplies the run-fit obligation `ExprCalls (IoCapped W) e ρ` (`exprCalls_ioCapped`,
+`compExprs_ioCapped`) and width-doubling helpers (`timeBudget_two_mul_le`, `runWidth_double`).
 -/
 open ReductionDsl (Comp Env Expr Iface Ops OpsSizeHonest Sig SigIoCapSound Ty bits timeBudget)
 
@@ -42,8 +30,8 @@ open Computational.Proofs.ReductionDsl.CostAlg.IoWork (capW ExprCalls foldrAll f
 
 set_option autoImplicit false
 
-open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface timeBudget SigIoCapSound OpsSizeHonest bits Env.Fits
-  Env.fits_cons Env.fits_mono Env.fits_get Ty.fits_mono)
+open _root_.ReductionDsl (Sig Ty Env Ops Expr Comp Iface timeBudget SigIoCapSound OpsSizeHonest bits
+  Env.Fits Env.fits_cons Env.fits_mono Env.fits_get Ty.fits_mono)
 
 variable {S : Sig} {O : Ops S}
 
@@ -51,42 +39,33 @@ theorem sum_map_le_length_mul {α : Type} (f : α → ℕ) (c : ℕ) :
     ∀ (l : List α), (∀ x ∈ l, f x ≤ c) → (l.map f).sum ≤ l.length * c
   | [], _ => by simp
   | x :: l, h => by
-      have h1 := h x (by simp)
-      have h2 := sum_map_le_length_mul f c l (fun y hy => h y (by simp [hy]))
-      simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
-      omega
+    have := h x (by simp)
+    have := sum_map_le_length_mul f c l (fun y hy => h y (by simp [hy]))
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]; omega
 
 /-- Static I/O cap soundness for values: `Ty.Fits W v → Ty.io v ≤ Ty.ioCap W`. -/
 theorem io_le_ioCap (hS : SigIoCapSound S) (W : ℕ) :
     ∀ (t : Ty S) (v : t.denote), t.Fits W v → t.io v ≤ t.ioCap W
   | .base b, x, h => hS b x W h
-  | .unit, _, _ => le_rfl
-  | .bool, _, _ => le_rfl
+  | .unit, _, _ | .bool, _, _ => le_rfl
   | .nat, n, h => by
-      have : bits n / 256 ≤ W / 256 := Nat.div_le_div_right h
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
-  | .opt _, none, _ => by simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := Nat.div_le_div_right (c := 256) h; simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+  | .opt _, none, _ | .tbl _, _, _ => by simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
   | .opt t, some a, h => by
-      have := io_le_ioCap hS W t a h
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := io_le_ioCap hS W t a h; simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
   | .prod t u, x, h => by
-      have := io_le_ioCap hS W t x.1 h.1
-      have := io_le_ioCap hS W u x.2 h.2
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := io_le_ioCap hS W t x.1 h.1; have := io_le_ioCap hS W u x.2 h.2
+    simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
   | .sum t u, .inl a, h => by
-      have := io_le_ioCap hS W t a h
-      have := le_max_left (t.ioCap W) (u.ioCap W)
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := io_le_ioCap hS W t a h; have := le_max_left (t.ioCap W) (u.ioCap W)
+    simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
   | .sum t u, .inr b, h => by
-      have := io_le_ioCap hS W u b h
-      have := le_max_right (t.ioCap W) (u.ioCap W)
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := io_le_ioCap hS W u b h; have := le_max_right (t.ioCap W) (u.ioCap W)
+    simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
   | .list t, l, h => by
-      have hs := sum_map_le_length_mul t.io (t.ioCap W) l
-        (fun x hx => io_le_ioCap hS W t x (h.2 x hx))
-      have hl := Nat.mul_le_mul_right (t.ioCap W) h.1
-      simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
-  | .tbl _, _, _ => by simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
+    have := sum_map_le_length_mul t.io (t.ioCap W) l (fun x hx => io_le_ioCap hS W t x (h.2 x hx))
+    have := Nat.mul_le_mul_right (t.ioCap W) h.1
+    simp only [ReductionDsl.Ty.io, ReductionDsl.Ty.ioCap]; omega
 
 /-- The argument and the result of the call `O.eval o x` both fit `W`. -/
 @[expose] def CallFits (W : ℕ) (o : O.Op) (x : (O.dom o).denote) : Prop :=
@@ -98,8 +77,7 @@ theorem CallFits.mono {W W' : ℕ} (h : W ≤ W') {o : O.Op} {x : (O.dom o).deno
 
 theorem CallFits.ioCapped (hS : SigIoCapSound S) {W : ℕ} {o : O.Op} {x : (O.dom o).denote}
     (hc : CallFits W o x) : IoCapped W o x := by
-  have h1 := io_le_ioCap hS W _ _ hc.1
-  have h2 := io_le_ioCap hS W _ _ hc.2
+  have := io_le_ioCap hS W _ _ hc.1; have := io_le_ioCap hS W _ _ hc.2
   simp only [IoCapped, capW, ReductionDsl.Ops.ioW]; omega
 
 theorem ExprCalls.callFits_mono {W W' : ℕ} (h : W ≤ W') {Γ : List (Ty S)} {t : Ty S}
@@ -116,87 +94,56 @@ theorem foldrAll_of_fits {α β : Type} (P : ℕ → β → Prop) (Q : α → Pr
         foldrAll f (fun x acc => ∃ A', A' + D ≤ A + l.length * D ∧ R A' x acc) l z
   | [], A, z, _, hz => ⟨by simpa using hz, trivial⟩
   | x :: l, A, z, hl, hz => by
-      obtain ⟨ih1, ih2⟩ := foldrAll_of_fits P Q D f R hf l A z
-        (fun y hy => hl y (by simp [hy])) hz
-      obtain ⟨h1, h2⟩ := hf _ x _ (hl x (by simp)) ih1
-      have hring : A + (l.length + 1) * D = A + l.length * D + D := by ring
-      refine ⟨?_, ⟨⟨_, ?_, h2⟩, foldrAll_imp f ?_ l z ih2⟩⟩
-      · simp only [List.foldr_cons, List.length_cons]
-        rwa [hring]
-      · simp only [List.length_cons]; omega
-      · rintro y acc ⟨A', hA', hR⟩
-        exact ⟨A', by simp only [List.length_cons]; omega, hR⟩
+    obtain ⟨ih1, ih2⟩ := foldrAll_of_fits P Q D f R hf l A z (fun y hy => hl y (by simp [hy])) hz
+    obtain ⟨h1, h2⟩ := hf _ x _ (hl x (by simp)) ih1
+    have hring : A + (l.length + 1) * D = A + l.length * D + D := by ring
+    refine ⟨by simp only [List.foldr_cons, List.length_cons]; rwa [hring],
+      ⟨⟨_, by simp only [List.length_cons]; omega, h2⟩,
+        foldrAll_imp f (fun _ _ ⟨A', hA', hR⟩ => ⟨A', by simp only [List.length_cons]; omega, hR⟩) l z ih2⟩⟩
 
 /-- Every call charged by `exprWork _ e ρ` fits `B + e.cost` when `ρ` fits `B`. -/
 theorem exprCalls_callFits (hO : OpsSizeHonest O) {Γ : List (Ty S)} {t : Ty S}
-    (e : Expr O Γ t) : ∀ (B : ℕ) (ρ : Env Γ), ReductionDsl.Env.Fits B ρ → ExprCalls (CallFits (B + e.cost)) e ρ := by
+    (e : Expr O Γ t) : ∀ (B : ℕ) (ρ : Env Γ),
+      ReductionDsl.Env.Fits B ρ → ExprCalls (CallFits (B + e.cost)) e ρ := by
   induction e with
   | var | unit | bool | nat | none | nil => intros; trivial
   | op o a iha =>
-    intro B ρ hρ
-    refine ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) a ρ (iha B ρ hρ), ?_, ?_⟩
-    · exact ReductionDsl.Ty.fits_mono (by simp only [ReductionDsl.Expr.cost]; omega) _ _
-        (_root_.ReductionDsl.Expr.fits_eval hO a B ρ hρ)
-    · exact ReductionDsl.Ty.fits_mono (by simp only [ReductionDsl.Expr.cost]; omega) _ _
-        (hO o _ _ (_root_.ReductionDsl.Expr.fits_eval hO a B ρ hρ))
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha | inl a iha
-  | inr a iha | some a iha | len a iha | tconst a iha =>
-    intro B ρ hρ
-    exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) a ρ (iha B ρ hρ)
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
-  | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb
-  | tget a b iha ihb =>
-    intro B ρ hρ
+    intro B ρ hρ; have ha := _root_.ReductionDsl.Expr.fits_eval hO a B ρ hρ
     exact ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) a ρ (iha B ρ hρ),
-      ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) b ρ (ihb B ρ hρ)⟩
-  | ite c a b ihc iha ihb | tset c a b ihc iha ihb =>
-    intro B ρ hρ
-    exact ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) c ρ (ihc B ρ hρ),
-      ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) a ρ (iha B ρ hρ),
-      ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) b ρ (ihb B ρ hρ)⟩
+      ReductionDsl.Ty.fits_mono (by simp only [ReductionDsl.Expr.cost]; omega) _ _ ha,
+      ReductionDsl.Ty.fits_mono (by simp only [ReductionDsl.Expr.cost]; omega) _ _ (hO o _ _ ha)⟩
   | letE a b iha ihb =>
-    intro B ρ hρ
-    have ha := _root_.ReductionDsl.Expr.fits_eval hO a B ρ hρ
+    intro B ρ hρ; have ha := _root_.ReductionDsl.Expr.fits_eval hO a B ρ hρ
     exact ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) a ρ (iha B ρ hρ),
       ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) b _
-        (ihb _ _ (ReductionDsl.Env.fits_cons ha (ReductionDsl.Env.fits_mono (by omega) ρ hρ)))⟩
+        (ihb _ _ (Env.fits_cons ha (Env.fits_mono (by omega) ρ hρ)))⟩
   | caseOpt e n s ihe ihn ihs =>
-    intro B ρ hρ
-    have he := _root_.ReductionDsl.Expr.fits_eval hO e B ρ hρ
+    intro B ρ hρ; have he := _root_.ReductionDsl.Expr.fits_eval hO e B ρ hρ
     refine ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) e ρ (ihe B ρ hρ), ?_⟩
     revert he
     cases e.eval ρ with
     | none => intro _; exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) n ρ (ihn B ρ hρ)
     | some v =>
-      intro he
-      exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) s _
-        (ihs _ _ (ReductionDsl.Env.fits_cons he (ReductionDsl.Env.fits_mono (by omega) ρ hρ)))
+      intro he; exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) s _
+        (ihs _ _ (Env.fits_cons he (Env.fits_mono (by omega) ρ hρ)))
   | caseSum e l r ihe ihl ihr =>
-    intro B ρ hρ
-    have he := _root_.ReductionDsl.Expr.fits_eval hO e B ρ hρ
+    intro B ρ hρ; have he := _root_.ReductionDsl.Expr.fits_eval hO e B ρ hρ
     refine ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) e ρ (ihe B ρ hρ), ?_⟩
     revert he
     cases e.eval ρ with
     | inl v =>
-      intro he
-      exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) l _
-        (ihl _ _ (ReductionDsl.Env.fits_cons he (ReductionDsl.Env.fits_mono (by omega) ρ hρ)))
+      intro he; exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) l _
+        (ihl _ _ (Env.fits_cons he (Env.fits_mono (by omega) ρ hρ)))
     | inr v =>
-      intro he
-      exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) r _
-        (ihr _ _ (ReductionDsl.Env.fits_cons he (ReductionDsl.Env.fits_mono (by omega) ρ hρ)))
+      intro he; exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) r _
+        (ihr _ _ (Env.fits_cons he (Env.fits_mono (by omega) ρ hρ)))
   | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihl ihp =>
-    intro B ρ hρ
-    have hl := _root_.ReductionDsl.Expr.fits_eval hO l B ρ hρ
-    refine ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) l ρ (ihl B ρ hρ), ?_⟩
-    intro x hx
-    have hK1 : 1 ≤ K := by
-      rcases Nat.eq_zero_or_pos K with rfl | h
-      · simp at hx
-      · exact h
-    have hpK : p.cost + 1 ≤ K * (p.cost + 1) := Nat.le_mul_of_pos_left _ hK1
+    intro B ρ hρ; have hl := _root_.ReductionDsl.Expr.fits_eval hO l B ρ hρ
+    refine ⟨ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) l ρ (ihl B ρ hρ), fun x hx => ?_⟩
+    have hK1 : 1 ≤ K := by cases K with | zero => simp at hx | succ => omega
+    have := Nat.le_mul_of_pos_left (p.cost + 1) hK1
     exact ExprCalls.callFits_mono (by simp only [ReductionDsl.Expr.cost]; omega) p _
-      (ihp _ _ (ReductionDsl.Env.fits_cons (hl.2 x (List.mem_of_mem_take hx)) (ReductionDsl.Env.fits_mono (by omega) ρ hρ)))
+      (ihp _ _ (Env.fits_cons (hl.2 x (List.mem_of_mem_take hx)) (Env.fits_mono (by omega) ρ hρ)))
   | foldrB K l z f ihl ihz ihf =>
     intro B ρ hρ
     have hl := _root_.ReductionDsl.Expr.fits_eval hO l B ρ hρ
@@ -208,24 +155,24 @@ theorem exprCalls_callFits (hO : OpsSizeHonest O) {Γ : List (Ty S)} {t : Ty S}
       (fun x acc => f.eval (.cons x (.cons acc ρ)))
       (fun A x acc => ExprCalls (CallFits (A + f.cost)) f (.cons x (.cons acc ρ)))
       (fun A x b hx hb =>
-        have henv : ReductionDsl.Env.Fits A (.cons x (.cons b ρ)) :=
-          ReductionDsl.Env.fits_cons (ReductionDsl.Ty.fits_mono hb.1 _ _ hx) (ReductionDsl.Env.fits_cons hb.2
-            (ReductionDsl.Env.fits_mono (by omega) ρ hρ))
-        ⟨⟨by omega, ReductionDsl.Ty.fits_mono (by omega) _ _
-          (_root_.ReductionDsl.Expr.fits_eval hO f A _ henv)⟩, ihf A _ henv⟩)
+        let henv : Env.Fits A (.cons x (.cons b ρ)) :=
+          Env.fits_cons (Ty.fits_mono hb.1 _ _ hx) (Env.fits_cons hb.2 (Env.fits_mono (by omega) ρ hρ))
+        ⟨⟨by omega, Ty.fits_mono (by omega) _ _ (_root_.ReductionDsl.Expr.fits_eval hO f A _ henv)⟩,
+          ihf A _ henv⟩)
       ((l.eval ρ).take K) (B + l.cost + z.cost) (z.eval ρ)
-      (fun x hx => hl.2 x (List.mem_of_mem_take hx))
-      ⟨by omega, ReductionDsl.Ty.fits_mono (by omega) _ _ hz⟩
-    refine foldrAll_imp _ ?_ _ _ key.2
-    rintro x acc ⟨A', hA', hR⟩
-    refine ExprCalls.callFits_mono ?_ f _ hR
-    have hlen := Nat.mul_le_mul_right (f.cost + 1) (List.length_take_le K (l.eval ρ))
+      (fun x hx => hl.2 x (List.mem_of_mem_take hx)) ⟨by omega, Ty.fits_mono (by omega) _ _ hz⟩
+    refine foldrAll_imp _ (fun _ _ ⟨A', hA', hR⟩ => ExprCalls.callFits_mono ?_ f _ hR) _ _ key.2
+    have := Nat.mul_le_mul_right (f.cost + 1) (List.length_take_le K (l.eval ρ))
     simp only [ReductionDsl.Expr.cost]; omega
+  | _ =>
+    intro B ρ hρ; dsimp only [ExprCalls]; repeat' constructor
+    all_goals
+      refine ExprCalls.callFits_mono ?_ _ ρ (by solve_by_elim)
+      simp only [ReductionDsl.Expr.cost]; omega
 
-/-- **G2 (expression level).** On an environment fitting `B`, every call charged by
-`exprWork _ e ρ` is `IoCapped W` for every `W ≥ B + e.cost`. -/
+/-- G2 (expression level): charged calls are `IoCapped W` for every `W ≥ B + e.cost`. -/
 theorem exprCalls_ioCapped (hS : SigIoCapSound S) (hO : OpsSizeHonest O) {Γ : List (Ty S)}
-    {t : Ty S} (e : Expr O Γ t) {B W : ℕ} (hW : B + e.cost ≤ W) (ρ : Env Γ) (hρ : ReductionDsl.Env.Fits B ρ) :
+    {t : Ty S} (e : Expr O Γ t) {B W : ℕ} (hW : B + e.cost ≤ W) (ρ : Env Γ) (hρ : Env.Fits B ρ) :
     ExprCalls (IoCapped W) e ρ :=
   ExprCalls.imp (fun _ _ hc => (CallFits.mono hW hc).ioCapped hS) e ρ (exprCalls_callFits hO e B ρ hρ)
 
@@ -235,28 +182,13 @@ variable {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
 theorem compExprs_of_forall {Pe : {Γ : List (Ty S)} → {t : Ty S} → Expr O Γ t → Prop}
     (h : ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), Pe e) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), CompExprs Pe c
-  | _, _, .ret e => h e
-  | _, _, .bind c k => ⟨compExprs_of_forall h c, compExprs_of_forall h k⟩
-  | _, _, .ite b c d => ⟨h b, compExprs_of_forall h c, compExprs_of_forall h d⟩
-  | _, _, .caseOpt e n s => ⟨h e, compExprs_of_forall h n, compExprs_of_forall h s⟩
-  | _, _, .caseSum e l r => ⟨h e, compExprs_of_forall h l, compExprs_of_forall h r⟩
-  | _, _, .sample _ e => h e
-  | _, _, .query _ e => h e
-  | _, _, .iter _ e body => ⟨h e, compExprs_of_forall h body⟩
-  | _, _, .findM _ l p => ⟨h l, compExprs_of_forall h p⟩
-  | _, _, .anyM _ l p => ⟨h l, compExprs_of_forall h p⟩
-  | _, _, .mapM _ l f => ⟨h l, compExprs_of_forall h f⟩
-  | _, _, .consumeFirstM _ l p mk => ⟨h l, compExprs_of_forall h p, h mk⟩
-  | _, _, .foldM _ l z f => ⟨h l, h z, compExprs_of_forall h f⟩
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t), CompExprs Pe c := by
+  intro Γ t c; induction c <;> simp_all [CompExprs]
 
-/-- **G2 (Comp level).** Every expression site `e` of `c`, evaluated on any environment fitting
-`W0`, charges only calls that are `IoCapped W` for every `W ≥ W0 + e.cost`. A compiler's simulation
-proof instantiates `W0` with the bound on reachable environments (Size.lean, `Comp.fits_eval`: input
-bound plus `c.cost + c.nq * aB`) and `W := W0 + c.cost` at every executed site. -/
+/-- G2 (Comp level): every expression site of `c` charges only `IoCapped W` calls for `W ≥ W0 + e.cost`. -/
 theorem compExprs_ioCapped (hS : SigIoCapSound S) (hO : OpsSizeHonest O) (W0 : ℕ)
     {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
-    CompExprs (fun e => ∀ W, W0 + e.cost ≤ W → ∀ ρ, ReductionDsl.Env.Fits W0 ρ → ExprCalls (IoCapped W) e ρ) c :=
+    CompExprs (fun e => ∀ W, W0 + e.cost ≤ W → ∀ ρ, Env.Fits W0 ρ → ExprCalls (IoCapped W) e ρ) c :=
   compExprs_of_forall (fun e _ hW ρ hρ => exprCalls_ioCapped hS hO e hW ρ hρ) c
 
 end CompLevel

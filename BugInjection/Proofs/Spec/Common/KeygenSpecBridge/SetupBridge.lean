@@ -132,48 +132,33 @@ theorem kyber1024KeyPair_snd_eq_of_pk {seed64 pk : HwBytes}
     (hseed : seed64.length = 64)
     (hpk : (CryptoGames.MLKEM.kyber1024KeyPair seed64).1 = pk) :
     (CryptoGames.MLKEM.kyber1024KeyPair seed64).2 = kyber1024SkFromPkFast seed64 pk := by
-  have hv64 : (CryptoGames.MLKEM.toByteVec 64 seed64).toList = seed64 :=
-    toByteVec_toList_of_length hseed
   unfold CryptoGames.MLKEM.kyber1024KeyPair at hpk ⊢
-  rw [hv64] at hpk ⊢
+  rw [toByteVec_toList_of_length hseed] at hpk ⊢
   unfold CryptoGames.MLKEM.kyber1024KeyPairWith at hpk ⊢
   dsimp only at hpk ⊢
-  set d := seed64.take 32
-  set z := (seed64.drop 32).take 32
-  set g := CryptoGames.SHA3.sha3_512List d
-  set rho := g.take 32
-  set sigma := (g.drop 32).take 32
-  set aMat := CryptoGames.MLKEM.sampleMatrixWith CryptoGames.MLKEM.sampleNtt 4 rho true
-  set sHat := (CryptoGames.MLKEM.sampleVecCbd2 4 sigma 0).map CryptoGames.MLKEM.polyNtt
-  set eHat := (CryptoGames.MLKEM.sampleVecCbd2 4 sigma 4).map CryptoGames.MLKEM.polyNtt
-  set tHat : Array CryptoGames.MLKEM.Poly := Array.ofFn (n := 4) fun ⟨i, _⟩ =>
-    CryptoGames.MLKEM.polyAdd
-      (CryptoGames.MLKEM.vecDotNtt 4 (aMat.getD i #[]) sHat)
-      (eHat.getD i CryptoGames.MLKEM.zeroPoly)
-  set skPke := ((List.range 4).map fun i =>
-    CryptoGames.MLKEM.byteEncode 12 (sHat.getD i CryptoGames.MLKEM.zeroPoly)).flatten
-  set pk2 := ((List.range 4).map fun i =>
-    CryptoGames.MLKEM.byteEncode 12 (tHat.getD i CryptoGames.MLKEM.zeroPoly)).flatten
-  set pk0 := pk2 ++ rho
-  have hrho_len : rho.length = 32 := by
-    simp only [rho, List.length_take, g, sha3_512List_length]; decide
-  have hpk0_len : pk0.length = 1568 := by
-    simp only [pk0, List.length_append, pk2, flatten_range4_byteEncode12_length, hrho_len]
-  have hpk_eq : pk0 = pk := by
-    rw [toByteVec_toList_of_length hpk0_len] at hpk
-    exact hpk
-  have hz_len : z.length = 32 := by
-    simp only [z, List.length_take, List.length_drop, hseed]; decide
-  have hsk_len : (skPke ++ pk0 ++ CryptoGames.SHA3.sha3_256List pk0 ++ z).length = 3168 := by
-    simp only [List.length_append, skPke, flatten_range4_byteEncode12_length, hpk0_len,
-      sha3_256List_length, hz_len]
-  rw [toByteVec_toList_of_length hsk_len, hpk_eq]
+  have hrho : ((CryptoGames.SHA3.sha3_512List (seed64.take 32)).take 32).length = 32 := by
+    simp only [List.length_take, sha3_512List_length]; decide
+  have hpk0_len : (((List.range 4).map fun i => CryptoGames.MLKEM.byteEncode 12
+      ((Array.ofFn (n := 4) fun ⟨j, _⟩ => CryptoGames.MLKEM.polyAdd
+        (CryptoGames.MLKEM.vecDotNtt 4 ((CryptoGames.MLKEM.sampleMatrixWith CryptoGames.MLKEM.sampleNtt 4
+          ((CryptoGames.SHA3.sha3_512List (seed64.take 32)).take 32) true).getD j #[])
+          ((CryptoGames.MLKEM.sampleVecCbd2 4 (((CryptoGames.SHA3.sha3_512List (seed64.take 32)).drop 32).take 32) 0).map
+            CryptoGames.MLKEM.polyNtt))
+        (((CryptoGames.MLKEM.sampleVecCbd2 4 (((CryptoGames.SHA3.sha3_512List (seed64.take 32)).drop 32).take 32) 4).map
+          CryptoGames.MLKEM.polyNtt).getD j CryptoGames.MLKEM.zeroPoly)).getD i
+          CryptoGames.MLKEM.zeroPoly)).flatten ++
+      (CryptoGames.SHA3.sha3_512List (seed64.take 32)).take 32).length = 1568 := by
+    simp only [List.length_append, flatten_range4_byteEncode12_length, hrho]
+  rw [toByteVec_toList_of_length hpk0_len] at hpk
+  have hz : ((seed64.drop 32).take 32).length = 32 := by
+    simp only [List.length_take, List.length_drop, hseed]; decide
+  rw [toByteVec_toList_of_length (by
+    simp only [List.length_append, flatten_range4_byteEncode12_length, hpk0_len,
+      sha3_256List_length, hz]), hpk]
   unfold kyber1024SkFromPkFast
-  simp only [forceListBV8_eq, sha3_512Fast_eq, sha3_256Fast_eq, sampleVecCbd2Fast_eq]
-  have hfnNtt : polyNttFast = CryptoGames.MLKEM.polyNtt := funext polyNttFast_eq
-  rw [hfnNtt]
-  have hfnBe : byteEncodeFast 12 = CryptoGames.MLKEM.byteEncode 12 := funext (byteEncodeFast_eq 12)
-  rw [hfnBe]
+  simp only [forceListBV8_eq, sha3_512Fast_eq, sha3_256Fast_eq, sampleVecCbd2Fast_eq,
+    show polyNttFast = CryptoGames.MLKEM.polyNtt from funext polyNttFast_eq,
+    show byteEncodeFast 12 = CryptoGames.MLKEM.byteEncode 12 from funext (byteEncodeFast_eq 12)]
 
 /-! ## 2. Key-Preserving Setup Compatibility & Public-Directory Extraction -/
 
@@ -296,29 +281,15 @@ theorem keygenCompatLegacy_of_check {ks : KeygenSetup} {w : PQXDHSpqrSetup}
   rcases h with
     ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
       h14⟩, h15⟩, h16⟩, h17⟩, h18⟩, h19⟩, h20⟩, h21⟩, h22⟩, h23⟩, h24⟩, h25⟩, h26⟩
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, ?_, h15, ?_, ?_, h18, ?_,
-    h20, h21, h22, h23, h24, ?_, h26⟩
-  · intro hw; rcases h14 with hf | heq
-    · rw [hw] at hf; cases hf
-    · exact heq
-  · rcases hdir : rawDirB "public/signed-pre-keys/1" with _ | bSpkB
-    · rw [hdir] at h16; cases h16
-    · rw [hdir] at h16; simp only [beq_iff_eq] at h16; exact ⟨bSpkB, rfl, h16⟩
-  · rcases hdir : rawDirB "public/last-resort-kyber-pre-keys/1" with _ | bKpkB
-    · rw [hdir] at h17; cases h17
-    · rw [hdir] at h17
-      simp only [Bool.and_eq_true, beq_iff_eq] at h17
-      exact ⟨bKpkB, rfl, h17.1, h17.2⟩
-  · intro hw
-    rcases h19 with hf | hm
-    · rw [hw] at hf; cases hf
-    · rcases hdir : rawDirB "public/one-time-kyber-pre-keys/2" with _ | bOtB
-      · rw [hdir] at hm; cases hm
-      · rw [hdir] at hm; simp only [bne_iff_ne] at hm; exact ⟨bOtB, rfl, hm⟩
-  · intro hw
-    rcases h25 with hf | hrest
-    · rw [hw] at hf; cases hf
-    · exact ⟨hrest.1.1, hrest.1.2, hrest.2⟩
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
+    fun hw => h14.resolve_left (by simp [hw]), h15,
+    by cases hd : rawDirB "public/signed-pre-keys/1" <;> rw [hd] at h16 <;> simp_all,
+    by cases hd : rawDirB "public/last-resort-kyber-pre-keys/1" <;> rw [hd] at h17 <;> simp_all,
+    h18, fun hw => by
+      have hm := h19.resolve_left (by simp [hw])
+      cases hd : rawDirB "public/one-time-kyber-pre-keys/2" <;> rw [hd] at hm <;> simp_all,
+    h20, h21, h22, h23, h24, fun hw => by
+      have hr := h25.resolve_left (by simp [hw]); exact ⟨hr.1.1, hr.1.2, hr.2⟩, h26⟩
 
 /-! ### Extraction of `realKemPk`, `realXeddsaSignSym`, and `kyber1024KeyPair.2` -/
 
@@ -371,68 +342,45 @@ theorem extractBobPub_of_partyPublicMatches
     (hPubB : PartyPublicMatches interp (realOpaqueSem interp) ks.coinsB ks.nB rawDirB) :
     ExtractedBobPub interp ks w := by
   obtain ⟨_, _, _, _, _, hnB, _, _, _, _, hbobId, _, hspk, _, _,
-    ⟨bSpkB, hbSpkB, hbSpkB_sig⟩,
-    ⟨bKpkB, hbKpkB, hbKpkB_pk, hbKpkB_sig⟩,
+    ⟨bSpkB, hbSpkB, hbSpkB_sig⟩, ⟨bKpkB, hbKpkB, hbKpkB_pk, hbKpkB_sig⟩,
     hSkFast, hOtCompat, _⟩ := hcompat
   obtain ⟨_, _, hpubSpk, hpubKpk, hpubOt⟩ := hPubB
-  -- 1. Extract `spkSig`
-  have hspk_eq : le32 1#32 ++ ecKey (pubBytes interp (keygenSpkSec ks.coinsB)) ++
-      realXeddsaSignSym (keygenIkSec ks.coinsB) (keygenSpkNonce ks.coinsB)
-        (ecKey (pubBytes interp (keygenSpkSec ks.coinsB))) = bSpkB := by
-    have := hpubSpk.symm.trans hbSpkB
-    exact Option.some.inj this
   have hpubLen : (pubBytes interp (keygenSpkSec ks.coinsB)).length = 32 :=
     hc.1.x25519_public_key_length _
   have h37 : (le32 1#32 ++ ecKey (pubBytes interp (keygenSpkSec ks.coinsB))).length = 37 := by
     simp [le32_length, ecKey, hpubLen]
   have hspkSig : realXeddsaSignSym w.bobId (keygenSpkNonce ks.coinsB)
       (ecKey (pubBytes interp w.spk)) = w.spkSig := by
-    have hdrop := congrArg (List.drop 37) hspk_eq
-    rw [drop_append_exact _ _ h37, hbSpkB_sig, hbobId, hspk] at hdrop
-    exact hdrop
-  -- 2. Extract `kyberPk` and `kyberPkSig`
+    have hdrop := congrArg (List.drop 37) (Option.some.inj (hpubSpk.symm.trans hbSpkB))
+    rwa [drop_append_exact _ _ h37, hbSpkB_sig, hbobId, hspk] at hdrop
   have hkpk_eq : le32 1#32 ++ kyberKey (realKemPk (keygenLrKyberSeed ks.coinsB)) ++
       realXeddsaSignSym (keygenIkSec ks.coinsB) (keygenLrKyberNonce ks.coinsB)
-        (kyberKey (realKemPk (keygenLrKyberSeed ks.coinsB))) = bKpkB := by
-    have := hpubKpk.symm.trans hbKpkB
-    exact Option.some.inj this
+        (kyberKey (realKemPk (keygenLrKyberSeed ks.coinsB))) = bKpkB :=
+    Option.some.inj (hpubKpk.symm.trans hbKpkB)
   obtain ⟨hpk_drop, hsig_drop⟩ := take_drop_kyber_pub 1#32
     (realKemPk (keygenLrKyberSeed ks.coinsB))
     (realXeddsaSignSym (keygenIkSec ks.coinsB) (keygenLrKyberNonce ks.coinsB)
-      (kyberKey (realKemPk (keygenLrKyberSeed ks.coinsB))))
-    (realKemPk_length _)
+      (kyberKey (realKemPk (keygenLrKyberSeed ks.coinsB)))) (realKemPk_length _)
   have hkemPk : realKemPk (keygenLrKyberSeed ks.coinsB) = w.kyberPk := by
     rw [← hpk_drop, hkpk_eq, hbKpkB_pk]
-  have hkpkSig : realXeddsaSignSym w.bobId (keygenLrKyberNonce ks.coinsB)
-      (kyberKey w.kyberPk) = w.kyberPkSig := by
-    rw [← hkemPk, ← hbobId, ← hsig_drop, hkpk_eq, hbKpkB_sig]
-  -- 3. Derive `kyber1024KeyPair.2 = w.kyberSec.drop 1` via zero-SampleNTT `kyber1024SkFromPkFast`
-  have hseedLen : (keygenLrKyberSeed ks.coinsB).length = 64 := by
-    simp [keygenLrKyberSeed, DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes]
-  have hkyberSk : (CryptoGames.MLKEM.kyber1024KeyPair (keygenLrKyberSeed ks.coinsB)).2 =
-      w.kyberSec.drop 1 :=
-    (kyber1024KeyPair_snd_eq_of_pk hseedLen hkemPk).trans hSkFast
-  -- 4. When `w.withOpk = true`, extract `realKemPk (keygenOtKyberSeed ks.coinsB 0) ≠ w.kyberPk`
-  have hotNe : w.withOpk = true → realKemPk (keygenOtKyberSeed ks.coinsB 0) ≠ w.kyberPk := by
-    intro hw
-    have h0lt : 0 < ks.nB := by simp [hnB, hw]
-    obtain ⟨_, hotEq⟩ := hpubOt 0 h0lt
-    obtain ⟨bOtB, hbOtB, hbOtB_ne⟩ := hOtCompat hw
-    have hstr : ("public/one-time-kyber-pre-keys/" ++ toString (0 + 2)) =
-        "public/one-time-kyber-pre-keys/2" := by
-      rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide),
-          ← Nat.two_eq_digitChar.mpr rfl]
-      decide
-    rw [hstr] at hotEq
-    have heq : le32 (BitVec.ofNat 32 2) ++ kyberKey (realKemPk (keygenOtKyberSeed ks.coinsB 0)) ++
-        realXeddsaSignSym (keygenIkSec ks.coinsB) (keygenOtKyberNonce ks.coinsB 0)
-          (kyberKey (realKemPk (keygenOtKyberSeed ks.coinsB 0))) = bOtB :=
-      Option.some.inj (hotEq.symm.trans hbOtB)
-    obtain ⟨hot_pk, _⟩ := take_drop_kyber_pub (BitVec.ofNat 32 2)
-      (realKemPk (keygenOtKyberSeed ks.coinsB 0)) _ (realKemPk_length _)
-    rw [← hot_pk, heq]
-    exact hbOtB_ne
-  exact ⟨hkemPk, hspkSig, hkpkSig, hkyberSk, hotNe⟩
+  refine ⟨hkemPk, hspkSig, by rw [← hkemPk, ← hbobId, ← hsig_drop, hkpk_eq, hbKpkB_sig],
+    (kyber1024KeyPair_snd_eq_of_pk (by simp [keygenLrKyberSeed,
+      DY.Libsignal.Composed.Refinement.Keygen.stride4Bytes]) hkemPk).trans hSkFast, fun hw => ?_⟩
+  obtain ⟨_, hotEq⟩ := hpubOt 0 (by simp [hnB, hw])
+  obtain ⟨bOtB, hbOtB, hbOtB_ne⟩ := hOtCompat hw
+  have hstr : ("public/one-time-kyber-pre-keys/" ++ toString (0 + 2)) =
+      "public/one-time-kyber-pre-keys/2" := by
+    rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide),
+      ← Nat.two_eq_digitChar.mpr rfl]; decide
+  rw [hstr] at hotEq
+  have heq : le32 (BitVec.ofNat 32 2) ++ kyberKey (realKemPk (keygenOtKyberSeed ks.coinsB 0)) ++
+      realXeddsaSignSym (keygenIkSec ks.coinsB) (keygenOtKyberNonce ks.coinsB 0)
+        (kyberKey (realKemPk (keygenOtKyberSeed ks.coinsB 0))) = bOtB :=
+    Option.some.inj (hotEq.symm.trans hbOtB)
+  obtain ⟨hot_pk, _⟩ := take_drop_kyber_pub (BitVec.ofNat 32 2)
+    (realKemPk (keygenOtKyberSeed ks.coinsB 0)) _ (realKemPk_length _)
+  rw [← hot_pk, heq]
+  exact hbOtB_ne
 
 /-! ## 3. Bridge Interpretation `patchInterpForKeygen` & Semantics `bridgeSem` -/
 
@@ -458,172 +406,83 @@ theorem patchInterpForKeygen_of_ne {interp : ExternInterpretation} {w : PQXDHSpq
   unfold patchInterpForKeygen
   simp [hne]
 
+private theorem patch_nonDecaps_eq {interp : ExternInterpretation} {w : PQXDHSpqrSetup}
+    {seedB : HwBytes} :
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.x25519AgreementSymbol args =
+        interp DY.Libsignal.Refinement.x25519AgreementSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.x25519PublicKeySymbol args =
+        interp DY.Libsignal.Refinement.x25519PublicKeySymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.x25519TorsionSymbol args =
+        interp DY.Libsignal.Refinement.x25519TorsionSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.aesCbcEncryptSymbol args =
+        interp DY.Libsignal.Refinement.aesCbcEncryptSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.aesCbcDecryptSymbol args =
+        interp DY.Libsignal.Refinement.aesCbcDecryptSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol args =
+        interp DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.Refinement.sha256CompressSymbol args =
+        interp DY.Libsignal.Refinement.sha256CompressSymbol args) ∧
+    (∀ args, patchInterpForKeygen interp w seedB DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol args =
+        interp DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol args) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> exact fun _ => patchInterpForKeygen_of_ne (by decide) _
+
 theorem patchInterpForKeygen_externContracts {interp : ExternInterpretation} {w : PQXDHSpqrSetup}
     {seedB : HwBytes} (hc : ExternContractsHoldKeygen interp) :
     ExternContractsHoldCli (patchInterpForKeygen interp w seedB) := by
-  have hne_ag : DY.Libsignal.Refinement.x25519AgreementSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠ kyberDecapsSymbol := by decide
-  have hne_tor : DY.Libsignal.Refinement.x25519TorsionSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_enc : DY.Libsignal.Refinement.aesCbcEncryptSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_dec : DY.Libsignal.Refinement.aesCbcDecryptSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_hmac : DY.Libsignal.PQXDH.Refinement.libcruxHmacSymbol ≠ kyberDecapsSymbol := by decide
+  obtain ⟨hag, hpk, htor, henc, hdec, hhmac, _, _⟩ :=
+    @patch_nonDecaps_eq interp w seedB
   have htor_eq : ∀ pt t,
       DY.Libsignal.Refinement.torsionShift (patchInterpForKeygen interp w seedB) pt t =
-      DY.Libsignal.Refinement.torsionShift interp pt t := by
-    intro pt t
-    unfold DY.Libsignal.Refinement.torsionShift
-    simp only [patchInterpForKeygen_of_ne hne_tor]
-  refine ⟨?_, ?_, ?_⟩
-  · exact
-    { x25519_agreement_commutes := fun a b => by
-        simp only [patchInterpForKeygen_of_ne hne_ag, patchInterpForKeygen_of_ne hne_pk]
-        exact hc.1.x25519_agreement_commutes a b
-      x25519_agreement_length := fun s p => by
-        simp only [patchInterpForKeygen_of_ne hne_ag]
-        exact hc.1.x25519_agreement_length s p
-      x25519_public_key_length := fun s => by
-        simp only [patchInterpForKeygen_of_ne hne_pk]
-        exact hc.1.x25519_public_key_length s
-      x25519_agreement_reads_u_coordinate := fun s p p' hp hp' hu => by
-        simp only [patchInterpForKeygen_of_ne hne_ag]
-        exact hc.1.x25519_agreement_reads_u_coordinate s p p' hp hp' hu
-      x25519_agreement_torsion_invariant := fun s p t => by
-        simp only [htor_eq, patchInterpForKeygen_of_ne hne_ag]
-        exact hc.1.x25519_agreement_torsion_invariant s p t
-      x25519_agreement_zero_iff_low_order := fun s p hs hp => by
-        simp only [patchInterpForKeygen_of_ne hne_ag]
-        exact hc.1.x25519_agreement_zero_iff_low_order s p hs hp
-      x25519_public_key_not_low_order := fun s hs => by
-        simp only [patchInterpForKeygen_of_ne hne_pk]
-        exact hc.1.x25519_public_key_not_low_order s hs
-      aes_cbc_decrypt_inverts_encrypt := fun pt k iv => by
-        simp only [patchInterpForKeygen_of_ne hne_enc, patchInterpForKeygen_of_ne hne_dec]
-        exact hc.1.aes_cbc_decrypt_inverts_encrypt pt k iv
-      aes_cbc_encrypt_of_decrypt := fun c k iv p hk hiv hd => by
-        simp only [patchInterpForKeygen_of_ne hne_enc, patchInterpForKeygen_of_ne hne_dec] at hd ⊢
-        exact hc.1.aes_cbc_encrypt_of_decrypt c k iv p hk hiv hd
-      hmac_tag_length := fun k d tag h => by
-        simp only [patchInterpForKeygen_of_ne hne_hmac] at h
-        exact hc.1.hmac_tag_length k d tag h }
-  · intro s
-    simp only [patchInterpForKeygen_of_ne hne_pk]
-    exact hc.2.1 s
-  · intro s t k hk h1 h2
-    simp only [htor_eq, patchInterpForKeygen_of_ne hne_pk] at h1 h2
-    exact hc.2.2 s t k hk h1 h2
+      DY.Libsignal.Refinement.torsionShift interp pt t := fun pt t => by
+    simp only [DY.Libsignal.Refinement.torsionShift, htor]
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
+    fun s => by simpa only [hpk] using hc.2.1 s,
+    fun s t k hk h1 h2 => by simp only [htor_eq, hpk] at h1 h2; exact hc.2.2 s t k hk h1 h2⟩
+  · intro a b; simpa only [hag, hpk] using hc.1.x25519_agreement_commutes a b
+  · intro s p; simpa only [hag] using hc.1.x25519_agreement_length s p
+  · intro s; simpa only [hpk] using hc.1.x25519_public_key_length s
+  · intro s p p' hp hp' hu; simpa only [hag] using hc.1.x25519_agreement_reads_u_coordinate s p p' hp hp' hu
+  · intro s p t; simpa only [htor_eq, hag] using hc.1.x25519_agreement_torsion_invariant s p t
+  · intro s p hs hp; simpa only [hag] using hc.1.x25519_agreement_zero_iff_low_order s p hs hp
+  · intro s hs; simpa only [hpk] using hc.1.x25519_public_key_not_low_order s hs
+  · intro pt k iv; simpa only [henc, hdec] using hc.1.aes_cbc_decrypt_inverts_encrypt pt k iv
+  · intro c k iv p hk hiv hd; simp only [henc, hdec] at hd ⊢; exact hc.1.aes_cbc_encrypt_of_decrypt c k iv p hk hiv hd
+  · intro k d tag h; simp only [hhmac] at h; exact hc.1.hmac_tag_length k d tag h
 
 theorem patchInterpForKeygen_realPrimsMatch {interp : ExternInterpretation} {w : PQXDHSpqrSetup}
     {seedB : HwBytes} (hreal : RealPrimsMatchKg interp) :
     RealPrimsMatch (patchInterpForKeygen interp w seedB) := by
-  have hne_sha : DY.Libsignal.Refinement.sha256CompressSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_enc : DY.Libsignal.Refinement.aesCbcEncryptSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_dec : DY.Libsignal.Refinement.aesCbcDecryptSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_ag : DY.Libsignal.Refinement.x25519AgreementSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠ kyberDecapsSymbol := by decide
-  have hne_kenc : DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol ≠ kyberDecapsSymbol := by decide
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · funext st blk
-    have h1 := congrFun₂ hreal.1 st blk
-    unfold DY.Libsignal.Refinement.sha256CompressFunction at h1 ⊢
-    simp only [patchInterpForKeygen_of_ne hne_sha]
-    exact h1
-  · intro p k iv hk hiv
-    rw [patchInterpForKeygen_of_ne hne_enc]
-    exact hreal.2.1 p k iv hk hiv
-  · intro c k iv hk hiv
-    rw [patchInterpForKeygen_of_ne hne_dec]
-    exact hreal.2.2.1 c k iv hk hiv
-  · intro a b
-    rw [patchInterpForKeygen_of_ne hne_ag]
-    exact hreal.2.2.2.1 a b
-  · intro a
-    rw [patchInterpForKeygen_of_ne hne_pk]
-    exact hreal.2.2.2.2.1 a
-  · intro pk rand
-    rw [patchInterpForKeygen_of_ne hne_kenc]
-    exact hreal.2.2.2.2.2.1 pk rand
-  · intro sk ct
-    have hct1568 : ct.toList.length = 1568 := ct.toList_length
-    unfold patchInterpForKeygen
-    simp only [↓reduceIte, hct1568, ne_eq, not_true_eq_false, and_false]
-    exact hreal.2.2.2.2.2.2 sk ct
+  obtain ⟨hag, hpk, _, henc, hdec, _, hsha, hkenc⟩ :=
+    @patch_nonDecaps_eq interp w seedB
+  refine ⟨funext fun st => funext fun blk => by
+      have h1 := congrFun₂ hreal.1 st blk
+      unfold DY.Libsignal.Refinement.sha256CompressFunction at h1 ⊢
+      rw [hsha]; exact h1,
+    fun p k iv hk hiv => by rw [henc]; exact hreal.2.1 p k iv hk hiv,
+    fun c k iv hk hiv => by rw [hdec]; exact hreal.2.2.1 c k iv hk hiv,
+    fun a b => by rw [hag]; exact hreal.2.2.2.1 a b,
+    fun a => by rw [hpk]; exact hreal.2.2.2.2.1 a,
+    fun pk rand => by rw [hkenc]; exact hreal.2.2.2.2.2.1 pk rand,
+    fun sk ct => by
+      simp only [patchInterpForKeygen, ↓reduceIte, ct.toList_length, ne_eq,
+        not_true_eq_false, and_false]
+      exact hreal.2.2.2.2.2.2 sk ct⟩
 
 theorem patchInterpForKeygen_pubBytes {interp : ExternInterpretation} {w : PQXDHSpqrSetup}
     {seedB : HwBytes} (sk : HwBytes) :
     pubBytes (patchInterpForKeygen interp w seedB) sk = pubBytes interp sk := by
-  have hne : x25519PublicKeySymbol ≠ kyberDecapsSymbol := by decide
   unfold pubBytes
-  rw [patchInterpForKeygen_of_ne hne]
+  rw [patchInterpForKeygen_of_ne (sym := x25519PublicKeySymbol) (by decide)]
 
 /-- `gamma'` never calls `kyberDecapsSymbol`, so `patchInterpForKeygen` preserves `gamma'`
 identically on every term `t`. -/
 theorem gamma'_patchInterpForKeygen (interp : ExternInterpretation) (w : PQXDHSpqrSetup)
     (seedB : HwBytes) (S : OpaqueSymbolSemantics) (g : Ghost) (t : DY.Bytes) :
     gamma' (patchInterpForKeygen interp w seedB) S g t = gamma' interp S g t := by
-  have hne_pk : DY.Libsignal.Refinement.x25519PublicKeySymbol ≠ kyberDecapsSymbol := by decide
-  have hne_ag : DY.Libsignal.Refinement.x25519AgreementSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_sha : DY.Libsignal.Refinement.sha256CompressSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_enc : DY.Libsignal.Refinement.aesCbcEncryptSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_tor : DY.Libsignal.Refinement.x25519TorsionSymbol ≠ kyberDecapsSymbol := by decide
-  have hne_kenc : DY.Libsignal.PQXDH.Refinement.kyberEncapsSymbol ≠ kyberDecapsSymbol := by decide
-  have hsha : DY.Libsignal.Refinement.sha256CompressFunction (patchInterpForKeygen interp w seedB) =
-      DY.Libsignal.Refinement.sha256CompressFunction interp := by
-    funext st blk
-    unfold DY.Libsignal.Refinement.sha256CompressFunction
-    rw [patchInterpForKeygen_of_ne hne_sha]
-  have htor : DY.Libsignal.Refinement.torsionShift (patchInterpForKeygen interp w seedB) =
-      DY.Libsignal.Refinement.torsionShift interp := by
-    funext pt x
-    unfold DY.Libsignal.Refinement.torsionShift
-    simp only [patchInterpForKeygen_of_ne hne_tor]
   have hall : DY.Libsignal.Composed.Refinement.allFuns (patchInterpForKeygen interp w seedB) S g =
       DY.Libsignal.Composed.Refinement.allFuns interp S g := by
-    have hdh : DY.Libsignal.Composed.Refinement.dhFuns (patchInterpForKeygen interp w seedB) =
-        DY.Libsignal.Composed.Refinement.dhFuns interp := by
-      funext j; fin_cases j
-      · funext x rec
-        dsimp only [DY.Libsignal.Composed.Refinement.dhFuns,
-          DY.Libsignal.Composed.Refinement.concretizeDhPk]
-        rw [patchInterpForKeygen_of_ne hne_pk]
-      · funext x rec
-        dsimp only [DY.Libsignal.Composed.Refinement.dhFuns,
-          DY.Libsignal.Composed.Refinement.concretizeDh]
-        rw [patchInterpForKeygen_of_ne hne_ag]
-    have hkdf : DY.Libsignal.Composed.Refinement.kdfFuns (patchInterpForKeygen interp w seedB) =
-        DY.Libsignal.Composed.Refinement.kdfFuns interp := by
-      funext j; fin_cases j; funext x rec
-      dsimp only [DY.Libsignal.Composed.Refinement.kdfFuns,
-        DY.Libsignal.Composed.Refinement.concretizeKdf]
-      rw [hsha]
-    have hsym : DY.Libsignal.Composed.Refinement.symFuns (patchInterpForKeygen interp w seedB) =
-        DY.Libsignal.Composed.Refinement.symFuns interp := by
-      funext j; fin_cases j; funext x rec
-      dsimp only [DY.Libsignal.Composed.Refinement.symFuns,
-        DY.Libsignal.Composed.Refinement.concretizeSym]
-      rw [patchInterpForKeygen_of_ne hne_enc]
-    have hx : DY.Libsignal.Composed.Refinement.x25519Funs (patchInterpForKeygen interp w seedB) =
-        DY.Libsignal.Composed.Refinement.x25519Funs interp := by
-      funext j; fin_cases j; funext x rec
-      dsimp only [DY.Libsignal.Composed.Refinement.x25519Funs,
-        DY.Libsignal.Composed.Refinement.concretizeVariant]
-      rw [htor]
-    have hkem : DY.Libsignal.Composed.Refinement.kemFuns (patchInterpForKeygen interp w seedB) S =
-        DY.Libsignal.Composed.Refinement.kemFuns interp S := by
-      funext j; fin_cases j
-      · rfl
-      · funext x rec
-        dsimp only [DY.Libsignal.Composed.Refinement.kemFuns,
-          DY.Libsignal.Composed.Refinement.concretizeKemEncap]
-        rw [patchInterpForKeygen_of_ne hne_kenc]
-      · funext x rec
-        dsimp only [DY.Libsignal.Composed.Refinement.kemFuns,
-          DY.Libsignal.Composed.Refinement.concretizeKemSS]
-        rw [patchInterpForKeygen_of_ne hne_kenc]
-      · rfl
-    funext id
-    fin_cases id <;> simp only [DY.Libsignal.Composed.Refinement.allFuns, hdh, hkdf, hsym, hx, hkem] <;> rfl
-  unfold gamma' DY.Libsignal.Composed.Refinement.concretizeAll
-  rw [hall]
+    funext id; fin_cases id <;> rfl
+  unfold gamma' DY.Libsignal.Composed.Refinement.concretizeAll; rw [hall]
 
 /-- Legacy `OpaqueSymbolSemantics` agreeing with `realOpaqueSem interp` on all SPQR fields and
 remapping `fillFresh 11/16/17 64` to Bob's actual `keygen` nonces/Kyber seed. -/
@@ -697,30 +556,21 @@ theorem bridgeSem_kemDecap_eq_kyberDecapsBytes
         (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
         ct).getD [] := by
   dsimp only [bridgeSem, kyberDecapsBytes, compRecordsReal]
-  simp only [↓reduceIte]
-  unfold patchInterpForKeygen
-  simp only [↓reduceIte]
+  simp only [patchInterpForKeygen, ↓reduceIte]
   by_cases hlen : ct.length = 1568
   · simp only [hlen, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
-    have hskLen : (w.kyberSec.drop 1).length = 3168 := by
-      rw [← hSk]; exact kyber1024KeyPair_snd_length _
-    have hdec := hreal.2.2.2.2.2.2
-      ⟨w.kyberSec.drop 1, hskLen⟩ ⟨ct, hlen⟩
+    have hskLen : (w.kyberSec.drop 1).length = 3168 := hSk ▸ kyber1024KeyPair_snd_length _
+    have hdec := hreal.2.2.2.2.2.2 ⟨w.kyberSec.drop 1, hskLen⟩ ⟨ct, hlen⟩
     dsimp only [DY.Libsignal.Composed.Refinement.Keygen.realCliHooksKg] at hdec
-    have hvec1 : List.Vector.toList (⟨w.kyberSec.drop 1, hskLen⟩ : List.Vector (BitVec 8) 3168) =
-        w.kyberSec.drop 1 := rfl
-    have hvec2 : List.Vector.toList (⟨ct, hlen⟩ : List.Vector (BitVec 8) 1568) = ct := rfl
-    rw [hvec1, hvec2] at hdec
-    rw [hdec, Option.getD_some]
-    unfold realKemDecap
+    change interp kyberDecapsSymbol [w.kyberSec.drop 1, ct] = _ at hdec
+    rw [hdec, Option.getD_some, realKemDecap]
     simp only [hlen, ↓reduceIte]
-    have hv1 : CryptoGames.MLKEM.toByteVec 3168
-        (CryptoGames.MLKEM.kyber1024KeyPair (keygenLrKyberSeed ks.coinsB)).2 =
-        ⟨w.kyberSec.drop 1, hskLen⟩ :=
-      Subtype.ext ((toByteVec_toList_of_length (kyber1024KeyPair_snd_length _)).trans hSk)
-    have hv2 : CryptoGames.MLKEM.toByteVec 1568 ct = ⟨ct, hlen⟩ :=
-      Subtype.ext (toByteVec_toList_of_length hlen)
-    rw [hv1, hv2]
+    rw [show CryptoGames.MLKEM.toByteVec 3168
+          (CryptoGames.MLKEM.kyber1024KeyPair (keygenLrKyberSeed ks.coinsB)).2 =
+          ⟨w.kyberSec.drop 1, hskLen⟩ from
+        Subtype.ext ((toByteVec_toList_of_length (kyber1024KeyPair_snd_length _)).trans hSk),
+      show CryptoGames.MLKEM.toByteVec 1568 ct = ⟨ct, hlen⟩ from
+        Subtype.ext (toByteVec_toList_of_length hlen)]
   · simp only [hlen, ne_eq, not_false_eq_true, and_self, ↓reduceIte, Option.getD_some]
 
 /-- `compRecordsReal interp' w` satisfies `CliSetupMatchesRealPinned w (interp', realCliHooks)`. -/
@@ -777,61 +627,39 @@ private theorem appendGenPq_length (tr : ExecTrace) (p : Participant) (ikSk : DY
     (appendGenPq tr p ikSk).length = tr.length + 6 := by
   simp [appendGenPq, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
 
-private theorem appendGenSpk_at?_lt {E : Type} [ExecTraceTypes.Has E]
+theorem appendGenSpk_at?_lt {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (p : Participant) (ikSk : DY.Bytes) {i : Nat} (hi : i < tr.length) :
     ((appendGenSpk tr p ikSk).at? i : Option E) = (tr.at? i : Option E) := by
-  unfold appendGenSpk
-  rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ hi]
+  unfold appendGenSpk; dsimp only
+  iterate 5 rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
+  exact at?_append_of_lt _ _ hi
 
-private theorem appendGenPq_at?_lt {E : Type} [ExecTraceTypes.Has E]
+theorem appendGenPq_at?_lt {E : Type} [ExecTraceTypes.Has E]
     (tr : ExecTrace) (p : Participant) (ikSk : DY.Bytes) {i : Nat} (hi : i < tr.length) :
     ((appendGenPq tr p ikSk).at? i : Option E) = (tr.at? i : Option E) := by
-  unfold appendGenPq
-  rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
-      at?_append_of_lt _ _ hi]
+  unfold appendGenPq; dsimp only
+  iterate 5 rw [at?_append_of_lt _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)]
+  exact at?_append_of_lt _ _ hi
+
+local macro "prove_runs_gen6" tr:ident hst:ident n:num : tactic => `(tactic| (
+  have hlen1 : (($tr).append (RndE $n)).length = ($tr).length + 1 := by
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+  refine Runs.bind (Runs.getKey $hst) (Runs.bind (Runs.genRand _ _) (Runs.bind (Runs.genRand _ _) ?_))
+  rw [hlen1]
+  refine Runs.bind (Runs.logEvent _ _) (Runs.bind (Runs.storeLocalState _ _ _)
+    (Runs.bind (Runs.sendMessage _ _) (Runs.bind (Runs.sendMessage _ _) ?_)))
+  convert Runs.pure _ _ using 2
+  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]))
 
 private theorem runs_genSignedPrekey_at {tr : ExecTrace} {p : Participant} {hId : Nat}
     {sk : DY.Bytes} (hst : tr.at? hId = some (StE p { kind := .identity, sk })) :
     Runs (DY.Libsignal.PQXDH.genSignedPrekey p hId) tr (tr.length + 3) (appendGenSpk tr p sk) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey appendGenSpk
-  have hlen1 : (tr.append (RndE 32)).length = tr.length + 1 := by
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  refine Runs.bind (Runs.getKey hst) ?_
-  refine Runs.bind (Runs.genRand _ _) ?_
-  refine Runs.bind (Runs.genRand _ _) ?_
-  rw [hlen1]
-  refine Runs.bind (Runs.logEvent _ _) ?_
-  refine Runs.bind (Runs.storeLocalState _ _ _) ?_
-  refine Runs.bind (Runs.sendMessage _ _) ?_
-  refine Runs.bind (Runs.sendMessage _ _) ?_
-  convert Runs.pure _ _ using 2
-  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+  unfold DY.Libsignal.PQXDH.genSignedPrekey appendGenSpk; prove_runs_gen6 tr hst 32
 
 private theorem runs_genPQPrekey_at {tr : ExecTrace} {p : Participant} {hId : Nat}
     {sk : DY.Bytes} (hst : tr.at? hId = some (StE p { kind := .identity, sk })) :
     Runs (DY.Libsignal.PQXDH.genPQPrekey p hId) tr (tr.length + 3) (appendGenPq tr p sk) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey appendGenPq
-  have hlen1 : (tr.append (RndE 64)).length = tr.length + 1 := by
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-  refine Runs.bind (Runs.getKey hst) ?_
-  refine Runs.bind (Runs.genRand _ _) ?_
-  refine Runs.bind (Runs.genRand _ _) ?_
-  rw [hlen1]
-  refine Runs.bind (Runs.logEvent _ _) ?_
-  refine Runs.bind (Runs.storeLocalState _ _ _) ?_
-  refine Runs.bind (Runs.sendMessage _ _) ?_
-  refine Runs.bind (Runs.sendMessage _ _) ?_
-  convert Runs.pure _ _ using 2
-  simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+  unfold DY.Libsignal.PQXDH.genPQPrekey appendGenPq; prove_runs_gen6 tr hst 64
 
 /-- Explicit `setupTraceN` trace for `nA = 0, nB = if withOpk then 1 else 0` built directly on top
 of `setupTrace r0`. -/
@@ -842,44 +670,29 @@ of `setupTrace r0`. -/
   else
     appendGenPq (appendGenSpk (setupTr4 a b) a (randTerm 0 32)) a (randTerm 0 32)
 
-private theorem setupTr1_at?_4 (a : Participant) :
-    (setupTr1 a).at? 4 = some (StE a { kind := .identity, sk := randTerm 0 32 }) := by
-  unfold setupTr1
-  exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
-
-private theorem setupTr2_at?_4 (a b : Participant) :
-    (setupTr2 a b).at? 4 = some (StE a { kind := .identity, sk := randTerm 0 32 }) := by
-  unfold setupTr2
-  exact at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (at?_append_of_some _ (at?_append_of_some _ (setupTr1_at?_4 a)))))
-
 private theorem setupTr4_at?_4 (a b : Participant) :
     (setupTr4 a b).at? 4 = some (StE a { kind := .identity, sk := randTerm 0 32 }) := by
-  unfold setupTr4 setupTr3
-  exact at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-      (setupTr2_at?_4 a b))))))))))))
+  unfold setupTr4 setupTr3 setupTr2 setupTr1
+  iterate 17 apply at?_append_of_some
+  exact at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
 
 private theorem setupTr4_at?_9 (a b : Participant) :
     (setupTr4 a b).at? 9 = some (StE b { kind := .identity, sk := randTerm 5 32 }) := by
   unfold setupTr4 setupTr3
-  exact at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-      (setupTr2_at?_9 a b))))))))))))
+  iterate 12 apply at?_append_of_some
+  exact setupTr2_at?_9 a b
 
 private theorem setupTr5_at?_4 (a b : Participant) :
     (setupTr5 a b).at? 4 = some (StE a { kind := .identity, sk := randTerm 0 32 }) := by
   unfold setupTr5
-  exact at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (setupTr4_at?_4 a b))))
+  iterate 4 apply at?_append_of_some
+  exact setupTr4_at?_4 a b
 
 private theorem setupTr5_at?_9 (a b : Participant) :
     (setupTr5 a b).at? 9 = some (StE b { kind := .identity, sk := randTerm 5 32 }) := by
   unfold setupTr5
-  exact at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _ (at?_append_of_some _
-    (setupTr4_at?_9 a b))))
+  iterate 4 apply at?_append_of_some
+  exact setupTr4_at?_9 a b
 
 theorem setupTr4_length (a b : Participant) : (setupTr4 a b).length = 22 := by
   simp [setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
@@ -900,67 +713,43 @@ theorem setupTrace_length_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
 theorem setupTraceN_eq_explicit (ks : KeygenSetup) {withOpk : Bool}
     (hNe : ks.alice ≠ ks.bob) (hnA : ks.nA = 0) (hnB : ks.nB = if withOpk then 1 else 0) :
     setupTraceN ks = setupTraceNExplicit ks.alice ks.bob withOpk := by
-  unfold setupTraceN setupActN
-  rw [hnA, hnB]
-  have hrA := runs_registerIdentity_a ks.alice
-  have hrB := runs_registerIdentity_b hNe
-  have hrSpk := runs_genSignedPrekey ks.alice ks.bob
-  have hrPq := runs_genPQPrekey ks.alice ks.bob
-  cases withOpk
-  · simp only [Bool.false_eq_true, ↓reduceIte, setupTraceNExplicit]
-    have h4 := setupTr4_at?_4 ks.alice ks.bob
-    have hrASpk := runs_genSignedPrekey_at h4
-    have h4' : (appendGenSpk (setupTr4 ks.alice ks.bob) ks.alice (randTerm 0 32)).at? 4 =
-        some (StE ks.alice { kind := .identity, sk := randTerm 0 32 }) := by
-      rw [appendGenSpk_at?_lt _ _ _ (by rw [setupTr4_length]; omega)]; exact h4
-    have hrAPq := runs_genPQPrekey_at h4'
-    have hrun : Runs (do
-        let hA ← DY.Libsignal.PQXDH.registerIdentity ks.alice
-        let hB ← DY.Libsignal.PQXDH.registerIdentity ks.bob
-        let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.bob hB
-        let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.bob hB
-        genPrekeyPairs ks.bob hB 0
-        let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.alice hA
-        let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.alice hA
-        genPrekeyPairs ks.alice hA 0) Trace.nil ()
-        (appendGenPq (appendGenSpk (setupTr4 ks.alice ks.bob) ks.alice (randTerm 0 32))
-          ks.alice (randTerm 0 32)) :=
-      Runs.bind hrA (Runs.bind hrB (Runs.bind hrSpk (Runs.bind hrPq
-        (Runs.bind (Runs.pure () _) (Runs.bind hrASpk (Runs.bind hrAPq (Runs.pure () _)))))))
-    exact hrun.2
-  · simp only [↓reduceIte, setupTraceNExplicit]
-    have hrOpk := runs_genOneTimePrekey ks.alice ks.bob
-    have h9_5 := setupTr5_at?_9 ks.alice ks.bob
-    have h4_5 := setupTr5_at?_4 ks.alice ks.bob
-    have hrBOtPq := runs_genPQPrekey_at h9_5
-    have h4_6 : (appendGenPq (setupTr5 ks.alice ks.bob) ks.bob (randTerm 5 32)).at? 4 =
-        some (StE ks.alice { kind := .identity, sk := randTerm 0 32 }) := by
-      rw [appendGenPq_at?_lt _ _ _ (by rw [setupTr5_length]; omega)]; exact h4_5
-    have hrASpk := runs_genSignedPrekey_at h4_6
-    have h4_7 : (appendGenSpk (appendGenPq (setupTr5 ks.alice ks.bob) ks.bob (randTerm 5 32))
-          ks.alice (randTerm 0 32)).at? 4 =
-        some (StE ks.alice { kind := .identity, sk := randTerm 0 32 }) := by
-      rw [appendGenSpk_at?_lt _ _ _ (by rw [appendGenPq_length, setupTr5_length]; omega)]
-      exact h4_6
-    have hrAPq := runs_genPQPrekey_at h4_7
-    have hrun : Runs (do
-        let hA ← DY.Libsignal.PQXDH.registerIdentity ks.alice
-        let hB ← DY.Libsignal.PQXDH.registerIdentity ks.bob
-        let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.bob hB
-        let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.bob hB
-        genPrekeyPairs ks.bob hB 1
-        let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.alice hA
-        let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.alice hA
-        genPrekeyPairs ks.alice hA 0) Trace.nil ()
-        (appendGenPq
-          (appendGenSpk (appendGenPq (setupTr5 ks.alice ks.bob) ks.bob (randTerm 5 32))
-            ks.alice (randTerm 0 32))
-          ks.alice (randTerm 0 32)) := by
-      refine Runs.bind hrA (Runs.bind hrB (Runs.bind hrSpk (Runs.bind hrPq ?_)))
-      refine Runs.bind (a := ()) ?_ (Runs.bind hrASpk (Runs.bind hrAPq (Runs.pure () _)))
+  unfold setupTraceN setupActN; rw [hnA, hnB]
+  have hTail : ∀ (tr : ExecTrace), 4 < tr.length →
+      tr.at? 4 = some (StE ks.alice { kind := .identity, sk := randTerm 0 32 }) →
+      Runs (do
+        let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.alice 4
+        let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.alice 4
+        genPrekeyPairs ks.alice 4 0) tr ()
+        (appendGenPq (appendGenSpk tr ks.alice (randTerm 0 32)) ks.alice (randTerm 0 32)) :=
+    fun tr hlen h4 =>
+      Runs.bind (runs_genSignedPrekey_at h4) (Runs.bind (runs_genPQPrekey_at (by
+        rw [appendGenSpk_at?_lt _ _ _ hlen]; exact h4)) (Runs.pure () _))
+  have hRun : Runs (do
+      let hA ← DY.Libsignal.PQXDH.registerIdentity ks.alice
+      let hB ← DY.Libsignal.PQXDH.registerIdentity ks.bob
+      let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.bob hB
+      let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.bob hB
+      genPrekeyPairs ks.bob hB (if withOpk then 1 else 0)
+      let _ ← DY.Libsignal.PQXDH.genSignedPrekey ks.alice hA
+      let _ ← DY.Libsignal.PQXDH.genPQPrekey ks.alice hA
+      genPrekeyPairs ks.alice hA 0) Trace.nil () (setupTraceNExplicit ks.alice ks.bob withOpk) := by
+    refine Runs.bind (runs_registerIdentity_a ks.alice)
+      (Runs.bind (runs_registerIdentity_b hNe)
+        (Runs.bind (runs_genSignedPrekey ks.alice ks.bob)
+          (Runs.bind (runs_genPQPrekey ks.alice ks.bob) ?_)))
+    cases withOpk
+    · simp only [Bool.false_eq_true, ↓reduceIte, setupTraceNExplicit]
+      exact Runs.bind (Runs.pure () _)
+        (hTail _ (by rw [setupTr4_length]; omega) (setupTr4_at?_4 ks.alice ks.bob))
+    · simp only [↓reduceIte, setupTraceNExplicit]
+      refine Runs.bind (a := ()) ?_
+        (hTail _ (by rw [appendGenPq_length, setupTr5_length]; omega) (by
+          rw [appendGenPq_at?_lt _ _ _ (by rw [setupTr5_length]; omega)]
+          exact setupTr5_at?_4 ks.alice ks.bob))
       unfold genPrekeyPairs
-      exact Runs.bind (Runs.pure () _) (Runs.bind hrOpk (Runs.bind hrBOtPq (Runs.pure () _)))
-    exact hrun.2
+      exact Runs.bind (Runs.pure () _) (Runs.bind (runs_genOneTimePrekey ks.alice ks.bob)
+        (Runs.bind (runs_genPQPrekey_at (setupTr5_at?_9 ks.alice ks.bob)) (Runs.pure () _)))
+  exact hRun.2
 
 theorem setupTraceN_length_eq (ks : KeygenSetup) {withOpk : Bool}
     (hNe : ks.alice ≠ ks.bob) (hnA : ks.nA = 0) (hnB : ks.nB = if withOpk then 1 else 0) :
@@ -999,76 +788,41 @@ theorem setupRandomsAtN_eq (ks : KeygenSetup) {withOpk : Bool}
       else
         [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64),
          (22, 32), (23, 64), (28, 64), (29, 64)] := by
-  have hrAux : ∀ (tr : ExecTrace) (e : DY.Random.ExecEntryT),
-      ((newIndices Trace.nil (tr.append e)).filterMap fun i =>
-        ((tr.append e).at? i : Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)) =
-      ((newIndices Trace.nil tr).filterMap fun i =>
-        (tr.at? i : Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)) ++
-        [(tr.length, e.length)] := by
-    intro tr e
-    rw [newIndices_nil_append, List.filterMap_append]
+  let rnds (tr : ExecTrace) : List (Nat × Nat) :=
+    (newIndices Trace.nil tr).filterMap fun i =>
+      (tr.at? i : Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)
+  have hApp : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E),
+      rnds (tr.append e) = rnds tr ++
+        ((DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+            Option DY.Random.ExecEntryT).map fun e' => (tr.length, e'.length)).toList := by
+    intro E _ tr e
+    simp only [rnds, newIndices_nil_append, List.filterMap_append, List.filterMap_cons,
+      List.filterMap_nil, at?_append_eq_of_proj tr e rfl _ rfl]
     congr 1
-    · apply List.filterMap_congr
-      intro i hi
-      have hlt : i < tr.length := by
-        simp [newIndices, DY.Trace.length_eq_1] at hi; omega
-      rw [at?_append_of_lt tr e hlt]
-    · simp only [List.filterMap_cons, List.filterMap_nil,
-        Symbolic.Swarm.CREF.TR.at?_append_self, Option.map_some]
-  have hnrAux : ∀ {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E),
-      (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option DY.Random.ExecEntryT) = none →
-      ((newIndices Trace.nil (tr.append e)).filterMap fun i =>
-        ((tr.append e).at? i : Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)) =
-      ((newIndices Trace.nil tr).filterMap fun i =>
-        (tr.at? i : Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)) := by
-    intro E _ tr e hnone
-    rw [newIndices_nil_append, List.filterMap_append]
-    have hlast : (((tr.append e).at? tr.length : Option DY.Random.ExecEntryT).map
-        fun e' => (tr.length, e'.length)) = none := by
-      rw [at?_append_eq_of_proj tr e rfl none hnone]
-      rfl
-    simp only [List.filterMap_cons, List.filterMap_nil, hlast, List.append_nil]
-    apply List.filterMap_congr
-    intro i hi
-    have hlt : i < tr.length := by
-      simp [newIndices, DY.Trace.length_eq_1] at hi; omega
-    rw [at?_append_of_lt tr e hlt]
-  have hBase : ∀ (withOpk' : Bool),
-      ((newIndices Trace.nil (if withOpk' then setupTr5 ks.alice ks.bob else setupTr4 ks.alice ks.bob)).filterMap
-        fun i => ((if withOpk' then setupTr5 ks.alice ks.bob else setupTr4 ks.alice ks.bob).at? i :
-          Option DY.Random.ExecEntryT).map fun e' => (i, e'.length)) =
+    · apply List.filterMap_congr; intro i hi
+      rw [at?_append_of_lt tr e (by simp [newIndices, DY.Trace.length_eq_1] at hi; omega)]
+  have h6 : ∀ (tr : ExecTrace) (n1 n2 : Nat) ev p st m1 m2,
+      rnds ((((((tr.append (RndE n1)).append (RndE n2)).append (EvE ev)).append
+        (StE p st)).append (NetE m1)).append (NetE m2)) =
+      rnds tr ++ [(tr.length, n1), (tr.length + 1, n2)] := fun tr n1 n2 _ _ _ _ _ => by
+    iterate 6 rw [hApp]
+    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, RndE, EvE, StE, NetE]
+    rfl
+  let r : ProtocolSetup :=
+    { alice := ks.alice, bob := ks.bob, withOpk, regIdA := 0, regIdB := 0,
+      spkId := 0, kpkId := 0, opkId := 0, kyberSecB := [], fresh := fun _ _ => [],
+      opaqueBytes := fun _ => [] }
+  have hBase : rnds (if withOpk then setupTr5 ks.alice ks.bob else setupTr4 ks.alice ks.bob) =
       [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] ++
-        if withOpk' then [(22, 32)] else [] := by
-    intro withOpk'
-    let r : ProtocolSetup :=
-      { alice := ks.alice, bob := ks.bob, withOpk := withOpk', regIdA := 0, regIdB := 0,
-        spkId := 0, kpkId := 0, opkId := 0, kyberSecB := [], fresh := fun _ _ => [],
-        opaqueBytes := fun _ => [] }
+        if withOpk then [(22, 32)] else [] := by
     have h1 := Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hNe
-    unfold setupRandomsAt at h1
-    rw [setupTrace_eq_explicit r hNe] at h1
-    exact h1
-  unfold setupRandomsAtN
+    unfold setupRandomsAt at h1; rw [setupTrace_eq_explicit r hNe] at h1; exact h1
+  change rnds (setupTraceN ks) = _
   rw [setupTraceN_eq_explicit ks hNe hnA hnB]
-  cases withOpk
-  · simp only [Bool.false_eq_true, ↓reduceIte, setupTraceNExplicit]
-    dsimp only [appendGenPq, appendGenSpk]
-    rw [hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hrAux, hrAux,
-        hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hrAux, hrAux]
-    have hb := hBase false
-    simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil] at hb
-    rw [hb]
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, setupTr4_length, RndE]
-  · simp only [↓reduceIte, setupTraceNExplicit]
-    dsimp only [appendGenPq, appendGenSpk]
-    rw [hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hrAux, hrAux,
-        hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hrAux, hrAux,
-        hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hnrAux _ _ rfl, hrAux, hrAux]
-    have hb := hBase true
-    simp only [↓reduceIte] at hb
-    rw [hb]
-    simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2, setupTr5_length, RndE]
+  cases withOpk <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, setupTraceNExplicit, appendGenPq, appendGenSpk,
+      h6, List.append_nil] at hBase ⊢ <;>
+    simp [hBase, DY.Trace.append_eq_1, DY.Trace.length_eq_2, setupTr4_length, setupTr5_length]
 
 /-! ## 5. `PreKeySignalMessage` ID Re-Encoding and Lockstep Event Compatibility -/
 
@@ -1095,34 +849,11 @@ theorem preKeyWireReencodeIds_sound
   unfold preKeyWireReencodeIds at hchk
   rcases hdec : decodePreKey (out1.drop 2) with _ | d
   · rw [hdec] at hchk; cases hchk
-  · rw [hdec] at hchk
-    dsimp only at hchk
+  · rw [hdec] at hchk; dsimp only at hchk
     have hlen : out1.length < 2 ^ 63 := by
-      cases hreg : d.registrationId <;> rw [hreg] at hchk <;> try cases hchk
-      cases hik : d.identityKey <;> rw [hik] at hchk <;> try cases hchk
-      cases hbk : d.baseKey with
-      | none => rw [hbk] at hchk; cases hchk
-      | some bk =>
-        cases bk with
-        | nil => rw [hbk] at hchk; cases hchk
-        | cons b0 bkr =>
-          rw [hbk] at hchk
-          by_cases hb0 : b0 = 0x05#8
-          · subst hb0
-            cases hkct : d.kyberCiphertext with
-            | none => rw [hkct] at hchk; cases hchk
-            | some kct =>
-              cases kct with
-              | nil => rw [hkct] at hchk; cases hchk
-              | cons k0 kctr =>
-                rw [hkct] at hchk
-                by_cases hk0 : k0 = 0x08#8
-                · subst hk0
-                  cases hmsg : d.message <;> rw [hmsg] at hchk <;> try cases hchk
-                  simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
-                  exact hchk.1
-                · simp [hk0] at hchk
-          · simp [hb0] at hchk
+      split at hchk
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk; exact hchk.1
+      · cases hchk
     have ⟨hik_le, hek_le, hct_le, hmsg_le⟩ :=
       length_le_preKeyWire preId1 spkId1 kpkId1 regId ik ek ct msg
     rw [← h1] at hik_le hek_le hct_le hmsg_le
@@ -1130,18 +861,12 @@ theorem preKeyWireReencodeIds_sound
       { registrationId := some regId, preKeyId := preId1, signedPreKeyId := some spkId1,
         kyberPreKeyId := some kpkId1, kyberCiphertext := some (0x08#8 :: ct),
         baseKey := some (0x05#8 :: ek), identityKey := some ik, message := some msg }
-    have hfit : PreKeyLengthsFit p := by
-      intro v hv
+    have hfit : PreKeyLengthsFit p := fun v hv => by
       simp only [p, Option.some.injEq] at hv
       rcases hv with rfl | rfl | rfl | rfl <;> ((try rw [List.length_cons]); omega)
-    have hdec_p : decodePreKey (out1.drop 2) = some p := by
-      rw [h1]
-      exact decodePreKey_encode p hfit
-    rw [hdec_p] at hdec
-    injection hdec with hd
-    subst hd
-    simp only [p, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hchk
-    exact hchk.2
+    have hdec_p : decodePreKey (out1.drop 2) = some p := by rw [h1]; exact decodePreKey_encode p hfit
+    rw [hdec_p] at hdec; injection hdec with hd; subst hd
+    simp only [p, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hchk; exact hchk.2
 
 /-- Exact per-run-event compatibility between a `keygen` run event `evKg` (`spkId = 1, kpkId = 1,
 opkId = 1`) and its legacy counterpart `ev0` (`spkId = w.spkId, kpkId = w.kpkId, opkId = w.opkId`)
@@ -1274,38 +999,23 @@ theorem checkEventsCompatAt_split (ks : KeygenSetup) (w : PQXDHSpqrSetup) :
         evs0 = evs₁0 ++ tail0 ∧
         checkEventsCompatAt ks w idsKg ids0 evs₁Kg evs₁0 = true ∧
         checkEventsCompatAt ks w idsKg' ids0' tailKg tail0 = true
-  | [], tailKg, evs0, idsKg, ids0, h =>
-    ⟨[], evs0, idsKg, ids0, rfl, rfl, h⟩
-  | .clear p :: restKg, tailKg, evs0, idsKg, ids0, h => by
-    simp only [List.cons_append, checkEventsCompatAt] at h
+  | [], tailKg, evs0, idsKg, ids0, h => ⟨[], evs0, idsKg, ids0, rfl, rfl, h⟩
+  | .clear _ :: restKg, tailKg, evs0, idsKg, ids0, h =>
+    checkEventsCompatAt_split ks w restKg tailKg evs0 idsKg ids0 h
+  | .env eKg :: restKg, tailKg, .env e0 :: rest0, idsKg, ids0, h => by
+    simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h
     obtain ⟨evs₁0, tail0, idsKg', ids0', heq, hpre, htail⟩ :=
-      checkEventsCompatAt_split ks w restKg tailKg evs0 idsKg ids0 h
-    exact ⟨evs₁0, tail0, idsKg', ids0', heq, hpre, htail⟩
-  | .env eKg :: restKg, tailKg, evs0, idsKg, ids0, h => by
-    cases evs0 with
-    | nil => simp [List.cons_append, checkEventsCompatAt] at h
-    | cons e0' rest0 =>
-      cases e0' with
-      | run _ => simp [List.cons_append, checkEventsCompatAt] at h
-      | env e0 =>
-        simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h
-        obtain ⟨⟨heq_e, hclean⟩, hrest⟩ := h
-        obtain ⟨evs₁0, tail0, idsKg', ids0', heq, hpre, htail⟩ :=
-          checkEventsCompatAt_split ks w restKg tailKg rest0 idsKg ids0 hrest
-        exact ⟨.env e0 :: evs₁0, tail0, idsKg', ids0', by rw [heq]; rfl,
-          by simp [checkEventsCompatAt, heq_e, hclean, hpre], htail⟩
-  | .run evKg :: restKg, tailKg, evs0, idsKg, ids0, h => by
-    cases evs0 with
-    | nil => simp [List.cons_append, checkEventsCompatAt] at h
-    | cons e0' rest0 =>
-      cases e0' with
-      | env _ => simp [List.cons_append, checkEventsCompatAt] at h
-      | run ev0 =>
-        simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h
-        obtain ⟨hrun, hrest⟩ := h
-        obtain ⟨evs₁0, tail0, idsKg', ids0', heq, hpre, htail⟩ :=
-          checkEventsCompatAt_split ks w restKg tailKg rest0 _ _ hrest
-        exact ⟨.run ev0 :: evs₁0, tail0, idsKg', ids0', by rw [heq]; rfl,
-          by simp [checkEventsCompatAt, hrun, hpre], htail⟩
+      checkEventsCompatAt_split ks w restKg tailKg rest0 idsKg ids0 h.2
+    exact ⟨.env e0 :: evs₁0, tail0, idsKg', ids0', congrArg _ heq,
+      by simp [checkEventsCompatAt, h.1, hpre], htail⟩
+  | .run evKg :: restKg, tailKg, .run ev0 :: rest0, idsKg, ids0, h => by
+    simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h
+    obtain ⟨evs₁0, tail0, idsKg', ids0', heq, hpre, htail⟩ :=
+      checkEventsCompatAt_split ks w restKg tailKg rest0 _ _ h.2
+    exact ⟨.run ev0 :: evs₁0, tail0, idsKg', ids0', congrArg _ heq,
+      by simp [checkEventsCompatAt, h.1, hpre], htail⟩
+  | .env _ :: _, _, [], _, _, h | .env _ :: _, _, .run _ :: _, _, _, h
+  | .run _ :: _, _, [], _, _, h | .run _ :: _, _, .env _ :: _, _, _, h => by
+    simp [checkEventsCompatAt] at h
 
 end BugInjection.Proofs.Spec.Common.KeygenSpecBridge.SetupBridge

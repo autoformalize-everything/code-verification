@@ -12,7 +12,7 @@ module
 -- proof-setup: allow-public-import (`compFullEMFInst`, `activeAnsPred` in exported signatures)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit
 -- proof-setup: allow-public-import (`rkBOrig`, `wtIO`, `rkQueryArgOK` in exported signatures)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD
+public import Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase
 -- proof-setup: allow-public-import (`hwFour`, `ptWidth_eq_and_le` in exported signatures)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
 -- proof-setup: allow-public-import (`SessOK`, `envHd`, `envTl` in exported signatures)
@@ -45,7 +45,6 @@ import Computational.Proofs.WordRAM.Compile.Templates.BlobEqW
 import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
 import Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedInst
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWordsPerTag
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
 import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
@@ -122,9 +121,9 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (activeAns
   compPureGateHooks compPureGateHooks_sound compPureOpWeight_le_of_gate compXB_exactX_on
   dynX_eq_activeAnsPred exactX_eq_activeAnsPred gsuppFiniteAll_activeAnsPred)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (haltedPureKindRedSat withCodecSat)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSOKD (isIOOp isSpqrStateOp
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (isIOOp isSpqrStateOp
   ramWordWindow_ge64 rkArgCap rkQueryArgOK wtIO)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWordsPerTag (bucket_words_le
+open Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindPhaseBase (bucket_words_le
   wordsFor_antitone_w)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (atomicE2EOps_one_le_cost compKindBij
   compKindIface compKindSampCode e2eActiveTag e2eKeyIndTargetIfaceR e2eKeyIndWireBijR hwPos

@@ -9,56 +9,13 @@ limitations under the License.
 
 module
 
-public import Lean
+public import AsmCore.Surface.Ascii
 
 /-!
-# Compile-Time ASCII Literal Macros
+# Compile-Time ASCII Literal Macros (`Arm64.Trusted.Surface.Ascii`)
 
-Compile-time checked ASCII character and string macros (`asciiCode!`, `asciic!`, and `ascii!`)
-producing `Nat`, `BitVec 8`, and `List (BitVec 8)` literals and rejecting code points `>= 128` at
-elaboration time.
+Re-exports the compile-time checked ASCII character and string macros (`asciiCode!`, `asciic!`,
+and `ascii!`) from `AsmCore.Surface.Ascii`.
 -/
 
 @[expose] public section
-
-namespace Arm64
-
-/-- Convert a single-character ASCII literal (`< 128`) to its numeric code point (`Nat`),
-    e.g. `asciiCode!"0" = 48`. -/
-macro:max "asciiCode!" s:str : term => do
-  match s.getString.toList with
-  | [ch] =>
-    if ch.toNat ≥ 128 then
-      Lean.Macro.throwError s!"asciiCode! expects an ASCII character (< 128), got '{ch}'"
-    let numStx := Lean.Syntax.mkNumLit (toString ch.toNat)
-    `(($numStx : _root_.Nat))
-  | _ =>
-    Lean.Macro.throwError "asciiCode! expects a single-character ASCII string literal"
-
-/-- Convert a single-character ASCII literal (`< 128`) to its 8-bit byte (`BitVec 8`),
-    e.g. `asciic!"0" = 48#8`, `asciic!"." = 46#8`, `asciic!"-" = 45#8`, `asciic!"e" = 101#8`. -/
-macro:max "asciic!" s:str : term => do
-  match s.getString.toList with
-  | [ch] =>
-    if ch.toNat ≥ 128 then
-      Lean.Macro.throwError s!"asciic! expects an ASCII character (< 128), got '{ch}'"
-    let numStx := Lean.Syntax.mkNumLit (toString ch.toNat)
-    `(_root_.BitVec.ofNat 8 $numStx)
-  | _ =>
-    Lean.Macro.throwError "asciic! expects a single-character ASCII string literal"
-
-/-- Convert an ASCII string literal (`< 128` per character) to its byte list (`List (BitVec 8)`),
-    e.g. `ascii!"" = []`, `ascii!"NaN" = [78#8, 97#8, 78#8]`. -/
-macro:max "ascii!" s:str : term => do
-  let chars := s.getString.toList.toArray
-  if chars.isEmpty then
-    `(([] : _root_.List (_root_.BitVec 8)))
-  else
-    let elems ← chars.mapM fun ch => do
-      if ch.toNat ≥ 128 then
-        Lean.Macro.throwError s!"ascii! expects ASCII characters (< 128), got '{ch}'"
-      let numStx := Lean.Syntax.mkNumLit (toString ch.toNat)
-      `(_root_.BitVec.ofNat 8 $numStx)
-    `([$[$elems],*])
-
-end Arm64

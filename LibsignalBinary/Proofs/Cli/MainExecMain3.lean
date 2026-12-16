@@ -52,6 +52,7 @@ open AtomSep (SepProp SepPersistent Entails CodeAtomLoaded RODataAtomLoaded Mach
   pure_sepConj_intro_left sepConj_elim_left sepExists_intro)
 open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
 open VerifiedLibraries.Mallocng (MallocngIface)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap openatCap_intro)
 open LibsignalBinary.Proofs.Cli.Coins (nextGlobalAtom leftGlobalAtom CoinsGlobalsOwn CoinsState)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliCallVal CliCallOwn StoresOwn)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainDataCtx CliMainDataCtxPart1 CliMainDataCtxPart2 CliMainCoreLoadedCtx)
@@ -592,13 +593,13 @@ private theorem step_5b0_init {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         (ctx ∗ regsOwn rb5c8 ∗ StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 64 ∗
           ptsTo (spF + 0x50#64) .full (leBytes64 1#64) ∗ ptsToUninit (spF + 0x60#64) 344 ∗
           ptsToUninit (spF + 0x1d0#64) 688 ∗ ParsedCallPost5c8 m.Block spF rb5c8 (.init peerName peerDev bundleBs) ∗
-          RustVecU8Buf m.Block 0 1#64 [] ∗ fdCredit 1 ∗ fsEntries .full entries ∗ rest ∗ CoinsSretPost m (spF + 0x1b8#64) rawCoins? pa0 sa0) post) :
+          RustVecU8Buf m.Block 0 1#64 [] ∗ openatCap ∗ fsEntries .full entries ∗ rest ∗ CoinsSretPost m (spF + 0x1b8#64) rawCoins? pa0 sa0) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x5b0#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 64 ∗
         ptsToU64 (spF + 0x40#64) .full devWord ∗ ptsToU64 (spF + 0x48#64) .full (BitVec.ofNat 64 bundleCap) ∗
         ptsTo (spF + 0x50#64) .full (leBytes64 1#64) ∗ ptsToU64 (spF + 0x58#64) .full namePtr ∗
         ptsToUninit (spF + 0x60#64) 1056 ∗ VecHeapOwn m.Block nameCap namePtr peerName ∗ VecHeapOwn m.Block bundleCap bundlePtr bundleBs ∗
-        fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗ rest) post := by
+        openatCap ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗ rest) post := by
   have hrm := cliAllLoadedCtx_to_mainCore deps.loadedCtx
   have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hio_ctx : ctx ⊢ IoLoadedCtx pl := Entails.trans hrm (by unfold CliMainCoreLoadedCtx; sep_cancel)
@@ -654,17 +655,17 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (h20 : rb550.x20 = strBufPtr) (h23 : rb550.x23 = BitVec.ofNat 64 strCap)
     (h24 : rb550.x24 = BitVec.ofNat 64 pairs.length) (hsimd : MainSimdPreserved rb0 rb550)
     (hexit2 : (¬ ((rawCoins?.getD []).length ≤ FILE_CAP) ∨ validWithinStdinCap v origStdin = false) →
-      ∀ (pa' sa' : Nat) (stdinRem : SepProp) (rb' : MachineRegs),
+      ∀ (pa' sa' : Nat) (rb' : MachineRegs),
         pa0 - 2 * IO_CALL_PHYS ≤ pa' → sa0 - 2 * IO_CALL_SLOTS ≤ sa' → rb'.x0 = 2#64 →
-        (m.Heap pa' sa' ∗ CoinsGlobalsOwn pl 1#64 0 ∗ stdinRem ∗ fdCredit 1 ∗ fsEntries .full entries ∗ rest) ⊢ postRes rb')
+        (m.Heap pa' sa' ∗ CoinsGlobalsOwn pl 1#64 0 ∗ openatCap ∗ fsEntries .full entries ∗ rest) ⊢ postRes rb')
     (hexit1 : (rawCoins?.getD []).length ≤ FILE_CAP → validWithinStdinCap v origStdin = true →
       validIsSend v = true → MAX_SEND_PLAINTEXT < origStdin.length →
-      ∀ (pa' sa' : Nat) (cPtr : BitVec 64) (stdinRem : SepProp) (rb' : MachineRegs),
+      ∀ (pa' sa' : Nat) (cPtr : BitVec 64) (rb' : MachineRegs),
         pa0 - 2 * IO_CALL_PHYS ≤ pa' → sa0 - 2 * IO_CALL_SLOTS ≤ sa' → rb'.x0 = 1#64 →
-        (m.Heap pa' sa' ∗ CoinsState pl .discarded cPtr (rawCoins?.getD []) ∗ stdinRem ∗ fdCredit 1 ∗ fsEntries .full entries ∗ rest) ⊢ postRes rb')
+        (m.Heap pa' sa' ∗ CoinsState pl .discarded cPtr (rawCoins?.getD []) ∗ openatCap ∗ fsEntries .full entries ∗ rest) ⊢ postRes rb')
     (hk7ac : (rawCoins?.getD []).length ≤ FILE_CAP → validWithinStdinCap v origStdin = true →
       ¬ (validIsSend v = true ∧ MAX_SEND_PLAINTEXT < origStdin.length) →
-      ∀ (inCap pa2 sa2 : Nat) (inPtr cPtr w40 w48 w58 : BitVec 64) (stdinRem : SepProp) (rb7ac : MachineRegs),
+      ∀ (inCap pa2 sa2 : Nat) (inPtr cPtr w40 w48 w58 : BitVec 64) (rb7ac : MachineRegs),
         inCap ≤ STDIN_CAP → pa0 - 2 * IO_CALL_PHYS ≤ pa2 → sa0 - 2 * IO_CALL_SLOTS ≤ sa2 →
         rb7ac.sp = rb0.sp - 1248#64 → rb7ac.x0 = (rb0.sp - 1248#64) + 0x1b8#64 → rb7ac.x1 = (rb0.sp - 1248#64) + 0x78#64 →
         rb7ac.x2 = (rb0.sp - 1248#64) + 0x310#64 → rb7ac.x3 = inPtr → rb7ac.x4 = BitVec.ofNat 64 (validEffInput v origStdin).length →
@@ -680,8 +681,8 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
             ptsToUninit ((rb0.sp - 1248#64) + 0xb0#64) 264 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1b8#64) 344 ∗
             StoresOwn pl m.Block ((rb0.sp - 1248#64) + 0x310#64) .full {} ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x450#64) 48 ∗
             readSavedFrame rb0 ∗ RustVecU8Buf m.Block inCap inPtr (validEffInput v origStdin) ∗
-            CoinsState pl .discarded cPtr (rawCoins?.getD []) ∗ stdinRem ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
-            fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
+            CoinsState pl .discarded cPtr (rawCoins?.getD []) ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗
+            openatCap ∗ fsEntries .full entries ∗ m.Heap pa2 sa2 ∗ rest)
           (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
             ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb')) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x550#64)
@@ -696,7 +697,7 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_564 := deps.placement.hrm.no_veneers mainAtom.id 0x564
   obtain ⟨_, hspF_al, hspF_ge, _, hspF_bnd⟩ := spF_props m rstk hsp0_al hsp0_bnd; set spF := rb0.sp - 1248#64
-  have hchain : ∀ (rb5c8 : MachineRegs) (inPtr : BitVec 64) (pa1 sa1 : Nat) (stdinBuf stdinRem : SepProp),
+  have hchain : ∀ (rb5c8 : MachineRegs) (inPtr : BitVec 64) (pa1 sa1 : Nat) (stdinBuf : SepProp),
       pa0 - IO_CALL_PHYS ≤ pa1 → sa0 - IO_CALL_SLOTS ≤ sa1 → rb5c8.sp = spF → rb5c8.x19 = cstrBufPtr →
       rb5c8.x24 = BitVec.ofNat 64 pairs.length → rb5c8.x29 = rb0.sp - 96#64 → MainSimdPreserved rb0 rb5c8 →
       (if validWithinStdinCap v origStdin = true then
@@ -707,19 +708,19 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         (ctx ∗ regsOwn rb5c8 ∗ StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 64 ∗ ptsTo (spF + 0x50#64) .full (leBytes64 inPtr) ∗
           ptsToUninit (spF + 0x60#64) 344 ∗ ptsToUninit (spF + 0x1d0#64) 688 ∗ readSavedFrame rb0 ∗
           ParsedCallPost5c8 m.Block spF rb5c8 (v.toCallVal peerName peerDev) ∗ stdinBuf ∗ CoinsGlobalsOwn pl 1#64 0 ∗
-          MainCstrBufOwn m.Block cstrBufPtr pairs ∗ (stdinRem ∗ fdCredit 1 ∗ fsEntries .full entries ∗ rest) ∗ CoinsSretPost m (spF + 0x1b8#64) rawCoins? pa1 sa1)
+          MainCstrBufOwn m.Block cstrBufPtr pairs ∗ (openatCap ∗ fsEntries .full entries ∗ rest) ∗ CoinsSretPost m (spF + 0x1b8#64) rawCoins? pa1 sa1)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' => ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-    intro rb5c8 inPtr pa1 sa1 stdinBuf stdinRem hpa1 hsa1 hs5 h19_5 h24_5 h29_5 hsm5 hst5
+    intro rb5c8 inPtr pa1 sa1 stdinBuf hpa1 hsa1 hs5 h19_5 h24_5 h29_5 hsm5 hst5
     exact main_step_5c8_to_678 deps v hsp0_al hsp0_bnd hne hn_le hs5 h19_5 h24_5 h29_5 hsm5 hst5
-      (fun h2 pa' sa' rb' hp' hs' hr0 => hexit2 h2 pa' sa' stdinRem rb' (by omega) (by omega) hr0)
-      (fun h1 h2 h3 h4 pa' sa' cp rb' hp' hs' hr0 => hexit1 h1 h2 h3 h4 pa' sa' cp stdinRem rb' (by omega) (by omega) hr0)
+      (fun h2 pa' sa' rb' hp' hs' hr0 => hexit2 h2 pa' sa' rb' (by omega) (by omega) hr0)
+      (fun h1 h2 h3 h4 pa' sa' cp rb' hp' hs' hr0 => hexit1 h1 h2 h3 h4 pa' sa' cp rb' (by omega) (by omega) hr0)
       (fun h1 h2 h3 inCap pa2 sa2 cp rb678 hic hp2 hs2 hs6 h19_6 h23_6 h24_6 h27_6 h29_6 hsm6 =>
         reaches_perm (main_step_678_to_7ac deps (v.toCallVal peerName peerDev)
           (rest := readSavedFrame rb0 ∗ RustVecU8Buf m.Block inCap inPtr (validEffInput v origStdin) ∗ CoinsState pl .discarded cp (rawCoins?.getD []) ∗
-            MainCstrBufOwn m.Block cstrBufPtr pairs ∗ m.Heap pa2 sa2 ∗ stdinRem ∗ fdCredit 1 ∗ fsEntries .full entries ∗ rest)
+            MainCstrBufOwn m.Block cstrBufPtr pairs ∗ m.Heap pa2 sa2 ∗ openatCap ∗ fsEntries .full entries ∗ rest)
           hsp0_al hsp0_bnd hs6 h19_6 h23_6 h24_6 h27_6 h29_6 hsm6
           fun rb7ac w40 w48 w58 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 =>
-            reaches_perm (hk7ac h1 h2 h3 inCap pa2 sa2 inPtr cp w40 w48 w58 stdinRem rb7ac hic (by omega) (by omega) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (by sep_perm)) (by sep_perm))
+            reaches_perm (hk7ac h1 h2 h3 inCap pa2 sa2 inPtr cp w40 w48 w58 rb7ac hic (by omega) (by omega) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13) (by sep_perm)) (by sep_perm))
   have hne_emp : pairs.isEmpty = false := by cases pairs with | nil => simp at hne | cons _ _ => rfl
   refine reaches_bupd_focus (mainStrVecOwn_dealloc m.Block hne_emp) (by sep_frame; exact Entails.rfl)
     (postTarget := ⌜strBufPtr ≠ 0#64 ∧ 4 ≤ strCap ∧ strCap ≤ 4096⌝ ∗ (ptsToUninit strBufPtr (16 * strCap) ∗ m.Block strBufPtr (16 * strCap) ∗ _))
@@ -756,18 +757,19 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       intro tag x25Val htg hpk htr_in nc np dw htr hnc63 hx22_0 hx25_0 hx28_0
       exact step_568_send_recv deps hsp0_al hsp0_bnd htg hphys hslots hcoins_ent (by rw [hrb68]) (by rw [hrb68])
         (by rw [hrb68]; exact hx22_0) (by rw [hrb68]) (by rw [hrb68]; exact hx25_0) (by rw [hrb68]; exact hx28_0) (by rw [hrb68]) (by rw [hrb68]; exact hsm68)
-        fun rb5c8 inPtr pa1 sa1 stdinBuf stdinRem hpa1 hsa1 hs5 h19_5 h20_5 h22_5 h24_5 h25_5 h29_5 hsm5 hst5 => by
+        fun rb5c8 inPtr pa1 sa1 stdinBuf hpa1 hsa1 hs5 h19_5 h20_5 h22_5 h24_5 h25_5 h29_5 hsm5 hst5 => by
           refine reaches_ent1 (hpk rb5c8 h20_5 h25_5 nc np dw htr hnc63 h22_5) (by sep_frame; exact Entails.rfl) ?_
-          exact reaches_perm (hchain rb5c8 inPtr pa1 sa1 stdinBuf stdinRem hpa1 hsa1 hs5 h19_5 h24_5 h29_5 hsm5 (htr_in rb5c8 inPtr stdinBuf hst5)) (by sep_perm)
+          exact reaches_perm (hchain rb5c8 inPtr pa1 sa1 stdinBuf hpa1 hsa1 hs5 h19_5 h24_5 h29_5 hsm5 (htr_in rb5c8 inPtr stdinBuf hst5)) (by sep_perm)
     cases v with
     | init addrStr bundleStr =>
       dsimp only [ValidCliArgv.toCallVal, ParsedCallAt550]
       sym_open_inv as ⟨nameCap, bundleCap, namePtr, bundlePtr, devWord, htr, hnc63, hbc63, _, _, hx21_0, hx22_0, hx25_0, hx26_0, hx28_0⟩
+      refine Reaches.mono_pre (by sep_rw [openatCap_intro origStdin]; sep_perm) ?_
       exact reaches_perm (step_568_to_5b0 (rb0 := rb0) (rb := rb68) (spF := spF) (nameCap := nameCap) (sRem := mainStackRem m rstk)
         (rest := ptsToU64 (spF + 0x40#64) .full devWord ∗ ptsToU64 (spF + 0x48#64) .full (BitVec.ofNat 64 bundleCap) ∗
           ptsToU64 (spF + 0x58#64) .full namePtr ∗ VecHeapOwn m.Block nameCap namePtr peerName ∗ VecHeapOwn m.Block bundleCap bundlePtr (bytesOfString bundleStr) ∗
-          fdCredit 1 ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗
-          readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream origStdin ∗ rest)
+          openatCap ∗ fsEntries .full entries ∗ m.Heap pa0 sa0 ∗
+          readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗ rest)
         hcode hspF_al hnc63 (by rw [hrb68]) (by rw [hrb68]; exact hx25_0) (by rw [hrb68]; exact hsm68)
         fun rb5b0 hsB h19B h20B h21B h22B h23B h24B h25B h26B h27B h28B h29B hsmB =>
           reaches_perm (step_5b0_init (rb := rb5b0) (spF := spF) (cstrBufPtr := cstrBufPtr) (namePtr := namePtr) (bundlePtr := bundlePtr) (devWord := devWord)
@@ -777,8 +779,8 @@ theorem main_post_parse_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
             (h21B.trans ((congrArg MachineRegs.x21 hrb68).trans (by dsimp only [BitVec.zeroExtend, BitVec.truncate]; simp [hx21_0])))
             (h22B.trans ((congrArg MachineRegs.x22 hrb68).trans hx22_0)) h23B (h24B.trans (congrArg MachineRegs.x24 hrb68)) (h25B.trans ((congrArg MachineRegs.x25 hrb68).trans hx25_0))
             (h26B.trans ((congrArg MachineRegs.x26 hrb68).trans hx26_0)) h27B (h28B.trans ((congrArg MachineRegs.x28 hrb68).trans hx28_0)) (h29B.trans (congrArg MachineRegs.x29 hrb68)) hsmB
-            (rest := readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗ stdinStream origStdin ∗ rest)
-            fun rb5c8 hs5 h19_5 h23_5 h24_5 h27_5 h29_5 hsm5 => reaches_perm (hchain rb5c8 1#64 pa0 sa0 (RustVecU8Buf m.Block 0 1#64 []) (stdinStream origStdin)
+            (rest := readSavedFrame rb0 ∗ MainCstrBufOwn m.Block cstrBufPtr pairs ∗ CoinsGlobalsOwn pl 1#64 0 ∗ rest)
+            fun rb5c8 hs5 h19_5 h23_5 h24_5 h27_5 h29_5 hsm5 => reaches_perm (hchain rb5c8 1#64 pa0 sa0 (RustVecU8Buf m.Block 0 1#64 [])
               (Nat.sub_le _ _) (Nat.sub_le _ _) hs5 h19_5 h24_5 h29_5 hsm5 ⟨0, Nat.zero_le _, h23_5, h27_5, rfl⟩)
               (by dsimp only [ValidCliArgv.toCallVal]; sep_perm)) (by sep_perm)) (by sep_perm)
     | send addrStr =>

@@ -67,6 +67,7 @@ namespace BugInjection.Proofs.Computational.NatTail.Bug06Initiate2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
@@ -2847,14 +2848,14 @@ private theorem bug06_get_local_reg_1438_to_15bc {Keep : SepProp} {rb0 r11 : Mac
           ptsToU64 (spF + 0x5c0#64) .full (spF + 0x460#64) ∗ ptsToUninit (spF + 0x5c8#64) 16 ∗
           InitiateWakerSlotsAt (pl.atomAddr bug06WakerVtAtom.id) (spF + 0x5d8#64) ∗
           ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
-          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Keep) post) :
+          openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa9 sa9 ∗ Keep) post) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr bug06InitiateAtom.id + 0x1438#64)
       (ctx ∗ regsOwn r11 ∗ StackBelow spF rem ∗ InitiateLocals pl spF remotePtr localPtr sessPtr idPtr bundlePtr ∗
         ptsToUninit (spF + 0x5c0#64) 24 ∗
         InitiateWakerSlotsAt (pl.atomAddr bug06WakerVtAtom.id) (spF + 0x5d8#64) ∗
         ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
-        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Keep) post := by
+        openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8 ∗ Keep) post := by
   have _ := hctx.initiate; have _ := hpl.no_veneers bug06InitiateAtom.id 0x15b0
   have ⟨hspF_al, _, _, _, _, h1600_al, _, h1600_48, _, _⟩ := frame_bounds hsp0 hf_le
   have h5c0 : ptsToUninit ((rb0.sp - 7408#64) + 0x5c0#64) 24 =
@@ -2991,7 +2992,7 @@ private theorem bug06_save_id_15bc_to_16bc {Keep : SepProp} {rb0 r12 : MachineRe
           ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
             (dirUpsert chIdPeers rName bundle.identityKey.publicKey.serialize) ∗
-          PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+          PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗
           m.Heap pa10 sa10 ∗ Keep) post) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr bug06InitiateAtom.id + 0x15bc#64)
@@ -3003,7 +3004,7 @@ private theorem bug06_save_id_15bc_to_16bc {Keep : SepProp} {rb0 r12 : MachineRe
         InitiateWakerSlotsAt (pl.atomAddr bug06WakerVtAtom.id) (spF + 0x5d8#64) ∗
         ptsToUninit (spF + 0x5f0#64) 0x16a0 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗
         m.Heap pa9 sa9 ∗ Keep) post := by
   have _ := hctx.initiate; have _ := hpl.no_veneers bug06InitiateAtom.id 0x16b0
   have ⟨hspF_al, _, _, _, _, h1600_al, _, h1600_48, _, _⟩ := frame_bounds hsp0 hf_le
@@ -3478,7 +3479,7 @@ private theorem bug06_step6_1438_to_ret {Frame Out : SepProp} {rb0 r11 : Machine
           (dirUpsert chIdPeers rName bundle.identityKey.publicKey.serialize) ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full
           (dirUpsert chSess (addressTextBytes rName rDev) serBs) ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗
         m.Heap pa' sa' ∗ Frame ⊢ Out) :
     let spF := rb0.sp - 7408#64
     Reaches onExit (pl.atomAddr bug06InitiateAtom.id + 0x1438#64)
@@ -3495,7 +3496,7 @@ private theorem bug06_step6_1438_to_ret {Frame Out : SepProp} {rb0 r11 : Machine
         CliAddressOwn m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗
         m.Heap pa8 sa8 ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 7408) ∗ Out) := by
@@ -3537,7 +3538,7 @@ private theorem bug06_step6_1438_to_ret {Frame Out : SepProp} {rb0 r11 : Machine
       (Frame := DirOwn m.Block idPtr 1#64 0 dqIdOwn chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full
           (dirUpsert chIdPeers rName bundle.identityKey.publicKey.serialize) ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ Frame)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ourIk ourIdSk baseKp bundle selfS
       (initBuildSessionState ourIk bundle baseKp.publicKey sendKp sendRk ck sendCk pqState ctBs localRegId) serBs
       hpl hctx hm hproto hs hsp0 hf_le (by omega) hsret_al hsret_48 hkpk_len hrn_len hprom hsess_cap
@@ -3566,7 +3567,7 @@ private theorem mk_ok_out (m : MallocngIface onExit pl) (hops : CliHrmModelOps) 
       DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers' ∗
       DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess' ∗
       PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np' tp' ∗
-      fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
+      openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa' sa' ⊢
     (handshakeInitiateSpec m hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
       dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess
       bundle tape physAvail slotsAvail).post rb0 rb0 := by
@@ -3683,7 +3684,7 @@ theorem bug06_handshake_initiate_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ CoinsState pl dqTape np1 tape1 ∗
-        fdCredit 1 ∗ fsEntries dqFs entries)
+        openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r5 := r5) (rem := rem) (pa2 := pa2) (sa2 := sa2)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ourIk ourIdSk baseKp bundle selfS
       hpl hctx hm hproto hs hsp0 hf_le (by dsimp only [rem]; omega) hopk_none hdh1 hdh2 hdh3
@@ -3706,7 +3707,7 @@ theorem bug06_handshake_initiate_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r7 := r7) (rem := rem) (pa3 := pa3) (sa3 := sa3)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr secBuf np1
       ourIk ourIdSk baseKp bundle selfS tape1 dh1 dh2 dh3
@@ -3734,7 +3735,7 @@ theorem bug06_handshake_initiate_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        PreKeyBundleOwn m.Block bundlePtr dqB bundle ∗ openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r8 := r8) (rem := rem) (pa4 := pa4) (sa4 := sa4)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen np2
       ctBs rk pqrKey tape2 sendRk pqState ourIk ourIdSk baseKp bundle selfS ck sendCk
@@ -3759,7 +3760,7 @@ theorem bug06_handshake_initiate_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape np3 tape3 ∗ fdCredit 1 ∗ fsEntries dqFs entries)
+        CoinsState pl dqTape np3 tape3 ∗ openatCap ∗ fsEntries dqFs entries)
       (rb0 := rb0) (r9 := r9) (rem := rem) (pa6 := pa6) (sa6 := sa6)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen
       ctBs sendRk pqState ourIk ourIdSk baseKp sendKp bundle selfS ck sendCk

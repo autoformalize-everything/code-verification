@@ -728,4 +728,345 @@ theorem of_x16_veneer {onExit : ProcessOutcome → Prop} {veneer target : BitVec
 
 end AbiCallOk
 
+/-! ## Generic `Arm64.Program` AAPCS64 Procedure Contract (`AbiCallOkProg`) -/
+
+/-- AAPCS64 procedure-call contract at `entry` over an arbitrary `prog : Program` sharing the
+    sealed `SepProp` carrier with `AbiCallOk`. -/
+@[expose] def AbiCallOkProg (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
+    (ctx : SepProp) (spec : AbiSpec) (flavor : AbiFlavor := .sysv) : Prop :=
+  AbiFlavor.casesOn (motive := fun _ => Prop) flavor
+    (∀ (rb : MachineRegs) (cap : Nat),
+      rb.sp.toNat % 16 = 0 →
+      spec.stackNeed ≤ cap →
+      ReachesProg prog hstep onExit entry
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb)
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗
+          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb'))
+    (∀ (rb : MachineRegs) (cap : Nat),
+      rb.sp.toNat % 16 = 0 →
+      spec.stackNeed ≤ cap →
+      ReachesProg prog hstep onExit entry
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb)
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗
+          ∃ₛ rb', ⌜CalleeSavedPreserved rb rb' ∧ rb'.x18 = rb.x18⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb'))
+
+namespace AbiCallOkProg
+
+theorem def_iff {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor} :
+    AbiCallOkProg prog hstep onExit entry ctx spec flavor ↔
+      ∀ (rb : MachineRegs) (cap : Nat),
+        rb.sp.toNat % 16 = 0 →
+        spec.stackNeed ≤ cap →
+        ReachesProg prog hstep onExit entry
+          (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb)
+          (fun pc' => ⌜pc' = rb.x30⌝ ∗
+            ∃ₛ rb', ⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗
+              regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb') := by
+  cases flavor <;> exact Iff.rfl
+
+theorem of_exact_stack {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    (hexact : ∀ rb : MachineRegs,
+      rb.sp.toNat % 16 = 0 →
+      ReachesProg prog hstep onExit entry
+        (ctx ∗ regsOwn rb ∗ StackBelow rb.sp spec.stackNeed ∗ spec.pre rb)
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗
+          ∃ₛ rb', ⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb')) :
+    AbiCallOkProg prog hstep onExit entry ctx spec flavor := by
+  refine def_iff.mpr fun rb cap hsp hle => ?_
+  let lower := ⌜cap ≤ rb.sp.toNat⌝ ∗ ptsToUninit (rb.sp - BitVec.ofNat 64 cap) (cap - spec.stackNeed)
+  have hpre :
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb) =
+        ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp spec.stackNeed ∗ spec.pre rb) ∗ lower) := by
+    rw [stackBelow_split_bottom hle]
+    dsimp only [lower]
+    ac_rfl
+  rw [hpre]
+  refine ReachesProg.mono_post ?_ (ReachesProg.frame lower (hexact rb hsp))
+  intro pc'
+  rw [sepConj_assoc, sepExists_sepConj_left]
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+  have hpost :
+      ((⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp spec.stackNeed ∗ spec.post rb rb') ∗ lower) =
+        (⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb') := by
+    rw [stackBelow_split_bottom hle]
+    dsimp only [lower]
+    ac_rfl
+  exact Entails.of_eq hpost
+
+theorem to_sysv {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx spec .sysv := by
+  intro rb cap hsp hle
+  refine ReachesProg.mono_post ?_ (def_iff.mp hok rb cap hsp hle)
+  intro pc'
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+  exact pure_sepConj_elim_left fun hcs =>
+    pure_sepConj_intro_left (CalleeSavedPreservedFor.toSysv hcs) Entails.rfl
+
+theorem mono_ctx {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx ctx' : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    (hctx : ctx' ⊢ ctx)
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx' spec flavor :=
+  def_iff.mpr fun rb cap hsp hle =>
+    ReachesProg.mono_pre (sepConj_mono_left _ hctx) (def_iff.mp hok rb cap hsp hle)
+
+theorem conseq {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec spec' : AbiSpec} {flavor : AbiFlavor}
+    (hneed : spec.stackNeed ≤ spec'.stackNeed)
+    (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
+    (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx spec' flavor :=
+  def_iff.mpr fun rb cap hsp hle =>
+    ReachesProg.conseq
+      (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpre rb))))
+      (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' =>
+        sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb rb')))))
+      (def_iff.mp hok rb cap hsp (Nat.le_trans hneed hle))
+
+theorem mono_stackNeed {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor} {need' : Nat}
+    (hneed : spec.stackNeed ≤ need')
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx { spec with stackNeed := need' } flavor :=
+  conseq hneed (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hok
+
+theorem elim_post_bupd {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    (hok : AbiCallOkProg prog hstep onExit entry ctx
+      { spec with post := fun rb rb' => |==> spec.post rb rb' } flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx spec flavor := by
+  refine def_iff.mpr fun rb cap hsp hle => ?_
+  refine ReachesProg.bupd_post (ReachesProg.mono_post (fun pc' => ?_) (def_iff.mp hok rb cap hsp hle))
+  refine Entails.trans (sepConj_mono_right ⌜pc' = rb.x30⌝ (sepExists_elim fun rb' => ?_))
+    (bupd_frame_l ⌜pc' = rb.x30⌝ _)
+  refine Entails.trans
+    (sepConj_mono_right ⌜CalleeSavedPreservedFor flavor rb rb'⌝
+      (sepConj_mono_right (regsOwn rb')
+        (bupd_frame_l (StackBelow rb.sp cap) (spec.post rb rb')))) ?_
+  refine Entails.trans
+    (sepConj_mono_right ⌜CalleeSavedPreservedFor flavor rb rb'⌝
+      (bupd_frame_l (regsOwn rb') _)) ?_
+  refine Entails.trans (bupd_frame_l ⌜CalleeSavedPreservedFor flavor rb rb'⌝ _) ?_
+  exact bupd_mono (sepExists_intro
+    (fun rb'' => ⌜CalleeSavedPreservedFor flavor rb rb''⌝ ∗ regsOwn rb'' ∗
+      StackBelow rb.sp cap ∗ spec.post rb rb'') rb')
+
+theorem frame {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor} (R : SepProp)
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx (spec.frame R) flavor := by
+  refine def_iff.mpr fun rb cap hsp hle => ?_
+  unfold AbiSpec.frame at hle ⊢
+  dsimp only at hle ⊢
+  have hpre :
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (spec.pre rb ∗ R)) =
+        ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb) ∗ R) := by ac_rfl
+  rw [hpre]
+  refine ReachesProg.mono_post ?_ (ReachesProg.frame R (def_iff.mp hok rb cap hsp hle))
+  intro pc'
+  rw [sepConj_assoc, sepExists_sepConj_left]
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
+  have hpost :
+      ((⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb rb') ∗ R) =
+        (⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ (spec.post rb rb' ∗ R)) := by
+    ac_rfl
+  exact Entails.of_eq hpost
+
+/-- Weaken the exit postcondition of an `AbiCallOkProg` contract. -/
+theorem mono_exit {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit1 onExit2 : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    [SepNoStop ctx] [∀ rb, SepNoStop (spec.pre rb)] [∀ rb rb', SepNoStop (spec.post rb rb')]
+    (himp : ∀ out, onExit1 out → onExit2 out)
+    (hok : AbiCallOkProg prog hstep onExit1 entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit2 entry ctx spec flavor :=
+  def_iff.mpr fun rb cap hsp hle =>
+    ReachesProg.mono_exit himp (def_iff.mp hok rb cap hsp hle)
+
+/-- Lift any `AbiCallOk` contract proved under `Program.pureMem` into `AbiCallOkProg prog`
+    whenever `Step prog` agrees with `Step Program.pureMem` on all non-`.Exception` states. -/
+theorem of_abiCallOk (prog : Program)
+    (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
+    (hagree : ∀ s,
+      (∀ s1, Step Program.pureMem s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', Step prog s s' → Step Program.pureMem s s')
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec : AbiSpec} {flavor : AbiFlavor}
+    [SepNoStop ctx] [∀ rb, SepNoStop (spec.pre rb)] [∀ rb rb', SepNoStop (spec.post rb rb')]
+    (hok : AbiCallOk onExit entry ctx spec flavor) :
+    AbiCallOkProg prog hstep onExit entry ctx spec flavor :=
+  def_iff.mpr fun rb cap hsp hle =>
+    reaches_lift_prog prog hstep hagree (AbiCallOk.def_iff.mp hok rb cap hsp hle)
+
+/-- Caller `BL entry` rule under `ReachesProg` for an `AbiCallOkProg` callee. -/
+theorem step_bl {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    (hagree : ∀ s,
+      (∀ s1, Step Program.pureMem s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', Step prog s s' → Step Program.pureMem s s')
+    {onExit : ProcessOutcome → Prop} {pc entry : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {word : BitVec 32} {rb : MachineRegs} {cap : Nat}
+    {spec : AbiSpec} {flavor : AbiFlavor} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.bl (entry - pc)))
+    (hsp : rb.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor)
+    (hcont : ∀ rb', CalleeSavedPreservedFor flavor rb rb' →
+      ReachesProg prog hstep onExit (pc + 4#64)
+        (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post { rb with x30 := pc + 4#64 } rb' ∗ R)
+        post) :
+    ReachesProg prog hstep onExit pc
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre { rb with x30 := pc + 4#64 } ∗ R)
+      post := by
+  let rb1 : MachineRegs := { rb with x30 := pc + 4#64 }
+  have hbl_raw : Reaches onExit pc (codeAt pc (leBytes32 word) ∗ regsOwn rb)
+      (fun pc' => ⌜pc' = entry⌝ ∗ codeAt pc (leBytes32 word) ∗ regsOwn rb1) := by
+    have h1 := Reaches.step_pure_in_ctx (R := emp) Entails.rfl halign hdec
+      (evalPureInstr?_branch_bl pc entry rb)
+      (Reaches.refl onExit entry (codeAt pc (leBytes32 word) ∗ regsOwn rb1 ∗ emp))
+    simpa only [sepConj_emp] using h1
+  have hbl_prog := ReachesProg.frame (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)
+    (reaches_lift_prog prog hstep hagree hbl_raw)
+  have hpull :
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+        ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by
+    conv => lhs; rw [pers_dup ctx]
+    have h1 :
+        ((ctx ∗ ctx) ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) =
+        ((ctx ∗ regsOwn rb) ∗ (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by ac_rfl
+    rw [h1]
+    exact sepConj_mono_left _ (sepConj_mono_left _ hcode)
+  refine ReachesProg.bind (ReachesProg.mono_pre hpull hbl_prog) fun pc1 => ?_
+  rw [sepConj_assoc]
+  refine ReachesProg.pure_left fun hpc1 => ?_
+  subst hpc1
+  have hdrop :
+      ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+      ((ctx ∗ regsOwn rb1 ∗ StackBelow rb1.sp cap ∗ spec.pre rb1) ∗ (ctx ∗ R)) := by
+    change ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+      ((ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1) ∗ (ctx ∗ R))
+    have h1 :
+        ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+        (ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) := by
+      have : ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) =
+          (codeAt pc (leBytes32 word) ∗ (ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by ac_rfl
+      rw [this]; exact sepConj_elim_right _ _
+    refine Entails.trans h1 ?_
+    conv => lhs; rw [pers_dup ctx]
+    exact Entails.of_eq (by ac_rfl)
+  refine ReachesProg.bind (ReachesProg.mono_pre hdrop (ReachesProg.frame (ctx ∗ R) (def_iff.mp hok rb1 cap hsp hcap))) fun pc2 => ?_
+  rw [sepConj_assoc]
+  refine ReachesProg.pure_left fun hpc2 => ?_
+  subst hpc2
+  rw [sepExists_sepConj_left]
+  refine ReachesProg.exists_left fun rb' => ?_
+  have hre :
+      ((⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb1.sp cap ∗ spec.post rb1 rb') ∗ (ctx ∗ R)) =
+      (⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb1 rb' ∗ R)) := by
+    change ((⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb1 rb') ∗ (ctx ∗ R)) = _
+    ac_rfl
+  rw [hre]
+  refine ReachesProg.pure_left fun hcs => ?_
+  exact hcont rb' ((calleeSavedPreservedFor_with_x30_left flavor rb rb' (pc + 4#64)).mp hcs)
+
+/-- Caller indirect `BLR rn` rule under `ReachesProg` for an `AbiCallOkProg` callee. -/
+theorem step_blr {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    (hagree : ∀ s,
+      (∀ s1, Step Program.pureMem s s1 → ∀ msg, s1.status ≠ .Exception msg) →
+      ∀ s', Step prog s s' → Step Program.pureMem s s')
+    {onExit : ProcessOutcome → Prop} {pc target : BitVec 64}
+    {ctx R : SepProp} [SepPersistent ctx]
+    {word : BitVec 32} {rn : Reg} {rb : MachineRegs} {cap : Nat}
+    {spec : AbiSpec} {flavor : AbiFlavor} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.blr rn))
+    (htgt : rb.readReg64 rn = target)
+    (hsp : rb.sp.toNat % 16 = 0)
+    (hcap : spec.stackNeed ≤ cap)
+    (hok : AbiCallOkProg prog hstep onExit target ctx spec flavor)
+    (hcont : ∀ rb', CalleeSavedPreservedFor flavor rb rb' →
+      ReachesProg prog hstep onExit (pc + 4#64)
+        (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post { rb with x30 := pc + 4#64 } rb' ∗ R)
+        post) :
+    ReachesProg prog hstep onExit pc
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre { rb with x30 := pc + 4#64 } ∗ R)
+      post := by
+  let rb1 : MachineRegs := { rb with x30 := pc + 4#64 }
+  have hblr_raw : Reaches onExit pc (codeAt pc (leBytes32 word) ∗ regsOwn rb)
+      (fun pc' => ⌜pc' = target⌝ ∗ codeAt pc (leBytes32 word) ∗ regsOwn rb1) := by
+    have heval : evalPureInstr? pc (.blr rn) rb = some (target, rb1) := by
+      change some (rb.readReg64 rn, rb1) = _
+      rw [htgt]
+    have h1 := Reaches.step_pure_in_ctx (R := emp) Entails.rfl halign hdec heval
+      (Reaches.refl onExit target (codeAt pc (leBytes32 word) ∗ regsOwn rb1 ∗ emp))
+    simpa only [sepConj_emp] using h1
+  have hblr_prog := ReachesProg.frame (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)
+    (reaches_lift_prog prog hstep hagree hblr_raw)
+  have hpull :
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+        ((codeAt pc (leBytes32 word) ∗ regsOwn rb) ∗ (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by
+    conv => lhs; rw [pers_dup ctx]
+    have h1 :
+        ((ctx ∗ ctx) ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) =
+        ((ctx ∗ regsOwn rb) ∗ (ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by ac_rfl
+    rw [h1]
+    exact sepConj_mono_left _ (sepConj_mono_left _ hcode)
+  refine ReachesProg.bind (ReachesProg.mono_pre hpull hblr_prog) fun pc1 => ?_
+  rw [sepConj_assoc]
+  refine ReachesProg.pure_left fun hpc1 => ?_
+  subst hpc1
+  have hdrop :
+      ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+      ((ctx ∗ regsOwn rb1 ∗ StackBelow rb1.sp cap ∗ spec.pre rb1) ∗ (ctx ∗ R)) := by
+    change ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+      ((ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1) ∗ (ctx ∗ R))
+    have h1 :
+        ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) ⊢
+        (ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) := by
+      have : ((codeAt pc (leBytes32 word) ∗ regsOwn rb1) ∗ ctx ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R) =
+          (codeAt pc (leBytes32 word) ∗ (ctx ∗ regsOwn rb1 ∗ StackBelow rb.sp cap ∗ spec.pre rb1 ∗ R)) := by ac_rfl
+      rw [this]; exact sepConj_elim_right _ _
+    refine Entails.trans h1 ?_
+    conv => lhs; rw [pers_dup ctx]
+    exact Entails.of_eq (by ac_rfl)
+  refine ReachesProg.bind (ReachesProg.mono_pre hdrop (ReachesProg.frame (ctx ∗ R) (def_iff.mp hok rb1 cap hsp hcap))) fun pc2 => ?_
+  rw [sepConj_assoc]
+  refine ReachesProg.pure_left fun hpc2 => ?_
+  subst hpc2
+  rw [sepExists_sepConj_left]
+  refine ReachesProg.exists_left fun rb' => ?_
+  have hre :
+      ((⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb1.sp cap ∗ spec.post rb1 rb') ∗ (ctx ∗ R)) =
+      (⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb1 rb' ∗ R)) := by
+    change ((⌜CalleeSavedPreservedFor flavor rb1 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ spec.post rb1 rb') ∗ (ctx ∗ R)) = _
+    ac_rfl
+  rw [hre]
+  refine ReachesProg.pure_left fun hcs => ?_
+  exact hcont rb' ((calleeSavedPreservedFor_with_x30_left flavor rb rb' (pc + 4#64)).mp hcs)
+
+end AbiCallOkProg
+
 end AtomSep

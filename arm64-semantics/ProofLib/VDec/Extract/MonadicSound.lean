@@ -11,6 +11,7 @@ module
 
 public import ProofLib.VDec.Extract.Monadic
 public import ProofLib.VDec.Extract.StateSound
+public import ProofLib.VDec.Extract.MonadicSoundW
 public meta import Lean
 import ProofLib.Sep.Tactics
 
@@ -4592,156 +4593,145 @@ theorem MProgOk.tailCallIndirect_reclaim {callees : CalleeEnv} {ro : List SepReg
           (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
       exact bupd_entails_trans h1 h2
 
-/-! ## Inversion Helpers for `MProgOk` into `wpOps` -/
+/-! ## Bridge Between `MProgOk` and `MProgOkW arm64VDecWorld` -/
 
-/-- One-step non-structural obligation for `MProgOk` on a concrete `MProg` constructor. -/
-private def MProgOkStep (callees : CalleeEnv) (ro : List SepRegion)
-    (tailPost : List Val → SepProp) (tailReclaim : Option SepProp) {α : Type} :
-    MProg α → List RWRegion → SepProp → (α → List RWRegion → SepProp) → Prop
-  | .ret a, rw, P, Q =>
-      (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> Q a rw)
-  | .fail, _, _, _ => False
-  | .undef64 k, rw, P, Q =>
-      ∀ v : BitVec 64, MProgOk callees ro tailPost (k v) rw P Q tailReclaim
-  | .readMem addr w k, rw, P, Q =>
-      (∃ bs, readStateMem (sepRegionsToMem ro) rw addr w = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
-      (∃ dq bs R, bs.length = w.bytes ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
-        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
-  | .readMem16 addr k, rw, P, Q =>
-      (∃ bs, readStateMem16 (sepRegionsToMem ro) rw addr = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
-      (∃ dq bs R, bs.length = 16 ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
-        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
-  | .readMem32 addr k, rw, P, Q =>
-      (∃ bs, readStateMem32 (sepRegionsToMem ro) rw addr = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
-      (∃ dq bs R, bs.length = 32 ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
-        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
-  | .readMemN addr len k, rw, P, Q =>
-      (∃ bs, readStateMemN (sepRegionsToMem ro) rw addr len = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
-      (∃ dq bs R, bs.length = len ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
-        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
-  | .writeMem addr patch k, rw, P, Q =>
-      ∃ rw', writeRWRegions rw addr patch = some rw' ∧
-        MProgOk callees ro tailPost k rw' P Q tailReclaim
-  | .readAtomic addr w k, rw, P, Q =>
-      ∃ bs, w.isAligned addr = true ∧
-        readStateMem (sepRegionsToMem ro) rw addr w = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim
-  | .writeAtomic addr w patch k, rw, P, Q =>
-      ∃ rw', w.isAligned addr = true ∧ patch.length = w.bytes ∧
-        writeRWRegions rw addr patch = some rw' ∧
-        MProgOk callees ro tailPost k rw' P Q tailReclaim
-  | .atomicRmwOp op w addr val k, rw, P, Q =>
-      ∃ oldBs rw', w.isAligned addr = true ∧
-        readRWRegions rw addr w = .hit oldBs ∧
-        writeRWRegions rw addr (encodeAtomicRmwBytes op w oldBs (.i64 val)) = some rw' ∧
-        MProgOk callees ro tailPost (k oldBs) rw' P Q tailReclaim
-  | .casOp w addr cmp newVal k, rw, P, Q =>
-      ∃ oldBs rw', w.isAligned addr = true ∧
-        readRWRegions rw addr w = .hit oldBs ∧
-        writeRWRegions rw addr (encodeCasBytes w oldBs (.i64 cmp) (.i64 newVal)) = some rw' ∧
-        MProgOk callees ro tailPost (k oldBs) rw' P Q tailReclaim
-  | .stxrOp w addr patch k, rw, P, Q =>
-      ∃ fuel oldBs rw' R, w.isAligned addr = true ∧ patch.length = w.bytes ∧
-        readRWRegions rw addr w = .hit oldBs ∧
-        writeRWRegions rw addr patch = some rw' ∧
-        (P ⊢ exclFuel fuel ∗ R) ∧
-        MProgOk callees ro tailPost (k 0#32) rw' (exclFuel fuel ∗ R) Q tailReclaim ∧
-        (0 < fuel → MProgOk callees ro tailPost (k 1#32) rw (exclFuel (fuel - 1) ∗ R) Q tailReclaim)
-  | .call sym args rc k, rw, P, Q =>
-      ∃ (spec : IRCallSpec) (R : SepProp) (rwOf : List Val → List RWRegion)
-        (pOf : List Val → SepProp),
-        callees.hasCall sym spec ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
-  | .callIndirect target args rc k, rw, P, Q =>
-      ∃ (spec : IRCallSpec) (R : SepProp) (rwOf : List Val → List RWRegion)
-        (pOf : List Val → SepProp),
-        callees.hasCallAddr target spec ∧
-        spec.isSret = false ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
-  | .callIndirectSret target args rc k, rw, P, Q =>
-      ∃ (spec : IRCallSpec) (R : SepProp) (rwOf : List Val → List RWRegion)
-        (pOf : List Val → SepProp),
-        callees.hasCallAddr target spec ∧
-        spec.isSret = true ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) ∧
-        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-          MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
-  | .tailCall sym args, rw, P, _ =>
-      ∃ spec R, callees.hasCall sym spec ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim) ∧
-        (∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv)
-  | .tailCallIndirect target args, rw, P, _ =>
-      ∃ spec R, callees.hasCallAddr target spec ∧
-        spec.isSret = false ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim) ∧
-        (∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv)
-  | .callNoRet sym args, rw, P, _ =>
-      ∃ spec R, callees.hasCall sym spec ∧
-        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
-        (∀ rv : List Val, spec.post args rv ⊢ ⌜False⌝)
+theorem tailPreWithW_arm64_eq (pre R : SepProp) (reclaim : Option SepProp) :
+    tailPreWithW arm64VDecWorld pre R reclaim = tailPreWith pre R reclaim := by
+  cases reclaim <;> rfl
 
-/-- Lift structural rules (`bupd`, `pure_left`, `exists_left`) of `MProgOk` into `wpOps`,
-    exposing the first non-structural constructor on `p` via `MProgOkStep`. -/
-private theorem mprogOk_lift_wpOps
-    {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {ro : List SepRegion} {tailPost : List Val → SepProp}
-    {tailReclaim : Option SepProp}
+theorem allocaTailReclaimW_arm64_eq (ab : AllocaId → BitVec 64) (allocas : List Nat) :
+    allocaTailReclaimW arm64VDecWorld ab allocas = allocaTailReclaim ab allocas := by
+  cases allocas with
+  | nil => rfl
+  | cons sz rest =>
+      simp only [allocaTailReclaimW, allocaTailReclaim, allocasUninitW_arm64_eq]; rfl
+
+/-- Lift an ARM64 `MProgOk` derivation to `MProgOkW arm64VDecWorld`. -/
+theorem mprogOk_toW {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
     {α : Type} {p : MProg α} {rw : List RWRegion} {P : SepProp}
     {Q : α → List RWRegion → SepProp}
-    {ops : List Op} {env : List Val} {kWp : List Val → SepProp → Prop}
-    (hok : MProgOk callees ro tailPost p rw P Q tailReclaim)
-    (hstep : ∀ rw' P',
-      MProgOkStep callees ro tailPost tailReclaim p rw' P' Q →
-      wpOps callees ab ops env (rwRegionsOwn rw' ∗ regionsOwn ro ∗ P') kWp) :
-    wpOps callees ab ops env (rwRegionsOwn rw ∗ regionsOwn ro ∗ P) kWp := by
+    (hok : MProgOk callees ro tailPost p rw P Q tailReclaim) :
+    MProgOkW arm64VDecWorld callees.toW ro tailPost p rw P Q tailReclaim := by
   induction hok with
-  | ret h => exact hstep _ _ h
-  | undef64 hk => exact hstep _ _ hk
-  | readMem hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
-  | readMemPtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
-  | readMem16 hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
-  | readMem16PtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
-  | readMem32 hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
-  | readMem32PtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
-  | readMemN hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
-  | readMemNPtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
-  | writeMem hw hk => exact hstep _ _ ⟨_, hw, hk⟩
-  | readAtomic hal hr hk => exact hstep _ _ ⟨_, hal, hr, hk⟩
-  | writeAtomic hal hlen hw hk => exact hstep _ _ ⟨_, hal, hlen, hw, hk⟩
-  | atomicRmwOp hal hr hw hk => exact hstep _ _ ⟨_, _, hal, hr, hw, hk⟩
-  | casOp hal hr hw hk => exact hstep _ _ ⟨_, _, hal, hr, hw, hk⟩
-  | stxrOp hal hlen hr hw hfuel hkS hkF =>
-      exact hstep _ _ ⟨_, _, _, _, hal, hlen, hr, hw, hfuel, hkS, hkF⟩
-  | call hc hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hp, hpost, hn⟩
-  | callIndirect hc hsret hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hsret, hp, hpost, hn⟩
-  | callIndirectSret hc hsret hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hsret, hp, hpost, hn⟩
-  | tailCall hc hp hr => exact hstep _ _ ⟨_, _, hc, hp, hr⟩
-  | tailCallIndirect hc hsret hp hr => exact hstep _ _ ⟨_, _, hc, hsret, hp, hr⟩
-  | callNoRet hc hp hf => exact hstep _ _ ⟨_, _, hc, hp, hf⟩
-  | bupd hupd _ ih => exact wpOps_bupd hupd (ih hstep)
-  | pure_left _ ih =>
-      rw [← sepConj_assoc, sepConj_comm (rwRegionsOwn _ ∗ regionsOwn ro), sepConj_assoc]
-      exact wpOps_pure_left fun hφ => wpOps.conseq (by sep_perm) (ih hφ hstep)
-  | exists_left _ ih =>
-      rw [← sepConj_assoc, sepExists_sepConj_right]
-      exact wpOps_exists_left fun x => wpOps.conseq (by sep_perm) (ih x hstep)
-  | materialize_uninit addr len _ ih =>
-      refine wpOps_materialize_uninit_pre addr len (by sep_perm) fun bs hbs => ?_
-      exact wpOps.conseq (by sep_perm) (ih bs hbs hstep)
+  | ret h =>
+      refine .ret ?_
+      rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+  | undef64 _ ih => exact .undef64 ih
+  | readMem hr _ ih => exact .readMem hr ih
+  | readMemPtsTo hlen hpre _ ih => exact .readMemPtsTo hlen hpre ih
+  | readMem16 hr _ ih => exact .readMem16 hr ih
+  | readMem16PtsTo hlen hpre _ ih => exact .readMem16PtsTo hlen hpre ih
+  | readMem32 hr _ ih => exact .readMem32 hr ih
+  | readMem32PtsTo hlen hpre _ ih => exact .readMem32PtsTo hlen hpre ih
+  | readMemN hr _ ih => exact .readMemN hr ih
+  | readMemNPtsTo hlen hpre _ ih => exact .readMemNPtsTo hlen hpre ih
+  | writeMem hw _ ih => exact .writeMem hw ih
+  | readAtomic hal hr _ ih => exact .readAtomic hal hr ih
+  | writeAtomic hal hlen hw _ ih => exact .writeAtomic hal hlen hw ih
+  | atomicRmwOp hal hr hw _ ih => exact .atomicRmwOp hal hr hw ih
+  | casOp hal hr hw _ ih => exact .casOp hal hr hw ih
+  | stxrOp hal hlen hr hw hfuel _ _ ihS ihF => exact .stxrOp hal hlen hr hw hfuel ihS ihF
+  | call hc hpre hpost _ ih =>
+      refine .call (spec := IRCallSpec.toW _) hc
+        (by rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]; exact hpre)
+        (fun rv hlen hall => by
+          rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+          exact hpost rv hlen hall)
+        ih
+  | callIndirect hc hsret hpre hpost _ ih =>
+      refine .callIndirect (spec := IRCallSpec.toW _) hc hsret
+        (by rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]; exact hpre)
+        (fun rv hlen hall => by
+          rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+          exact hpost rv hlen hall)
+        ih
+  | callIndirectSret hc hsret hpre hpost _ ih =>
+      refine .callIndirectSret (spec := IRCallSpec.toW _) hc hsret
+        (by rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]; exact hpre)
+        (fun rv hlen hall => by
+          rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+          exact hpost rv hlen hall)
+        ih
+  | tailCall hc hpre hret =>
+      refine .tailCall (spec := IRCallSpec.toW _) hc ?_ hret
+      rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq, tailPreWithW_arm64_eq]
+  | tailCallIndirect hc hsret hpre hret =>
+      refine .tailCallIndirect (spec := IRCallSpec.toW _) hc hsret ?_ hret
+      rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq, tailPreWithW_arm64_eq]
+  | callNoRet hc hpre hfalse =>
+      refine .callNoRet (spec := IRCallSpec.toW _) hc
+        (by rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]; exact hpre) hfalse
+  | bupd hupd _ ih =>
+      refine .bupd ?_ ih
+      rwa [rwRegionsOwnW_arm64_eq, rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+  | pure_left _ ih => exact .pure_left ih
+  | exists_left _ ih => exact .exists_left ih
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
+
+private theorem mprogOk_ofW_aux {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → arm64VDecWorld.Prop_} {tailReclaim : Option arm64VDecWorld.Prop_}
+    {α : Type} {p : MProg α} {rw : List RWRegion} {P : arm64VDecWorld.Prop_}
+    {Q : α → List RWRegion → arm64VDecWorld.Prop_}
+    (hok : MProgOkW arm64VDecWorld callees.toW ro tailPost p rw P Q tailReclaim) :
+    MProgOk callees ro tailPost p rw P Q tailReclaim := by
+  induction hok with
+  | ret h =>
+      refine .ret ?_
+      rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at h
+  | undef64 _ ih => exact .undef64 ih
+  | readMem hr _ ih => exact .readMem hr ih
+  | readMemPtsTo hlen hpre _ ih => exact .readMemPtsTo hlen hpre ih
+  | readMem16 hr _ ih => exact .readMem16 hr ih
+  | readMem16PtsTo hlen hpre _ ih => exact .readMem16PtsTo hlen hpre ih
+  | readMem32 hr _ ih => exact .readMem32 hr ih
+  | readMem32PtsTo hlen hpre _ ih => exact .readMem32PtsTo hlen hpre ih
+  | readMemN hr _ ih => exact .readMemN hr ih
+  | readMemNPtsTo hlen hpre _ ih => exact .readMemNPtsTo hlen hpre ih
+  | writeMem hw _ ih => exact .writeMem hw ih
+  | readAtomic hal hr _ ih => exact .readAtomic hal hr ih
+  | writeAtomic hal hlen hw _ ih => exact .writeAtomic hal hlen hw ih
+  | atomicRmwOp hal hr hw _ ih => exact .atomicRmwOp hal hr hw ih
+  | casOp hal hr hw _ ih => exact .casOp hal hr hw ih
+  | stxrOp hal hlen hr hw hfuel _ _ ihS ihF => exact .stxrOp hal hlen hr hw hfuel ihS ihF
+  | call hc hpre hpost _ ih =>
+      refine .call (spec := IRCallSpecW.ofW _) hc
+        (by rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre)
+        (fun rv hlen hall => by
+          have hp := hpost rv hlen hall
+          rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hp)
+        ih
+  | callIndirect hc hsret hpre hpost _ ih =>
+      refine .callIndirect (spec := IRCallSpecW.ofW _) hc
+        (by rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre)
+        (fun rv hlen hall => by
+          have hp := hpost rv hlen hall
+          rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hp)
+        ih hsret
+  | callIndirectSret hc hsret hpre hpost _ ih =>
+      refine .callIndirectSret (spec := IRCallSpecW.ofW _) hc
+        (by rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre)
+        (fun rv hlen hall => by
+          have hp := hpost rv hlen hall
+          rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hp)
+        ih hsret
+  | tailCall hc hpre hret =>
+      refine .tailCall (spec := IRCallSpecW.ofW _) hc ?_ hret
+      rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre
+      cases tailReclaim <;> exact hpre
+  | tailCallIndirect hc hsret hpre hret =>
+      refine .tailCallIndirect (spec := IRCallSpecW.ofW _) hc ?_ hret hsret
+      rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre
+      cases tailReclaim <;> exact hpre
+  | callNoRet hc hpre hfalse =>
+      refine .callNoRet (spec := IRCallSpecW.ofW _) hc
+        (by rwa [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hpre) hfalse
+  | bupd hupd _ ih =>
+      refine .bupd ?_ ih
+      rwa [rwRegionsOwnW_arm64_eq, rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq] at hupd
+  | pure_left _ ih => exact .pure_left ih
+  | exists_left _ ih => exact .exists_left ih
+  | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
 
 /-! ## Once-and-for-All Soundness of `evalMonadicOps` and `evalMonadicFuel` -/
 
@@ -4763,382 +4753,11 @@ theorem evalMonadicOps_sound
       MProgOk callees ro tailPost (k env') rw' P' Q tailReclaim →
       wpOps callees ab [] env' (rwRegionsOwn rw' ∗ regionsOwn ro ∗ P') kWp) :
     wpOps callees ab ops env (rwRegionsOwn rw ∗ regionsOwn ro ∗ P) kWp := by
-  induction ops generalizing env rw P with
-  | nil =>
-      exact hcont env rw P hok
-  | cons op rest ih =>
-      cases op with
-      | pure pop argIdxs =>
-          exact wpOps_pure_intro (ih hok)
-      | undef64 =>
-          simp only [evalMonadicOps, MProg.undef64_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hnext => ?_
-          exact wpOps_undef64_intro fun v => ih (hnext v)
-      | load w signed out64 addrIdx =>
-          simp only [evalMonadicOps, MProg.readMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMem_sound hr
-            refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · refine wpOps_step ⟨dq, bs, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R, hlen, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) (by sep_perm)
-            · exact wpOps.conseq (by sep_perm) (ih hnext)
-      | loadPair64 addrIdx =>
-          simp only [evalMonadicOps, MProg.readMem16_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen1, hlen2, hsplit, hunsplit⟩ := readStateMem16_sound hr
-            refine wpOps_step ⟨dq, bs.take 8, bs.drop 8, Rmem ∗ P', hlen1, hlen2, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · have hlen1 : (bs.take 8).length = 8 := by simp [hlen]
-            have hlen2 : (bs.drop 8).length = 8 := by simp [hlen]
-            have hjoin : ptsTo (envGet env addrIdx).as64 dq bs =
-                (ptsTo (envGet env addrIdx).as64 dq (bs.take 8) ∗
-                  ptsTo ((envGet env addrIdx).as64 + 8#64) dq (bs.drop 8)) := by
-              have h := ptsTo_append (addr := (envGet env addrIdx).as64) (dq := dq)
-                (bs1 := bs.take 8) (bs2 := bs.drop 8) (by simp [hlen1, hlen2])
-              simpa [List.take_append_drop, hlen1] using h
-            refine wpOps_step ⟨dq, bs.take 8, bs.drop 8, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R,
-              hlen1, hlen2, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre))
-                (by rw [hjoin]; sep_perm)
-            · exact wpOps.conseq (by rw [hjoin]; sep_perm) (ih hnext)
-      | loadD addrIdx =>
-          simp only [evalMonadicOps, MProg.readMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMem_sound hr
-            refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · refine wpOps_step ⟨dq, bs, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R, hlen, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) (by sep_perm)
-            · exact wpOps.conseq (by sep_perm) (ih hnext)
-      | loadQ addrIdx =>
-          simp only [evalMonadicOps, MProg.readMem16_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMem16_sound_contiguous hr
-            refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · refine wpOps_step ⟨dq, bs, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R, hlen, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) (by sep_perm)
-            · exact wpOps.conseq (by sep_perm) (ih hnext)
-      | loadPairQ addrIdx =>
-          simp only [evalMonadicOps, MProg.readMem32_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen1, hlen2, hsplit, hunsplit⟩ := readStateMem32_sound hr
-            refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, Rmem ∗ P', hlen1, hlen2, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · have hlen1 : (bs.take 16).length = 16 := by simp [hlen]
-            have hlen2 : (bs.drop 16).length = 16 := by simp [hlen]
-            have hjoin : ptsTo (envGet env addrIdx).as64 dq bs =
-                (ptsTo (envGet env addrIdx).as64 dq (bs.take 16) ∗
-                  ptsTo ((envGet env addrIdx).as64 + 16#64) dq (bs.drop 16)) := by
-              have h := ptsTo_append (addr := (envGet env addrIdx).as64) (dq := dq)
-                (bs1 := bs.take 16) (bs2 := bs.drop 16) (by simp [hlen1, hlen2])
-              simpa [List.take_append_drop, hlen1] using h
-            refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R,
-              hlen1, hlen2, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre))
-                (by rw [hjoin]; sep_perm)
-            · exact wpOps.conseq (by rw [hjoin]; sep_perm) (ih hnext)
-      | loadVecN q n addrIdx =>
-          simp only [evalMonadicOps, MProg.readMemN_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
-          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
-          · obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMemN_sound hr
-            refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-            · exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-            · refine wpOps.conseq ?_ (ih hnext)
-              exact Entails.trans (by sep_perm)
-                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-          · refine wpOps_step ⟨dq, bs, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R, hlen, ?_, ?_⟩
-            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) (by sep_perm)
-            · exact wpOps.conseq (by sep_perm) (ih hnext)
-      | store w addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          rw [encodeStoreVal_length] at hsplit
-          refine wpOps_bupd
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))) ?_
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', Or.inl Entails.rfl, ?_⟩
-          refine wpOps.conseq ?_ (ih hnext)
-          exact Entails.trans (by sep_perm)
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))
-      | storePair64 addrIdx val1Idx val2Idx =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          have hlen16 : (Arm64.leBytes64 (envGet env val1Idx).as64 ++
-              Arm64.leBytes64 (envGet env val2Idx).as64).length = 16 := rfl
-          rw [hlen16] at hsplit
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
-          · refine wpOps.conseq ?_ (ih hnext)
-            have happ := ptsTo_append
-              (addr := (envGet env addrIdx).as64) (dq := .full)
-              (bs1 := Arm64.leBytes64 (envGet env val1Idx).as64)
-              (bs2 := Arm64.leBytes64 (envGet env val2Idx).as64)
-              (by rw [leBytes64_length, leBytes64_length]; omega)
-            have h8 : (Arm64.leBytes64 (envGet env val1Idx).as64).length = 8 := rfl
-            rw [h8] at happ
-            have hjoin : ptsTo (envGet env addrIdx).as64 .full
-                (Arm64.leBytes64 (envGet env val1Idx).as64) ∗
-              ptsTo ((envGet env addrIdx).as64 + 8#64) .full
-                (Arm64.leBytes64 (envGet env val2Idx).as64) ⊢
-              ptsTo (envGet env addrIdx).as64 .full
-                (Arm64.leBytes64 (envGet env val1Idx).as64 ++
-                 Arm64.leBytes64 (envGet env val2Idx).as64) :=
-              Entails.of_eq happ.symm
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (Rmem ∗ regionsOwn ro ∗ P') hjoin)
-                (Entails.trans (by sep_perm)
-                  (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))))
-      | storeD addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          rw [leBytes64_length] at hsplit
-          refine wpOps_bupd
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))) ?_
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', Or.inl Entails.rfl, ?_⟩
-          refine wpOps.conseq ?_ (ih hnext)
-          exact Entails.trans (by sep_perm)
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))
-      | storeQ addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          rw [leBytes128_length] at hsplit
-          refine wpOps_bupd
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))) ?_
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', Or.inl Entails.rfl, ?_⟩
-          refine wpOps.conseq ?_ (ih hnext)
-          exact Entails.trans (by sep_perm)
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))
-      | storePairQ addrIdx val1Idx val2Idx =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          have hlen32 : (Arm64.leBytes128 (envGet env val1Idx).as128 ++
-              Arm64.leBytes128 (envGet env val2Idx).as128).length = 32 := rfl
-          rw [hlen32] at hsplit
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
-          · refine wpOps.conseq ?_ (ih hnext)
-            have happ := ptsTo_append
-              (addr := (envGet env addrIdx).as64) (dq := .full)
-              (bs1 := Arm64.leBytes128 (envGet env val1Idx).as128)
-              (bs2 := Arm64.leBytes128 (envGet env val2Idx).as128)
-              (by rw [leBytes128_length, leBytes128_length]; omega)
-            have h16 : (Arm64.leBytes128 (envGet env val1Idx).as128).length = 16 := rfl
-            rw [h16] at happ
-            have hjoin : ptsTo (envGet env addrIdx).as64 .full
-                (Arm64.leBytes128 (envGet env val1Idx).as128) ∗
-              ptsTo ((envGet env addrIdx).as64 + 16#64) .full
-                (Arm64.leBytes128 (envGet env val2Idx).as128) ⊢
-              ptsTo (envGet env addrIdx).as64 .full
-                (Arm64.leBytes128 (envGet env val1Idx).as128 ++
-                 Arm64.leBytes128 (envGet env val2Idx).as128) :=
-              Entails.of_eq happ.symm
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (Rmem ∗ regionsOwn ro ∗ P') hjoin)
-                (Entails.trans (by sep_perm)
-                  (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))))
-      | storeVecN q addrIdx valIdxs =>
-          simp only [evalMonadicOps, MProg.writeMem_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          have hlenV : (encodeVecN q (envGetList env valIdxs)).length =
-              valIdxs.length * (if q then 16 else 8) := by
-            rw [length_encodeVecN]
-            have hglen : ∀ ls : List Nat, (envGetList env ls).length = ls.length := by
-              intro ls; induction ls with
-              | nil => rfl
-              | cons _ _ ihl => simp [envGetList, ihl]
-            rw [hglen]
-          rw [hlenV] at hsplit
-          refine wpOps_bupd
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))) ?_
-          refine wpOps_step ⟨Rmem ∗ regionsOwn ro ∗ P', Or.inl Entails.rfl, ?_⟩
-          refine wpOps.conseq ?_ (ih hnext)
-          exact Entails.trans (by sep_perm)
-            (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))
-      | loadAtomic w out64 addrIdx =>
-          simp only [evalMonadicOps, MProg.readAtomic_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' ⟨bs, hal, hr, hnext⟩ => ?_
-          obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMem_sound hr
-          refine wpOps_step ⟨hal, dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-          · exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
-      | storeAtomic w addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.writeAtomic_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hal, hlen, hw, hnext⟩ => ?_
-          obtain ⟨Rmem, hsplit, hrecomb⟩ := writeRWRegions_sound hw
-          rw [hlen] at hsplit
-          refine wpOps_step ⟨hal, Rmem ∗ regionsOwn ro ∗ P', ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit)
-              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hrecomb) (by sep_perm))
-      | atomicRmw op w out64 addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.atomicRmwOp_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨oldBs, rw2, hal, hr, hw, hnext⟩ => ?_
-          rw [encodeAtomicRmwBytes_i64_as64] at hw
-          obtain ⟨Rmem, hlenOld, hsplit, _, hupd⟩ :=
-            readWriteRWRegions_sound hr (encodeAtomicRmwBytes_length op w oldBs _) hw
-          refine wpOps_step ⟨hal, oldBs, Rmem ∗ regionsOwn ro ∗ P', hlenOld, ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit) (by sep_perm)
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hupd) (by sep_perm))
-      | cas w out64 addrIdx cmpIdx newValIdx =>
-          simp only [evalMonadicOps, MProg.casOp_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw1 P' ⟨oldBs, rw2, hal, hr, hw, hnext⟩ => ?_
-          rw [encodeCasBytes_i64_as64] at hw
-          obtain ⟨_, hlenOld0, _, _⟩ := readRWRegions_sound hr
-          obtain ⟨Rmem, hlenOld, hsplit, _, hupd⟩ :=
-            readWriteRWRegions_sound hr (encodeCasBytes_length hlenOld0 _ _) hw
-          refine wpOps_step ⟨hal, oldBs, Rmem ∗ regionsOwn ro ∗ P', hlenOld, ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hsplit) (by sep_perm)
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ P') hupd) (by sep_perm))
-      | stxr w addrIdx valIdx =>
-          simp only [evalMonadicOps, MProg.stxrOp_bind] at hok
-          refine mprogOk_lift_wpOps hok
-            fun rw1 P' ⟨fuel, oldBs, rw2, R, hal, hlen, hr, hw, hfuel, hnextS, hnextF⟩ => ?_
-          obtain ⟨Rmem, hlenOld, hsplit, hrest, hupd⟩ :=
-            readWriteRWRegions_sound hr hlen hw
-          refine wpOps_step ⟨hal, fuel, oldBs, Rmem ∗ regionsOwn ro ∗ R, hlenOld, ?_, ?_, ?_⟩
-          · exact Entails.trans (sepConj_mono hsplit (sepConj_mono_right (regionsOwn ro) hfuel))
-              (by sep_perm)
-          · refine wpOps.conseq ?_ (ih hnextS)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ exclFuel fuel ∗ R) hupd)
-                (by sep_perm))
-          · intro hpos
-            refine wpOps.conseq ?_ (ih (hnextF hpos))
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ exclFuel (fuel - 1) ∗ R) hrest)
-                (by sep_perm))
-      | call sym argIdxs retCount vretCount =>
-          cases vretCount with
-          | zero =>
-              simp only [evalMonadicOps, MProg.call_bind] at hok
-              refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hpre, hpost, hnext⟩ => ?_
-              refine wpOps_bupd hpre ?_
-              refine wpOps_call hc Entails.rfl ?_
-              intro retVals hlen hvals
-              exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
-          | succ _ =>
-              simp only [evalMonadicOps, MProg.fail_bind] at hok
-              exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
-      | callIndirect targetIdx argIdxs retCount isSret vargCount vretCount =>
-          cases vargCount with
-          | zero =>
-              cases vretCount with
-              | zero =>
-                  cases isSret with
-                  | false =>
-                      simp only [evalMonadicOps, MProg.callIndirect_bind] at hok
-                      refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hsret, hpre, hpost, hnext⟩ => ?_
-                      refine wpOps_bupd hpre ?_
-                      refine wpOps_step ⟨spec, R, hc, hsret, Entails.rfl, ?_⟩
-                      intro retVals hlen hvals
-                      exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
-                  | true =>
-                      simp only [evalMonadicOps, MProg.callIndirectSret_bind] at hok
-                      refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hsret, hpre, hpost, hnext⟩ => ?_
-                      refine wpOps_bupd hpre ?_
-                      refine wpOps_step ⟨spec, R, hc, hsret, Entails.rfl, ?_⟩
-                      intro retVals hlen hvals
-                      exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
-              | succ _ =>
-                  simp only [evalMonadicOps, MProg.fail_bind] at hok
-                  exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
-          | succ _ =>
-              simp only [evalMonadicOps, MProg.fail_bind] at hok
-              exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
-
-/-- Lift structural rules of `MProgOk` directly into `IRReaches` (used for `.fail` / `.none`
-    branches in `evalMonadicFuel_sound`). -/
-private theorem mprogOk_fail_irReaches
-    {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
-    {ro : List SepRegion} {tailPost post irTailPost : List Val → SepProp}
-    {tailReclaim : Option SepProp}
-    {α : Type} {bid : BlockId} {args : List Val}
-    {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
-    (hok : MProgOk callees ro tailPost (.fail : MProg α) rw P Q tailReclaim) :
-    IRReaches fn callees ab post bid args (rwRegionsOwn rw ∗ regionsOwn ro ∗ P) irTailPost := by
-  generalize hp : (MProg.fail : MProg α) = p at hok
-  induction hok with
-  | ret _ => cases hp
-  | undef64 _ => cases hp
-  | readMem _ _ => cases hp
-  | readMemPtsTo _ _ _ => cases hp
-  | readMem16 _ _ => cases hp
-  | readMem16PtsTo _ _ _ => cases hp
-  | readMem32 _ _ => cases hp
-  | readMem32PtsTo _ _ _ => cases hp
-  | readMemN _ _ => cases hp
-  | readMemNPtsTo _ _ _ => cases hp
-  | writeMem _ _ => cases hp
-  | readAtomic _ _ _ => cases hp
-  | writeAtomic _ _ _ _ => cases hp
-  | atomicRmwOp _ _ _ _ => cases hp
-  | casOp _ _ _ _ => cases hp
-  | stxrOp _ _ _ _ _ _ _ => cases hp
-  | call _ _ _ _ => cases hp
-  | callIndirect _ _ _ _ _ => cases hp
-  | callIndirectSret _ _ _ _ _ => cases hp
-  | tailCall _ _ _ => cases hp
-  | tailCallIndirect _ _ _ _ => cases hp
-  | callNoRet _ _ _ => cases hp
-  | bupd hupd _ ih => exact .bupd hupd (ih hp)
-  | pure_left _ ih =>
-      rw [← sepConj_assoc, sepConj_comm (rwRegionsOwn _ ∗ regionsOwn ro), sepConj_assoc]
-      exact .pure_left fun hφ => .conseq (by sep_perm) (ih hφ hp)
-  | exists_left _ ih =>
-      rw [← sepConj_assoc, sepExists_sepConj_right]
-      exact .exists_left fun x => .conseq (by sep_perm) (ih x hp)
-  | materialize_uninit addr len _ ih =>
-      refine IRReaches.materialize_uninit_pre addr len (by sep_perm) fun bs hbs => ?_
-      exact .conseq (by sep_perm) (ih bs hbs hp)
+  rw [← rwRegionsOwnW_arm64_eq, ← regionsOwnW_arm64_eq]
+  refine wpOps_of_W (evalMonadicOps_soundW (W := arm64VDecWorld) (callees := callees.toW)
+    (mprogOk_toW hok) fun env' rw' P' hkW => ?_)
+  rw [rwRegionsOwnW_arm64_eq, regionsOwnW_arm64_eq]
+  exact wpOpsW_of_wpOps (hcont env' rw' P' (mprogOk_ofW_aux hkW))
 
 /-- General once-and-for-all soundness of `evalMonadicFuel` into `VDec.IR.IRReaches` with an
     independent `irTailPost` postcondition for tail calls when `fn.allocas` is non-empty.
@@ -5158,90 +4777,11 @@ theorem evalMonadicFuel_sound_tail
       | [] => post rv
       | _ :: _ => irTailPost rv) :
     IRReaches fn callees ab post bid args (rwRegionsOwn rw ∗ regionsOwn ro ∗ P) irTailPost := by
-  induction fuel generalizing bid args rw P with
-  | zero =>
-      exact mprogOk_fail_irReaches hok
-  | succ fuel ih =>
-      rw [evalMonadicFuel_succ] at hok
-      cases hblk : fn.blocks[bid]? with
-      | none =>
-          simp only [hblk] at hok
-          exact mprogOk_fail_irReaches hok
-      | some blk =>
-          simp only [hblk] at hok
-          refine IRReachesCore.step_block hblk ?_ (fun _ _ _ h => h)
-          refine evalMonadicOps_sound hok fun env' rw' P' hkTerm => ?_
-          cases hterm : blk.term with
-          | ret vs =>
-              simp only [hterm] at hkTerm
-              refine mprogOk_lift_wpOps hkTerm fun rw1 P1 hret => ?_
-              exact wpOps_nil_intro (bupd_entails_trans hret (hpost _ _))
-          | jump tgt jargs =>
-              simp only [hterm] at hkTerm
-              exact wpOps_nil_intro (ih hkTerm)
-          | condBr c tTgt tArgs fTgt fArgs =>
-              simp only [hterm] at hkTerm
-              refine wpOps_nil_intro ⟨fun ht => ?_, fun hf => ?_⟩
-              · simp only [ht, ↓reduceIte] at hkTerm
-                exact ih hkTerm
-              · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hkTerm
-                exact ih hkTerm
-          | switch scrut cases =>
-              simp only [hterm] at hkTerm
-              cases hsw : lookupSwitch (envGet env' scrut).as64 cases with
-              | none =>
-                  simp only [hsw] at hkTerm
-                  exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
-              | some arm =>
-                  rcases arm with ⟨tgt, jargs⟩
-                  simp only [hsw] at hkTerm
-                  exact wpOps_nil_intro (wpSwitch_of_lookupSwitch hsw (ih hkTerm))
-          | tailCall sym argIdxs =>
-              simp only [hterm] at hkTerm
-              refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hpre, hret⟩ => ?_
-              refine wpOps_bupd hpre (wpOps_nil_intro ?_)
-              simp only [wpTerm]
-              cases hall : fn.allocas with
-              | nil =>
-                  simp only [tailPreWith]
-                  exact ⟨spec, R, callees.hasCall_to_tail _ _ hc, Entails.rfl, fun rv =>
-                    Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-              | cons sz rest =>
-                  simp only [tailPreWith]
-                  exact ⟨spec, R, callees.hasCall_to_tail _ _ hc, Entails.rfl, fun rv =>
-                    Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-          | tailCallIndirect tgt argIdxs vargCount vretCount =>
-              cases vargCount with
-              | zero =>
-                  cases vretCount with
-                  | zero =>
-                      simp only [hterm] at hkTerm
-                      refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hsret, hpre, hret⟩ => ?_
-                      refine wpOps_bupd hpre (wpOps_nil_intro ?_)
-                      simp only [wpTerm]
-                      cases hall : fn.allocas with
-                      | nil =>
-                          simp only [tailPreWith]
-                          exact ⟨spec, R, hc, hsret, Entails.rfl, fun rv =>
-                            Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-                      | cons sz rest =>
-                          simp only [tailPreWith]
-                          exact ⟨spec, R, hc, hsret, Entails.rfl, fun rv =>
-                            Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-                  | succ _ =>
-                      simp only [hterm] at hkTerm
-                      exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
-              | succ _ =>
-                  simp only [hterm] at hkTerm
-                  exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
-          | callNoRet sym argIdxs =>
-              simp only [hterm] at hkTerm
-              refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hpre, hfalse⟩ => ?_
-              refine wpOps_bupd hpre (wpOps_nil_intro ?_)
-              exact ⟨spec, R, hc, Entails.rfl, hfalse⟩
-          | unreachable =>
-              simp only [hterm] at hkTerm
-              exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
+  rw [← rwRegionsOwnW_arm64_eq, ← regionsOwnW_arm64_eq]
+  have hokW := mprogOk_toW hok
+  rw [← allocaTailReclaimW_arm64_eq] at hokW
+  exact irReaches_of_W (evalMonadicFuel_sound_tailW (W := arm64VDecWorld) (callees := callees.toW)
+    hokW hpost htail)
 
 /-- Once-and-for-all soundness of `evalMonadicFuel` into `VDec.IR.IRReaches`.
     When `fn.allocas = []`, `tailPost` weakens into `post` and the result is

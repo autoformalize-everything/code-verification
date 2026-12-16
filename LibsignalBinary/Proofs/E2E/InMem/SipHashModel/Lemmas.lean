@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.UntrustedSpecs.E2E.SipHashDefs
 public import LibsignalBinary.Proofs.E2E.InMem.SipHashModel.Model -- proof-setup: allow-public-import
 
 /-!
@@ -120,12 +121,6 @@ def finishWord (s : State) (b : UInt64) : UInt64 :=
   s3.v0 ^^^ s3.v1 ^^^ s3.v2 ^^^ s3.v3
 
 /-! ## Party Constants and Symbolic-Key Unrollings -/
-
-/-- UTF-8 bytes of Alice's 36-byte UUID service identifier. -/
-@[expose] def aliceName : List UInt8 := asciiBytes "8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b"
-
-/-- UTF-8 bytes of Bob's 36-byte UUID service identifier. -/
-@[expose] def bobName : List UInt8 := asciiBytes "5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6"
 
 theorem aliceName_length : aliceName.length = 36 := rfl
 theorem bobName_length : bobName.length = 36 := rfl

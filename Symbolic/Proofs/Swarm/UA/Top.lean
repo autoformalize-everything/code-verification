@@ -10,20 +10,8 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.UA.Defs
-import Symbolic.Proofs.Swarm.Coinsplit.Lift.L01InitClearLeak
-import Symbolic.Proofs.Swarm.Coinsplit.Lift.L02GoodExit0Cut
-import Symbolic.Proofs.Swarm.UA.Assembly
-import Symbolic.Proofs.Swarm.UA.InitW
-import Symbolic.Proofs.Swarm.UA.Leak
-import Symbolic.Proofs.Swarm.UA.SlotInit
-import Symbolic.Proofs.Swarm.UA.SlotRecvW
-import Symbolic.Proofs.Swarm.UA.SlotRpkNO
-import Symbolic.Proofs.Swarm.UA.SlotRpkProm
-import Symbolic.Proofs.Swarm.UA.SlotSend
 import Symbolic.Proofs.Swarm.UA.XlateExcW
-import Symbolic.Proofs.Swarm.UA.XlateInv
 import Symbolic.Proofs.Swarm.UA.XlateMovesToCli
-import Symbolic.Proofs.Swarm.UA.Xport
 
 /-!
 # Whisper-Path Excuse Transfer
@@ -38,8 +26,6 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Swarm.UA.Top
 
-open Symbolic.Swarm.Coinsplit.Lift.L01 (init_clear_leak)
-open Symbolic.Swarm.Coinsplit.Lift.L02 (outcomeFaithfulCli_of_goodExit0Cut)
 open Symbolic.Proofs.Swarm.UA.Defs (XlateExcWSpec)
 
 /-- Discharges `XlateExcWSpec` via `XlateExcW.xlate_exc_w_of_movesToCli` and

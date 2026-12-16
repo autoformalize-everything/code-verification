@@ -12,7 +12,6 @@ module
 public import Symbolic.Specifications.Model.Instance
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeelDefs
-import Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase
 import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Bytes.AttackerKnowledge
 import DyLeanLemmas.DY.ALaCarte.Basic
@@ -66,15 +65,11 @@ private theorem not_exposes_rejKey_of_views_none {sk ct b : Bytes}
     (h6 : b.view? Spqr.InitState.SubF = none) (h7 : b.view? Spqr.SendState.SubF = none)
     (h8 : b.view? Spqr.RecvState.SubF = none) (h9 : b.view? TrWire.TrWireMsg.SubF = none) :
     ¬ ExposesSubterm (PQKem.kemRejKey sk ct) b := by
-  intro hexp; cases hexp with
-  | refl => dsimp [PQKem.kemRejKey, PQKem.CanPQKem.kemRejKey] at h1; rw [BytesView.view_pack] at h1; cases h1
-  | concatL _ | concatR _ => dsimp [Concat.concat, Concat.CanConcat.concat] at h2; rw [BytesView.view_pack] at h2; cases h2
-  | symEnc _ => dsimp [SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at h3; rw [BytesView.view_pack] at h3; cases h3
-  | variant _ _ => rw [BytesView.view_pack] at h5; cases h5
-  | spqrInit _ _ _ => rw [BytesView.view_pack] at h6; cases h6
-  | spqrSend _ _ _ => rw [BytesView.view_pack] at h7; cases h7
-  | spqrRecv _ _ _ => rw [BytesView.view_pack] at h8; cases h8
-  | trWire _ _ _ => rw [BytesView.view_pack] at h9; cases h9
+  intro hexp
+  cases hexp <;>
+    (try dsimp [PQKem.kemRejKey, PQKem.CanPQKem.kemRejKey, Concat.concat, Concat.CanConcat.concat,
+      SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at *) <;>
+    simp_all [BytesView.view_pack]
 
 local macro "not_exp%" : term =>
   `(not_exposes_rejKey_of_views_none
@@ -83,83 +78,23 @@ local macro "not_exp%" : term =>
       (DY.BytesView.view?_pack_eq_none _ _) (DY.BytesView.view?_pack_eq_none _ _)
       (DY.BytesView.view?_pack_eq_none _ _) (DY.BytesView.view?_pack_eq_none _ _))
 
-private theorem exposes_rejKey_inv {sk ct sk' ct' : Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) (PQKem.kemRejKey sk' ct')) : sk' = sk ∧ ct' = ct := by
-  generalize hy : PQKem.kemRejKey sk' ct' = y at h
-  have hv : y.view? PQKem.RejKey.SubF = some { sk := sk', cipher := ct' } :=
-    hy ▸ BytesView.view_pack (SubF := PQKem.RejKey.SubF) { sk := sk', cipher := ct' }
-  cases h with
-  | refl => have hinj := pack_inj (SubF := PQKem.RejKey.SubF) hy; injection hinj with h1 h2; exact ⟨h1, h2⟩
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
+local macro "ne1%" : term => `(fun _ h => (not_exp% h).elim)
+local macro "ne2%" : term => `(fun _ _ h => (not_exp% h).elim)
+local macro "ne3%" : term => `(fun _ _ _ h => (not_exp% h).elim)
+local macro "ne4%" : term => `(fun _ _ _ _ h => (not_exp% h).elim)
 
-private theorem exposes_concat {sk ct l r : Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) (Concat.concat l r)) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) l ∨ ExposesSubterm (PQKem.kemRejKey sk ct) r := by
-  generalize hy : Concat.concat l r = y at h
-  have hv : y.view? Concat.Concat.SubF = some { lhs := l, rhs := r } :=
-    hy ▸ BytesView.view_pack (SubF := Concat.Concat.SubF) { lhs := l, rhs := r }
-  cases h with
-  | concatL hl => have hinj := pack_inj (SubF := Concat.Concat.SubF) hy; injection hinj with h1 _; exact .inl (h1 ▸ hl)
-  | concatR hr => have hinj := pack_inj (SubF := Concat.Concat.SubF) hy; injection hinj with _ h2; exact .inr (h2 ▸ hr)
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_symEnc {sk ct k iv m : Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) (SymEnc.symEnc k iv m)) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) m := by
-  generalize hy : SymEnc.symEnc k iv m = y at h
-  have hv : y.view? SymEnc.Enc.SubF = some { key := k, iv := iv, msg := m } :=
-    hy ▸ BytesView.view_pack (SubF := SymEnc.Enc.SubF) { key := k, iv := iv, msg := m }
-  cases h with
-  | symEnc hm => have hinj := pack_inj (SubF := SymEnc.Enc.SubF) hy; injection hinj with _ _ h3; exact h3 ▸ hm
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_variant {sk ct : Bytes} {v : X25519.Variant.SubF Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) v.pack) : ExposesSubterm (PQKem.kemRejKey sk ct) v.key := by
-  generalize hy : v.pack = y at h
-  have hv : y.view? X25519.Variant.SubF = some v := hy ▸ BytesView.view_pack (SubF := X25519.Variant.SubF) v
-  cases h with
-  | variant _ hk => obtain rfl := pack_inj (SubF := X25519.Variant.SubF) hy; exact hk
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_spqrInit {sk ct : Bytes} {s : Spqr.InitState.SubF Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) s.pack) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) s.authKey ∨ ExposesSubterm (PQKem.kemRejKey sk ct) s.params := by
-  generalize hy : s.pack = y at h
-  have hv : y.view? Spqr.InitState.SubF = some s := hy ▸ BytesView.view_pack (SubF := Spqr.InitState.SubF) s
-  cases h with
-  | spqrInit _ hmem hu => obtain rfl := pack_inj (SubF := Spqr.InitState.SubF) hy; rcases hmem with rfl | rfl <;> [exact .inl hu; exact .inr hu]
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_spqrSend {sk ct : Bytes} {s : Spqr.SendState.SubF Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) s.pack) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) s.st ∨ ExposesSubterm (PQKem.kemRejKey sk ct) s.coins := by
-  generalize hy : s.pack = y at h
-  have hv : y.view? Spqr.SendState.SubF = some s := hy ▸ BytesView.view_pack (SubF := Spqr.SendState.SubF) s
-  cases h with
-  | spqrSend _ hmem hu => obtain rfl := pack_inj (SubF := Spqr.SendState.SubF) hy; rcases hmem with rfl | rfl <;> [exact .inl hu; exact .inr hu]
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_spqrRecv {sk ct : Bytes} {s : Spqr.RecvState.SubF Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) s.pack) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) s.st ∨ ExposesSubterm (PQKem.kemRejKey sk ct) s.msg := by
-  generalize hy : s.pack = y at h
-  have hv : y.view? Spqr.RecvState.SubF = some s := hy ▸ BytesView.view_pack (SubF := Spqr.RecvState.SubF) s
-  cases h with
-  | spqrRecv _ hmem hu => obtain rfl := pack_inj (SubF := Spqr.RecvState.SubF) hy; rcases hmem with rfl | rfl <;> [exact .inl hu; exact .inr hu]
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
-
-private theorem exposes_trWire {sk ct : Bytes} {w : TrWire.TrWireMsg.SubF Bytes}
-    (h : ExposesSubterm (PQKem.kemRejKey sk ct) w.pack) :
-    ExposesSubterm (PQKem.kemRejKey sk ct) w.senderRatchetKey ∨
-    ExposesSubterm (PQKem.kemRejKey sk ct) w.ciphertext ∨
-    ExposesSubterm (PQKem.kemRejKey sk ct) w.pqRatchet := by
-  generalize hy : w.pack = y at h
-  have hv : y.view? TrWire.TrWireMsg.SubF = some w := hy ▸ BytesView.view_pack (SubF := TrWire.TrWireMsg.SubF) w
-  cases h with
-  | trWire _ hmem hu =>
-    obtain rfl := pack_inj (SubF := TrWire.TrWireMsg.SubF) hy
-    rcases hmem with rfl | rfl | rfl <;> [exact .inl hu; exact .inr (.inl hu); exact .inr (.inr hu)]
-  | _ => erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv
+local macro "peel_exp" subf:term:max val:term:max : tactic =>
+  `(tactic| (
+    intro hexp
+    change ExposesSubterm _ (($val : $subf Bytes).pack) at hexp
+    generalize hy : ($val : $subf Bytes).pack = y at hexp
+    have hv : y.view? $subf = some $val := hy ▸ BytesView.view_pack (SubF := $subf) $val
+    cases hexp
+    all_goals first
+      | (try dsimp [PQKem.kemRejKey, PQKem.CanPQKem.kemRejKey, Concat.concat, Concat.CanConcat.concat,
+          SymEnc.symEnc, SymEnc.CanSymEnc.symEnc] at hv
+         erw [DY.BytesView.view?_pack_eq_none _ _] at hv; cases hv)
+      | (have hinj := pack_inj (SubF := $subf) hy; cases hinj; clear hv hy)))
 
 private theorem exposes_normalizeX25519Key {target pk : Bytes}
     (h : ExposesSubterm target (X25519.normalizeX25519Key pk)) : ExposesSubterm target pk := by
@@ -173,8 +108,14 @@ private theorem exposes_x25519TorsionVariant {sk ct key : Bytes} {v : Fin 4} {t 
     (h : ExposesSubterm (PQKem.kemRejKey sk ct) (X25519.x25519TorsionVariant key v t)) :
     ExposesSubterm (PQKem.kemRejKey sk ct) key := by
   change ExposesSubterm _ (if v = 0 ∧ t = 0 then X25519.normalizeX25519Key key else
-    ({ key := X25519.normalizeX25519Key key, variation := v, torsion := t } : X25519.Variant.SubF Bytes).pack) at h
-  split at h <;> [exact exposes_normalizeX25519Key h; exact exposes_normalizeX25519Key (exposes_variant h)]
+    ({ key := X25519.normalizeX25519Key key, variation := v, torsion := t } :
+      X25519.Variant.SubF Bytes).pack) at h
+  split at h
+  · exact exposes_normalizeX25519Key h
+  · apply exposes_normalizeX25519Key
+    revert h
+    peel_exp X25519.Variant.SubF { key := X25519.normalizeX25519Key key, variation := v, torsion := t }
+    assumption
 
 /-- On any trace, attacker knowledge of `kemRejKey sk ct` comes either from knowing both `sk` and
 `ct` or from a base-known term that exposes `kemRejKey sk ct` as a projecting subterm. -/
@@ -186,43 +127,65 @@ theorem rejKey_attackerKnows_or_baseExposed_proof (tr : ExecTrace) (sk ct : Byte
     (P := fun x => ExposesSubterm (PQKem.kemRejKey sk ct) x →
       (sk.AttackerKnows tr ∧ ct.AttackerKnows tr) ∨
         ∃ m, tr.BaseAttackerKnows m ∧ ExposesSubterm (PQKem.kemRejKey sk ct) m)
-    { lit := fun _ hexp => (not_exp% hexp).elim
-      concat := fun hl hr hexp => (exposes_concat hexp).elim hl hr
+    { lit := ne1%
+      concat := fun {l r} hl hr => by
+        peel_exp Concat.Concat.SubF { lhs := l, rhs := r }
+        · exact hl ‹_›
+        · exact hr ‹_›
       concat_inv := fun h => ⟨fun hl => h (.concatL hl), fun hr => h (.concatR hr)⟩
-      dhPk := fun _ _ hexp => (not_exp% hexp).elim
-      dh := fun {pk s} _ _ hexp => by obtain ⟨p0, s0, heq⟩ := dh_eq_pack pk s; rw [heq] at hexp; exact (not_exp% hexp).elim
-      kdfExtract := fun _ _ _ _ hexp => (not_exp% hexp).elim
-      symEnc := fun hm hexp => hm (exposes_symEnc hexp)
+      dhPk := ne2%
+      dh := fun {pk s} _ _ hexp => by
+        obtain ⟨_, _, heq⟩ := dh_eq_pack pk s; rw [heq] at hexp; exact (not_exp% hexp).elim
+      kdfExtract := ne4%
+      symEnc := fun {k iv m} hm => by
+        peel_exp SymEnc.Enc.SubF { key := k, iv := iv, msg := m }
+        exact hm ‹_›
       symEnc_inv := fun h hm => h (.symEnc hm)
-      trunc8 := fun _ hexp => (not_exp% hexp).elim
+      trunc8 := ne1%
       x25519Variant := fun _ _ hk hexp => hk (exposes_x25519TorsionVariant hexp)
       variant_inv := fun v hv hk => hv (.variant v hk)
-      kemPk := fun _ hexp => (not_exp% hexp).elim
-      kemEncap_fst := fun _ _ _ _ hexp => (not_exp% hexp).elim
-      kemEncap_snd := fun _ _ _ _ hexp => (not_exp% hexp).elim
-      kemDecap := fun s _ _ _ _ _ _ hdec hexp => by
-        obtain ⟨e, _, rfl⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kemDecap_eq_some_iff.mp hdec
+      kemPk := ne1%
+      kemEncap_fst := ne4%
+      kemEncap_snd := ne4%
+      kemDecap := fun _ _ _ _ _ _ _ hdec hexp => by
+        obtain ⟨_, _, rfl⟩ :=
+          Symbolic.Swarm.COMPOSED.CompTermAlgebra.kemDecap_eq_some_iff.mp hdec
         exact (not_exp% hexp).elim
-      kemRejKey := fun sk' ct' hsk hct hexp => by
-        obtain ⟨rfl, rfl⟩ := exposes_rejKey_inv hexp; exact .inl ⟨hsk, hct⟩
-      vk := fun _ hexp => (not_exp% hexp).elim
-      sign := fun _ _ _ hexp => (not_exp% hexp).elim
-      spqrInit := fun _ hk hp hexp => (exposes_spqrInit hexp).elim hk hp
-      spqrChainKey := fun _ _ _ hexp => (not_exp% hexp).elim
-      spqrSend_state := fun hst hc hexp => (exposes_spqrSend hexp).elim hst hc
+      kemRejKey := fun sk' ct' hsk hct => by
+        peel_exp PQKem.RejKey.SubF { sk := sk', cipher := ct' }
+        exact .inl ⟨hsk, hct⟩
+      vk := ne1%
+      sign := ne3%
+      spqrInit := fun x hk hp => by
+        peel_exp Spqr.InitState.SubF x
+        rcases ‹_ ∨ _› with rfl | rfl; exacts [hk ‹_›, hp ‹_›]
+      spqrChainKey := ne3%
+      spqrSend_state := fun {st coins} hst hc => by
+        peel_exp Spqr.SendState.SubF { st := st, coins := coins }
+        rcases ‹_ ∨ _› with rfl | rfl; exacts [hst ‹_›, hc ‹_›]
       spqrSend_key := fun st coins hexp => by
-        rcases spqrSend_snd_fst_eq st coins with ⟨_, _, _, heq⟩ | ⟨_, heq⟩ <;> rw [heq] at hexp <;> exact (not_exp% hexp).elim
-      spqrSend_msg := fun _ _ hexp => (not_exp% hexp).elim
-      spqrRecv_state := fun hrecv hst hm hexp => by
-        rw [Spqr.spqrRecv_state _ _ _ _ hrecv] at hexp; exact (exposes_spqrRecv hexp).elim hst hm
+        rcases spqrSend_snd_fst_eq st coins with ⟨_, _, _, heq⟩ | ⟨_, heq⟩ <;>
+          rw [heq] at hexp <;> exact (not_exp% hexp).elim
+      spqrSend_msg := ne2%
+      spqrRecv_state := fun {st msg s' k'} hrecv hst hm hexp => by
+        rw [Spqr.spqrRecv_state _ _ _ _ hrecv] at hexp; revert hexp
+        peel_exp Spqr.RecvState.SubF { st := st, msg := msg }
+        rcases ‹_ ∨ _› with rfl | rfl; exacts [hst ‹_›, hm ‹_›]
       spqrRecv_key := fun hrecv hexp => by
-        rcases spqrRecv_snd_eq hrecv with heq | ⟨_, _, _, heq⟩ | ⟨_, heq⟩ <;> rw [heq] at hexp <;> exact (not_exp% hexp).elim
-      spqrInit_inv := fun s hs => ⟨fun h => hs (.spqrInit s (.inl rfl) h), fun h => hs (.spqrInit s (.inr rfl) h)⟩
-      spqrSendState_inv := fun s hs => ⟨fun h => hs (.spqrSend s (.inl rfl) h), fun h => hs (.spqrSend s (.inr rfl) h)⟩
-      spqrRecvState_inv := fun s hs => ⟨fun h => hs (.spqrRecv s (.inl rfl) h), fun h => hs (.spqrRecv s (.inr rfl) h)⟩
-      trWireMsg := fun _ h1 h2 h3 hexp => by rcases exposes_trWire hexp with h | h | h; exacts [h1 h, h2 h, h3 h]
+        rcases spqrRecv_snd_eq hrecv with heq | ⟨_, _, _, heq⟩ | ⟨_, heq⟩ <;>
+          rw [heq] at hexp <;> exact (not_exp% hexp).elim
+      spqrInit_inv := fun s hs =>
+        ⟨fun h => hs (.spqrInit s (.inl rfl) h), fun h => hs (.spqrInit s (.inr rfl) h)⟩
+      spqrSendState_inv := fun s hs =>
+        ⟨fun h => hs (.spqrSend s (.inl rfl) h), fun h => hs (.spqrSend s (.inr rfl) h)⟩
+      spqrRecvState_inv := fun s hs =>
+        ⟨fun h => hs (.spqrRecv s (.inl rfl) h), fun h => hs (.spqrRecv s (.inr rfl) h)⟩
+      trWireMsg := fun w h1 h2 h3 => by
+        peel_exp TrWire.TrWireMsg.SubF w
+        rcases ‹_ ∨ _ ∨ _› with rfl | rfl | rfl; exacts [h1 ‹_›, h2 ‹_›, h3 ‹_›]
       trWireMsg_inv := fun w hw => ⟨fun h => hw (.trWire w (.inl rfl) h),
-        fun h => hw (.trWire w (.inr (.inl rfl)) h), fun h => hw (.trWire w (.inr (.inr rfl)) h)⟩ }
+        fun h => hw (.trWire w (.inr (.inl rfl)) h),
+        fun h => hw (.trWire w (.inr (.inr rfl)) h)⟩ }
     (fun m hm hexp => .inr ⟨m, hm, hexp⟩) hak .refl
 
 end Unsealed

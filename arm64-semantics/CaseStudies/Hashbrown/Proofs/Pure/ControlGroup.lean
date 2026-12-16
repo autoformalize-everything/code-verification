@@ -224,7 +224,6 @@ private theorem extractLsb'_word32_bytes (b3 b2 b1 b0 : BitVec 8) :
     w.extractLsb' 8 8 = b1 ∧
     w.extractLsb' 16 8 = b2 ∧
     w.extractLsb' 24 8 = b3 := by
-  dsimp only
   have h0 : (b3 ++ b2 ++ b1 ++ b0).extractLsb' 0 8 = b0 :=
     extractLsb'_append_lo (b3 ++ b2 ++ b1) b0
   have htop24 : (b3 ++ b2 ++ b1 ++ b0).extractLsb' 8 24 = b3 ++ b2 ++ b1 :=
@@ -538,6 +537,13 @@ def pureUmaxv8b (vn : BitVec 128) : BitVec 128 :=
         cur := lane
     return cur
 
+private theorem getLsbD_append_ofBool {n : Nat} (hi : BitVec n) (b : Bool) (i : Nat) :
+    (hi ++ BitVec.ofBool b).getLsbD i = if i = 0 then b else hi.getLsbD (i - 1) := by
+  rw [BitVec.getLsbD_append]
+  cases i with
+  | zero => simp
+  | succ k => simp
+
 private theorem mkByte8_getLsbD_fin :
     ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
       (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 0 = b0 ∧
@@ -547,40 +553,129 @@ private theorem mkByte8_getLsbD_fin :
       (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 4 = b4 ∧
       (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 5 = b5 ∧
       (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 6 = b6 ∧
-      (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 7 = b7 := by decide
+      (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0).getLsbD 7 = b7 := by
+  intro b7 b6 b5 b4 b3 b2 b1 b0
+  simp only [mkByte8, getLsbD_append_ofBool, Nat.reduceEqDiff, Nat.reduceSub, ↓reduceIte,
+             BitVec.getLsbD_ofBool, decide_true, Bool.true_and, and_self]
 
-private theorem mkByte8_surj (m8 : BitVec 8) :
-    m8 = mkByte8 (m8.getLsbD 7) (m8.getLsbD 6) (m8.getLsbD 5) (m8.getLsbD 4)
-                 (m8.getLsbD 3) (m8.getLsbD 2) (m8.getLsbD 1) (m8.getLsbD 0) := by
-  have h := mkByte8_getLsbD_fin
-    (m8.getLsbD 7) (m8.getLsbD 6) (m8.getLsbD 5) (m8.getLsbD 4)
-    (m8.getLsbD 3) (m8.getLsbD 2) (m8.getLsbD 1) (m8.getLsbD 0)
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  match i, hi with
-  | 0, _ => exact h.1.symm
-  | 1, _ => exact h.2.1.symm
-  | 2, _ => exact h.2.2.1.symm
-  | 3, _ => exact h.2.2.2.1.symm
-  | 4, _ => exact h.2.2.2.2.1.symm
-  | 5, _ => exact h.2.2.2.2.2.1.symm
-  | 6, _ => exact h.2.2.2.2.2.2.1.symm
-  | 7, _ => exact h.2.2.2.2.2.2.2.symm
+private theorem getLsbD_append8_lt {n : Nat} (hi : BitVec n) (lo : BitVec 8) {r : Nat} (hr : r < 8) :
+    (hi ++ lo).getLsbD (0 * 8 + r) = lo.getLsbD r := by
+  rw [Nat.zero_mul, Nat.zero_add, BitVec.getLsbD_append]
+  simp only [hr, ↓reduceIte]
+
+private theorem getLsbD_append8_add {n : Nat} (hi : BitVec n) (lo : BitVec 8) (k r : Nat) :
+    (hi ++ lo).getLsbD ((k + 1) * 8 + r) = hi.getLsbD (k * 8 + r) := by
+  have h : (k + 1) * 8 + r = 8 + (k * 8 + r) := by
+    rw [Nat.succ_mul, Nat.add_comm (k * 8) 8, Nat.add_assoc]
+  rw [h, BitVec.getLsbD_append]
+  simp only [Nat.not_lt.mpr (Nat.le_add_right 8 _), ↓reduceIte, Nat.add_sub_cancel_left]
+
+private theorem bytes8_getLsbD_qr (b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 8) (q r : Nat)
+    (hq : q < 8) (hr : r < 8) :
+    (b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0).getLsbD (q * 8 + r) =
+      match (generalizing := false) q with
+      | 0 => b0.getLsbD r | 1 => b1.getLsbD r | 2 => b2.getLsbD r | 3 => b3.getLsbD r
+      | 4 => b4.getLsbD r | 5 => b5.getLsbD r | 6 => b6.getLsbD r | _ => b7.getLsbD r := by
+  match q with
+  | 0 => exact getLsbD_append8_lt _ b0 hr
+  | 1 => rw [getLsbD_append8_add]; exact getLsbD_append8_lt _ b1 hr
+  | 2 => rw [getLsbD_append8_add, getLsbD_append8_add]; exact getLsbD_append8_lt _ b2 hr
+  | 3 => rw [getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add]; exact getLsbD_append8_lt _ b3 hr
+  | 4 => rw [getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add]; exact getLsbD_append8_lt _ b4 hr
+  | 5 => rw [getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add]; exact getLsbD_append8_lt _ b5 hr
+  | 6 => rw [getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add]; exact getLsbD_append8_lt _ b6 hr
+  | 7 => rw [getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, getLsbD_append8_add, Nat.zero_mul, Nat.zero_add]; rfl
+  | _ + 8 => exact absurd hq (Nat.not_lt.mpr (Nat.le_add_left 8 _))
+
+private theorem bytes8_getLsbD (b7 b6 b5 b4 b3 b2 b1 b0 : BitVec 8) {i : Nat} (hi : i < 64) :
+    (b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0).getLsbD i =
+      match i / 8 with
+      | 0 => b0.getLsbD (i % 8) | 1 => b1.getLsbD (i % 8) | 2 => b2.getLsbD (i % 8) | 3 => b3.getLsbD (i % 8)
+      | 4 => b4.getLsbD (i % 8) | 5 => b5.getLsbD (i % 8) | 6 => b6.getLsbD (i % 8) | _ => b7.getLsbD (i % 8) := by
+  have hdm : i = (i / 8) * 8 + i % 8 := by rw [Nat.mul_comm, Nat.div_add_mod]
+  conv => lhs; rw [hdm]
+  exact bytes8_getLsbD_qr b7 b6 b5 b4 b3 b2 b1 b0 (i / 8) (i % 8)
+    (Nat.div_lt_of_lt_mul hi) (Nat.mod_lt i (Nat.zero_lt_succ 7))
+
+private theorem ite_ff_00_getLsbD (b : Bool) {r : Nat} (hr : r < 8) :
+    (if b then 0xff#8 else 0x00#8).getLsbD r = b := by
+  cases b
+  · simp
+  · have hff : (0xff#8 : BitVec 8) = BitVec.allOnes 8 := rfl
+    simp only [↓reduceIte, hff, BitVec.getLsbD_allOnes, hr, decide_true]
+
+private theorem fin8_cases {P : Nat → Prop} {n : Nat} (hn : n < 8)
+    (h0 : P 0) (h1 : P 1) (h2 : P 2) (h3 : P 3)
+    (h4 : P 4) (h5 : P 5) (h6 : P 6) (h7 : P 7) : P n := by
+  match n with
+  | 0 => exact h0 | 1 => exact h1 | 2 => exact h2 | 3 => exact h3
+  | 4 => exact h4 | 5 => exact h5 | 6 => exact h6 | 7 => exact h7
+  | _ + 8 => exact absurd hn (Nat.not_lt.mpr (Nat.le_add_left 8 _))
+
+private theorem ite_80_00_getLsbD (b : Bool) {r : Nat} (hr : r < 8) :
+    (if b then 0x80#8 else 0x00#8).getLsbD r = (decide (r = 7) && b) := by
+  cases b
+  · simp only [Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_zero, Bool.and_false]
+  · simp only [↓reduceIte, Bool.and_true]
+    exact fin8_cases (P := fun r => (0x80#8).getLsbD r = decide (r = 7)) hr
+      rfl rfl rfl rfl rfl rfl rfl rfl
+
+private theorem expandByteMask_getLsbD (m8 : BitVec 8) {i : Nat} (hi : i < 64) :
+    (expandByteMask m8).getLsbD i = m8.getLsbD (i / 8) := by
+  unfold expandByteMask
+  rw [bytes8_getLsbD _ _ _ _ _ _ _ _ hi]
+  have hr : i % 8 < 8 := Nat.mod_lt i (Nat.zero_lt_succ 7)
+  have hq : i / 8 < 8 := Nat.div_lt_of_lt_mul hi
+  exact fin8_cases (P := fun q =>
+      (match q with
+        | 0 => (if m8.getLsbD 0 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 1 => (if m8.getLsbD 1 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 2 => (if m8.getLsbD 2 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 3 => (if m8.getLsbD 3 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 4 => (if m8.getLsbD 4 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 5 => (if m8.getLsbD 5 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | 6 => (if m8.getLsbD 6 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)
+        | _ => (if m8.getLsbD 7 = true then 0xff#8 else 0x00#8).getLsbD (i % 8)) = m8.getLsbD q) hq
+    (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr)
+    (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr) (ite_ff_00_getLsbD _ hr)
+
+private theorem expandHighBitMask_getLsbD (m8 : BitVec 8) {i : Nat} (hi : i < 64) :
+    (expandHighBitMask m8).getLsbD i = (decide (i % 8 = 7) && m8.getLsbD (i / 8)) := by
+  unfold expandHighBitMask
+  rw [bytes8_getLsbD _ _ _ _ _ _ _ _ hi]
+  have hr : i % 8 < 8 := Nat.mod_lt i (Nat.zero_lt_succ 7)
+  have hq : i / 8 < 8 := Nat.div_lt_of_lt_mul hi
+  exact fin8_cases (P := fun q =>
+      (match q with
+        | 0 => (if m8.getLsbD 0 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 1 => (if m8.getLsbD 1 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 2 => (if m8.getLsbD 2 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 3 => (if m8.getLsbD 3 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 4 => (if m8.getLsbD 4 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 5 => (if m8.getLsbD 5 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | 6 => (if m8.getLsbD 6 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)
+        | _ => (if m8.getLsbD 7 = true then 0x80#8 else 0x00#8).getLsbD (i % 8)) =
+        (decide (i % 8 = 7) && m8.getLsbD q)) hq
+    (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr)
+    (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr) (ite_80_00_getLsbD _ hr)
+
+private theorem bitmask_mask_getLsbD {i : Nat} (hi : i < 64) :
+    BITMASK_MASK.getLsbD i = decide (i % 8 = 7) := by
+  have h : BITMASK_MASK = expandHighBitMask 0xff#8 := rfl
+  rw [h, expandHighBitMask_getLsbD _ hi]
+  have hff : (0xff#8 : BitVec 8) = BitVec.allOnes 8 := rfl
+  have hq : i / 8 < 8 := Nat.div_lt_of_lt_mul hi
+  rw [hff, BitVec.getLsbD_allOnes]
+  simp only [hq, decide_true, Bool.and_true]
 
 theorem packMask8_getLsbD (pred : Nat → Bool) {i : Nat} (hi : i < 8) :
     (packMask8 pred).getLsbD i = pred i := by
   have h := mkByte8_getLsbD_fin
     (pred 7) (pred 6) (pred 5) (pred 4) (pred 3) (pred 2) (pred 1) (pred 0)
   unfold packMask8
-  match i, hi with
-  | 0, _ => exact h.1
-  | 1, _ => exact h.2.1
-  | 2, _ => exact h.2.2.1
-  | 3, _ => exact h.2.2.2.1
-  | 4, _ => exact h.2.2.2.2.1
-  | 5, _ => exact h.2.2.2.2.2.1
-  | 6, _ => exact h.2.2.2.2.2.2.1
-  | 7, _ => exact h.2.2.2.2.2.2.2
+  exact fin8_cases (P := fun k =>
+      (mkByte8 (pred 7) (pred 6) (pred 5) (pred 4) (pred 3) (pred 2) (pred 1) (pred 0)).getLsbD k = pred k)
+    hi h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2
 
 theorem packMask8_eq_zero_iff (pred : Nat → Bool) :
     packMask8 pred = 0#8 ↔ ∀ i : Nat, i < 8 → pred i = false := by
@@ -610,27 +705,35 @@ theorem packMask8_ne_zero_iff (pred : Nat → Bool) :
 
 @[simp] theorem expandByteMask_and_bitmask (m8 : BitVec 8) :
     expandByteMask m8 &&& BITMASK_MASK = expandHighBitMask m8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      expandByteMask (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) &&& BITMASK_MASK =
-        expandHighBitMask (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [BitVec.getLsbD_and, expandByteMask_getLsbD _ hi, bitmask_mask_getLsbD hi,
+      expandHighBitMask_getLsbD _ hi, Bool.and_comm]
 
 @[simp] theorem expandByteMask_eq_zero_iff (m8 : BitVec 8) :
     expandByteMask m8 = 0#64 ↔ m8 = 0#8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      (expandByteMask (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) = 0#64) ↔
-        (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0 = 0#8) := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  constructor
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    have hb := congrArg (fun x => x.getLsbD (j * 8)) h
+    rw [expandByteMask_getLsbD _ (by omega)] at hb
+    have hdiv : j * 8 / 8 = j := by omega
+    simpa [hdiv] using hb
+  · rintro rfl; rfl
 
 @[simp] theorem expandHighBitMask_eq_zero_iff (m8 : BitVec 8) :
     expandHighBitMask m8 = 0#64 ↔ m8 = 0#8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      (expandHighBitMask (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) = 0#64) ↔
-        (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0 = 0#8) := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  constructor
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    have hb := congrArg (fun x => x.getLsbD (j * 8 + 7)) h
+    rw [expandHighBitMask_getLsbD _ (by omega)] at hb
+    have hdiv : (j * 8 + 7) / 8 = j := by omega
+    have hmod : (j * 8 + 7) % 8 = 7 := by omega
+    simpa [hdiv, hmod] using hb
+  · rintro rfl; rfl
 
 private theorem pureMapSimdLanes_false8_unroll (v : BitVec 128) (f : BitVec 128 → BitVec 128) :
     pureMapSimdLanes false 8 v f =
@@ -696,14 +799,160 @@ private theorem lane128_of_zeroExtend64 (w : BitVec 64) {i : Nat} (hi : i < 8) :
       simp [hj, hj8]
     simp only [hj, hj8, h8_128, decide_false, Bool.false_and, Bool.and_false]
 
+private theorem getLsbD_byteLane_shift128 (x : BitVec 128) (k : Nat) {i : Nat} (hi : i < 128) :
+    (((x &&& 0xff#128) <<< (k * 8)).getLsbD i) =
+      (decide (i / 8 = k) && x.getLsbD (i % 8)) := by
+  rw [BitVec.getLsbD_shiftLeft]
+  by_cases hqk : i / 8 = k
+  · have hge : k * 8 ≤ i := by omega
+    have hlt : i - k * 8 < 8 := by omega
+    have hmod : i - k * 8 = i % 8 := by omega
+    have hsub : i - k * 8 < 128 := by omega
+    have h8 : (0xff#128).getLsbD (i - k * 8) = true := by
+      have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+      rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+      simp only [hsub, hlt, decide_true, Bool.and_true]
+    rw [BitVec.getLsbD_and, h8, Bool.and_true, hmod]
+    simp only [hi, hqk, Nat.not_lt.mpr hge, decide_true, decide_false, Bool.not_false, Bool.true_and]
+  · by_cases hlt : i < k * 8
+    · simp only [hi, hlt, hqk, decide_true, decide_false, Bool.not_true, Bool.and_false, Bool.false_and]
+    · have hge8 : ¬ (i - k * 8 < 8) := by omega
+      have h8 : (0xff#128).getLsbD (i - k * 8) = false := by
+        have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+        simp only [hge8, decide_false, Bool.and_false]
+      rw [BitVec.getLsbD_and, h8, Bool.and_false]
+      simp only [hqk, decide_false, Bool.and_false, Bool.false_and]
+
+private theorem getLsbD_or8_byteLanes (l0 l1 l2 l3 l4 l5 l6 l7 : BitVec 128)
+    {i : Nat} (hi : i < 128) :
+    let s (v : BitVec 128) (k : Nat) := (v &&& 0xff#128) <<< (k * 8)
+    (((((((s l0 0 ||| s l1 1) ||| s l2 2) ||| s l3 3) |||
+        s l4 4) ||| s l5 5) ||| s l6 6) ||| s l7 7).getLsbD i =
+      if i < 64 then
+        match i / 8 with
+        | 0 => l0.getLsbD (i % 8) | 1 => l1.getLsbD (i % 8)
+        | 2 => l2.getLsbD (i % 8) | 3 => l3.getLsbD (i % 8)
+        | 4 => l4.getLsbD (i % 8) | 5 => l5.getLsbD (i % 8)
+        | 6 => l6.getLsbD (i % 8) | _ => l7.getLsbD (i % 8)
+      else false := by
+  simp only [BitVec.getLsbD_or, getLsbD_byteLane_shift128 _ _ hi]
+  by_cases h64 : i < 64
+  · simp only [h64, ↓reduceIte]
+    have hq : i / 8 < 8 := Nat.div_lt_of_lt_mul h64
+    refine fin8_cases (P := fun q =>
+      (((((((decide (q = 0) && l0.getLsbD (i % 8) || decide (q = 1) && l1.getLsbD (i % 8)) ||
+            decide (q = 2) && l2.getLsbD (i % 8)) || decide (q = 3) && l3.getLsbD (i % 8)) ||
+          decide (q = 4) && l4.getLsbD (i % 8)) || decide (q = 5) && l5.getLsbD (i % 8)) ||
+        decide (q = 6) && l6.getLsbD (i % 8)) || decide (q = 7) && l7.getLsbD (i % 8)) =
+      match q with
+      | 0 => l0.getLsbD (i % 8) | 1 => l1.getLsbD (i % 8)
+      | 2 => l2.getLsbD (i % 8) | 3 => l3.getLsbD (i % 8)
+      | 4 => l4.getLsbD (i % 8) | 5 => l5.getLsbD (i % 8)
+      | 6 => l6.getLsbD (i % 8) | _ => l7.getLsbD (i % 8)) hq ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
+    simp only [Nat.reduceEqDiff, decide_true, decide_false, Bool.true_and, Bool.false_and,
+               Bool.or_false, Bool.false_or]
+  · have hq8 : 8 ≤ i / 8 := (Nat.le_div_iff_mul_le (Nat.zero_lt_succ 7)).mpr (Nat.not_lt.mp h64)
+    have hne : ∀ k < 8, ¬ (i / 8 = k) := fun k hk h => Nat.not_lt.mpr hq8 (h ▸ hk)
+    simp only [h64, ↓reduceIte,
+      hne 0 (by decide), hne 1 (by decide), hne 2 (by decide), hne 3 (by decide),
+      hne 4 (by decide), hne 5 (by decide), hne 6 (by decide), hne 7 (by decide),
+      decide_false, Bool.false_and, Bool.or_false]
+
+private theorem ite_ff_00_128_getLsbD (b : Bool) {r : Nat} (hr : r < 8) :
+    (if b then 0xff#128 else 0#128).getLsbD r = b := by
+  cases b
+  · simp
+  · have hff : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+    simp only [↓reduceIte]
+    rw [hff, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+    simp [hr, show r < 128 by omega]
+
 private theorem or_lanes_eq_expandByteMask (p0 p1 p2 p3 p4 p5 p6 p7 : Bool) :
     let f (b : Bool) (sh : Nat) : BitVec 128 :=
       (((if b then 0xff#128 else 0#128) &&& 0xff#128) <<< sh)
     (((((((f p0 0 ||| f p1 8) ||| f p2 16) ||| f p3 24) |||
         f p4 32) ||| f p5 40) ||| f p6 48) ||| f p7 56) =
       (expandByteMask (mkByte8 p7 p6 p5 p4 p3 p2 p1 p0)).zeroExtend 128 := by
-  revert p0 p1 p2 p3 p4 p5 p6 p7
-  decide +kernel
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have hmk := mkByte8_getLsbD_fin p7 p6 p5 p4 p3 p2 p1 p0
+  rw [getLsbD_or8_byteLanes _ _ _ _ _ _ _ _ hi,
+      BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth]
+  by_cases h64 : i < 64
+  · rw [expandByteMask_getLsbD _ h64]
+    simp only [h64, hi, decide_true, Bool.true_and, ↓reduceIte]
+    have hr : i % 8 < 8 := Nat.mod_lt i (Nat.zero_lt_succ 7)
+    have hq : i / 8 < 8 := Nat.div_lt_of_lt_mul h64
+    exact fin8_cases (P := fun q =>
+      (match q with
+        | 0 => (if p0 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 1 => (if p1 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 2 => (if p2 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 3 => (if p3 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 4 => (if p4 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 5 => (if p5 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | 6 => (if p6 = true then 0xff#128 else 0#128).getLsbD (i % 8)
+        | _ => (if p7 = true then 0xff#128 else 0#128).getLsbD (i % 8)) =
+        (mkByte8 p7 p6 p5 p4 p3 p2 p1 p0).getLsbD q) hq
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.2.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.2.2.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.2.2.2.2.1.symm)
+      ((ite_ff_00_128_getLsbD _ hr).trans hmk.2.2.2.2.2.2.2.symm)
+  · rw [BitVec.getLsbD_of_ge _ i (Nat.not_lt.mp h64)]
+    simp only [h64, ↓reduceIte, Bool.and_false]
+
+private theorem pureMapSimdLanes_false8_eq_expandByteMask (v : BitVec 128)
+    (f : BitVec 128 → BitVec 128) (pred : Nat → Bool)
+    (hlane : ∀ i, i < 8 → f ((v >>> (i * 8)) &&& 0xff#128) = if pred i then 0xff#128 else 0#128) :
+    pureMapSimdLanes false 8 v f = (expandByteMask (packMask8 pred)).zeroExtend 128 := by
+  simp only [pureMapSimdLanes_false8_unroll,
+    hlane 0 (by decide), hlane 1 (by decide), hlane 2 (by decide), hlane 3 (by decide),
+    hlane 4 (by decide), hlane 5 (by decide), hlane 6 (by decide), hlane 7 (by decide)]
+  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+
+private theorem pureZipSimdLanes_false8_eq_expandByteMask (vn vm : BitVec 128)
+    (f : BitVec 128 → BitVec 128 → BitVec 128) (pred : Nat → Bool)
+    (hlane : ∀ i, i < 8 →
+      f ((vn >>> (i * 8)) &&& 0xff#128) ((vm >>> (i * 8)) &&& 0xff#128) =
+        if pred i then 0xff#128 else 0#128) :
+    pureZipSimdLanes false 8 vn vm f = (expandByteMask (packMask8 pred)).zeroExtend 128 := by
+  simp only [pureZipSimdLanes_false8_unroll,
+    hlane 0 (by decide), hlane 1 (by decide), hlane 2 (by decide), hlane 3 (by decide),
+    hlane 4 (by decide), hlane 5 (by decide), hlane 6 (by decide), hlane 7 (by decide)]
+  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+
+private theorem beq_zeroExtend128_iff (x y : BitVec 8) :
+    (x.zeroExtend 128 == y.zeroExtend 128) = (x == y) := by
+  cases hxy : (x == y) with
+  | true => rw [eq_of_beq hxy]; simp
+  | false =>
+    have hne : x ≠ y := fun he => by simp [he] at hxy
+    apply beq_false_of_ne
+    intro he128
+    apply hne
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    have hbit := congrArg (fun v => v.getLsbD j) he128
+    rw [BitVec.zeroExtend_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
+        BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth] at hbit
+    have hj128 : j < 128 := Nat.lt_trans hj (by decide)
+    simpa only [hj128, decide_true, Bool.true_and] using hbit
+
+private theorem lane128_bit7_eq (vn : BitVec 128) {i : Nat} (hi : i < 8) :
+    (((vn >>> (i * 8)) &&& 0xff#128).getLsbD 7) =
+      (byteLane64 (vn.truncate 64) i).getLsbD 7 := by
+  unfold byteLane64
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
+      BitVec.truncate_eq_setWidth, BitVec.truncate_eq_setWidth,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth]
+  have hlt64 : i * 8 + 7 < 64 := by omega
+  have h7 : (0xff#128).getLsbD 7 = true := rfl
+  simp only [hlt64, h7, show (7 : Nat) < 8 by decide, decide_true, Bool.true_and, Bool.and_true]
 
 /-- `CMEQ Vd.8B, Vn.8B, Vm.8B` against `DUP Vm.8B, tag` produces `expandByteMask` of lane equality. -/
 theorem cmeq_dup8b_eq_expandByteMask (w : BitVec 64) (tag : BitVec 8) :
@@ -713,63 +962,47 @@ theorem cmeq_dup8b_eq_expandByteMask (w : BitVec 64) (tag : BitVec 8) :
         let cond := if true then a == b else (a &&& b) != 0#128
         if cond then (1#128 <<< 8) - 1#128 else 0#128) =
       (expandByteMask (packMask8 (fun i => byteLane64 w i == tag))).zeroExtend 128 := by
-  dsimp only
   have hdup_lane : ∀ i : Nat, i < 8 →
       ((pureMapSimdLanes false 8 0#128 (fun _ => tag.zeroExtend 128)) >>> (i * 8)) &&& 0xff#128 =
         tag.zeroExtend 128 := by
-    have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-        let t := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-        let m : BitVec 128 := 0xff#128
-        let laneOut (k : Nat) := ((t.zeroExtend 128) &&& m) <<< (k * 8)
-        let d := (((((((laneOut 0 ||| laneOut 1) ||| laneOut 2) ||| laneOut 3) |||
-                     laneOut 4) ||| laneOut 5) ||| laneOut 6) ||| laneOut 7)
-        ((d >>> 0) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 8) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 16) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 24) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 32) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 40) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 48) &&& 0xff#128 = t.zeroExtend 128) ∧
-        ((d >>> 56) &&& 0xff#128 = t.zeroExtend 128) := by decide +kernel
     intro i hi
-    rw [pureMapSimdLanes_false8_unroll, mkByte8_surj tag]
-    have h := aux (tag.getLsbD 7) (tag.getLsbD 6) (tag.getLsbD 5) (tag.getLsbD 4)
-      (tag.getLsbD 3) (tag.getLsbD 2) (tag.getLsbD 1) (tag.getLsbD 0)
-    match i, hi with
-    | 0, _ => exact h.1
-    | 1, _ => exact h.2.1
-    | 2, _ => exact h.2.2.1
-    | 3, _ => exact h.2.2.2.1
-    | 4, _ => exact h.2.2.2.2.1
-    | 5, _ => exact h.2.2.2.2.2.1
-    | 6, _ => exact h.2.2.2.2.2.2.1
-    | 7, _ => exact h.2.2.2.2.2.2.2
-  have hbeq128 : ∀ x y : BitVec 8, (x.zeroExtend 128 == y.zeroExtend 128) = (x == y) := by
-    intro x y
-    cases hxy : (x == y) with
-    | true =>
-      rw [eq_of_beq hxy]; simp
-    | false =>
-      have hne : x ≠ y := fun he => by simp [he] at hxy
-      apply beq_false_of_ne
-      intro he128
-      apply hne
-      apply BitVec.eq_of_getLsbD_eq
-      intro j hj
-      have hbit := congrArg (fun v => v.getLsbD j) he128
-      simpa [BitVec.zeroExtend_eq_setWidth, hj, show j < 128 by omega] using hbit
-  rw [pureZipSimdLanes_false8_unroll]
-  dsimp only [↓reduceIte]
-  have hm : (1#128 <<< 8) - 1#128 = 0xff#128 := rfl
-  simp only [hm,
-    lane128_of_zeroExtend64 w (by omega : 0 < 8), lane128_of_zeroExtend64 w (by omega : 1 < 8),
-    lane128_of_zeroExtend64 w (by omega : 2 < 8), lane128_of_zeroExtend64 w (by omega : 3 < 8),
-    lane128_of_zeroExtend64 w (by omega : 4 < 8), lane128_of_zeroExtend64 w (by omega : 5 < 8),
-    lane128_of_zeroExtend64 w (by omega : 6 < 8), lane128_of_zeroExtend64 w (by omega : 7 < 8),
-    hdup_lane 0 (by omega), hdup_lane 1 (by omega), hdup_lane 2 (by omega), hdup_lane 3 (by omega),
-    hdup_lane 4 (by omega), hdup_lane 5 (by omega), hdup_lane 6 (by omega), hdup_lane 7 (by omega),
-    hbeq128]
-  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+    rw [pureMapSimdLanes_false8_unroll]
+    apply BitVec.eq_of_getLsbD_eq
+    intro j hj
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight]
+    by_cases hj8 : j < 8
+    · have hlt64 : i * 8 + j < 64 := by omega
+      have h8 : (0xff#128).getLsbD j = true := by
+        have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+        simp only [hj, hj8, decide_true, Bool.and_true]
+      rw [getLsbD_or8_byteLanes _ _ _ _ _ _ _ _ (Nat.lt_trans hlt64 (by decide)), h8, Bool.and_true]
+      simp only [hlt64, ↓reduceIte]
+      have hdiv : (i * 8 + j) / 8 = i := by
+        rw [Nat.mul_comm, Nat.mul_add_div (Nat.zero_lt_succ 7), Nat.div_eq_of_lt hj8, Nat.add_zero]
+      have hmod : (i * 8 + j) % 8 = j := by
+        rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hj8]
+      rw [hdiv, hmod]
+      exact fin8_cases (P := fun k =>
+        (match k with
+          | 0 => (tag.zeroExtend 128).getLsbD j | 1 => (tag.zeroExtend 128).getLsbD j
+          | 2 => (tag.zeroExtend 128).getLsbD j | 3 => (tag.zeroExtend 128).getLsbD j
+          | 4 => (tag.zeroExtend 128).getLsbD j | 5 => (tag.zeroExtend 128).getLsbD j
+          | 6 => (tag.zeroExtend 128).getLsbD j | _ => (tag.zeroExtend 128).getLsbD j) =
+          (tag.zeroExtend 128).getLsbD j) hi rfl rfl rfl rfl rfl rfl rfl rfl
+    · have h8 : (0xff#128).getLsbD j = false := by
+        have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+        simp only [hj8, decide_false, Bool.and_false]
+      have htag : (tag.zeroExtend 128).getLsbD j = false := by
+        rw [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth,
+            BitVec.getLsbD_of_ge tag j (Nat.not_lt.mp hj8)]
+        simp only [Bool.and_false]
+      rw [h8, htag, Bool.and_false]
+  exact pureZipSimdLanes_false8_eq_expandByteMask _ _ _ _ fun i hi => by
+    rw [lane128_of_zeroExtend64 w hi, hdup_lane i hi]
+    simp only [↓reduceIte, beq_zeroExtend128_iff]
+    rfl
 
 /-- `CMEQ Vd.8B, Vn.8B, Vm.8B` against `MOVI Vm.2D, #0xffffffffffffffff` (`TAG_EMPTY = 0xff`). -/
 theorem cmeq_allOnes8b_eq_expandByteMask (w : BitVec 64) (allOnes : BitVec 128)
@@ -792,89 +1025,40 @@ theorem cmeq_allOnes8b_eq_expandByteMask (w : BitVec 64) (allOnes : BitVec 128)
       simp only [hlt64, decide_true, Bool.true_and] at hbit
       have h1 : (0xffffffffffffffff#64).getLsbD (i * 8 + j) = true := by
         have heq : (0xffffffffffffffff#64 : BitVec 64) = BitVec.allOnes 64 := rfl
-        rw [heq, BitVec.getLsbD_allOnes]; simp [hlt64]
+        rw [heq, BitVec.getLsbD_allOnes]; simp only [hlt64, decide_true]
       have h2 : (0xff#128).getLsbD j = true := by
         have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
-        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]; simp [hj, hj8]
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+        simp only [hj, hj8, decide_true, Bool.and_true]
       have h3 : TAG_EMPTY.getLsbD j = true := by
         have heq : TAG_EMPTY = BitVec.allOnes 8 := rfl
-        rw [heq, BitVec.getLsbD_allOnes]; simp [hj8]
+        rw [heq, BitVec.getLsbD_allOnes]; simp only [hj8, decide_true]
       rw [h1] at hbit
       simp only [hj, hbit, h2, h3, decide_true, Bool.true_and]
     · have h2 : (0xff#128).getLsbD j = false := by
         have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
-        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]; simp [hj, hj8]
-      have h3 : TAG_EMPTY.getLsbD j = false := BitVec.getLsbD_of_ge TAG_EMPTY j (by omega)
-      simp only [hj, h2, h3, Bool.and_false]
-  have hbeq128 : ∀ x : BitVec 8, (x.zeroExtend 128 == TAG_EMPTY.zeroExtend 128) = (x == TAG_EMPTY) := by
-    intro x
-    cases hx : (x == TAG_EMPTY) with
-    | true => rw [eq_of_beq hx]; simp
-    | false =>
-      have hne : x ≠ TAG_EMPTY := fun he => by simp [he] at hx
-      apply beq_false_of_ne
-      intro he128
-      apply hne
-      apply BitVec.eq_of_getLsbD_eq
-      intro j hj
-      have hbit := congrArg (fun v => v.getLsbD j) he128
-      simpa [BitVec.zeroExtend_eq_setWidth, hj, show j < 128 by omega] using hbit
-  rw [pureZipSimdLanes_false8_unroll]
-  dsimp only [↓reduceIte]
-  have hm : (1#128 <<< 8) - 1#128 = 0xff#128 := rfl
-  simp only [hm,
-    lane128_of_zeroExtend64 w (by omega : 0 < 8), lane128_of_zeroExtend64 w (by omega : 1 < 8),
-    lane128_of_zeroExtend64 w (by omega : 2 < 8), lane128_of_zeroExtend64 w (by omega : 3 < 8),
-    lane128_of_zeroExtend64 w (by omega : 4 < 8), lane128_of_zeroExtend64 w (by omega : 5 < 8),
-    lane128_of_zeroExtend64 w (by omega : 6 < 8), lane128_of_zeroExtend64 w (by omega : 7 < 8),
-    hb_lane 0 (by omega), hb_lane 1 (by omega), hb_lane 2 (by omega), hb_lane 3 (by omega),
-    hb_lane 4 (by omega), hb_lane 5 (by omega), hb_lane 6 (by omega), hb_lane 7 (by omega),
-    hbeq128]
-  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
+        simp only [hj8, decide_false, Bool.and_false]
+      have h3 : TAG_EMPTY.getLsbD j = false := BitVec.getLsbD_of_ge TAG_EMPTY j (Nat.not_lt.mp hj8)
+      simp only [h2, h3, Bool.and_false]
+  exact pureZipSimdLanes_false8_eq_expandByteMask _ _ _ _ fun i hi => by
+    rw [lane128_of_zeroExtend64 w hi, hb_lane i hi]
+    simp only [↓reduceIte, beq_zeroExtend128_iff]
+    rfl
 
 /-- `CMLT Vd.8B, Vn.8B, #0` produces `expandByteMask` of lane sign-bits (`isSpecial`). -/
 theorem pureCmltZero8b_eq_expandByteMask (vn : BitVec 128) :
     pureCmltZero8b vn =
-      (expandByteMask (packMask8 (fun i => (byteLane64 (vn.truncate 64) i).getLsbD 7))).zeroExtend 128 := by
-  have ha_lane : ∀ i : Nat, i < 8 →
-      (((vn >>> (i * 8)) &&& 0xff#128).getLsbD 7) =
-        (byteLane64 (vn.truncate 64) i).getLsbD 7 := by
-    intro i hi
-    unfold byteLane64
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
-        BitVec.truncate_eq_setWidth, BitVec.truncate_eq_setWidth,
-        BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth]
-    have hlt64 : i * 8 + 7 < 64 := by omega
-    have h7 : (0xff#128).getLsbD 7 = true := by decide
-    simp only [hlt64, h7, show (7 : Nat) < 8 by omega, decide_true, Bool.true_and, Bool.and_true]
-  unfold pureCmltZero8b
-  rw [pureMapSimdLanes_false8_unroll]
-  dsimp only
-  rw [ha_lane 0 (by omega), ha_lane 1 (by omega), ha_lane 2 (by omega), ha_lane 3 (by omega),
-      ha_lane 4 (by omega), ha_lane 5 (by omega), ha_lane 6 (by omega), ha_lane 7 (by omega)]
-  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+      (expandByteMask (packMask8 (fun i => (byteLane64 (vn.truncate 64) i).getLsbD 7))).zeroExtend 128 :=
+  pureMapSimdLanes_false8_eq_expandByteMask vn _ _ fun i hi => by
+    rw [lane128_bit7_eq vn hi]
 
 /-- `CMGE Vd.8B, Vn.8B, #0` produces `expandByteMask` of clear sign-bits (`isFull`). -/
 theorem pureCmgeZero8b_eq_expandByteMask (vn : BitVec 128) :
     pureCmgeZero8b vn =
-      (expandByteMask (packMask8 (fun i => !(byteLane64 (vn.truncate 64) i).getLsbD 7))).zeroExtend 128 := by
-  have ha_lane : ∀ i : Nat, i < 8 →
-      (((vn >>> (i * 8)) &&& 0xff#128).getLsbD 7) =
-        (byteLane64 (vn.truncate 64) i).getLsbD 7 := by
-    intro i hi
-    unfold byteLane64
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
-        BitVec.truncate_eq_setWidth, BitVec.truncate_eq_setWidth,
-        BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_setWidth]
-    have hlt64 : i * 8 + 7 < 64 := by omega
-    have h7 : (0xff#128).getLsbD 7 = true := by decide
-    simp only [hlt64, h7, show (7 : Nat) < 8 by omega, decide_true, Bool.true_and, Bool.and_true]
-  unfold pureCmgeZero8b
-  rw [pureMapSimdLanes_false8_unroll]
-  dsimp only
-  rw [ha_lane 0 (by omega), ha_lane 1 (by omega), ha_lane 2 (by omega), ha_lane 3 (by omega),
-      ha_lane 4 (by omega), ha_lane 5 (by omega), ha_lane 6 (by omega), ha_lane 7 (by omega)]
-  exact or_lanes_eq_expandByteMask _ _ _ _ _ _ _ _
+      (expandByteMask (packMask8 (fun i => !(byteLane64 (vn.truncate 64) i).getLsbD 7))).zeroExtend 128 :=
+  pureMapSimdLanes_false8_eq_expandByteMask vn _ _ fun i hi => by
+    rw [lane128_bit7_eq vn hi]
 
 @[simp] theorem truncate64_zeroExtend128 (v : BitVec 64) :
     (v.zeroExtend 128).truncate 64 = v := by
@@ -907,23 +1091,82 @@ private theorem rbit64_eq_range' (bv : BitVec 64) :
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', bind_pure]
   rfl
 
+private theorem id_run_forIn_cons_yield {α β : Type} (x : α) (xs : List α) (acc : β)
+    (f : α → β → Id (ForInStep β)) (acc' : β) (hf : f x acc = Pure.pure (ForInStep.yield acc')) :
+    Id.run (forIn (x :: xs) acc f) = Id.run (forIn xs acc' f) := by
+  simp only [List.forIn_cons, hf, Id.run, pure, Pure.pure, bind, Bind.bind]
+
+private theorem lane128_expandByteMask (m8 : BitVec 8) {i : Nat} (hi : i < 8) :
+    (((expandByteMask m8).zeroExtend 128) >>> (i * 8)) &&& 0xff#128 =
+      if m8.getLsbD i then 0xff#128 else 0#128 := by
+  rw [lane128_of_zeroExtend64 _ hi]
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  rw [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, byteLane64_eq_extractLsb',
+      BitVec.getLsbD_extractLsb']
+  by_cases hj8 : j < 8
+  · rw [expandByteMask_getLsbD _ (by omega)]
+    have hdiv : (i * 8 + j) / 8 = i := by omega
+    rw [hdiv]
+    simp only [hj, hj8, decide_true, Bool.true_and, ite_ff_00_128_getLsbD _ hj8]
+  · simp only [hj, hj8, decide_false, Bool.false_and]
+    cases m8.getLsbD i
+    · simp
+    · have h0 : (0xff#128).getLsbD j = false := by
+        have heq : (0xff#128 : BitVec 128) = (BitVec.allOnes 8).setWidth 128 := rfl
+        rw [heq, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]; simp [hj, hj8]
+      simp [h0]
+
+private theorem umaxv_loop_expandByteMask (m8 : BitVec 8) (s n : Nat) (hsn : s + n ≤ 8) (a : Bool) :
+    Id.run (forIn (List.range' s n 1) (if a then 0xff#128 else 0#128) (fun i cur =>
+      let lane := (((expandByteMask m8).zeroExtend 128) >>> (i * 8)) &&& 0xff#128
+      if BitVec.ult cur lane then
+        Pure.pure (ForInStep.yield lane)
+      else
+        Pure.pure (ForInStep.yield cur))) =
+      if (a || (List.range' s n 1).any (fun i => m8.getLsbD i)) then 0xff#128 else 0#128 := by
+  induction n generalizing s a with
+  | zero => simp [List.range'_zero, Id.run, pure, Pure.pure]
+  | succ n ih =>
+    rw [List.range'_succ]
+    have hlane : (((expandByteMask m8).zeroExtend 128) >>> (s * 8)) &&& 0xff#128 =
+        if m8.getLsbD s then 0xff#128 else 0#128 := lane128_expandByteMask m8 (by omega)
+    have hstep : (fun i cur =>
+        let lane := (((expandByteMask m8).zeroExtend 128) >>> (i * 8)) &&& 0xff#128
+        if BitVec.ult cur lane then
+          (Pure.pure (ForInStep.yield lane) : Id (ForInStep (BitVec 128)))
+        else
+          Pure.pure (ForInStep.yield cur)) s (if a then 0xff#128 else 0#128) =
+        Pure.pure (ForInStep.yield (if (a || m8.getLsbD s) then 0xff#128 else 0#128)) := by
+      simp only [hlane]
+      cases a <;> cases m8.getLsbD s <;> rfl
+    rw [id_run_forIn_cons_yield _ _ _ _ _ hstep, ih (s + 1) (by omega) (a || m8.getLsbD s)]
+    simp only [List.any_cons, Bool.or_assoc]; rfl
+
 /-- `UMAXV Bd, Vn.8B` on an `expandByteMask` returns `0xff#128` iff `m8 ≠ 0#8`, else `0#128`. -/
 @[simp] theorem pureUmaxv8b_expandByteMask (m8 : BitVec 8) :
     pureUmaxv8b ((expandByteMask m8).zeroExtend 128) =
       if m8 == 0#8 then 0#128 else 0xff#128 := by
   rw [pureUmaxv8b_eq_range']
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      let vn := (expandByteMask m).zeroExtend 128
-      Id.run (forIn (List.range' 0 8 1) 0#128 (fun i cur =>
-        let lane := (vn >>> (i * 8)) &&& 0xff#128
-        if BitVec.ult cur lane then
-          Pure.pure (ForInStep.yield lane)
-        else
-          Pure.pure (ForInStep.yield cur))) =
-        if m == 0#8 then 0#128 else 0xff#128 := by decide +kernel
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  have h := umaxv_loop_expandByteMask m8 0 8 (by omega) false
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h
+  rw [h]
+  cases hm : (m8 == 0#8)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hne : m8 ≠ 0#8 := fun he => by simp [he] at hm
+    cases hany : (List.range' 0 8 1).any (fun i => m8.getLsbD i)
+    · exfalso
+      apply hne
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      have hmem : i ∈ List.range' 0 8 1 := by simp [List.mem_range']; omega
+      have hfalse := List.any_eq_false.mp hany i hmem
+      simpa using hfalse
+    · rfl
+  · rw [eq_of_beq hm]
+    have hany : (List.range' 0 8 1).any (fun i => (0#8 : BitVec 8).getLsbD i) = false := by
+      decide
+    rw [hany]; rfl
 
 /-- `TBNZ W12, #0` after `UMAXV B2, V2.8B; FMOV W12, S2` tests `m8 ≠ 0#8`. -/
 theorem umaxv_expandByteMask_bit0_iff (m8 : BitVec 8) :
@@ -936,145 +1179,458 @@ theorem umaxv_expandByteMask_bit0_iff (m8 : BitVec 8) :
   · rw [eq_of_beq hm]
     simp
 
-/-! ### Bitmask Iteration & Leading/Trailing Zero Identities (8-`Bool` Kernel-Checked) -/
+/-! ### Bitmask Iteration & Leading/Trailing Zero Identities -/
+
+private theorem bitvec64_one_getLsbD (m : Nat) :
+    (BitVec.ofNat 64 1).getLsbD m = decide (m = 0) := by
+  cases m with
+  | zero => rfl
+  | succ d =>
+    rw [BitVec.getLsbD_ofNat, Nat.testBit_eq_decide_div_mod_eq]
+    have hpow : 1 < 2 ^ (d + 1) := by
+      have : 2 ^ 1 ≤ 2 ^ (d + 1) := Nat.pow_le_pow_right (by omega) (by omega)
+      omega
+    simp [Nat.div_eq_of_lt hpow]
+
+private theorem rbit_range_iff {s n i : Nat} (hsi : 63 - i ≠ s) :
+    (s + 1 ≤ 63 - i ∧ 63 - i < s + 1 + n) ↔ (s ≤ 63 - i ∧ 63 - i < s + (n + 1)) := by omega
+
+private theorem rbit_sub_ne_zero {s i : Nat} (hs : s < 64) (hi : i < 64) (hsi : 63 - i ≠ s)
+    (hge : ¬ i < 64 - 1 - s) : i - (64 - 1 - s) ≠ 0 := by omega
+
+private theorem rbit64_loop_getLsbD (bv : BitVec 64) (s n : Nat) (acc : BitVec 64)
+    (hsn : s + n ≤ 64) {i : Nat} (hi : i < 64) :
+    (Id.run (forIn (List.range' s n 1) acc (fun k a =>
+      if bv.getLsbD k then
+        Pure.pure (ForInStep.yield (a ||| (BitVec.ofNat 64 1 <<< (64 - 1 - k))))
+      else
+        Pure.pure (ForInStep.yield a)))).getLsbD i =
+      (acc.getLsbD i || (decide (s ≤ 63 - i ∧ 63 - i < s + n) && bv.getLsbD (63 - i))) := by
+  induction n generalizing s acc with
+  | zero =>
+    have hno : ¬ (s ≤ 63 - i ∧ 63 - i < s + 0) := fun ⟨h1, h2⟩ => Nat.not_lt.mpr h1 h2
+    simp only [List.range'_zero, List.forIn_nil, Id.run, pure, Pure.pure,
+               hno, decide_false, Bool.false_and, Bool.or_false]
+  | succ n ih =>
+    have hsn' : s + 1 + n ≤ 64 := by omega
+    rw [List.range'_succ]
+    cases hb : bv.getLsbD s with
+    | false =>
+      rw [id_run_forIn_cons_yield s (List.range' (s + 1) n 1) acc _ acc (by simp only [hb, Bool.false_eq_true, ↓reduceIte]),
+          ih (s + 1) acc hsn']
+      by_cases hsi : 63 - i = s
+      · rw [hsi, hb]
+        have hno : ¬ (s + 1 ≤ s ∧ s < s + 1 + n) := fun ⟨h1, _⟩ => Nat.not_le.mpr (Nat.lt_succ_self s) h1
+        simp only [hno, decide_false, Bool.and_false]
+      · simp only [rbit_range_iff hsi]
+    | true =>
+      let acc' := acc ||| (BitVec.ofNat 64 1 <<< (64 - 1 - s))
+      rw [id_run_forIn_cons_yield s (List.range' (s + 1) n 1) acc _ acc' (by simp only [hb, ↓reduceIte, acc']),
+          ih (s + 1) acc' hsn']
+      dsimp only [acc']
+      rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, bitvec64_one_getLsbD]
+      by_cases hsi : 63 - i = s
+      · have hge : ¬ i < 64 - 1 - s := by omega
+        have hzero : i - (64 - 1 - s) = 0 := by omega
+        have hin : s ≤ s ∧ s < s + (n + 1) := ⟨Nat.le_refl s, Nat.lt_add_of_pos_right (Nat.succ_pos n)⟩
+        rw [hzero, hsi, hb]
+        simp only [hi, hge, hin, and_self, decide_true, decide_false, Bool.not_false,
+                   Bool.and_true, Bool.or_true, Bool.true_or]
+      · by_cases hlt : i < 64 - 1 - s
+        · simp only [hi, hlt, rbit_range_iff hsi, decide_true, Bool.not_true,
+                     Bool.and_false, Bool.false_and, Bool.or_false]
+        · have hs64 : s < 64 := by omega
+          simp only [hi, hlt, rbit_sub_ne_zero hs64 hi hsi hlt, rbit_range_iff hsi,
+                     decide_true, decide_false, Bool.and_false, Bool.or_false]
+
+private theorem rbit64_getLsbD (bv : BitVec 64) {i : Nat} (hi : i < 64) :
+    (rbit64 bv).getLsbD i = bv.getLsbD (63 - i) := by
+  rw [rbit64_eq_range', rbit64_loop_getLsbD bv 0 64 0#64 (by omega) hi]
+  simp [show 0 ≤ 63 - i ∧ 63 - i < 0 + 64 by omega]
+
+private theorem clz64_loop_zero (bv : BitVec 64) (k : Nat)
+    (h0 : ∀ j, j < k → bv.getLsbD j = false) :
+    clz64.loop bv k = 64 := by
+  induction k with
+  | zero => rfl
+  | succ k' ih =>
+    unfold clz64.loop
+    rw [h0 k' (by omega)]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact ih (fun j hj => h0 j (by omega))
+
+private theorem clz64_loop_msb (bv : BitVec 64) (k m : Nat) (hm : m < k)
+    (ht : bv.getLsbD m = true) (hhi : ∀ j, m < j → j < k → bv.getLsbD j = false) :
+    clz64.loop bv k = 63 - m := by
+  induction k with
+  | zero => omega
+  | succ k' ih =>
+    unfold clz64.loop
+    by_cases hmk : k' = m
+    · subst hmk
+      simp [ht]
+    · rw [hhi k' (by omega) (by omega)]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ih (by omega) (fun j hj1 hj2 => hhi j hj1 (by omega))
+
+private theorem clz64_eq_64 (bv : BitVec 64) (h0 : ∀ j, j < 64 → bv.getLsbD j = false) :
+    clz64 bv = 64 :=
+  clz64_loop_zero bv 64 h0
+
+private theorem clz64_eq_of_msb (bv : BitVec 64) {m : Nat} (hm : m < 64)
+    (ht : bv.getLsbD m = true) (hhi : ∀ j, m < j → j < 64 → bv.getLsbD j = false) :
+    clz64 bv = 63 - m :=
+  clz64_loop_msb bv 64 m hm ht hhi
+
+private theorem forall_lt_succ {P : Nat → Prop} {k : Nat}
+    (hprev : ∀ j, j < k → P j) (hk : P k) : ∀ j, j < k + 1 → P j := fun j hj =>
+  match Nat.lt_succ_iff_lt_or_eq.mp hj with
+  | Or.inl hlt => hprev j hlt
+  | Or.inr heq => heq ▸ hk
+
+private theorem lowestSetBit8_spec_priv {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
+    lowestSetBit8 m8 < 8 ∧
+    m8.getLsbD (lowestSetBit8 m8) = true ∧
+    (∀ j : Nat, j < lowestSetBit8 m8 → m8.getLsbD j = false) := by
+  unfold lowestSetBit8
+  have f0 : ∀ j, j < 0 → m8.getLsbD j = false := fun _ h => absurd h (Nat.not_lt_zero _)
+  cases h0 : m8.getLsbD 0
+  · simp only [Bool.false_eq_true, ↓reduceIte]; have f1 := forall_lt_succ f0 h0
+    cases h1 : m8.getLsbD 1
+    · simp only [Bool.false_eq_true, ↓reduceIte]; have f2 := forall_lt_succ f1 h1
+      cases h2 : m8.getLsbD 2
+      · simp only [Bool.false_eq_true, ↓reduceIte]; have f3 := forall_lt_succ f2 h2
+        cases h3 : m8.getLsbD 3
+        · simp only [Bool.false_eq_true, ↓reduceIte]; have f4 := forall_lt_succ f3 h3
+          cases h4 : m8.getLsbD 4
+          · simp only [Bool.false_eq_true, ↓reduceIte]; have f5 := forall_lt_succ f4 h4
+            cases h5 : m8.getLsbD 5
+            · simp only [Bool.false_eq_true, ↓reduceIte]; have f6 := forall_lt_succ f5 h5
+              cases h6 : m8.getLsbD 6
+              · simp only [Bool.false_eq_true, ↓reduceIte]; have f7 := forall_lt_succ f6 h6
+                cases h7 : m8.getLsbD 7
+                · have f8 := forall_lt_succ f7 h7
+                  exact absurd (BitVec.eq_of_getLsbD_eq fun i hi => by
+                    rw [f8 i hi, BitVec.getLsbD_zero]) hne
+                · simp only [↓reduceIte]; exact ⟨by decide, h7, f7⟩
+              · simp only [↓reduceIte]; exact ⟨by decide, h6, f6⟩
+            · simp only [↓reduceIte]; exact ⟨by decide, h5, f5⟩
+          · simp only [↓reduceIte]; exact ⟨by decide, h4, f4⟩
+        · simp only [↓reduceIte]; exact ⟨by decide, h3, f3⟩
+      · simp only [↓reduceIte]; exact ⟨by decide, h2, f2⟩
+    · simp only [↓reduceIte]; exact ⟨by decide, h1, f1⟩
+  · simp only [↓reduceIte]; exact ⟨by decide, h0, f0⟩
+
+private theorem clz8_spec_priv {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
+    clz8 m8 < 8 ∧
+    m8.getLsbD (7 - clz8 m8) = true ∧
+    (∀ j : Nat, j < clz8 m8 → m8.getLsbD (7 - j) = false) := by
+  unfold clz8
+  have f0 : ∀ j, j < 0 → m8.getLsbD (7 - j) = false := fun _ h => absurd h (Nat.not_lt_zero _)
+  cases h7 : m8.getLsbD 7
+  · simp only [Bool.false_eq_true, ↓reduceIte]; have f1 := forall_lt_succ f0 h7
+    cases h6 : m8.getLsbD 6
+    · simp only [Bool.false_eq_true, ↓reduceIte]; have f2 := forall_lt_succ f1 h6
+      cases h5 : m8.getLsbD 5
+      · simp only [Bool.false_eq_true, ↓reduceIte]; have f3 := forall_lt_succ f2 h5
+        cases h4 : m8.getLsbD 4
+        · simp only [Bool.false_eq_true, ↓reduceIte]; have f4 := forall_lt_succ f3 h4
+          cases h3 : m8.getLsbD 3
+          · simp only [Bool.false_eq_true, ↓reduceIte]; have f5 := forall_lt_succ f4 h3
+            cases h2 : m8.getLsbD 2
+            · simp only [Bool.false_eq_true, ↓reduceIte]; have f6 := forall_lt_succ f5 h2
+              cases h1 : m8.getLsbD 1
+              · simp only [Bool.false_eq_true, ↓reduceIte]; have f7 := forall_lt_succ f6 h1
+                cases h0 : m8.getLsbD 0
+                · have f8 := forall_lt_succ f7 h0
+                  exact absurd (BitVec.eq_of_getLsbD_eq fun i hi => by
+                    have hsub : 7 - (7 - i) = i := Nat.sub_sub_self (Nat.le_of_lt_succ hi)
+                    have hlt : 7 - i < 8 := Nat.lt_succ_of_le (Nat.sub_le 7 i)
+                    have := f8 (7 - i) hlt
+                    rw [hsub] at this; rw [this, BitVec.getLsbD_zero]) hne
+                · simp only [↓reduceIte]; exact ⟨by decide, h0, f7⟩
+              · simp only [↓reduceIte]; exact ⟨by decide, h1, f6⟩
+            · simp only [↓reduceIte]; exact ⟨by decide, h2, f5⟩
+          · simp only [↓reduceIte]; exact ⟨by decide, h3, f4⟩
+        · simp only [↓reduceIte]; exact ⟨by decide, h4, f3⟩
+      · simp only [↓reduceIte]; exact ⟨by decide, h5, f2⟩
+    · simp only [↓reduceIte]; exact ⟨by decide, h6, f1⟩
+  · simp only [↓reduceIte]; exact ⟨by decide, h7, f0⟩
+
+private theorem ofNat64_ushiftRight_3 {n : Nat} (hn : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n) >>> 3 = BitVec.ofNat 64 (n / 8) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+  rw [Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self n 8) hn)]
+
+private theorem mod_sub1_add {M x : Nat} (hx1 : 1 ≤ x) (hxM : x < M) :
+    (M - 1 + x) % M = x - 1 := by
+  have hsplit : M - 1 + x = (x - 1) + M := by omega
+  rw [hsplit, Nat.add_mod_right, Nat.mod_eq_of_lt (Nat.sub_lt (Nat.lt_of_lt_of_le Nat.zero_lt_one hx1) Nat.zero_lt_one |> fun h => Nat.lt_trans h hxM)]
+
+private theorem clearLowest_getLsbD {w : Nat} (x : BitVec w) {k : Nat} (hk : k < w)
+    (ht : x.getLsbD k = true) (hlo : ∀ j, j < k → x.getLsbD j = false)
+    {i : Nat} (_hi : i < w) :
+    ((x - 1#w) &&& x).getLsbD i = (decide (i ≠ k) && x.getLsbD i) := by
+  have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+  have hpoww : 1 < 2 ^ w :=
+    Nat.lt_of_lt_of_le Nat.one_lt_two (Nat.pow_le_pow_right Nat.zero_lt_two (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le k) hk)))
+  have hmodk : x.toNat % 2 ^ k = 0 := by
+    have h0 : x.setWidth k = 0#k := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_zero, hlo j hj, Bool.and_false]
+    simpa only [BitVec.toNat_setWidth, BitVec.toNat_zero] using congrArg BitVec.toNat h0
+  have hbitk : (x.toNat / 2 ^ k) % 2 = 1 := by
+    have htb : x.toNat.testBit k = true := by simpa only [BitVec.getLsbD] using ht
+    rw [Nat.testBit_eq_decide_div_mod_eq] at htb
+    exact of_decide_eq_true htb
+  let r := x.toNat / 2 ^ (k + 1)
+  have hpow_succ : 2 ^ (k + 1) = 2 ^ k * 2 := Nat.pow_succ 2 k
+  have hq : x.toNat / 2 ^ k = 2 * r + 1 := by
+    have hr_eq : r = (x.toNat / 2 ^ k) / 2 := by
+      change x.toNat / 2 ^ (k + 1) = (x.toNat / 2 ^ k) / 2
+      rw [hpow_succ, Nat.div_div_eq_div_mul]
+    rw [hr_eq, ← hbitk]; exact (Nat.div_add_mod (x.toNat / 2 ^ k) 2).symm
+  have hx : x.toNat = r * 2 ^ (k + 1) + 2 ^ k := by
+    have hdm := Nat.div_add_mod x.toNat (2 ^ k)
+    rw [hmodk, Nat.add_zero, hq] at hdm
+    rw [← hdm, hpow_succ, Nat.mul_add, Nat.mul_one, Nat.mul_comm 2 r, ← Nat.mul_assoc,
+        Nat.mul_comm (2 ^ k) r, Nat.mul_assoc]
+  have hsub_toNat : (x - 1#w).toNat = r * 2 ^ (k + 1) + (2 ^ k - 1) := by
+    rw [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpoww]
+    have hx1 : 1 ≤ x.toNat := by
+      rw [hx]; exact Nat.le_trans hpow_pos (Nat.le_add_left _ _)
+    rw [mod_sub1_add hx1 x.isLt, hx, Nat.add_sub_assoc hpow_pos]
+  rw [BitVec.getLsbD_and]
+  by_cases hik : i < k
+  · rw [hlo i hik, Bool.and_false, Bool.and_false]
+  · by_cases heq : i = k
+    · subst heq
+      have htb : (x - 1#w).getLsbD i = false := by
+        rw [BitVec.getLsbD, hsub_toNat, Nat.testBit_eq_decide_div_mod_eq]
+        have hdiv : (r * 2 ^ (i + 1) + (2 ^ i - 1)) / 2 ^ i = 2 * r := by
+          have hmul2 : r * 2 ^ (i + 1) = 2 ^ i * (2 * r) := by
+            rw [hpow_succ, Nat.mul_comm (2 ^ i) 2, ← Nat.mul_assoc, Nat.mul_comm r 2,
+                Nat.mul_comm (2 * r) (2 ^ i)]
+          rw [hmul2, Nat.mul_add_div hpow_pos,
+              Nat.div_eq_of_lt (Nat.sub_lt hpow_pos Nat.zero_lt_one), Nat.add_zero]
+        rw [hdiv, Nat.mul_mod_right]; rfl
+      rw [htb, Bool.false_and]; simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_and]
+    · have hgt : k + 1 ≤ i := Nat.succ_le_of_lt (Nat.lt_of_le_of_ne (Nat.not_lt.mp hik) (Ne.symm heq))
+      have hsame : (x - 1#w).getLsbD i = x.getLsbD i := by
+        rw [BitVec.getLsbD, BitVec.getLsbD, hsub_toNat, hx]
+        have hd : i = (k + 1) + (i - (k + 1)) := (Nat.add_sub_of_le hgt).symm
+        have hpow_i : 2 ^ i = 2 ^ (k + 1) * 2 ^ (i - (k + 1)) := by rw [← Nat.pow_add, ← hd]
+        rw [Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq, hpow_i,
+            ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul]
+        have hpow_k1_pos : 0 < 2 ^ (k + 1) := Nat.two_pow_pos (k + 1)
+        have hlt_k : 2 ^ k < 2 ^ (k + 1) := Nat.pow_lt_pow_right Nat.one_lt_two (Nat.lt_succ_self k)
+        have hdiv1 : (r * 2 ^ (k + 1) + (2 ^ k - 1)) / 2 ^ (k + 1) = r := by
+          rw [Nat.mul_comm r (2 ^ (k + 1)), Nat.mul_add_div hpow_k1_pos,
+              Nat.div_eq_of_lt (Nat.lt_trans (Nat.sub_lt hpow_pos Nat.zero_lt_one) hlt_k), Nat.add_zero]
+        have hdiv2 : (r * 2 ^ (k + 1) + 2 ^ k) / 2 ^ (k + 1) = r := by
+          rw [Nat.mul_comm r (2 ^ (k + 1)), Nat.mul_add_div hpow_k1_pos,
+              Nat.div_eq_of_lt hlt_k, Nat.add_zero]
+        rw [hdiv1, hdiv2]
+      rw [hsame, Bool.and_self]; simp only [heq, ne_eq, not_false_eq_true, decide_true, Bool.true_and]
+
+private theorem sub63_lt64 (j : Nat) : 63 - j < 64 := Nat.lt_succ_of_le (Nat.sub_le 63 j)
+private theorem div8_mul8_add {l r : Nat} (hr : r < 8) : (l * 8 + r) / 8 = l := by
+  rw [Nat.mul_comm, Nat.mul_add_div (Nat.zero_lt_succ 7), Nat.div_eq_of_lt hr, Nat.add_zero]
+private theorem mod8_mul8_add {l r : Nat} (hr : r < 8) : (l * 8 + r) % 8 = r := by
+  rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hr]
+private theorem div8_lt_of_lt_mul8_add7 {x l : Nat} (hx : x < l * 8 + 7) (hm : x % 8 = 7) :
+    x / 8 < l := by
+  have hdm : x = (x / 8) * 8 + 7 := by rw [← hm, Nat.mul_comm, Nat.div_add_mod]
+  rw [hdm] at hx
+  exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_add_lt_add_right hx)
+
+private theorem sub63_sub56 {l : Nat} (hl : l < 8) : 63 - (56 - l * 8) = l * 8 + 7 :=
+  fin8_cases (P := fun l => 63 - (56 - l * 8) = l * 8 + 7) hl rfl rfl rfl rfl rfl rfl rfl rfl
+
+private theorem sub63_sub63 {l : Nat} (hl : l < 8) : 63 - (63 - l * 8) = l * 8 :=
+  fin8_cases (P := fun l => 63 - (63 - l * 8) = l * 8) hl rfl rfl rfl rfl rfl rfl rfl rfl
+
+private theorem div8_sub63_mul8 {c : Nat} (hc : c < 8) : (63 - c * 8) / 8 = 7 - c :=
+  fin8_cases (P := fun c => (63 - c * 8) / 8 = 7 - c) hc rfl rfl rfl rfl rfl rfl rfl rfl
+
+private theorem sub7_div8_lt {j c : Nat} (h1 : 63 - c * 8 < j) (h2 : j < 64) : 7 - j / 8 < c := by
+  have hle : j ≤ (j / 8) * 8 + 7 := by
+    conv => lhs; rw [show j = (j / 8) * 8 + j % 8 by rw [Nat.mul_comm, Nat.div_add_mod]]
+    exact Nat.add_le_add_left (Nat.le_of_lt_succ (Nat.mod_lt j (Nat.zero_lt_succ 7))) _
+  have h3 : 63 - c * 8 < (j / 8) * 8 + 7 := Nat.lt_of_lt_of_le h1 hle
+  have hq : j / 8 < 8 := Nat.div_lt_of_lt_mul h2
+  by_cases hc8 : c < 8
+  · have h63 : 63 - c * 8 = (7 - c) * 8 + 7 :=
+      fin8_cases (P := fun c => 63 - c * 8 = (7 - c) * 8 + 7) hc8 rfl rfl rfl rfl rfl rfl rfl rfl
+    rw [h63] at h3
+    have hlt : 7 - c < j / 8 := Nat.lt_of_mul_lt_mul_right (Nat.lt_of_add_lt_add_right h3)
+    have hsum : 7 < c + j / 8 := by
+      have hsub := (Nat.sub_lt_iff_lt_add (Nat.le_of_lt_succ hc8)).mp hlt
+      exact Nat.add_comm (j / 8) c ▸ hsub
+    exact Nat.sub_lt_left_of_lt_add (Nat.le_of_lt_succ hq) (Nat.add_comm c (j / 8) ▸ hsum)
+  · exact Nat.lt_of_lt_of_le (Nat.lt_succ_of_le (Nat.sub_le 7 _)) (Nat.not_lt.mp hc8)
+
+private theorem ne_mul8_add7_iff {i l : Nat} (hm : i % 8 = 7) : (i ≠ l * 8 + 7) ↔ (i / 8 ≠ l) := by
+  have hdm : i = (i / 8) * 8 + 7 := by rw [← hm, Nat.mul_comm, Nat.div_add_mod]
+  constructor
+  · intro hne heq; exact hne (heq ▸ hdm)
+  · intro hne heq
+    rw [hdm] at heq
+    exact hne (Nat.eq_of_mul_eq_mul_right (Nat.zero_lt_succ 7) (Nat.add_right_cancel heq))
 
 @[simp] theorem clz64_rbit64_expandHighBitMask_shr3 (m8 : BitVec 8) :
     (BitVec.ofNat 64 (clz64 (rbit64 (expandHighBitMask m8)))) >>> 3 =
       BitVec.ofNat 64 (lowestSetBit8 m8) := by
-  rw [rbit64_eq_range']
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      let bv := expandHighBitMask m
-      let rb := Id.run (forIn (List.range' 0 64 1) 0#64 (fun i acc =>
-        if bv.getLsbD i then
-          Pure.pure (ForInStep.yield (acc ||| (BitVec.ofNat 64 1 <<< (64 - 1 - i))))
-        else
-          Pure.pure (ForInStep.yield acc)))
-      (BitVec.ofNat 64 (clz64 rb)) >>> 3 =
-        BitVec.ofNat 64 (lowestSetBit8 m) := by decide +kernel
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h0 : m8 = 0#8
+  · subst h0
+    have hclz : clz64 (rbit64 (expandHighBitMask 0#8)) = 64 :=
+      clz64_eq_64 _ fun j hj => by
+        rw [rbit64_getLsbD _ hj, expandHighBitMask_getLsbD _ (sub63_lt64 j), BitVec.getLsbD_zero, Bool.and_false]
+    rw [hclz]; rfl
+  · obtain ⟨hlt, hset, hlo⟩ := lowestSetBit8_spec_priv h0
+    let l := lowestSetBit8 m8
+    have hclz : clz64 (rbit64 (expandHighBitMask m8)) = l * 8 + 7 := by
+      have hm : 56 - l * 8 < 64 := Nat.lt_trans (Nat.lt_succ_of_le (Nat.sub_le 56 _)) (by decide)
+      have hres := clz64_eq_of_msb (rbit64 (expandHighBitMask m8)) hm
+        (by rw [rbit64_getLsbD _ hm, expandHighBitMask_getLsbD _ (sub63_lt64 _), sub63_sub56 hlt,
+                mod8_mul8_add (by decide), div8_mul8_add (by decide), hset]; rfl)
+        (fun j hj1 hj2 => by
+          rw [rbit64_getLsbD _ hj2, expandHighBitMask_getLsbD _ (sub63_lt64 j)]
+          by_cases hmod : (63 - j) % 8 = 7
+          · have hlt' : 63 - j < l * 8 + 7 := by rw [← sub63_sub56 hlt]; exact Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hj1 (Nat.le_of_lt_succ hj2)) hj1
+            rw [hlo _ (div8_lt_of_lt_mul8_add7 hlt' hmod), Bool.and_false]
+          · simp only [hmod, decide_false, Bool.false_and])
+      rw [hres, sub63_sub56 hlt]
+    rw [hclz, ofNat64_ushiftRight_3 (Nat.lt_trans (show l * 8 + 7 < 64 by omega) (by decide)),
+        div8_mul8_add (by decide)]
 
 @[simp] theorem clz64_rbit64_expandByteMask_shr3 (m8 : BitVec 8) :
     (BitVec.ofNat 64 (clz64 (rbit64 (expandByteMask m8)))) >>> 3 =
       BitVec.ofNat 64 (lowestSetBit8 m8) := by
-  rw [rbit64_eq_range']
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      let bv := expandByteMask m
-      let rb := Id.run (forIn (List.range' 0 64 1) 0#64 (fun i acc =>
-        if bv.getLsbD i then
-          Pure.pure (ForInStep.yield (acc ||| (BitVec.ofNat 64 1 <<< (64 - 1 - i))))
-        else
-          Pure.pure (ForInStep.yield acc)))
-      (BitVec.ofNat 64 (clz64 rb)) >>> 3 =
-        BitVec.ofNat 64 (lowestSetBit8 m) := by decide +kernel
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h0 : m8 = 0#8
+  · subst h0
+    have hclz : clz64 (rbit64 (expandByteMask 0#8)) = 64 :=
+      clz64_eq_64 _ fun j hj => by
+        rw [rbit64_getLsbD _ hj, expandByteMask_getLsbD _ (sub63_lt64 j), BitVec.getLsbD_zero]
+    rw [hclz]; rfl
+  · obtain ⟨hlt, hset, hlo⟩ := lowestSetBit8_spec_priv h0
+    let l := lowestSetBit8 m8
+    have hclz : clz64 (rbit64 (expandByteMask m8)) = l * 8 := by
+      have hm : 63 - l * 8 < 64 := sub63_lt64 _
+      have hres := clz64_eq_of_msb (rbit64 (expandByteMask m8)) hm
+        (by rw [rbit64_getLsbD _ hm, expandByteMask_getLsbD _ (sub63_lt64 _), sub63_sub63 hlt,
+                Nat.mul_div_cancel l (Nat.zero_lt_succ 7), hset])
+        (fun j hj1 hj2 => by
+          rw [rbit64_getLsbD _ hj2, expandByteMask_getLsbD _ (sub63_lt64 j)]
+          have hlt' : 63 - j < l * 8 := by
+            rw [← sub63_sub63 hlt]
+            exact Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hj1 (Nat.le_of_lt_succ hj2)) hj1
+          exact hlo _ (Nat.div_lt_of_lt_mul (Nat.mul_comm l 8 ▸ hlt')))
+      rw [hres, sub63_sub63 hlt]
+    rw [hclz, ofNat64_ushiftRight_3 (Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hlt (Nat.zero_lt_succ 7)) (by decide)),
+        Nat.mul_div_cancel l (Nat.zero_lt_succ 7)]
 
 @[simp] theorem clz64_expandByteMask_shr3 (m8 : BitVec 8) :
     (BitVec.ofNat 64 (clz64 (expandByteMask m8))) >>> 3 =
       BitVec.ofNat 64 (clz8 m8) := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      (BitVec.ofNat 64 (clz64 (expandByteMask m))) >>> 3 =
-        BitVec.ofNat 64 (clz8 m) := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h0 : m8 = 0#8
+  · subst h0
+    have hclz : clz64 (expandByteMask 0#8) = 64 :=
+      clz64_eq_64 _ fun j hj => by rw [expandByteMask_getLsbD _ hj, BitVec.getLsbD_zero]
+    rw [hclz]; rfl
+  · obtain ⟨hlt, hset, hhi⟩ := clz8_spec_priv h0
+    let c := clz8 m8
+    have hclz : clz64 (expandByteMask m8) = c * 8 := by
+      have hm : 63 - c * 8 < 64 := sub63_lt64 _
+      have hres := clz64_eq_of_msb (expandByteMask m8) hm
+        (by rw [expandByteMask_getLsbD _ hm, div8_sub63_mul8 hlt, hset])
+        (fun j hj1 hj2 => by
+          rw [expandByteMask_getLsbD _ hj2]
+          have hq : 7 - (7 - j / 8) = j / 8 := Nat.sub_sub_self (Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul hj2))
+          rw [← hq]
+          exact hhi (7 - j / 8) (sub7_div8_lt hj1 hj2))
+      rw [hres, sub63_sub63 hlt]
+    rw [hclz, ofNat64_ushiftRight_3 (Nat.lt_trans (Nat.mul_lt_mul_of_pos_right hlt (Nat.zero_lt_succ 7)) (by decide)),
+        Nat.mul_div_cancel c (Nat.zero_lt_succ 7)]
 
 @[simp] theorem clearLowest_expandHighBitMask (m8 : BitVec 8) :
     (expandHighBitMask m8 - 1#64) &&& expandHighBitMask m8 =
       expandHighBitMask ((m8 - 1#8) &&& m8) := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      (expandHighBitMask m - 1#64) &&& expandHighBitMask m =
-        expandHighBitMask ((m - 1#8) &&& m) := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h0 : m8 = 0#8
+  · subst h0; rfl
+  · obtain ⟨hlt, hset, hlo⟩ := lowestSetBit8_spec_priv h0
+    let l := lowestSetBit8 m8
+    have hl64 : l * 8 + 7 < 64 := by omega
+    have hlo64 : ∀ j, j < l * 8 + 7 → (expandHighBitMask m8).getLsbD j = false := fun j hj => by
+      rw [expandHighBitMask_getLsbD _ (Nat.lt_trans hj hl64)]
+      by_cases hmod : j % 8 = 7
+      · rw [hlo _ (div8_lt_of_lt_mul8_add7 hj hmod), Bool.and_false]
+      · simp only [hmod, decide_false, Bool.false_and]
+    have hset64 : (expandHighBitMask m8).getLsbD (l * 8 + 7) = true := by
+      rw [expandHighBitMask_getLsbD _ hl64, mod8_mul8_add (by decide), div8_mul8_add (by decide), hset]
+      rfl
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    rw [clearLowest_getLsbD _ hl64 hset64 hlo64 hi,
+        expandHighBitMask_getLsbD _ hi, expandHighBitMask_getLsbD _ hi,
+        clearLowest_getLsbD m8 hlt hset hlo (Nat.div_lt_of_lt_mul hi)]
+    by_cases hmod : i % 8 = 7
+    · simp only [hmod, ne_mul8_add7_iff hmod, decide_true, Bool.true_and, l]
+    · simp only [hmod, decide_false, Bool.false_and, Bool.and_false]
 
 theorem lowestSetBit8_spec {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
     lowestSetBit8 m8 < 8 ∧
     m8.getLsbD (lowestSetBit8 m8) = true ∧
-    (∀ j : Nat, j < lowestSetBit8 m8 → m8.getLsbD j = false) := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      m ≠ 0#8 →
-      lowestSetBit8 m < 8 ∧
-      m.getLsbD (lowestSetBit8 m) = true ∧
-      (∀ j : Fin 8, j.val < lowestSetBit8 m → m.getLsbD j.val = false) := by decide
-  have hm := mkByte8_surj m8
-  have hne' : mkByte8 (m8.getLsbD 7) (m8.getLsbD 6) (m8.getLsbD 5) (m8.getLsbD 4)
-      (m8.getLsbD 3) (m8.getLsbD 2) (m8.getLsbD 1) (m8.getLsbD 0) ≠ 0#8 := hm ▸ hne
-  obtain ⟨h1, h2, h3⟩ := aux _ _ _ _ _ _ _ _ hne'
-  rw [← hm] at h1 h2 h3
-  exact ⟨h1, h2, fun j hj => h3 ⟨j, by omega⟩ hj⟩
+    (∀ j : Nat, j < lowestSetBit8 m8 → m8.getLsbD j = false) :=
+  lowestSetBit8_spec_priv hne
 
-@[simp] theorem lowestSetBit8_zero : lowestSetBit8 0#8 = 8 := by decide
+@[simp] theorem lowestSetBit8_zero : lowestSetBit8 0#8 = 8 := rfl
 
 theorem lowestSetBit8_le_eight (m8 : BitVec 8) : lowestSetBit8 m8 ≤ 8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      lowestSetBit8 (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) ≤ 8 := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h : m8 = 0#8
+  · subst h; exact Nat.le_refl 8
+  · exact Nat.le_of_lt (lowestSetBit8_spec_priv h).1
 
 theorem lowestSetBit8_eq_eight_iff (m8 : BitVec 8) :
     lowestSetBit8 m8 = 8 ↔ m8 = 0#8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      lowestSetBit8 m = 8 ↔ m = 0#8 := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h : m8 = 0#8
+  · subst h; exact ⟨fun _ => rfl, fun _ => rfl⟩
+  · exact ⟨fun heq => absurd heq (Nat.ne_of_lt (lowestSetBit8_spec_priv h).1), fun heq => absurd heq h⟩
 
 theorem clearLowest8_spec {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
     ((m8 - 1#8) &&& m8).toNat < m8.toNat ∧
     ∀ i : Nat, i < 8 →
       ((m8 - 1#8) &&& m8).getLsbD i = (decide (i ≠ lowestSetBit8 m8) && m8.getLsbD i) := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      m ≠ 0#8 →
-      ((m - 1#8) &&& m).toNat < m.toNat ∧
-      ∀ i : Fin 8,
-        ((m - 1#8) &&& m).getLsbD i.val = (decide (i.val ≠ lowestSetBit8 m) && m.getLsbD i.val) := by
-    decide
-  have hm := mkByte8_surj m8
-  have hne' : mkByte8 (m8.getLsbD 7) (m8.getLsbD 6) (m8.getLsbD 5) (m8.getLsbD 4)
-      (m8.getLsbD 3) (m8.getLsbD 2) (m8.getLsbD 1) (m8.getLsbD 0) ≠ 0#8 := hm ▸ hne
-  obtain ⟨h1, h2⟩ := aux _ _ _ _ _ _ _ _ hne'
-  rw [← hm] at h1 h2
-  exact ⟨h1, fun i hi => h2 ⟨i, hi⟩⟩
+  obtain ⟨hlt, hset, hlo⟩ := lowestSetBit8_spec_priv hne
+  refine ⟨?_, fun i hi => clearLowest_getLsbD m8 hlt hset hlo hi⟩
+  have hpos : 0 < m8.toNat := Nat.pos_of_ne_zero fun h0 =>
+    hne (BitVec.eq_of_toNat_eq h0)
+  have hle : ((m8 - 1#8) &&& m8).toNat ≤ (m8 - 1#8).toNat := by
+    rw [BitVec.toNat_and]; exact Nat.and_le_left
+  have hsub : (m8 - 1#8).toNat = m8.toNat - 1 := by
+    rw [BitVec.toNat_sub]; exact mod_sub1_add hpos m8.isLt
+  exact Nat.lt_of_le_of_lt (hsub ▸ hle) (Nat.sub_lt hpos Nat.zero_lt_one)
 
 theorem clz8_le_eight (m8 : BitVec 8) : clz8 m8 ≤ 8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      clz8 (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) ≤ 8 := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h : m8 = 0#8
+  · subst h; exact Nat.le_refl 8
+  · exact Nat.le_of_lt (clz8_spec_priv h).1
 
-@[simp] theorem clz8_zero : clz8 0#8 = 8 := by decide
+@[simp] theorem clz8_zero : clz8 0#8 = 8 := rfl
 
 theorem clz8_eq_eight_iff (m8 : BitVec 8) :
     clz8 m8 = 8 ↔ m8 = 0#8 := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      clz8 m = 8 ↔ m = 0#8 := by decide
-  rw [mkByte8_surj m8]
-  exact aux _ _ _ _ _ _ _ _
+  by_cases h : m8 = 0#8
+  · subst h; exact ⟨fun _ => rfl, fun _ => rfl⟩
+  · exact ⟨fun heq => absurd heq (Nat.ne_of_lt (clz8_spec_priv h).1), fun heq => absurd heq h⟩
 
 theorem clz8_spec {m8 : BitVec 8} (hne : m8 ≠ 0#8) :
     clz8 m8 < 8 ∧
     m8.getLsbD (7 - clz8 m8) = true ∧
-    (∀ j : Nat, j < clz8 m8 → m8.getLsbD (7 - j) = false) := by
-  have aux : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      let m := mkByte8 b7 b6 b5 b4 b3 b2 b1 b0
-      m ≠ 0#8 →
-      clz8 m < 8 ∧
-      m.getLsbD (7 - clz8 m) = true ∧
-      (∀ j : Fin 8, j.val < clz8 m → m.getLsbD (7 - j.val) = false) := by decide
-  have hm := mkByte8_surj m8
-  have hne' : mkByte8 (m8.getLsbD 7) (m8.getLsbD 6) (m8.getLsbD 5) (m8.getLsbD 4)
-      (m8.getLsbD 3) (m8.getLsbD 2) (m8.getLsbD 1) (m8.getLsbD 0) ≠ 0#8 := hm ▸ hne
-  obtain ⟨h1, h2, h3⟩ := aux _ _ _ _ _ _ _ _ hne'
-  rw [← hm] at h1 h2 h3
-  exact ⟨h1, h2, fun j hj => h3 ⟨j, by omega⟩ hj⟩
+    (∀ j : Nat, j < clz8 m8 → m8.getLsbD (7 - j) = false) :=
+  clz8_spec_priv hne
 
 /-! ## 4. `set_ctrl(idx, b)` Mirror-Write & `rehash_in_place` Conversion Lemmas -/
 
@@ -1116,49 +1672,54 @@ theorem groupBeforeOffset_lt {k idx : Nat} (hk : k ≤ 30) :
 
 theorem groupBeforeOffset_of_four {idx : Nat} (hidx : idx < 4) :
     groupBeforeOffset 4 idx = idx := by
-  have h4 : (4 : Nat) = 2 ^ 2 := rfl
-  rw [h4]
-  unfold groupBeforeOffset
-  rw [and_two_pow_sub_one_toNat _ (by omega : 2 ≤ 30)]
-  rw [BitVec.toNat_sub, BitVec.toNat_ofNat]
-  change ((2 ^ 64 - 8 + idx % 2 ^ 64) % 2 ^ 64) % 4 = idx
-  have hidx64 : idx % 2 ^ 64 = idx := Nat.mod_eq_of_lt (by omega)
-  rw [hidx64]
-  have hsub : (2 ^ 64 - 8 + idx) % 2 ^ 64 = 2 ^ 64 - 8 + idx := Nat.mod_eq_of_lt (by omega)
-  rw [hsub]
-  omega
+  match idx, hidx with
+  | 0, _ => rfl | 1, _ => rfl | 2, _ => rfl | 3, _ => rfl
+
+private theorem mod_sub8_add_of_ge {M idx : Nat} (hM : 8 ≤ M) (h8 : 8 ≤ idx) (hlt : idx < M) :
+    (M - 8 + idx) % M = idx - 8 := by
+  have hsplit : M - 8 + idx = (idx - 8) + M := by
+    rw [← Nat.sub_add_comm hM, Nat.add_sub_assoc h8, Nat.add_comm]
+  rw [hsplit, Nat.add_mod_right, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le idx 8) hlt)]
+
+private theorem mod_add_sub8_of_ge {B idx : Nat} (h8 : 8 ≤ idx) (hlt : idx < B) :
+    (idx + B - 8) % B = idx - 8 := by
+  have hsplit : idx + B - 8 = (idx - 8) + B := by
+    rw [Nat.add_comm idx B, Nat.add_sub_assoc h8, Nat.add_comm]
+  rw [hsplit, Nat.add_mod_right, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le idx 8) hlt)]
+
+private theorem sub8_add_decomp {M B q idx : Nat} (hm : M = B * (q + 1)) (hB : 8 ≤ B) :
+    M - 8 + idx = (idx + B - 8) + B * q := by
+  rw [hm, Nat.mul_succ, Nat.add_sub_assoc hB, Nat.add_assoc, Nat.add_comm (B - 8) idx,
+      ← Nat.add_sub_assoc hB, Nat.add_comm (B * q)]
 
 theorem groupBeforeOffset_of_ge_eight {k idx : Nat} (hk3 : 3 ≤ k) (hk30 : k ≤ 30)
     (hidx : idx < 2 ^ k) :
     groupBeforeOffset (2 ^ k) idx = (idx + 2 ^ k - 8) % 2 ^ k := by
   unfold groupBeforeOffset
   rw [and_two_pow_sub_one_toNat _ hk30, BitVec.toNat_sub, BitVec.toNat_ofNat]
-  have hpow_ge : 8 ≤ 2 ^ k := by
-    have := Nat.pow_le_pow_right (by omega : 0 < 2) hk3
-    omega
-  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
-  have hidx64 : idx % 2 ^ 64 = idx := Nat.mod_eq_of_lt (by omega)
+  have hpow_ge : 8 ≤ 2 ^ k := Nat.pow_le_pow_right Nat.zero_lt_two hk3
+  have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right Nat.zero_lt_two hk30
+  have h30_64 : 2 ^ 30 < 2 ^ 64 := Nat.pow_lt_pow_right Nat.one_lt_two (by decide)
+  have hidx_lt64 : idx < 2 ^ 64 := Nat.lt_trans hidx (Nat.lt_of_le_of_lt hpow_le h30_64)
   change ((2 ^ 64 - 8 + idx % 2 ^ 64) % 2 ^ 64) % 2 ^ k = (idx + 2 ^ k - 8) % 2 ^ k
-  rw [hidx64]
+  rw [Nat.mod_eq_of_lt hidx_lt64]
   by_cases h8 : 8 ≤ idx
-  · have hwrap : (2 ^ 64 - 8 + idx) % 2 ^ 64 = idx - 8 := by omega
-    have hrhs : (idx + 2 ^ k - 8) % 2 ^ k = idx - 8 := by
-      have heq : idx + 2 ^ k - 8 = (idx - 8) + 2 ^ k := by omega
-      rw [heq, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    rw [hwrap, hrhs, Nat.mod_eq_of_lt (by omega)]
-  · have hnowrap : (2 ^ 64 - 8 + idx) % 2 ^ 64 = 2 ^ 64 - 8 + idx := Nat.mod_eq_of_lt (by omega)
-    rw [hnowrap]
+  · have hM8 : 8 ≤ 2 ^ 64 := Nat.le_trans hpow_ge (Nat.le_trans hpow_le (Nat.le_of_lt h30_64))
+    rw [mod_sub8_add_of_ge hM8 h8 hidx_lt64, mod_add_sub8_of_ge h8 hidx,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le idx 8) hidx)]
+  · have hlt8 : idx < 8 := Nat.not_le.mp h8
+    have hM8 : 8 ≤ 2 ^ 64 := Nat.le_trans hpow_ge (Nat.le_trans hpow_le (Nat.le_of_lt h30_64))
+    have hnowrap : 2 ^ 64 - 8 + idx < 2 ^ 64 := by
+      have : ∀ M, 8 ≤ M → idx < 8 → M - 8 + idx < M := fun M h1 h2 => by omega
+      exact this (2 ^ 64) hM8 hlt8
+    rw [Nat.mod_eq_of_lt hnowrap]
     have hm : 2 ^ 64 = 2 ^ k * 2 ^ (64 - k) := by
-      rw [← Nat.pow_add]; congr 1; omega
+      rw [← Nat.pow_add, Nat.add_sub_of_le (Nat.le_trans hk30 (by decide))]
     cases hq : 2 ^ (64 - k) with
-    | zero =>
-      rw [hq, Nat.mul_zero] at hm; omega
+    | zero => exact absurd hq (Nat.ne_of_gt (Nat.two_pow_pos _))
     | succ q =>
       rw [hq] at hm
-      have hdecomp : 2 ^ 64 - 8 + idx = (idx + 2 ^ k - 8) + 2 ^ k * q := by
-        have hmul : 2 ^ k * (q + 1) = 2 ^ k * q + 2 ^ k := Nat.mul_succ (2 ^ k) q
-        omega
-      rw [hdecomp, Nat.add_mul_mod_self_left]
+      rw [sub8_add_decomp hm hpow_ge, Nat.add_mul_mod_self_left]
 
 theorem mirrorWriteOffset_lt {k idx : Nat} (hk : k ≤ 30) :
     mirrorWriteOffset (2 ^ k) idx < 2 ^ k + 8 := by
@@ -1176,119 +1737,42 @@ theorem setCtrl_mirrorCtrlBytes {k idx : Nat} {primary : List (BitVec 8)} (b : B
   by_cases hk_eq : k = 2
   · subst hk_eq
     have hm : mirrorWriteOffset 4 idx = idx + 8 := by
-      unfold mirrorWriteOffset
-      rw [groupBeforeOffset_of_four hidx]
+      unfold mirrorWriteOffset; rw [groupBeforeOffset_of_four hidx]
     change ((mirrorCtrlBytes 4 primary).set idx b).set (mirrorWriteOffset 4 idx) b =
       mirrorCtrlBytes 4 (primary.set idx b)
-    rw [hm]
-    unfold mirrorCtrlBytes
-    simp only [↓reduceIte]
+    rw [hm]; unfold mirrorCtrlBytes; simp only [↓reduceIte]
     have hp4 : primary.length = 4 := hp
-    apply List.ext_getElem
-    · simp [hp4]
-    · intro j hj1 hj2
-      simp only [List.length_set, List.length_append, List.length_replicate, hp4] at hj1 hj2
-      rw [List.getElem_set]
-      by_cases hj_hi : idx + 8 = j
-      · subst hj_hi
-        simp only [↓reduceIte]
-        have hge : (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length ≤ idx + 8 := by
-          simp [hp4]
-        rw [List.getElem_append_right hge]
-        have hsub : idx + 8 - (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length = idx := by
-          simp [hp4]
-        simp only [hsub, List.getElem_set_self]
-      · simp only [hj_hi, ↓reduceIte, List.getElem_set]
-        by_cases hj_lo : idx = j
-        · subst hj_lo
-          simp only [↓reduceIte]
-          have h1 : idx < (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length := by
-            simp [hp4]; omega
-          have h2 : idx < (primary.set idx b).length := by simp [hp4]; omega
-          rw [List.getElem_append_left h1, List.getElem_append_left h2, List.getElem_set_self]
-        · simp only [hj_lo, ↓reduceIte]
-          by_cases hj4 : j < 4
-          · have h1 : j < (primary ++ List.replicate 4 TAG_EMPTY).length := by simp [hp4]; omega
-            have h1' : j < (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length := by simp [hp4]; omega
-            have h2 : j < primary.length := by omega
-            have h2' : j < (primary.set idx b).length := by simp [hp4]; omega
-            rw [List.getElem_append_left h1, List.getElem_append_left h2,
-                List.getElem_append_left h1', List.getElem_append_left h2',
-                List.getElem_set_ne hj_lo]
-          · by_cases hj8 : j < 8
-            · have h1 : j < (primary ++ List.replicate 4 TAG_EMPTY).length := by simp [hp4]; omega
-              have h1' : j < (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length := by simp [hp4]; omega
-              have h2 : primary.length ≤ j := by omega
-              have h2' : (primary.set idx b).length ≤ j := by simp [hp4]; omega
-              rw [List.getElem_append_left h1, List.getElem_append_right h2,
-                  List.getElem_append_left h1', List.getElem_append_right h2',
-                  List.getElem_replicate, List.getElem_replicate]
-            · have h1 : (primary ++ List.replicate 4 TAG_EMPTY).length ≤ j := by simp [hp4]; omega
-              have h1' : (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length ≤ j := by simp [hp4]; omega
-              rw [List.getElem_append_right h1, List.getElem_append_right h1']
-              have hsub1 : j - (primary ++ List.replicate 4 TAG_EMPTY).length = j - 8 := by simp [hp4]
-              have hsub2 : j - (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length = j - 8 := by simp [hp4]
-              have hne_sub : idx ≠ j - 8 := by omega
-              simp only [hsub1, hsub2, List.getElem_set_ne hne_sub]
-  · have hk3 : 3 ≤ k := by omega
-    have hpow8 : 8 ≤ 2 ^ k := by
-      have := Nat.pow_le_pow_right (by omega : 0 < 2) hk3
-      omega
-    have hne4 : 2 ^ k ≠ 4 := by omega
+    have hidx_p : idx < primary.length := hp4.symm ▸ hidx
+    have h8 : (primary ++ List.replicate 4 TAG_EMPTY).length = 8 := by
+      rw [List.length_append, hp4, List.length_replicate]
+    have h8' : (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length = 8 := by
+      rw [List.length_append, List.length_set, hp4, List.length_replicate]
+    have hidx8 : idx < (primary ++ List.replicate 4 TAG_EMPTY).length := by
+      rw [h8]; exact Nat.lt_trans hidx (by decide)
+    have hge8 : (primary.set idx b ++ List.replicate 4 TAG_EMPTY).length ≤ idx + 8 := by
+      rw [h8']; exact Nat.le_add_left 8 idx
+    rw [List.set_append_left idx b hidx8, List.set_append_left idx b hidx_p,
+        List.set_append_right (idx + 8) b hge8, h8', Nat.add_sub_cancel]
+  · have hk3 : 3 ≤ k := Nat.succ_le_of_lt (Nat.lt_of_le_of_ne hk2 (Ne.symm hk_eq))
+    have hpow8 : 8 ≤ 2 ^ k := Nat.pow_le_pow_right Nat.zero_lt_two hk3
+    have hne4 : 2 ^ k ≠ 4 := Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide) hpow8)
     have hboff := groupBeforeOffset_of_ge_eight hk3 hk30 hidx
-    unfold mirrorWriteOffset
-    rw [hboff]
-    unfold mirrorCtrlBytes
-    simp only [hne4, ↓reduceIte]
+    unfold mirrorWriteOffset; rw [hboff]; unfold mirrorCtrlBytes; simp only [hne4, ↓reduceIte]
+    have hidx_p : idx < primary.length := hp.symm ▸ hidx
     by_cases hidx8 : idx < 8
     · have hm : (idx + 2 ^ k - 8) % 2 ^ k + 8 = 2 ^ k + idx := by
-        have hlt : idx + 2 ^ k - 8 < 2 ^ k := by omega
-        rw [Nat.mod_eq_of_lt hlt]; omega
-      rw [hm]
-      apply List.ext_getElem
-      · simp [hp]
-      · intro j hj1 hj2
-        simp only [List.length_set, List.length_append, List.length_take, hp] at hj1 hj2
-        rw [List.getElem_set]
-        by_cases hj_hi : 2 ^ k + idx = j
-        · subst hj_hi
-          simp only [↓reduceIte]
-          have hge : (primary.set idx b).length ≤ 2 ^ k + idx := by simp [hp]
-          rw [List.getElem_append_right hge]
-          simp [hp]
-        · simp only [hj_hi, ↓reduceIte, List.getElem_set]
-          by_cases hj_lo : idx = j
-          · subst hj_lo
-            simp only [↓reduceIte]
-            have hlt_set : idx < (primary.set idx b).length := by simp [hp, hidx]
-            rw [List.getElem_append_left hlt_set, List.getElem_set_self]
-          · simp only [hj_lo, ↓reduceIte]
-            by_cases hj_b : j < 2 ^ k
-            · rw [List.getElem_append_left (by omega), List.getElem_append_left (by simp [hp, hj_b]),
-                  List.getElem_set_ne hj_lo]
-            · rw [List.getElem_append_right (by omega), List.getElem_append_right (by simp [hp]; omega)]
-              have hne_sub : idx ≠ j - 2 ^ k := by omega
-              simp only [List.getElem_take, List.length_set, hp, List.getElem_set_ne hne_sub]
+        have h : ∀ B, 8 ≤ B → idx < 8 → (idx + B - 8) % B + 8 = B + idx := fun B h1 h2 => by
+          rw [Nat.mod_eq_of_lt (by omega)]; omega
+        exact h (2 ^ k) hpow8 hidx8
+      have hgeB : (primary.set idx b).length ≤ 2 ^ k + idx := by
+        rw [List.length_set, hp]; exact Nat.le_add_right _ _
+      rw [hm, List.set_append_left idx b hidx_p, List.set_append_right (2 ^ k + idx) b hgeB,
+          List.length_set, hp, Nat.add_sub_cancel_left, List.take_set]
     · have hm : (idx + 2 ^ k - 8) % 2 ^ k + 8 = idx := by
-        have heq : idx + 2 ^ k - 8 = (idx - 8) + 2 ^ k := by omega
-        rw [heq, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]; omega
-      rw [hm, List.set_set]
-      apply List.ext_getElem
-      · simp [hp]
-      · intro j hj1 hj2
-        simp only [List.length_set, List.length_append, List.length_take, hp] at hj1 hj2
-        rw [List.getElem_set]
-        by_cases hj_eq : idx = j
-        · subst hj_eq
-          simp only [↓reduceIte]
-          rw [List.getElem_append_left (by simp [hp, hidx]), List.getElem_set_self]
-        · simp only [hj_eq, ↓reduceIte]
-          by_cases hj_b : j < 2 ^ k
-          · rw [List.getElem_append_left (by omega), List.getElem_append_left (by simp [hp, hj_b]),
-                List.getElem_set_ne hj_eq]
-          · rw [List.getElem_append_right (by omega), List.getElem_append_right (by simp [hp]; omega)]
-            have hne_sub : idx ≠ j - 2 ^ k := by omega
-            simp only [List.getElem_take, List.length_set, hp, List.getElem_set_ne hne_sub]
+        rw [mod_add_sub8_of_ge (Nat.not_lt.mp hidx8) hidx,
+            Nat.sub_add_cancel (Nat.not_lt.mp hidx8)]
+      rw [hm, List.set_set, List.set_append_left idx b hidx_p,
+          List.take_set_of_le (Nat.not_lt.mp hidx8)]
 
 /-- Single-byte control conversion performed by `rehash_in_place`
     (`CMLT V1.8B, V1.8B, #0; ORR V1.8B, V1.8B, #0x80`):
@@ -1306,30 +1790,43 @@ def rehashCtrlByte (b : BitVec 8) : BitVec 8 :=
     rehashCtrlByte e.ctrlByte = if e.isFull then TAG_DELETED else TAG_EMPTY := by
   cases e <;> simp [rehashCtrlByte, BucketEntry.ctrlByte, BucketEntry.isFull]
 
+private theorem expandByteMask_or_bitmask_extractLsb' (m8 : BitVec 8) {k : Nat} (hk : k < 8) :
+    (expandByteMask m8 ||| BITMASK_MASK).extractLsb' (k * 8) 8 =
+      if m8.getLsbD k then TAG_EMPTY else TAG_DELETED := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or,
+      expandByteMask_getLsbD _ (by omega), bitmask_mask_getLsbD (by omega)]
+  have hdiv : (k * 8 + j) / 8 = k := by omega
+  have hmod : (k * 8 + j) % 8 = j := by omega
+  rw [hdiv, hmod]
+  cases m8.getLsbD k
+  · simp only [hj, decide_true, Bool.true_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    have h80 : TAG_DELETED = (if true then 0x80#8 else 0x00#8) := rfl
+    rw [h80, ite_80_00_getLsbD true hj, Bool.and_true]
+  · simp only [hj, decide_true, Bool.true_and, Bool.true_or, ↓reduceIte]
+    have hff : TAG_EMPTY = (if true then 0xff#8 else 0x00#8) := rfl
+    rw [hff, ite_ff_00_getLsbD true hj]
+
+private theorem rehash_lane_eq (w : BitVec 64) {k : Nat} (hk : k < 8) :
+    (expandByteMask (packMask8 (fun i => (byteLane64 w i).getLsbD 7)) ||| BITMASK_MASK).extractLsb' (k * 8) 8 =
+      rehashCtrlByte (w.extractLsb' (k * 8) 8) := by
+  rw [expandByteMask_or_bitmask_extractLsb' _ hk, packMask8_getLsbD _ hk, byteLane64_eq_extractLsb']
+  rfl
+
 /-- 8-byte NEON `CMLT V1.8B, V1.8B, #0; ORR V1.8B, V1.8B, V0.8B` (`V0.8B = 0x8080808080808080`)
     maps `rehashCtrlByte` lane-wise across all 8 bytes of `w`. -/
 theorem rehashCtrlWord64_leBytes64 (w : BitVec 64) :
     Arm64.leBytes64 (((pureCmltZero8b (w.zeroExtend 128)).truncate 64) ||| BITMASK_MASK) =
       (Arm64.leBytes64 w).map rehashCtrlByte := by
   rw [pureCmltZero8b_eq_expandByteMask, truncate64_zeroExtend128, truncate64_zeroExtend128]
-  have hor : ∀ (b7 b6 b5 b4 b3 b2 b1 b0 : Bool),
-      Arm64.leBytes64 (expandByteMask (mkByte8 b7 b6 b5 b4 b3 b2 b1 b0) ||| BITMASK_MASK) =
-        [if b0 then TAG_EMPTY else TAG_DELETED,
-         if b1 then TAG_EMPTY else TAG_DELETED,
-         if b2 then TAG_EMPTY else TAG_DELETED,
-         if b3 then TAG_EMPTY else TAG_DELETED,
-         if b4 then TAG_EMPTY else TAG_DELETED,
-         if b5 then TAG_EMPTY else TAG_DELETED,
-         if b6 then TAG_EMPTY else TAG_DELETED,
-         if b7 then TAG_EMPTY else TAG_DELETED] := by decide
-  unfold packMask8
-  rw [hor]
-  unfold Arm64.leBytes64 rehashCtrlByte
-  simp only [List.map_cons, List.map_nil,
-    byteLane64_eq_extractLsb' w 0, byteLane64_eq_extractLsb' w 1,
-    byteLane64_eq_extractLsb' w 2, byteLane64_eq_extractLsb' w 3,
-    byteLane64_eq_extractLsb' w 4, byteLane64_eq_extractLsb' w 5,
-    byteLane64_eq_extractLsb' w 6, byteLane64_eq_extractLsb' w 7]
+  unfold Arm64.leBytes64
+  rw [List.map_cons, List.map_cons, List.map_cons, List.map_cons,
+      List.map_cons, List.map_cons, List.map_cons, List.map_cons, List.map_nil,
+      rehash_lane_eq w (by decide : 0 < 8), rehash_lane_eq w (by decide : 1 < 8),
+      rehash_lane_eq w (by decide : 2 < 8), rehash_lane_eq w (by decide : 3 < 8),
+      rehash_lane_eq w (by decide : 4 < 8), rehash_lane_eq w (by decide : 5 < 8),
+      rehash_lane_eq w (by decide : 6 < 8), rehash_lane_eq w (by decide : 7 < 8)]
 
 /-- Converting `[0..8)` by `rehashCtrlByte` and `memmove`ing `[0..4)` to `[8..12)` when `buckets = 4`
     produces `mirrorCtrlBytes 4 (primary.map rehashCtrlByte)`. -/

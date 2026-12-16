@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.TR.SlotsZ6Pure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.RelPure -- proof-setup: allow-public-import
 import DY.Trace.Basic
 import DY.Trace.Manipulation
 import DY.ALaCarte.Basic

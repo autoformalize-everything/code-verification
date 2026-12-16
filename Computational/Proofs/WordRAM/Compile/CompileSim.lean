@@ -14,6 +14,8 @@ public import Computational.Proofs.WordRAM.Compile.CodeSizeDepth  -- proof-setup
 public import Computational.Proofs.WordRAM.Compile.CompIter  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscCore
+import ProofLib.Solvers
+meta import ProofLib.Solvers
 
 /-!
 # Packaged 1-stage simulation theorem (`compile_sim`)
@@ -41,7 +43,8 @@ open Computational.Proofs.WordRAM.Compile.Guard (AnswersIn simulateQ_of_compOK_e
 open Computational.Proofs.WordRAM.Compile.GuardInv (AnswersInSInv)
 open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl runRAMHandleLoop_pure
   runRAMHandleLoop_inl runRAMHandleLoop_inr wireRed wireHandlerImpl wireRedR simulateQ_wireRedR
-  map_some_inj)
+  map_some_inj stepFuel_nil_of simulateQ_liftImpl optionT_lift_inj)
+open Computational.Proofs.WordRAM.Compile.Compose (FramePre.mono_head)
 open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK phaseOK_coup phase3_coup mkTransducer)
 open Computational.Proofs.WordRAM.Compile.Compiled (coup_restrict_map)
 open Computational.Proofs.WordRAM.Compile.StatefulChal (implA answersIn_implA unguard_compose
@@ -65,11 +68,10 @@ open Computational.Proofs.WordRAM.Compile.Phase (regOut regLen regC SerPre SerPo
   serPostCode_exec unpackWords_writeWords wordsFor_mul blockSpec_choose stStoreCode pairLoadCode
   finLoadCode WidthOK LayoutOK InOK DesOK SerOK Hmax InvN)
 open Computational.Proofs.WordRAM.Compile.CompileRed (PhaseCode phaseProg compilePhase phaseFuel
-  DesSerOK phaseOK_of_genOKC RedCode compileRed compileRed_tInit compileRed_tStep compileRed_tFin
-  kernel_eq_phasesR RedHolesR compileRed_eval_eqR compileRed_eval_eqR_stateful
-  ramProgramBits_le_caps)
+  DesSerOK phaseOK_of_genOKC RedCode compileRed ramProgramBits_le_caps)
 open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode initPC handlePC finishPC
-  blockAt_cons_right blockAt_whole desSerOK_init desSerOK_handle_gen desSerOK_finish_gen codecRC)
+  blockAt_cons_right blockAt_whole DesSerOKP desSerOK_init desSerOK_handle_gen desSerOK_finish_gen
+  codecRC)
 open Computational.Proofs.WordRAM.Compile.CodeSizeReq (ramDescH)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExtWOp compOpW redOpW
   compilePhase_caps_op base_desc_add_le_ramDescH)
@@ -81,36 +83,31 @@ section Guarded
 
 variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
 
-/-- `gd` answers every non-failing wire query `⟨g, x⟩` inside `A g x` (the `OptionT` analogue of
-`Guard.AnswersIn`, matching target-level `guardChal` implementations). -/
+/-- `OptionT` analogue of `Guard.AnswersIn`. -/
 @[expose] def AnswersInOpt {ι' : Type} {spec' : OracleSpec ι'}
     (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec'))) (A : AnsPred I) : Prop :=
-  ∀ (g : I.Tag) (x : (I.dom g).denote),
-    ∀ y : (I.cod g).denote, some y ∈ support (gd (.inr ⟨g, x⟩)).run → A g x y
+  ∀ (g : I.Tag) (x : (I.dom g).denote) (y : (I.cod g).denote),
+    some y ∈ support (gd (.inr ⟨g, x⟩)).run → A g x y
 
-/-- Lifting a stateless implementation with `AnswersIn` gives `AnswersInOpt`. -/
 theorem answersInOpt_liftImpl {ι' : Type} {spec' : OracleSpec ι'}
     (impl : QueryImpl (unifSpec + wireSpec I) (OracleComp spec')) (A : AnsPred I)
     (hA : AnswersIn impl A) : AnswersInOpt (liftImpl impl) A := by
   intro g x y hy; simp [liftImpl, OptionT.run_lift] at hy
-  obtain ⟨y', hy', hyy'⟩ := hy; cases hyy'; exact hA g x y hy'
+  obtain ⟨_, hy', h⟩ := hy; cases h; exact hA g x y hy'
 
-/-- Criterion for `AnswersInOpt (gchal ∘ₛ wireBridge I) A` directly on target answers of `gchal`. -/
 theorem answersInOpt_comp_wireBridge {ι' : Type} {spec' : OracleSpec ι'}
     (gchal : QueryImpl T (OptionT (OracleComp spec'))) (A : AnsPred I)
     (h : ∀ (g : I.Tag) (x : (I.dom g).denote) (u : T (I.enc g x)),
       some u ∈ support (gchal (I.enc g x)).run → A g x (I.dec g x u)) :
     AnswersInOpt (gchal ∘ₛ wireBridge I) A := by
   intro g x y hy
-  change some y ∈ support
-    (simulateQ gchal (I.dec g x <$> (liftM (T.query (I.enc g x)) : OracleComp T _))).run at hy
+  change some y ∈ support (simulateQ gchal (I.dec g x <$> (liftM (T.query (I.enc g x)) : OracleComp T _))).run at hy
   rw [simulateQ_map, OptionT.run_map, support_map, simulateQ_spec_query] at hy
-  obtain ⟨_ | u, ho, hoy⟩ := hy
+  rcases hy with ⟨_ | u, ho, hoy⟩
   · simp at hoy
-  · simp only [Option.map_some, Option.some.injEq] at hoy; subst hoy; exact h g x u ho
+  · cases hoy; exact h g x u ho
 
 open Classical in
-/-- **The answer guard is absorbed** into any `OptionT` implementation answering inside `A`. -/
 theorem simulateQ_ansGuard_opt {ι' : Type} {spec' : OracleSpec ι'}
     (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec'))) (A : AnsPred I)
     (hA : AnswersInOpt gd A) {α : Type} (oa : OracleComp (unifSpec + wireSpec I) α) :
@@ -126,8 +123,6 @@ theorem simulateQ_ansGuard_opt {ι' : Type} {spec' : OracleSpec ι'}
         | none, _ => by simp [Option.join]
         | some y, ho => by simp [hA g x y ho, ih]
 
-/-- **Transport to `OptionT` implementations.** An equality after the restricted implementation
-`implA I A` holds under every `OptionT` implementation answering inside `A`. -/
 theorem opt_eq_of_implA (A : AnsPred I) {ι' : Type} {spec' : OracleSpec ι'}
     (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec')))
     (hA : AnswersInOpt gd A) {α : Type} {X Y : OracleComp (unifSpec + wireSpec I) α}
@@ -136,8 +131,7 @@ theorem opt_eq_of_implA (A : AnsPred I) {ι' : Type} {spec' : OracleSpec ι'}
   have h1 : simulateQ (ansGuard I A) X = simulateQ (ansGuard I A) Y := by
     rw [← unguard_compose A, QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, h]
   have h2 := congrArg (fun z => Option.join <$> (simulateQ gd z.run).run) h1
-  simp only [simulateQ_ansGuard_opt gd A hA] at h2
-  exact OptionT.ext h2
+  simp only [simulateQ_ansGuard_opt gd A hA] at h2; exact OptionT.ext h2
 
 section Reduction
 
@@ -145,7 +139,6 @@ variable {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out 
   [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
 
-/-- **Transducer simulation under an `OptionT` guard, from the wire kernel.** -/
 theorem transducer_eval_eq_opt_of_kernel (R : CostedReduction O I G Cd rIn aIn aOut out)
     (Rram : OracleRAMTransducer) (wd : Nat) (M : RAMMacros)
     (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
@@ -159,67 +152,22 @@ theorem transducer_eval_eq_opt_of_kernel (R : CostedReduction O I G Cd rIn aIn a
     simulateQ gchal (Rram.eval wd M ws Adv x qFuel) = simulateQ gchal (R.eval Adv x) := by
   have h := opt_eq_of_implA A (gchal ∘ₛ wireBridge I) hA hK
   rw [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireRedR] at h
-  rw [OracleRAMTransducer.eval, hbr]
-  exact h
-
-/-- **`implA` wire-kernel equality from `RedHolesR`.** Common core for guarded (`OptionT`),
-stateless, and stateful simulation (both unconditional and query-conditioned). -/
-theorem compileRed_kernel_eq_implA {w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel : Nat)
-    (h : RedHolesR w M enc A E EC R rc ws InvN Reach x qFuel) (hw : w ≤ 154)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hQ : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel) :
-    simulateQ (implA I A) ((compileRed w E EC R rc).evalKernel w M ws Adv x qFuel) =
-      simulateQ (implA I A) (wireRedR R Adv x) :=
-  let ⟨h1, h2, h3⟩ := h.phases (by omega)
-  kernel_eq_phasesR R w M enc A _ _ _ _ _ _ ws InvN Reach x qFuel
-    h.reachInit h.reachStep h1 h2 h3 Adv hQ (implA I A) (answersIn_implA A)
-
-/-- **I/O equality of `compileRed` under an `OptionT` guard, reachability form.** -/
-theorem compileRed_eval_eqR_opt {w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel : Nat)
-    (h : RedHolesR w M enc A E EC R rc ws InvN Reach x qFuel) (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hQ : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (gchal : QueryImpl T (OptionT (OracleComp spec')))
-    (hA : AnswersInOpt (gchal ∘ₛ wireBridge I) A) :
-    simulateQ gchal ((compileRed w E EC R rc).eval w M ws Adv x qFuel) =
-      simulateQ gchal (R.eval Adv x) :=
-  transducer_eval_eq_opt_of_kernel R _ w M ws hbr A Adv x qFuel
-    (compileRed_kernel_eq_implA R rc ws InvN Reach x qFuel h hw Adv hQ) gchal hA
+  rw [OracleRAMTransducer.eval, hbr]; exact h
 
 end Reduction
 
 end Guarded
 
-/-! ## 1a. `B`-parametric (`B = 35`) transducer, `AllGameQueries`, `RedHolesR35`, and `CodecHolesR35` -/
+/-! ## 1a. `B`-parametric (`B = 35`) transducer, `AllGameQueries`, `RedHolesRB`, `CodecHolesRB` -/
 
-/-- **Game-query input guard along `oa : OracleComp (unifSpec + G) α`:** along every coin/answer
-branch of `oa`, every game query `.inr t` satisfies `Q_in t`. Definitionally `rfl` to
-`WireFitDefs.AllGameQueriesWireFit w n C oa` at `Q_in := fun t => WireFits w n C.Q (C.qenc t)`. -/
+/-- Game-query input guard along `oa`. -/
 @[expose] def AllGameQueries {κ : Type} {G : OracleSpec κ} (Q_in : G.Domain → Prop)
     {α : Type} (oa : OracleComp (unifSpec + G) α) : Prop :=
-  OracleComp.construct
-    (C := fun _ => Prop)
-    (fun _ => True)
-    (fun q _ r => match q with
-      | .inl _ => ∀ u, r u
-      | .inr t => Q_in t ∧ ∀ u, r u)
-    oa
+  OracleComp.construct (C := fun _ => Prop) (fun _ => True)
+    (fun q _ r => match q with | .inl _ => ∀ u, r u | .inr t => Q_in t ∧ ∀ u, r u) oa
 
 theorem allGameQueries_true {κ : Type} {G : OracleSpec κ} {α : Type}
-    (oa : OracleComp (unifSpec + G) α) :
-    AllGameQueries (G := G) (fun _ => True) oa := by
+    (oa : OracleComp (unifSpec + G) α) : AllGameQueries (G := G) (fun _ => True) oa := by
   induction oa using OracleComp.inductionOn with
   | pure _ => trivial
   | query_bind q _ ih => rcases q with u | t <;> simpa [AllGameQueries] using ih
@@ -230,19 +178,17 @@ theorem AllGameQueries.mono {κ : Type} {G : OracleSpec κ} {P Q : G.Domain → 
   induction oa using OracleComp.inductionOn with
   | pure _ => simp [AllGameQueries]
   | query_bind q _ ih =>
+    simp only [AllGameQueries, construct_query_bind] at h ⊢
     rcases q with u | t
-    · simp only [AllGameQueries, construct_query_bind] at h ⊢
-      exact fun v => ih v (h v)
-    · simp only [AllGameQueries, construct_query_bind] at h ⊢
-      exact ⟨hPQ t h.1, fun v => ih v (h.2 v)⟩
+    · exact fun v => ih v (h v)
+    · exact ⟨hPQ t h.1, fun v => ih v (h.2 v)⟩
 
 section SerOKP
 
 variable {S : Sig} {ι : Type} {spec : OracleSpec ι}
   [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
 
-/-- **Predicate-guarded `Phase.SerOK`:** identical to `Phase.SerOK` except restricted to values
-`v : t.denote` satisfying `P v` (definitionally equal to `KindRedPhaseCodec.SerOKP`). -/
+/-- Predicate-guarded `Phase.SerOK`. -/
 @[expose] def SerOKP (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (p : RAMProgram numRegs) (o len : Nat) (HB Hmax tS : Nat) (t : Ty S)
     (P : t.denote → Prop) (Out : List Bool → t.denote → Prop) : Prop :=
@@ -255,9 +201,8 @@ theorem serOKP_of_serOK {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den 
     {p : RAMProgram numRegs} {o len HB Hmax tS : Nat} {t : Ty S}
     {P : t.denote → Prop} {Out : List Bool → t.denote → Prop}
     (h : SerOK (spec := spec) w M enc p o len HB Hmax tS t Out) :
-    SerOKP (spec := spec) w M enc p o len HB Hmax tS t P Out := by
-  obtain ⟨tS', hw, hsum, h⟩ := h
-  exact ⟨tS', hw, hsum, fun v _ => h v⟩
+    SerOKP (spec := spec) w M enc p o len HB Hmax tS t P Out :=
+  let ⟨tS', hw, hsum, h⟩ := h; ⟨tS', hw, hsum, fun v _ => h v⟩
 
 /-- **Predicate-guarded serialize-and-halt suffix (`SerOKP` analogue of `Phase.serHalt_spec`).** -/
 theorem serHalt_spec_serOKP (w : Nat) (hw : 0 < w) (M : RAMMacros)
@@ -294,7 +239,8 @@ theorem serHalt_spec_serOKP (w : Nat) (hw : 0 < w) (M : RAMMacros)
           (gS (execs serPreCode c)).data.regs regOut = ws.length := by rw [hC, hO, e1, e2]; omega
       refine serPostCode_safe w _ (by rw [hd]; simp only [Fits] at hF ⊢; omega) Nat.lt_two_pow_self ?_
       rw [hd]; simp only [Fits] at hF2 ⊢
-      exact lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega : ws.length ≤ tS)) hF2)
+      have hmul : ws.length * w ≤ tS * w := by bound_solve
+      omega)
     refine ⟨_, block_mono h123 (fun _ _ h => h) ?_ (by simp [serPostCode]; omega)⟩
     rintro c _ - ⟨-, -, hH, hF, -⟩ - ⟨⟨-, -, ws, hOut, hl, hm, hC, hHp, hFp, hO, hSt⟩, rfl, -⟩
     obtain ⟨e1, e2, e3, e4, e5, _, e7⟩ := serPreCode_exec c
@@ -343,18 +289,6 @@ theorem compileRedB_tFin (B w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode) :
     (compileRedB B w E EC R rc).tFin =
       rc.fin.tPre + (B * R.finish.cost + rc.fin.xMax) + rc.fin.tSuf + 1 := rfl
-
-/-- **Concrete-codec compiled transducer at body multiplier `B`.** -/
-@[expose] def compileCodecB (B w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF : Nat) :
-    OracleRAMTransducer :=
-  compileRedB B w E EC R (codecRC w E EC R cc FB HB dst xI xS xF)
-
-/-- **`B = 35` concrete-codec compiled transducer.** -/
-abbrev compileCodec35 (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF : Nat) :
-    OracleRAMTransducer :=
-  compileCodecB 35 w E EC R cc FB HB dst xI xS xF
 
 section HolesB
 
@@ -429,30 +363,14 @@ theorem phaseOKG_coup (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b 
     (simulateQ_of_compOK_eq impl Ans hA cm ρ (F (gP c0)) (hEqA (gP c0)))
     (fun z hz => (hx z hz).2.1) (fun z hz => (hx z hz).2.2.1) (fun z hz => (hx z hz).2.2.2)
 
-/-- **`gsupp`-guarded codec obligation (`DesSerOKG`) of one phase:** retains
-`v ∈ gsupp I Ans (wireEval cm ρ)` from `CompOKG` when discharging `PreS`, output fit, and `Rel`. -/
+/-- **`gsupp`-guarded codec obligation (`DesSerOKG`) of one phase.** -/
 @[expose] def DesSerOKG (I : Iface S T) [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
     [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
     (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool) (Ans : AnsPred I)
     (pc : PhaseCode) (p : RAMProgram numRegs) (lB tB : Nat) (snap : RAMSnapshot numRegs)
     (bs : List Bool) {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t) (ρ : Env Γ) {β : Type}
     (m : t.denote → β) (Rel : List Bool × RAMSnapshot numRegs → β → Prop) : Prop :=
-  ∃ (c0 : RAMCfg numRegs) (tP tS hw : Nat) (gP gS : RAMCfg numRegs → RAMCfg numRegs) (hb : Nat)
-    (PreS : RAMCfg numRegs → Prop),
-    ramLoad w snap bs = some c0 ∧ tP ≤ pc.tPre ∧ tS + hw ≤ pc.tSuf ∧
-    BlockSpec (spec := wireSpec I) w M p 0 pc.pre.length (fun c => c = c0) (fun _ _ => True) tP
-      (fun c => pure (some (gP c))) ∧
-    FramePre w enc ρ pc.offs hb pc.dst pc.room tB (gP c0) ∧
-    BlockSpec (spec := wireSpec I) w M p (pc.pre.length + lB) pc.suf.length PreS
-      (fun _ _ => True) tS (fun c => pure (some (gS c))) ∧
-    ∀ tm, tm ≤ tB → ∀ v c', c'.pc = pc.pre.length + lB →
-      FrameDiscipline w enc t hb pc.dst pc.room tm (gP c0) v c' →
-      v ∈ gsupp I Ans (wireEval cm ρ) →
-      PreS c' ∧
-      MainSecurity.Fits w ((gS c').data.regs pc.ptr +
-        MainSecurity.wordsFor w ((gS c').data.regs pc.len)) ∧
-      MainSecurity.wordsFor w ((gS c').data.regs pc.len) ≤ hw ∧
-      Rel (haltOut w pc.ptr pc.len (gS c'), haltSnap w pc.ptr pc.len (gS c')) (m v)
+  DesSerOKP I w M enc pc p lB tB snap bs t ρ (fun v => v ∈ gsupp I Ans (wireEval cm ρ)) m Rel
 
 /-- Lift an unguarded `DesSerOK` into `DesSerOKG`. -/
 theorem desSerOKG_of_desSerOK {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
@@ -486,18 +404,14 @@ theorem phaseOKG_of_genOKC {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.d
   obtain ⟨c0, tP, tS, hw, gP, gS, hb, PreS, hload, htP, htS, hP, hpre, hS, hsuf⟩ := hds
   have hlen : (g pc.offs pc.dst pc.pre.length).length = lB := hl _ _ _
   refine ⟨c0, pc.pre.length, lB, pc.suf.length, tP, tS, hw, gP, gS, pc.offs, pc.dst, pc.room, time,
-    hb, PreS, pc.ptr, pc.len, hload, hP,
-    Computational.Proofs.WordRAM.Compile.Compose.FramePre.mono_head hpre ht, hfits, hok, hS,
+    hb, PreS, pc.ptr, pc.len, hload, hP, FramePre.mono_head hpre ht, hfits, hok, hS,
     ?_, by omega, fun v c' hpc hD hv => hsuf (time ρ) ht v c' hpc hD hv⟩
   simp only [phaseProg, List.append_assoc]
   rw [List.getElem?_append_right (by omega), List.getElem?_append_right (by omega),
     List.getElem?_append_right (by omega)]
-  simp [hlen, show pc.pre.length + lB + pc.suf.length - pc.pre.length - lB - pc.suf.length = 0
-    by omega]
+  simp [hlen, show pc.pre.length + lB + pc.suf.length - pc.pre.length - lB - pc.suf.length = 0 by omega]
 
-/-- **`gsupp`-guarded handle codec obligation (`desSerOK_handle_gsupp`):** accepts `SerOKP`
-guarded by any `P_out` covering `gsupp I A (wireEval cm (.cons s (.cons q .nil)))`, avoiding
-`qFuel`-quadratic `SerOK` on `Rt`. -/
+/-- `gsupp`-guarded handle codec obligation. -/
 theorem desSerOK_handle_gsupp (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (A : AnsPred I) (cc : CodecCode S) (FB HB dst room Δ qFuel xMax lB tB : Nat) {σ Qt Rt : Ty S}
     (cm : Comp O I [σ, Qt] (.prod Rt σ))
@@ -672,7 +586,7 @@ private theorem evalKernel_guard_eqN_qIn {ιG ιW ιT : Type} {G' : OracleSpec �
       simulateQ gd (wireRed initW wImpl finW Adv) := by
   apply Coup.eq
   simp only [OracleRAMTransducer.evalKernel, wireRed, simulateQ_bind, simulateQ_pure,
-    Computational.Proofs.WordRAM.Compile.Simulation.stepFuel_nil_of hTK]
+    stepFuel_nil_of hTK]
   refine hinit.bind fun p q hpq => ?_
   rw [hpq.1]
   refine (runRAMHandleLoop_coupN_qIn wd M Rram.handleP Rram.tStep ws.game ws.cAOut gd wImpl Q_in
@@ -721,38 +635,30 @@ theorem kernel_eq_phasesR_qIn (R : CostedReduction O I G Cd rIn aIn aOut out)
     (liftImpl impl) (wireEval R.init (.cons x .nil)) (wireHandlerImpl R.handle)
     (fun s b => wireEval R.finish (.cons s (.cons b .nil))) Q_in
     (fun n snap s => InvN n snap s ∧ Reach n s) (fun _ => rfl) x qFuel ?_ ?_ ?_ Adv hQ hG
-  · rw [Computational.Proofs.WordRAM.Compile.Simulation.simulateQ_liftImpl,
-      Computational.Proofs.WordRAM.Compile.Simulation.simulateQ_liftImpl] at hK
-    exact Computational.Proofs.WordRAM.Compile.Simulation.optionT_lift_inj ws.cOut.defaultVal hK
-  · have hC := phaseOK_coup w M enc A _ _ _ _ _ _ _ _ hinit _ hA
-    have hC' := coup_restrict_map impl A hA _ _ _
-      (fun q : aIn.denote × R.σ.denote => Reach qFuel q.2) (fun v hv => hRinit v hv) hC
-    have hm : (fun v : aIn.denote × R.σ.denote => v) = id := rfl
-    rw [hm, id_map] at hC'
+  · rw [simulateQ_liftImpl, simulateQ_liftImpl] at hK
+    exact optionT_lift_inj ws.cOut.defaultVal hK
+  · have hC' := coup_restrict_map impl A hA _ _ _
+      (fun q : aIn.denote × R.σ.denote => Reach qFuel q.2) (fun v hv => hRinit v hv)
+      (phaseOK_coup w M enc A _ _ _ _ _ _ _ _ hinit _ hA)
+    rw [show (fun v : aIn.denote × R.σ.denote => v) = id from rfl, id_map] at hC'
     exact hC'.mono fun _ _ h => ⟨h.1.1, h.1.2, h.2⟩
-  · intro n t snap s hn ht hs
-    obtain ⟨hinv, hR⟩ := hs
-    have hC0 := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hstep n t snap s hn ht hinv hR) impl hA
+  · intro n t snap s hn ht ⟨hinv, hR⟩
     have hC1 := coup_restrict_map impl A hA _ (wireEval R.handle (.cons s (.cons (Cd.qenc t) .nil)))
       id (fun v : Cd.R.denote × R.σ.denote => Reach n v.2)
-      (fun v hv => hRstep n s hn hR t ht v hv) hC0
+      (fun v hv => hRstep n s hn hR t ht v hv)
+      (phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hstep n t snap s hn ht hinv hR) impl hA)
     rw [id_map] at hC1
     have hC2 := hC1.map (f := id) (g := fun v : Cd.R.denote × R.σ.denote => (Cd.rdec t v.1, v.2))
       (R' := fun (p : List Bool × RAMSnapshot numRegs) (q : G.Range t × R.σ.denote) =>
         ws.game.decR t p.1 = q.1 ∧ (InvN n p.2 q.2 ∧ Reach n q.2))
       fun p v h => ⟨h.1.1, h.1.2, h.2⟩
     rw [id_map, ← simulateQ_map] at hC2
-    simp only [wireHandlerImpl, StateT.run_mk]
-    exact hC2
+    simp only [wireHandlerImpl, StateT.run_mk]; exact hC2
   · intro n snap s b hn hs
-    have := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hfin n snap s b hn hs.1 hs.2) _ hA
-    rwa [id_map] at this
+    have h := phaseOKG_coup w M enc A _ _ _ _ _ _ _ _ (hfin n snap s b hn hs.1 hs.2) _ hA
+    rwa [id_map] at h
 
-/-- **Per-program compile correctness (`RedGenOK1`), 1-stage analogue of `CompileSim2.RedGenOK`.**
-For each of the three programs of `R`, every extra-time derivation `CompXB A E EC cm X` yields
-`GenOKC` for `compileComp w E EC cm`. This is the only consequence of `ExtOKC` used by the
-`B`-parametric 1-stage holes, and unlike `ExtOKC` it can be discharged per program (e.g.
-tag-relativized via `CompCompileOn.concreteTagCompileComp_ok_on`). -/
+/-- Per-program compile correctness (`RedGenOK1`). -/
 structure RedGenOK1 (B w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (A : AnsPred I) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : CostedReduction O I G Cd rIn aIn aOut out) : Prop where
@@ -809,17 +715,6 @@ structure RedHolesRB (B w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b
   reachStep : ∀ n s, n < qFuel → Reach (n + 1) s → ∀ t, Q_in t →
     ∀ v ∈ gsupp I A (wireEval R.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach n v.2
 
-/-- **`B = 35` reachability-form compiler holes, with game-query guard `Q_in`.** -/
-abbrev RedHolesR35 (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
-    (A : AnsPred I) (Q_in : G.Domain → Prop) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel : Nat) : Prop :=
-  RedHolesRB 35 w M enc A Q_in E EC R rc ws InvN Reach x qFuel
-
-/-- **`B`-parametric concrete-codec compiler holes (`CodecHolesRB`), with game-query guard `Q_in`
-and `gsupp`-guarded `SerOKP` on `serStep`.** -/
 structure CodecHolesRB (B w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
     (A : AnsPred I) (Q_in : G.Domain → Prop) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF Δ : Nat)
@@ -934,19 +829,6 @@ theorem CodecHolesRB.toRB {B w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.
     exact desSerOK_finish_gsupp w M enc A cc FB HB dst _ Δ qFuel xF _ _ R.finish _ (lF _ _ _) DF
       ws.cOut.decodeOut P_out OF h.width h.layFin h.ΔFin hDF n hn snap s hs _ b
       (hDFb b).2 (hDFb b).1 hPout hOF hOFo
-
-/-- `CodecHolesR35` (`B = 35`) discharges `RedHolesR35` whenever `23 * w + 30 ≤ 128 * 35`
-(holds for all `w ≤ 193`). -/
-theorem CodecHolesRB.toR35 {w : Nat} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
-    {A : AnsPred I} {Q_in : G.Domain → Prop} {E : ExtCode O} {EC : ExtCodeC O I}
-    {R : CostedReduction O I G Cd rIn aIn aOut out} {cc : CodecCode S} {FB HB dst xI xS xF Δ : Nat}
-    {ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote}
-    {Reach : Nat → R.σ.denote → Prop} {x : rIn.denote} {qFuel : Nat}
-    (h : CodecHolesR35 w M enc A Q_in E EC R cc FB HB dst xI xS xF Δ ws Reach x qFuel)
-    (hw : 23 * w + 30 ≤ 128 * 35) :
-    RedHolesR35 w M enc A Q_in E EC R (codecRC w E EC R cc FB HB dst xI xS xF) ws
-      (fun n snap s => InvN w enc HB Δ qFuel R.σ n snap s) Reach x qFuel :=
-  h.toRB (by omega) hw
 
 /-- **`implA` wire-kernel equality from `RedHolesRB` (`28 ≤ B`, `23 * w + 30 ≤ 128 * B`).** -/
 theorem compileRedB_kernel_eq_implA {B w : Nat} {M : RAMMacros}
@@ -1117,13 +999,6 @@ theorem GuardedQueriesWithin.map {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).d
   exact GuardedQueriesWithin.bind (ob := Pure.pure ∘ f) ha fun a _ =>
     GuardedQueriesWithin.pure 0 (f a)
 
-/-- Query-conditioned `OptionT` answer fit (`Q g x ⇒` non-failing answers lie in `A g x`). -/
-@[expose] def AnswersInOptQ {ι' : Type} {spec' : OracleSpec ι'}
-    (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec')))
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (A : AnsPred I) : Prop :=
-  ∀ (g : I.Tag) (x : (I.dom g).denote), Q g x →
-    ∀ y : (I.cod g).denote, some y ∈ support (gd (.inr ⟨g, x⟩)).run → A g x y
-
 /-- Query-conditioned stateless answer fit (`Q g x ⇒` answers lie in `A g x`). -/
 @[expose] def AnswersInQ {ι' : Type} {spec' : OracleSpec ι'}
     (impl : QueryImpl (unifSpec + wireSpec I) (OracleComp spec'))
@@ -1132,8 +1007,7 @@ theorem GuardedQueriesWithin.map {A : AnsPred I} {Q : ∀ g : I.Tag, (I.dom g).d
     ∀ y ∈ support (impl (.inr ⟨g, x⟩)), A g x y
 
 /-- Query-conditioned, `qOut`-step-bounded stateful answer fit (`Inv : Nat → σ → Prop` indexed by
-remaining weighted query budget `rem`): coins preserve `Inv rem`, and valid queries `Q g x` with
-`wt g ≤ rem` answer inside `A g x` and step to `Inv (rem - wt g)`. -/
+remaining weighted query budget `rem`). -/
 @[expose] def AnswersInSInvQ {ι' : Type} {spec' : OracleSpec ι'} {σ : Type}
     (impl : QueryImpl (unifSpec + wireSpec I) (StateT σ (OracleComp spec')))
     (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (A : AnsPred I)
@@ -1143,12 +1017,6 @@ remaining weighted query budget `rem`): coins preserve `Inv rem`, and valid quer
   (∀ (rem : Nat) (g : I.Tag) (x : (I.dom g).denote) (s : σ),
     wt g ≤ rem → Q g x → Inv rem s →
     ∀ p ∈ support ((impl (.inr ⟨g, x⟩)).run s), A g x p.1 ∧ Inv (rem - wt g) p.2)
-
-theorem AnswersInOpt.toQ {ι' : Type} {spec' : OracleSpec ι'}
-    {gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec'))} {A : AnsPred I}
-    (h : AnswersInOpt gd A) (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) :
-    AnswersInOptQ gd Q A :=
-  fun g x _ y hy => h g x y hy
 
 theorem AnswersIn.toQ {ι' : Type} {spec' : OracleSpec ι'}
     {impl : QueryImpl (unifSpec + wireSpec I) (OracleComp spec')} {A : AnsPred I}
@@ -1194,33 +1062,6 @@ theorem answersInSInvQ_comp_wireBridge {ι' : Type} {spec' : OracleSpec ι'} {σ
   exact hQ rem g x s hwt hqx hs (u, s') hu
 
 open Classical in
-/-- `ansGuard` absorption for `OptionT` implementations under `GuardedQueriesWithin`. -/
-theorem simulateQ_ansGuard_opt_q {ι' : Type} {spec' : OracleSpec ι'}
-    (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec')))
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (A : AnsPred I)
-    (hA : AnswersInOptQ gd Q A) {α : Type} (oa : OracleComp (unifSpec + wireSpec I) α)
-    {rem : Nat} (hQ : GuardedQueriesWithin I A Q wt rem oa) :
-    Option.join <$> (simulateQ gd (simulateQ (ansGuard I A) oa).run).run =
-      (simulateQ gd oa).run := by
-  induction oa using OracleComp.inductionOn generalizing rem with
-  | pure a => simp [Option.join]
-  | query_bind t mx ih =>
-    unfold GuardedQueriesWithin at hQ
-    rcases t with u | ⟨g, x⟩
-    · rw [run_simulateQ_ansGuard_inl] at hQ ⊢; simp only [WireQueriesWithin, construct_query_bind] at hQ
-      simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, OptionT.run_bind, Option.elimM, map_bind]
-      exact bind_congr fun | none => by simp [Option.join] | some v => by simpa using ih v (hQ v)
-    · rw [run_simulateQ_ansGuard_inr] at hQ ⊢; simp only [WireQueriesWithin, construct_query_bind] at hQ
-      obtain ⟨_, hqx, hcont⟩ := hQ
-      simp only [simulateQ_query_bind, OracleQuery.input_query, OracleQuery.cont_query, OptionT.run_bind, Option.elimM, map_bind]
-      exact bind_congr_of_forall_mem_support _ fun
-        | none, _ => by simp [Option.join]
-        | some y, ho => by
-            have hy := hA g x hqx y ho; have hc := hcont y; simp only [hy, ↓reduceIte] at hc
-            simpa [hy] using ih y hc
-
-open Classical in
-/-- `ansGuard` absorption for stateless implementations under `GuardedQueriesWithin`. -/
 theorem simulateQ_ansGuard_run_q {ι' : Type} {spec' : OracleSpec ι'}
     (impl : QueryImpl (unifSpec + wireSpec I) (OracleComp spec'))
     (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (A : AnsPred I)
@@ -1280,22 +1121,6 @@ private theorem ansGuard_eq_and_q (A : AnsPred I)
       rw [← unguard_compose A, QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, h])
   exact ⟨h1, by unfold GuardedQueriesWithin at hQY ⊢; rwa [h1]⟩
 
-/-- Transport of `implA` equality to query-conditioned `OptionT` implementations (transferring
-`GuardedQueriesWithin` from `Y` to `X` automatically). -/
-theorem opt_eq_of_implA_q (A : AnsPred I)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (rem : Nat)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (gd : QueryImpl (unifSpec + wireSpec I) (OptionT (OracleComp spec')))
-    (hA : AnswersInOptQ gd Q A) {α : Type} {X Y : OracleComp (unifSpec + wireSpec I) α}
-    (h : simulateQ (implA I A) X = simulateQ (implA I A) Y)
-    (hQY : GuardedQueriesWithin I A Q wt rem Y) :
-    simulateQ gd X = simulateQ gd Y := by
-  obtain ⟨h1, hQX⟩ := ansGuard_eq_and_q A Q wt rem h hQY
-  have h2 := congrArg (fun z => Option.join <$> (simulateQ gd z).run) h1
-  rw [simulateQ_ansGuard_opt_q gd Q wt A hA X hQX,
-    simulateQ_ansGuard_opt_q gd Q wt A hA Y hQY] at h2
-  exact OptionT.ext h2
-
 /-- Transport of `implA` equality to query-conditioned stateless implementations. -/
 theorem eq_of_implA_q (A : AnsPred I)
     (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (rem : Nat)
@@ -1351,13 +1176,8 @@ theorem run_eq_of_implA_q (A : AnsPred I)
   | _, _, .iter n e body, ρ =>
       ∀ j < n, ∀ a ∈ gsupp I A (iterM (fun a => wireEval body (.cons a ρ)) j (e.eval ρ)),
         compQFit A Q body (.cons a ρ)
-  | _, _, .findM K l p, ρ =>
-      ∀ x ∈ (l.eval ρ).take K, compQFit A Q p (.cons x ρ)
-  | _, _, .anyM K l p, ρ =>
-      ∀ x ∈ (l.eval ρ).take K, compQFit A Q p (.cons x ρ)
-  | _, _, .mapM K l f, ρ =>
-      ∀ x ∈ (l.eval ρ).take K, compQFit A Q f (.cons x ρ)
-  | _, _, .consumeFirstM K l p _, ρ =>
+  | _, _, .findM K l p, ρ | _, _, .anyM K l p, ρ
+  | _, _, .mapM K l p, ρ | _, _, .consumeFirstM K l p _, ρ =>
       ∀ x ∈ (l.eval ρ).take K, compQFit A Q p (.cons x ρ)
   | _, _, .foldM K l z f, ρ =>
       ∀ j < K, ∀ (x : _), (l.eval ρ)[j]? = some x →
@@ -1449,36 +1269,41 @@ theorem wireEval_queriesWithin (A : AnsPred I) (Q : ∀ g : I.Tag, (I.dom g).den
       exact GuardedQueriesWithin.bind (ihj (by omega)) fun a ha => ihb (.cons a ρ) (hc j (by omega) a ha)
   | findM K l p ihp =>
     intro ρ hc; simp only [wireEval, Comp.queries, compQFit] at hc ⊢
+    have htk := List.length_take_le K (l.eval ρ)
     refine (listLoop_queriesWithin A Q wt (fun x => wireEval p (.cons x ρ)) (findML _) _
       (by simp [findML, GuardedQueriesWithin, WireQueriesWithin])
       (fun x xs hx hxs => GuardedQueriesWithin.bind hx fun | false, _ => hxs | true, _ => by simp [GuardedQueriesWithin, WireQueriesWithin])
-      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (Nat.mul_le_mul_right _ (List.length_take_le K (l.eval ρ)))
+      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (by bound_solve)
   | anyM K l p ihp =>
     intro ρ hc; simp only [wireEval, Comp.queries, compQFit] at hc ⊢
+    have htk := List.length_take_le K (l.eval ρ)
     refine (listLoop_queriesWithin A Q wt (fun x => wireEval p (.cons x ρ)) (anyML _) _
       (by simp [anyML, GuardedQueriesWithin, WireQueriesWithin])
       (fun x xs hx hxs => GuardedQueriesWithin.bind hx fun | false, _ => hxs | true, _ => by simp [GuardedQueriesWithin, WireQueriesWithin])
-      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (Nat.mul_le_mul_right _ (List.length_take_le K (l.eval ρ)))
+      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (by bound_solve)
   | mapM K l f ihf =>
     intro ρ hc; simp only [wireEval, Comp.queries, compQFit] at hc ⊢
+    have htk := List.length_take_le K (l.eval ρ)
     refine (listLoop_queriesWithin A Q wt (fun x => wireEval f (.cons x ρ)) (mapML _) _
       (by simp [mapML, GuardedQueriesWithin, WireQueriesWithin])
       (fun x xs hx hxs => GuardedQueriesWithin.bind hx fun y _ => by simpa using GuardedQueriesWithin.map (fun ys => y :: ys) hxs)
-      _ fun x hx => ihf (.cons x ρ) (hc x hx)).mono (Nat.mul_le_mul_right _ (List.length_take_le K (l.eval ρ)))
+      _ fun x hx => ihf (.cons x ρ) (hc x hx)).mono (by bound_solve)
   | consumeFirstM K l p mk ihp =>
     intro ρ hc; simp only [wireEval, Comp.queries, compQFit] at hc ⊢
+    have htk := List.length_take_le K (l.eval ρ)
     refine (listLoop_queriesWithin A Q wt (fun x => wireEval p (.cons x ρ)) (consumeFirstML _ _) _
       (by simp [consumeFirstML, GuardedQueriesWithin, WireQueriesWithin])
       (fun x xs hx hxs => GuardedQueriesWithin.bind hx fun
         | false, _ => by simpa using GuardedQueriesWithin.map (fun r => (r.1, x :: r.2)) hxs
         | true, _ => by simp [GuardedQueriesWithin, WireQueriesWithin])
-      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (Nat.mul_le_mul_right _ (List.length_take_le K (l.eval ρ)))
+      _ fun x hx => ihp (.cons x ρ) (hc x hx)).mono (by bound_solve)
   | foldM K l z f ihf =>
     intro ρ hc; simp only [wireEval, Comp.queries, compQFit] at hc ⊢
     set xs := l.eval ρ; set m := min K xs.length
+    have hmK : m ≤ K := Nat.min_le_left K xs.length
     rw [show xs.take K = xs.take m by rcases le_total K xs.length with hK | hK <;> [simp [m, Nat.min_eq_left hK]; rw [List.take_of_length_le hK, show m = xs.length from Nat.min_eq_right hK, List.take_length]]]
     suffices ∀ j ≤ m, GuardedQueriesWithin I A Q wt (j * f.queries wt wsmp) (foldML (fun x acc => wireEval f (.cons x (.cons acc ρ))) (z.eval ρ) (xs.take j)) from
-      (this m le_rfl).mono (Nat.mul_le_mul_right _ (Nat.min_le_left K xs.length))
+      (this m le_rfl).mono (by bound_solve)
     intro j hj; induction j with
     | zero => simpa [foldML] using GuardedQueriesWithin.pure 0 (z.eval ρ)
     | succ j ihj =>
@@ -1582,131 +1407,8 @@ theorem wireRedR_queriesWithin_qIn (A : AnsPred I) (Q_in : G.Domain → Prop)
   · unfold CostedReduction.totalQueries at hqOut
     omega
 
-theorem wireHandlerImpl_reach_and_queries (A : AnsPred I)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (Reach : Nat → R.σ.denote → Prop) (qFuel : Nat)
-    (hRstep : ∀ n s, n < qFuel → Reach (n + 1) s → ∀ t,
-      ∀ v ∈ gsupp I A (wireEval R.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach n v.2)
-    (hQstep : ∀ n t s, n < qFuel → Reach (n + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil)))
-    {α : Type} (oa : OracleComp (unifSpec + G) α) :
-    ∀ (n : Nat) (s : R.σ.denote),
-      n ≤ qFuel → Reach n s → IsQueryBoundP oa (fun q => q.isRight = true) n →
-      GuardedQueriesWithin I A Q wt (n * R.handle.queries wt wsmp)
-        ((simulateQ (wireHandlerImpl R.handle) oa).run s) ∧
-      (∀ r ∈ gsupp I A ((simulateQ (wireHandlerImpl R.handle) oa).run s),
-        ∃ m ≤ n, Reach m r.2) := fun n s hn hR hb =>
-  wireHandlerImpl_reach_and_queries_qIn A (fun _ => True) Q wt wsmp R Reach qFuel
-    (fun n s hn hR t _ => hRstep n s hn hR t) (fun n t s hn _ hR => hQstep n t s hn hR) oa
-    n s hn hR hb (allGameQueries_true oa)
-
-/-- **`wireRedR` stays within `qOut` weighted target queries and `Q` along `Reach`.** -/
-theorem wireRedR_queriesWithin (A : AnsPred I)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel qOut : Nat)
-    (hRinit : ∀ v ∈ gsupp I A (wireEval R.init (.cons x .nil)), Reach qFuel v.2)
-    (hRstep : ∀ n s, n < qFuel → Reach (n + 1) s → ∀ t,
-      ∀ v ∈ gsupp I A (wireEval R.handle (.cons s (.cons (Cd.qenc t) .nil))), Reach n v.2)
-    (hQinit : compQFit A Q R.init (.cons x .nil))
-    (hQstep : ∀ n t s, n < qFuel → Reach (n + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil)))
-    (hQfin : ∀ n s b, n ≤ qFuel → Reach n s →
-      compQFit A Q R.finish (.cons s (.cons b .nil)))
-    (hqOut : R.totalQueries wt wsmp qFuel ≤ qOut)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel) :
-    GuardedQueriesWithin I A Q wt qOut (wireRedR R Adv x) :=
-  wireRedR_queriesWithin_qIn A (fun _ => True) Q wt wsmp R Reach x qFuel qOut hRinit
-    (fun n s hn hR t _ => hRstep n s hn hR t) hQinit (fun n t s hn _ hR => hQstep n t s hn hR)
-    hQfin hqOut Adv hAdv (fun a => allGameQueries_true (Adv a))
-
 variable [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-
-/-- **Query-conditioned `OptionT` simulation for `compileRed`.** -/
-theorem compileRed_eval_eqR_opt_q {w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel qOut : Nat)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat)
-    (h : RedHolesR w M enc A E EC R rc ws InvN Reach x qFuel) (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I)
-    (hQinit : compQFit A Q R.init (.cons x .nil))
-    (hQstep : ∀ n t s, n < qFuel → Reach (n + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil)))
-    (hQfin : ∀ n s b, n ≤ qFuel → Reach n s →
-      compQFit A Q R.finish (.cons s (.cons b .nil)))
-    (hqOut : R.totalQueries wt wsmp qFuel ≤ qOut)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (gchal : QueryImpl T (OptionT (OracleComp spec')))
-    (hA : AnswersInOptQ (gchal ∘ₛ wireBridge I) Q A) :
-    simulateQ gchal ((compileRed w E EC R rc).eval w M ws Adv x qFuel) =
-      simulateQ gchal (R.eval Adv x) := by
-  have hOpt := opt_eq_of_implA_q A Q wt qOut (gchal ∘ₛ wireBridge I) hA
-    (compileRed_kernel_eq_implA R rc ws InvN Reach x qFuel h hw Adv hAdv)
-    (wireRedR_queriesWithin A Q wt wsmp R Reach x qFuel qOut h.reachInit h.reachStep hQinit hQstep hQfin hqOut Adv hAdv)
-  rw [OracleRAMTransducer.eval, hbr]; rwa [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireRedR] at hOpt
-
-/-- **Query-conditioned stateless simulation for `compileRed`.** -/
-theorem compileRed_eval_eqR_q {w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel qOut : Nat)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat)
-    (h : RedHolesR w M enc A E EC R rc ws InvN Reach x qFuel) (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I)
-    (hQinit : compQFit A Q R.init (.cons x .nil))
-    (hQstep : ∀ n t s, n < qFuel → Reach (n + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil)))
-    (hQfin : ∀ n s b, n ≤ qFuel → Reach n s →
-      compQFit A Q R.finish (.cons s (.cons b .nil)))
-    (hqOut : R.totalQueries wt wsmp qFuel ≤ qOut)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel)
-    {ι' : Type} {spec' : OracleSpec ι'}
-    (chal : QueryImpl T (OracleComp spec'))
-    (hA : AnswersInQ (chal ∘ₛ wireBridge I) Q A) :
-    simulateQ chal ((compileRed w E EC R rc).eval w M ws Adv x qFuel) =
-      simulateQ chal (R.eval Adv x) := by
-  have hEq := eq_of_implA_q A Q wt qOut (chal ∘ₛ wireBridge I) hA ws.cOut.defaultVal
-    (compileRed_kernel_eq_implA R rc ws InvN Reach x qFuel h hw Adv hAdv)
-    (wireRedR_queriesWithin A Q wt wsmp R Reach x qFuel qOut h.reachInit h.reachStep hQinit hQstep hQfin hqOut Adv hAdv)
-  rw [OracleRAMTransducer.eval, hbr]; rwa [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireRedR] at hEq
-
-/-- **Query-conditioned, `qOut`-step-bounded stateful simulation for `compileRed`.** -/
-theorem compileRed_eval_eqR_stateful_q {w : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (qFuel qOut : Nat)
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop) (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat)
-    (h : RedHolesR w M enc A E EC R rc ws InvN Reach x qFuel) (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I)
-    (hQinit : compQFit A Q R.init (.cons x .nil))
-    (hQstep : ∀ n t s, n < qFuel → Reach (n + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil)))
-    (hQfin : ∀ n s b, n ≤ qFuel → Reach n s →
-      compQFit A Q R.finish (.cons s (.cons b .nil)))
-    (hqOut : R.totalQueries wt wsmp qFuel ≤ qOut)
-    (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote)
-    (hAdv : ∀ a, IsQueryBoundP (Adv a) (fun q => q.isRight = true) qFuel)
-    {ι' : Type} {spec' : OracleSpec ι'} {σ : Type}
-    (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : Nat → σ → Prop)
-    (hA : AnswersInSInvQ (chal ∘ₛ wireBridge I) Q wt A Inv) (s₀ : σ) (hs₀ : Inv qOut s₀) :
-    (simulateQ chal ((compileRed w E EC R rc).eval w M ws Adv x qFuel)).run s₀ =
-      (simulateQ chal (R.eval Adv x)).run s₀ := by
-  have hEq := run_eq_of_implA_q A Q wt qOut (chal ∘ₛ wireBridge I) Inv hA ws.cOut.defaultVal
-    (compileRed_kernel_eq_implA R rc ws InvN Reach x qFuel h hw Adv hAdv)
-    (wireRedR_queriesWithin A Q wt wsmp R Reach x qFuel qOut h.reachInit h.reachStep hQinit hQstep hQfin hqOut Adv hAdv) s₀ hs₀
-  rw [OracleRAMTransducer.eval, hbr]; rwa [QueryImpl.simulateQ_compose, QueryImpl.simulateQ_compose, simulateQ_wireRedR] at hEq
 
 /-- **Query-conditioned stateless simulation for `compileRedB`.** -/
 theorem compileRedB_eval_eqR_q {B w : Nat} {M : RAMMacros}
@@ -1842,8 +1544,6 @@ theorem TargetQueriesWithin.bind {QT : ι → Prop} {wtT : ι → Nat} {α β : 
     ∀ p ∈ support ((chal i).run s), AT i p.1 ∧ Inv (rem - wtT i) p.2
 
 open Classical in
-
-open Classical in
 theorem simulateQ_tGuard_run_qinv {ι' : Type} {spec' : OracleSpec ι'} {σ : Type}
     (chal : QueryImpl T (StateT σ (OracleComp spec')))
     (QT : ι → Prop) (wtT : ι → Nat) (AT : ∀ i : ι, T i → Prop) (Inv : Nat → σ → Prop)
@@ -1929,45 +1629,6 @@ theorem compilePhase_eq_of_sameProg (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I
     compilePhase w E EC pc₀ cm = compilePhase w E EC pc cm := by
   simp only [compilePhase, phaseProg, h.pre, h.suf, h.ptr, h.len, h.offs, h.dst]
 
-/-- Two `RedCode` records generate the exact same three phase programs. -/
-structure RedCodeSameProg (rc₀ rc : RedCode) : Prop where
-  init : PhaseCodeSameProg rc₀.init rc.init
-  step : PhaseCodeSameProg rc₀.step rc.step
-  fin : PhaseCodeSameProg rc₀.fin rc.fin
-
-theorem RedCodeSameProg.refl (rc : RedCode) : RedCodeSameProg rc rc :=
-  ⟨.refl _, .refl _, .refl _⟩
-
-theorem RedCodeSameProg.symm {rc₀ rc : RedCode} (h : RedCodeSameProg rc₀ rc) :
-    RedCodeSameProg rc rc₀ :=
-  ⟨h.init.symm, h.step.symm, h.fin.symm⟩
-
-theorem RedCodeSameProg.trans {rc₀ rc₁ rc₂ : RedCode}
-    (h01 : RedCodeSameProg rc₀ rc₁) (h12 : RedCodeSameProg rc₁ rc₂) :
-    RedCodeSameProg rc₀ rc₂ :=
-  ⟨h01.init.trans h12.init, h01.step.trans h12.step, h01.fin.trans h12.fin⟩
-
-/-- Overwriting the fuels of `compileRed w E EC R rc₀` with those of `compileRed w E EC R rc`
-recovers `compileRed w E EC R rc` whenever `RedCodeSameProg rc₀ rc`. -/
-theorem compileRed_with_fuels (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) {rc₀ rc : RedCode}
-    (hsame : RedCodeSameProg rc₀ rc) :
-    { compileRed w E EC R rc₀ with
-        tInit := (compileRed w E EC R rc).tInit
-        tStep := (compileRed w E EC R rc).tStep
-        tFin := (compileRed w E EC R rc).tFin } =
-      compileRed w E EC R rc := by
-  simp only [compileRed, mkTransducer, compilePhase_eq_of_sameProg w E EC hsame.init,
-    compilePhase_eq_of_sameProg w E EC hsame.step, compilePhase_eq_of_sameProg w E EC hsame.fin]
-
-/-- `descBits` of `compileRed` is invariant under `RedCodeSameProg`. -/
-theorem compileRed_descBits_eq (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) {rc₀ rc : RedCode}
-    (hsame : RedCodeSameProg rc₀ rc) :
-    (compileRed w E EC R rc₀).descBits = (compileRed w E EC R rc).descBits := by
-  rw [← compileRed_with_fuels w E EC R hsame]
-  rfl
-
 /-- When `qFuel = 0`, `runRAMHandleLoop` never invokes `handleP` and does not depend on `tStep`. -/
 theorem runRAMHandleLoop_zero_tStep {ιG ιW : Type} {G' : OracleSpec ιG} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {aOut' : Type} {r : Nat}
@@ -1983,14 +1644,6 @@ theorem runRAMHandleLoop_zero_tStep {ιG ιW : Type} {G' : OracleSpec ιG} {W : 
     · simp only [runRAMHandleLoop_inl]
       exact bind_congr fun x => ih x snap
     · simp [runRAMHandleLoop]
-
-/-- Fuels of `compileRed w E EC R rc` for query budget `q`, with `tStep` zeroed at `q = 0` so all
-three fuels are bounded by `tInit + q * tStep + tFin`. -/
-@[expose] def compiledFuels (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode) (q : Nat) :
-    Nat × Nat × Nat :=
-  let P := compileRed w E EC R rc
-  (P.tInit, if q = 0 then 0 else P.tStep, P.tFin)
 
 end FuelUniform
 
@@ -2017,32 +1670,9 @@ halt. -/
 /-- Raw DSL phase costs never exceed `R.totalCost q`. -/
 theorem dsl_phase_cost_le_totalCost (R : CostedReduction O I G Cd rIn aIn aOut out) (q : Nat) :
     R.init.cost + q * R.handle.cost + R.finish.cost ≤ R.totalCost q := by
-  have h1 : R.handle.cost ≤ max I.uCost (R.handle.cost + Cd.codecCost) :=
-    (Nat.le_add_right _ _).trans (Nat.le_max_right _ _)
-  have h2 : q * R.handle.cost ≤ q * max I.uCost (R.handle.cost + Cd.codecCost) :=
-    Nat.mul_le_mul_left q h1
-  unfold CostedReduction.totalCost
-  omega
-
-theorem compileRed_time_phase_le (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode) (q : Nat) :
-    (compileRed w E EC R rc).tInit + q * (compileRed w E EC R rc).tStep +
-        (compileRed w E EC R rc).tFin ≤
-      35 * (R.init.cost + q * R.handle.cost + R.finish.cost) +
-        (phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin) := by
-  simp only [compileRed_tInit, compileRed_tStep, compileRed_tFin, phaseOverhead]; nlinarith
-
-theorem compileRed_time_le (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    {q n cX cW c0 : Nat}
-    (hover : phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin ≤
-      cX * R.totalCost q + cW * (q + 1) * (n + 1) + c0) :
-    (compileRed w E EC R rc).tInit + q * (compileRed w E EC R rc).tStep +
-        (compileRed w E EC R rc).tFin ≤
-      (35 + cX) * R.totalCost q + cW * (q + 1) * (n + 1) + c0 := by
-  have hp := compileRed_time_phase_le w E EC R rc q
-  have := Nat.mul_le_mul_left 35 (dsl_phase_cost_le_totalCost R q)
-  rw [Nat.add_mul]; omega
+  have h1 : R.handle.cost ≤ max I.uCost (R.handle.cost + Cd.codecCost) := by omega
+  have h2 : q * R.handle.cost ≤ q * max I.uCost (R.handle.cost + Cd.codecCost) := by bound_solve
+  unfold CostedReduction.totalCost; omega
 
 theorem codecRC_phaseOverhead (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF : Nat) :
@@ -2051,24 +1681,12 @@ theorem codecRC_phaseOverhead (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
       phaseOverhead (codecRC w E EC R cc FB HB dst xI xS xF).fin = cc.tD + cc.tS + xF + 14 := by
   simp only [codecRC, initPC, handlePC, finishPC, phaseOverhead]; omega
 
-theorem codecRC_phaseOverhead_le (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF : Nat)
-    {q n cX cC cX0 : Nat}
-    (hcc : cc.tD + cc.tS ≤ cC * (n + 1))
-    (hx : xI + q * xS + xF ≤ cX * R.totalCost q + cX0) :
-    let rc := codecRC w E EC R cc FB HB dst xI xS xF
-    phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin ≤
-      cX * R.totalCost q + (2 * cC + 18) * (q + 1) * (n + 1) + (15 + cX0) := by
-  obtain ⟨hI, hS, hF⟩ := codecRC_phaseOverhead w E EC R cc FB HB dst xI xS xF
-  have := Nat.mul_le_mul (by omega : q + 2 ≤ 2 * (q + 1)) hcc
-  have := Nat.le_mul_of_pos_right (18 * (q + 1)) (by omega : 0 < n + 1)
-  dsimp only; rw [hI, hS, hF]; nlinarith
-
 /-- `ramWidthOK w T n` implies `T < 2 ^ w`. -/
 theorem lt_two_pow_of_ramWidthOK {w T n : Nat} (hw : ramWidthOK w T n) : T < 2 ^ w := by
-  have := Nat.lt_pow_succ_log_self (by norm_num : 1 < 2) ((T + n + 1) * (w + 1))
-  have := Nat.pow_le_pow_right (by norm_num : 1 ≤ 2) hw
-  have : T < (T + n + 1) * (w + 1) := by nlinarith
+  unfold ramWidthOK at hw
+  have h1 := Nat.lt_pow_succ_log_self (by decide : 1 < 2) ((T + n + 1) * (w + 1))
+  have h2 : 2 ^ (Nat.log 2 ((T + n + 1) * (w + 1)) + 1) ≤ 2 ^ w := by bound_solve
+  have h3 : (T + n + 1) * 1 ≤ (T + n + 1) * (w + 1) := by bound_solve
   omega
 
 /-- Any fuel `< 2 ^ w` encodes in at most `2 * w + 2` self-delimiting bits. -/
@@ -2082,10 +1700,16 @@ theorem compileRedB_time_phase_le {B : Nat} (hB35 : B ≤ 35) (w : Nat) (E : Ext
         (compileRedB B w E EC R rc).tFin ≤
       35 * (R.init.cost + q * R.handle.cost + R.finish.cost) +
         (phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin) := by
-  have := Nat.mul_le_mul_right R.init.cost hB35
-  have := Nat.mul_le_mul_left q (Nat.mul_le_mul_right R.handle.cost hB35)
-  have := Nat.mul_le_mul_right R.finish.cost hB35
-  simp only [compileRedB_tInit, compileRedB_tStep, compileRedB_tFin, phaseOverhead]; nlinarith
+  have h1 : B * R.init.cost ≤ 35 * R.init.cost := by bound_solve
+  have h2 : B * R.handle.cost ≤ 35 * R.handle.cost := by bound_solve
+  have h3 : q * (B * R.handle.cost) ≤ q * (35 * R.handle.cost) := by bound_solve
+  have h4 : B * R.finish.cost ≤ 35 * R.finish.cost := by bound_solve
+  have h5 : q * (rc.step.tPre + (B * R.handle.cost + rc.step.xMax) + rc.step.tSuf + 1) =
+      q * (B * R.handle.cost) + q * phaseOverhead rc.step := by unfold phaseOverhead; nat_ring
+  have h6 : 35 * (R.init.cost + q * R.handle.cost + R.finish.cost) =
+      35 * R.init.cost + q * (35 * R.handle.cost) + 35 * R.finish.cost := by nat_ring
+  simp only [compileRedB_tInit, compileRedB_tStep, compileRedB_tFin, h5, h6]
+  unfold phaseOverhead; omega
 
 theorem codecRC_phaseOverhead_le_budget (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : CostedReduction O I G Cd rIn aIn aOut out) (cc : CodecCode S) (FB HB dst xI xS xF : Nat)
@@ -2096,10 +1720,16 @@ theorem codecRC_phaseOverhead_le_budget (w : Nat) (E : ExtCode O) (EC : ExtCodeC
     phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin ≤
       cX * costBudget + (2 * cC + cXn + 18) * (q + 1) * (n + 1) + (15 + cX0) := by
   obtain ⟨hI, hS, hF⟩ := codecRC_phaseOverhead w E EC R cc FB HB dst xI xS xF
-  have := (Nat.mul_le_mul_left (q + 2) hcc).trans_eq (Nat.mul_add _ _ _)
-  have := Nat.mul_le_mul_right (cC * (n + 1)) (by omega : q + 2 ≤ 2 * (q + 1))
-  have := Nat.le_mul_of_pos_right (18 * (q + 1)) (by omega : 0 < n + 1)
-  dsimp only; rw [hI, hS, hF]; nlinarith
+  have h1 : (q + 2) * (cc.tD + cc.tS) ≤ (q + 2) * (cC * (n + 1) + cC0) := by bound_solve
+  have hq2 : q + 2 ≤ 2 * (q + 1) := by omega
+  have h2 : (q + 2) * (cC * (n + 1)) ≤ 2 * (q + 1) * (cC * (n + 1)) := by bound_solve
+  have h3 : 18 * (q + 1) * 1 ≤ 18 * (q + 1) * (n + 1) := by bound_solve
+  have e1 : (cc.tD + cc.tS + xI + 19) + q * (cc.tD + cc.tS + xS + 18) + (cc.tD + cc.tS + xF + 14) =
+      (q + 2) * (cc.tD + cc.tS) + (xI + q * xS + xF) + 18 * (q + 1) * 1 + 15 := by nat_ring
+  have e2 : (q + 2) * (cC * (n + 1) + cC0) = (q + 2) * (cC * (n + 1)) + (q + 2) * cC0 := by nat_ring
+  have e3 : (2 * cC + cXn + 18) * (q + 1) * (n + 1) =
+      2 * (q + 1) * (cC * (n + 1)) + cXn * (q + 1) * (n + 1) + 18 * (q + 1) * (n + 1) := by nat_ring
+  dsimp only; rw [hI, hS, hF, e1, e3]; omega
 
 theorem compileRedB_time_le_budget {B : Nat} (hB35 : B ≤ 35) (w : Nat) (E : ExtCode O)
     (EC : ExtCodeC O I) (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
@@ -2111,7 +1741,8 @@ theorem compileRedB_time_le_budget {B : Nat} (hB35 : B ≤ 35) (w : Nat) (E : Ex
         (compileRedB B w E EC R rc).tFin ≤
       (35 + cX) * costBudget + cW * (q + 1) * (n + 1) + c0 := by
   have hp := compileRedB_time_phase_le hB35 w E EC R rc q
-  have := Nat.mul_le_mul_left 35 ((dsl_phase_cost_le_totalCost R q).trans hcost)
+  have hc := (dsl_phase_cost_le_totalCost R q).trans hcost
+  have h35 : 35 * (R.init.cost + q * R.handle.cost + R.finish.cost) ≤ 35 * costBudget := by bound_solve
   rw [Nat.add_mul]; omega
 
 theorem compileRed35_time_le_budget (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
@@ -2135,346 +1766,14 @@ theorem compileRedB_time_le_ramTime {B : Nat} (hB35 : B ≤ 35) (w : Nat) (E : E
     (compileRedB B w E EC R rc).tInit + q * (compileRedB B w E EC R rc).tStep +
         (compileRedB B w E EC R rc).tFin ≤
       ramTime costBudget q n := by
-  have := compileRedB_time_le_budget hB35 w E EC R rc hover hcost
-  have := Nat.mul_le_mul_right costBudget hcX
-  have := Nat.mul_le_mul_right ((q + 1) * (n + 1)) hcW
-  simp only [ramTime]; nlinarith
-
-/-- Direct `ramTime` bound for `compileRed35`. -/
-theorem compileRed35_time_le_ramTime (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    {costBudget q n cX cW c0 : Nat}
-    (hover : phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin ≤
-      cX * costBudget + cW * (q + 1) * (n + 1) + c0)
-    (hcost : R.totalCost q ≤ costBudget)
-    (hcX : 35 + cX ≤ 1024) (hcW : cW ≤ 1024) (hc0 : c0 ≤ 1024) :
-    (compileRed35 w E EC R rc).tInit + q * (compileRed35 w E EC R rc).tStep +
-        (compileRed35 w E EC R rc).tFin ≤
-      ramTime costBudget q n :=
-  compileRedB_time_le_ramTime (le_refl 35) w E EC R rc hover hcost hcX hcW hc0
+  have hb := compileRedB_time_le_budget hB35 w E EC R rc hover hcost
+  have h1 : (35 + cX) * costBudget ≤ 1024 * costBudget := by bound_solve
+  have h2 : cW * (q + 1) * (n + 1) ≤ 1024 * ((q + 1) * (n + 1)) := by
+    rw [Nat.mul_assoc]; bound_solve
+  have e : ramTime costBudget q n = 1024 * costBudget + 1024 * ((q + 1) * (n + 1)) + 1024 := by
+    unfold ramTime; nat_ring
+  rw [e]; omega
 
 end Time
-
-/-! ## 4. Description-length, `ramDesc`, and `< 2 ^ 63` / `< 2 ^ 64` advice bounds -/
-
-section Desc
-
-/-- Trusted RAM description formula (`RAMReductionBound.ramDesc`, `ramDescK = 8192`). -/
-@[expose] def ramDesc (s τ w : Nat) : Nat :=
-  8192 * (s + 1) * (τ + 1) ^ 2 * (bits (s + τ + 1) + w)
-
-theorem ramDesc_eq_ramDescH (s τ w : Nat) : ramDesc s τ w = ramDescH s τ w := rfl
-
-variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} {κ : Type}
-  {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-
-/-- Explicit code-size and wide-field caps for `compileRed w E EC R rc` at small-field cap `N`,
-body-length multiplier `C` (`52 ≤ C`), and `.op` wide-field charge `opW : O.Op → Nat`. -/
-structure SimDescCaps (w N C cP Wp K : Nat) (opW : O.Op → Nat) (E : ExtCode O) (EC : ExtCodeC O I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode) : Prop where
-  hN : 15 ≤ N
-  hwN : w ≤ N
-  hC : 52 ≤ C
-  extW : ExtWOp N opW E
-  extWC : ExtWC N EC
-  extL : ExtL C E
-  extLC : ExtLC C EC
-  pre : ∀ pc ∈ [rc.init, rc.step, rc.fin],
-    pc.pre.length + pc.suf.length ≤ cP ∧ wideSum N pc.pre + wideSum N pc.suf ≤ Wp ∧
-      ∀ k ∈ pc.offs, k ≤ N
-  size : compSize R.init ≤ K ∧ compSize R.handle ≤ K ∧ compSize R.finish ≤ K
-  frames : rc.init.dst + compReq E EC R.init ≤ N ∧
-    rc.init.pre.length + compLen E EC R.init ≤ N ∧
-    rc.step.dst + compReq E EC R.handle ≤ N ∧
-    rc.step.pre.length + compLen E EC R.handle ≤ N ∧
-    rc.fin.dst + compReq E EC R.finish ≤ N ∧
-    rc.fin.pre.length + compLen E EC R.finish ≤ N
-
-/-- Frame-cap description bound from `SimDescCaps` (`CodeSizeDepth.compilePhase_caps_op`). -/
-theorem SimDescCaps.descBits_le {w N C cP Wp K : Nat} {opW : O.Op → Nat}
-    {E : ExtCode O} {EC : ExtCodeC O I}
-    {R : CostedReduction O I G Cd rIn aIn aOut out} {rc : RedCode}
-    (hd : SimDescCaps w N C cP Wp K opW E EC R rc) :
-    (compileRed w E EC R rc).descBits ≤
-      3 * (28 * (cP + C * K + 1 + 2) * bits (cP + C * K + 1 + numRegs + N) + 5 * (Wp + 2 * K)) +
-        5 * redOpW opW R := by
-  have mk : ∀ (pc : PhaseCode) {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t),
-      pc ∈ [rc.init, rc.step, rc.fin] → compSize cm ≤ K →
-      pc.dst + compReq E EC cm ≤ N → pc.pre.length + compLen E EC cm ≤ N →
-      ramProgramBits (compilePhase w E EC pc cm) ≤
-        28 * (cP + C * K + 1 + 2) * bits (cP + C * K + 1 + numRegs + N) +
-          5 * (Wp + 2 * K + compOpW opW cm) := by
-    intro pc Γ t cm hpc hk hf1 hf2
-    obtain ⟨h1, h2, h3⟩ := hd.pre pc hpc
-    obtain ⟨hl, hw⟩ := compilePhase_caps_op E EC hd.hN hd.hwN hd.hC hd.extW hd.extWC hd.extL
-      hd.extLC pc cm h3 hf1 hf2
-    have := Nat.mul_le_mul_left C hk
-    exact ramProgramBits_le_caps (by omega) (by omega)
-  obtain ⟨fI1, fI2, fS1, fS2, fF1, fF2⟩ := hd.frames
-  obtain ⟨kI, kS, kF⟩ := hd.size
-  have pI := mk rc.init R.init (by simp) kI fI1 fI2
-  have pS := mk rc.step R.handle (by simp) kS fS1 fS2
-  have pF := mk rc.fin R.finish (by simp) kF fF1 fF2
-  simp only [OracleRAMTransducer.descBits, compileRed, mkTransducer, redOpW]
-  omega
-
-/-- **`descBits + dBits ≤ ramDesc s τ w` for `compileRed` (`CodeSizeDepth` closure).**
-Absorbs `compSize ≤ K ≤ 2 * s` (`exprSize (.var _) = 1`), `OpCall` length multiplier
-`C ≤ 13 * (τ + 1) ^ 2`, codec wrapper `cP ≤ 20 * (τ + 1) ^ 2`, `.op` inline literal wide-bits
-`5 * redOpW opW R`, and boundary-default/fuel bits `dBits` inside `ramDesc s τ w`. -/
-theorem compileRed_descBits_add_le_ramDesc {w N C cP Wp K s τ dBits : Nat} {opW : O.Op → Nat}
-    {E : ExtCode O} {EC : ExtCodeC O I}
-    {R : CostedReduction O I G Cd rIn aIn aOut out} {rc : RedCode}
-    (hd : SimDescCaps w N C cP Wp K opW E EC R rc)
-    (hNw : N < 2 ^ w) (hCQ : C ≤ 13 * (τ + 1) ^ 2) (hcP : cP ≤ 20 * (τ + 1) ^ 2)
-    (hKs : K ≤ 2 * s) (hτ : 1 ≤ τ)
-    (hHead : 15 * Wp + 5 * redOpW opW R + dBits ≤
-      1580 * (s + 1) * (τ + 1) ^ 2 * (bits (s + τ + 1) + w)) :
-    (compileRed w E EC R rc).descBits + dBits ≤ ramDesc s τ w := by
-  have hD := hd.descBits_le
-  simp only [numRegs] at hD
-  have hB := base_desc_add_le_ramDescH hd.hN hNw hCQ hcP hKs hτ hHead
-  rw [ramDesc_eq_ramDescH]
-  omega
-
-end Desc
-
-/-! ## 5. Packaged 1-stage `compile_sim` deliverable -/
-
-section Packaged
-
-variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} {κ : Type}
-  {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
-  [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
-  [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
-
-/-- Full simulation agreement between an `OracleRAMTransducer` `P` and `R` at `(w, x, q)` under
-answer predicate `A` and reachability invariant `Reach`: packages both unconditional
-(`AnswersInOpt`, `AnswersIn`, `AnswersInSInv`) and RF-4 query-conditioned, `qOut`-step-bounded
-(`AnswersInOptQ`, `AnswersInQ`, `AnswersInSInvQ`) challengers. -/
-structure SimAgrees (w : Nat) (M : RAMMacros) (A : AnsPred I)
-    (R : CostedReduction O I G Cd rIn aIn aOut out)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (Reach : Nat → R.σ.denote → Prop) (P : OracleRAMTransducer) (x : rIn.denote) (q : Nat) :
-    Prop where
-  opt : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (gchal : QueryImpl T (OptionT (OracleComp spec'))),
-    AnswersInOpt (gchal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      simulateQ gchal (P.eval w M ws Adv x q) = simulateQ gchal (R.eval Adv x)
-  stateless : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (chal : QueryImpl T (OracleComp spec')),
-    AnswersIn (chal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      simulateQ chal (P.eval w M ws Adv x q) = simulateQ chal (R.eval Adv x)
-  stateful : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {σ : Type}
-    (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : σ → Prop),
-    AnswersInSInv (chal ∘ₛ wireBridge I) A Inv →
-    ∀ (s₀ : σ), Inv s₀ →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      (simulateQ chal (P.eval w M ws Adv x q)).run s₀ =
-        (simulateQ chal (R.eval Adv x)).run s₀
-  optQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (gchal : QueryImpl T (OptionT (OracleComp spec'))),
-      AnswersInOptQ (gchal ∘ₛ wireBridge I) Q A →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        simulateQ gchal (P.eval w M ws Adv x q) = simulateQ gchal (R.eval Adv x)
-  statelessQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (chal : QueryImpl T (OracleComp spec')),
-      AnswersInQ (chal ∘ₛ wireBridge I) Q A →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        simulateQ chal (P.eval w M ws Adv x q) = simulateQ chal (R.eval Adv x)
-  statefulQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {σ : Type}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : Nat → σ → Prop),
-      AnswersInSInvQ (chal ∘ₛ wireBridge I) Q wt A Inv →
-      ∀ (s₀ : σ), Inv qOut s₀ →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        (simulateQ chal (P.eval w M ws Adv x q)).run s₀ =
-          (simulateQ chal (R.eval Adv x)).run s₀
-
-/-- Establish `SimAgrees` for `compileRed w E EC R rc` from `RedHolesR`. -/
-theorem simAgrees_compileRed {w q : Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote) (hHoles : RedHolesR w M enc A E EC R rc ws InvN Reach x q) (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I) :
-    SimAgrees w M A R ws Reach (compileRed w E EC R rc) x q where
-  opt gchal hA Adv hAdv :=
-    compileRed_eval_eqR_opt R rc ws InvN Reach x q hHoles hw hbr Adv hAdv gchal hA
-  stateless chal hA Adv hAdv :=
-    compileRed_eval_eqR R rc ws InvN Reach x q hHoles (by omega) hbr Adv hAdv chal hA
-  stateful chal Inv hA s₀ hs₀ Adv hAdv :=
-    compileRed_eval_eqR_stateful R rc ws InvN Reach x q hHoles (by omega) hbr Adv hAdv chal Inv hA
-      s₀ hs₀
-  optQ Q wt wsmp qOut hQi hQs hQf hqO gchal hA Adv hAdv :=
-    compileRed_eval_eqR_opt_q R rc ws InvN Reach x q qOut Q wt wsmp hHoles hw hbr hQi hQs hQf hqO
-      Adv hAdv gchal hA
-  statelessQ Q wt wsmp qOut hQi hQs hQf hqO chal hA Adv hAdv :=
-    compileRed_eval_eqR_q R rc ws InvN Reach x q qOut Q wt wsmp hHoles hw hbr hQi hQs hQf hqO
-      Adv hAdv chal hA
-  statefulQ Q wt wsmp qOut hQi hQs hQf hqO chal Inv hA s₀ hs₀ Adv hAdv :=
-    compileRed_eval_eqR_stateful_q R rc ws InvN Reach x q qOut Q wt wsmp hHoles hw hbr hQi hQs hQf
-      hqO Adv hAdv chal Inv hA s₀ hs₀
-
-/-- **Single packaged 1-stage simulation theorem (`compile_sim`).**
-
-For `P := compileRed w E EC R rc`, given the compiler hole obligations `RedHolesR`, the code-size
-caps `SimDescCaps`, and the phase-overhead bound `hover`:
-* **(a)** `SimAgrees w M A R ws Reach P x q` (`P.eval` agrees with `R.eval` on every `q`-query
-  adversary under both unconditional and RF-4 query-conditioned `OptionT`/stateless/stateful
-  challengers);
-* **(b)** `P.tInit + q * P.tStep + P.tFin ≤ (35 + cX) * R.totalCost q + cW * (q + 1) * (n + 1) + c0`;
-* **(c)** `P.descBits` is bounded by the `SimDescCaps` frame formula, `P.descBits + dBits ≤ ramDesc s τ w`,
-  and `P.descBits ≤ ramDesc s τ w`. -/
-theorem compile_sim {w N C cP Wp K s τ dBits q n cX cW c0 : Nat} {opW : O.Op → Nat} {M : RAMMacros}
-    {enc : (b : S.Base) → S.den b → List Bool} {A : AnsPred I} {E : ExtCode O} {EC : ExtCodeC O I}
-    (R : CostedReduction O I G Cd rIn aIn aOut out) (rc : RedCode)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (InvN : Nat → RAMSnapshot numRegs → R.σ.denote → Prop) (Reach : Nat → R.σ.denote → Prop)
-    (x : rIn.denote)
-    (hHoles : RedHolesR w M enc A E EC R rc ws InvN Reach x q)
-    (hw : w ≤ 154)
-    (hbr : ws.bridge.toQueryImpl = wireBridge I)
-    (hover : phaseOverhead rc.init + q * phaseOverhead rc.step + phaseOverhead rc.fin ≤
-      cX * R.totalCost q + cW * (q + 1) * (n + 1) + c0)
-    (hDesc : SimDescCaps w N C cP Wp K opW E EC R rc)
-    (hNw : N < 2 ^ w) (hCQ : C ≤ 13 * (τ + 1) ^ 2) (hcP : cP ≤ 20 * (τ + 1) ^ 2)
-    (hKs : K ≤ 2 * s) (hτ : 1 ≤ τ)
-    (hHead : 15 * Wp + 5 * redOpW opW R + dBits ≤
-      1580 * (s + 1) * (τ + 1) ^ 2 * (bits (s + τ + 1) + w)) :
-    let P := compileRed w E EC R rc
-    SimAgrees w M A R ws Reach P x q ∧
-      P.tInit + q * P.tStep + P.tFin ≤
-        (35 + cX) * R.totalCost q + cW * (q + 1) * (n + 1) + c0 ∧
-      (P.descBits ≤
-          3 * (28 * (cP + C * K + 1 + 2) * bits (cP + C * K + 1 + numRegs + N) +
-            5 * (Wp + 2 * K)) + 5 * redOpW opW R ∧
-        P.descBits + dBits ≤ ramDesc s τ w ∧
-        P.descBits ≤ ramDesc s τ w) := by
-  have hdAdd := compileRed_descBits_add_le_ramDesc hDesc hNw hCQ hcP hKs hτ hHead
-  exact ⟨simAgrees_compileRed R rc ws InvN Reach x hHoles hw hbr,
-    compileRed_time_le w E EC R rc hover,
-    ⟨hDesc.descBits_le, hdAdd, Nat.le_trans (Nat.le_add_right _ _) hdAdd⟩⟩
-
-/-- Full simulation agreement between an `OracleRAMTransducer` `P` and `R` at `(w, x, q)` under
-answer predicate `A`, game-query guard `Q_in : G.Domain → Prop` (`∀ a, AllGameQueries Q_in (Adv a)`),
-and reachability invariant `Reach`. -/
-structure SimAgreesQ (w : Nat) (M : RAMMacros) (A : AnsPred I) (Q_in : G.Domain → Prop)
-    (R : CostedReduction O I G Cd rIn aIn aOut out)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (Reach : Nat → R.σ.denote → Prop) (P : OracleRAMTransducer) (x : rIn.denote) (q : Nat) :
-    Prop where
-  opt : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (gchal : QueryImpl T (OptionT (OracleComp spec'))),
-    AnswersInOpt (gchal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      (∀ a, AllGameQueries Q_in (Adv a)) →
-      simulateQ gchal (P.eval w M ws Adv x q) = simulateQ gchal (R.eval Adv x)
-  stateless : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (chal : QueryImpl T (OracleComp spec')),
-    AnswersIn (chal ∘ₛ wireBridge I) A →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      (∀ a, AllGameQueries Q_in (Adv a)) →
-      simulateQ chal (P.eval w M ws Adv x q) = simulateQ chal (R.eval Adv x)
-  stateful : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {σ : Type}
-    (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : σ → Prop),
-    AnswersInSInv (chal ∘ₛ wireBridge I) A Inv →
-    ∀ (s₀ : σ), Inv s₀ →
-    ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-      (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-      (∀ a, AllGameQueries Q_in (Adv a)) →
-      (simulateQ chal (P.eval w M ws Adv x q)).run s₀ =
-        (simulateQ chal (R.eval Adv x)).run s₀
-  optQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Q_in t → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (gchal : QueryImpl T (OptionT (OracleComp spec'))),
-      AnswersInOptQ (gchal ∘ₛ wireBridge I) Q A →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        (∀ a, AllGameQueries Q_in (Adv a)) →
-        simulateQ gchal (P.eval w M ws Adv x q) = simulateQ gchal (R.eval Adv x)
-  statelessQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Q_in t → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (chal : QueryImpl T (OracleComp spec')),
-      AnswersInQ (chal ∘ₛ wireBridge I) Q A →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        (∀ a, AllGameQueries Q_in (Adv a)) →
-        simulateQ chal (P.eval w M ws Adv x q) = simulateQ chal (R.eval Adv x)
-  statefulQ : ∀ {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {σ : Type}
-    (Q : ∀ g : I.Tag, (I.dom g).denote → Prop)
-    (wt : I.Tag → Nat) (wsmp : I.smp.Samp → Nat) (qOut : Nat),
-    compQFit A Q R.init (.cons x .nil) →
-    (∀ m t s, m < q → Q_in t → Reach (m + 1) s →
-      compQFit A Q R.handle (.cons s (.cons (Cd.qenc t) .nil))) →
-    (∀ m s b, m ≤ q → Reach m s →
-      compQFit A Q R.finish (.cons s (.cons b .nil))) →
-    R.totalQueries wt wsmp q ≤ qOut →
-    ∀ (chal : QueryImpl T (StateT σ (OracleComp spec'))) (Inv : Nat → σ → Prop),
-      AnswersInSInvQ (chal ∘ₛ wireBridge I) Q wt A Inv →
-      ∀ (s₀ : σ), Inv qOut s₀ →
-      ∀ (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote),
-        (∀ a, IsQueryBoundP (Adv a) (fun t => t.isRight = true) q) →
-        (∀ a, AllGameQueries Q_in (Adv a)) →
-        (simulateQ chal (P.eval w M ws Adv x q)).run s₀ =
-          (simulateQ chal (R.eval Adv x)).run s₀
-
-/-- **`Q_in`-guarded simulation agreement (`SimAgrees35`), paired with `RedHolesR35`.** -/
-abbrev SimAgrees35 (w : Nat) (M : RAMMacros) (A : AnsPred I) (Q_in : G.Domain → Prop)
-    (R : CostedReduction O I G Cd rIn aIn aOut out)
-    (ws : TransducerWireSpec G (wireSpec I) T rIn.denote aIn.denote aOut.denote out.denote)
-    (Reach : Nat → R.σ.denote → Prop) (P : OracleRAMTransducer) (x : rIn.denote) (q : Nat) :
-    Prop :=
-  SimAgreesQ w M A Q_in R ws Reach P x q
-
-end Packaged
 
 end Computational.Proofs.WordRAM.Compile.CompileSim

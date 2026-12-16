@@ -59,6 +59,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Qp Reaches SepPersistent SepProp
   StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8
@@ -1325,10 +1326,10 @@ private theorem enc_prologue_to_0ac (m : MallocngIface onExit pl) (hs : CliExtSt
         (ctx ∗ regsOwn rOut ∗ StackBelow spF rem ∗ ptsToUninit spF 0x58 ∗ EncryptLocals pl spF ptPtr ptLen remotePtr localPtr sessPtr idPtr ∗ ptsToUninit (spF + 0x110#64) 0x358 ∗ EncryptPollSlots spF 0#8 futPtr0 (pl.atomAddr loadSessionFutVtAtom.id) wakerVt ∗
           ptsToUninit (spF + 0x4a0#64) 216 ∗ ptsToUninit (spF + 0x578#64) 8 ∗ LoadSessionPollResultOwn m.Block (spF + 0x580#64) (evalLoadSession sops.sessDec entries chSess rName rDev) ∗ ptsToUninit (spF + 0x6f0#64) 0x490 ∗ SavedRegs96 (spF + 0xb80#64) rb0 ∗ BoxedFuture24AddrOwn m.Block futPtr0 sessPtr remotePtr 1#8 ∗
           ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ CliAddressRef m.Block remotePtr dqR rName rDev ∗
-          (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Frame) post) :
+          (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap paL saL ∗ Frame) post) :
     Reaches onExit (pl.atomAddr encryptAtom.id)
       (ctx ∗ regsOwn { rb0 with x0 := ptPtr, x1 := ptLen, x2 := remotePtr, x3 := localPtr, x4 := sessPtr, x5 := pl.atomAddr sessionStoreVtAtom.id, x6 := idPtr, x7 := pl.atomAddr identityStoreVtAtom.id, x8 := sretPtr } ∗ StackBelow rb0.sp (3040 + rem) ∗
-        ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ Frame) post := by
+        ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ Frame) post := by
   have hcode := ctx_encrypt_code hctx; have _ := hcode; have _ := hrem
   let spF := rb0.sp - 3040#64; have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; clear * - hsp0 hf_le; bv_omega
   sym_stack_alloc 3040
@@ -1414,11 +1415,11 @@ theorem ratchet_encrypt_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     | .err =>
       ∃ₛ (pa sa : Nat) (c1 c2 c3 : DirChanges) (np' : BitVec 64) (tp' : List (BitVec 8)), ⌜paOrig ≤ pa ∧ saOrig ≤ sa⌝ ∗ PollReadyCiphertextResultOwn m.Block sretPtr none ∗
         ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full c1 ∗
-        DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
     | .ok (cm, c1, c2, c3) =>
       ∃ₛ (pa sa : Nat) (np' : BitVec 64) (tp' : List (BitVec 8)), ⌜paOrig ≤ pa ∧ saOrig ≤ sa⌝ ∗ PollReadyCiphertextResultOwn m.Block sretPtr (some cm) ∗ ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ ptsTo ptPtr dqPt ptext ∗
         CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full c1 ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full c2 ∗
-        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
+        DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full c3 ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa sa
   let evTop := ratchetEncEval F K pops sops entries ptext rName rDev lName lDev chIdOwn chIdPeers chSess tape
   have hwand_top : evTop.isPanic = false → EncryptEvalHwand m paOrig saOrig sretPtr ptPtr remotePtr localPtr sessPtr idPtr dqPt dqR dqL dqFs dqTape entries ptext rName lName rDev lDev (ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32) (PostOut evTop) evTop := by
     cases evTop with
@@ -1441,7 +1442,7 @@ theorem ratchet_encrypt_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (ctx ∗ regsOwn { rb0 with x0 := ptPtr, x1 := BitVec.ofNat 64 ptext.length, x2 := remotePtr, x3 := localPtr, x4 := sessPtr, x5 := pl.atomAddr sessionStoreVtAtom.id, x6 := idPtr, x7 := pl.atomAddr identityStoreVtAtom.id, x8 := sretPtr } ∗
         StackBelow rb0.sp (3040 + rem) ∗ ptsToUninit sretPtr 248 ∗ ptsToU64 rb0.sp dqSp 0#64 ∗ ptsToU32 (rb0.sp + 8#64) dqSp 0#32 ∗ ptsTo ptPtr dqPt ptext ∗ CliAddressOwn m.Block remotePtr dqR rName rDev ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗ DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗ DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
-        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ (if evTop.isPanic then abortEnv else emp))
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap physAvail slotsAvail ∗ (if evTop.isPanic then abortEnv else emp))
       (EncryptExitPost rb0 rem (PostOut evTop)) by
     refine Eq.mp ?_ h; congr 1
     · congr 1; rw [← hr0_eq, ← hrem_eq]

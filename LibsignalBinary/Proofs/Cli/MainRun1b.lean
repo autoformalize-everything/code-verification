@@ -51,6 +51,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRun1b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_nil ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
 open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -185,7 +186,7 @@ private theorem run_init_ok_234_at {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit (spF + 0x4d0#64) 344 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ InitGapRest spF ∗
         RawHeapBuf m.Block bCap bPtr ∗ ptsToUninit sretPtr 344 ∗
         StoresOwn pl m.Block storesPtr .full { st with identityOwn := cIdOwn, identityPeers := cIdPeers, sessions := cSess } ∗
-        ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
+        ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
       (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗
         ∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
           CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗
@@ -208,7 +209,7 @@ private theorem run_init_ok_234_at {onExit : ProcessOutcome → Prop} {pl : Link
           ptsToUninit (spF + 0x4d0#64) 344 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ InitGapRest spF ∗
           ptsToUninit sretPtr 344 ∗
           StoresOwn pl m.Block storesPtr .full { st with identityOwn := cIdOwn, identityPeers := cIdPeers, sessions := cSess } ∗
-          ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
+          ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
         (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗
           ∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
             CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗
@@ -443,7 +444,7 @@ theorem run_init_1b0_to_2c84_at {onExit : ProcessOutcome → Prop} {pl : LinkPla
                   ptsToUninit (spF + 0x4d0#64) 344 ∗ ptsToUninit (spF + 0x1750#64) 48 ∗ ptsToUninit (spF + 0x23b0#64) 48 ∗ InitGapRest spF ∗
                   RawHeapBuf m.Block bCap bPtr ∗ CliRunResultOwn pl m.Block sretPtr none ∗
                   StoresOwn pl m.Block storesPtr .full { st with identityOwn := cIdOwn', identityPeers := cIdPeers', sessions := cSess' } ∗
-                  ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
+                  ptsToUninit callPtr 56 ∗ ptsTo inputPtr dqIn input ∗ CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries ∗ m.Heap pa8 sa8)
                 (fun pc' => ⌜pc' = pl.atomAddr cliRunAtom.id + 0x2c84#64⌝ ∗
                   ∃ₛ rb1 : MachineRegs, ⌜rb1.sp = spF ∧ RunSimdSaved rb0 rb1⌝ ∗
                     CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb1 ∗ StackBelow spF remCap ∗ ptsToUninit spF 10736 ∗

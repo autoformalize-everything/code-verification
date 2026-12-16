@@ -28,6 +28,14 @@ public import VerifiedLibraries.Musl.Proofs.CopyTls
 public import VerifiedLibraries.Musl.Proofs.StaticInitTls
 public import VerifiedLibraries.Musl.Proofs.Memset
 public import VerifiedLibraries.Musl.Proofs.Memcpy
+public import VerifiedLibraries.Musl.Proofs.MemScan
+public import VerifiedLibraries.Musl.Proofs.Memmove
+public import VerifiedLibraries.Musl.Proofs.StrCmp
+public import VerifiedLibraries.Musl.Proofs.StrCopy
+public import VerifiedLibraries.Musl.Proofs.Strchr
+public import VerifiedLibraries.Musl.Proofs.StrSearch
+public import VerifiedLibraries.Musl.Proofs.Bsearch
+public import VerifiedLibraries.Musl.Proofs.Snprintf.Top
 public import VerifiedLibraries.Musl.Proofs.InitLibc
 public import VerifiedLibraries.Musl.Proofs.StartupStandalone
 
@@ -37,7 +45,11 @@ public import VerifiedLibraries.Musl.Proofs.StartupStandalone
 - **Layer / Role**: Reusable static C runtime library umbrella (`VerifiedLibraries.Musl`).
 - **Purpose**:
   1. Re-exports all verified musl CRT startup, TLS/errno initialization, syscall/stdio (`read`,
-     `write`), memory (`memset`, `memcpy`), and process-exit (`exit`, `_Exit`) proof modules.
+     `write`), memory (`memset`, `memcpy`), canonical zero-relocation & relocated memory/string/
+     search/formatting templates (`memmove`, `bcmp`, `memcmp`, `strlen`, `strnlen`, `memchr`,
+     `strcmp`, `strncmp`, `strcpy`, `strncpy`, `strchr`, `__strchrnul`, `strrchr`, `strstr`,
+     `bsearch`, `snprintf`/`vsnprintf`/`vfprintf`/`printf_core`), and process-exit (`exit`,
+     `_Exit`) proof modules.
   2. Verifies `@[fn_spec]` registry completeness across all 24 musl `CodeAtom`s via
      `#check_fn_specs`.
   3. Provides turnkey position-independent linking bundles (`MuslRuntimeCtx`,
@@ -45,7 +57,7 @@ public import VerifiedLibraries.Musl.Proofs.StartupStandalone
      `execve(2)` `_start → __init_libc → main → exit` bridge theorem `musl_execve_start_reaches`.
 -/
 
-@[expose] public section
+public section
 
 set_option autoImplicit false
 
@@ -90,7 +102,7 @@ open AtomSep.Process
 
 /-- Combined persistent code-atom and GOT context for the full musl CRT startup/exit chain,
     `__init_libc` (including TLS & `memset`), and `read`/`write` standard-stream wrappers. -/
-def MuslRuntimeCtx (pl : LinkPlacement) : SepProp :=
+@[expose] def MuslRuntimeCtx (pl : LinkPlacement) : SepProp :=
   muslStartCtx pl ∗
   initLibcCtx pl ∗
   muslStdioCtx pl
@@ -136,10 +148,10 @@ structure MuslRuntimePlacement (pl : LinkPlacement) : Prop extends
   ndef_syscall_cp_c : pl.undefWeak "__syscall_cp_c" = false := by decide
   syscall_ret_sym : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id := by decide
   ven_syscall_cp_c : pl.veneerAt syscall_cpAtom.id 0x00 = none := by decide
-  ven_read_cp : pl.veneerAt readAtom.id 0x24 = none := by decide
-  ven_read_ret : pl.veneerAt readAtom.id 0x2c = none := by decide
-  ven_write_cp : pl.veneerAt writeAtom.id 0x24 = none := by decide
-  ven_write_ret : pl.veneerAt writeAtom.id 0x2c = none := by decide
+  ven_read_cp : pl.veneerAt readAtom.id 0x28 = none := by decide
+  ven_read_ret : pl.veneerAt readAtom.id 0x30 = none := by decide
+  ven_write_cp : pl.veneerAt writeAtom.id 0x28 = none := by decide
+  ven_write_ret : pl.veneerAt writeAtom.id 0x30 = none := by decide
 
 /-- Project a full `MuslRuntimePlacement pl` down to its standalone CRT subset
     `MuslCrtPlacement pl`. -/
@@ -152,7 +164,7 @@ theorem MuslRuntimePlacement.toMuslCrtPlacement {pl : LinkPlacement}
 /-- Construct the existential `MuslStdioIface` for `read` and `write` directly from a verified
     `MuslRuntimePlacement pl` (`(muslRuntimeStdioIface onExit pl hpl).Ctx = muslStdioCtx pl`,
     entailed by `MuslRuntimeCtx pl` via `MuslRuntimeCtx_stdio`). -/
-def muslRuntimeStdioIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+@[expose] def muslRuntimeStdioIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (hpl : MuslRuntimePlacement pl) :
     MuslStdioIface onExit (pl.symAddr "read") (pl.symAddr "write") :=
   muslStdioIface onExit pl
@@ -182,7 +194,7 @@ theorem musl_execve_start_reaches {onExit : ProcessOutcome → Prop}
     {post : BitVec 64 → SepProp}
     (hpl : MuslRuntimePlacement pl)
     (hctx : ctx ⊢ MuslRuntimeCtx pl)
-    (hcap : max 480 (48 + max 48 mainSpec.stackNeed) ≤ cap)
+    (hcap : max 528 (48 + max 64 mainSpec.stackNeed) ≤ cap)
     (hphnum_lt : phnum < 2 ^ 64)
     (hphdr_len : phdrBytes.length = 56 * phnum)
     (hphdr_bound : phdrAddr.toNat + 56 * phnum ≤ 2 ^ 64)
@@ -204,7 +216,7 @@ theorem musl_execve_start_reaches {onExit : ProcessOutcome → Prop}
       rb_in.x2 = execveEnvpPtr rb.sp inputs →
       (mainSpec.post rb_in rb_main ∗ R_main) ⊢
         ⌜∀ fs : FsState, fs.entries = entries →
-          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64,
+          onExit { exitCode := (rb_main.x0.truncate 32).signExtend 64 &&& 0xff#64,
                    signal := none,
                    stdout := outBytes,
                    stderr := errBytes,

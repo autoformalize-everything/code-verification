@@ -54,22 +54,4 @@ theorem vec32_toList_of_length_32' (b : List (BitVec 8)) (hb : b.length = 32) :
 theorem cryptoOf'_F (interpretation : ExternInterpretation) (E D : AesKey → Block → Block) :
     (cryptoOf' interpretation E D).F = sha256CompressFunction interpretation := rfl
 
-theorem cryptoOf'_X_toList_of_some (interpretation : ExternInterpretation)
-    (E D : AesKey → Block → Block)
-    (sec pub : List.Vector (BitVec 8) 32) (shared : List (BitVec 8)) (h32 : shared.length = 32)
-    (h : interpretation x25519AgreementSymbol [sec.toList, pub.toList] = some shared) :
-    ((cryptoOf' interpretation E D).X sec pub).toList = shared := by
-  dsimp [cryptoOf']
-  rw [h, Option.getD_some]
-  exact vec32_toList_of_length_32' shared h32
-
-theorem cryptoOf'_pubKey_toList_of_some (interpretation : ExternInterpretation)
-    (E D : AesKey → Block → Block)
-    (sec : List.Vector (BitVec 8) 32) (pub : List (BitVec 8)) (h32 : pub.length = 32)
-    (h : interpretation x25519PublicKeySymbol [sec.toList] = some pub) :
-    ((cryptoOf' interpretation E D).pubKey sec).toList = pub := by
-  dsimp [cryptoOf']
-  rw [h, Option.getD_some]
-  exact vec32_toList_of_length_32' pub h32
-
 end Proofs.libsignal.Hooks2

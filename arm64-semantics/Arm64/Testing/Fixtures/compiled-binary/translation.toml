@@ -1,4 +1,4 @@
-# Translation configuration for `Arm64/Testing/Fixtures/compiled-binary` (`rust-obj2lean`).
+# Translation configuration for `Arm64/Testing/Fixtures/compiled-binary` (`elf2lean`).
 
 crates = ["examples"]
 obj_name = "examples"

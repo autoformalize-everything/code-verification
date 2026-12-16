@@ -1,0 +1,62 @@
+# Lake package for program-equivalence theory over static AArch64 ELF64 binaries (`Equivalence/**`).
+# Like `VerifiedLibraries`, it has no repository-root umbrella module: every module lives under
+# `Equivalence/`. It depends only on `prooflib-core` and `prooflib-arm64` (and transitively `arm64`),
+# so `VerifiedLibraries` and `CaseStudies/*` are never on `LEAN_PATH` when building here:
+#
+#   Arm64 < ProofLib/{Core,Arm64} < Equivalence < CaseStudies/<Campaign>
+#
+# `Equivalence/Spec/**` is the trusted equivalence vocabulary (reviewed like a case-study spec);
+# `Equivalence/Proofs/**` holds the untrusted, kernel-checked lemmas. See `Equivalence/README.md`.
+# Module paths are resolved from the repository root (`srcDir = ".."`).
+name = "equivalence"
+version = "0.1.0"
+srcDir = ".."
+packagesDir = "../.lake/packages"
+defaultTargets = ["Equivalence"]
+weakLeanArgs = ["-M", "12288", "-j4"]
+moreGlobalServerArgs = ["-M", "12288", "-j4"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+weak.linter.unreachableTactic = false
+weak.linter.unnecessarySeqFocus = false
+
+[[require]]
+name = "prooflib-core"
+path = "../ProofLib/Core"
+
+[[require]]
+name = "prooflib-arm64"
+path = "../ProofLib/Arm64"
+
+# `globs` lists every module of the library explicitly, with no wildcard, so the library's
+# link order (and so its build-cache trace) does not depend on filesystem directory order.
+# Add a new module to this list after the modules it imports.
+[[lean_lib]]
+name = "Equivalence"
+roots = []
+globs = [
+  "Equivalence.Spec.Basic",
+  "Equivalence.Spec.Refinement",
+  "Equivalence.Proofs.NoSvcTrace",
+  "Equivalence.Proofs.FnEquivAdequacy",
+  "Equivalence.Proofs.HybridSim",
+  "Equivalence.Proofs.EnvHybridSim",
+  "Equivalence.Proofs.UnaryInRel",
+  "Equivalence.Proofs.V4RelBridge",
+  "Equivalence.Proofs.HybridV4Sync",
+  "Equivalence.Proofs.Basic",
+  "Equivalence.Proofs.InteractiveEquiv",
+  "Equivalence.Proofs.AtomSepInteractive",
+  "Equivalence.Testing.PilotElfKit",
+  "Equivalence.Testing.HybridV4KernelPilot",
+  "Equivalence.Testing.HybridStreamPilot",
+  "Equivalence.Testing.HybridProphecyMemPilot",
+  "Equivalence.Testing.HybridNondetPilot",
+  "Equivalence.Testing.EnvInteractivePilot",
+  "Equivalence.Testing.FnEquivExtendedTest",
+  "Equivalence.Testing.HybridV4Fp64Pilot",
+  "Equivalence.Testing.InteractiveCatEquiv",
+]

@@ -13,8 +13,8 @@ public import Computational.Tests.Binary.ElfRunner
 public meta import Computational.Tests.Binary.ElfRunner -- shake: keep
 public import Computational.Tests.AEAD.HMACTest
 public meta import Computational.Tests.AEAD.HMACTest -- shake: keep
-public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
-public meta import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs -- shake: keep
+public import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
+public meta import LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs -- shake: keep
 public import LibsignalTestVectors.ChainKeyDerivation
 public meta import LibsignalTestVectors.ChainKeyDerivation -- shake: keep
 

@@ -40,6 +40,7 @@ namespace LibsignalBinary.Proofs.Cli.MainExecMain1
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
+open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
   SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded RODataAtomLoaded MachineRegs
   StackBelow CalleeSavedPreserved Reaches emp ptsTo ptsToU64 ptsToUninit regsOwn fdCredit
@@ -194,13 +195,13 @@ private theorem main_commit_one_dir_gen {onExit : ProcessOutcome → Prop} {pl :
       rb'.x23 = BitVec.ofNat 64 (idx + 1) → rb'.x24 = BitVec.ofNat 64 pairsLen →
       rb'.x25 = storesBase → rb'.x26 = 40#64 → rb'.x29 = rb0.sp - 96#64 → MainSimdPreserved rb0 rb' →
       Reaches onExit (pl.atomAddr mainAtom.id + 0xad8#64)
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
           fsEntries .full (commitDirChanges dirBytes entries changed) ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit dirPtr 40 ∗
           E.alloc.Heap (pa - changed.length * E.entryPhys) (sa - changed.length * E.entrySlots) ∗ rest) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x8bc#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full entries ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
         DirOwn E.alloc.Block dirPtr pathPtr pathLen .full changed ∗
@@ -230,7 +231,7 @@ private theorem main_commit_one_dir_gen {onExit : ProcessOutcome → Prop} {pl :
       refine Reaches.mono_pre
         (P' := ctx ∗ regsOwn rbAc ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗
           (if dirCap = 0 then emp else ptsToUninit bufPtr (48 * dirCap) ∗ E.alloc.Block bufPtr (48 * dirCap)) ∗
-          E.alloc.Heap pa sa ∗ (fdCredit 1 ∗ fsEntries .full entries ∗
+          E.alloc.Heap pa sa ∗ (openatCap ∗ fsEntries .full entries ∗
             ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
             ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗ ptsToUninit dirPtr 40 ∗ rest))
         (by sep_perm) ?_
@@ -277,7 +278,7 @@ private theorem main_commit_one_dir_gen {onExit : ProcessOutcome → Prop} {pl :
                 ptsTo ((rb0.sp - 1248#64) + 0x30#64) .full (leBytes64 (BitVec.ofNat 64 (idx + 1))) ∗
                 DirHeapOwn E.alloc.Block dirCap bufPtr (kv :: chRest) ∗
                 E.alloc.Heap (pa - (kv :: chRest).length * E.entryPhys) (sa - (kv :: chRest).length * E.entrySlots) ∗
-                (fdCredit 1 ∗ fsEntries .full (commitDirChanges [] entries (kv :: chRest)) ∗
+                (openatCap ∗ fsEntries .full (commitDirChanges [] entries (kv :: chRest)) ∗
                   ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
                   ptsToUninit dirPtr 40 ∗ rest))
               (by sep_perm) ?_
@@ -324,7 +325,7 @@ private theorem main_commit_one_dir_gen {onExit : ProcessOutcome → Prop} {pl :
                   ptsTo ((rb0.sp - 1248#64) + 0x30#64) .full (leBytes64 (BitVec.ofNat 64 (idx + 1))) ∗
                   DirHeapOwn E.alloc.Block dirCap bufPtr (kv :: chRest) ∗
                   E.alloc.Heap (pa - (kv :: chRest).length * E.entryPhys) (sa - (kv :: chRest).length * E.entrySlots) ∗
-                  (fdCredit 1 ∗ fsEntries .full (commitDirChanges dirBytes entries (kv :: chRest)) ∗
+                  (openatCap ∗ fsEntries .full (commitDirChanges dirBytes entries (kv :: chRest)) ∗
                     ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗ ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
                     ptsToUninit dirPtr 40 ∗ rest))
                 (by sep_perm) ?_
@@ -408,14 +409,14 @@ theorem main_stores_commit_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       rb'.x22 = 0#64 → rb'.x24 = BitVec.ofNat 64 pairsLen → rb'.x29 = rb0.sp - 96#64 →
       MainSimdPreserved rb0 rb' →
       Reaches onExit (pl.atomAddr mainAtom.id + 0xf74#64)
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
           fsEntries .full (commitStoresEntries entries st') ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1c8#64) 320 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
           E.alloc.Heap (pa - totalStoresEntries st' * E.entryPhys) (sa - totalStoresEntries st' * E.entrySlots) ∗ rest) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x8ac#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) E.remCap ∗ openatCap ∗
         fsEntries .full entries ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗
@@ -577,14 +578,14 @@ theorem main_stores_commit {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       rb'.x22 = 0#64 → rb'.x24 = BitVec.ofNat 64 pairsLen → rb'.x29 = rb0.sp - 96#64 →
       MainSimdPreserved rb0 rb' →
       Reaches onExit (pl.atomAddr mainAtom.id + 0xf74#64)
-        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ openatCap ∗
           fsEntries .full (commitStoresEntries entries st') ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
           ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x1c8#64) 320 ∗
           ptsToUninit ((rb0.sp - 96#64) - 0x28#64) 24 ∗
           m.Heap (pa - COMMIT_PHYS) (sa - COMMIT_SLOTS) ∗ rest) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x8ac#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ fdCredit 1 ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗ openatCap ∗
         fsEntries .full entries ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x18#64) 32 ∗ ptsToUninit ((rb0.sp - 1248#64) + 0x40#64) 16 ∗
         ptsToUninit ((rb0.sp - 1248#64) + 0x58#64) 8 ∗

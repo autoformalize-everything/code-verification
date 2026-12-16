@@ -36,13 +36,15 @@ Open with `open AtomSep.Codec.Prost AtomSep.Pure.Protobuf`:
 
 ## 2. ISA-Free Pure Theory (`ProofLib/Pure/*`)
 
-`ProofLib/Pure/` depends only on `Arm64.Trusted.ISA` byte/bit primitives (zero `Iris` or machine-state imports), making it safe to use in pure model proofs as well as machine proofs:
+`ProofLib/Pure/` depends only on `Init` and `Arm64.Trusted.Pure` (zero `Iris` or machine-state imports; see full reference in [`../Pure/README.md`](../Pure/README.md)), making it safe to use in pure model proofs as well as machine proofs:
 
 | Module | Namespace | Key Definitions & Lemmas |
 |---|---|---|
 | [`../Pure/Align.lean`](../Pure/Align.lean) | `AtomSep.Pure` | Power-of-two alignment round-up/down, mask-to-modulo bridges (`(x &&& 15) = 0 ↔ x.toNat % 16 = 0`). |
 | [`../Pure/Ascii.lean`](../Pure/Ascii.lean) | `AtomSep.Pure` | `asciiToUpper` and ASCII character-class range lemmas. |
 | [`../Pure/Bytes.lean`](../Pure/Bytes.lean) | `AtomSep.Pure` | **`readSlice bs off len`**, **`writeSlice bs off patch`**, and `@[simp]` round-trip & `++`-spine slicing lemmas for `Arm64.leBytes16/32/64/128` ↔ `word16/32/64/128OfBytesLE` (used directly by `ptsTo_focus` / `ptsTo_unfocus`). |
+| [`../Pure/BitOps.lean`](../Pure/BitOps.lean) | `AtomSep.Pure` | 8/16/32/64-bit width casts (`trunc32_zext64`, `bv64_add_ofNat`), big-endian codecs (`beBytes*`/`word*OfBytesBE`), `bswap*`, rotations, SWAR bit-reversal, and constant-time `ctMask`/`ctSelect`/`ctSwap`. |
+| [`../Pure/Limbs.lean`](../Pure/Limbs.lean) | `AtomSep.Pure` | `adc64`/`sbb64` carry chains, `umulh64`/`mulWide64`/`mac64`, magic-multiplier division, Barrett reduction, `limbsVal`/`limbs64Val`, and arbitrary-length LE/BE codecs. |
 | [`../Pure/Slice.lean`](../Pure/Slice.lean) | `AtomSep.Pure` | Prefix-loop functional models `mapPrefix`, `copyPrefix`, and `fillPrefix` with 1-step advancement (`_zero`, `_step`, `_full`) lemmas for byte/memory loops. |
 | [`../Pure/SimdLanes.lean`](../Pure/SimdLanes.lean) | `AtomSep.Pure` | **140 `@[expose]` AdvSIMD lane operations** + 276 algebraic lemmas: `lane8/16/32/64`, `sLane8/16/32/64`, `lanes*` / `ofLanes*`, `simdDup*`, `simdMap1_*`, `simdMap2_*`, `simdAdd*`, `simdSub*`, `simdMul*`, `simdShl*`, `simdUshr*`, `simdSshr*`, `simdZip1/2_*`, `simdUzp1/2_*`, `simdTrn1/2_*`, `simdTbl1..4`, `simdTbx1..4`, `simdRev64_*`, `simdExt`, `simdSqdmulh16/32`, `simdSqrdmulh16/32`. |
 | [`../Pure/Protobuf.lean`](../Pure/Protobuf.lean) | `AtomSep.Pure.Protobuf` | `WireType` (`.varint`, `.sixtyFourBit`, `.lengthDelimited`, `.startGroup`, `.endGroup`, `.thirtyTwoBit`), `encodeVarint`, `decodeVarint`, `IsCanonicalVarint`, `ValidTag`, `encodeKey`, `decodeKey`, `encodeLenDelim`, `decodeLenDelim`, `skipField`, `skipFieldWithTag` + round-trip & length-decrease theorems. |

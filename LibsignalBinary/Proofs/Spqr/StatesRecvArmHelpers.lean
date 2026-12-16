@@ -45,42 +45,35 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp Dfrac Entails Reaches
-  emp ptsTo ptsToU8 ptsToU64 ptsToUninit
-  ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_add
-  sepConj_assoc sepConj_emp
-  sepConj_mono sepConj_mono_left sepConj_mono_right
+  emp ptsTo ptsToU64 ptsToUninit
+  ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
+  sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_elim_left pure_sepConj_intro_left
-  bupd_intro bupd_mono bupd_frame_l bupd_frame_r bupd_trans
-  word64OfBytesLE_append_leBytes64_zero word64OfBytesLE_append_leBytes64_eight
+  bupd_mono bupd_frame_l bupd_frame_r bupd_trans
 )
 open AtomSep.Pure (
-  leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE
-  leBytes128_append word64OfBytesLE_leBytes128_lo word64OfBytesLE_leBytes128_hi
-  word64OfBytesLE_leBytes64
+  leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE leBytes128_append
 )
 open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
-  EpochSecret Error States MlKem spqrPolyApi spqrAuthApi
+  EpochSecret States MlKem spqrPolyApi spqrAuthApi
 )
 open CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk (KeysUnsampled HeaderSent)
-open CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt (HeaderReceived Ct1SentEkReceived)
+open CryptoVerification.LibsignalSpqrV1.Unchunked.SendCt (HeaderReceived)
 open LibsignalBinary.Proofs.Spqr.Defs (
-  vecNoneNicheWord SpqrByteVecOwn AuthenticatorOwn SpqrErrorOwn SpqrErrorBytesMatch spqrErrorTag
+  vecNoneNicheWord SpqrByteVecOwn AuthenticatorOwn
 )
 open LibsignalBinary.Proofs.Spqr.RelocOwn (
-  Relocatable add_ofNat_bound
-  relocatable_ptsToU64 relocatable_spqrByteVecOwn relocatable_authenticatorOwn
-  relocatable_polyEncoderOwn
+  Relocatable relocatable_ptsToU64 relocatable_spqrByteVecOwn relocatable_authenticatorOwn
 )
 open LibsignalBinary.Proofs.Spqr.ChainDefs (EpochSecretOwn)
 open LibsignalBinary.Proofs.Spqr.StatesDefs (
-  UnchunkedKeysUnsampledOwn UnchunkedHeaderSentOwn UnchunkedHeaderReceivedOwn
-  UnchunkedCt1SentEkReceivedOwn ChunkedEkReceivedCt1SampledOwn StatesOwn
+  UnchunkedKeysUnsampledOwn UnchunkedHeaderSentOwn UnchunkedHeaderReceivedOwn StatesOwn
 )
-open LibsignalBinary.Proofs.Spqr.StatesRecvDefs (OptEpochSecretOwn StatesRecvResultOwn)
+open LibsignalBinary.Proofs.Spqr.StatesRecvDefs (OptEpochSecretOwn)
 open LibsignalBinary.Proofs.Spqr.ChunkedRecvDeps (SpqrRecvDeps)
 open LibsignalBinary.Proofs.Spqr.ChunkedRecvDefs (SpqrChunkedRecvContracts)
 
@@ -194,68 +187,13 @@ theorem relocatable_unchunkedHeaderReceivedOwn {F : ShaCompress}
       SpqrByteVecOwn block (p + 0x30#64) .full u.hdr) ∗
       ptsToU64 (p + 0x48#64) .full u.epoch); sep_perm
 
-theorem relocatable_unchunkedCt1SentEkRecvOwn {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp) (u : Ct1SentEkReceived (spqrAuthApi F)) :
-    Relocatable 0x80 (fun p => UnchunkedCt1SentEkReceivedOwn block p .full u) := by
-  unfold UnchunkedCt1SentEkReceivedOwn; refine Relocatable.bound_left ?_
-  have h := Relocatable.seq (Relocatable.seq (Relocatable.seq (Relocatable.seq
-    (relocatable_authenticatorOwn block u.auth) (relocatable_spqrByteVecOwn block u.es))
-    (relocatable_spqrByteVecOwn block u.ek)) (relocatable_spqrByteVecOwn block u.ct1))
-    (relocatable_ptsToU64 u.epoch)
-  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h
-  · change ((((AuthenticatorOwn block p .full u.auth ∗
-      SpqrByteVecOwn block (p + 0x30#64) .full u.es) ∗
-      SpqrByteVecOwn block (p + 0x48#64) .full u.ek) ∗
-      SpqrByteVecOwn block (p + 0x60#64) .full u.ct1) ∗
-      ptsToU64 (p + 0x78#64) .full u.epoch) ⊢ _; sep_perm
-  · change _ ⊢ ((((AuthenticatorOwn block p .full u.auth ∗
-      SpqrByteVecOwn block (p + 0x30#64) .full u.es) ∗
-      SpqrByteVecOwn block (p + 0x48#64) .full u.ek) ∗
-      SpqrByteVecOwn block (p + 0x60#64) .full u.ct1) ∗
-      ptsToU64 (p + 0x78#64) .full u.epoch); sep_perm
-
-theorem relocatable_chunkedEkRecvCt1SampledOwn {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp)
-    (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.EkReceivedCt1Sampled
-      spqrPolyApi (spqrAuthApi F)) :
-    Relocatable 0x210 (fun p => ChunkedEkReceivedCt1SampledOwn block p .full s) := by
-  unfold ChunkedEkReceivedCt1SampledOwn
-  exact Relocatable.bound_left (Relocatable.seq
-    (relocatable_polyEncoderOwn block s.sending_ct1)
-    (relocatable_unchunkedCt1SentEkRecvOwn block s.uc))
-
 theorem relocatable_epochSecretOwn (block : BitVec 64 → Nat → SepProp) (es : EpochSecret) :
     Relocatable 0x20 (fun p => EpochSecretOwn block p .full es) := by
   unfold EpochSecretOwn
   exact Relocatable.bound_left (Relocatable.seq
     (relocatable_spqrByteVecOwn block es.secret) (relocatable_ptsToU64 es.epoch))
 
-theorem relocatable_spqrErrorOwn (err : Error) :
-    Relocatable 0x18 (fun p => SpqrErrorOwn p .full err) := by
-  intro ptr _; unfold SpqrErrorOwn
-  apply sepExists_elim; intro bs; apply pure_sepConj_elim_left; rintro ⟨_, hmatch⟩
-  cases err with
-  | invalidParams msg =>
-    let hextra : SepProp := ∃ₛ sPtr : BitVec 64,
-      let msgBytes := msg.toUTF8.data.toList.map fun b => BitVec.ofNat 8 b.toNat
-      ⌜bs.extract 8 16 = leBytes64 sPtr ∧
-        bs.extract 16 24 = leBytes64 (BitVec.ofNat 64 msgBytes.length) ∧
-        sPtr.toNat + msgBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo sPtr .discarded msgBytes
-    refine Entails.trans ?_ (sepExists_intro _ bs)
-    refine Entails.trans ?_ (sepExists_intro _ hextra)
-    refine pure_sepConj_intro_left ⟨hmatch.1, fun dst hdst => ?_⟩ Entails.rfl
-    dsimp only
-    refine Entails.trans ?_ (sepExists_intro _ bs)
-    exact pure_sepConj_intro_left ⟨hdst, hmatch⟩ Entails.rfl
-  | _ =>
-    refine Entails.trans ?_ (sepExists_intro _ bs)
-    refine Entails.trans ?_ (sepExists_intro _ emp)
-    refine pure_sepConj_intro_left ⟨hmatch.1, fun dst hdst => ?_⟩ Entails.rfl
-    dsimp only
-    refine Entails.trans ?_ (sepExists_intro _ bs)
-    exact pure_sepConj_intro_left ⟨hdst, hmatch⟩ Entails.rfl
-
-/-! ## 2. Stack Arithmetic, Byte-Slice, Epoch Comparison, & Spatial Focus Combinators -/
+/-! ## 2. Stack Arithmetic, Byte-Slice, & Spatial Focus Combinators -/
 
 theorem sp_sub_toNat {sp : BitVec 64} {frame : Nat}
     (hframe : frame ≤ sp.toNat) (h64 : frame < 2 ^ 64) :
@@ -275,13 +213,6 @@ theorem sp_sub_add_bnd_al8 {sp : BitVec 64} {frame off sz : Nat}
   have hadd : ((sp - BitVec.ofNat 64 frame) + BitVec.ofNat 64 off).toNat = sp.toNat - frame + off := by
     rw [BitVec.toNat_add, hsub, hoff, Nat.mod_eq_of_lt (by omega)]
   exact ⟨by omega, by omega⟩
-
-theorem add_ofNat_align8 {ptr : BitVec 64} {n : Nat}
-    (hal : ptr.toNat % 8 = 0) (hn8 : n % 8 = 0) (hbnd : ptr.toNat + n < 2 ^ 64) :
-    (ptr + BitVec.ofNat 64 n).toNat % 8 = 0 := by
-  have hmod : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, hmod, Nat.mod_eq_of_lt hbnd]; omega
 
 theorem memcpy_pure (bs : List (BitVec 8)) (dst src szBv : BitVec 64) (sz : Nat)
     (hsz : szBv.toNat = sz) (hlen : bs.length = sz)
@@ -304,15 +235,6 @@ theorem leBytes128_pair_32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
   rw [leBytes128_word128OfBytesLE (by omega), leBytes128_word128OfBytesLE (by omega),
       List.drop_zero, List.take_of_length_le (l := bs.drop 16) (by simp [h]), List.take_append_drop]
-
-@[simp] theorem extractLsb'_append64_lo (hi lo : BitVec 64) :
-    (hi ++ lo).extractLsb' 0 64 = lo := by
-  rw [← word64OfBytesLE_leBytes128_lo, leBytes128_append, word64OfBytesLE_append_leBytes64_zero]
-
-@[simp] theorem extractLsb'_append64_hi (hi lo : BitVec 64) :
-    (hi ++ lo).extractLsb' 64 64 = hi := by
-  rw [← word64OfBytesLE_leBytes128_hi, leBytes128_append,
-      word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
 
 @[simp] theorem leBytes128_append64_simp (hi lo : BitVec 64) :
     leBytes128 (hi ++ lo) = leBytes64 lo ++ leBytes64 hi := leBytes128_append hi lo
@@ -351,36 +273,6 @@ theorem ptsTo_merge_off (base : BitVec 64) (o1 o2 : Nat) (b1 b2 : List (BitVec 8
      ptsTo (base + BitVec.ofNat 64 o2) .full b2) =
       ptsTo (base + BitVec.ofNat 64 o1) .full (b1 ++ b2) := by
   subst ho; rw [ptsTo_append h64, BitVec.add_assoc, ← BitVec.ofNat_add]
-
-theorem epoch_trichotomy (a b : BitVec 64) : a = b ∨ b < a ∨ a < b := by
-  by_cases h1 : a = b
-  · exact Or.inl h1
-  · by_cases h2 : b < a
-    · exact Or.inr (Or.inl h2)
-    · refine Or.inr (Or.inr ?_)
-      rw [BitVec.lt_def] at h2 ⊢
-      have hne : a.toNat ≠ b.toNat := fun e => h1 (BitVec.eq_of_toNat_eq e)
-      omega
-
-theorem epoch_gt_decide {a b : BitVec 64} (h : b < a) :
-    decide (b < a) = true ∧ decide (b ≤ a) = true ∧ decide (a ≤ b) = false ∧ (a == b) = false := by
-  rw [BitVec.lt_def] at h
-  refine ⟨decide_eq_true (by rw [BitVec.lt_def]; omega),
-    decide_eq_true (by rw [BitVec.le_def]; omega),
-    decide_eq_false (by rw [BitVec.le_def]; omega), ?_⟩
-  cases hbeq : (a == b)
-  · rfl
-  · have := eq_of_beq hbeq; subst this; omega
-
-theorem epoch_lt_decide {a b : BitVec 64} (h : a < b) :
-    decide (b < a) = false ∧ decide (b ≤ a) = false ∧ decide (a ≤ b) = true ∧ (a == b) = false := by
-  rw [BitVec.lt_def] at h
-  refine ⟨decide_eq_false (by rw [BitVec.lt_def]; omega),
-    decide_eq_false (by rw [BitVec.le_def]; omega),
-    decide_eq_true (by rw [BitVec.le_def]; omega), ?_⟩
-  cases hbeq : (a == b)
-  · rfl
-  · have := eq_of_beq hbeq; subst this; omega
 
 /-- Exposed `(cap, ptr)` words + conditional heap block for inline `cbz cap; bl __rust_dealloc`. -/
 @[expose] def DropVecSlot (block : BitVec 64 → Nat → SepProp) (cap ptr : BitVec 64) : SepProp :=
@@ -502,141 +394,10 @@ theorem reaches_bupd_focus {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   Reaches.bupd_left
     (Entails.trans hperm (Entails.trans (sepConj_mono_left R hab) (bupd_frame_r B R))) hk
 
-theorem reaches_to_uninit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} (addr : BitVec 64) {bs : List (BitVec 8)} (n : Nat)
-    {post : BitVec 64 → SepProp}
-    (hlen : bs.length = n) (hk : Reaches onExit pc (ptsToUninit addr n ∗ R) post)
-    (hperm : P ⊢ ptsTo addr .full bs ∗ R := by sep_frame; exact Entails.rfl) :
-    Reaches onExit pc P post :=
-  reaches_bupd_focus (hlen ▸ ptsTo_uninit_of_full addr bs) hk hperm
-
-theorem bupd_uninit_ptsTo (addr : BitVec 64) (bs : List (BitVec 8)) {n : Nat}
-    (h : bs.length = n) :
-    ptsTo addr .full bs ⊢ |==> ptsToUninit addr n := h ▸ ptsTo_uninit_of_full addr bs
-
 theorem bupd_uninit_u64 (addr w : BitVec 64) :
     ptsToU64 addr .full w ⊢ |==> ptsToUninit addr 8 := ptsTo_uninit_of_full addr (leBytes64 w)
 
-theorem bupd_uninit_pair64 (addr w1 w2 : BitVec 64) :
-    ptsTo addr .full (leBytes64 w1 ++ leBytes64 w2) ⊢ |==> ptsToUninit addr 16 :=
-  ptsTo_uninit_of_full addr (leBytes64 w1 ++ leBytes64 w2)
-
-theorem bupd_uninit_join_zero (base : BitVec 64) {n1 n2 n : Nat} {A B : SepProp}
-    (hA : A ⊢ |==> ptsToUninit base n1)
-    (hB : B ⊢ |==> ptsToUninit (base + BitVec.ofNat 64 n1) n2)
-    (hn : n1 + n2 = n := by decide) (h64 : n ≤ 2 ^ 64 := by decide) :
-    (A ∗ B) ⊢ |==> ptsToUninit base n := by
-  subst hn
-  have h1 : (A ∗ B) ⊢ |==> (ptsToUninit base n1 ∗ B) :=
-    Entails.trans (sepConj_mono_left B hA) (bupd_frame_r (ptsToUninit base n1) B)
-  have h2 : (ptsToUninit base n1 ∗ B) ⊢
-      |==> (ptsToUninit base n1 ∗ ptsToUninit (base + BitVec.ofNat 64 n1) n2) :=
-    Entails.trans (sepConj_mono_right (ptsToUninit base n1) hB)
-      (bupd_frame_l (ptsToUninit base n1) (ptsToUninit (base + BitVec.ofNat 64 n1) n2))
-  refine Entails.trans h1 (Entails.trans (bupd_mono h2) (Entails.of_eq ?_))
-  rw [bupd_trans, ← ptsToUninit_add h64]
-
-theorem bupd_uninit_join_off (base : BitVec 64) {o1 o2 n1 n2 n : Nat} {A B : SepProp}
-    (hA : A ⊢ |==> ptsToUninit (base + BitVec.ofNat 64 o1) n1)
-    (hB : B ⊢ |==> ptsToUninit (base + BitVec.ofNat 64 o2) n2)
-    (ho : o1 + n1 = o2 := by decide) (hn : n1 + n2 = n := by decide)
-    (h64 : n ≤ 2 ^ 64 := by decide) :
-    (A ∗ B) ⊢ |==> ptsToUninit (base + BitVec.ofNat 64 o1) n := by
-  subst ho
-  have hadd : (base + BitVec.ofNat 64 o1) + BitVec.ofNat 64 n1 = base + BitVec.ofNat 64 (o1 + n1) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  exact bupd_uninit_join_zero (base + BitVec.ofNat 64 o1) hA (hadd.symm ▸ hB) hn h64
-
-/-! ## 3. Result Envelope Packing Helpers (`epochOutOfRange`, `Err`, `OptEpochSecret`, `States`) -/
-
-theorem reaches_prep_epochOutOfRange_out {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {Pall rest : SepProp} (outPtr : BitVec 64) {post : BitVec 64 → SepProp}
-    (hk : ∀ (pad7 pad8 tail928 : List (BitVec 8)),
-      pad7.length = 7 → pad8.length = 8 → tail928.length = 928 →
-      Reaches onExit pc
-        (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗
-         ptsTo (outPtr + 9#64) .full pad7 ∗ ptsToUninit (outPtr + 0x10#64) 8 ∗
-         ptsTo (outPtr + 0x18#64) .full pad8 ∗ ptsTo (outPtr + 0x20#64) .full tail928 ∗ rest)
-        post)
-    (hperm : Pall ⊢ ptsToUninit outPtr 960 ∗ rest := by sep_frame; exact Entails.rfl) :
-    Reaches onExit pc Pall post := by
-  refine reaches_split_uninit_focus outPtr 8 952 ?_ (hperm := hperm)
-  refine reaches_split_uninit_focus (outPtr + 8#64) 1 951 ?_
-  refine reaches_split_uninit_focus ((outPtr + 8#64) + 1#64) 7 944 ?_
-  refine reaches_split_uninit_focus (((outPtr + 8#64) + 1#64) + 7#64) 8 936 ?_
-  refine reaches_split_uninit_focus ((((outPtr + 8#64) + 1#64) + 7#64) + 8#64) 8 928 ?_
-  simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
-  refine reaches_mat_uninit_focus (outPtr + 9#64) 7 fun pad7 hp7 => ?_
-  refine reaches_mat_uninit_focus (outPtr + 24#64) 8 fun pad8 hp8 => ?_
-  refine reaches_mat_uninit_focus (outPtr + 32#64) 928 fun tail928 ht928 => ?_
-  exact Reaches.mono_pre (by sep_perm) (hk pad7 pad8 tail928 hp7 hp8 ht928)
-
-theorem pack_epochOutOfRange_result {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp) (outPtr epMsg : BitVec 64)
-    (pad7 pad8 tail928 : List (BitVec 8))
-    (hout : outPtr.toNat + 960 ≤ 2 ^ 64)
-    (hp7 : pad7.length = 7) (hp8 : pad8.length = 8) (ht928 : tail928.length = 928) :
-    (ptsToU64 outPtr .full vecNoneNicheWord ∗
-     ptsToU8 (outPtr + 8#64) .full 4#8 ∗
-     ptsTo (outPtr + 9#64) .full pad7 ∗
-     ptsToU64 (outPtr + 0x10#64) .full epMsg ∗
-     ptsTo (outPtr + 0x18#64) .full pad8 ∗
-     ptsTo (outPtr + 0x20#64) .full tail928) ⊢
-      StatesRecvResultOwn (F := F) block outPtr .full
-        (.error (.err (.epochOutOfRange epMsg))) := by
-  let bs24 : List (BitVec 8) := ([4#8] ++ pad7) ++ (leBytes64 epMsg ++ pad8)
-  have hm1 := ptsTo_merge_off outPtr 8 9 [4#8] pad7 rfl (by simp [hp7])
-  have hm2 := ptsTo_merge_off outPtr 16 24 (leBytes64 epMsg) pad8 rfl (by simp [hp8])
-  have hm3 := ptsTo_merge_off outPtr 8 16 ([4#8] ++ pad7) (leBytes64 epMsg ++ pad8)
-    (by simp [hp7]) (by simp [hp7, hp8])
-  have hmatch : SpqrErrorBytesMatch bs24 (.epochOutOfRange epMsg) := by
-    refine ⟨by simp [bs24, hp7, hp8], by simp [bs24, spqrErrorTag], ?_⟩
-    dsimp only [bs24]
-    rw [List.extract_eq_take_drop]
-    simp [List.take_append, hp7]
-  unfold StatesRecvResultOwn SpqrErrorOwn
-  refine Entails.trans ?_ (sepExists_intro
-    (fun tail => ⌜outPtr.toNat + 960 ≤ 2 ^ 64 ∧ tail.length = 928⌝ ∗
-      ptsToU64 outPtr .full vecNoneNicheWord ∗
-      (∃ₛ bs, ⌜(outPtr + 8#64).toNat + 0x18 ≤ 2 ^ 64 ∧
-        SpqrErrorBytesMatch bs (.epochOutOfRange epMsg)⌝ ∗
-        ptsTo (outPtr + 8#64) .full bs ∗ emp) ∗
-      ptsTo (outPtr + 32#64) .full tail) tail928)
-  refine pure_sepConj_intro_left ⟨hout, ht928⟩ ?_
-  have herr : ptsTo (outPtr + 8#64) .full bs24 ⊢
-      ∃ₛ bs : List (BitVec 8),
-        ⌜(outPtr + 8#64).toNat + 0x18 ≤ 2 ^ 64 ∧ SpqrErrorBytesMatch bs (.epochOutOfRange epMsg)⌝ ∗
-        ptsTo (outPtr + 8#64) .full bs ∗ emp := by
-    refine Entails.trans ?_ (sepExists_intro
-      (fun bs => ⌜(outPtr + 8#64).toNat + 0x18 ≤ 2 ^ 64 ∧
-        SpqrErrorBytesMatch bs (.epochOutOfRange epMsg)⌝ ∗
-        ptsTo (outPtr + 8#64) .full bs ∗ emp) bs24)
-    exact pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 8) (n2 := 24) (by omega), hmatch⟩
-      (Entails.of_eq (sepConj_emp _).symm)
-  have hjoin : (ptsToU8 (outPtr + 8#64) .full 4#8 ∗ ptsTo (outPtr + 9#64) .full pad7 ∗
-      ptsToU64 (outPtr + 0x10#64) .full epMsg ∗ ptsTo (outPtr + 0x18#64) .full pad8) ⊢
-      ptsTo (outPtr + 8#64) .full bs24 := by
-    change (ptsTo (outPtr + 8#64) .full [4#8] ∗ ptsTo (outPtr + 9#64) .full pad7 ∗
-      ptsTo (outPtr + 16#64) .full (leBytes64 epMsg) ∗ ptsTo (outPtr + 24#64) .full pad8) ⊢
-      ptsTo (outPtr + 8#64) .full bs24
-    sep_rw [Entails.of_eq hm1]; sep_rw [Entails.of_eq hm2]; sep_rw [Entails.of_eq hm3]
-    exact Entails.rfl
-  refine Entails.trans (by sep_perm)
-    (sepConj_mono Entails.rfl (sepConj_mono (Entails.trans hjoin herr) Entails.rfl))
-
-theorem pack_err_result {F : ShaCompress}
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64) (err : Error)
-    (tail928 : List (BitVec 8)) (hout : outPtr.toNat + 960 ≤ 2 ^ 64) (ht928 : tail928.length = 928) :
-    (ptsToU64 outPtr .full vecNoneNicheWord ∗
-     SpqrErrorOwn (outPtr + 8#64) .full err ∗
-     ptsTo (outPtr + 0x20#64) .full tail928) ⊢
-      StatesRecvResultOwn (F := F) block outPtr .full (.error (.err err)) := by
-  unfold StatesRecvResultOwn
-  exact Entails.trans (pure_sepConj_intro_left ⟨hout, ht928⟩ Entails.rfl)
-    (sepExists_intro
-      (fun tail => ⌜outPtr.toNat + 960 ≤ 2 ^ 64 ∧ tail.length = 928⌝ ∗
-        ptsToU64 outPtr .full vecNoneNicheWord ∗
-        SpqrErrorOwn (outPtr + 8#64) .full err ∗ ptsTo (outPtr + 32#64) .full tail) tail928)
+/-! ## 3. Result Envelope Packing Helpers (`OptEpochSecret`, `States`) -/
 
 theorem pack_optEpochSecret_none (block : BitVec 64 → Nat → SepProp)
     (ptr w20 : BitVec 64) (b1d0 : List (BitVec 8))

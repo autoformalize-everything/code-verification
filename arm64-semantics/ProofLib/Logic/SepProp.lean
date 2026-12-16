@@ -10,113 +10,179 @@ limitations under the License.
 module
 
 public import ProofLib.Logic.Core
+public import ProofLib.Logic.SepPropCore
 
 /-!
 # Derived Separation-Logic Combinators & Big Separating Conjunction (`ProofLib.Logic.SepProp`)
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, zero `Iris` imports).
-- **Purpose**: Provides list-indexed big separating conjunction (`sepBig`) and derived
-  persistence, pure-extraction, wand, existential, and basic-update combinators built purely on
-  top of the sealed `SepProp` interface from `ProofLib.Logic.Core`.
+- **Purpose**: Specializes the architecture-neutral combinators from `ProofLib.Logic.SepPropCore`
+  to the sealed AArch64 `SepProp` carrier from `ProofLib.Logic.Core`, preserving `sepBig`,
+  `SepNoStop` instances, and derived persistence/pure/wand/quantifier/`bupd` lemmas.
 -/
 
 public section
 
 namespace AtomSep
 
+/-- Local `IpmLogic` view of sealed AArch64 `SepProp` (kept non-instance so `ProofLib.IPM.Arm64`
+    remains the sole global `IpmLogic SepProp` instance). -/
+@[reducible] private def sepPropIpmLogic : AtomSep.IPM.IpmLogic SepProp where
+  Entails := Entails
+  emp := emp
+  pure := pure
+  sepConj := sepConj
+  sepImp := sepImp
+  sepAnd := sepAnd
+  sepOr := sepOr
+  pers := pers
+  bupd := bupd
+  sepExistsT := fun Φ => sepExists Φ
+  sepForallT := fun Φ => sepForall Φ
+  Persistent := SepPersistent
+  ptsTo := ptsTo
+  ptsToUninit := ptsToUninit
+  entails_refl := Entails.refl
+  entails_trans := Entails.trans
+  entails_antisymm := Entails.antisymm
+  sepConj_assoc := sepConj_assoc
+  sepConj_comm := sepConj_comm
+  emp_sepConj := emp_sepConj
+  sepConj_mono := sepConj_mono
+  sepConj_elim_left := sepConj_elim_left
+  pure_true := pure_true
+  pure_intro := pure_intro
+  pure_elim := pure_elim
+  pure_sepConj_elim_left := pure_sepConj_elim_left
+  pure_sepConj_intro_left := pure_sepConj_intro_left
+  assert_pure_left := assert_pure_left
+  sepImp_intro := sepImp_intro
+  sepImp_elim := sepImp_elim
+  sepAnd_intro := sepAnd_intro
+  sepAnd_elim_left := sepAnd_elim_left
+  sepAnd_elim_right := sepAnd_elim_right
+  sepOr_intro_left := sepOr_intro_left
+  sepOr_intro_right := sepOr_intro_right
+  sepOr_elim := sepOr_elim
+  sepOr_sepConj_left := sepOr_sepConj_left
+  sepOr_sepConj_right := sepOr_sepConj_right
+  sepExistsT_intro := fun Φ x => sepExists_intro Φ x
+  sepExistsT_elim := fun h => sepExists_elim h
+  sepExistsT_sepConj_left := fun Φ Q => sepExists_sepConj_left Φ Q
+  sepForallT_intro := fun h => sepForall_intro h
+  sepForallT_elim := fun Φ x => sepForall_elim Φ x
+  pers_elim := pers_elim
+  pers_mono := pers_mono
+  pers_idem := pers_idem
+  pers_emp := pers_emp
+  pers_pure := pers_pure
+  pers_sepConj := pers_sepConj
+  pers_dup_box := pers_dup_box
+  pers_eq_self := fun P h => @pers_eq_self P h
+  persistent_of_pers_eq := fun _ h => ⟨Entails.of_eq h.symm⟩
+  bupd_intro := bupd_intro
+  bupd_mono := bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (bupd_trans P)
+  bupd_frame_r := bupd_frame_r
+  bupd_sepConj := bupd_sepConj
+  ptsTo_nil := ptsTo_nil
+  ptsTo_append := ptsTo_append
+  ptsTo_length_le := ptsTo_length_le
+  ptsToUninit_zero := ptsToUninit_zero
+  ptsToUninit_add := ptsToUninit_add
+  ptsToUninit_length_le := ptsToUninit_length_le
+  vaLimit := Arm64.USER_VA_LIMIT
+  vaLimit_lt := by decide
+  ptsTo_va_bound := ptsTo_va_bound
+  ptsToUninit_va_bound := ptsToUninit_va_bound
+  ptsTo_uninit_of_full := ptsTo_uninit_of_full
+  ptsTo_persist := ptsTo_persist
+  ptsTo_discarded_pers := fun addr bs => by infer_instance
+
 /-! ## Persistence Extraction & Duplication Combinators -/
 
 /-- Duplicate a leading persistent conjunct inside a separating conjunction. -/
-theorem pers_dup_left (C P : SepProp) [SepPersistent C] :
-    (C ∗ P) = (C ∗ C ∗ P) := by
-  rw [← sepConj_assoc, ← pers_dup C]
+theorem pers_dup_left (C P : SepProp) [hC : SepPersistent C] :
+    (C ∗ P) = (C ∗ C ∗ P) :=
+  @pers_dup_leftG SepProp sepPropIpmLogic C P hC
 
 /-- Copy any persistent consequence `C` of `P` alongside `P` without consuming `P`. -/
 theorem extract_pers {P C : SepProp} [SepPersistent C] (h : P ⊢ C) :
-    P ⊢ (C ∗ P) := by
-  have h1 : P ⊢ (C ∧ₛ P) := sepAnd_intro h Entails.rfl
-  rwa [pers_and_eq_sepConj C P] at h1
+    P ⊢ (C ∗ P) :=
+  @extract_persG SepProp sepPropIpmLogic P C (Entails.of_eq (pers_and_eq_sepConj C P)) h
 
 /-- Propositional equality form of `extract_pers`. -/
 theorem extract_pers_eq {P C : SepProp} [SepPersistent C] (h : P ⊢ C) :
     P = (C ∗ P) :=
-  Entails.antisymm (extract_pers h) (sepConj_elim_right C P)
+  @extract_pers_eqG SepProp sepPropIpmLogic P C (Entails.of_eq (pers_and_eq_sepConj C P)) h
 
 /-! ## Pure, Wand, Existential, & `bupd` Frame Helpers -/
 
 /-- Commute a pure fact (`⌜φ⌝`) from the right of a separating conjunction (`∗`) to the left. -/
 theorem sepConj_pure_swap (P : SepProp) (φ : Prop) :
     (P ∗ ⌜φ⌝) = (⌜φ⌝ ∗ P) :=
-  sepConj_comm P ⌜φ⌝
+  @sepConj_pure_swapG SepProp sepPropIpmLogic P φ
 
 /-- Introduce a pure fact (`⌜φ⌝`) on the right of a separating conjunction (`∗`) in the conclusion. -/
 theorem pure_sepConj_intro_right {P Q : SepProp} {φ : Prop} (hφ : φ) (h : P ⊢ Q) :
-    P ⊢ (Q ∗ ⌜φ⌝) := by
-  rw [sepConj_comm]
-  exact pure_sepConj_intro_left hφ h
+    P ⊢ (Q ∗ ⌜φ⌝) :=
+  @pure_sepConj_intro_rightG SepProp sepPropIpmLogic P Q φ hφ h
 
 /-- Eliminate a pure fact (`⌜φ⌝`) from the right of a separating conjunction (`∗`) in the premise. -/
 theorem pure_sepConj_elim_right {P Q : SepProp} {φ : Prop} (h : φ → (P ⊢ Q)) :
-    (P ∗ ⌜φ⌝) ⊢ Q := by
-  rw [sepConj_comm]
-  exact pure_sepConj_elim_left h
+    (P ∗ ⌜φ⌝) ⊢ Q :=
+  @pure_sepConj_elim_rightG SepProp sepPropIpmLogic P Q φ h
 
 /-- Equivalence between entailing from a right-hand pure conjunct (`P ∗ ⌜φ⌝ ⊢ Q`) and assuming `φ`. -/
 theorem pure_sepConj_right_iff {P Q : SepProp} {φ : Prop} :
-    ((P ∗ ⌜φ⌝) ⊢ Q) ↔ (φ → (P ⊢ Q)) := by
-  rw [sepConj_comm]
-  exact pure_sepConj_left_iff
+    ((P ∗ ⌜φ⌝) ⊢ Q) ↔ (φ → (P ⊢ Q)) :=
+  @pure_sepConj_right_iffG SepProp sepPropIpmLogic P Q φ
 
 /-- Monotonicity of separation-logic existential quantification (`∃ₛ` / `sepExists`). -/
 theorem sepExists_mono {α : Sort _} {Φ Ψ : α → SepProp} (h : ∀ x, Φ x ⊢ Ψ x) :
     (∃ₛ x, Φ x) ⊢ (∃ₛ x, Ψ x) :=
-  sepExists_elim fun x => Entails.trans (h x) (sepExists_intro Ψ x)
+  @sepExists_monoG SepProp sepPropIpmLogic α sepExists sepExists_intro sepExists_elim Φ Ψ h
 
 /-- Congruence / extensionality for separation-logic existential quantification (`∃ₛ` / `sepExists`). -/
 theorem sepExists_congr {α : Sort _} {Φ Ψ : α → SepProp} (h : ∀ x, Φ x = Ψ x) :
     (∃ₛ x, Φ x) = (∃ₛ x, Ψ x) :=
-  Entails.antisymm
-    (sepExists_mono fun x => Entails.of_eq (h x))
-    (sepExists_mono fun x => Entails.of_eq (h x).symm)
+  @sepExists_congrG SepProp sepPropIpmLogic α sepExists sepExists_intro sepExists_elim Φ Ψ h
 
 /-- Monotonicity of separation-logic universal quantification (`∀ₛ` / `sepForall`). -/
 theorem sepForall_mono {α : Sort _} {Φ Ψ : α → SepProp} (h : ∀ x, Φ x ⊢ Ψ x) :
     (∀ₛ x, Φ x) ⊢ (∀ₛ x, Ψ x) :=
-  sepForall_intro fun x => Entails.trans (sepForall_elim Φ x) (h x)
+  @sepForall_monoG SepProp sepPropIpmLogic α sepForall sepForall_intro sepForall_elim Φ Ψ h
 
 /-- Reflexivity of magic wand (`-∗` / `sepImp`): `emp ⊢ (P -∗ P)`. -/
-theorem sepImp_refl (P : SepProp) : emp ⊢ (P -∗ P) := by
-  apply sepImp_intro
-  rw [emp_sepConj]
-  exact Entails.rfl
+theorem sepImp_refl (P : SepProp) : emp ⊢ (P -∗ P) :=
+  @sepImp_reflG SepProp sepPropIpmLogic P
 
 /-- Transitivity / vertical composition of magic wands (`-∗` / `sepImp`). -/
 theorem sepImp_trans (P Q R : SepProp) :
-    ((P -∗ Q) ∗ (Q -∗ R)) ⊢ (P -∗ R) := by
-  apply sepImp_intro
-  rw [sepConj_assoc, sepConj_comm (Q -∗ R) P, ← sepConj_assoc]
-  exact Entails.trans
-    (sepConj_mono_left (Q -∗ R) (sepImp_mp P Q))
-    (sepImp_mp_symm Q R)
+    ((P -∗ Q) ∗ (Q -∗ R)) ⊢ (P -∗ R) :=
+  @sepImp_transG SepProp sepPropIpmLogic P Q R
 
 /-- Monadic bind for basic update / view shift (`|==>` / `bupd`). -/
 theorem bupd_bind {P Q : SepProp} (h : P ⊢ |==> Q) :
-    (|==> P) ⊢ (|==> Q) := by
-  have h1 := bupd_mono h
-  rwa [bupd_trans] at h1
+    (|==> P) ⊢ (|==> Q) :=
+  @bupd_bindG SepProp sepPropIpmLogic P Q h
 
 /-- Frame left and right context assertions around a middle basic update / view shift (`|==>` / `bupd`). -/
 theorem bupd_frame_mid {L P Q R : SepProp} (h : P ⊢ |==> Q) :
-    (L ∗ P ∗ R) ⊢ |==> (L ∗ Q ∗ R) := by
-  have h1 : (P ∗ R) ⊢ |==> (Q ∗ R) :=
-    Entails.trans (sepConj_mono_left R h) (bupd_frame_r Q R)
-  exact Entails.trans (sepConj_mono_right L h1) (bupd_frame_l L (Q ∗ R))
+    (L ∗ P ∗ R) ⊢ |==> (L ∗ Q ∗ R) :=
+  @bupd_frame_midG SepProp sepPropIpmLogic L P Q R h
 
 /-- Combine two basic updates / view shifts (`|==>` / `bupd`) across a separating conjunction (`∗`). -/
 theorem bupd_sep_pair {P1 Q1 P2 Q2 : SepProp}
     (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
     (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
-  Entails.trans (sepConj_mono h1 h2) (bupd_sepConj Q1 Q2)
+  @bupd_sep_pairG SepProp sepPropIpmLogic P1 Q1 P2 Q2 h1 h2
+
+/-- Combine two basic updates / view shifts (`|==>` / `bupd`) across a separating conjunction (`∗`) (alias of `bupd_sep_pair`). -/
+theorem bupd_pair {P1 Q1 P2 Q2 : SepProp}
+    (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
+    (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
+  bupd_sep_pair h1 h2
 
 /-! ## Big Separating Conjunction (`sepBig`) -/
 
@@ -124,6 +190,12 @@ theorem bupd_sep_pair {P1 Q1 P2 Q2 : SepProp}
 @[expose] def sepBig : List SepProp → SepProp
   | [] => emp
   | P :: ps => P ∗ sepBig ps
+
+private theorem sepBig_eq_sepBigG (ps : List SepProp) :
+    sepBig ps = @sepBigG SepProp sepPropIpmLogic ps := by
+  induction ps with
+  | nil => rfl
+  | cons P ps ih => exact congrArg (sepConj P) ih
 
 /-- Big separating conjunction (`sepBig`) over the empty list simplifies to `emp`. -/
 @[simp]
@@ -138,45 +210,35 @@ theorem sepBig_cons (P : SepProp) (ps : List SepProp) :
 @[simp]
 theorem sepBig_singleton (P : SepProp) :
     sepBig [P] = P := by
-  simp [sepBig]
+  rw [sepBig_eq_sepBigG]
+  exact @sepBigG_singleton SepProp sepPropIpmLogic P
 
 /-- Split or combine big separating conjunction (`sepBig`) across list append (`++`). -/
 theorem sepBig_append (ps qs : List SepProp) :
     sepBig (ps ++ qs) = (sepBig ps ∗ sepBig qs) := by
-  induction ps with
-  | nil => simp [sepBig]
-  | cons P ps ih => simp [sepBig, ih, sepConj_assoc]
+  rw [sepBig_eq_sepBigG, sepBig_eq_sepBigG, sepBig_eq_sepBigG]
+  exact @sepBigG_append SepProp sepPropIpmLogic ps qs
 
 /-- Pointwise equality congruence for big separating conjunction (`sepBig`) over `List.map`. -/
 theorem sepBig_map_congr {α : Type _} {xs : List α} {f g : α → SepProp}
     (h : ∀ x ∈ xs, f x = g x) :
     sepBig (xs.map f) = sepBig (xs.map g) := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, sepBig_cons]
-    rw [h x List.mem_cons_self, ih (fun y hy => h y (List.mem_cons_of_mem x hy))]
+  rw [sepBig_eq_sepBigG, sepBig_eq_sepBigG]
+  exact @sepBigG_map_congr SepProp sepPropIpmLogic α xs f g h
 
 /-- Pointwise entailment monotonicity for big separating conjunction (`sepBig`) over `List.map`. -/
 theorem sepBig_map_mono {α : Type _} {xs : List α} {f g : α → SepProp}
     (h : ∀ x ∈ xs, f x ⊢ g x) :
     sepBig (xs.map f) ⊢ sepBig (xs.map g) := by
-  induction xs with
-  | nil => exact Entails.rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, sepBig_cons]
-    exact sepConj_mono (h x List.mem_cons_self) (ih fun y hy => h y (List.mem_cons_of_mem x hy))
+  rw [sepBig_eq_sepBigG, sepBig_eq_sepBigG]
+  exact @sepBigG_map_mono SepProp sepPropIpmLogic α xs f g h
 
 /-- Big separating conjunction (`sepBig`) of persistent assertions is persistent (`SepPersistent`). -/
 theorem sepPersistent_sepBig {ps : List SepProp}
     (h : ∀ P ∈ ps, SepPersistent P) :
     SepPersistent (sepBig ps) := by
-  induction ps with
-  | nil => exact sepPersistent_emp
-  | cons P ps ih =>
-    have hp : SepPersistent P := h P List.mem_cons_self
-    have hps : SepPersistent (sepBig ps) := ih fun Q hQ => h Q (List.mem_cons_of_mem P hQ)
-    exact sepPersistent_sepConj P (sepBig ps)
+  rw [sepBig_eq_sepBigG]
+  exact @persistent_sepBigG SepProp sepPropIpmLogic ps h
 
 /-- `sepBig` of `SepNoStop` assertions satisfies `SepNoStop`. -/
 theorem sepNoStop_sepBig {ps : List SepProp}
@@ -199,12 +261,7 @@ instance instSepNoStopSepBigMap {α : Type _} (xs : List α) (f : α → SepProp
 /-- Pull basic updates / view shifts (`|==>` / `bupd`) out of a big separating conjunction (`sepBig`). -/
 theorem bupd_sepBig (ps : List SepProp) :
     sepBig (ps.map bupd) ⊢ |==> sepBig ps := by
-  induction ps with
-  | nil =>
-    simp only [List.map_nil, sepBig_nil]
-    exact bupd_intro emp
-  | cons P ps ih =>
-    simp only [List.map_cons, sepBig_cons]
-    exact Entails.trans (sepConj_mono_right (|==> P) ih) (bupd_sepConj P (sepBig ps))
+  rw [sepBig_eq_sepBigG, sepBig_eq_sepBigG]
+  exact @bupd_sepBigG SepProp sepPropIpmLogic ps
 
 end AtomSep

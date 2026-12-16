@@ -10,9 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SpqrV1Sync.SendTotalExtras -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.TightSize -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SpqrV1Sync.ChainSync
-import LibsignalBinary.Proofs.SpqrV1Sync.TopSize
+public import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendDefs
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal
+import LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain
 
 /-!
 # SPQR V1 Tight Reachable-State Size Invariant
@@ -36,6 +36,11 @@ open CryptoVerification.SpqrV1Sync.TopSync
 open CryptoVerification.SpqrV1.Top.StateSize (optRaw rawVN rawChain rawEpochDir rawV1State)
 open CryptoGames.LibsignalSession (ShaCompress SpqrDirection)
 open CryptoGames.HKDF (Salt)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncChain (decoderNew_eq chainFromVN_ok
+  chainFromVN_fresh chainFromVN_sendPrevNil topBytes_length_le)
+open LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal (chainCur_le_phiB st_recvSmallVN_tight
+  st_recvSmallAdd_tight st_recvSmallSend_tight st_chainRecv_tight tsz_rawChain_tight_le
+  st_bInit_tight st_bSendClosed_tight st_bRecvEk_tight st_bRecvCt_tight st_bSize_tight)
 
 /-- Tight unbounded reachable-state invariant for `spqrV1 F K`. -/
 structure TopStateTightW (F : ShaCompress) (K : MlKem) (bytes : Bytes) (w : TopWitness F) : Prop where
@@ -51,7 +56,7 @@ structure TopStateTightW (F : ShaCompress) (K : MlKem) (bytes : Bytes) (w : TopW
 
 theorem TopStateTightW.toTopStateW {F : ShaCompress} {K : MlKem} {bytes : Bytes}
     {w : TopWitness F} (hw : TopStateTightW F K bytes w) : TopStateW F K bytes w :=
-  ⟨hw.htop, hw.hauth, hw.hbok.1, hw.hphi, hw.hsmall.toRecvSmall⟩
+  ⟨hw.htop, hw.hauth, hw.hbok.1, hw.hphi, LibsignalBinary.UntrustedSpecs.SpqrV1.SyncSendTotal.RecvSmallTight.toRecvSmall hw.hsmall⟩
 
 theorem topStateTightW_length_le (F : ShaCompress) (K : MlKem) {bytes : Bytes} {w : TopWitness F}
     (hw : TopStateTightW F K bytes w) : bytes.length ≤ 286196 := by

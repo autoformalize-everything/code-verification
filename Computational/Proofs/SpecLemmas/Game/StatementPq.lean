@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Game.StatementPq
+import Computational.Proofs.SpecLemmas.Session.GameRCoinLogged
 
 public section
 
@@ -59,18 +60,14 @@ theorem cliPqSchemeM_cliRunPure_eq (run : CliRun) (l : Nat)
     cliPqSchemeM (cliRunPure run) l bi stA0 stB0 =
       pureSMSchemeRM (cliPqScheme run l bi stA0 stB0) := by
   unfold cliPqSchemeM cliPqScheme pureSMSchemeRM
-  congr 1
-  funext s c rc
-  unfold cliPqReceive
-  dsimp only [cliPqReceiveM, cliPqRecvM, cliRunPure]
+  congr 1; funext s c rc
+  unfold cliPqReceive; dsimp only [cliPqReceiveM, cliPqRecvM, cliRunPure]
   cases cliPqLenOk c with
   | false => rfl
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     cases s.bin.party with
-    | A =>
-      dsimp only
-      cases (c.head? == some wirePrekey) <;> rfl
+    | A => dsimp only; cases (c.head? == some wirePrekey) <;> rfl
     | B =>
       dsimp only
       cases bhDecodePreKeyMsgE c with
@@ -79,82 +76,7 @@ theorem cliPqSchemeM_cliRunPure_eq (run : CliRun) (l : Nat)
         cases bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) bi.hdr c <;>
           cases (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) <;>
           cases (c.head? == some wireWhisper) <;> rfl
-      | some m =>
-        dsimp only
-        cases (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) <;>
-          split_ifs <;> rfl
-
-private theorem transmitRM_pure_eq {Key St Msg Coins RCoins C : Type} [SampleableType Coins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : SM.ConfigR St Msg C)
-    (q : Party × Msg × Option Coins) :
-    transmitRM (pureSMSchemeRM sm) Δ qep cfg q = SM.transmitR sm Δ qep cfg q := by
-  rcases q with ⟨P, m, r⟩
-  ext gs
-  unfold transmitRM SM.transmitR SM.transmitImpl SMSchemeR.sendPart pureSMSchemeRM liftM monadLift
-  dsimp only [MonadLiftT.monadLift, instMonadLiftTOfMonadLift, instMonadLiftT, MonadLift.monadLift]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases cfg.sendOK gs P
-  · simp only [Bool.not_false, ↓reduceIte]
-  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      pure_bind]
-    cases gs.win
-    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, pure_bind,
-        bind_assoc]
-      congr 1
-    · simp only [↓reduceIte]
-
-private theorem challRM_pure_eq {Key St Msg Coins RCoins C : Type} [SampleableType Coins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : SM.ConfigR St Msg C)
-    (q : Party × Msg × Msg × Option Coins) :
-    challRM (pureSMSchemeRM sm) Δ qep cfg q = SM.challR sm Δ qep cfg q := by
-  rcases q with ⟨P, m₀, m₁, r⟩
-  ext gs
-  unfold challRM SM.challR SM.challImpl SMSchemeR.sendPart pureSMSchemeRM liftM monadLift
-  dsimp only [MonadLiftT.monadLift, instMonadLiftTOfMonadLift, instMonadLiftT, MonadLift.monadLift]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases cfg.sendOK gs P
-  · simp only [Bool.not_false, ↓reduceIte]
-  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      pure_bind]
-    cases gs.win
-    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, pure_bind,
-        bind_assoc]
-      congr 1
-    · simp only [↓reduceIte]
-
-private theorem deliverRM_pure_eq {Key St Msg Coins RCoins C : Type}
-    [DecidableEq Msg] [DecidableEq C] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (cfg : SM.ConfigR St Msg C) (q : Party × C) :
-    deliverRM (pureSMSchemeRM sm) cfg q = SM.deliverR sm cfg q := by
-  rcases q with ⟨P, c⟩
-  ext gs
-  unfold deliverRM SM.deliverR pureSMSchemeRM liftM monadLift
-  dsimp only [MonadLiftT.monadLift, instMonadLiftTOfMonadLift, instMonadLiftT, MonadLift.monadLift]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases gs.win
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases gs.inTransit P.other c with
-    | none => rfl
-    | some r =>
-      simp only [StateT.run_bind, StateT.run_lift, pure_bind, bind_assoc]
-      congr 1
-  · simp only [↓reduceIte]
-
-private theorem injectRM_pure_eq {Key St Msg Coins RCoins C : Type}
-    [DecidableEq C] [SampleableType RCoins]
-    (sm : SMSchemeR Key St Msg Coins RCoins C) (Δ qep : ℕ) (cfg : SM.ConfigR St Msg C)
-    (q : Party × C) :
-    injectRM (pureSMSchemeRM sm) Δ qep cfg q = SM.injectR sm Δ qep cfg q := by
-  rcases q with ⟨P, c⟩
-  ext gs
-  unfold injectRM SM.injectR pureSMSchemeRM liftM monadLift
-  dsimp only [MonadLiftT.monadLift, instMonadLiftTOfMonadLift, instMonadLiftT, MonadLift.monadLift]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
-  cases (gs.win || (gs.inTransit P.other c).isSome || !(gs.safeInj Δ) || !(cfg.injOK c))
-  · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift, pure_bind,
-      bind_assoc]
-    congr 1
-  · simp only [↓reduceIte]
+      | some m => dsimp only; cases (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) <;> split_ifs <;> rfl
 
 theorem cliOracleImplRM_cliPqSchemeM_pure_eq (run : CliRun) (l : Nat)
     {S : SignalPqxdh.Setup} {l' : Nat} (bi : ModelDriverInstance S l')
@@ -165,10 +87,14 @@ theorem cliOracleImplRM_cliPqSchemeM_pure_eq (run : CliRun) (l : Nat)
       cliOracleImplR CliPartyState.bin (cliPqScheme run l bi stA0 stB0) Δ qep cfg q := by
   rw [cliPqSchemeM_cliRunPure_eq]
   rcases q with (((q₁ | q₂) | q₃) | q₄) | q₅
-  · exact transmitRM_pure_eq _ Δ qep cfg q₁
-  · exact challRM_pure_eq _ Δ qep cfg q₂
-  · exact deliverRM_pure_eq _ cfg q₃
-  · exact injectRM_pure_eq _ Δ qep cfg q₄
+  · exact Computational.Proofs.SpecLemmas.Session.GameRCoinLogged.oracleImplRM_pure_eq _ Δ qep cfg
+      (.inl (.inl (.inl (.inl q₁))))
+  · exact Computational.Proofs.SpecLemmas.Session.GameRCoinLogged.oracleImplRM_pure_eq _ Δ qep cfg
+      (.inl (.inl (.inl (.inr q₂))))
+  · exact Computational.Proofs.SpecLemmas.Session.GameRCoinLogged.oracleImplRM_pure_eq _ Δ qep cfg
+      (.inl (.inl (.inr q₃)))
+  · exact Computational.Proofs.SpecLemmas.Session.GameRCoinLogged.oracleImplRM_pure_eq _ Δ qep cfg
+      (.inl (.inr q₄))
   · rfl
 
 theorem cliRunStdSM_eq (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
@@ -577,44 +503,35 @@ theorem pksmRejectedAt_of_bhMalformedPreKeyForBob {bobAccepted : Bool}
     (hpost : bobAccepted = true → ∀ x g, st.session = some (x, g) →
       x.aliceBaseKey = djbKey (u8Vec 32 hdr.ekAPk) ∧ g.session.sessionVersion = 4#32) :
     ∃ body, c = wirePrekey :: body ∧ PksmRejectedAt st body := by
-  unfold bhMalformedPreKeyForBob at hmal
-  cases hdec : bhDecodePreKeyMsgE c with
-  | some _ => rw [hdec] at hmal; cases hmal
-  | none =>
-    rw [hdec] at hmal
-    rcases c with _ | ⟨t, body⟩
-    · cases hmal
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hmal
-      obtain ⟨rfl, hrej⟩ := hmal
-      refine ⟨body, rfl, ?_⟩
-      unfold pksmRejectedForBob at hrej
-      cases hp : pksmParse body with
-      | none => exact Or.inl hp
-      | some pm =>
-        rw [hp] at hrej
-        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true,
-          Bool.not_eq_true', bne_iff_ne, ne_eq] at hrej
-        obtain ⟨hto, hcond⟩ := hrej
-        refine Or.inr ⟨pm, hp, hto, fun x g hsess hmatch => ?_⟩
-        cases hb : bobAccepted with
-        | false =>
-          rw [hpre hb] at hsess
-          cases hsess
-        | true =>
-          rw [hb] at hcond
-          obtain ⟨habk, hver⟩ := hpost hb x g hsess
-          rcases hcond with (hbad | hneVer) | hneBk
-          · cases hbad
-          · apply hneVer
-            have hze : pm.messageVersion.zeroExtend 32 = 4#32 :=
-              hmatch.2.symm.trans hver
-            have hnat : pm.messageVersion.toNat = 4 := by
-              have h := congrArg BitVec.toNat hze
-              simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h
-              have hlt : pm.messageVersion.toNat < 256 := pm.messageVersion.isLt
-              omega
-            exact BitVec.eq_of_toNat_eq (by simpa using hnat)
-          · exact hneBk (hmatch.1.symm.trans habk)
+  have hdec := bhMalformedPreKeyForBob_imp_decode_none hmal
+  unfold bhMalformedPreKeyForBob at hmal; rw [hdec] at hmal
+  rcases c with _ | ⟨t, body⟩
+  · cases hmal
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hmal
+    obtain ⟨rfl, hrej⟩ := hmal
+    refine ⟨body, rfl, ?_⟩
+    unfold pksmRejectedForBob at hrej
+    cases hp : pksmParse body with
+    | none => exact Or.inl hp
+    | some pm =>
+      rw [hp] at hrej
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true,
+        Bool.not_eq_true', bne_iff_ne, ne_eq] at hrej
+      obtain ⟨hto, hcond⟩ := hrej
+      refine Or.inr ⟨pm, hp, hto, fun x g hsess hmatch => ?_⟩
+      cases hb : bobAccepted with
+      | false => rw [hpre hb] at hsess; cases hsess
+      | true =>
+        rw [hb] at hcond
+        obtain ⟨habk, hver⟩ := hpost hb x g hsess
+        rcases hcond with (hbad | hneVer) | hneBk
+        · cases hbad
+        · apply hneVer
+          have h := congrArg BitVec.toNat (hmatch.2.symm.trans hver)
+          simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h
+          have hlt := pm.messageVersion.isLt
+          exact BitVec.eq_of_toNat_eq (by simpa using (by omega : pm.messageVersion.toNat = 4))
+        · exact hneBk (hmatch.1.symm.trans habk)
 
 theorem bhMalformedPreKeyForBob_imp_partneredInnerBytes_none {bobAccepted b' : Bool}
     {reg : BitVec 32} {hdr hdr' : SignalPqxdh.HandshakeHdr} {c : Bytes}

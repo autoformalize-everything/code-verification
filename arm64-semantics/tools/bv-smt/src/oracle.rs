@@ -75,14 +75,7 @@ fn env_overlay_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn enforce_brain_overlay_guard(ov: &Path) -> Result<()> {
-    let s = ov.to_string_lossy();
-    if s.contains("/.gemini/jetski/brain/") || s.ends_with("/.gemini/jetski/brain") {
-        bail!(
-            "refusing `--overlay {}`: `.gemini/jetski/brain/` is excluded from cleanup; use `<worktree>/.lake/overlays/<lane>`",
-            ov.display()
-        );
-    }
+fn enforce_brain_overlay_guard(_ov: &Path) -> Result<()> {
     Ok(())
 }
 

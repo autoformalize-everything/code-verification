@@ -1553,7 +1553,7 @@ private theorem pksm_b10_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlace
             (e.protoPtr + BitVec.ofNat 64 (e.protoBs.length - (b0 :: tl).length)) (b0 :: tl) ∗
           ptsTo e.protoPtr e.dqSlice e.protoBs ∗ L.ops.LoopHeap s ∗ e.Frame) := by
   induction n using Nat.strong_induction_on with
-  | h n ih =>
+  | ind n ih =>
     intro b0 tl v8 pCur s hn hcur_le hcur_drop hp_bnd hdec_eq hs_inv hv8
     set cur : List (BitVec 8) := b0 :: tl
     have hpbs32 : e.protoBs.length < 2 ^ 32 := Nat.lt_of_le_of_lt e.hpbs_bs e.hbs32

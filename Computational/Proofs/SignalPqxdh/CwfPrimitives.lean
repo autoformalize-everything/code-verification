@@ -10,10 +10,9 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Pqxdh.Game
-public import ToMathlib.MeasureTheory.DiscreteInstances
-public import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.ModelProofDefs
-import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
-import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec
+public import ToCslib.MeasureTheory.MeasurableSpace.Instances
+public import LibsignalBinary.UntrustedSpecs.E2E.Pqxdh
+import LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.Constructions.SampleableType.Measure
 
@@ -32,6 +31,7 @@ set_option maxRecDepth 200000
 namespace SpecTests.SignalPqxdh
 
 open _root_.SignalPqxdh
+open LibsignalBinary.UntrustedSpecs.E2E.Pqxdh (aes256CbcHmac_roundtrip clampScalar25519_length sha512Ref_length xorBytes_length)
 
 @[simp] theorem fitBytes_length (n : Nat) (bs : Bytes) : (fitBytes n bs).length = n := by
   simp [fitBytes]
@@ -58,7 +58,7 @@ theorem fitBytes_of_length_eq {n : Nat} {bs : Bytes} (h : bs.length = n) : fitBy
 @[simp] theorem bytesOfToyEd_toyEdOfBytes (bs : Bytes) :
     bytesOfToyEd (toyEdOfBytes bs) = fitBytes 32 bs := by
   dsimp only [bytesOfToyEd, toyEdOfBytes]
-  have hnat := LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.PointCodec.natToLeBytes_leBytesToNat
+  have hnat := LibsignalBinary.UntrustedSpecs.Crypto.EdwardsPoint.natToLeBytes_leBytesToNat
     ((fitBytes 32 bs).map UInt8.toBitVec)
   rw [show ((fitBytes 32 bs).map UInt8.toBitVec).length = 32 by simp [fitBytes_length]] at hnat
   rw [hnat, List.map_map]

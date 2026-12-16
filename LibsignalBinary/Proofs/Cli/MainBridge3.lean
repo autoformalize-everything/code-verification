@@ -483,9 +483,11 @@ private theorem bundleFileValidRead_at {i : Arm64.Process.ProcessInputs}
     (hstr : cStringOfBytes nmBytes = nmStr) (hcomp : ValidComp nmStr) :
     BundleFileValidRead (initFsState i).entries (bytesOfString bundleDir) nmBytes := by
   have vbd := validComp_storeDirs.2.2.2.2.2.2
-  have hb_str : cStringOfBytes (bytesOfString bundleDir) = bundleDir := MainBridge1.cStringOfBytes_bytesOfString (by decide)
+  have hb_str : cStringOfBytes (bytesOfString bundleDir) = bundleDir :=
+    MainBridge1.cStringOfBytes_bytesOfString (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
   have hb_len : (bytesOfString bundleDir).length = 6 := by decide
-  have hb_nul : 0#8 ∉ bytesOfString bundleDir := MainBridge1.bytesOfString_no_nul (by decide)
+  have hb_nul : 0#8 ∉ bytesOfString bundleDir :=
+    MainBridge1.bytesOfString_no_nul (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (0 < c.toNat ∧ c.toNat < 256))).mp (by decide) c hc))
   have hp_str : cStringOfBytes (pathBytes (bytesOfString bundleDir) nmBytes) = bundleDir ++ "/" ++ nmStr := by rw [cStringOfBytes_pathBytes, hb_str, hstr]
   have hnorm : normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nmBytes)) = [bundleDir, nmStr] := by rw [hp_str]; exact normalizePath_pair vbd hcomp
   have hfq : IsFileQueryPath [bundleDir, nmStr] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
@@ -545,7 +547,8 @@ private theorem bundleReadFileOpt_atFor {W : PEParams} {aA aB : Address} {st : P
         some ((filesOf extra (bundleDir ++ "/" ++ nmStr)).getD []) else none := by
   have hflat : FlatTwoTierFiles i.files := by rw [hfiles]; exact flatTwoTierFiles_pqInputsFor W hpair st (.init aA bundleDir) hextra_f coins []
   have vbd := validComp_storeDirs.2.2.2.2.2.2
-  have hb_str : cStringOfBytes (bytesOfString bundleDir) = bundleDir := MainBridge1.cStringOfBytes_bytesOfString (by decide)
+  have hb_str : cStringOfBytes (bytesOfString bundleDir) = bundleDir :=
+    MainBridge1.cStringOfBytes_bytesOfString (fun c hc => of_decide_eq_true ((List.all_eq_true (p := fun c : Char => decide (c.toNat < 256))).mp (by decide) c hc))
   have hnorm_p : normalizePath (cStringOfBytes (pathBytes (bytesOfString bundleDir) nmBytes)) = [bundleDir, nmStr] := by
     rw [cStringOfBytes_pathBytes, hb_str, hstr]; exact normalizePath_pair vbd hcomp
   have hfq : IsFileQueryPath [bundleDir, nmStr] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
@@ -990,7 +993,10 @@ private theorem mem_of_mem_dropLast {α : Type} : ∀ (l : List α) (y : α), y 
 
 private theorem mut_exec_bind {σ α β : Type} (m : Mut σ α) (f : α → Mut σ β) (s : σ) :
     Mut.exec (m >>= f) s = match Mut.exec m s with | (.ok a, s') => Mut.exec (f a) s' | (.error e, s') => (.error e, s') := by
-  cases h : m s with | mk r s' => cases r <;> (simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]; try rfl)
+  cases h : m s with
+  | mk r s' =>
+    cases r <;> simp [Mut.exec, h, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont, StateT.run, ExceptT.run]
+    rfl
 
 private theorem mut_exec_pure {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 private theorem mut_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) : Mut.exec (throw e : Mut σ α) s = (.error e, s) := rfl

@@ -19,7 +19,7 @@ use object::write::{Object, Symbol, SymbolSection};
 use object::{
     Architecture, BinaryFormat, Endianness, SectionKind, SymbolFlags, SymbolKind, SymbolScope,
 };
-use rust_obj2lean::trusted_common::{ExternDecl, ExternKind};
+use elf2lean::trusted_common::{ExternDecl, ExternKind};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -281,7 +281,7 @@ fn sibling_image(config: &str, path: &Path, defs: &[&str], exports: &[&str]) -> 
     std::fs::write(path, &bytes).unwrap();
     StockImage {
         config: config.into(),
-        objects: vec![rust_obj2lean::trusted_extractor::parse_object("io", bytes).unwrap()],
+        objects: vec![elf2lean::trusted_extractor::parse_object("io", bytes).unwrap()],
         externs: vec![],
         page_separate_data: false,
         paths: vec![path.to_path_buf()],

@@ -10,7 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.ABI.V2.Contract
-public import ProofLib.IPM.Core
+public import ProofLib.ABI.V2.FnSpecAtCore
+public import ProofLib.IPM.Arm64
 public import ProofLib.Core.ObjUnit
 
 /-!
@@ -18,6 +19,8 @@ public import ProofLib.Core.ObjUnit
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Design**:
+  - Specializes the ISA-neutral contracts and combinators from `ProofLib.ABI.V2.FnSpecAtCore`
+    (`FnSpecAtG`, `SymFnSpecCore`, `AtomVeneersLoadedG`, `GotSlotsLoadedWithG`) to AAPCS64.
   - `FnSpecAt onExit entry spec : SepProp` is a first-class `[SepPersistent]` separation-logic
     proposition encoding a calling-convention-abstract AAPCS64 procedure contract at `entry`.
   - Exact bijection with V1 `AbiCallOk` (`fnSpecAt_iff_abiCallOk`) provides zero-friction interop
@@ -37,6 +40,25 @@ open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.IPM AtomSep.ObjLink
 
 /-! ## 1. First-Class Persistent `FnSpecAt` & `SymFnSpec` -/
 
+/-- AArch64 `FnAbiModel` instantiating the ISA-neutral `FnSpecAtG` builder. -/
+@[expose, reducible] def arm64FnAbiModel : FnAbiModel SepProp where
+  EnvCtx := ProcessOutcome → Prop
+  Regs := MachineRegs
+  Sig := CallSig
+  Flavor := AbiFlavor
+  regsOwn := regsOwn
+  stackOwn := fun rb cap => StackBelow rb.sp cap
+  wpAt := WpAt
+  wpAt_mono := fun h => wpAt_mono h
+  wpAt_frame := fun R => wpAt_frame R
+  sigStackNeed := fun sig => sig.stackNeed
+  sigFlavor := fun sig => sig.flavor
+  sigReadArgs := fun sig rb => sig.readArgs rb
+  sigReadRets := fun sig rb' => sig.readRets rb'
+  stackAligned := fun rb => rb.sp.toNat % 16 = 0
+  retAddr := fun rb => rb.x30
+  calleeSaved := CalleeSavedPreservedFor
+
 /-- First-class persistent AAPCS64 function specification at address `entry`.
     Unifies direct calls, symbol calls, self-recursion, indirect `BLR` calls, and existential
     allocator/vtable interfaces inside `AtomSep.SepProp`. -/
@@ -54,9 +76,8 @@ open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.IPM AtomSep.ObjLink
         spec.post (spec.sig.readArgs rb) (spec.sig.readRets rb')))
 
 instance instSepPersistentFnSpecAt (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
-    (spec : CallSpec) : SepPersistent (FnSpecAt onExit entry spec) := by
-  unfold FnSpecAt
-  infer_instance
+    (spec : CallSpec) : SepPersistent (FnSpecAt onExit entry spec) :=
+  fnSpecAtG_persistent arm64FnAbiModel onExit entry spec
 
 /-- Named symbol contract under `pl`: symbol `name` is defined (non-weak) and satisfies `spec`. -/
 @[expose] def SymFnSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -64,25 +85,22 @@ instance instSepPersistentFnSpecAt (onExit : ProcessOutcome → Prop) (entry : B
   ⌜pl.undefWeak name = false⌝ ∗ FnSpecAt onExit (pl.symAddr name) spec
 
 instance instSepPersistentSymFnSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (name : String) (spec : CallSpec) : SepPersistent (SymFnSpec onExit pl name spec) := by
-  unfold SymFnSpec
-  infer_instance
+    (name : String) (spec : CallSpec) : SepPersistent (SymFnSpec onExit pl name spec) :=
+  symFnSpecCore_persistent (instSepPersistentFnSpecAt onExit (pl.symAddr name) spec)
 
 /-- Extract `FnSpecAt` from `SymFnSpec`. -/
 theorem SymFnSpec.fnSpecAt (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (name : String) (spec : CallSpec) :
     SymFnSpec onExit pl name spec ⊢ FnSpecAt onExit (pl.symAddr name) spec :=
-  sepConj_elim_right _ _
+  SymFnSpecCore.fnSpecAt (FnSpecAt onExit) pl name spec
 
 /-- Bind an atom-addressed `FnSpecAt` to a symbol name when `pl.symAddr name = pl.atomAddr id`. -/
 theorem SymFnSpec.of_atom {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {id : AtomId} {name : String} {spec : CallSpec}
     (hsym : pl.symAddr name = pl.atomAddr id)
     (hnonweak : pl.undefWeak name = false) :
-    FnSpecAt onExit (pl.atomAddr id) spec ⊢ SymFnSpec onExit pl name spec := by
-  unfold SymFnSpec
-  rw [hsym]
-  exact pure_sepConj_intro_left hnonweak Entails.rfl
+    FnSpecAt onExit (pl.atomAddr id) spec ⊢ SymFnSpec onExit pl name spec :=
+  SymFnSpecCore.of_atom hsym hnonweak
 
 /-! ## 2. Exact Bijection with V1 `AtomSep.AbiCallOk` -/
 
@@ -203,47 +221,35 @@ theorem fnSpecAt_mono {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
     (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
     (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
-    FnSpecAt onExit entry spec1 ⊢ FnSpecAt onExit entry spec2 := by
-  unfold FnSpecAt
-  refine pers_mono ?_
-  apply sepForall_intro; intro rb
-  apply sepForall_intro; intro cap
-  refine Entails.trans (sepForall_elim _ rb) (Entails.trans (sepForall_elim _ cap) ?_)
-  have hreadArgs : spec1.sig.readArgs rb = spec2.sig.readArgs rb := by
-    unfold CallSig.readArgs; rw [harg]
-  have hreadRets : ∀ rb', spec1.sig.readRets rb' = spec2.sig.readRets rb' := fun rb' => by
-    unfold CallSig.readRets; rw [hret]
-  refine sepImp_mono (pure_elim fun ⟨hsp, hcap⟩ => AtomSep.pure_intro ⟨hsp, Nat.le_trans hstack hcap⟩) ?_
-  refine sepImp_mono Entails.rfl ?_
-  refine sepImp_mono Entails.rfl ?_
-  refine sepImp_mono (by rw [hreadArgs]; exact hpre _) ?_
-  refine wpAt_mono fun pc' => sepConj_mono_right _ (sepExists_mono fun rb' => ?_)
-  rw [hflav, hreadArgs, hreadRets rb']
-  exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost _ _)))
+    FnSpecAt onExit entry spec1 ⊢ FnSpecAt onExit entry spec2 :=
+  fnSpecAtG_mono arm64FnAbiModel hpre hpost hstack
+    (fun rb => by dsimp only [arm64FnAbiModel, CallSig.readArgs]; rw [harg])
+    (fun rb' => by dsimp only [arm64FnAbiModel, CallSig.readRets]; rw [hret])
+    hflav
+
+/-- Ramified consequence on `FnSpecAt`: strengthens `pre`, weakens `post`, relaxes `stackNeed`,
+    and threads arbitrary `args`-dependent pure facts or spatial frames from `pre2` into `post2`. -/
+theorem fnSpecAt_conseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {spec1 spec2 : CallSpec}
+    (hpre : ∀ args, spec2.pre args ⊢
+      spec1.pre args ∗ ∀ₛ rets : List AbiVal, (spec1.post args rets -∗ spec2.post args rets))
+    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed :=
+      by first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega)
+    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
+    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
+    (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
+    FnSpecAt onExit entry spec1 ⊢ FnSpecAt onExit entry spec2 :=
+  fnSpecAtG_conseq arm64FnAbiModel hpre hstack
+    (fun rb => by dsimp only [arm64FnAbiModel, CallSig.readArgs]; rw [harg])
+    (fun rb' => by dsimp only [arm64FnAbiModel, CallSig.readRets]; rw [hret])
+    hflav
 
 /-- Frame an invariant resource `R` directly into a `CallSpec`'s precondition and postcondition
     on `FnSpecAt` without round-tripping through `AbiCallOk`. -/
 theorem fnSpecAt_frame {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     (spec : CallSpec) (R : SepProp) :
-    FnSpecAt onExit entry spec ⊢ FnSpecAt onExit entry (spec.frame R) := by
-  unfold FnSpecAt CallSpec.frame
-  refine pers_mono ?_
-  apply sepForall_intro; intro rb
-  apply sepForall_intro; intro cap
-  refine Entails.trans (sepForall_elim _ rb) (Entails.trans (sepForall_elim _ cap) ?_)
-  refine sepImp_mono Entails.rfl ?_
-  refine sepImp_mono Entails.rfl ?_
-  refine sepImp_mono Entails.rfl ?_
-  apply sepImp_intro
-  rw [← sepConj_assoc]
-  refine Entails.trans (sepConj_mono_left _ (sepImp_mp _ _)) ?_
-  refine Entails.trans (wpAt_frame R) (wpAt_mono fun pc' => ?_)
-  rw [sepConj_assoc]
-  refine sepConj_mono_right _ ?_
-  rw [sepExists_sepConj_left]
-  refine sepExists_mono fun rb' => ?_
-  simp only [sepConj_assoc]
-  exact Entails.rfl
+    FnSpecAt onExit entry spec ⊢ FnSpecAt onExit entry (spec.frame R) :=
+  fnSpecAtG_frame arm64FnAbiModel spec R
 
 /-- One-line bridge lifting ANY V1 `AbiCallOk` (e.g. from `VerifiedLibraries/*`) into V2 `FnSpecAt`
     via `CallSpec.ofAbiSpec`. When `abi.pre` only inspects `sig.argLocs` and `abi.post` only
@@ -355,48 +361,48 @@ theorem veneerLoaded_fnSpecAt {onExit : ProcessOutcome → Prop} {v tgt : BitVec
      pl.veneerAt atom.id r.offset = some v⌝ -∗
     (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r.target r.addend)))
 
+private abbrev isArm64CallReloc (k : Arm64.Obj.RelocKind) : Prop :=
+  k = .call26 ∨ k = .jump26
+
 instance instSepPersistentAtomVeneersLoaded (atom : CodeAtom) (pl : LinkPlacement) :
-    SepPersistent (AtomVeneersLoaded atom pl) := by
-  unfold AtomVeneersLoaded
-  infer_instance
+    SepPersistent (AtomVeneersLoaded atom pl) :=
+  atomVeneersLoadedG_persistent arm64RelocArch isArm64CallReloc 4 VeneerLoaded atom pl
 
 /-- Zero-ceremony discharge of `AtomVeneersLoaded` from per-relocation `veneerAt = none` facts. -/
 theorem atomVeneersLoaded_of_relocs {atom : CodeAtom} {pl : LinkPlacement}
     (hno : ∀ r ∈ atom.relocs, (r.kind = .call26 ∨ r.kind = .jump26) →
       pl.veneerAt atom.id r.offset = none) :
-    emp ⊢ AtomVeneersLoaded atom pl := by
-  unfold AtomVeneersLoaded
-  rw [← pers_emp]
-  refine pers_mono ?_
-  apply sepForall_intro; intro r
-  apply sepForall_intro; intro v
-  apply sepImp_intro; rw [emp_sepConj]
-  exact pure_elim fun ⟨hmem, hkind, hv⟩ => by rw [hno r hmem hkind] at hv; cases hv
+    emp ⊢ AtomVeneersLoaded atom pl :=
+  atomVeneersLoadedG_of_relocs (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) hno
 
 /-- Zero-ceremony discharge of `AtomVeneersLoaded` for relocation-free atoms (`atom.relocs = []`). -/
 theorem atomVeneersLoaded_of_noRelocs {atom : CodeAtom} {pl : LinkPlacement}
     (hrel : atom.relocs = [] := by decide) :
     emp ⊢ AtomVeneersLoaded atom pl :=
-  atomVeneersLoaded_of_relocs fun _ hmem _ => by rw [hrel] at hmem; cases hmem
+  atomVeneersLoadedG_of_noRelocs (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) hrel
 
 /-- Zero-ceremony discharge of `AtomVeneersLoaded` for atoms whose relocations contain no
     `.call26` or `.jump26` entries (e.g. `.rodata`-only `adrp`/`add` leaf atoms). -/
 theorem atomVeneersLoaded_of_noCallRelocs {atom : CodeAtom} {pl : LinkPlacement}
     (hnoCall : atom.relocs.all (fun r => decide (r.kind ≠ .call26 ∧ r.kind ≠ .jump26)) = true :=
       by decide) :
-    emp ⊢ AtomVeneersLoaded atom pl := by
-  refine atomVeneersLoaded_of_relocs fun r hmem hkind => ?_
-  have h := List.all_eq_true.mp hnoCall r hmem
-  simp only [decide_eq_true_eq] at h
-  rcases hkind with hc | hj
-  · exact (h.1 hc).elim
-  · exact (h.2 hj).elim
+    emp ⊢ AtomVeneersLoaded atom pl :=
+  atomVeneersLoadedG_of_noCallRelocs (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) fun r hmem hkind => by
+      have h := List.all_eq_true.mp hnoCall r hmem
+      simp only [decide_eq_true_eq] at h
+      rcases hkind with hc | hj
+      · exact h.1 hc
+      · exact h.2 hj
 
 /-- Zero-ceremony discharge of `AtomVeneersLoaded` for any non-veneer placement (`veneerAt = none`). -/
 theorem atomVeneersLoaded_of_noVeneers {atom : CodeAtom} {pl : LinkPlacement}
     (hno : ∀ off, pl.veneerAt atom.id off = none) :
     emp ⊢ AtomVeneersLoaded atom pl :=
-  atomVeneersLoaded_of_relocs fun r _ _ => hno r.offset
+  atomVeneersLoadedG_of_noVeneers (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) hno
 
 /-- Extract the aligned `VeneerLoaded` fact for a specific relocation of `atom`. -/
 theorem AtomVeneersLoaded.get {atom : CodeAtom} {pl : LinkPlacement}
@@ -404,14 +410,9 @@ theorem AtomVeneersLoaded.get {atom : CodeAtom} {pl : LinkPlacement}
     (hmem : r ∈ atom.relocs) (hkind : r.kind = .call26 ∨ r.kind = .jump26)
     (hven : pl.veneerAt atom.id r.offset = some v) :
     AtomVeneersLoaded atom pl ⊢
-      (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r.target r.addend)) := by
-  unfold AtomVeneersLoaded
-  refine Entails.trans (pers_elim _) ?_
-  refine Entails.trans (sepForall_elim _ r) ?_
-  refine Entails.trans (sepForall_elim _ v) ?_
-  exact Entails.trans
-    (pure_sepConj_intro_left (And.intro hmem (And.intro hkind hven)) Entails.rfl)
-    (sepImp_mp_symm _ _)
+      (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r.target r.addend)) :=
+  AtomVeneersLoadedG.get (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) hmem hkind hven
 
 /-- Transport `FnSpecAt` across `pl.callTargetAddend` (handles BOTH direct calls and range-extension
     veneers uniformly!). -/
@@ -419,16 +420,10 @@ theorem atomVeneersLoaded_callTargetAddend {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {r : RelocSite} {spec : CallSpec}
     (hmem : r ∈ atom.relocs) (hkind : r.kind = .call26 ∨ r.kind = .jump26) :
     (AtomVeneersLoaded atom pl ∗ FnSpecAt onExit (pl.resolveTarget r.target r.addend) spec) ⊢
-      FnSpecAt onExit (pl.callTargetAddend atom.id r.offset r.target r.addend) spec := by
-  cases hv : pl.veneerAt atom.id r.offset with
-  | none =>
-    simp only [LinkPlacement.callTargetAddend_noVeneer _ _ _ _ _ hv]
-    exact sepConj_elim_right _ _
-  | some v =>
-    simp only [LinkPlacement.callTargetAddend_veneer _ _ _ _ _ _ hv]
-    refine Entails.trans (sepConj_mono_left _ (AtomVeneersLoaded.get hmem hkind hv)) ?_
-    rw [sepConj_assoc]
-    exact veneerLoaded_fnSpecAt
+      FnSpecAt onExit (pl.callTargetAddend atom.id r.offset r.target r.addend) spec :=
+  atomVeneersLoadedG_callTargetAddend (arch := arm64RelocArch) (isCallReloc := isArm64CallReloc)
+    (align := 4) (veneerLoaded := VeneerLoaded) (specAt := fun a => FnSpecAt onExit a spec)
+    hmem hkind (fun _ _ => veneerLoaded_fnSpecAt)
 
 /-- Persistent conjunction of all GOT slots needed by a function. -/
 @[expose] def GotSlotsLoaded (targets : List TargetRef) (pl : LinkPlacement) : SepProp :=
@@ -436,23 +431,25 @@ theorem atomVeneersLoaded_callTargetAddend {onExit : ProcessOutcome → Prop}
   | [] => emp
   | t :: ts => GotSlotFrozen pl t ∗ GotSlotsLoaded ts pl
 
+private theorem gotSlotsLoaded_eq_core (targets : List TargetRef) (pl : LinkPlacement) :
+    GotSlotsLoaded targets pl = GotSlotsLoadedWithG GotSlotFrozen targets pl := by
+  induction targets with
+  | nil => rfl
+  | cons t ts ih =>
+    show GotSlotFrozen pl t ∗ GotSlotsLoaded ts pl =
+      GotSlotFrozen pl t ∗ GotSlotsLoadedWithG GotSlotFrozen ts pl
+    rw [ih]
+
 instance instSepPersistentGotSlotsLoaded (targets : List TargetRef) (pl : LinkPlacement) :
     SepPersistent (GotSlotsLoaded targets pl) := by
-  induction targets with
-  | nil => unfold GotSlotsLoaded; infer_instance
-  | cons t ts ih =>
-    change SepPersistent (GotSlotFrozen pl t ∗ GotSlotsLoaded ts pl)
-    haveI : SepPersistent (GotSlotsLoaded ts pl) := ih
-    infer_instance
+  rw [gotSlotsLoaded_eq_core]
+  exact gotSlotsLoadedWithG_persistent
+    (fun pl t => instSepPersistentGotSlotFrozen pl t) targets pl
 
 theorem GotSlotsLoaded.get {targets : List TargetRef} {pl : LinkPlacement} {t : TargetRef}
     (ht : t ∈ targets) :
     GotSlotsLoaded targets pl ⊢ GotSlotFrozen pl t := by
-  induction targets with
-  | nil => cases ht
-  | cons x xs ih =>
-    cases ht with
-    | head => exact sepConj_elim_left _ _
-    | tail _ hmem => exact Entails.trans (sepConj_elim_right _ _) (ih hmem)
+  rw [gotSlotsLoaded_eq_core]
+  exact GotSlotsLoadedWithG.get ht
 
 end AtomSep.ABI.V2

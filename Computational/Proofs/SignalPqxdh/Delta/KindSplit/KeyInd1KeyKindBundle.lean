@@ -58,7 +58,7 @@ open _root_.SignalPqxdh.Security (stepCostBudget stepCostBudgetSplit primQueryBu
 open _root_.Computational.Proofs.ReductionDsl.AtomicSizeHonest
   (pqAtomicOps_sizeHonest pqAtomicSamplers_sizeHonest)
 open _root_.Proofs.SignalPqxdh.Security.PqxdhDelta (KI1KeyActiveHopG0G3Stmt
-  KI1KeyActiveG3BoundStmt KI1KeyG3BoundStmt
+  KI1KeyActiveG3BoundStmt
   pqxdh_1key_key_ind_active_withδ_of_hops pqxdhKeyIndSecureδ_of_activeFamily)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs
   (pqxdhKeyInd1KeyActiveCostedSims)

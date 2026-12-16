@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Pure.Bytes
+public import AsmCore.Pure.Bytes
 public import ProofLib.Pure.Limbs.Word
 
 /-!
@@ -399,17 +399,17 @@ private theorem toNat_extractLsb'_8 (x : BitVec 64) (s : Nat) :
   unfold BitVec.extractLsb'
   rw [BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
 
-/-- Bridge from 8-byte `Arm64.leBytes64` to `natOfBytesLE`. -/
+/-- Bridge from 8-byte `AsmCore.leBytes64` to `natOfBytesLE`. -/
 theorem natOfBytesLE_leBytes64 (x : BitVec 64) :
-    natOfBytesLE (Arm64.leBytes64 x) = x.toNat := by
+    natOfBytesLE (AsmCore.leBytes64 x) = x.toNat := by
   have hx := x.isLt
-  simp only [natOfBytesLE, Arm64.leBytes64, limbsVal, List.map, toNat_extractLsb'_8]
+  simp only [natOfBytesLE, AsmCore.leBytes64, limbsVal, List.map, toNat_extractLsb'_8]
   omega
 
-/-- Bridge from concatenated 64-bit little-endian limbs (`xs.flatMap Arm64.leBytes64`) to
+/-- Bridge from concatenated 64-bit little-endian limbs (`xs.flatMap AsmCore.leBytes64`) to
 `limbs64Val xs`. -/
 theorem natOfBytesLE_flatMap_leBytes64 (xs : List (BitVec 64)) :
-    natOfBytesLE (xs.flatMap Arm64.leBytes64) = limbs64Val xs := by
+    natOfBytesLE (xs.flatMap AsmCore.leBytes64) = limbs64Val xs := by
   have h256 : 256 ^ 8 = 2 ^ 64 := by
     change (2 ^ 8) ^ 8 = 2 ^ 64; rw [← Nat.pow_mul]
   induction xs with

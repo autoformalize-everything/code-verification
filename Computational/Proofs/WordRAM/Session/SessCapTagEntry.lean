@@ -14,13 +14,10 @@ public import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs  -- proof-set
 import Computational.Proofs.WordRAM.Session.KSerSmall
 
 /-!
-# `mkCapTagEntry` caps (#22)
+# `mkCapTagEntry` caps (`Session/SessCapTagEntry`)
 
-**Not trusted.** Proof-side only.
-
-Generic `PrimW` / `lQ` / `rQ` facts about `SpkSessQuery.mkCapTagEntry` (the per-tag tuple of the
-tight `sessCoinBaseQueryCodeTight` / `sessBasePtPrfQueryCodeTight` codes), plus closed length
-facts for the non-flat `.spqrChainAddEpoch` domain serializer and its codomain.
+**Not trusted.** Proof-side only. Generic `PrimW` / `lQ` / `rQ` facts for `mkCapTagEntry` and
+length bounds for `sessOpTagBits`, `sessDomSer`, and `spqrChainAddEpochDomSer`.
 -/
 
 public section
@@ -28,30 +25,30 @@ public section
 set_option autoImplicit false
 
 open OracleSpec
-open MainSecurity (BitCodec)
-open MainSecurity (natToBits)
-open ReductionDsl (B BV256 Iface Ty U32 U64 atomicSig spqrParamsT spqrPrevEntryT)
+open MainSecurity (BitCodec natToBits)
+open ReductionDsl (B BV256 Iface U32 U64 atomicSig spqrParamsT spqrPrevEntryT)
 open SessionPrim (SessOp curveOpList grpOpList spqrOpList symOpList)
 open Computational.Proofs.ReductionDsl.OpQuery (WireBij)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles (PrimW)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (SmallP)
-open Computational.Proofs.WordRAM.Compile.QueryG (regQ)
-open Computational.Proofs.WordRAM.Compile.Phase (regX)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (sp_pqLenGuardBlk)
-open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.PqQuerySer (primW_codeQueryN sp_nwSerCode)
-open Computational.Proofs.WordRAM.Native.SerI (NSerI nwSerCode_length)
-open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf sLayPtDesCode_length)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (regQ_ge13 sessDomSer sessDomTy sessOpFlat
-  sessOpTagBits sessOpTagBits_eq)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (aSortDesLen flatSerLen
-  prefixedFlatSer_len_eq sLayPtDesLen_eq sLayPtPlainLen sessSmallOp sp_sLayPtDesCode)
-open Computational.Proofs.WordRAM.Session.OuterDFNativeKitSpqr (KSerI kFlatSer kserBase
-  kserListGen kserListInner kserListOuter kserOpt kserPrefixed kserProd navCodeK
-  navStepK spqrChainAddEpochDomSer spqrChainKSer spqrDirKSer spqrEpochLinkKSer)
-open Computational.Proofs.WordRAM.Session.SpkSessQuery (mkCapTagEntry)
 
 namespace Computational.Proofs.WordRAM.Session.SessCapTagEntry
+
+open Compile.CodeSizeCompHoles (PrimW)
+open Compile.CodeSizeCompile (SmallP)
+open Compile.QueryG (regQ)
+open Compile.Phase (regX)
+open Compile.PqQueryCodes (sp_pqLenGuardBlk)
+open Native.PqLay (aEnc)
+open Native.PqQuerySer (sp_nwSerCode)
+open Native.SerI (NSerI nwSerCode_length)
+open Native.SessLayPt (ptBitsOf sLayPtDesCode_length)
+open Native.SessQuerySer (regQ_ge13 sessDomSer sessDomTy sessOpFlat sessOpTagBits
+  sessOpTagBits_eq)
+open Session.Fig8PhaseCodecs (aSortDesLen flatSerLen prefixedFlatSer_len_eq sLayPtDesLen_eq
+  sLayPtPlainLen sessSmallOp sp_sLayPtDesCode)
+open Session.OuterDFNativeKitSpqr (KSerI kFlatSer kserBase kserListGen kserListInner kserListOuter
+  kserOpt kserPrefixed kserProd navCodeK navStepK spqrChainAddEpochDomSer spqrChainKSer
+  spqrDirKSer spqrEpochLinkKSer)
+open Session.SpkSessQuery (mkCapTagEntry)
 
 variable {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
   {ιT : Type} {T : OracleSpec ιT} [BitCodec T.Domain]
@@ -64,7 +61,7 @@ theorem primW_mkCapTagEntry (B : WireBij T J) {w N : ℕ} (hw0 : 0 < w) (hwN : w
     (hS0 : ∀ o, o + S0.len ≤ N → SmallP N (S0.code o)) (hcod : (J.cod g).NoTbl) :
     PrimW N (mkCapTagEntry B w hw0 cap S0 hcod).1 (mkCapTagEntry B w hw0 cap S0 hcod).2.1
       (mkCapTagEntry B w hw0 cap S0 hcod).2.2.1 :=
-  primW_codeQueryN
+  Native.PqQuerySer.primW_codeQueryN
     (fun o ho => ⟨nwSerCode_length _ regX o,
       sp_nwSerCode _ regX o (by omega) hwN ho (hS0 (o + 5) (by omega))⟩)
     (fun _ ho => sp_pqLenGuardBlk hcap ho)
@@ -76,8 +73,7 @@ theorem mkCapTagEntry_lQ (B : WireBij T J) {w : ℕ} (hw0 : 0 < w) {g : J.Tag} (
     (S0 : NSerI w (aEnc ℓ Pt) regQ (J.dom g) []) (hcod : (J.cod g).NoTbl) :
     (mkCapTagEntry B w hw0 cap S0 hcod).2.1 =
       (5 + S0.len + 5) + 5 + (8 + sLayPtPlainLen (J.cod g) + 1) + 12 := by
-  dsimp only [mkCapTagEntry]
-  rw [sLayPtDesLen_eq]
+  dsimp only [mkCapTagEntry]; rw [sLayPtDesLen_eq]
 
 /-- `rQ` of `mkCapTagEntry` is `1`. -/
 theorem mkCapTagEntry_rQ (B : WireBij T J) {w : ℕ} (hw0 : 0 < w) {g : J.Tag} (cap : ℕ)
@@ -87,98 +83,61 @@ theorem mkCapTagEntry_rQ (B : WireBij T J) {w : ℕ} (hw0 : 0 < w) {g : J.Tag} (
 private theorem flatMap_two_length : ∀ bs : List Bool,
     (bs.flatMap fun b => [true, b]).length = 2 * bs.length
   | [] => rfl
-  | _ :: bs => by
-      simp only [List.flatMap_cons, List.cons_append, List.nil_append, List.length_cons,
-        flatMap_two_length bs]
-      omega
+  | _ :: bs => by simp only [List.flatMap_cons, List.cons_append, List.nil_append,
+      List.length_cons, flatMap_two_length bs]; omega
 
 private theorem natToBits_len_le : ∀ k n : ℕ, n < 2 ^ k → (natToBits n).length ≤ k
   | _, 0, _ => by simp [natToBits]
-  | 0, n + 1, h => by omega
+  | 0, _ + 1, h => by omega
   | k + 1, n + 1, h => by
       rw [natToBits, List.length_cons]
-      have hdiv : (n + 1) / 2 < 2 ^ k := by rw [Nat.pow_succ] at h; omega
-      exact Nat.succ_le_succ (natToBits_len_le k ((n + 1) / 2) hdiv)
+      exact Nat.succ_le_succ (natToBits_len_le k ((n + 1) / 2) (by rw [Nat.pow_succ] at h; omega))
 
 private theorem encode_nat_len_le {n k : ℕ} (h : n < 2 ^ k) :
     (BitCodec.encode n).length ≤ 2 * k + 2 := by
   change (((natToBits n).flatMap fun b => [true, b]) ++ [false, false]).length ≤ 2 * k + 2
   rw [List.length_append, flatMap_two_length]
-  have := natToBits_len_le k n h
-  simp only [List.length_cons, List.length_nil]
-  omega
-
-private theorem findIdx_go_le {α : Type} (p : α → Bool) :
-    ∀ (l : List α) (acc : ℕ), List.findIdx.go p l acc ≤ acc + l.length
-  | [], acc => by simp [List.findIdx.go]
-  | _ :: l, acc => by
-      simp only [List.findIdx.go, List.length_cons]
-      split
-      · omega
-      · have := findIdx_go_le p l (acc + 1); omega
+  have := natToBits_len_le k n h; simp only [List.length_cons, List.length_nil]; omega
 
 private theorem idxOf_le_length {α : Type} [BEq α] (a : α) (l : List α) :
     l.idxOf a ≤ l.length := by
-  simpa [List.idxOf, List.findIdx] using findIdx_go_le (· == a) l 0
+  let rec go : ∀ (l : List α) (acc : ℕ), List.findIdx.go (· == a) l acc ≤ acc + l.length
+    | [], acc => by simp [List.findIdx.go]
+    | _ :: l, acc => by
+        simp only [List.findIdx.go, List.length_cons]; split
+        · omega
+        · have := go l (acc + 1); omega
+  simpa [List.idxOf, List.findIdx] using go l 0
 
-/-- Tag-bit length bound (`≤ 76`) for every `sessSmallOp` op (copied from the private
-`Fig8PhaseCodecs.sessOpTagBits_len_le`). -/
+/-- Tag-bit length bound (`≤ 76`) for every `sessSmallOp` op. -/
 theorem sessOpTagBits_len_le_of_small (o : SessOp) (hs : sessSmallOp o = true) :
     (sessOpTagBits o).length ≤ 76 := by
+  have hPair : ∀ {a b : ℕ}, a < 8 → b < 16 →
+      (BitCodec.encode a ++ BitCodec.encode b).length ≤ 76 := fun ha hb => by
+    rw [List.length_append]
+    have := encode_nat_len_le (k := 3) ha; have := encode_nat_len_le (k := 4) hb; omega
   rw [sessOpTagBits_eq]
   rcases o with o | o | o | _ | _ | o | _
-  · have h0 : (BitCodec.encode (0 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
-    have hidx : symOpList.idxOf o + 1 < 2 ^ 4 := by
-      have := idxOf_le_length o symOpList
-      have hL : symOpList.length = 10 := rfl
-      omega
-    have hi : (BitCodec.encode (symOpList.idxOf o + 1)).length ≤ 10 :=
-      encode_nat_len_le (k := 4) hidx
+  · have hIdx := idxOf_le_length o symOpList
+    have hL : symOpList.length = 10 := rfl
     cases o with
     | hmacSha256Op w =>
-        have hw : w.1 < 2 ^ 32 := of_decide_eq_true hs
-        have hz : (BitCodec.encode (0 : Nat)).length ≤ 2 := encode_nat_len_le (k := 0) (by decide)
-        have hwB : (BitCodec.encode (w : Nat)).length ≤ 66 := encode_nat_len_le (k := 32) hw
+        have h0 := encode_nat_len_le (n := 0) (k := 3) (by decide)
+        have hz := encode_nat_len_le (n := 0) (k := 0) (by decide)
+        have hwB : (BitCodec.encode (w : Nat)).length ≤ 66 :=
+          encode_nat_len_le (k := 32) (of_decide_eq_true hs)
         change (BitCodec.encode (0 : Nat) ++
           (BitCodec.encode (0 : Nat) ++ BitCodec.encode (w : Nat))).length ≤ 76
-        rw [List.length_append, List.length_append]
-        omega
-    | _ =>
-        change (BitCodec.encode (0 : Nat) ++ BitCodec.encode (_ + 1)).length ≤ 76
-        rw [List.length_append]
-        omega
-  · have h1 : (BitCodec.encode (1 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
-    have hidx : grpOpList.idxOf o < 2 ^ 4 := by
-      have := idxOf_le_length o grpOpList
-      have hL : grpOpList.length = 8 := rfl
-      omega
-    have hi : (BitCodec.encode (grpOpList.idxOf o)).length ≤ 10 :=
-      encode_nat_len_le (k := 4) hidx
-    change (BitCodec.encode (1 : Nat) ++ BitCodec.encode (grpOpList.idxOf o)).length ≤ 76
-    rw [List.length_append]
-    omega
-  · have h2 : (BitCodec.encode (2 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
-    have hidx : spqrOpList.idxOf o < 2 ^ 4 := by
-      have := idxOf_le_length o spqrOpList
-      have hL : spqrOpList.length = 12 := rfl
-      omega
-    have hi : (BitCodec.encode (spqrOpList.idxOf o)).length ≤ 10 :=
-      encode_nat_len_le (k := 4) hidx
-    change (BitCodec.encode (2 : Nat) ++ BitCodec.encode (spqrOpList.idxOf o)).length ≤ 76
-    rw [List.length_append]
-    omega
+        rw [List.length_append, List.length_append]; omega
+    | _ => exact hPair (by decide) (by omega)
+  · have := idxOf_le_length o grpOpList; have hL : grpOpList.length = 8 := rfl
+    exact hPair (by decide) (by omega)
+  · have := idxOf_le_length o spqrOpList; have hL : spqrOpList.length = 12 := rfl
+    exact hPair (by decide) (by omega)
   · exact (encode_nat_len_le (n := 3) (k := 3) (by decide)).trans (by omega)
   · exact (encode_nat_len_le (n := 4) (k := 3) (by decide)).trans (by omega)
-  · have h5 : (BitCodec.encode (5 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
-    have hidx : curveOpList.idxOf o < 2 ^ 4 := by
-      have := idxOf_le_length o curveOpList
-      have hL : curveOpList.length = 2 := rfl
-      omega
-    have hi : (BitCodec.encode (curveOpList.idxOf o)).length ≤ 10 :=
-      encode_nat_len_le (k := 4) hidx
-    change (BitCodec.encode (5 : Nat) ++ BitCodec.encode (curveOpList.idxOf o)).length ≤ 76
-    rw [List.length_append]
-    omega
+  · have := idxOf_le_length o curveOpList; have hL : curveOpList.length = 2 := rfl
+    exact hPair (by decide) (by omega)
   · exact (encode_nat_len_le (n := 6) (k := 3) (by decide)).trans (by omega)
 
 omit [Zero Pt] in

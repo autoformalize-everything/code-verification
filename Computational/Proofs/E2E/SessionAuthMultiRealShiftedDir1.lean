@@ -10,39 +10,21 @@ limitations under the License.
 module
 
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperFS -- proof-setup: allow-public-import
-public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgeBucketPRNGDefs -- proof-setup: allow-public-import
-public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperBucketFS -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2 -- proof-setup: allow-public-import
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperChallSim -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.Fig8Atomic -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.SessionAuthBridge -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.TopAssembly -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Theorem8.DeliverForgePaperShiftedFS3 -- proof-setup: allow-public-import
-import Computational.Proofs.E2E.SessionAuthLazy
-import Computational.Proofs.E2E.SessionAuthFS
-import Computational.Proofs.E2E.SessionAuthPubToAD
-import Computational.Proofs.E2E.SessionAuthMultiPot
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.PubToAD
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
-import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Out
-import Computational.Proofs.ReductionDsl.SM.RedFS
-import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11Aux
-import Computational.Proofs.E2E.SessionAuthMultiEndBase
-import Computational.Proofs.SignalWireRoundTrip
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.PubToAD
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.ProstCodec.MsgAeadCorrect
-import Computational.Proofs.E2E.SessionAuthMultiRealShiftedDir1Split
-
 public import Computational.Proofs.E2E.SessionAuthMultiRealBase -- proof-setup: allow-public-import
+import Computational.Proofs.E2E.SessionAuthMultiRealPaper
 
 /-!
-# Real Multi-Session Hop-3 Coupling (`localAuthDF* ≤ multiSessRealWinProb`)
+# Real Multi-Session Hop-3 Coupling (`localAuthDFShiftedPaper ≤ multiSessRealWinProb`)
 
-Couples the post-PRNG local games of the Stage-2 `DeliverForgePaper` families
-(`localAuthDFShiftedDir2Paper`, `localAuthDFShiftedPaper`, `AuthL11.localAuthDFPaper`, and
-`localAuthDFPaperBucketRaw`) to the two-mode (`la = false` + `la = true`) real multi-session
-`FSMultiSpec` experiments (`multiSessRealWinProb`).-/
+Thin wrapper delegating `localAuthDFShiftedPaper_le_multiSessRealWinProb` (`B2`) to the
+unified `shift?`-parameterized coupling in `SessionAuthMultiRealPaper`.
+-/
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
@@ -53,35 +35,25 @@ public section
 
 open scoped ENNReal MeasureTheory
 open OracleSpec OracleComp
-open _root_.CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme AEADScheme)
+open _root_.CryptoGames (Party)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun dhScheme)
-open _root_.CryptoGames.Ratchet (rootPRNG)
-open _root_.CryptoGames.SM (authLosingConditionsAvoided)
-open _root_.CryptoGames.SM.Construction (Header
-  redFSAuthDFPaperMulti redFSAuthDFPaperMultiBucket)
-open _root_.CryptoGames.SM.Construction.DeliverForge (AdversaryDF SchemeAdversaryDF
-  MakesAtMostQueriesDF bucketAuthCfg engRunDFPaperBucket
-  hooksLocalBucket initLocalBucket
-  localAuthDFShiftedDir2Paper localAuthDFShiftedPaper)
+open _root_.CryptoGames.SM.Construction.DeliverForge (AdversaryDF
+  MakesAtMostQueriesDF localAuthDFShiftedPaper)
 open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
 open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart dummyKey lFS)
 open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open _root_.CryptoVerification.LibsignalSession.HeadlineV1 (SendMsgsOkDF)
 open Computational.Proofs.ReductionDsl.Fig8Atomic (atomicShortPubB)
-open _root_.CryptoVerification.E2E.Signed.SessionRouter (lazyInit sessLift multiSessSpec)
-open _root_.CryptoVerification.E2E.Signed.SessionFS (fsInit fsImpl)
 open Computational.Proofs.E2E.SessionAuthBridge (multiSessPubToAD)
 open Computational.Proofs.SessionCostedFig8.TopAssembly (multiSessRealWinProb)
-open Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2 (
-  redFSAuthDFShiftedPaperMulti redFSAuthDFShiftedDir2PaperMulti)
+open Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2 (redFSAuthDFShiftedPaperMulti)
 
 @[expose] section LibsignalBridges
 
 variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-
 
 /-- `B2` (`localAuthDFShiftedPaper`) post-PRNG local game bounded by the two-mode
 (`la = false` + `la = true`) `multiSessRealWinProb` of `redFSAuthDFShiftedPaperMulti`. -/
@@ -101,10 +73,9 @@ theorem localAuthDFShiftedPaper_le_multiSessRealWinProb
     𝒟[localAuthDFShiftedPaper (dhScheme Dh) (CryptoGames.Ratchet.rootPRNG C.F encPt)
         (lFS C protoSignalCodec ℓ encT idOf maxForwardJumps) lam Δcka qep l (some (l - 1)) t A] {true} ≤
       multiSessRealWinProb C ℓ encT idOf Adv false +
-        multiSessRealWinProb C ℓ encT idOf Adv true := by
-  exact Computational.Proofs.E2E.SessionAuthMultiRealShiftedDir1Split.localAuthDFShiftedPaper_le_multiSessRealWinProb_split
+        multiSessRealWinProb C ℓ encT idOf Adv true :=
+  localAuthDFShiftedPaper_le_multiSessRealWinProb_impl
     ℓ Pt C Dh hD encPt encT hinj hdum idOf lam hℓ q Δcka qep l t ht3 hl A hq hsh
-
 
 end LibsignalBridges
 

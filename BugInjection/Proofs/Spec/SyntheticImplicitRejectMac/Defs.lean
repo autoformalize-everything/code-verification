@@ -129,20 +129,28 @@ theorem gamma_computeMac_length (S : Sem) (g : Ghost) (mk peerIk myIk wire : DY.
   rw [CompFreshDistinct.gamma_trunc8_eq, List.length_take, CompFreshDistinct.gamma_hmac_length]
   decide
 
-theorem gamma_computeMac_ne_zeros8 (S : Sem) (g : Ghost) (mk peerIk myIk wire : DY.Bytes) :
-    gamma compI0 S g (DY.Libsignal.TripleRatchet.computeMac mk peerIk myIk wire) ≠ zeros8 := by
+theorem gamma_computeMac_ne {badMac : HwBytes}
+    (htag : compTag4 ≠ badMac.take 4)
+    (hrows : ∀ d ∈ CompRI0TermInj.rowDigests, d.take 8 ≠ badMac)
+    (S : Sem) (g : Ghost) (mk peerIk myIk wire : DY.Bytes) :
+    gamma compI0 S g (DY.Libsignal.TripleRatchet.computeMac mk peerIk myIk wire) ≠ badMac := by
   unfold DY.Libsignal.TripleRatchet.computeMac
   rw [CompFreshDistinct.gamma_trunc8_eq]
   intro heq
   rcases CompRI0TermInj.gamma_kdfExtract_tag_or_row (S := S) (g := g)
-      mk (DY.Concat.concat peerIk (DY.Concat.concat myIk wire)) with htag | hrow
+      mk (DY.Concat.concat peerIk (DY.Concat.concat myIk wire)) with htag' | hrow
   · have h4 : ((gamma compI0 S g
         (DY.Libsignal.TripleRatchet.hmac mk
           (DY.Concat.concat peerIk (DY.Concat.concat myIk wire)))).take 8).take 4 =
-        zeros8.take 4 := congrArg (List.take 4) heq
+        badMac.take 4 := congrArg (List.take 4) heq
     rw [List.take_take, show min 4 8 = 4 by decide] at h4
-    exact compTag4_ne_zeros4 (htag.symm.trans h4)
-  · exact rowDigests_take8_ne_zeros8 _ hrow heq
+    exact htag (htag'.symm.trans h4)
+  · exact hrows _ hrow heq
+
+theorem gamma_computeMac_ne_zeros8 (S : Sem) (g : Ghost) (mk peerIk myIk wire : DY.Bytes) :
+    gamma compI0 S g (DY.Libsignal.TripleRatchet.computeMac mk peerIk myIk wire) ≠ zeros8 :=
+  gamma_computeMac_ne (badMac := zeros8) compTag4_ne_zeros4 rowDigests_take8_ne_zeros8
+    S g mk peerIk myIk wire
 
 theorem not_macTagForgeryOrCollision_of_mac_zeros8 {S : Sem} {g : Ghost}
     {known : DY.Bytes → Prop} {salts : List DY.Bytes}
@@ -194,15 +202,45 @@ theorem msg38_ir_innerWireCanonical :
   exact CompRPlantWire.innerWireCanonical_of_check check_msg38IrFast
 
 open Symbolic.Swarm.CREF in
-private theorem not_matchedPrefix_ir_tail_gen {r : Records} {S : Sem} {g : Ghost}
+private theorem not_decVis_prekey_of_allBobDone {r : Records} {S : Sem} {g : Ghost}
+    {tr tr' : ExecTrace} {si mi : Nat} {wrapped : Bool} {wire : HwBytes}
+    {v₀ : VisEntry} {vs : List VisEntry}
+    (hbd : AllBobDone (fun _ => False) tr)
+    (hhead_ne : wire.head? ≠ some DY.Libsignal.TripleRatchet.Refinement.wireWhisperTag)
+    (hv₀ : EventMatchesEntry compI0 r S g (.recv wire) v₀)
+    (hvis : decVis tr tr' si mi wrapped = v₀ :: vs) : False := by
+  have hvk₀ : v₀.kind = .recv := hv₀.1.symm
+  have hv₀_in : v₀ ∈ decVis tr tr' si mi wrapped := by rw [hvis]; exact List.mem_cons_self ..
+  rcases hmsg : tr.getMessageSentAt mi with _ | raw
+  · simp only [decVis, hmsg, Option.map_none, Option.toList_none, List.nil_append,
+      List.mem_append, List.mem_map] at hv₀_in
+    rcases hv₀_in with ⟨_, _, rfl⟩ | hacc_mem
+    · cases hvk₀
+    · rcases hp : receivedPlaintext tr tr' with _ | m_pt <;> simp [hp] at hacc_mem
+      subst hacc_mem; cases hvk₀
+  · unfold decVis at hvis; rw [hmsg] at hvis
+    simp only [Option.map_some, Option.toList_some, List.cons_append, List.cons.injEq] at hvis
+    obtain ⟨rfl, _⟩ := hvis
+    cases wrapped with
+    | false =>
+      obtain ⟨_, _, hw_eq⟩ := hv₀.2; change wire = _ at hw_eq
+      rw [hw_eq] at hhead_ne; exact absurd rfl hhead_ne
+    | true =>
+      obtain ⟨_, _, _, _, ⟨ek, hek_mem, _⟩, _⟩ := hv₀.2
+      exact bobDoneBaseKeys_of_allBobDone hbd ek (mem_bobDoneBaseKeys_of_mem_sessionBaseKeys hek_mem)
+
+open Symbolic.Swarm.CREF in
+theorem not_matchedPrefix_badMac_tail_gen {r : Records} {S : Sem} {g : Ghost}
     {ms : List Move} {b0 b1 rest : List MachineEvent}
-    {bun pt wire : HwBytes} {rs0 : List MachineEvent} {tail1 : List MachineEvent}
+    {bun pt wire badMac : HwBytes} {rs0 : List MachineEvent} {tail1 : List MachineEvent}
+    (hbadMac : ∀ mk peerIk myIk w,
+      gamma compI0 S g (DY.Libsignal.TripleRatchet.computeMac mk peerIk myIk w) ≠ badMac)
     (hb0 : b0 = .recv bun :: rs0) (hrs0 : ∀ e ∈ rs0, eventKind e = .rng)
     (hb1 : b1 = .pt pt :: tail1) (htail1 : ∀ e ∈ tail1, eventKind e = .rng ∨ eventKind e = .send)
     (hhead_ne : wire.head? ≠ some DY.Libsignal.TripleRatchet.Refinement.wireWhisperTag)
     (hq_some : (parsePreKeyWire wire).isSome = true)
     (hmac_z : (parsePreKeyWire wire).map (fun p => p.message.drop (p.message.length - 8)) =
-      some zeros8)
+      some badMac)
     (hrest_ne : ∀ e ∈ rest, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak)
     (hacc : ∃ e ∈ rest, eventKind e = .accept)
     (hnoleak : ∀ e ∈ (b0 ++ b1) ++ (.recv wire :: rest), eventKind e ≠ .leak)
@@ -229,8 +267,7 @@ private theorem not_matchedPrefix_ir_tail_gen {r : Records} {S : Sem} {g : Ghost
   have hms_eq : ms = ms_pre ++ (m :: post) := by simp [hms, ms_pre, List.append_assoc]
   have htr_eq : (runMoves pre (runTraceMoves r ms₁)).1 = runTraceMoves r ms_pre :=
     (CompPrefixInvStruct.runTrace_append r ms₁ pre).symm
-  have hbd_pre : AllBobDone (fun _ => False)
-      (runTraceMoves r ms_pre) :=
+  have hbd_pre : AllBobDone (fun _ => False) (runTraceMoves r ms_pre) :=
     htr_eq ▸ Symbolic.BugInjection.Proofs.Cheval26WeakStateIdx1.BobDone.allBobDone_runMoves_of_movesFrom
       hpre_inv hbd₁
   rw [htr_eq] at hm
@@ -264,69 +301,24 @@ private theorem not_matchedPrefix_ir_tail_gen {r : Records} {S : Sem} {g : Ghost
     have hpm := w.preKeyRecvMatches_of_vis hvis (hvis ▸ hnoleak_m) hv₀
     obtain ⟨p, hp, _, _, hmsg_eq, _⟩ := hpm
     rw [hq] at hp; injection hp with hp_eq; subst hp_eq
-    have hdrop : q.message.drop (q.message.length - 8) = zeros8 := by
+    have hdrop : q.message.drop (q.message.length - 8) = badMac := by
       rw [hq, Option.map_some, Option.some.injEq] at hmac_z; exact hmac_z
     have hlen8 : (gamma compI0 S g w.msg.mac).length = 8 := by
       rw [w.hmac]; exact gamma_computeMac_length S g _ _ _ _
     have hdrop_raw := parseTrSignalMsg_gamma_drop8 (i := compI0) (S := S) (g := g) w.hparse hlen8
     rw [← hmsg_eq, hdrop, w.hmac] at hdrop_raw
-    exact gamma_computeMac_ne_zeros8 S g _ _ _ _ hdrop_raw.symm
+    exact hbadMac _ _ _ _ hdrop_raw.symm
   | decrypt me si mi pq sp wrapped =>
-    let tr' := (Move.decrypt me si mi pq sp wrapped).next tr
-    dsimp only [xpl_ownVis] at hown_vis
-    have hvk₀ : v₀.kind = .recv := hv₀.1.symm
-    have hv₀_in : v₀ ∈ decVis tr tr' si mi wrapped := by rw [hown_vis]; exact List.mem_cons_self ..
-    rcases hmsg : tr.getMessageSentAt mi with _ | raw
-    · simp only [decVis, hmsg, Option.map_none, Option.toList_none, List.nil_append,
-        List.mem_append, List.mem_map] at hv₀_in
-      rcases hv₀_in with ⟨_, _, rfl⟩ | hacc_mem
-      · cases hvk₀
-      · rcases hp : receivedPlaintext tr tr' with _ | m_pt <;> simp [hp] at hacc_mem
-        subst hacc_mem; cases hvk₀
-    · unfold decVis at hown_vis; rw [hmsg] at hown_vis
-      simp only [Option.map_some, Option.toList_some, List.cons_append, List.cons.injEq] at hown_vis
-      obtain ⟨rfl, _⟩ := hown_vis
-      cases wrapped with
-      | false =>
-        obtain ⟨_, _, hw_eq⟩ := hv₀.2; change wire = _ at hw_eq
-        rw [hw_eq] at hhead_ne; exact absurd rfl hhead_ne
-      | true =>
-        obtain ⟨_, _, _, _, ⟨ek, hek_mem, _⟩, _⟩ := hv₀.2
-        exact bobDoneBaseKeys_of_allBobDone hbd_pre ek
-          (mem_bobDoneBaseKeys_of_mem_sessionBaseKeys hek_mem)
+    exact not_decVis_prekey_of_allBobDone hbd_pre hhead_ne hv₀ hown_vis
   | decryptSkipped me si mi k pq sp wrapped =>
-    let tr' := (Move.decryptSkipped me si mi k pq sp wrapped).next tr
-    dsimp only [xpl_ownVis] at hown_vis
-    have hvk₀ : v₀.kind = .recv := hv₀.1.symm
-    have hv₀_in : v₀ ∈ decVis tr tr' si mi wrapped := by rw [hown_vis]; exact List.mem_cons_self ..
-    rcases hmsg : tr.getMessageSentAt mi with _ | raw
-    · simp only [decVis, hmsg, Option.map_none, Option.toList_none, List.nil_append,
-        List.mem_append, List.mem_map] at hv₀_in
-      rcases hv₀_in with ⟨_, _, rfl⟩ | hacc_mem
-      · cases hvk₀
-      · rcases hp : receivedPlaintext tr tr' with _ | m_pt <;> simp [hp] at hacc_mem
-        subst hacc_mem; cases hvk₀
-    · unfold decVis at hown_vis; rw [hmsg] at hown_vis
-      simp only [Option.map_some, Option.toList_some, List.cons_append, List.cons.injEq] at hown_vis
-      obtain ⟨rfl, _⟩ := hown_vis
-      cases wrapped with
-      | false =>
-        obtain ⟨_, _, hw_eq⟩ := hv₀.2; change wire = _ at hw_eq
-        rw [hw_eq] at hhead_ne; exact absurd rfl hhead_ne
-      | true =>
-        obtain ⟨_, _, _, _, ⟨ek, hek_mem, _⟩, _⟩ := hv₀.2
-        exact bobDoneBaseKeys_of_allBobDone hbd_pre ek
-          (mem_bobDoneBaseKeys_of_mem_sessionBaseKeys hek_mem)
+    exact not_decVis_prekey_of_allBobDone hbd_pre hhead_ne hv₀ hown_vis
   | aliceStart =>
-    rcases xpl_aliceVis_kind (List.mem_of_mem_take hown_acc) with h | h <;> (rw [hv_acc_kind] at h; cases h)
+    rcases xpl_aliceVis_kind (List.mem_of_mem_take hown_acc) with h | h <;>
+      (rw [hv_acc_kind] at h; cases h)
   | reject =>
     simp only [xpl_ownVis, List.mem_cons, List.mem_map] at hown_acc
     rcases hown_acc with rfl | ⟨_, _, rfl⟩ <;> cases hv_acc_kind
-  | encrypt =>
-    rcases xpl_encVis_kind hown_acc with h | h | ⟨_, h⟩ <;> (rw [hv_acc_kind] at h; cases h)
-  | encryptAbort =>
-    rcases xpl_encVis_kind hown_acc with h | h | ⟨_, h⟩ <;> (rw [hv_acc_kind] at h; cases h)
-  | encryptFail =>
+  | encrypt | encryptAbort | encryptFail =>
     rcases xpl_encVis_kind hown_acc with h | h | ⟨_, h⟩ <;> (rw [hv_acc_kind] at h; cases h)
   | _ => simp [xpl_ownVis] at hown_acc
 
@@ -342,6 +334,7 @@ theorem not_matchedPrefix_ir_tail {r : Records} {S : Sem} {g : Ghost}
       ((b0 ++ b1) ++ (.recv msg38_ir :: rest))) : False :=
   let _ := sw
   let ⟨hhead_ne, hq_some, hmac_z, _⟩ := msg38_ir_props
-  not_matchedPrefix_ir_tail_gen hb0 hrs0 hb1 htail1 hhead_ne hq_some hmac_z hrest_ne hacc hnoleak hmp
+  not_matchedPrefix_badMac_tail_gen (gamma_computeMac_ne_zeros8 S g)
+    hb0 hrs0 hb1 htail1 hhead_ne hq_some hmac_z hrest_ne hacc hnoleak hmp
 
 end Symbolic.BugInjection.Proofs.SyntheticImplicitRejectMac.Defs

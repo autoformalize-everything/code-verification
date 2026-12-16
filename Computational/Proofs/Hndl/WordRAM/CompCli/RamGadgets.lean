@@ -168,7 +168,7 @@ private theorem natToBits_length_le_add (n off : ℕ) (hoff : off < 128) :
   have hPow : ∀ m, m < 2 ^ (natToBits m).length := by
     intro m
     induction m using Nat.strong_induction_on with
-    | h m ih =>
+    | ind m ih =>
         cases m with
         | zero => simp [natToBits]
         | succ m' =>
@@ -250,7 +250,7 @@ theorem advQuerySitesAux_append {r : ℕ} :
       have ih := advQuerySitesAux_append (pc + 1) rest q
       have hlen : pc + 1 + rest.length = pc + (i :: rest).length := by simp; omega
       rw [hlen] at ih
-      cases i <;> (simp [advQuerySitesAux, ih]; try omega)
+      cases i <;> simp [advQuerySitesAux, ih]; omega
 
 theorem advHaltSitesAux_append {r : ℕ} :
     ∀ (pc : ℕ) (p q : RAMProgram r),
@@ -261,7 +261,7 @@ theorem advHaltSitesAux_append {r : ℕ} :
       have ih := advHaltSitesAux_append (pc + 1) rest q
       have hlen : pc + 1 + rest.length = pc + (i :: rest).length := by simp; omega
       rw [hlen] at ih
-      cases i <;> (simp [advHaltSitesAux, ih]; try omega)
+      cases i <;> simp [advHaltSitesAux, ih]; omega
 
 theorem advQuerySitesAux_len_shift {r : ℕ} :
     ∀ (pc₁ pc₂ : ℕ) (p : RAMProgram r),
@@ -397,7 +397,7 @@ theorem prepend_dropLast_append_relocPhaseBitsTight_le {r : ℕ} (hr : r ≤ 248
       have hMono : ∀ a b, a ≤ b → (natToBits a).length ≤ (natToBits b).length := by
         intro a
         induction a using Nat.strong_induction_on with
-        | h a ih =>
+        | ind a ih =>
             intro b hab
             cases a with
             | zero => simp [natToBits]
@@ -1352,7 +1352,7 @@ theorem natEncode_data_bit (i : ℕ) (tail : List Bool) :
 
 theorem bitsToNat_natToBits (i : ℕ) : bitsToNat (natToBits i) = i := by
   induction i using Nat.strong_induction_on with
-  | h i ih =>
+  | ind i ih =>
       cases i with
       | zero => simp [natToBits, bitsToNat]
       | succ m =>
@@ -1398,7 +1398,7 @@ theorem bitsToNat_take_succ (xs : List Bool) {k : ℕ} (hk : k < xs.length) :
 theorem two_pow_pred_le_of_natToBits_len (i : ℕ) (hPos : 0 < (natToBits i).length) :
     2 ^ ((natToBits i).length - 1) ≤ i := by
   induction i using Nat.strong_induction_on with
-  | h i ih =>
+  | ind i ih =>
       cases i with
       | zero => simp [natToBits] at hPos
       | succ m =>

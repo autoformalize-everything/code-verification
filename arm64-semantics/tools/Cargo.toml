@@ -3,14 +3,16 @@ resolver = "3"
 members = [
     "arm64-decompile",
     "bv-smt",
+    "elf2lean",
     "isa-oracle",
     "proc-snapshot",
     "run-trusted-tests",
-    "rust-obj2lean",
     "sail-aarch64",
     "snapshot-link",
     "tcb-map",
     "unicorn-aarch64",
+    "vdec/vdec-core",
+    "vdec/vdec-arm64",
 ]
 exclude = ["dev"]
 

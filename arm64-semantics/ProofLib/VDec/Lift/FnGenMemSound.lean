@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnSimdSound
-import ProofLib.VDec.Lift.LeafAluSound
+import ProofLib.Sep.Tactics
 
 /-!
 # Function-Level General Memory Load/Store Soundness (`VDec.Lift.FnGenMemSound`)

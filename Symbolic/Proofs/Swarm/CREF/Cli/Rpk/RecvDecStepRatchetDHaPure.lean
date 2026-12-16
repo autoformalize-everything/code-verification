@@ -9,18 +9,25 @@ limitations under the License.
 
 module
 
-public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public-import
-public import Symbolic.Proofs.RngG.R3ModelInv -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.R3ChainsWFPresPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.PinCoinsPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Hooks2.BridgeXPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPureA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.RngG.R3ModelInv -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptRecRelPure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.RecvPrekeyNew.AcceptExplainLeafA -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.AcceptNewRecTieSeedEqPure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.SessionPrimsPure -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaReach -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.TR.RecvDec -- proof-setup: allow-public-import
+import DyLeanLemmas.DY.Actions.ProtocolEvent
+import Init.Data.String.Defs
+import LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey
+import Symbolic.Proofs.Refinement.LemmasPure
+import Symbolic.Proofs.Refinement.X25519Covered
 import Symbolic.Proofs.RngG.R3SetRecv
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.DecCryptoAPure
 import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepCommonPure
-import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvDecStepRatchetDHaPureA
 import Symbolic.Proofs.Swarm.CREF.Prelude
-import Symbolic.Proofs.Swarm.CREF.TROpen
+import Symbolic.Proofs.Swarm.CREF.TR.FreshSigmaHead
+import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 
 /-!
@@ -39,8 +46,361 @@ set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedSectionVars false
-
 cref_hide_foreign_instances
+
+namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
+open Symbolic.Swarm.CREF.TR hiding
+  runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc
+
+open CryptoGames.CBC (AesKey Block)
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.Ratchet (clampScalar rootKdf rootSalt)
+open DY.Libsignal.Refinement (torsionShift x25519PublicKeySymbol x25519AgreementSymbol
+  sha256CompressFunction ExternCryptoLawsHold)
+
+cref_open
+cref_open_tr
+
+open DY DY.Comparse DY.Literal DY.DiffieHellman DY.Libsignal DY.Libsignal.TripleRatchet
+open DY.Libsignal.HwEvents DY.Libsignal.Rust
+open CryptoGames CryptoGames.HMAC CryptoGames.HKDF
+  CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
+open CryptoVerification CryptoVerification.LibsignalTripleRatchet
+  CryptoVerification.LibsignalProtoCodec
+open CryptoVerification.E2E CryptoVerification.E2E.Record
+open CryptoVerification.SessionModel.AdvanceAndFrame
+open CryptoProofLib.Refinement (ExternInterpretation)
+open Proofs.libsignal.RngG Proofs.libsignal.Hooks2
+open Symbolic.Swarm.CREF.CliPure.RpkCli (pinCoins)
+open Swarm.Phase0WholeFunctionBridge (sessionToRecordRec sessionToSessionRec senderChainToChainRec)
+open Proofs.libsignal.RngG.R3 Proofs.libsignal.RngG.CliPure.R3
+open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure.TR
+open Proofs.libsignal.RngG.CliPure.DecCrypto (clampScalar_idem clampScalar_toList_eq_clamp
+  clampScalar_toList_eq_clamp_toList rootCreateChain_of_rel_lowOrder hkdf_64_whisperRatchet)
+open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure.TR
+open Symbolic.Swarm.CREF.TR.RecvDec (trDhRatchetState)
+open Symbolic.Swarm.CREF.TR.FreshSigma
+
+section GammaAndStateRelHelpers
+
+variable (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+
+theorem gamma_randTerm32 (ts : Nat) :
+    gamma interpretation S g (randTerm ts 32) = g.σ ts 32 :=
+  Symbolic.Swarm.CREF.TR.gamma_rand interpretation S g ts 32
+
+theorem gamma_literalToBytes_tr (b : ByteArray) :
+    gamma interpretation S g (DY.Literal.literalToBytes b) = ofByteArray b :=
+  Symbolic.Swarm.CREF.TR.gamma_lit interpretation S g b
+
+private theorem gamma_lit_whisperRatchet_tr :
+    gamma interpretation S g (DY.Libsignal.TripleRatchet.lit "WhisperRatchet") =
+      Ratchet.whisperRatchetInfo := by
+  unfold DY.Libsignal.TripleRatchet.lit
+  rw [gamma_literalToBytes_tr, String.toUTF8_eq_toByteArray,
+      ← String.ofList_toList (s := "WhisperRatchet"), String.toByteArray_ofList]
+  decide
+
+theorem agreement_gamma_x25519Key_tr (hEquations : ExternCryptoLawsHold interpretation)
+    (a : HwBytes) (pk : DY.Bytes) :
+    interpretation x25519AgreementSymbol
+        [a, gamma interpretation S g (DY.X25519.normalizeX25519Key pk)] =
+      interpretation x25519AgreementSymbol [a, gamma interpretation S g pk] := by
+  unfold DY.X25519.normalizeX25519Key
+  split
+  · rename_i x h; have hv := DY.Bytes.pack_view? DY.X25519.Variant.SubF pk
+    simp only [h] at hv
+    have hgam : gamma interpretation S g x.pack =
+        DY.Libsignal.Refinement.variantBytes
+          (torsionShift interpretation (gamma interpretation S g x.key) x.torsion) x.variation := by
+      unfold gamma gamma'
+      rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]; rfl
+    rw [← hv, hgam]
+    by_cases hl : (gamma interpretation S g x.key).length = 32
+    · have htl : (torsionShift interpretation (gamma interpretation S g x.key) x.torsion).length =
+          32 := by
+        unfold torsionShift
+        split
+        · exact hl
+        · split
+          · split
+            · rename_i q _ hq; omega
+            · exact hl
+          · exact hl
+      have hs := DY.Libsignal.Refinement.variantBytes_spec _ htl x.variation
+      rw [← hEquations.x25519_agreement_torsion_invariant a (gamma interpretation S g x.key) x.torsion]
+      exact hEquations.x25519_agreement_reads_u_coordinate a _ _ htl hs.1 hs.2.symm
+    · have hts : torsionShift interpretation (gamma interpretation S g x.key) x.torsion =
+          gamma interpretation S g x.key := by unfold torsionShift; simp [hl]
+      rw [hts]; unfold DY.Libsignal.Refinement.variantBytes; simp only [hl, ↓reduceIte]
+  · rfl
+
+theorem length_gamma_createChain_snd_tr (rk pk sk : DY.Bytes) :
+    (gamma interpretation S g (createChain rk pk sk).2).length = 32 :=
+  length_gamma_hmac_tr interpretation S g _ _
+
+end GammaAndStateRelHelpers
+
+theorem findReceiverChainKey_none_of_map_erase_tr
+    {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
+    {r : RatchetState} {st : TRState} {their : PublicKey}
+    (hMap : r.receiverChains.map eraseRecvChain = st.recv.map (modelRecvChainOfTr interpretation S g))
+    (hNone : r.findReceiverChainKey their = .ok none) {pk : DY.Bytes}
+    (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩) :
+    (∀ rc ∈ r.receiverChains, rc.senderRatchetKey ≠ their) ∧ findRecvChain st.recv pk = none := by
+  have hci := findReceiverChainKey_ok_none r their hNone
+  have hNoRc : ∀ rc ∈ r.receiverChains, rc.senderRatchetKey ≠ their := by
+    intro rc hMem hEq; unfold RatchetState.findReceiverChainIndex at hci
+    have hFalse := List.findIdx?_eq_none_iff.mp hci rc hMem; simp [hEq] at hFalse
+  refine ⟨hNoRc, ?_⟩
+  unfold findRecvChain; rw [List.find?_eq_none]; intro c hc; simp only [beq_iff_eq]; intro hRkEq
+  have hMemModel := List.mem_map_of_mem (f := modelRecvChainOfTr interpretation S g) hc
+  rw [← hMap] at hMemModel; rcases List.mem_map.mp hMemModel with ⟨rc, hrcMem, hrcErase⟩
+  have hSrk : rc.senderRatchetKey = ⟨vec32 (gamma interpretation S g c.ratchetKey)⟩ := by
+    simpa [modelRecvChainOfTr] using congrArg ReceiverChain.senderRatchetKey hrcErase
+  exact hNoRc rc hrcMem (by rw [hSrk, hRkEq, hTheir])
+
+theorem setRecvChain_append_singleton_of_forall_ne_tr (ys : List RecvChain) (c c' : RecvChain)
+    (hNo : ∀ y ∈ ys, y.ratchetKey ≠ c'.ratchetKey) (hEq : c.ratchetKey = c'.ratchetKey) :
+    setRecvChain (ys ++ [c]) c' = ys ++ [c'] := by
+  unfold setRecvChain; rw [List.map_append, List.map_singleton]
+  simp only [hEq, beq_self_eq_true, ↓reduceIte]
+  exact congrArg (· ++ [c']) (map_ite_ratchetKey_eq_self_tr hNo)
+
+private theorem rootCreateChain_of_rel_not_lowOrder_raw_tr
+    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+    (hEq : ExternCryptoLawsHold interpretation)
+    (E D : AesKey → Block → Block := fun _ b => b)
+    (rk : CryptoGames.Ratchet.RootKey) (their : PublicKey) (our : PrivateKey)
+    (rkSym theirPk ourSk : DY.Bytes)
+    (hrk : keyToBytes32 rk = gamma interpretation S g rkSym)
+    (htheir : their.bytes.toList = gamma interpretation S g theirPk)
+    (hour : (clampScalar our.bytes).toList = clamp (gamma interpretation S g ourSk))
+    (hnot_zero : ((cryptoOf' interpretation E D).X (clampScalar our.bytes)
+      their.bytes).toList ≠ List.replicate 32 0#8) :
+    let C := cryptoOf' interpretation E D
+    let (rkSym', ckSym') := DY.Libsignal.TripleRatchet.createChain rkSym theirPk ourSk
+    rootCreateChain C rk their our = .ok (bytesToKey32 (gamma interpretation S g rkSym'),
+           ⟨bytesToKey32 (gamma interpretation S g ckSym'), 0⟩) ∧
+    keyToBytes32 (bytesToKey32 (gamma interpretation S g rkSym')) =
+      gamma interpretation S g rkSym' ∧
+    keyToBytes32 (bytesToKey32 (gamma interpretation S g ckSym')) =
+      gamma interpretation S g ckSym' ∧
+    (gamma interpretation S g rkSym').length = 32 ∧
+    (gamma interpretation S g ckSym').length = 32 := by
+  intro C; dsimp only [DY.Libsignal.TripleRatchet.createChain, DY.X25519.agree]
+  have hdh : ((cryptoOf' interpretation E D).X (clampScalar our.bytes) their.bytes).toList =
+      gamma interpretation S g
+        (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk) ourSk) := by
+    have hlen := hEq.x25519_agreement_length (clampScalar our.bytes).toList their.bytes.toList
+    dsimp only [cryptoOf']
+    rw [Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hlen, hour, htheir,
+      Symbolic.Swarm.CREF.TR.gamma_dh interpretation hEq S g,
+      agreement_gamma_x25519Key_tr interpretation S g hEq]
+  let F := sha256CompressFunction interpretation
+  let ikm := ((cryptoOf' interpretation E D).X (clampScalar our.bytes) their.bytes).toList
+  let dhSym := DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk) ourSk
+  obtain ⟨_, htake1, htake2⟩ := hkdf_64_whisperRatchet F (rootSalt rk) ikm
+  have hprk : hkdfExtract F (rootSalt rk) ikm =
+      gamma interpretation S g (DY.Libsignal.TripleRatchet.hmac rkSym dhSym) := by
+    rw [gamma_hmac_tr, ← hrk, ← hdh]; rfl
+  have ht1 : HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+      ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) =
+      gamma interpretation S g (kdfRk rkSym dhSym).1 := by
+    dsimp only [kdfRk, hkdfBlock1]
+    rw [gamma_hmac_tr, Symbolic.Swarm.CREF.TR.gamma_concat, gamma_lit_whisperRatchet_tr,
+        gamma_litByte_tr, ← hprk]; rfl
+  have ht2 : HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+      (HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+          ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) ++
+        CryptoGames.Ratchet.whisperRatchetInfo ++ [2#8]) =
+      gamma interpretation S g (kdfRk rkSym dhSym).2 := by
+    dsimp only [kdfRk, hkdfBlock2]
+    rw [gamma_hmac_tr, Symbolic.Swarm.CREF.TR.gamma_concat, Symbolic.Swarm.CREF.TR.gamma_concat,
+        gamma_lit_whisperRatchet_tr, gamma_litByte_tr, ← hprk]
+    change HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+        (HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+            ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) ++
+          CryptoGames.Ratchet.whisperRatchetInfo ++ [2#8]) =
+      HMAC.hmacWith F (hkdfExtract F (rootSalt rk) ikm)
+        (gamma interpretation S g (kdfRk rkSym dhSym).1 ++
+          (CryptoGames.Ratchet.whisperRatchetInfo ++ [2#8]))
+    rw [← ht1, List.append_assoc]
+  have hlen1 : (gamma interpretation S g (kdfRk rkSym dhSym).1).length = 32 :=
+    length_gamma_hmac_tr interpretation S g _ _
+  have hlen2 : (gamma interpretation S g (kdfRk rkSym dhSym).2).length = 32 :=
+    length_gamma_hmac_tr interpretation S g _ _
+  refine ⟨?_, keyToBytes32_bytesToKey32_tr _ hlen1, keyToBytes32_bytesToKey32_tr _ hlen2,
+    hlen1, hlen2⟩
+  unfold rootCreateChain CryptoGames.Ratchet.createChain; dsimp only [C]
+  simp only [hnot_zero, ↓reduceIte, Proofs.libsignal.Hooks2.cryptoOf'_F]
+  show Except.ok ((rootKdf F rk ikm).1, ChainKey.mk (rootKdf F rk ikm).2 0) = _
+  dsimp only [rootKdf]; rw [htake1, htake2, ht2, ht1]
+
+theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
+    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+    (hEquations : ExternCryptoLawsHold interpretation)
+    (E D : AesKey → Block → Block := fun _ b => b)
+    {st : TRState} {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
+    (hrel : StateRel interpretation S g st (sessionToRecordRec s))
+    (hRkLen : (gamma interpretation S g st.rk).length = 32)
+    (hDhsLen : (gamma interpretation S g st.dhs).length = 32)
+    (hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32)
+    {their : PublicKey} {pk : DY.Bytes} (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩)
+    (hPkLen : (gamma interpretation S g pk).length = 32)
+    {rngIdx : Nat} {rngBytes : List (BitVec 8)}
+    (hRng : g.σ rngIdx 32 = rngBytes) (hRngLen : rngBytes.length = 32)
+    {ck_r : ChainKey} {r1 : RatchetState} (hStep : Mut.exec
+        (RatchetState.dhRatchetStep (cryptoOf' interpretation E D) their (pinCoins (some rngBytes)))
+        (ratchetStateOf s.state) = (.ok ck_r, r1)) :
+    let (st1, c) := trDhRatchetState st pk rngIdx
+    let sk' := clampScalar (vec32 (gamma interpretation S g st1.dhs))
+    ck_r = ⟨bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ ∧
+    (gamma interpretation S g c.chainKey).length = 32 ∧
+    (gamma interpretation S g st1.rk).length = 32 ∧
+    (gamma interpretation S g st1.cks).length = 32 ∧
+    r1.rootKey = bytesToKey32 (gamma interpretation S g st1.rk) ∧
+    keyToBytes32 r1.rootKey = gamma interpretation S g st1.rk ∧
+    r1.previousCounter = st1.pn.toBitVec ∧
+    r1.senderChain = some ⟨⟨⟨vec32 ((interpretation x25519PublicKeySymbol [sk'.toList]).getD [])⟩,
+        ⟨sk'⟩⟩, ⟨bytesToKey32 (gamma interpretation S g st1.cks), st1.ns.toBitVec⟩⟩ ∧
+    r1.senderChain.map senderChainToChainRec =
+      (sessionOf interpretation (gamma interpretation S g) st1).senderChain ∧
+    r1.receiverChains =
+      RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) ∧
+    r1.receiverChains.length = st1.recv.length ∧
+    r1.receiverChains[r1.receiverChains.length - 1]? =
+      some (modelRecvChainOfTr interpretation S g c) ∧
+    (∀ i < r1.receiverChains.length - 1, r1.receiverChains[i]? =
+        s.state.receiverChains[(s.state.receiverChains.length + 1 -
+          CryptoGames.LibsignalSession.maxReceiverChains) + i]?) ∧
+    r1.receiverChains.map eraseRecvChain = st1.recv.map (modelRecvChainOfTr interpretation S g) := by
+  let p := trDhRatchetState st pk rngIdx
+  let sk' := clampScalar (vec32 (gamma interpretation S g p.1.dhs))
+  let dhsSym := randTerm rngIdx 32
+  have hGammaDhs : gamma interpretation S g dhsSym = rngBytes := by rw [gamma_randTerm32, hRng]
+  have hDhsSymLen : (gamma interpretation S g dhsSym).length = 32 := by rw [hGammaDhs, hRngLen]
+  have hCoins : keyToBytes32 (pinCoins (some rngBytes)) = gamma interpretation S g dhsSym := by
+    unfold pinCoins Symbolic.Swarm.CREF.CliPure.RpkCli.pureCoinsOf; dsimp only
+    rw [List.take_append_of_le_length (Nat.le_of_eq hRngLen.symm),
+        List.take_of_length_le (Nat.le_of_eq hRngLen), hGammaDhs]
+    exact keyToBytes32_bytesToKey32_tr rngBytes hRngLen
+  have hTheirList : their.bytes.toList = gamma interpretation S g pk := by
+    rw [hTheir]; exact vec32_toList_of_length_eq_tr hPkLen
+  let C := cryptoOf' interpretation E D
+  let r0 : RatchetState := ratchetStateOf s.state
+  obtain ⟨sc, newRootKey, finalRootKey, senderChainKey, hsc, hrc1, hrc2, hr1⟩ :=
+    dhRatchetStep_ok_inv hStep
+  have heq := (stateRel_sessionToRecordRec_iff_tr interpretation S g st s).mp hrel
+  have hMap0 := recvMap_of_stateRel_tr interpretation S g hrel hCkLens
+  have hRoot0 : keyToBytes32 r0.rootKey = gamma interpretation S g st.rk :=
+    congrArg SessionRec.rootKey heq
+  have hScRec := congrArg SessionRec.senderChain heq
+  dsimp only [eraseSkipped, eraseUnmodelled, sessionToSessionRec, sessionOf] at hScRec
+  rw [show s.state.senderChain = some sc from hsc] at hScRec
+  dsimp only [Option.map_some, senderChainToChainRec] at hScRec
+  injection hScRec with hcr
+  have hScIdx : sc.chainKey.index = st.ns.toBitVec := by
+    have hck := congrArg ChainRec.chainKey hcr
+    dsimp only at hck; injection hck with hpair; exact congrArg Prod.fst hpair
+  have hOur1 : (clampScalar sc.ratchetKey.privateKey.bytes).toList =
+      clamp (gamma interpretation S g st.dhs) := by
+    have hPrivList : sc.ratchetKey.privateKey.bytes.toList = clamp (gamma interpretation S g st.dhs) :=
+      congrArg ChainRec.senderRatchetKeyPrivate hcr
+    rw [clampScalar_toList_eq_clamp_toList, hPrivList]
+    exact DY.Libsignal.TripleRatchet.Refinement.clamp_clamp _
+  have hNotZero1 : (C.X (clampScalar sc.ratchetKey.privateKey.bytes) their.bytes).toList ≠
+      List.replicate 32 0#8 := fun hZero => by
+    have hErr := rootCreateChain_of_rel_lowOrder interpretation E D
+      r0.rootKey their sc.ratchetKey.privateKey hZero
+    rw [hrc1] at hErr; cases hErr
+  obtain ⟨hrc1_ok, hNewRkBytes, _, _, hCkrLen⟩ :=
+    rootCreateChain_of_rel_not_lowOrder_raw_tr interpretation S g hEquations E D r0.rootKey their
+      sc.ratchetKey.privateKey st.rk pk st.dhs hRoot0 hTheirList hOur1 hNotZero1
+  rw [hrc1] at hrc1_ok; injection hrc1_ok with hPair1; injection hPair1 with hNewRk hCk
+  rw [← hNewRk] at hNewRkBytes
+  have hkv : CryptoGames.Ratchet.keyToBytesVec32 (pinCoins (some rngBytes)) =
+      vec32 (gamma interpretation S g dhsSym) := by
+    apply Subtype.ext
+    change keyToBytes32 (pinCoins (some rngBytes)) = (vec32 (gamma interpretation S g dhsSym)).toList
+    rw [hCoins, vec32_toList_of_length_eq_tr hDhsSymLen]
+  have hNewSkEq : KeyPair.generate C (pinCoins (some rngBytes)) =
+      ⟨⟨vec32 ((interpretation x25519PublicKeySymbol [sk'.toList]).getD [])⟩, ⟨sk'⟩⟩ := by
+    dsimp only [KeyPair.generate, C, cryptoOf', sk', p, trDhRatchetState, dhsSym]; rw [hkv]
+  have hOur2 : (clampScalar (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes).toList =
+      clamp (gamma interpretation S g dhsSym) := by
+    rw [hNewSkEq]; dsimp only [sk', p, trDhRatchetState, dhsSym]
+    rw [clampScalar_idem]; exact clampScalar_toList_eq_clamp _ hDhsSymLen
+  have hNotZero2 : (C.X (clampScalar (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes)
+      their.bytes).toList ≠ List.replicate 32 0#8 := fun hZero => by
+    have hErr := rootCreateChain_of_rel_lowOrder interpretation E D
+      newRootKey their (KeyPair.generate C (pinCoins (some rngBytes))).privateKey hZero
+    rw [hrc2] at hErr; cases hErr
+  obtain ⟨hrc2_ok, hFinalRkBytes, hSenderCkBytes, hFinalRkLen, hSenderCkLen⟩ :=
+    rootCreateChain_of_rel_not_lowOrder_raw_tr interpretation S g hEquations E D
+      newRootKey their (KeyPair.generate C (pinCoins (some rngBytes))).privateKey
+      (createChain st.rk pk st.dhs).1 pk dhsSym hNewRkBytes hTheirList hOur2 hNotZero2
+  rw [hrc2] at hrc2_ok; injection hrc2_ok with hPair2; injection hPair2 with hFinalRk hSenderCk
+  subst hFinalRk hSenderCk
+  have hSk'Eq : sk'.toList = clamp (gamma interpretation S g p.1.dhs) :=
+    clampScalar_toList_eq_clamp (gamma interpretation S g dhsSym) hDhsSymLen
+  have hNewRcEq : ReceiverChain.mk their
+      (some ⟨bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩) [] =
+      modelRecvChainOfTr interpretation S g p.2 := by
+    unfold modelRecvChainOfTr; dsimp only [p, trDhRatchetState]; rw [hTheir]; rfl
+  have hLenRcEq : s.state.receiverChains.length = st.recv.length := by
+    simpa only [List.length_map] using congrArg List.length hMap0
+  let dropCount := (s.state.receiverChains.length + 1) -
+    CryptoGames.LibsignalSession.maxReceiverChains
+  let rcs1 := (s.state.receiverChains ++ [modelRecvChainOfTr interpretation S g p.2]).drop dropCount
+  have hDropCountEq : dropCount =
+      (st.recv.length + 1) - DY.Libsignal.TripleRatchet.maxReceiverChains := by
+    dsimp only [dropCount]; rw [hLenRcEq]; rfl
+  have hRcs1Map : rcs1.map eraseRecvChain = p.1.recv.map (modelRecvChainOfTr interpretation S g) := by
+    dsimp only [rcs1, p, trDhRatchetState]
+    rw [hDropCountEq, List.map_drop, List.map_append, hMap0, List.map_singleton,
+      eraseRecvChain_modelRecvChainOfTr, List.map_drop, List.map_append, List.map_singleton]
+  have hRcs1Len : rcs1.length = p.1.recv.length := by
+    simpa only [List.length_map] using congrArg List.length hRcs1Map
+  have hDropLt : dropCount < s.state.receiverChains.length + 1 := by
+    dsimp only [dropCount]
+    change (s.state.receiverChains.length + 1) - 5 < s.state.receiverChains.length + 1; omega
+  have hRcs1Last : rcs1[rcs1.length - 1]? = some (modelRecvChainOfTr interpretation S g p.2) := by
+    dsimp only [rcs1]
+    rw [List.getElem?_drop, List.length_drop, List.length_append, List.length_singleton,
+        show dropCount + (s.state.receiverChains.length + 1 - dropCount - 1) =
+          s.state.receiverChains.length by omega,
+        List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
+  have hRcs1Prefix : ∀ i < rcs1.length - 1, rcs1[i]? = s.state.receiverChains[dropCount + i]? := by
+    intro i hi; dsimp only [rcs1] at hi ⊢
+    rw [List.length_drop, List.length_append, List.length_singleton] at hi
+    rw [List.getElem?_drop, List.getElem?_append_left (by omega)]
+  have hR1RcEq : RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) =
+      rcs1 := by
+    rw [hCk]; unfold RatchetState.evictReceiverChains
+    change (s.state.receiverChains ++ [ReceiverChain.mk their
+        (some ⟨bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩) []]).drop _ = _
+    rw [hNewRcEq, List.length_append, List.length_singleton]
+  rw [hr1]; dsimp only [r0, ratchetStateOf]
+  refine ⟨hCk, hCkrLen, hFinalRkLen, hSenderCkLen, rfl, hFinalRkBytes, ?_, ?_, ?_, rfl,
+    hR1RcEq ▸ hRcs1Len, hR1RcEq ▸ hRcs1Last, hR1RcEq ▸ hRcs1Prefix, hR1RcEq ▸ hRcs1Map⟩
+  · rw [hScIdx]
+    change (if st.ns.toBitVec = 0 then 0 else st.ns.toBitVec - 1) =
+      (if st.ns = 0 then 0 else st.ns - 1).toBitVec
+    rcases st.ns with ⟨bv⟩
+    by_cases h : bv = 0
+    · subst h; rfl
+    · have h' : (⟨bv⟩ : UInt32) ≠ 0 := fun hEq => h (congrArg UInt32.toBitVec hEq)
+      simp only [h, h', ↓reduceIte]; rfl
+  · rw [hNewSkEq]; rfl
+  · rw [hNewSkEq]
+    have hPubLen := hEquations.x25519_public_key_length sk'.toList
+    dsimp only [Option.map_some, senderChainToChainRec, PublicKey.serialize,
+      CryptoGames.LibsignalSession.djbType, Symbolic.Swarm.CREF.TR.serializedKey, ecKey, sessionOf]
+    rw [vec32_toList_of_length_eq_tr hPubLen, hSk'Eq, hSenderCkBytes]; rfl
+
+end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR hiding newRandoms_append_rnd runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc
@@ -153,7 +513,7 @@ theorem stateRel_and_consumeMessageKey_of_dhRatchetStep_tr
   have hCkIdx : ck_r.index = c.index.toBitVec := by rw [hCkR]; rfl
   have hIdxLe : c.index ≤ msgCounter := by rw [uint32_ofBitVec_le_iff, ← hCkIdx]; exact hLe
   have hn_eq : (counter - ck_r.index).toNat = msgCounter.toNat - c.index.toNat := by
-    have hadd := index_toNat_add_sub_eq ck_r counter hLe
+    have hadd := LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey.index_toNat_add_sub_eq ck_r counter hLe
     change ck_r.index.toNat + (counter - ck_r.index).toNat = msgCounter.toNat at hadd
     have hck_nat : ck_r.index.toNat = c.index.toNat := by rw [hCkIdx]; rfl
     omega
@@ -304,7 +664,7 @@ theorem stateRel_and_consumeMessageKey_of_dhRatchetStep_tr
       have h1 : (c.index.toBitVec + BitVec.ofNat 32 j).toNat = counter.toNat :=
         congrArg UInt32.toNat (hjU32.symm.trans hEqCnt)
       have hadd : c.index.toBitVec.toNat + n = counter.toNat := by
-        have h := index_toNat_add_sub_eq ck_r counter hLe; rwa [hn_eq, hCkIdx] at h
+        have h := LibsignalBinary.UntrustedSpecs.Wire.ConsumeMessageKey.index_toNat_add_sub_eq ck_r counter hLe; rwa [hn_eq, hCkIdx] at h
       have hlt32 : c.index.toBitVec.toNat + j < 2 ^ 32 := by have := counter.isLt; omega
       have htoNat : (c.index.toBitVec + BitVec.ofNat 32 j).toNat = c.index.toBitVec.toNat + j := by
         rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega

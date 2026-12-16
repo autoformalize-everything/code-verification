@@ -399,6 +399,42 @@ noncomputable def baseSpkPub : PublicKey :=
 theorem baseSpkPub_eq : baseSpkPub = (keyPairOf realCrypto baseSpkPriv).publicKey := by
   unfold baseSpkPub baseBundleB honestBundle baseKB; rfl
 
+private theorem initiateKeys_some_of_ok (P : SignalPqxdh.Primitives)
+    (inp : SignalPqxdh.InitiateKeysInput)
+    (htrust : inp.trustedPeer = true)
+    (hsig1 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeEC inp.bundle.spkB)
+      inp.bundle.spkSig = true)
+    (hsig2 : P.sigVerify inp.bundle.ikB (SignalPqxdh.encodeKEM inp.bundle.pqspkB)
+      inp.bundle.pqspkSig = true)
+    (hopk : inp.bundle.opkB? = none)
+    {ct ss : List UInt8}
+    (henc : P.kemEncaps inp.bundle.pqspkB inp.kemCoins = some (ct, ss))
+    (hdh1 : (P.x25519 inp.ikASk inp.bundle.spkB != List.replicate 32 0) = true)
+    (hdh2 : (P.x25519 inp.ekASk inp.bundle.ikB != List.replicate 32 0) = true)
+    (hdh3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true) :
+    ∃ dk hdr, SignalPqxdh.Model.initiateKeys P inp = some (dk, hdr) := by
+  unfold SignalPqxdh.Model.initiateKeys
+  simp only [bind, Option.bind, guard, Pure.pure, htrust, hsig1, hsig2, hopk, henc,
+    hdh1, hdh2, hdh3, Option.map, SignalPqxdh.dhOptNonZero, ↓reduceIte]
+  exact ⟨_, _, rfl⟩
+
+private theorem initiateState_eq_of_parts (X : UnreachedPqxdhPrimitives) (me : LocalIdentity)
+    (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen)
+    {dk hdr} {s : SessionState Bytes}
+    (hIK : SignalPqxdh.Model.initiateKeys (modelPrims X realPEParams)
+      (initiateInput realPEParams me b t) = some (dk, hdr))
+    (hSess : initializeInitiatorSession realPEParams.C (pqxdhSpqrSession realPEParams)
+      ⟨(keyPairOf realPEParams.C me.idPriv).publicKey⟩ ⟨⟨b.idPub⟩⟩ ⟨b.spkPub⟩
+      (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey))
+      (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey))
+      (CryptoGames.HKDF.bytesToKey32 (ofU8 dk.pqrKey))
+      (CryptoGames.HKDF.bytesToKey32 ((t.toList.drop 160).take 32)) = .ok s) :
+    initiateState X realPEParams .A me b t =
+      some (CryptoVerification.E2E.initiatorRecordExtras me b ⟨u8Vec 32 hdr.ekAPk⟩
+          (u8Vec 1568 hdr.kemCt),
+        ⟨.A, s.setUnacknowledgedPreKeyMessage, 0, [0]⟩) := by
+  unfold initiateState; rw [hIK]; dsimp only; rw [hSess]
+
 private theorem base_initiateState_some :
     ∃ (xA : RecordExtras) (gA : GhostState Bytes)
       (pA : CryptoGames.Ratchet.RootKey × CryptoGames.Ratchet.ChainKey)
@@ -475,12 +511,7 @@ private theorem base_initiateState_some :
       hnz inp.ekASk baseMeB.idPriv
     have hnz3 : (P.x25519 inp.ekASk inp.bundle.spkB != List.replicate 32 0) = true :=
       hnz inp.ekASk baseSpkPriv
-    have hopk : inp.bundle.opkB? = none := rfl
-    unfold SignalPqxdh.Model.initiateKeys
-    simp only [hsig1, hsig2, henc, hnz1, hnz2, hnz3, hopk,
-      Option.map_none, SignalPqxdh.dhOptNonZero,
-      guard, ↓reduceIte, bind, pure, Option.bind_some]
-    exact ⟨_, _, rfl⟩
+    exact initiateKeys_some_of_ok P inp rfl hsig1 hsig2 rfl henc hnz1 hnz2 hnz3
   obtain ⟨dk, hdr, hIK⟩ := hIK_ex
   let rk0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.rootKey)
   let ck0 := CryptoGames.HKDF.bytesToKey32 (ofU8 dk.chainKey)
@@ -497,7 +528,6 @@ private theorem base_initiateState_some :
       baseSpkPub ⟨ck0, 0#32⟩).setSenderChain ephA ⟨pA.2, 0#32⟩).setUnacknowledgedPreKeyMessage,
       0, [0]⟩,
     pA, ck0, pqr0, ephA, ?_, rfl, rfl, rfl⟩
-  unfold initiateState; rw [hIK]; dsimp only
   have hInitSess :
       initializeInitiatorSession realPEParams.C (pqxdhSpqrSession realPEParams) baseIdA baseIdB
         baseSpkPub rk0 ck0 pqr0 coinsA =
@@ -509,10 +539,7 @@ private theorem base_initiateState_some :
     rw [rootCreateChain_honest realPEParams.C realCrypto_x25519_ne_zero rk0
       (CryptoGames.Ratchet.keyToBytesVec32 coinsA) baseSpkPriv]
     rfl
-  change (match initializeInitiatorSession realPEParams.C (pqxdhSpqrSession realPEParams)
-      baseIdA baseIdB baseSpkPub rk0 ck0 pqr0 coinsA with
-    | .error _ => none | .ok st => _) = _
-  rw [hInitSess]
+  exact initiateState_eq_of_parts baseX baseMeA baseBundleB baseTInit hIK hInitSess
 
 /-- Concrete `RecordExtras` for the post-`init` initiator session. -/
 noncomputable def baseXA : RecordExtras :=

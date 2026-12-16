@@ -155,14 +155,14 @@ public theorem bench_reduceNilWpOps_25atoms (callees : CalleeEnv) (ab : AllocaId
     ir_steps
     ir_enter
     ir_steps
-    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [h10]) ?_
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10]) ?_
     ir_enter
     ir_steps
     exact hret1 _
   · intro _
     ir_enter
     ir_steps
-    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [h10b]) ?_
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10b]) ?_
     ir_enter
     ir_steps
     exact hret1 _
@@ -331,6 +331,98 @@ public theorem bench_tryBvOmegaEq_crowded
       (fun _ _ => True) := by
   ir_steps
 
+/-! ## 3b. Independent Multi-Theorem `Elab.async` Cache Concurrency Regression -/
+
+public theorem bench_async_ir_steps_a (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
+    (p v0 v1 v2 v3 a : BitVec 64) (bs : List (BitVec 8))
+    (post : List Val → SepProp)
+    (hret1 : ∀ x,
+      (ptsToU64 p .full (v0 + 1#64) ∗
+        ptsToU64 (p + 8#64) .full v1 ∗ ptsToU64 (p + 16#64) .full v2 ∗
+        ptsToU64 (p + 24#64) .full v3 ∗ ptsToU64 (p + 32#64) .full v0 ∗
+        ptsToU64 (p + 40#64) .full v1 ∗ ptsToU64 (p + 48#64) .full v2 ∗
+        ptsToU64 (p + 56#64) .full v3 ∗ ptsToU64 (p + 64#64) .full v0 ∗
+        ptsToU64 (p + 72#64) .full v1 ∗ ptsToU64 (p + 80#64) .full v2 ∗
+        ptsToU64 (p + 88#64) .full v3 ∗ ptsToU64 (p + 96#64) .full v0 ∗
+        ptsToU64 (p + 104#64) .full v1 ∗ ptsToU64 (p + 112#64) .full v2 ∗
+        ptsToU64 (p + 120#64) .full v3 ∗ ptsToU64 (p + 128#64) .full v0 ∗
+        ptsToU64 (p + 136#64) .full v1 ∗ ptsToU64 (p + 144#64) .full v2 ∗
+        ptsToU64 (p + 152#64) .full v3 ∗ ptsTo (p + 160#64) .full bs ∗
+        ptsTo (p + 192#64) .full bs ∗ ptsToUninit (p + 224#64) 16 ∗
+        ⌜v0 = v0⌝ ∗ WidgetSep p) ⊢ post [.i64 x])
+    (h10 : v0 + 6#64 = 10#64) (h10b : v0 + 4#64 = 10#64) :
+    IRReaches multiTermFn callees ab post 0 [.i64 p, .i64 a] (bigHeap p v0 v1 v2 v3 bs) := by
+  dsimp only [bigHeap]
+  ir_enter; ir_steps; constructor
+  · intro _; ir_enter; ir_steps; ir_enter; ir_steps
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10]) ?_
+    ir_enter; ir_steps; exact hret1 _
+  · intro _; ir_enter; ir_steps
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10b]) ?_
+    ir_enter; ir_steps; exact hret1 _
+
+public theorem bench_async_ir_steps_b (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
+    (p v0 v1 v2 v3 a : BitVec 64) (bs : List (BitVec 8))
+    (post : List Val → SepProp)
+    (hret1 : ∀ x,
+      (ptsToU64 p .full (v0 + 1#64) ∗
+        ptsToU64 (p + 8#64) .full v1 ∗ ptsToU64 (p + 16#64) .full v2 ∗
+        ptsToU64 (p + 24#64) .full v3 ∗ ptsToU64 (p + 32#64) .full v0 ∗
+        ptsToU64 (p + 40#64) .full v1 ∗ ptsToU64 (p + 48#64) .full v2 ∗
+        ptsToU64 (p + 56#64) .full v3 ∗ ptsToU64 (p + 64#64) .full v0 ∗
+        ptsToU64 (p + 72#64) .full v1 ∗ ptsToU64 (p + 80#64) .full v2 ∗
+        ptsToU64 (p + 88#64) .full v3 ∗ ptsToU64 (p + 96#64) .full v0 ∗
+        ptsToU64 (p + 104#64) .full v1 ∗ ptsToU64 (p + 112#64) .full v2 ∗
+        ptsToU64 (p + 120#64) .full v3 ∗ ptsToU64 (p + 128#64) .full v0 ∗
+        ptsToU64 (p + 136#64) .full v1 ∗ ptsToU64 (p + 144#64) .full v2 ∗
+        ptsToU64 (p + 152#64) .full v3 ∗ ptsTo (p + 160#64) .full bs ∗
+        ptsTo (p + 192#64) .full bs ∗ ptsToUninit (p + 224#64) 16 ∗
+        ⌜v0 = v0⌝ ∗ WidgetSep p) ⊢ post [.i64 x])
+    (h10 : v0 + 6#64 = 10#64) (h10b : v0 + 4#64 = 10#64) :
+    IRReaches multiTermFn callees ab post 0 [.i64 p, .i64 a] (bigHeap p v0 v1 v2 v3 bs) := by
+  dsimp only [bigHeap]
+  ir_enter; ir_steps; constructor
+  · intro _; ir_enter; ir_steps; ir_enter; ir_steps
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10]) ?_
+    ir_enter; ir_steps; exact hret1 _
+  · intro _; ir_enter; ir_steps
+    refine wpSwitch_of_mem_eq (k := 10#64) (tgt := 3) (args := [3, 0]) (by simp [BitVec.add_assoc, h10b]) ?_
+    ir_enter; ir_steps; exact hret1 _
+
+/-! ## 3b. Repeated `ir_abi_simp` on 25-Atom Spatial Heaps -/
+
+/-- Repeated `ir_abi_simp` invocations over a 25-atom `bigHeap` (direct, `sret`, and indirect
+    `abiCallSpec*` pre/post goals plus `envGetList`), exercising cached `Simp.Context` and
+    spatial-atom short-circuiting. -/
+public theorem bench_ir_abi_simp_25atoms
+    (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
+    (p v0 v1 v2 v3 sret : BitVec 64) (bs : List (BitVec 8))
+    (hcall1 : callees.hasCall 0 (abiCallSpec 2 1 empAbiSpec))
+    (hcallSret : callees.hasCall 1 (abiCallSpecSret 2 1 empAbiSpec))
+    (hcallAddr : callees.hasCall 2 (abiCallSpecAddr 2 1 empAbiSpec))
+    (hcallAddrSret : callees.hasCall 3 (abiCallSpecAddrSret 2 1 empAbiSpec)) :
+    wpOps callees ab
+      [ .call 0 [0, 1] 1 0, .call 0 [0, 1] 1 0,
+        .call 1 [2, 0, 1] 1 0, .call 1 [2, 0, 1] 1 0,
+        .call 2 [0, 1] 1 0, .call 3 [2, 0, 1] 1 0 ]
+      [.i64 p, .i64 v0, .i64 sret]
+      (bigHeap p v0 v1 v2 v3 bs)
+      (fun _ _ => True) := by
+  dsimp only [bigHeap]
+  refine wpOps_call1 hcall1 (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r0 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  refine wpOps_call1 hcall1 (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r1 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  refine wpOps_call1 hcallSret (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r2 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  refine wpOps_call1 hcallSret (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r3 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  refine wpOps_call1 hcallAddr (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r4 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  refine wpOps_call1 hcallAddrSret (R := _) (by ir_abi_simp; dsimp only [empAbiSpec]; ir_frame) fun r5 => ?_
+  ir_abi_simp; dsimp only [empAbiSpec]
+  exact wpOps.nil trivial
+
 /-! ## 4. Negative `#guard_msgs` Regression Tests -/
 
 -- `ir_call` must still fail cleanly when a required spatial precondition is missing.
@@ -365,7 +457,21 @@ private theorem neg_ir_sep_apply_leaves_opaque_side_goal
   ir_sep_apply (widget_sep_step_mixed (p := p) (n := 0) (m := 1) (bs := bs) _)
   exact wpOps.nil trivial
 
+-- `ir_abi_simp` fails cleanly when no ABI-bridge terms or equalities simplify.
+/--
+error: ir_abi_simp made no progress
+-/
+#guard_msgs in
+private theorem neg_ir_abi_simp_no_progress (p : BitVec 64) :
+    WidgetSep p ⊢ WidgetSep p := by
+  ir_abi_simp
+
 /-! ## 5. Strict Standard-Axiom Hygiene Pins -/
+
+/--
+info: 'VDec.Testing.IrTacticsPerf.bench_ir_abi_simp_25atoms' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms bench_ir_abi_simp_25atoms
 
 /--
 info: 'VDec.Testing.IrTacticsPerf.bench_reduceNilWpOps_25atoms' depends on axioms: [propext, Classical.choice, Quot.sound]

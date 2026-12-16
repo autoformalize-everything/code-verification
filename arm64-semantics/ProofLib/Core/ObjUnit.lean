@@ -9,7 +9,9 @@ limitations under the License.
 
 module
 
+public import ProofLib.Core.ObjUnitCore
 public import ProofLib.Object.Types
+public import ProofLib.Object.FastString
 public import ProofLib.Object.ElfSlice
 public import ProofLib.BV.Decode
 public import ProofLib.Logic
@@ -17,18 +19,19 @@ import ProofLib.Pure.Align
 import ProofLib.Pure.Bytes
 
 /-!
-# Per-Atom Separation-Logic Predicates & Relocation-Native Steppers (`ProofLib.Core.ObjUnit`)
+# AArch64 Per-Atom Separation-Logic Predicates & Relocation-Native Steppers (`ProofLib.Core.ObjUnit`)
 
-- **Layer / Role**: Untrusted object-atom separation-logic bridge (`ProofLib.Core`, zero `Iris` imports).
+- **Layer / Role**: Untrusted AArch64 object-atom separation-logic bridge (`ProofLib.Core`, zero
+  `Iris` imports), instantiating `ProofLib.Core.ObjUnitCore`.
 - **Purpose & Key Exports**:
-  1. Re-exports `ProofLib.Object.Types`, `ProofLib.Object.ElfSlice`, `ProofLib.BV.Decode`, and
-     `ProofLib.Logic` for generated `*Atoms.lean` and `*Placement.lean` modules.
+  1. Re-exports `ProofLib.Core.ObjUnitCore`, `ProofLib.Object.Types`, `ProofLib.Object.ElfSlice`,
+     `ProofLib.BV.Decode`, and `ProofLib.Logic` for generated `*Atoms.lean` and `*Placement.lean`
+     modules.
   2. Per-atom and linker-table separation-logic predicates (`CodeAtomLoaded`, `RODataAtomLoaded`,
-     `GotSlotFrozen`, `VeneerLoaded`, `RWDataAtomInit`, `BssDataAtomInit`) and `SepPersistent`
-     instances.
-  3. ELF64 `memPool` realization bridges from `ElfImage.parse` + `ElfImage.loadState` + computable
-     `PT_LOAD` slice/relocation checkers.
-  4. Relocation- and relaxation-native Hoare step rules (`step_atom_pure_noReloc`,
+     `GotSlotFrozen`, `VeneerLoaded`, `RWDataAtomInit`, `BssDataAtomInit`, `CodeAtomRangeLoaded`,
+     `CodeWordAt`, `CodeSingleRelocAt`) with `SepPersistent` and `SepNoStop` instances.
+  3. AArch64 ELF64 `memPool` realization bridges delegating to `ProofLib.Core.ObjUnitCore`.
+  4. AArch64 relocation- and relaxation-native Hoare step rules (`step_atom_pure_noReloc`,
      `step_atom_adrpAdd`, `step_atom_gotPair`, `step_atom_single_adrp`, `step_atom_single_adrpNc`,
      `step_atom_single_adrpGot`, `step_atom_single_addLo12`, `step_atom_single_gotLdr`,
      `codeAtomLoaded_word_singleReloc`, `veneerLoaded_abiCallOk`, `step_atom_call26`,
@@ -42,57 +45,120 @@ namespace AtomSep.ObjLink
 open Arm64
 open Arm64.Process
 
-/-! ## 1. Placement Target Helpers & Per-Atom Separation-Logic Assertions -/
+/-- Local `IpmLogic` view of sealed AArch64 `SepProp` (non-instance so `ProofLib.IPM.Arm64`
+    remains the sole global `IpmLogic SepProp` instance). -/
+@[reducible] private def objUnitIpmLogic : AtomSep.IPM.IpmLogic SepProp where
+  Entails := Entails
+  emp := emp
+  pure := pure
+  sepConj := sepConj
+  sepImp := sepImp
+  sepAnd := sepAnd
+  sepOr := sepOr
+  pers := pers
+  bupd := bupd
+  sepExistsT := fun Φ => sepExists Φ
+  sepForallT := fun Φ => sepForall Φ
+  Persistent := SepPersistent
+  ptsTo := ptsTo
+  ptsToUninit := ptsToUninit
+  entails_refl := Entails.refl
+  entails_trans := Entails.trans
+  entails_antisymm := Entails.antisymm
+  sepConj_assoc := sepConj_assoc
+  sepConj_comm := sepConj_comm
+  emp_sepConj := emp_sepConj
+  sepConj_mono := sepConj_mono
+  sepConj_elim_left := sepConj_elim_left
+  pure_true := pure_true
+  pure_intro := pure_intro
+  pure_elim := pure_elim
+  pure_sepConj_elim_left := pure_sepConj_elim_left
+  pure_sepConj_intro_left := pure_sepConj_intro_left
+  assert_pure_left := assert_pure_left
+  sepImp_intro := sepImp_intro
+  sepImp_elim := sepImp_elim
+  sepAnd_intro := sepAnd_intro
+  sepAnd_elim_left := sepAnd_elim_left
+  sepAnd_elim_right := sepAnd_elim_right
+  sepOr_intro_left := sepOr_intro_left
+  sepOr_intro_right := sepOr_intro_right
+  sepOr_elim := sepOr_elim
+  sepOr_sepConj_left := sepOr_sepConj_left
+  sepOr_sepConj_right := sepOr_sepConj_right
+  sepExistsT_intro := fun Φ x => sepExists_intro Φ x
+  sepExistsT_elim := fun h => sepExists_elim h
+  sepExistsT_sepConj_left := fun Φ Q => sepExists_sepConj_left Φ Q
+  sepForallT_intro := fun h => sepForall_intro h
+  sepForallT_elim := fun Φ x => sepForall_elim Φ x
+  pers_elim := pers_elim
+  pers_mono := pers_mono
+  pers_idem := pers_idem
+  pers_emp := pers_emp
+  pers_pure := pers_pure
+  pers_sepConj := pers_sepConj
+  pers_dup_box := pers_dup_box
+  pers_eq_self := fun P h => @pers_eq_self P h
+  persistent_of_pers_eq := fun _ h => ⟨Entails.of_eq h.symm⟩
+  bupd_intro := bupd_intro
+  bupd_mono := bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (bupd_trans P)
+  bupd_frame_r := bupd_frame_r
+  bupd_sepConj := bupd_sepConj
+  ptsTo_nil := ptsTo_nil
+  ptsTo_append := ptsTo_append
+  ptsTo_length_le := ptsTo_length_le
+  ptsToUninit_zero := ptsToUninit_zero
+  ptsToUninit_add := ptsToUninit_add
+  ptsToUninit_length_le := ptsToUninit_length_le
+  vaLimit := Arm64.USER_VA_LIMIT
+  vaLimit_lt := by decide
+  ptsTo_va_bound := ptsTo_va_bound
+  ptsToUninit_va_bound := ptsToUninit_va_bound
+  ptsTo_uninit_of_full := ptsTo_uninit_of_full
+  ptsTo_persist := ptsTo_persist
+  ptsTo_discarded_pers := fun addr bs => by infer_instance
 
-/-- Effective direct-branch destination at `(atomId, off)` for zero-addend target `tgt`:
-    uses the range-extension veneer `pl.veneerAt atomId off` when present, or `pl.targetBase tgt`
-    otherwise. -/
-@[expose] def LinkPlacement.callTarget (pl : LinkPlacement) (atomId : AtomId) (off : Nat)
-    (tgt : TargetRef) : BitVec 64 :=
-  (pl.veneerAt atomId off).getD (pl.targetBase tgt)
+/-- Local `ElfInitWorldOps` view of AArch64 `memPool`/`codeAt`. -/
+private abbrev objUnitWorldOps :
+    @ElfInitWorldCore.ElfInitWorldOps SepProp objUnitIpmLogic :=
+  @ElfInitWorldCore.ElfInitWorldOps.mk SepProp objUnitIpmLogic
+    memPool
+    codeAt
+    memPool_false
+    (fun m {_ _} h => memPool_disjoint m h)
+    (fun m {_ _} h => memPool_carve m h)
+    memPool_range_rx
+    memPool_range_ro
+    memPool_range_rw
 
-@[simp] theorem LinkPlacement.callTarget_of_veneerAt_none (pl : LinkPlacement) (atomId : AtomId)
-    (off : Nat) (tgt : TargetRef) (h : pl.veneerAt atomId off = none) :
-    pl.callTarget atomId off tgt = pl.targetBase tgt := by
-  simp [LinkPlacement.callTarget, h]
+private theorem objUnit_loadState_memLoaded {img : Arm64.Process.ElfImage}
+    {inputs : Arm64.Process.ProcessInputs} {s0 : Arm64.State}
+    (hload : img.loadState inputs = Except.ok s0) :
+    ElfMemLoadedFor Arm64.Process.arm64ElfCfg img inputs s0.mem := by
+  unfold Arm64.Process.ElfImage.loadState at hload
+  cases hnwf : img.WellFormed
+  · simp [hnwf, Bind.bind, Except.bind] at hload
+  · cases hdirs : (inputs.dirs.any (fun d => Arm64.hasLeadingSlash d || Arm64.hasDotDot d))
+    · cases hfiles : (inputs.files.any (fun (p, bs) =>
+          Arm64.hasLeadingSlash p || Arm64.hasDotDot p ||
+            !decide (bs.length ≤ Arm64.MAX_LFS_FILESIZE)))
+      · simp only [hnwf, hdirs, hfiles, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hload
+        cases hstk : Arm64.Process.buildInitialStack img inputs with
+        | error _ => simp [hstk, Bind.bind, Except.bind] at hload
+        | ok pair =>
+          rcases pair with ⟨sp, stackRegion⟩
+          simp only [hstk, Bind.bind, Except.bind, Pure.pure, Except.pure] at hload
+          have hite : ∀ {α : Type} {c : Bool} {e : String} {x : Except String α} {y : α},
+              (if c = true then Except.error e else x) = Except.ok y → x = Except.ok y := by
+            intro _ c _ _ _ h; cases c <;> simp_all
+          replace hload := hite (hite hload)
+          injection hload with hs0
+          exact ⟨hnwf, stackRegion, _, _, by rw [← hs0]⟩
+      · simp [hnwf, hdirs, hfiles, Bind.bind, Except.bind] at hload
+    · simp [hnwf, hdirs, Bind.bind, Except.bind] at hload
 
-@[simp] theorem LinkPlacement.callTarget_of_veneerAt_some (pl : LinkPlacement) (atomId : AtomId)
-    (off : Nat) (tgt : TargetRef) (v : BitVec 64) (h : pl.veneerAt atomId off = some v) :
-    pl.callTarget atomId off tgt = v := by
-  simp [LinkPlacement.callTarget, h]
-
-@[simp] theorem LinkPlacement.resolveTarget_zero (pl : LinkPlacement) (tgt : TargetRef) :
-    pl.resolveTarget tgt 0 = pl.targetBase tgt := by
-  unfold LinkPlacement.resolveTarget
-  have hz : BitVec.ofInt 64 0 = 0#64 := rfl
-  rw [hz, BitVec.add_zero]
-
-/-- Effective direct-branch destination at `(atomId, off)` for target `tgt` with signed
-    `addend`: uses the range-extension veneer `pl.veneerAt atomId off` when present, or
-    `pl.resolveTarget tgt addend` otherwise. -/
-@[expose] def LinkPlacement.callTargetAddend (pl : LinkPlacement) (atomId : AtomId) (off : Nat)
-    (tgt : TargetRef) (addend : Int) : BitVec 64 :=
-  (pl.veneerAt atomId off).getD (pl.resolveTarget tgt addend)
-
-@[simp] theorem LinkPlacement.callTargetAddend_zero (pl : LinkPlacement) (atomId : AtomId)
-    (off : Nat) (tgt : TargetRef) :
-    pl.callTargetAddend atomId off tgt 0 = pl.callTarget atomId off tgt := by
-  simp [LinkPlacement.callTargetAddend, LinkPlacement.callTarget]
-
-@[simp] theorem LinkPlacement.callTargetAddend_noVeneer (pl : LinkPlacement) (atomId : AtomId)
-    (off : Nat) (tgt : TargetRef) (addend : Int) (h : pl.veneerAt atomId off = none) :
-    pl.callTargetAddend atomId off tgt addend = pl.resolveTarget tgt addend := by
-  simp [LinkPlacement.callTargetAddend, h]
-
-@[simp] theorem LinkPlacement.callTargetAddend_veneer (pl : LinkPlacement) (atomId : AtomId)
-    (off : Nat) (tgt : TargetRef) (addend : Int) (v : BitVec 64)
-    (h : pl.veneerAt atomId off = some v) :
-    pl.callTargetAddend atomId off tgt addend = v := by
-  simp [LinkPlacement.callTargetAddend, h]
-
-@[simp] theorem LinkPlacement.targetBase_atom_zero (pl : LinkPlacement) (id : AtomId) :
-    pl.targetBase (.atom id 0) = pl.atomAddr id := by
-  simp [LinkPlacement.targetBase]
+/-! ## 1. Per-Atom Separation-Logic Assertions -/
 
 /-- Persistent executable code-atom ownership at `pl.atomAddr atom.id` realizing all relocations
     (and any `ld.lld` `ADRP+ADD` or GOT relaxations) of `atom` under `pl`. -/
@@ -144,6 +210,36 @@ instance instSepPersistentVeneerLoaded (veneerAddr targetAddr : BitVec 64) :
 @[expose] def BssDataAtomInit (atom : ObjDataAtom) (pl : LinkPlacement) : SepProp :=
   ptsTo (pl.atomAddr atom.id) .full (List.replicate atom.size 0#8)
 
+/-- Bridge from direct AArch64 `RODataAtomLoaded` to generic `RODataAtomLoadedG` for any
+    `IpmLogic SepProp` sharing `sepExists`, `sepConj`, `pure`, and `ptsTo`. -/
+theorem roDataAtomLoaded_eq_G [L : AtomSep.IPM.IpmLogic SepProp]
+    (hEx : ∀ (Φ : List (BitVec 8) → SepProp), L.sepExistsT Φ = sepExists Φ := by intros; rfl)
+    (hSep : ∀ P Q, L.sepConj P Q = (P ∗ Q) := by intros; rfl)
+    (hPure : ∀ p, L.pure p = ⌜p⌝ := by intros; rfl)
+    (hPts : ∀ a q bs, L.ptsTo a q bs = ptsTo a q bs := by intros; rfl)
+    (atom : ObjDataAtom) (pl : LinkPlacement) :
+    RODataAtomLoaded atom pl =
+      @RODataAtomLoadedG SepProp Arm64.Obj.RelocKind L arm64RelocArch atom pl := by
+  unfold RODataAtomLoaded RODataAtomLoadedG
+  rw [hEx]
+  congr 1; funext slice
+  rw [hSep, hPure, hPts, dataAtomRealizesSlice_eq_for]
+
+/-- Bridge from direct AArch64 `RWDataAtomInit` to generic `RWDataAtomInitG` for any
+    `IpmLogic SepProp` sharing `sepExists`, `sepConj`, `pure`, and `ptsTo`. -/
+theorem rwDataAtomInit_eq_G [L : AtomSep.IPM.IpmLogic SepProp]
+    (hEx : ∀ (Φ : List (BitVec 8) → SepProp), L.sepExistsT Φ = sepExists Φ := by intros; rfl)
+    (hSep : ∀ P Q, L.sepConj P Q = (P ∗ Q) := by intros; rfl)
+    (hPure : ∀ p, L.pure p = ⌜p⌝ := by intros; rfl)
+    (hPts : ∀ a q bs, L.ptsTo a q bs = ptsTo a q bs := by intros; rfl)
+    (atom : ObjDataAtom) (pl : LinkPlacement) :
+    RWDataAtomInit atom pl =
+      @RWDataAtomInitG SepProp Arm64.Obj.RelocKind L arm64RelocArch atom pl := by
+  unfold RWDataAtomInit RWDataAtomInitG
+  rw [hEx]
+  congr 1; funext slice
+  rw [hSep, hPure, hPts, dataAtomRealizesSlice_eq_for]
+
 /-- `SepNoStop` instance for `CodeAtomLoaded`. -/
 instance instSepNoStopCodeAtomLoaded (atom : CodeAtom) (pl : LinkPlacement) :
     SepNoStop (CodeAtomLoaded atom pl) := by
@@ -177,116 +273,24 @@ instance instSepNoStopBssDataAtomInit (atom : ObjDataAtom) (pl : LinkPlacement) 
 /-! ## 2. Subslice Extraction & `memPool` Realization Bridges -/
 
 private theorem addr_add_nat_assoc (base : BitVec 64) (a b : Nat) :
-    (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc, BitVec.ofNat_add]
+    (base + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = base + BitVec.ofNat 64 (a + b) :=
+  addr_add_nat_assoc_core base a b
 
 /-- Extract a contiguous subslice `codeAt (base + off) ((bs.drop off).take len)` from
     `codeAt base bs` whenever `off + len ≤ bs.length ≤ 2 ^ 64`. -/
 theorem codeAt_subslice {base : BitVec 64} {bs : List (BitVec 8)} {off len : Nat}
     (hsub : off + len ≤ bs.length) (hbound : bs.length ≤ 2 ^ 64) :
-    codeAt base bs ⊢ codeAt (base + BitVec.ofNat 64 off) ((bs.drop off).take len) := by
-  have hsplit := AtomSep.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
-  unfold AtomSep.Pure.readSlice at hsplit
-  have hlen_take : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hlen_mid : ((bs.drop off).take len).length = len := by
-    rw [List.length_take, List.length_drop]; omega
-  have hlen_drop : (bs.drop (off + len)).length = bs.length - (off + len) := List.length_drop
-  have h12 : (bs.take off ++ (bs.drop off).take len).length +
-      (bs.drop (off + len)).length ≤ 2 ^ 64 := by
-    rw [List.length_append, hlen_take, hlen_mid, hlen_drop]; omega
-  have h1 : (bs.take off).length + ((bs.drop off).take len).length ≤ 2 ^ 64 := by
-    rw [hlen_take, hlen_mid]; omega
-  have heq : codeAt base bs =
-      ((codeAt base (bs.take off) ∗
-          codeAt (base + BitVec.ofNat 64 off) ((bs.drop off).take len)) ∗
-        codeAt (base + BitVec.ofNat 64 (off + len)) (bs.drop (off + len))) := by
-    conv => lhs; rw [hsplit]
-    rw [codeAt_append h12, codeAt_append h1, hlen_take]
-    simp [List.length_append, hlen_take, hlen_mid]
-  exact Entails.trans (Entails.of_eq heq)
-    (Entails.trans (sepConj_elim_left _ _) (sepConj_elim_right _ _))
+    codeAt base bs ⊢ codeAt (base + BitVec.ofNat 64 off) ((bs.drop off).take len) :=
+  @codeAt_subslice_core SepProp objUnitIpmLogic codeAt (fun {_ _ _} h => codeAt_append h)
+    base bs off len hsub hbound
 
 /-- Extract a persistent subslice `ptsTo (base + off) .discarded ((bs.drop off).take len)` from
     `ptsTo base .discarded bs` whenever `off + len ≤ bs.length ≤ 2 ^ 64`. -/
 theorem ptsTo_discarded_subslice {base : BitVec 64} {bs : List (BitVec 8)} {off len : Nat}
     (hsub : off + len ≤ bs.length) (hbound : bs.length ≤ 2 ^ 64) :
     ptsTo base .discarded bs ⊢
-      ptsTo (base + BitVec.ofNat 64 off) .discarded ((bs.drop off).take len) := by
-  have hsplit := AtomSep.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
-  unfold AtomSep.Pure.readSlice at hsplit
-  have hlen_take : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hlen_mid : ((bs.drop off).take len).length = len := by
-    rw [List.length_take, List.length_drop]; omega
-  have hlen_drop : (bs.drop (off + len)).length = bs.length - (off + len) := List.length_drop
-  have h12 : (bs.take off ++ (bs.drop off).take len).length +
-      (bs.drop (off + len)).length ≤ 2 ^ 64 := by
-    rw [List.length_append, hlen_take, hlen_mid, hlen_drop]; omega
-  have h1 : (bs.take off).length + ((bs.drop off).take len).length ≤ 2 ^ 64 := by
-    rw [hlen_take, hlen_mid]; omega
-  have heq : ptsTo base .discarded bs =
-      ((ptsTo base .discarded (bs.take off) ∗
-          ptsTo (base + BitVec.ofNat 64 off) .discarded ((bs.drop off).take len)) ∗
-        ptsTo (base + BitVec.ofNat 64 (off + len)) .discarded (bs.drop (off + len))) := by
-    conv => lhs; rw [hsplit]
-    rw [ptsTo_append h12, ptsTo_append h1, hlen_take]
-    simp [List.length_append, hlen_take, hlen_mid]
-  exact Entails.trans (Entails.of_eq heq)
-    (Entails.trans (sepConj_elim_left _ _) (sepConj_elim_right _ _))
-
-private theorem bv_sub_add_one (a addr : BitVec 64) :
-    a - (addr + 1#64) = (a - addr) - 1#64 := by
-  have h1 : ((a - addr) - 1#64) + (addr + 1#64) = a := by
-    rw [BitVec.add_comm addr 1#64, ← BitVec.add_assoc,
-        BitVec.sub_add_cancel, BitVec.sub_add_cancel]
-  have h2 := congrArg (· - (addr + 1#64)) h1
-  simpa only [BitVec.add_sub_cancel] using h2.symm
-
-private theorem addrRangeDom_zero (addr : BitVec 64) :
-    addrRangeDom addr 0 = fun _ => false := by
-  funext a
-  simp [addrRangeDom]
-
-private theorem addrRangeDom_succ_disjoint (addr : BitVec 64) {n : Nat} (hn : 1 + n ≤ 2 ^ 64)
-    (a : BitVec 64) :
-    !(addrRangeDom addr 1 a && addrRangeDom (addr + 1#64) n a) = true := by
-  unfold addrRangeDom
-  rw [bv_sub_add_one]
-  generalize a - addr = d
-  have hd_lt : d.toNat < 2 ^ 64 := d.isLt
-  by_cases hd0 : d.toNat = 0
-  · have hd_eq : d = 0#64 := BitVec.eq_of_toNat_eq hd0
-    subst hd_eq
-    have hsub : (0#64 - 1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    rw [hsub]
-    simp; omega
-  · simp; omega
-
-private theorem addrRangeDom_succ_or (addr : BitVec 64) {n : Nat} (hn : 1 + n ≤ 2 ^ 64) :
-    addrRangeDom addr (1 + n) =
-      fun a => addrRangeDom addr 1 a || addrRangeDom (addr + 1#64) n a := by
-  funext a
-  unfold addrRangeDom
-  rw [bv_sub_add_one]
-  generalize a - addr = d
-  have hd_lt : d.toNat < 2 ^ 64 := d.isLt
-  by_cases hd0 : d.toNat = 0
-  · have hd_eq : d = 0#64 := BitVec.eq_of_toNat_eq hd0
-    subst hd_eq
-    have hsub : (0#64 - 1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    rw [hsub]
-    have hnot : ¬ (2 ^ 64 - 1 < n) := by omega
-    simp [hnot]; omega
-  · have hsub : (d - 1#64).toNat = d.toNat - 1 := by
-      rw [BitVec.toNat_sub]
-      change (2 ^ 64 - 1 + d.toNat) % 2 ^ 64 = d.toNat - 1
-      omega
-    rw [hsub]
-    have hnot1 : ¬ (d.toNat < 1) := by omega
-    by_cases hlt : d.toNat < 1 + n
-    · have hlt' : d.toNat - 1 < n := by omega
-      simp [hlt, hnot1, hlt']
-    · have hlt' : ¬ (d.toNat - 1 < n) := by omega
-      simp [hlt, hnot1, hlt']
+      ptsTo (base + BitVec.ofNat 64 off) .discarded ((bs.drop off).take len) :=
+  @ptsTo_discarded_subslice_core SepProp objUnitIpmLogic base bs off len hsub hbound
 
 /-- Convert a read-only (`Perm.ro` or `Perm.rx`) `memPool` range into persistent
     `ptsTo addr .discarded bs` without requiring homogeneous segment permissions across bytes. -/
@@ -297,41 +301,9 @@ theorem memPool_range_ro_or_rx (m : Memory) (addr : BitVec 64) (bs : List (BitVe
         m.perm (addr + BitVec.ofNat 64 i) = some Perm.rx) ∧
       m.isLazyFree (addr + BitVec.ofNat 64 i) = false ∧
       m.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) :
-    memPool m (addrRangeDom addr bs.length) ⊢ ptsTo addr .discarded bs := by
-  induction bs generalizing addr with
-  | nil =>
-    rw [List.length_nil, addrRangeDom_zero, memPool_false, ptsTo_nil]
-    exact Entails.rfl
-  | cons b rest ih =>
-    have hlen' : 1 + rest.length ≤ 2 ^ 64 := by simpa [Nat.add_comm] using hlen
-    have hlen_eq : (b :: rest).length = 1 + rest.length := by simp [Nat.add_comm]
-    rw [hlen_eq, addrRangeDom_succ_or addr hlen',
-        memPool_disjoint m (addrRangeDom_succ_disjoint addr hlen')]
-    have hcons_eq : (b :: rest) = [b] ++ rest := rfl
-    rw [hcons_eq, ptsTo_append (by simpa using hlen')]
-    have h1_bit : BitVec.ofNat 64 ([b] : List (BitVec 8)).length = 1#64 := rfl
-    rw [h1_bit]
-    refine sepConj_mono ?_ ?_
-    · have h0 := hro 0 (by simp)
-      rcases h0 with ⟨hperm0 | hperm0, hlazy0, hread0⟩
-      · have heq := memPool_range_ro m addr [b] (by simp) (fun i hi => by
-          have hi0 : i = 0 := by simp at hi; omega
-          subst hi0
-          exact ⟨hperm0, hlazy0, hread0⟩)
-        exact Entails.of_eq heq
-      · have heq := memPool_range_rx m addr [b] (by simp) (fun i hi => by
-          have hi0 : i = 0 := by simp at hi; omega
-          subst hi0
-          exact ⟨hperm0, hlazy0, hread0⟩)
-        exact Entails.trans (Entails.of_eq heq) (sepConj_elim_right _ _)
-    · refine ih (addr + 1#64) (by omega) (fun i hi => ?_)
-      have hi' : i + 1 < (b :: rest).length := by simp; omega
-      have hstep := hro (i + 1) hi'
-      have haddr : (addr + 1#64) + BitVec.ofNat 64 i = addr + BitVec.ofNat 64 (i + 1) := by
-        rw [Nat.add_comm i 1]
-        exact addr_add_nat_assoc addr 1 i
-      rw [haddr]
-      exact ⟨hstep.1, hstep.2.1, by simpa using hstep.2.2⟩
+    memPool m (addrRangeDom addr bs.length) ⊢ ptsTo addr .discarded bs :=
+  @ElfInitWorldCore.memPool_range_ro_or_rx_core SepProp objUnitIpmLogic objUnitWorldOps
+    m bs addr hlen hro
 
 /-- Realize `CodeAtomLoaded atom pl` from `memPool` via the combined `checkPhdrSliceCodeAtom`
     witness checker. -/
@@ -346,23 +318,13 @@ theorem CodeAtomLoaded.of_checkPhdrSlice {elfBytes : List (BitVec 8)} {img : Elf
     (hcheck : checkPhdrSliceCodeAtom hdrBytes fileOff atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.bytes.length) ⊢
       CodeAtomLoaded atom pl := by
-  have hsnd := checkPhdrSliceCodeAtom_sound hparse hload hhdr hslice hcheck
-  rcases hsnd with ⟨_, _, _, hlen_eq, hreal, _, _, hpt⟩
-  have hbounds := codeAtomRealizesSlice_bounds hreal
-  have hlen64 : slice.length ≤ 2 ^ 64 := by omega
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.bytes.length) =
-      (codeAt (pl.atomAddr atom.id) slice ∗ ptsTo (pl.atomAddr atom.id) .discarded slice) := by
-    rw [← hlen_eq]
-    exact memPool_range_rx s0.mem (pl.atomAddr atom.id) slice hlen64 (fun i hi => by
-      have hi' : i < atom.bytes.length := by omega
-      exact hpt i hi')
-  refine Entails.trans (Entails.of_eq hpool) ?_
-  refine Entails.trans (sepConj_elim_left _ _) ?_
-  unfold CodeAtomLoaded
-  exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜codeAtomRealizesSlice atom pl sl = true⌝ ∗ codeAt (pl.atomAddr atom.id) sl)
-      slice)
+  unfold checkPhdrSliceCodeAtom at hcheck
+  have ⟨h12, hreal⟩ := Bool.and_eq_true _ _ |>.mp hcheck
+  have ⟨_, hphdr⟩ := Bool.and_eq_true _ _ |>.mp h12
+  exact @CodeAtomLoadedG.of_phdrSliceTakeExact SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch codeAtomRealizesSlice Arm64.Process.arm64ElfCfg 183
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr hreal
 
 /-- Realize `CodeAtomLoaded atom pl` from separate `phdrMapsFileSlice ... 5 2 = true` and
     `codeAtomRealizesSlice atom pl slice = true` checks (including atoms using veneers). -/
@@ -378,24 +340,11 @@ theorem CodeAtomLoaded.of_phdrAndRealizes {elfBytes : List (BitVec 8)} {img : El
       atom.bytes.length 5 2 = true)
     (hreal : codeAtomRealizesSlice atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.bytes.length) ⊢
-      CodeAtomLoaded atom pl := by
-  have hsnd := phdrMapsFileSlice_rx_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hbounds := codeAtomRealizesSlice_bounds hreal
-  have hlen64 : slice.length ≤ 2 ^ 64 := by omega
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.bytes.length) =
-      (codeAt (pl.atomAddr atom.id) slice ∗ ptsTo (pl.atomAddr atom.id) .discarded slice) := by
-    rw [← hlen_eq]
-    exact memPool_range_rx s0.mem (pl.atomAddr atom.id) slice hlen64 (fun i hi => by
-      have hi' : i < atom.bytes.length := by omega
-      exact hpt i hi')
-  refine Entails.trans (Entails.of_eq hpool) ?_
-  refine Entails.trans (sepConj_elim_left _ _) ?_
-  unfold CodeAtomLoaded
-  exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜codeAtomRealizesSlice atom pl sl = true⌝ ∗ codeAt (pl.atomAddr atom.id) sl)
-      slice)
+      CodeAtomLoaded atom pl :=
+  @CodeAtomLoadedG.of_phdrAndRealizes SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch codeAtomRealizesSlice Arm64.Process.arm64ElfCfg 183
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr hreal
 
 /-- Pure entailment realizing `RODataAtomLoaded atom pl` from `memPool` via `checkPhdrSliceRODataAtom`
     (handles both `Perm.ro` and `--no-rosegment` `Perm.rx` segments). -/
@@ -410,24 +359,11 @@ theorem RODataAtomLoaded.of_checkPhdrSlice_pure {elfBytes : List (BitVec 8)} {im
     (hcheck : checkPhdrSliceRODataAtom hdrBytes fileOff atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
       RODataAtomLoaded atom pl := by
-  have hsnd := checkPhdrSliceRODataAtom_sound hparse hload hhdr hslice hcheck
-  rcases hsnd with ⟨_, _, _, hlen_eq, hreal, _, hpt⟩
-  have hbounds := dataAtomRealizesSlice_bounds hreal
-  have hlen64 : slice.length ≤ 2 ^ 64 := by omega
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
-      ptsTo (pl.atomAddr atom.id) .discarded slice := by
-    rw [← hlen_eq]
-    exact memPool_range_ro_or_rx s0.mem (pl.atomAddr atom.id) slice hlen64 (fun i hi => by
-      have hi' : i < atom.size := by omega
-      have h := hpt i hi'
-      exact ⟨h.1, h.2.2.1, h.2.2.2⟩)
-  refine Entails.trans hpool ?_
-  unfold RODataAtomLoaded
-  exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜dataAtomRealizesSlice atom pl sl = true⌝ ∗
-        ptsTo (pl.atomAddr atom.id) .discarded sl)
-      slice)
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @RODataAtomLoadedG.of_checkPhdrSlice_pure SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch Arm64.Process.arm64ElfCfg
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hcheck
 
 /-- Basic-update form realizing `|==> RODataAtomLoaded atom pl` from `memPool` via
     `checkPhdrSliceRODataAtom` (uniform with `.data.rel.ro` / RW GOT freezing updates). -/
@@ -441,10 +377,12 @@ theorem RODataAtomLoaded.of_checkPhdrSlice {elfBytes : List (BitVec 8)} {img : E
     (hslice : slice = (elfBytes.drop fileOff).take atom.size)
     (hcheck : checkPhdrSliceRODataAtom hdrBytes fileOff atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
-      |==> RODataAtomLoaded atom pl :=
-  Entails.trans
-    (RODataAtomLoaded.of_checkPhdrSlice_pure hparse hload hhdr hslice hcheck)
-    (bupd_intro _)
+      |==> RODataAtomLoaded atom pl := by
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @RODataAtomLoadedG.of_checkPhdrSlice SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch Arm64.Process.arm64ElfCfg
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hcheck
 
 /-- Realize `|==> RODataAtomLoaded atom pl` when `.data.rel.ro` sits in a `PF_R | PF_W` segment
     (`wantFlags = 6, forbidFlags = 1`), freezing `ptsTo .full` via `ptsTo_persist`. -/
@@ -461,24 +399,12 @@ theorem RODataAtomLoaded.of_phdrRw_freeze {elfBytes : List (BitVec 8)} {img : El
     (hreal : dataAtomRealizesSlice atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
       |==> RODataAtomLoaded atom pl := by
-  have hsnd := phdrMapsFileSlice_rw_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hbounds := dataAtomRealizesSlice_bounds hreal
-  have hlen64 : slice.length ≤ 2 ^ 64 := by omega
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) =
-      ptsTo (pl.atomAddr atom.id) .full slice := by
-    rw [← hlen_eq]
-    exact memPool_range_rw s0.mem (pl.atomAddr atom.id) slice hlen64 (fun i hi => by
-      have hi' : i < atom.size := by omega
-      exact hpt i hi')
-  refine Entails.trans (Entails.of_eq hpool) ?_
-  refine Entails.trans (ptsTo_persist (pl.atomAddr atom.id) .full slice) (bupd_mono ?_)
-  unfold RODataAtomLoaded
-  exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜dataAtomRealizesSlice atom pl sl = true⌝ ∗
-        ptsTo (pl.atomAddr atom.id) .discarded sl)
-      slice)
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @RODataAtomLoadedG.of_phdrRw_freeze SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch Arm64.Process.arm64ElfCfg 183
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr
+    (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal)
 
 /-- Realize `RWDataAtomInit atom pl` from `memPool` via `phdrMapsFileSlice ... 6 1 = true` and
     `dataAtomRealizesSlice atom pl slice = true`. -/
@@ -495,23 +421,12 @@ theorem RWDataAtomInit.of_phdrAndRealizes {elfBytes : List (BitVec 8)} {img : El
     (hreal : dataAtomRealizesSlice atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
       RWDataAtomInit atom pl := by
-  have hsnd := phdrMapsFileSlice_rw_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hbounds := dataAtomRealizesSlice_bounds hreal
-  have hlen64 : slice.length ≤ 2 ^ 64 := by omega
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) =
-      ptsTo (pl.atomAddr atom.id) .full slice := by
-    rw [← hlen_eq]
-    exact memPool_range_rw s0.mem (pl.atomAddr atom.id) slice hlen64 (fun i hi => by
-      have hi' : i < atom.size := by omega
-      exact hpt i hi')
-  refine Entails.trans (Entails.of_eq hpool) ?_
-  unfold RWDataAtomInit
-  exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜dataAtomRealizesSlice atom pl sl = true⌝ ∗
-        ptsTo (pl.atomAddr atom.id) .full sl)
-      slice)
+  rw [rwDataAtomInit_eq_G (L := objUnitIpmLogic)]
+  exact @RWDataAtomInitG.of_phdrAndRealizes SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch Arm64.Process.arm64ElfCfg 183
+    elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr
+    (dataAtomRealizesSlice_eq_for atom pl slice ▸ hreal)
 
 /-- Realize `BssDataAtomInit atom pl` from `memPool` via `checkPhdrBssDataAtom`. -/
 theorem BssDataAtomInit.of_checkPhdrBss {elfBytes : List (BitVec 8)} {img : ElfImage}
@@ -523,26 +438,11 @@ theorem BssDataAtomInit.of_checkPhdrBss {elfBytes : List (BitVec 8)} {img : ElfI
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hcheck : checkPhdrBssDataAtom hdrBytes atom pl = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
-      BssDataAtomInit atom pl := by
-  have hsnd := checkPhdrBssDataAtom_sound hparse hload hhdr hcheck
-  rcases hsnd with ⟨_, _, _, hpt⟩
-  have hsz_bound : atom.size ≤ 2 ^ 48 := by
-    unfold checkPhdrBssDataAtom at hcheck
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
-    omega
-  have hlen_rep : (List.replicate atom.size (0#8)).length = atom.size := List.length_replicate
-  have hpool : memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) =
-      ptsTo (pl.atomAddr atom.id) .full (List.replicate atom.size 0#8) := by
-    conv => lhs; rw [← hlen_rep]
-    exact memPool_range_rw s0.mem (pl.atomAddr atom.id) (List.replicate atom.size 0#8)
-      (by rw [hlen_rep]; omega)
-      (fun i hi => by
-        have hi' : i < atom.size := by simpa [hlen_rep] using hi
-        have h := hpt i hi'
-        refine ⟨h.1, h.2.1, ?_⟩
-        rw [List.getElem_replicate]
-        exact h.2.2)
-  exact Entails.of_eq hpool
+      BssDataAtomInit atom pl :=
+  @BssDataAtomInitG.of_checkPhdrBss SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    objUnitWorldOps arm64RelocArch Arm64.Process.arm64ElfCfg
+    elfBytes img inputs s0.mem hdrBytes ePhnum atom pl
+    hparse (objUnit_loadState_memLoaded hload) hhdr hcheck
 
 /-- Realize `GotSlotFrozen pl tgt` from `memPool` when the GOT slot lies in a read-only segment
     (`wantFlags = 4, forbidFlags = 2`, e.g. `-z relro -z now` mapped `PF_R`). -/
@@ -556,19 +456,10 @@ theorem GotSlotFrozen.of_phdr_ro {elfBytes : List (BitVec 8)} {img : ElfImage}
     (hslice : slice = (elfBytes.drop fileOff).take 8)
     (hphdr : phdrMapsFileSlice hdrBytes ePhnum fileOff (pl.gotSlot tgt) 8 4 2 = true)
     (hval : slice = Arm64.Obj.bytesLE 8 (pl.targetBase tgt)) :
-    memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) ⊢ GotSlotFrozen pl tgt := by
-  have hsnd := phdrMapsFileSlice_ro_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hpool : memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) ⊢
-      ptsTo (pl.gotSlot tgt) .discarded slice := by
-    rw [← hlen_eq]
-    exact memPool_range_ro_or_rx s0.mem (pl.gotSlot tgt) slice (by omega) (fun i hi => by
-      have hi' : i < 8 := by omega
-      have h := hpt i hi'
-      exact ⟨h.1, h.2.2.1, h.2.2.2⟩)
-  unfold GotSlotFrozen
-  rw [← hval]
-  exact hpool
+    memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) ⊢ GotSlotFrozen pl tgt :=
+  @GotSlotFrozenG.of_phdr_ro SepProp objUnitIpmLogic objUnitWorldOps
+    Arm64.Process.arm64ElfCfg 183 elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff pl tgt
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr hval
 
 /-- Realize `|==> GotSlotFrozen pl tgt` from `memPool` when the GOT slot lies in a `PF_R | PF_W`
     segment (`wantFlags = 6, forbidFlags = 1`), freezing `ptsTo .full` via `ptsTo_persist`. -/
@@ -582,18 +473,10 @@ theorem GotSlotFrozen.of_phdr_rw {elfBytes : List (BitVec 8)} {img : ElfImage}
     (hslice : slice = (elfBytes.drop fileOff).take 8)
     (hphdr : phdrMapsFileSlice hdrBytes ePhnum fileOff (pl.gotSlot tgt) 8 6 1 = true)
     (hval : slice = Arm64.Obj.bytesLE 8 (pl.targetBase tgt)) :
-    memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) ⊢ |==> GotSlotFrozen pl tgt := by
-  have hsnd := phdrMapsFileSlice_rw_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hpool : memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) =
-      ptsTo (pl.gotSlot tgt) .full slice := by
-    rw [← hlen_eq]
-    exact memPool_range_rw s0.mem (pl.gotSlot tgt) slice (by omega) (fun i hi => by
-      have hi' : i < 8 := by omega
-      exact hpt i hi')
-  unfold GotSlotFrozen
-  rw [← hval]
-  exact Entails.trans (Entails.of_eq hpool) (ptsTo_persist (pl.gotSlot tgt) .full slice)
+    memPool s0.mem (addrRangeDom (pl.gotSlot tgt) 8) ⊢ |==> GotSlotFrozen pl tgt :=
+  @GotSlotFrozenG.of_phdr_rw SepProp objUnitIpmLogic objUnitWorldOps
+    Arm64.Process.arm64ElfCfg 183 elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff pl tgt
+    hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr hval
 
 /-- Realize `VeneerLoaded veneerAddr targetAddr` from `memPool` via `phdrMapsFileSlice ... 5 2 = true`
     and `veneerRealizesSlice veneerAddr targetAddr slice = true`. -/
@@ -607,26 +490,10 @@ theorem VeneerLoaded.of_phdr_rx {elfBytes : List (BitVec 8)} {img : ElfImage}
     (hslice : slice = (elfBytes.drop fileOff).take len)
     (hphdr : phdrMapsFileSlice hdrBytes ePhnum fileOff veneerAddr len 5 2 = true)
     (hven : veneerRealizesSlice veneerAddr targetAddr slice = true) :
-    memPool s0.mem (addrRangeDom veneerAddr len) ⊢ VeneerLoaded veneerAddr targetAddr := by
-  have hsnd := phdrMapsFileSlice_rx_sound hparse hload hhdr hslice hphdr
-  rcases hsnd with ⟨_, hlen_eq, _, hpt⟩
-  have hlen_bound : slice.length ≤ 16 := by
-    rcases veneerRealizesSlice_sound hven with ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · simp [absLongThunkBytes]
-    · simp
-  have hpool : memPool s0.mem (addrRangeDom veneerAddr len) =
-      (codeAt veneerAddr slice ∗ ptsTo veneerAddr .discarded slice) := by
-    rw [← hlen_eq]
-    exact memPool_range_rx s0.mem veneerAddr slice (by omega) (fun i hi => by
-      have hi' : i < len := by omega
-      exact hpt i hi')
-  refine Entails.trans (Entails.of_eq hpool) ?_
-  refine Entails.trans (sepConj_elim_left _ _) ?_
-  unfold VeneerLoaded
-  exact Entails.trans (pure_sepConj_intro_left hven Entails.rfl)
-    (sepExists_intro
-      (fun sl => ⌜veneerRealizesSlice veneerAddr targetAddr sl = true⌝ ∗ codeAt veneerAddr sl)
-      slice)
+    memPool s0.mem (addrRangeDom veneerAddr len) ⊢ VeneerLoaded veneerAddr targetAddr :=
+  @VeneerLoadedG.of_phdr_rx SepProp objUnitIpmLogic objUnitWorldOps veneerRealizesSlice
+    Arm64.Process.arm64ElfCfg 183 elfBytes img inputs s0.mem hdrBytes slice ePhnum fileOff len
+    veneerAddr targetAddr hparse (objUnit_loadState_memLoaded hload) hhdr hslice hphdr hven
 
 /-! ### Read-Only Data Extraction Lemmas -/
 
@@ -635,13 +502,8 @@ theorem roDataAtomLoaded_bounds (atom : ObjDataAtom) (pl : LinkPlacement) :
     RODataAtomLoaded atom pl ⊢
       ⌜(pl.atomAddr atom.id).toNat % Nat.max atom.align 1 = 0 ∧
         (pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ := by
-  unfold RODataAtomLoaded
-  apply sepExists_elim
-  intro slice
-  apply pure_sepConj_elim_left
-  intro hreal
-  have hb := dataAtomRealizesSlice_bounds hreal
-  exact pure_intro ⟨hb.2.1, hb.2.2⟩
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @roDataAtomLoadedG_bounds SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch atom pl
 
 /-- When `atom.relocs = []` and `atom.bytes.length = atom.size`, `RODataAtomLoaded atom pl`
     entails `ptsTo (pl.atomAddr atom.id) .discarded atom.bytes` directly. -/
@@ -649,13 +511,9 @@ theorem roDataAtomLoaded_noRelocs {atom : ObjDataAtom} {pl : LinkPlacement}
     (hnorel : atom.relocs = [] := by rfl)
     (hlen : atom.bytes.length = atom.size := by decide) :
     RODataAtomLoaded atom pl ⊢ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes := by
-  unfold RODataAtomLoaded
-  apply sepExists_elim
-  intro slice
-  apply pure_sepConj_elim_left
-  intro hreal
-  rw [dataAtomRealizesSlice_noRelocs_eq hreal hnorel hlen]
-  exact Entails.rfl
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @roDataAtomLoadedG_noRelocs SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    atom pl hnorel hlen
 
 /-- Extract a subslice of a relocation-free `RODataAtomLoaded` atom (`atom.relocs = []`,
     `atom.bytes.length = atom.size`) at byte offset `off` and length `len`. -/
@@ -667,12 +525,9 @@ theorem roDataAtomLoaded_extract_slice {atom : ObjDataAtom} {pl : LinkPlacement}
     RODataAtomLoaded atom pl ⊢
       ptsTo (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded
         ((atom.bytes.drop off).take len) := by
-  refine Entails.trans
-    (assert_pure_left (roDataAtomLoaded_bounds atom pl)) ?_
-  apply pure_sepConj_elim_left
-  intro ⟨_, hbound48⟩
-  refine Entails.trans (roDataAtomLoaded_noRelocs hnorel hlen) ?_
-  exact ptsTo_discarded_subslice (by omega) (by omega)
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @roDataAtomLoadedG_extract_slice SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    atom pl off len hsub hnorel hlen
 
 /-- Extract a single non-relocated byte `ptsToU8 (base + off) .discarded (atom.bytes.getD off 0#8)`
     from `RODataAtomLoaded atom pl` (even when `atom` contains relocations at other offsets). -/
@@ -683,20 +538,9 @@ theorem roDataAtomLoaded_read_byte {atom : ObjDataAtom} {pl : LinkPlacement} {of
     RODataAtomLoaded atom pl ⊢
       ptsToU8 (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded
         (atom.bytes.getD off 0#8) := by
-  unfold RODataAtomLoaded ptsToU8
-  apply sepExists_elim
-  intro slice
-  apply pure_sepConj_elim_left
-  intro hreal
-  have hb := dataAtomRealizesSlice_bounds hreal
-  have hbyte := dataAtomRealizesSlice_byte hreal hoff hnone hnot_in
-  have hsub1 : (slice.drop off).take 1 = [atom.bytes.getD off 0#8] := by
-    have hlt : off < slice.length := by rw [hb.1]; exact hoff
-    have hdrop : slice.drop off = (slice[off]'hlt) :: slice.drop (off + 1) :=
-      List.drop_eq_getElem_cons hlt
-    rw [hdrop, List.take_succ_cons, List.take_zero, hbyte]
-  rw [← hsub1]
-  exact ptsTo_discarded_subslice (by omega) (by omega)
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @roDataAtomLoadedG_read_byte SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    atom pl off hoff hnone hnot_in
 
 /-! ## 3. Per-Offset `codeAt` Extraction & Relocation-Native Hoare Steppers -/
 
@@ -720,22 +564,15 @@ theorem atomOffset_align4 {atom : CodeAtom} {pl : LinkPlacement} {off : Nat}
     (hbase_align : (pl.atomAddr atom.id).toNat % Nat.max atom.align 4 = 0)
     (hoff_align : off % 4 = 0)
     (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide) :
-    (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 := by
-  have hb4 : (pl.atomAddr atom.id).toNat % 4 = 0 := by
-    have hdvd1 : 4 ∣ Nat.max atom.align 4 := Nat.dvd_of_mod_eq_zero halign_atom
-    have hdvd2 : Nat.max atom.align 4 ∣ (pl.atomAddr atom.id).toNat :=
-      Nat.dvd_of_mod_eq_zero hbase_align
-    exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans hdvd1 hdvd2)
-  have heq : off = 4 * (off / 4) := by omega
-  rw [heq]
-  exact align4_add_mul4 hb4 (off / 4)
+    (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 :=
+  atomOffset_align4For (arch := arm64RelocArch) hbase_align hoff_align halign_atom
 
 private theorem codeAt_word_of_slice {base : BitVec 64} {slice : List (BitVec 8)} {off : Nat}
     (hsub : off + 4 ≤ slice.length) (hbound : slice.length ≤ 2 ^ 64) :
     codeAt base slice ⊢
-      codeAt (base + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE slice off)) := by
-  rw [AtomSep.Pure.leBytes32_word32OfBytesLE hsub]
-  exact codeAt_subslice hsub hbound
+      codeAt (base + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE slice off)) :=
+  @codeAt_word_of_slice_core SepProp objUnitIpmLogic codeAt (fun {_ _ _} h => codeAt_append h)
+    base slice off hsub hbound
 
 /-- Extract `⌜pc.toNat % 4 = 0⌝ ∗ codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off))` at a
     non-relocated instruction offset `off` inside `CodeAtomLoaded atom pl`. -/
@@ -2516,80 +2353,14 @@ theorem step_atom_tail_br {onExit : ProcessOutcome → Prop}
 
 /-! ## 5. Secondary Placed-Atom Bridges (COMDAT Twins & Shared `.rodata` Subslices) -/
 
-private theorem dataAtomRealizesBytes_unique (atom : ObjDataAtom) (pl : LinkPlacement)
-    (base : BitVec 64) :
-    ∀ (fuel off : Nat) (atomRest s1 s2 : List (BitVec 8)),
-      s1.length = atom.size - off →
-      s2.length = atom.size - off →
-      dataAtomRealizesBytes atom pl base fuel off atomRest s1 = true →
-      dataAtomRealizesBytes atom pl base fuel off atomRest s2 = true →
-      s1 = s2
-  | 0, off, _, s1, s2, hs1, hs2, h1, _ => by
-    simp only [dataAtomRealizesBytes, decide_eq_true_eq] at h1
-    have h0 : atom.size - off = 0 := by omega
-    exact (List.eq_nil_of_length_eq_zero (hs1.trans h0)).trans
-      (List.eq_nil_of_length_eq_zero (hs2.trans h0)).symm
-  | fuel + 1, off, atomRest, s1, s2, hs1, hs2, h1, h2 => by
-    simp only [dataAtomRealizesBytes] at h1 h2
-    by_cases hge : off ≥ atom.size
-    · have h0 : atom.size - off = 0 := by omega
-      exact (List.eq_nil_of_length_eq_zero (hs1.trans h0)).trans
-        (List.eq_nil_of_length_eq_zero (hs2.trans h0)).symm
-    · simp only [hge, ↓reduceIte] at h1 h2
-      cases hrel : relocSiteAt atom.relocs off with
-      | none =>
-        simp only [hrel, Bool.and_eq_true, beq_iff_eq] at h1 h2
-        cases s1 with
-        | nil => simp at hs1; omega
-        | cons b1 r1 =>
-          cases s2 with
-          | nil => simp at hs2; omega
-          | cons b2 r2 =>
-            have hb : b1 = b2 := h1.1.trans h2.1.symm
-            have hr : r1 = r2 :=
-              dataAtomRealizesBytes_unique atom pl base fuel (off + 1) atomRest.tail r1 r2
-                (by simp at hs1; omega) (by simp at hs2; omega) h1.2 h2.2
-            rw [hb, hr]
-      | some r =>
-        simp only [hrel] at h1 h2
-        cases hk : r.kind <;>
-          simp only [hk, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h1 h2 <;>
-          try contradiction
-        · -- prel32
-          rcases h1 with ⟨⟨⟨_, _⟩, htake1⟩, hrec1⟩
-          rcases h2 with ⟨⟨⟨_, _⟩, htake2⟩, hrec2⟩
-          have htake : s1.take 4 = s2.take 4 := htake1.trans htake2.symm
-          have hdrop : s1.drop 4 = s2.drop 4 :=
-            dataAtomRealizesBytes_unique atom pl base fuel (off + 4) (atomRest.drop 4)
-              (s1.drop 4) (s2.drop 4) (by simp [hs1]; omega) (by simp [hs2]; omega) hrec1 hrec2
-          rw [← List.take_append_drop 4 s1, ← List.take_append_drop 4 s2, htake, hdrop]
-        · -- abs64
-          rcases h1 with ⟨⟨_, htake1⟩, hrec1⟩
-          rcases h2 with ⟨⟨_, htake2⟩, hrec2⟩
-          have htake : s1.take 8 = s2.take 8 := htake1.trans htake2.symm
-          have hdrop : s1.drop 8 = s2.drop 8 :=
-            dataAtomRealizesBytes_unique atom pl base fuel (off + 8) (atomRest.drop 8)
-              (s1.drop 8) (s2.drop 8) (by simp [hs1]; omega) (by simp [hs2]; omega) hrec1 hrec2
-          rw [← List.take_append_drop 8 s1, ← List.take_append_drop 8 s2, htake, hdrop]
-        · -- abs32
-          rcases h1 with ⟨⟨_, htake1⟩, hrec1⟩
-          rcases h2 with ⟨⟨_, htake2⟩, hrec2⟩
-          have htake : s1.take 4 = s2.take 4 := htake1.trans htake2.symm
-          have hdrop : s1.drop 4 = s2.drop 4 :=
-            dataAtomRealizesBytes_unique atom pl base fuel (off + 4) (atomRest.drop 4)
-              (s1.drop 4) (s2.drop 4) (by simp [hs1]; omega) (by simp [hs2]; omega) hrec1 hrec2
-          rw [← List.take_append_drop 4 s1, ← List.take_append_drop 4 s2, htake, hdrop]
-
 /-- `dataAtomRealizesSlice atom pl` uniquely determines the realized byte slice. -/
 theorem dataAtomRealizesSlice_unique {atom : ObjDataAtom} {pl : LinkPlacement}
     {s1 s2 : List (BitVec 8)}
     (h1 : dataAtomRealizesSlice atom pl s1 = true)
     (h2 : dataAtomRealizesSlice atom pl s2 = true) :
-    s1 = s2 := by
-  unfold dataAtomRealizesSlice at h1 h2
-  simp only [Bool.and_eq_true, beq_iff_eq] at h1 h2
-  exact dataAtomRealizesBytes_unique atom pl (pl.atomAddr atom.id) atom.size 0 atom.bytes s1 s2
-    (by omega) (by omega) h1.2 h2.2
+    s1 = s2 :=
+  dataAtomRealizesSliceFor_unique (dataAtomRealizesSlice_eq_for atom pl s1 ▸ h1)
+    (dataAtomRealizesSlice_eq_for atom pl s2 ▸ h2)
 
 /-- Derive `RODataAtomLoaded secondary pl` from a primary `RODataAtomLoaded primary pl` covering a
     shared or suffix-merged read-only slice `[primaryBase + off, primaryBase + off + secondary.size)`. -/
@@ -2601,23 +2372,11 @@ theorem RODataAtomLoaded.of_subslice {primary secondary : ObjDataAtom} {pl : Lin
     (hsec : dataAtomRealizesSlice secondary pl ((primarySlice.drop off).take secondary.size) = true :=
       by decide) :
     RODataAtomLoaded primary pl ⊢ RODataAtomLoaded secondary pl := by
-  unfold RODataAtomLoaded
-  apply sepExists_elim
-  intro sl
-  apply pure_sepConj_elim_left
-  intro hsl
-  have heq : sl = primarySlice := dataAtomRealizesSlice_unique hsl hprim
-  rw [heq]
-  have hb := dataAtomRealizesSlice_bounds hprim
-  have hpts := ptsTo_discarded_subslice (base := pl.atomAddr primary.id) (bs := primarySlice)
-    (off := off) (len := secondary.size) (by omega) (by omega)
-  rw [← haddr] at hpts
-  exact Entails.trans hpts
-    (Entails.trans (pure_sepConj_intro_left hsec Entails.rfl)
-      (sepExists_intro
-        (fun s => ⌜dataAtomRealizesSlice secondary pl s = true⌝ ∗
-          ptsTo (pl.atomAddr secondary.id) .discarded s)
-        ((primarySlice.drop off).take secondary.size)))
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic), roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @RODataAtomLoadedG.of_subslice SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    primary secondary pl primarySlice off
+    (dataAtomRealizesSlice_eq_for primary pl primarySlice ▸ hprim) haddr hsub
+    (dataAtomRealizesSlice_eq_for secondary pl _ ▸ hsec)
 
 /-- Computable per-word relocation equivalence check between two placed `CodeAtom`s at `off`. -/
 def singleRelocEquivUnder (id1 id2 : AtomId) (pl : LinkPlacement) (off : Nat)
@@ -2803,64 +2562,59 @@ theorem codeAtomLoaded_rebindSym {callerAtom canonAtom : CodeAtom} {pl : LinkPla
     (halign : Nat.max callerAtom.align 4 % Nat.max canonAtom.align 4 = 0 := by decide)
     (hall : allSymCallRelocs canonAtom.relocs = true := by decide) :
     CodeAtomLoaded callerAtom pl ⊢
-      CodeAtomLoaded canonAtom (rebindPlSym pl callerAtom.id canonAtom.id) := by
-  unfold CodeAtomLoaded
-  apply sepExists_elim
-  intro slice
-  apply pure_sepConj_elim_left
-  intro hreal
-  have hreal' := codeAtomRealizesSlice_rebindSym hbytes hrelocs halign hall hreal
-  rw [← rebindPlSym_atomAddr_self pl callerAtom.id canonAtom.id]
-  exact Entails.trans (pure_sepConj_intro_left hreal' Entails.rfl)
-    (sepExists_intro
-      (fun sl =>
-        ⌜codeAtomRealizesSlice canonAtom (rebindPlSym pl callerAtom.id canonAtom.id) sl = true⌝ ∗
-        codeAt ((rebindPlSym pl callerAtom.id canonAtom.id).atomAddr canonAtom.id) sl)
-      slice)
+      CodeAtomLoaded canonAtom (rebindPlSym pl callerAtom.id canonAtom.id) :=
+  @codeAtomLoadedG_rebindSym SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    codeAtomRealizesSlice codeAt callerAtom canonAtom pl
+    (fun _ hreal => codeAtomRealizesSlice_rebindSym hbytes hrelocs halign hall hreal)
 
 /-- `CodeAtomLoaded` is unchanged by `maskDeadSyms` when `atom` has no relocations targeting `dead`. -/
 theorem codeAtomLoaded_maskDeadSyms {atom : CodeAtom} {pl : LinkPlacement} {dead : List String}
     (hno : noDeadSymRelocs dead atom.relocs = true := by decide) :
-    CodeAtomLoaded atom pl = CodeAtomLoaded atom (maskDeadSyms pl dead) := by
-  unfold CodeAtomLoaded
-  simp only [maskDeadSyms_atomAddr, codeAtomRealizesSlice_maskDeadSyms hno]
+    CodeAtomLoaded atom pl = CodeAtomLoaded atom (maskDeadSyms pl dead) :=
+  @codeAtomLoadedG_maskDeadSyms SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    codeAtomRealizesSlice codeAt atom pl dead
+    (fun _ => codeAtomRealizesSlice_maskDeadSyms hno)
 
 /-- `CodeAtomRangeLoaded` is unchanged by `maskDeadSyms` when `atom` has no relocations targeting `dead`. -/
 theorem codeAtomRangeLoaded_maskDeadSyms {atom : CodeAtom} {pl : LinkPlacement}
     {dead : List String} {startOff endOff : Nat}
     (hno : noDeadSymRelocs dead atom.relocs = true := by decide) :
     CodeAtomRangeLoaded atom pl startOff endOff =
-      CodeAtomRangeLoaded atom (maskDeadSyms pl dead) startOff endOff := by
-  unfold CodeAtomRangeLoaded
-  simp only [maskDeadSyms_atomAddr, codeAtomRangeRealizesSlice_maskDeadSyms hno]
+      CodeAtomRangeLoaded atom (maskDeadSyms pl dead) startOff endOff :=
+  @codeAtomRangeLoadedG_maskDeadSyms SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    codeAtomRangeRealizesSlice codeAt atom pl dead startOff endOff
+    (fun _ => codeAtomRangeRealizesSlice_maskDeadSyms hno)
 
 /-- `RODataAtomLoaded` is unchanged by `maskDeadSyms` when `atom` has no relocations targeting `dead`. -/
 theorem roDataAtomLoaded_maskDeadSyms {atom : ObjDataAtom} {pl : LinkPlacement}
     {dead : List String}
     (hno : noDeadSymRelocs dead atom.relocs = true := by decide) :
     RODataAtomLoaded atom pl = RODataAtomLoaded atom (maskDeadSyms pl dead) := by
-  unfold RODataAtomLoaded
-  simp only [maskDeadSyms_atomAddr, dataAtomRealizesSlice_maskDeadSyms hno]
+  rw [roDataAtomLoaded_eq_G (L := objUnitIpmLogic), roDataAtomLoaded_eq_G (L := objUnitIpmLogic)]
+  exact @roDataAtomLoadedG_maskDeadSyms SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    arm64RelocArch atom pl dead hno
 
 /-- `RWDataAtomInit` is unchanged by `maskDeadSyms` when `atom` has no relocations targeting `dead`. -/
 theorem rwDataAtomInit_maskDeadSyms {atom : ObjDataAtom} {pl : LinkPlacement}
     {dead : List String}
     (hno : noDeadSymRelocs dead atom.relocs = true := by decide) :
     RWDataAtomInit atom pl = RWDataAtomInit atom (maskDeadSyms pl dead) := by
-  unfold RWDataAtomInit
-  simp only [maskDeadSyms_atomAddr, dataAtomRealizesSlice_maskDeadSyms hno]
+  rw [rwDataAtomInit_eq_G (L := objUnitIpmLogic), rwDataAtomInit_eq_G (L := objUnitIpmLogic)]
+  exact @rwDataAtomInitG_maskDeadSyms SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    arm64RelocArch atom pl dead hno
 
 /-- `BssDataAtomInit` is unchanged by `maskDeadSyms`. -/
 theorem bssDataAtomInit_maskDeadSyms {atom : ObjDataAtom} {pl : LinkPlacement}
     {dead : List String} :
-    BssDataAtomInit atom pl = BssDataAtomInit atom (maskDeadSyms pl dead) := rfl
+    BssDataAtomInit atom pl = BssDataAtomInit atom (maskDeadSyms pl dead) :=
+  @bssDataAtomInitG_maskDeadSyms SepProp Arm64.Obj.RelocKind objUnitIpmLogic
+    arm64RelocArch atom pl dead
 
 /-- `GotSlotFrozen` is unchanged by `maskDeadSyms` when `tgt` is not in `dead`. -/
 theorem gotSlotFrozen_maskDeadSyms {pl : LinkPlacement} {dead : List String} {tgt : TargetRef}
     (hno : noDeadSymTarget dead tgt = true := by decide) :
-    GotSlotFrozen pl tgt = GotSlotFrozen (maskDeadSyms pl dead) tgt := by
-  unfold GotSlotFrozen
-  simp only [maskDeadSyms_gotSlot, maskDeadSyms_targetBase_of_noDead pl dead tgt hno]
+    GotSlotFrozen pl tgt = GotSlotFrozen (maskDeadSyms pl dead) tgt :=
+  @gotSlotFrozenG_maskDeadSyms SepProp objUnitIpmLogic pl dead tgt hno
 
 /-- Single 4-byte-aligned literal instruction word `w0` at `pl.atomAddr atomId + off`. -/
 @[expose] def CodeWordAt (atomId : AtomId) (pl : LinkPlacement) (off : Nat) (w0 : BitVec 32) :
@@ -2875,278 +2629,29 @@ theorem gotSlotFrozen_maskDeadSyms {pl : LinkPlacement} {dead : List String} {tg
   ∃ₛ wElf, ⌜SingleRelocProp atomId pl pc off w0 wElf r ∧ pc.toNat % 4 = 0⌝ ∗
     codeAt pc (leBytes32 wElf)
 
-/-! ### Balanced `O(log K)` Word-Lookup Tree (`CodeWordTree`) for `CodeAtomLoaded` -/
+/-! ### Balanced `O(log K)` Word-Lookup Tree (`CodeWordTree`) Specializations -/
 
-/-- Balanced binary lookup tree of non-relocated 32-bit instruction words in a `CodeAtom`.
-    Certifies `atom` once in linear `O(K + R)` time at `O(log K)` recursion depth, then resolves
-    each non-relocated instruction word in `O(log K)` steps without linear `List` scans. -/
-inductive CodeWordTree : Type where
-  | empty : CodeWordTree
-  | leaf (w? : Option (BitVec 32)) : CodeWordTree
-  | branch (half : Nat) (l r : CodeWordTree) : CodeWordTree
-  deriving Inhabited, Repr
+/-- Tail-recursive check that AArch64 relocation offsets in `rels` are `≥ prev` and non-decreasing. -/
+abbrev relocsSortedFrom : Nat → List RelocSite → Bool :=
+  relocsSortedFromFor arm64RelocArch
 
-/-- Look up the non-relocated 32-bit instruction word at 32-bit word index `idx = off / 4`. -/
-@[expose] def CodeWordTree.lookup : CodeWordTree → Nat → Option (BitVec 32)
-  | .empty, _ => none
-  | .leaf w?, 0 => w?
-  | .leaf _, _ + 1 => none
-  | .branch half l r, idx =>
-    if idx < half then l.lookup idx else r.lookup (idx - half)
-
-/-- Tail-recursive check that relocation offsets in `rels` are `≥ prev` and non-decreasing. -/
-@[expose] def relocsSortedFrom : Nat → List RelocSite → Bool
-  | _, [] => true
-  | prev, r :: rs =>
-    if prev ≤ r.offset then relocsSortedFrom r.offset rs else false
-
-/-- Drop leading relocations whose byte offset is strictly below `off`. -/
-@[expose] def dropRelocsLt (off : Nat) : List RelocSite → List RelocSite
-  | [] => []
-  | r :: rs => if r.offset < off then dropRelocsLt off rs else r :: rs
+/-- Drop leading AArch64 relocations whose byte offset is strictly below `off`. -/
+abbrev dropRelocsLt (off : Nat) : List RelocSite → List RelocSite :=
+  dropRelocsLtFor arm64RelocArch off
 
 /-- Check that `rels'` (already stripped of `< off` entries) has no entry at `off`. -/
-@[expose] def noRelocAtHead (off : Nat) : List RelocSite → Bool
-  | [] => true
-  | r0 :: _ => decide (off < r0.offset)
+abbrev noRelocAtHead (off : Nat) : List RelocSite → Bool :=
+  noRelocAtHeadFor arm64RelocArch off
 
 /-- Single-pass `O(K + R)` validator for `CodeWordTree` at `O(log K)` recursion depth. -/
-@[expose] def verifyCodeWordTree :
+abbrev verifyCodeWordTree :
     CodeWordTree → Nat → Nat → List (BitVec 8) → List RelocSite →
-      Option (List (BitVec 8) × List RelocSite)
-  | .empty, 0, _, bs, rels => some (bs, rels)
-  | .empty, _ + 1, _, _, _ => none
-  | .leaf none, 1, _, _ :: _ :: _ :: _ :: bs', rels => some (bs', rels)
-  | .leaf (some w), 1, off, b0 :: b1 :: b2 :: b3 :: bs', rels =>
-    let rels' := dropRelocsLt off rels
-    if noRelocAtHead off rels' && ((b3 ++ b2 ++ b1 ++ b0) == w) then
-      some (bs', rels')
-    else
-      none
-  | .leaf _, _, _, _, _ => none
-  | .branch half l r, span, off, bs, rels =>
-    if half ≤ span then
-      match verifyCodeWordTree l half off bs rels with
-      | none => none
-      | some (bsMid, relsMid) =>
-        verifyCodeWordTree r (span - half) (off + 4 * half) bsMid relsMid
-    else
-      none
+      Option (List (BitVec 8) × List RelocSite) :=
+  verifyCodeWordTreeFor arm64RelocArch
 
 /-- Computable whole-atom validity predicate for `tree : CodeWordTree` over `nWords` 32-bit words. -/
-@[expose] def CodeWordTree.Valid (tree : CodeWordTree) (atom : CodeAtom) (nWords : Nat) : Bool :=
-  Nat.max atom.align 4 % 4 == 0 &&
-  relocsSortedFrom 0 atom.relocs &&
-  (verifyCodeWordTree tree nWords 0 atom.bytes atom.relocs).isSome
-
-private theorem getD_drop_byte : ∀ (a : Nat) (xs : List (BitVec 8)) (k : Nat),
-    (xs.drop a).getD k 0#8 = xs.getD (a + k) 0#8
-  | 0, _, _ => by simp
-  | _ + 1, [], _ => by simp
-  | a + 1, _ :: xs, k => by
-    have heq : a + 1 + k = (a + k) + 1 := by omega
-    rw [List.drop_succ_cons, heq]
-    exact getD_drop_byte a xs k
-
-private theorem word32OfBytesLE_drop_cw (xs : List (BitVec 8)) (a b : Nat) :
-    word32OfBytesLE (xs.drop a) b = word32OfBytesLE xs (a + b) := by
-  simp only [word32OfBytesLE, getD_drop_byte, Nat.add_assoc]
-
-private theorem relocsSortedFrom_mono : ∀ {p1 p2 : Nat} {rels : List RelocSite},
-    p1 ≤ p2 → relocsSortedFrom p2 rels = true → relocsSortedFrom p1 rels = true
-  | _, _, [], _, _ => rfl
-  | p1, p2, r :: rs, hle, h => by
-    unfold relocsSortedFrom at h ⊢
-    split at h
-    · next h2 =>
-      have h1 : p1 ≤ r.offset := Nat.le_trans hle h2
-      simpa only [h1, ↓reduceIte] using h
-    · nomatch h
-
-private theorem relocsSortedFrom_lower : ∀ {prev : Nat} {rels : List RelocSite},
-    relocsSortedFrom prev rels = true → ∀ r ∈ rels, prev ≤ r.offset
-  | _, [], _, _, hr => nomatch hr
-  | _, _ :: _, h, _, hr => by
-    unfold relocsSortedFrom at h
-    split at h
-    · next hle =>
-      cases hr with
-      | head => exact hle
-      | tail _ hm => exact Nat.le_trans hle (relocsSortedFrom_lower h _ hm)
-    · nomatch h
-
-private theorem relocsSortedFrom_dropRelocsLt (off : Nat) :
-    ∀ {prev : Nat} {rels : List RelocSite},
-      relocsSortedFrom prev rels = true →
-      relocsSortedFrom prev (dropRelocsLt off rels) = true
-  | _, [], _ => rfl
-  | prev, r :: rs, h => by
-    unfold relocsSortedFrom at h
-    split at h
-    · next hle =>
-      unfold dropRelocsLt
-      split
-      · exact relocsSortedFrom_dropRelocsLt off (relocsSortedFrom_mono hle h)
-      · unfold relocsSortedFrom
-        simpa only [hle, ↓reduceIte] using h
-    · nomatch h
-
-private theorem mem_dropRelocsLt {off : Nat} {r : RelocSite} :
-    ∀ {rels : List RelocSite}, r ∈ rels → off ≤ r.offset → r ∈ dropRelocsLt off rels
-  | [], hr, _ => nomatch hr
-  | r0 :: rs, hr, hge => by
-    unfold dropRelocsLt
-    split
-    · next hlt =>
-      cases hr with
-      | head => omega
-      | tail _ hm => exact mem_dropRelocsLt hm hge
-    · exact hr
-
-private def RelocTailInv (allRels rels : List RelocSite) (bound : Nat) : Prop :=
-  (∀ r ∈ allRels, bound ≤ r.offset → r ∈ rels) ∧ relocsSortedFrom 0 rels = true
-
-private theorem relocTailInv_weaken {allRels rels : List RelocSite} {b1 b2 : Nat}
-    (hle : b1 ≤ b2) (h : RelocTailInv allRels rels b1) :
-    RelocTailInv allRels rels b2 :=
-  ⟨fun r hr hb2 => h.1 r hr (Nat.le_trans hle hb2), h.2⟩
-
-private theorem relocTailInv_drop {allRels rels : List RelocSite} {bound off : Nat}
-    (hle : bound ≤ off) (h : RelocTailInv allRels rels bound) :
-    RelocTailInv allRels (dropRelocsLt off rels) off :=
-  ⟨fun r hr hoff => mem_dropRelocsLt (h.1 r hr (Nat.le_trans hle hoff)) hoff,
-   relocsSortedFrom_dropRelocsLt off h.2⟩
-
-private theorem relocSiteAt_none_of_tailInv {allRels rels : List RelocSite} {off : Nat}
-    (hinv : RelocTailInv allRels rels off)
-    (hhead : noRelocAtHead off rels = true) :
-    relocSiteAt allRels off = none := by
-  unfold relocSiteAt
-  rw [List.find?_eq_none]
-  intro r hr
-  rw [beq_iff_eq]
-  intro heq
-  have hmem : r ∈ rels := hinv.1 r hr (by omega)
-  cases rels with
-  | nil => nomatch hmem
-  | cons r0 rs =>
-    unfold noRelocAtHead at hhead
-    rw [decide_eq_true_eq] at hhead
-    have hsort := hinv.2
-    unfold relocsSortedFrom at hsort
-    have hz : 0 ≤ r0.offset := Nat.zero_le r0.offset
-    simp only [hz, ↓reduceIte] at hsort
-    cases hmem with
-    | head => omega
-    | tail _ hm =>
-      have hge := relocsSortedFrom_lower hsort r hm
-      omega
-
-private theorem verifyCodeWordTree_props :
-    ∀ (t : CodeWordTree) (span off : Nat) (bs bsOut : List (BitVec 8))
-      (allRels rels relsOut : List RelocSite),
-      verifyCodeWordTree t span off bs rels = some (bsOut, relsOut) →
-      RelocTailInv allRels rels off →
-      4 * span ≤ bs.length ∧
-      bsOut = bs.drop (4 * span) ∧
-      RelocTailInv allRels relsOut (off + 4 * span) ∧
-      (∀ idx w, t.lookup idx = some w →
-        idx < span ∧
-        word32OfBytesLE bs (4 * idx) = w ∧
-        relocSiteAt allRels (off + 4 * idx) = none)
-  | .empty, 0, off, bs, bsOut, allRels, rels, relsOut, hv, hinv => by
-    unfold verifyCodeWordTree at hv
-    injection hv with hp; injection hp with hbs hrels
-    subst hbs hrels
-    refine ⟨by omega, by simp, ?_, ?_⟩
-    · rwa [Nat.mul_zero, Nat.add_zero]
-    · intro idx w hl; nomatch hl
-  | .empty, _ + 1, _, _, _, _, _, _, hv, _ => by
-    nomatch hv
-  | .leaf w?, span, off, bs, bsOut, allRels, rels, relsOut, hv, hinv => by
-    cases span with
-    | zero => unfold verifyCodeWordTree at hv; cases w? <;> nomatch hv
-    | succ s' =>
-      cases s' with
-      | succ _ => unfold verifyCodeWordTree at hv; cases w? <;> nomatch hv
-      | zero =>
-        cases w? with
-        | none =>
-          cases bs with | nil => nomatch hv | cons b0 bs1 =>
-          cases bs1 with | nil => nomatch hv | cons b1 bs2 =>
-          cases bs2 with | nil => nomatch hv | cons b2 bs3 =>
-          cases bs3 with | nil => nomatch hv | cons b3 bs4 =>
-          change some (bs4, rels) = some (bsOut, relsOut) at hv
-          injection hv with hp; injection hp with hbs hrels
-          subst hbs hrels
-          refine ⟨by simp, rfl, relocTailInv_weaken (by omega) hinv, ?_⟩
-          intro idx w hl
-          cases idx with
-          | zero => nomatch hl
-          | succ _ => nomatch hl
-        | some w0 =>
-          cases bs with | nil => nomatch hv | cons b0 bs1 =>
-          cases bs1 with | nil => nomatch hv | cons b1 bs2 =>
-          cases bs2 with | nil => nomatch hv | cons b2 bs3 =>
-          cases bs3 with | nil => nomatch hv | cons b3 bs4 =>
-          change (if (noRelocAtHead off (dropRelocsLt off rels) && ((b3 ++ b2 ++ b1 ++ b0) == w0)) = true
-            then some (bs4, dropRelocsLt off rels) else none) = some (bsOut, relsOut) at hv
-          split at hv
-          · next hcond =>
-            injection hv with hp; injection hp with hbs hrels
-            subst hbs hrels
-            rw [Bool.and_eq_true, beq_iff_eq] at hcond
-            have hinv' := relocTailInv_drop (Nat.le_refl off) hinv
-            have hnone := relocSiteAt_none_of_tailInv hinv' hcond.1
-            refine ⟨by simp, rfl, relocTailInv_weaken (by omega) hinv', ?_⟩
-            intro idx w hl
-            cases idx with
-            | succ _ => nomatch hl
-            | zero =>
-              change some w0 = some w at hl
-              injection hl with hw
-              subst hw
-              have hnone0 : relocSiteAt allRels (off + 4 * 0) = none := by
-                rwa [Nat.mul_zero, Nat.add_zero]
-              exact ⟨by omega, hcond.2, hnone0⟩
-          · nomatch hv
-  | .branch half l r, span, off, bs, bsOut, allRels, rels, relsOut, hv, hinv => by
-    unfold verifyCodeWordTree at hv
-    split at hv
-    · next hhalf =>
-      cases hvl : verifyCodeWordTree l half off bs rels with
-      | none => rw [hvl] at hv; nomatch hv
-      | some mid =>
-        rcases mid with ⟨bsMid, relsMid⟩
-        rw [hvl] at hv
-        have ihl := verifyCodeWordTree_props l half off bs bsMid allRels rels relsMid hvl hinv
-        have ihr := verifyCodeWordTree_props r (span - half) (off + 4 * half) bsMid bsOut
-          allRels relsMid relsOut hv ihl.2.2.1
-        have hbsMid_len : bsMid.length = bs.length - 4 * half := by
-          rw [ihl.2.1, List.length_drop]
-        refine ⟨by omega, ?_, ?_, ?_⟩
-        · rw [ihr.2.1, ihl.2.1, List.drop_drop]
-          congr 1; omega
-        · have heq : (off + 4 * half) + 4 * (span - half) = off + 4 * span := by omega
-          have hinv_r := ihr.2.2.1
-          rwa [heq] at hinv_r
-        · intro idx w hl
-          unfold CodeWordTree.lookup at hl
-          split at hl
-          · next hlt =>
-            obtain ⟨_, hw, hnr⟩ := ihl.2.2.2 idx w hl
-            exact ⟨by omega, hw, hnr⟩
-          · next hge =>
-            obtain ⟨hlt_r, hw_r, hnr_r⟩ := ihr.2.2.2 (idx - half) w hl
-            have hw : word32OfBytesLE bs (4 * idx) = w := by
-              rw [ihl.2.1, word32OfBytesLE_drop_cw] at hw_r
-              have hidx : 4 * half + 4 * (idx - half) = 4 * idx := by omega
-              rwa [hidx] at hw_r
-            have hnr : relocSiteAt allRels (off + 4 * idx) = none := by
-              have hidx : (off + 4 * half) + 4 * (idx - half) = off + 4 * idx := by omega
-              rwa [hidx] at hnr_r
-            exact ⟨by omega, hw, hnr⟩
-    · nomatch hv
+abbrev CodeWordTree.Valid (tree : CodeWordTree) (atom : CodeAtom) (nWords : Nat) : Bool :=
+  CodeWordTree.ValidFor arm64RelocArch tree atom nWords
 
 /-- Extract `CodeWordAt atom.id pl off w` in `O(log K)` kernel steps from a certified
     `CodeWordTree.Valid tree atom nWords = true` and `tree.lookup (off / 4) = some w`. -/
@@ -3155,27 +2660,39 @@ theorem CodeWordTree.codeWordAt_of_lookup {atom : CodeAtom} {pl : LinkPlacement}
     (hvalid : tree.Valid atom nWords = true)
     (hoff_align : off % 4 = 0 := by decide)
     (hlookup : tree.lookup (off / 4) = some w := by rfl) :
-    CodeAtomLoaded atom pl ⊢ CodeWordAt atom.id pl off w := by
-  unfold CodeWordTree.Valid at hvalid
-  simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hvalid
-  rcases hvalid with ⟨⟨halign_atom, hsort⟩, ⟨⟨bsOut, relsOut⟩, hv⟩⟩
-  have hinv0 : RelocTailInv atom.relocs atom.relocs 0 := ⟨fun _ hr _ => hr, hsort⟩
-  obtain ⟨hlen_le, _, _, hlk⟩ :=
-    verifyCodeWordTree_props tree nWords 0 atom.bytes bsOut atom.relocs atom.relocs relsOut hv hinv0
-  obtain ⟨hlt, hw, hnone⟩ := hlk (off / 4) w hlookup
-  have hoff_eq : 4 * (off / 4) = off := by omega
-  rw [hoff_eq] at hw
-  have hnone' : relocSiteAt atom.relocs off = none := by simpa [hoff_eq] using hnone
-  have hbound : off + 4 ≤ atom.bytes.length := by omega
-  unfold CodeWordAt
-  rw [← hw]
-  exact codeAtomLoaded_word_noReloc hoff_align hbound hnone' halign_atom
+    CodeAtomLoaded atom pl ⊢ CodeWordAt atom.id pl off w :=
+  @CodeWordTree.codeWordAtG_of_lookup SepProp Arm64.Obj.RelocKind objUnitIpmLogic arm64RelocArch
+    codeAtomRealizesSlice codeAt atom pl tree nWords off w
+    (fun h1 h2 h3 h4 => codeAtomLoaded_word_noReloc h1 h2 h3 h4)
+    hvalid hoff_align hlookup
+
+/-- Certify `word32OfBytesLE atom.bytes off = w` in `O(log K)` kernel steps from a validated
+    `CodeWordTree` (covering both non-relocated and relocated instruction offsets). -/
+theorem CodeWordTree.word32OfBytesLE_of_lookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {nWords off : Nat} {w : BitVec 32}
+    (hvalid : tree.Valid atom nWords = true)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hlookup : tree.lookupRaw (off / 4) = some w := by rfl) :
+    word32OfBytesLE atom.bytes off = w :=
+  (CodeWordTree.validFor_lookupRaw_props hvalid hoff_align hlookup).2.2
+
+/-- Certify `(word32OfBytesLE atom.bytes off) &&& mask = expected` in `O(log K)` kernel steps
+    without reducing `word32OfBytesLE` over `atom.bytes`. -/
+theorem CodeWordTree.word32MaskEq_of_lookupRaw {atom : CodeAtom}
+    {tree : CodeWordTree} {nWords off : Nat} {w mask expected : BitVec 32}
+    (hvalid : tree.Valid atom nWords = true)
+    (hoff_align : off % 4 = 0 := by decide)
+    (hlookup : tree.lookupRaw (off / 4) = some w := by rfl)
+    (hmask : w &&& mask = expected := by rfl) :
+    (word32OfBytesLE atom.bytes off) &&& mask = expected := by
+  rw [CodeWordTree.word32OfBytesLE_of_lookupRaw hvalid hoff_align hlookup]
+  exact hmask
 
 /-- Carve persistent ownership of `[startOff, endOff)` directly from `CodeAtomLoaded atom pl`
     whenever `validCodeSubrange atom startOff endOff = true`. -/
 theorem CodeAtomLoaded.rangeLoaded {atom : CodeAtom} {pl : LinkPlacement}
     {startOff endOff : Nat}
-    (hvalid : validCodeSubrange atom startOff endOff = true := by decide) :
+    (hvalid : validCodeSubrange atom startOff endOff = true := by decide +kernel) :
     CodeAtomLoaded atom pl ⊢ CodeAtomRangeLoaded atom pl startOff endOff := by
   unfold CodeAtomLoaded CodeAtomRangeLoaded
   apply sepExists_elim
@@ -3200,7 +2717,7 @@ theorem CodeAtomLoaded.rangeLoaded {atom : CodeAtom} {pl : LinkPlacement}
     (such as one built with `slice_atom_bytes%`). -/
 theorem CodeAtomRangeLoaded.of_slicedSubAtom {parent sub : CodeAtom} {pl : LinkPlacement}
     {startOff endOff : Nat}
-    (hsub : validSlicedSubAtom parent sub startOff endOff = true := by decide) :
+    (hsub : validSlicedSubAtom parent sub startOff endOff = true := by decide +kernel) :
     CodeAtomRangeLoaded parent pl startOff endOff ⊢
       CodeAtomRangeLoaded sub pl startOff endOff := by
   have hid : parent.id = sub.id := by
@@ -3224,7 +2741,7 @@ theorem CodeAtomRangeLoaded.of_slicedSubAtom {parent sub : CodeAtom} {pl : LinkP
     directly from `CodeAtomLoaded parent pl`. -/
 theorem CodeAtomLoaded.sliceRangeLoaded {parent sub : CodeAtom} {pl : LinkPlacement}
     {startOff endOff : Nat}
-    (hsub : validSlicedSubAtom parent sub startOff endOff = true := by decide) :
+    (hsub : validSlicedSubAtom parent sub startOff endOff = true := by decide +kernel) :
     CodeAtomLoaded parent pl ⊢ CodeAtomRangeLoaded sub pl startOff endOff := by
   have hvalid : validCodeSubrange parent startOff endOff = true := by
     unfold validSlicedSubAtom at hsub
@@ -3262,6 +2779,62 @@ theorem CodeAtomLoaded.sliceRange_noReloc {parent sub : CodeAtom} {pl : LinkPlac
       CodeAtom.rangeBytes_of_presliced sub hle hlen]
   simp only [Bool.not_false, Bool.and_eq_true, and_assoc, and_true] at hvalid ⊢
   exact hvalid
+
+/-- Carve `CodeAtomRangeLoaded sub pl startOff endOff` from `CodeAtomLoaded parent pl` using
+    pre-proved `parent.bytes.length = totalLen` and byte-slice equality
+    `(parent.bytes.drop startOff).take sub.bytes.length = sub.bytes`, so `decide +kernel` never
+    walks `parent.bytes` per slice. -/
+theorem CodeAtomLoaded.sliceRange_of_bytesEq {parent sub : CodeAtom} {pl : LinkPlacement}
+    {startOff endOff totalLen : Nat}
+    (hplen : parent.bytes.length = totalLen)
+    (hbytes : (parent.bytes.drop startOff).take sub.bytes.length = sub.bytes)
+    (hid : parent.id = sub.id := by rfl)
+    (h1 : relocSiteAt parent.relocs startOff = none := by rfl)
+    (h2 : relocSiteAt parent.relocs endOff = none := by rfl)
+    (hle : startOff ≤ endOff := by decide)
+    (hlen : sub.bytes.length = endOff - startOff := by decide +kernel)
+    (hmeta :
+      (startOff % 4 == 0 && endOff % 4 == 0 &&
+        decide (startOff ≤ endOff ∧ endOff ≤ totalLen) &&
+        Nat.max parent.align 4 % Nat.max sub.align 4 == 0 &&
+        parent.relocs.all (fun r =>
+          decide (r.offset < startOff ∨ endOff ≤ r.offset) ||
+            relocSiteAt sub.relocs r.offset == some r) &&
+        sub.relocs.all (fun r =>
+          decide (r.offset < startOff ∨ endOff ≤ r.offset) ||
+            relocSiteAt parent.relocs r.offset == some r)) = true := by decide +kernel) :
+    CodeAtomLoaded parent pl ⊢ CodeAtomRangeLoaded sub pl startOff endOff := by
+  refine CodeAtomLoaded.sliceRange_noReloc h1 h2 hle hlen ?_
+  rw [hplen, ← hlen, hbytes, hid, beq_self_eq_true, decide_eq_true rfl]
+  simp only [Bool.and_eq_true, and_assoc, and_true] at hmeta ⊢
+  exact hmeta
+
+/-- One-liner `O(log K)` sub-atom range carving from a single pre-certified `BytesPartTree`
+    partition `hcheck : tree.check parent.bytes totalLen = true` (proved once via
+    `decide +kernel`). Derives both `sub.bytes.length = endOff - startOff` and byte equality
+    in `O(log K)` steps without traversing `parent.bytes` or `sub.bytes`. -/
+theorem CodeAtomLoaded.sliceRange_of_partTree {parent sub : CodeAtom} {pl : LinkPlacement}
+    {tree : BytesPartTree} {startOff endOff totalLen : Nat}
+    (hcheck : tree.check parent.bytes totalLen = true)
+    (hlookup : tree.lookupSpan totalLen startOff = some (sub.bytes, endOff - startOff) := by rfl)
+    (hid : parent.id = sub.id := by rfl)
+    (h1 : relocSiteAt parent.relocs startOff = none := by rfl)
+    (h2 : relocSiteAt parent.relocs endOff = none := by rfl)
+    (hle : startOff ≤ endOff := by decide)
+    (hmeta :
+      (startOff % 4 == 0 && endOff % 4 == 0 &&
+        decide (startOff ≤ endOff ∧ endOff ≤ totalLen) &&
+        Nat.max parent.align 4 % Nat.max sub.align 4 == 0 &&
+        parent.relocs.all (fun r =>
+          decide (r.offset < startOff ∨ endOff ≤ r.offset) ||
+            relocSiteAt sub.relocs r.offset == some r) &&
+        sub.relocs.all (fun r =>
+          decide (r.offset < startOff ∨ endOff ≤ r.offset) ||
+            relocSiteAt parent.relocs r.offset == some r)) = true := by decide +kernel) :
+    CodeAtomLoaded parent pl ⊢ CodeAtomRangeLoaded sub pl startOff endOff :=
+  let h := BytesPartTree.sliceSpan_of_check hcheck
+  let hs := h.2 startOff sub.bytes (endOff - startOff) hlookup
+  CodeAtomLoaded.sliceRange_of_bytesEq h.1 hs.2 hid h1 h2 hle hs.1 hmeta
 
 /-- Carve a standalone relocation-free `sub : CodeAtom` (with arbitrary `sub.id`) out of
     `[startOff, startOff + sub.bytes.length)` of `parent` into `CodeAtomLoaded sub pl'` when
@@ -3361,10 +2934,9 @@ private theorem codeAt_word_of_subSlice {base : BitVec 64} {subSlice : List (Bit
     (hbound : subSlice.length ≤ 2 ^ 64) :
     codeAt (base + BitVec.ofNat 64 startOff) subSlice ⊢
       codeAt (base + BitVec.ofNat 64 off)
-        (leBytes32 (word32OfBytesLE subSlice (off - startOff))) := by
-  have hc := codeAt_word_of_slice (base := base + BitVec.ofNat 64 startOff)
-    (slice := subSlice) (off := off - startOff) hsub hbound
-  rwa [addr_add_nat_assoc, Nat.add_sub_of_le hstart] at hc
+        (leBytes32 (word32OfBytesLE subSlice (off - startOff))) :=
+  @codeAt_word_of_subSlice_core SepProp objUnitIpmLogic codeAt (fun {_ _ _} h => codeAt_append h)
+    base subSlice startOff off hstart hsub hbound
 
 /-- Extract `CodeWordAt` (`⌜pc.toNat % 4 = 0⌝ ∗ codeAt pc (leBytes32 w0)`) at a non-relocated
     offset `off ∈ [startOff, endOff - 4]` inside `CodeAtomRangeLoaded atom pl startOff endOff`. -/

@@ -15,18 +15,8 @@ public import Computational.Proofs.IntermediateSpecs.ReductionDsl.AtomicOps
 /-!
 # Op-as-query tables onto the session primitive oracle (untrusted)
 
-Concrete `OpQTbl`s sending every `AtomicOps` primitive to one `SessionPrim.sessPrimSpec` query,
-through an arbitrary single-query embedding `pe : TEmbed (sessPrimSpec ℓ Pt) T'` (so the same
-tables serve `sessPrimSpec + W`, `unifSpec + (sessPrimSpec + W)`, and the E2E/CLI wires).
-
-* Generic combinators `OpQTbl.none'`, `OpQTbl.sum` and the correctness predicate `TblOK`
-  (the `op` field of `OpQuery.AnsOK`, in `some`-form), with `TblOK.none'`, `TblOK.sum`,
-  `TblOK.ansOp`.
-* Sub-tables `symTbl`, `grpTbl`, `spqrTbl`, `ptEncTbl`, `ptDecTbl`, `curveTbl` and the bridge lemmas
-  `*_bridge` (`sessPrimImpl`'s `SessOp.eval` clause agrees with the `AtomicOps` `eval`, by `rfl`).
-* Composed tables `fsTbl`, `fig8Tbl`, `sessTbl`, `adapterTbl` matching `atomicFsOps`,
-  `atomicFig8Ops`, `atomicSessionOps`, `atomicAdapterOps` (pure ops stay ops).
-* Sampler table `ptStbl` (uniform `.pt` draws become `samplePt` queries).
+Concrete `OpQTbl`s sending `AtomicOps` primitives to `SessionPrim.sessPrimSpec` queries through
+`pe : TEmbed (sessPrimSpec ℓ Pt) T'`, plus `TblOK` combinators and deterministic correctness proofs.
 -/
 
 public section
@@ -70,36 +60,28 @@ variable {S : Sig} {ι' : Type} {T' : OracleSpec ι'}
 
 variable {ι : Type} {T : OracleSpec ι} {ans : QueryImpl T' (OracleComp T)}
 
-theorem TblOK.none' (O : Ops S) : TblOK O (OpQTbl.none' O) ans := by
-  intro o e he
-  simp [OpQTbl.none'] at he
+theorem TblOK.none' (O : Ops S) : TblOK O (OpQTbl.none' O) ans :=
+  fun _ _ he => by simp [OpQTbl.none'] at he
 
 theorem TblOK.sum {O₁ O₂ : Ops S} {t₁ : OpQTbl O₁ T'} {t₂ : OpQTbl O₂ T'}
     (h₁ : TblOK O₁ t₁ ans) (h₂ : TblOK O₂ t₂ ans) : TblOK (Ops.sum O₁ O₂) (OpQTbl.sum t₁ t₂) ans := by
-  intro o e he x
-  rcases o with o | o
-  · change Option.map _ (t₁ o) = some e at he
-    cases ha : t₁ o with
-    | none => rw [ha] at he; cases he
+  intro o e he x; rcases o with o | o
+  · cases ha : t₁ o with
+    | none => simp [OpQTbl.sum, ha] at he
     | some a =>
-      rw [ha] at he
-      cases he
-      have hout : ({ q := a.q, raw := a.raw, dec := a.dec, post := a.post.inlOps } :
-          OpQ (Ops.sum O₁ O₂) T' (.inl o)).out x = a.out x := by
-        funext u; exact Expr.inlOps_eval a.post _
-      rw [hout]
-      exact h₁ o a ha x
-  · change Option.map _ (t₂ o) = some e at he
-    cases ha : t₂ o with
-    | none => rw [ha] at he; cases he
+      simp only [OpQTbl.sum, ha, Option.map_some, Option.some.injEq] at he; subst he
+      have hf : OpQ.out (O := Ops.sum O₁ O₂) (o := Sum.inl o)
+          { q := a.q, raw := a.raw, dec := a.dec, post := a.post.inlOps } x = a.out x :=
+        funext fun _ => Expr.inlOps_eval _ _
+      exact (congrArg (· <$> ans (a.q x)) hf).trans (h₁ o a ha x)
+  · cases ha : t₂ o with
+    | none => simp [OpQTbl.sum, ha] at he
     | some a =>
-      rw [ha] at he
-      cases he
-      have hout : ({ q := a.q, raw := a.raw, dec := a.dec, post := a.post.inrOps } :
-          OpQ (Ops.sum O₁ O₂) T' (.inr o)).out x = a.out x := by
-        funext u; exact Expr.inrOps_eval a.post _
-      rw [hout]
-      exact h₂ o a ha x
+      simp only [OpQTbl.sum, ha, Option.map_some, Option.some.injEq] at he; subst he
+      have hf : OpQ.out (O := Ops.sum O₁ O₂) (o := Sum.inr o)
+          { q := a.q, raw := a.raw, dec := a.dec, post := a.post.inrOps } x = a.out x :=
+        funext fun _ => Expr.inrOps_eval _ _
+      exact (congrArg (· <$> ans (a.q x)) hf).trans (h₂ o a ha x)
 
 /-- `TblOK` is the `op` field of `OpQuery.AnsOK`. -/
 theorem TblOK.ansOp {O : Ops S} {tbl : OpQTbl O T'} (h : TblOK O tbl ans) :
@@ -116,10 +98,8 @@ section Sess
 variable (ℓ : ℕ) (Pt : Type) {ι' : Type} {T' : OracleSpec ι'}
   (pe : TEmbed (sessPrimSpec ℓ Pt) T')
 
-/-- `AtomicSymOp` argument as a `symDom` value (identity per constructor). -/
 @[expose] def symIn : (o : AtomicSymOp) → (AtomicSymOp.dom ℓ Pt o).denote → symDom ℓ o := by
   intro o; cases o <;> exact id
-/-- `symCod` answer as an `AtomicSymOp` result (identity per constructor). -/
 @[expose] def symOut : (o : AtomicSymOp) → symCod ℓ o → (AtomicSymOp.cod ℓ Pt o).denote := by
   intro o; cases o <;> exact id
 
@@ -133,32 +113,25 @@ variable (ℓ : ℕ) (Pt : Type) {ι' : Type} {T' : OracleSpec ι'}
 @[expose] def spqrOut : (o : AtomicSpqrKemOp) → spqrCod o → (AtomicSpqrKemOp.cod ℓ Pt o).denote := by
   intro o; cases o <;> exact id
 
-/-- Symmetric ops as `.sym o` queries. -/
 @[expose] def symTbl (C : Crypto) : OpQTbl (atomicSymOps ℓ Pt C) T' := fun o =>
   some { q := fun x => pe.emb ⟨.sym o, symIn ℓ Pt o x⟩
          dec := fun x a => symOut ℓ Pt o (pe.cast ⟨.sym o, symIn ℓ Pt o x⟩ a) }
 
-/-- Group ops as `.grp o` queries. -/
 @[expose] def grpTbl [DecidableEq Pt] [Zero Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (lam : Pt) : OpQTbl (atomicGroupOps ℓ Pt C Dh encPt lam) T' := fun o =>
   some { q := fun x => pe.emb ⟨.grp o, grpIn ℓ Pt o x⟩
          dec := fun x a => grpOut ℓ Pt o (pe.cast ⟨.grp o, grpIn ℓ Pt o x⟩ a) }
 
-/-- SPQR / ML-KEM ops as `.spqr o` queries. -/
-@[expose] def spqrTbl (C : Crypto) (K : MlKem) : OpQTbl (atomicSpqrKemOps ℓ Pt C K) T' :=
-  fun o =>
+@[expose] def spqrTbl (C : Crypto) (K : MlKem) : OpQTbl (atomicSpqrKemOps ℓ Pt C K) T' := fun o =>
   some { q := fun x => pe.emb ⟨.spqr o, spqrIn ℓ Pt o x⟩
          dec := fun x a => spqrOut ℓ Pt o (pe.cast ⟨.spqr o, spqrIn ℓ Pt o x⟩ a) }
 
-/-- Point encoding as the `.ptEnc` query. -/
 @[expose] def ptEncTbl (encT : Pt → PublicKey) : OpQTbl (atomicPtEncOps ℓ encT) T'
   | .ptEncPk => some { q := fun x => pe.emb ⟨.ptEnc, x⟩, dec := fun x a => pe.cast ⟨.ptEnc, x⟩ a }
 
-/-- Point decoding as the `.ptDec` query. -/
 @[expose] def ptDecTbl (decT : PublicKey → Option Pt) : OpQTbl (atomicPtDecOps ℓ decT) T'
   | .ptDecPk => some { q := fun x => pe.emb ⟨.ptDec, x⟩, dec := fun x a => pe.cast ⟨.ptDec, x⟩ a }
 
-/-- Curve checks as `.curve o` queries. -/
 @[expose] def curveTbl (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) :
     OpQTbl (atomicCurveCheckOps ℓ decT encT) T'
   | .decEncCheck =>
@@ -167,8 +140,6 @@ variable (ℓ : ℕ) (Pt : Type) {ι' : Type} {T' : OracleSpec ι'}
   | .checkRatchetKeyOnCurve =>
     some { q := fun x => pe.emb ⟨.curve .checkRatchetKeyOnCurve, x⟩
            dec := fun x a => pe.cast ⟨.curve .checkRatchetKeyOnCurve, x⟩ a }
-
-/-! ### Composed tables -/
 
 @[expose] def fsTbl (C : Crypto) (encT : Pt → PublicKey) : OpQTbl (atomicFsOps ℓ Pt C encT) T' :=
   OpQTbl.sum (OpQTbl.none' _) (OpQTbl.sum (ptEncTbl ℓ Pt pe encT) (symTbl ℓ Pt pe C))
@@ -191,25 +162,6 @@ variable (ℓ : ℕ) (Pt : Type) {ι' : Type} {T' : OracleSpec ι'}
     OpQTbl (atomicAdapterOps ℓ decT encT) T' :=
   OpQTbl.sum (OpQTbl.none' _) (curveTbl ℓ Pt pe decT encT)
 
-/-! ### Bridges: `SessOp.eval` agrees with the `AtomicOps` evaluation -/
-
-theorem sym_bridge (C : Crypto) (o : AtomicSymOp) (x : (AtomicSymOp.dom ℓ Pt o).denote) :
-    symOut ℓ Pt o (symEval ℓ C o (symIn ℓ Pt o x)) = AtomicSymOp.eval ℓ Pt C o x := by
-  cases o <;> rfl
-
-theorem grp_bridge [DecidableEq Pt] [Zero Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (lam : Pt) (o : AtomicGroupOp) (x : (AtomicGroupOp.dom ℓ Pt o).denote) :
-    grpOut ℓ Pt o (grpEval Pt C Dh encPt lam o (grpIn ℓ Pt o x)) =
-      AtomicGroupOp.eval ℓ Pt C Dh encPt lam o x := by
-  cases o <;> rfl
-
-theorem spqr_bridge (C : Crypto) (K : MlKem) (o : AtomicSpqrKemOp)
-    (x : (AtomicSpqrKemOp.dom ℓ Pt o).denote) :
-    spqrOut ℓ Pt o (spqrEval C K o (spqrIn ℓ Pt o x)) = AtomicSpqrKemOp.eval ℓ Pt C K o x := by
-  cases o <;> rfl
-
-/-! ### Correctness under a deterministic primitive answerer -/
-
 variable [DecidableEq Pt] [Zero Pt] (C : Crypto) (K : MlKem)
   (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
   (decT : PublicKey → Option Pt) (lam : Pt)
@@ -230,48 +182,17 @@ theorem PrimDet.map {β : Type} (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT l
   rw [show (fun a => f (pe.cast q a)) = f ∘ pe.cast q from rfl, comp_map, hP q hq, map_pure]
 
 theorem symTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicSymOps ℓ Pt C) (symTbl ℓ Pt pe C) ans := by
-  intro o e he x
-  simp only [symTbl, Option.some.injEq] at he
-  subst he
-  exact (hP.map _ rfl _).trans (congrArg pure (sym_bridge ℓ Pt C o x))
-
-theorem grpTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicGroupOps ℓ Pt C Dh encPt lam) (grpTbl ℓ Pt pe C Dh encPt lam) ans := by
-  intro o e he x
-  simp only [grpTbl, Option.some.injEq] at he
-  subst he
-  exact (hP.map _ rfl _).trans (congrArg pure (grp_bridge ℓ Pt C Dh encPt lam o x))
-
-theorem spqrTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicSpqrKemOps ℓ Pt C K) (spqrTbl ℓ Pt pe C K) ans := by
-  intro o e he x
-  simp only [spqrTbl, Option.some.injEq] at he
-  subst he
-  exact (hP.map _ rfl _).trans (congrArg pure (spqr_bridge ℓ Pt C K o x))
+    TblOK (atomicSymOps ℓ Pt C) (symTbl ℓ Pt pe C) ans := fun o e he x => by
+  simp only [symTbl, Option.some.injEq] at he; subst he
+  exact (hP.map _ rfl _).trans (congrArg pure (by cases o <;> rfl))
 
 theorem ptEncTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicPtEncOps ℓ encT) (ptEncTbl ℓ Pt pe encT) ans := by
-  intro o e he x
-  cases o
-  simp only [ptEncTbl, Option.some.injEq] at he
-  subst he
-  exact hP.map ⟨.ptEnc, x⟩ rfl id
+    TblOK (atomicPtEncOps ℓ encT) (ptEncTbl ℓ Pt pe encT) ans := fun o e he x => by
+  cases o; simp only [ptEncTbl, Option.some.injEq] at he; subst he; exact hP.map ⟨.ptEnc, x⟩ rfl id
 
 theorem ptDecTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicPtDecOps ℓ decT) (ptDecTbl ℓ Pt pe decT) ans := by
-  intro o e he x
-  cases o
-  simp only [ptDecTbl, Option.some.injEq] at he
-  subst he
-  exact hP.map ⟨.ptDec, x⟩ rfl id
-
-theorem curveTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
-    TblOK (atomicCurveCheckOps ℓ decT encT) (curveTbl ℓ Pt pe decT encT) ans := by
-  intro o e he x
-  cases o <;> simp only [curveTbl, Option.some.injEq] at he <;> subst he
-  · exact hP.map ⟨.curve .decEncCheck, x⟩ rfl id
-  · exact hP.map ⟨.curve .checkRatchetKeyOnCurve, x⟩ rfl id
+    TblOK (atomicPtDecOps ℓ decT) (ptDecTbl ℓ Pt pe decT) ans := fun o e he x => by
+  cases o; simp only [ptDecTbl, Option.some.injEq] at he; subst he; exact hP.map ⟨.ptDec, x⟩ rfl id
 
 theorem fsTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
     TblOK (atomicFsOps ℓ Pt C encT) (fsTbl ℓ Pt pe C encT) ans :=
@@ -279,7 +200,18 @@ theorem fsTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
 
 theorem fig8Tbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
     TblOK (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (fig8Tbl ℓ Pt pe C Dh encPt encT lam) ans :=
-  (fsTbl_ok hP).sum (grpTbl_ok hP)
+  (fsTbl_ok hP).sum fun o e he x => by
+    simp only [grpTbl, Option.some.injEq] at he; subst he
+    exact (hP.map _ rfl _).trans (congrArg pure (by cases o <;> rfl))
+
+theorem spqrTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
+    TblOK (atomicSpqrKemOps ℓ Pt C K) (spqrTbl ℓ Pt pe C K) ans := fun o e he x => by
+  simp only [spqrTbl, Option.some.injEq] at he; subst he
+  exact (hP.map _ rfl _).trans (congrArg pure (by cases o <;> rfl))
+
+private theorem curveTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
+    TblOK (atomicCurveCheckOps ℓ decT encT) (curveTbl ℓ Pt pe decT encT) ans := fun o e he x => by
+  cases o <;> simp only [curveTbl, Option.some.injEq] at he <;> subst he <;> exact hP.map _ rfl id
 
 theorem sessTbl_ok (hP : PrimDet ℓ Pt pe C K Dh encPt encT decT lam ans) :
     TblOK (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)

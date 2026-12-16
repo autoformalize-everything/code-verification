@@ -18,28 +18,25 @@ public section
 
 set_option autoImplicit false
 
-open MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMData RAMInstr RAMBinOp RAMCond Fits
-  wordsFor writeWords unpackWords wordBits packBits natToBits)
-open ReductionDsl (Sig Ty SigCodec)
-
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (CopyInv NavIn copyLoop fits_mono fne_of
-  navCode navCode_data navCode_length_le navCode_safe navFrom navFrom_append rC rD rI rN rONE rR
-  rSB rT rWR rX rZ set_mem set_regs writeWords_nil)
-
 namespace Computational.Proofs.WordRAM.Compile.MacroWord.Des
 
-open Computational.Proofs.WordRAM.RamLib.Spec (BlockSpec BlockAt)
-open Computational.Proofs.WordRAM.RamLib.Instr (goto condHolds goto_data)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs regHp regFp Repr BlobAt)
-open Computational.Proofs.WordRAM.Compile.Prims (exec execs SafeAll Safe safeAll_append
-  execs_append execs_cons execs_nil Repr_update AgreeOn Repr_stable Repr_mono)
-open Computational.Proofs.WordRAM.Compile.MacroExtDet (DetB det_straight det_seq)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Words (writeWords_out writeWords_in
-  range_flatMap_eq)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc iteC iteC_parts iteC_length
-  copyLoop_det basePre wordsFor_split writeWords_cons writeWords_append writeWords_single)
-open Computational.Proofs.WordRAM.Compile.RamSymExec.SymExec (execs_onlyWrites execs_noStore)
-open Computational.Proofs.WordRAM.DslBitCodecProofs (tyFlat tyNodes)
+open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMData RAMInstr RAMBinOp RAMCond Fits
+  wordsFor writeWords unpackWords wordBits packBits natToBits)
+open _root_.ReductionDsl (Sig Ty SigCodec)
+open MacroWord.Nav (CopyInv NavIn copyLoop fits_mono fne_of navCode navCode_data navCode_length_le
+  navCode_safe navFrom navFrom_append rC rD rI rN rONE rR rSB rT rWR rX rZ set_mem set_regs
+  writeWords_nil)
+open RamLib.Spec (BlockSpec BlockAt)
+open RamLib.Instr (goto condHolds goto_data)
+open Interface (numRegs regHp regFp Repr BlobAt)
+open Prims (exec execs SafeAll Safe safeAll_append execs_append execs_cons execs_nil Repr_update
+  AgreeOn Repr_stable Repr_mono)
+open MacroExtDet (DetB det_straight det_seq)
+open MacroWord.Words (writeWords_out writeWords_in range_flatMap_eq)
+open MacroWord.Ser (sEnc iteC iteC_parts iteC_length copyLoop_det basePre wordsFor_split
+  writeWords_cons writeWords_append writeWords_single)
+open RamSymExec.SymExec (execs_onlyWrites execs_noStore)
+open DslBitCodecProofs (tyFlat tyNodes)
 open OracleComp OracleSpec
 
 variable {S : Sig}
@@ -112,21 +109,59 @@ local macro "ev_ram" "[" xs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
 
 section Basic
 
+/-- Value-relative flatness (`ValFlat`): value contains no `list` or `tbl` payload. -/
+@[expose] def ValFlat : (t : Ty S) → t.denote → Prop
+  | .base _, _ | .unit, _ | .bool, _ | .nat, _ | .opt _, none => True
+  | .opt t, some a => ValFlat t a
+  | .prod t u, v => ValFlat t v.1 ∧ ValFlat u v.2
+  | .sum t _, .inl a => ValFlat t a
+  | .sum _ u, .inr b => ValFlat u b
+  | .list _, _ | .tbl _, _ => False
+
+theorem valFlat_of_tyFlat : ∀ (t : Ty S), tyFlat t → ∀ v : t.denote, ValFlat t v
+  | .base _, _, _ | .unit, _, _ | .bool, _, _ | .nat, _, _ | .opt _, _, none => trivial
+  | .opt t, ht, some a => valFlat_of_tyFlat t ht a
+  | .prod t u, ht, v => ⟨valFlat_of_tyFlat t ht.1 v.1, valFlat_of_tyFlat u ht.2 v.2⟩
+  | .sum t _, ht, .inl a => valFlat_of_tyFlat t ht.1 a
+  | .sum _ u, ht, .inr b => valFlat_of_tyFlat u ht.2 b
+  | .list _, ht, _ | .tbl _, ht, _ => ht.elim
+
+private theorem triePathBelow_lower {mem : Nat → Nat} {hb hb' hp : Nat} (h : hb' ≤ hb) :
+    ∀ d p i, Interface.triePathBelow mem hb hp d p i → Interface.triePathBelow mem hb' hp d p i
+  | 0, _, _, ht => fun hp0 => ⟨h.trans (ht hp0).1, (ht hp0).2⟩
+  | d + 1, _, i, ht => fun hp0 =>
+      ⟨h.trans (ht hp0).1, (ht hp0).2.1, triePathBelow_lower h d _ i (ht hp0).2.2⟩
+
+/-- Lowering `hb` keeps any representation (no `tyFlat` restriction). -/
+theorem Repr_lower_all {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
+    {mem : Nat → Nat} {hb hb' hp : Nat} (h : hb' ≤ hb) :
+    ∀ (t : Ty S) (v : t.denote) (x : Nat),
+      Repr w enc hb hp mem t v x → Repr w enc hb' hp mem t v x
+  | .base _, _, _, hr => ⟨hr.1, hr.2.1, hr.2.2.1, h.trans hr.2.2.2.1, hr.2.2.2.2⟩
+  | .unit, _, _, hr | .bool, _, _, hr | .nat, _, _, hr | .opt _, none, _, hr => hr
+  | .opt t, some a, _, hr => ⟨hr.1, h.trans hr.2.1, hr.2.2.1, Repr_lower_all h t a _ hr.2.2.2⟩
+  | .prod t u, _, _, hr =>
+      ⟨hr.1, h.trans hr.2.1, hr.2.2.1,
+        Repr_lower_all h t _ _ hr.2.2.2.1, Repr_lower_all h u _ _ hr.2.2.2.2⟩
+  | .sum t _, .inl a, _, hr =>
+      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, hr.2.2.2.1, Repr_lower_all h t a _ hr.2.2.2.2⟩
+  | .sum _ u, .inr a, _, hr =>
+      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, hr.2.2.2.1, Repr_lower_all h u a _ hr.2.2.2.2⟩
+  | .list t, _, _, hr =>
+      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, hr.2.2.2.1, hr.2.2.2.2.1, fun k hk =>
+        ⟨h.trans (hr.2.2.2.2.2 k hk).1, (hr.2.2.2.2.2 k hk).2.1,
+          Repr_lower_all h t _ _ (hr.2.2.2.2.2 k hk).2.2⟩⟩
+  | .tbl t, m, _, hr =>
+      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, fun i hi =>
+        ⟨triePathBelow_lower h w _ i (hr.2.2.2 i hi).1,
+          Repr_lower_all h t (m i) _ (hr.2.2.2 i hi).2⟩⟩
+
 /-- Lowering `hb` keeps a flat representation. -/
 theorem Repr_lower [SigCodec S] {w : Nat} {enc : (b : S.Base) → S.den b → List Bool}
     {mem : Nat → Nat} {hb hb' hp : Nat} (h : hb' ≤ hb) :
     ∀ (t : Ty S), tyFlat t → ∀ (v : t.denote) (x : Nat),
-      Repr w enc hb hp mem t v x → Repr w enc hb' hp mem t v x
-  | .base _, _, _, _, hr => ⟨hr.1, hr.2.1, hr.2.2.1, h.trans hr.2.2.2.1, hr.2.2.2.2⟩
-  | .unit, _, _, _, hr | .bool, _, _, _, hr | .nat, _, _, _, hr | .opt _, _, none, _, hr => hr
-  | .opt t, ht, some a, _, hr => ⟨hr.1, h.trans hr.2.1, hr.2.2.1, Repr_lower h t ht a _ hr.2.2.2⟩
-  | .prod t u, ht, _, _, hr =>
-      ⟨hr.1, h.trans hr.2.1, hr.2.2.1,
-        Repr_lower h t ht.1 _ _ hr.2.2.2.1, Repr_lower h u ht.2 _ _ hr.2.2.2.2⟩
-  | .sum t _, ht, .inl a, _, hr =>
-      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, hr.2.2.2.1, Repr_lower h t ht.1 a _ hr.2.2.2.2⟩
-  | .sum _ u, ht, .inr a, _, hr =>
-      ⟨hr.1, h.trans hr.2.1, hr.2.2.1, hr.2.2.2.1, Repr_lower h u ht.2 a _ hr.2.2.2.2⟩
+      Repr w enc hb hp mem t v x → Repr w enc hb' hp mem t v x :=
+  fun t _ v x hr => Repr_lower_all h t v x hr
 
 /-- `NavIn` with strictly increasing cells: every read cell lies below the next node. -/
 @[expose] def NavInc (mem : Nat → Nat) (hp : Nat) : Nat → List Bool → Prop

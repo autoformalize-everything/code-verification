@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.LibsignalCli.Entry.CliPqReachSize -- proof-setup: allow-public-import
 public import Computational.Proofs.SpqrV1Sync.TopStateTight -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.SignalSession.PqClosure
+import LibsignalBinary.UntrustedSpecs.SignalSession.PqClosure
 
 /-!
 # Session-record size cap and budget-free `PqStep` closure
@@ -34,6 +34,7 @@ open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec CryptoVerific
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1 spqrV1Init spqrV1Session)
 open CryptoVerification.SpqrV1Sync.SendTotal (TopStateTight topStateTight_init
   topStateTight_send topStateTight_recv topStateTight_length_le)
+open LibsignalBinary.UntrustedSpecs.SignalSession (pqStep_lastResortUses_le reachPq_promote wfPq_step)
 
 /-- Session-record byte-size cap (`2 ^ 21` bytes), equal to `SignalSession.fileCapBytes`. -/
 @[expose] def sessionCapBytes : ℕ := fileCapBytes

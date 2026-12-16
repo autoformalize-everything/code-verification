@@ -39,25 +39,21 @@ open VerifiedLibraries.Common (
   p25519 fpNeg fpMul fpSq fpPow fpInv sqrtM1 leBytesToNat natToLeBytes
 )
 open LibsignalBinary.Generated.Crypto (
-  lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom
-  cst16_off140Atom
+  lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom cst16_off140Atom
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
   Fe51 mask51 bias16_0 bias16_k fe51Bytes fe51PtsTo ptsTo_fe51Bytes_eq
   fe51Val fe51ToFp Fe51Wide fe51SqrtM1
   fe51WeakReduce fe51Quot fe51CanonLimbs fe51CanonLimbs_spec
+  fpPow_eq_pow_mod fpMul_fpPow_add iterFpSq_fpPow fpInv_of_pow22501
 )
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (SqrtRatioIPost)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (iterFpSq)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Field (
-  fpNeg_lt fpMul_lt sqrtM1_lt
-  fpSq_mod_p sqrtM1_mod_p
-  fpMul_eq_mul_mod fpSq_eq_pow2_mod
-  fpMul_comm fpMul_assoc fpMul_zero zero_fpMul fpMul_one
-  fpMul_fpNeg fpNeg_fpMul fpNeg_fpNeg
-  fpSq_zero fpSq_one fpSq_fpMul fpSq_mod fpMul_mod_left fpMul_mod_right
-  fpInv_eq_pow_mod
-  fpMul_eq_zero_iff fpSq_eq_zero_iff pow_p25519_sub_one_mod
+  fpNeg_lt fpMul_lt sqrtM1_lt fpSq_mod_p sqrtM1_mod_p
+  fpMul_eq_mul_mod fpSq_eq_pow2_mod fpMul_comm fpMul_assoc fpMul_zero zero_fpMul fpMul_one
+  fpMul_fpNeg fpNeg_fpMul fpNeg_fpNeg fpSq_zero fpSq_one fpSq_fpMul fpSq_mod fpMul_mod_left
+  fpInv_eq_pow_mod fpMul_eq_zero_iff fpSq_eq_zero_iff pow_p25519_sub_one_mod
   fpMul_cancel_left fpSq_eq_fpSq_iff euler_nonsquare fpSq_sqrtM1_eq_fpNeg_one
   fpEvenRep fpEvenRep_of_lt fpEvenRep_lt fpEvenRep_mod_two fpSq_fpEvenRep
 )
@@ -83,37 +79,39 @@ theorem roDataAtomLoaded_ptsTo_bounds {atom : ObjDataAtom} {pl : LinkPlacement}
   exact Entails.trans (by sep_cancel : ptsTo (pl.atomAddr atom.id) .discarded slice ⊢ emp)
     (by simpa using pure_sepConj_intro_left hb.2 (Entails.rfl (P := emp)))
 
+theorem roData_of_bytes {atom : ObjDataAtom} {pl : LinkPlacement}
+    {align sz : Nat} {bs : List (BitVec 8)}
+    (hnorel : atom.relocs = [] := by rfl) (hlen : atom.bytes.length = atom.size := by decide)
+    (ha : Nat.max atom.align 1 = align := by decide) (hs : atom.size = sz := by decide)
+    (hb : atom.bytes = bs := by decide) :
+    RODataAtomLoaded atom pl ⊢
+      ⌜(pl.atomAddr atom.id).toNat % align = 0 ∧ (pl.atomAddr atom.id).toNat + sz ≤ 2 ^ 48⌝ ∗
+      ptsTo (pl.atomAddr atom.id) .discarded bs := by
+  have h := roDataAtomLoaded_ptsTo_bounds (atom := atom) (pl := pl) hnorel hlen
+  rwa [ha, hs, hb] at h
+
 theorem roData_fe51SqrtM1 (pl : LinkPlacement) :
     RODataAtomLoaded lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom pl ⊢
       ⌜(pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.id).toNat % 8 = 0 ∧
         (pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.id).toNat + 40 ≤ 2 ^ 48⌝ ∗
       ptsTo (pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.id) .discarded
-        (fe51Bytes fe51SqrtM1) := by
-  have hb : lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.bytes = fe51Bytes fe51SqrtM1 := by decide
-  have ha : Nat.max lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.align 1 = 8 := by decide
-  have hs : lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom.size = 40 := by decide
-  refine Entails.trans (roDataAtomLoaded_ptsTo_bounds
-    (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_8Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Entails.rfl
+        (fe51Bytes fe51SqrtM1) :=
+  roData_of_bytes
 
 theorem roData_cst16_off140 (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off140Atom pl ⊢
       ⌜(pl.atomAddr cst16_off140Atom.id).toNat % 16 = 0 ∧
         (pl.atomAddr cst16_off140Atom.id).toNat + 16 ≤ 2 ^ 48⌝ ∗
-      ptsToU128 (pl.atomAddr cst16_off140Atom.id) .discarded (bias16_k ++ bias16_0) := by
-  have hb : cst16_off140Atom.bytes = Arm64.leBytes128 (bias16_k ++ bias16_0) := by decide
-  have ha : Nat.max cst16_off140Atom.align 1 = 16 := by decide
-  have hs : cst16_off140Atom.size = 16 := by decide
-  unfold ptsToU128
-  refine Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off140Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Entails.rfl
+      ptsToU128 (pl.atomAddr cst16_off140Atom.id) .discarded (bias16_k ++ bias16_0) :=
+  roData_of_bytes
 
 /-! ## 2. 128-Bit `ptsToU128` Memory Splitting & Bitwise Limb Helpers -/
 
 theorem extractLsb_lo64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb' 0 64 = lo := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi64
   change (BitVec.extractLsb' 0 64 (hi ++ lo)).getLsbD i = lo.getLsbD i
-  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]; simp [hi64]
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+  simp [hi64]
 
 theorem extractLsb_hi64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).extractLsb' 64 64 = hi := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi64
@@ -131,7 +129,9 @@ theorem fe51Bytes_ptsToU128_lo (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
        ptsToU128 (ptr + 16#64) dq (fe.l3 ++ fe.l2) ∗
        ptsToU64 (ptr + 32#64) dq fe.l4) := by
   rw [ptsTo_fe51Bytes_eq, ptsToU128_pair64 ptr, ptsToU128_pair64 (ptr + 16#64)]
-  dsimp only [fe51PtsTo]; simp only [BitVec.add_assoc]; sep_perm
+  dsimp only [fe51PtsTo]
+  simp only [BitVec.add_assoc]
+  sep_perm
 
 theorem fe51Bytes_ptsToU128_hi (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     ptsTo ptr dq (fe51Bytes fe) =
@@ -139,29 +139,28 @@ theorem fe51Bytes_ptsToU128_hi (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
        ptsToU128 (ptr + 8#64) dq (fe.l2 ++ fe.l1) ∗
        ptsToU128 (ptr + 24#64) dq (fe.l4 ++ fe.l3)) := by
   rw [ptsTo_fe51Bytes_eq, ptsToU128_pair64 (ptr + 8#64), ptsToU128_pair64 (ptr + 24#64)]
-  dsimp only [fe51PtsTo]; simp only [BitVec.add_assoc]; sep_perm
+  dsimp only [fe51PtsTo]
+  simp only [BitVec.add_assoc]
+  sep_perm
+
+private theorem sub_bias_and_mask51 {a b : BitVec 64} (x : BitVec 64)
+    (hmod : a.toNat % 2 ^ 51 = b.toNat % 2 ^ 51) :
+    (a - x) &&& mask51 = (b - x) &&& mask51 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [Field51Base.bv64_and_mask51_toNat, Field51Base.bv64_and_mask51_toNat,
+      BitVec.toNat_sub, BitVec.toNat_sub,
+      Nat.mod_mod_of_dvd _ ⟨2 ^ 13, by decide⟩, Nat.mod_mod_of_dvd _ ⟨2 ^ 13, by decide⟩]
+  omega
 
 /-- Bitwise identity `(2^51 - 304 - x) & mask51 = (bias16_0 - x) & mask51`. -/
 theorem sub_bias1_0_and_mask51 (x : BitVec 64) :
-    (0x0007fffffffffed0#64 - x) &&& mask51 = (bias16_0 - x) &&& mask51 := by
-  apply BitVec.eq_of_toNat_eq
-  have hm := Field51Base.bv64_and_mask51_toNat
-  rw [hm, hm, BitVec.toNat_sub, BitVec.toNat_sub]
-  have hx := x.isLt
-  change ((2 ^ 64 - x.toNat + 2251799813684944) % 2 ^ 64) % 2 ^ 51 =
-    ((2 ^ 64 - x.toNat + 36028797018963664) % 2 ^ 64) % 2 ^ 51
-  omega
+    (0x0007fffffffffed0#64 - x) &&& mask51 = (bias16_0 - x) &&& mask51 :=
+  sub_bias_and_mask51 x (by decide)
 
 /-- Bitwise identity `(2^51 - 16 - x) & mask51 = (bias16_k - x) & mask51`. -/
 theorem sub_bias1_k_and_mask51 (x : BitVec 64) :
-    (0x0007fffffffffff0#64 - x) &&& mask51 = (bias16_k - x) &&& mask51 := by
-  apply BitVec.eq_of_toNat_eq
-  have hm := Field51Base.bv64_and_mask51_toNat
-  rw [hm, hm, BitVec.toNat_sub, BitVec.toNat_sub]
-  have hx := x.isLt
-  change ((2 ^ 64 - x.toNat + 2251799813685232) % 2 ^ 64) % 2 ^ 51 =
-    ((2 ^ 64 - x.toNat + 36028797018963952) % 2 ^ 64) % 2 ^ 51
-  omega
+    (0x0007fffffffffff0#64 - x) &&& mask51 = (bias16_k - x) &&& mask51 :=
+  sub_bias_and_mask51 x (by decide)
 
 /-- `is_negative()` bit identity: `(r.l0 + fe51Quot r) & 1` equals `fe51ToFp fe % 2`. -/
 theorem fe51_is_negative_bit {fe : Fe51} (hw : Fe51Wide fe) :
@@ -174,10 +173,9 @@ theorem fe51_is_negative_bit {fe : Fe51} (hw : Fe51Wide fe) :
   have hc_val : fe51Val c = fe51ToFp fe := hspec.2.2.2.2.2
   have hmod2 : (fe51ToFp fe) % 2 = c.l0.toNat % 2 := by
     rw [← hc_val]; unfold fe51Val; omega
-  have hc_l0 : c.l0 = (r.l0 + q * 19#64) &&& mask51 := rfl
   have hpar : c.l0.toNat % 2 = (r.l0 + q).toNat % 2 := by
-    rw [hc_l0, Field51Base.bv64_and_mask51_toNat, BitVec.toNat_add, BitVec.toNat_mul,
-        BitVec.toNat_add]
+    change ((r.l0 + q * 19#64) &&& mask51).toNat % 2 = _
+    rw [Field51Base.bv64_and_mask51_toNat, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_add]
     change (((r.l0.toNat + (q.toNat * 19) % 2 ^ 64) % 2 ^ 64) % 2 ^ 51) % 2 =
       ((r.l0.toNat + q.toNat) % 2 ^ 64) % 2
     omega
@@ -189,90 +187,27 @@ theorem fe51_is_negative_bit {fe : Fe51} (hw : Fe51Wide fe) :
 
 /-! ## 3. Exponentiation Chains (`iterFpSq`, `(p - 5) / 8`, and `p - 2`) -/
 
-private theorem pow_mod_p (a b : Nat) : (a % p25519) ^ b % p25519 = a ^ b % p25519 :=
-  (Nat.pow_mod a b p25519).symm
-
-private theorem modPowLoop_eq (fuel : Nat) :
-    ∀ (base exp m acc : Nat), exp < 2 ^ fuel →
-      VerifiedLibraries.Common.modPowLoop fuel base exp m acc = (acc * base ^ exp) % m := by
-  induction fuel with
-  | zero =>
-    intro base exp m acc hexp; (have h0 : exp = 0 := by omega); subst h0
-    simp [VerifiedLibraries.Common.modPowLoop]
-  | succ fuel ih =>
-    intro base exp m acc hexp; unfold VerifiedLibraries.Common.modPowLoop
-    by_cases h0 : exp = 0
-    · subst h0; simp
-    · have hne : (exp == 0) = false := Bool.eq_false_iff.mpr (fun h => h0 (beq_iff_eq.mp h))
-      have hdiv : exp / 2 < 2 ^ fuel := by rw [Nat.pow_succ] at hexp; omega
-      rw [hne]; simp only [Bool.false_eq_true, ↓reduceIte]
-      have hsq : ((base * base) % m) ^ (exp / 2) % m = base ^ (2 * (exp / 2)) % m := by
-        rw [(Nat.pow_mod (base * base) (exp / 2) m).symm, ← Nat.pow_two, ← Nat.pow_mul]
-      rcases Nat.mod_two_eq_zero_or_one exp with heven | hodd
-      · rw [show (exp % 2 == 1) = false by rw [heven]; rfl]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [ih _ _ _ _ hdiv, Nat.mul_mod, hsq, show 2 * (exp / 2) = exp by omega, ← Nat.mul_mod]
-      · rw [show (exp % 2 == 1) = true by rw [hodd]; rfl]
-        simp only [↓reduceIte]
-        rw [ih _ _ _ _ hdiv, Nat.mul_mod ((acc * base) % m), Nat.mod_mod, hsq, ← Nat.mul_mod,
-            Nat.mul_assoc acc, ← Nat.pow_succ', show (2 * (exp / 2)).succ = exp by omega]
-
-theorem fpPow_eq_pow_mod_local (a e : Nat) (he : e < 2 ^ 256) :
-    fpPow a e = a ^ e % p25519 := by
-  unfold fpPow VerifiedLibraries.Common.modPow
-  rw [modPowLoop_eq 256 (a % p25519) e p25519 1 he, Nat.one_mul, pow_mod_p]
-
-theorem iterFpSq_eq_pow_mod (k x : Nat) :
-    iterFpSq k x = x ^ (2 ^ k) % p25519 := by
+private theorem iterFpSq_ed_eq (k x : Nat) : iterFpSq k x = Field51Base.iterFpSq k x := by
   induction k generalizing x with
-  | zero => simp [iterFpSq]
-  | succ k ih =>
-    simp only [iterFpSq]
-    rw [ih (fpSq x), fpSq_eq_pow2_mod, pow_mod_p, ← Nat.pow_mul,
-        show 2 * 2 ^ k = 2 ^ (k + 1) by rw [Nat.pow_succ, Nat.mul_comm]]
+  | zero => rfl
+  | succ k ih => exact ih (fpSq x)
 
 theorem iterFpSq_one (x : Nat) : iterFpSq 1 x = fpSq x := by
   simp [iterFpSq, fpSq_mod_p]
 
-private theorem fpMul_iterFpSq_fpPow_left {x e1 k eOut : Nat}
-    (he1 : e1 < 2 ^ 256) (heOut : eOut < 2 ^ 256) (hexp : 1 + e1 * 2 ^ k = eOut) :
-    fpMul x (iterFpSq k (fpPow x e1)) = fpPow x eOut := by
-  rw [iterFpSq_eq_pow_mod, fpPow_eq_pow_mod_local x e1 he1,
-      fpPow_eq_pow_mod_local x eOut heOut, pow_mod_p,
-      (Nat.pow_mul x e1 (2 ^ k)).symm,
-      fpMul_eq_mul_mod, Nat.mul_mod_mod, ← hexp, Nat.pow_add, Nat.pow_one]
-
-private theorem fpMul_iterFpSq_fpPow_right {x e1 e2 k : Nat}
-    (he1 : e1 < 2 ^ 256) (he2 : e2 < 2 ^ 256) (hexp : e1 * 2 ^ k + e2 = p25519 - 2) :
-    fpMul (iterFpSq k (fpPow x e1)) (fpPow x e2) = fpInv x := by
-  rw [iterFpSq_eq_pow_mod, fpPow_eq_pow_mod_local x e1 he1,
-      fpPow_eq_pow_mod_local x e2 he2, fpInv_eq_pow_mod, pow_mod_p,
-      (Nat.pow_mul x e1 (2 ^ k)).symm,
-      fpMul_eq_mul_mod, Nat.mod_mul_mod, Nat.mul_mod_mod, ← Nat.pow_add, hexp]
-
-private theorem exp_250_lt : 2 ^ 250 - 1 < 2 ^ 256 := by decide
-private theorem exp_p58_lt : (p25519 - 5) / 8 < 2 ^ 256 := by unfold p25519; decide
-private theorem exp_p58_eq : 1 + (2 ^ 250 - 1) * 2 ^ 2 = (p25519 - 5) / 8 := by
-  unfold p25519; decide
-private theorem exp_inv_eq : (2 ^ 250 - 1) * 2 ^ 5 + 11 = p25519 - 2 := by
-  unfold p25519; decide
-
 theorem p58_chain_eq (x t19 t20 out : Nat)
-    (ht19 : t19 = fpPow x (2 ^ 250 - 1))
-    (ht20 : t20 = iterFpSq 2 t19)
-    (hout : out = fpMul x t20) :
+    (ht19 : t19 = fpPow x (2 ^ 250 - 1)) (ht20 : t20 = iterFpSq 2 t19) (hout : out = fpMul x t20) :
     out = fpPow x ((p25519 - 5) / 8) := by
-  rw [hout, ht20, ht19]
-  exact fpMul_iterFpSq_fpPow_left exp_250_lt exp_p58_lt exp_p58_eq
+  rw [hout, ht20, ht19, iterFpSq_ed_eq, iterFpSq_fpPow (by decide)]
+  have hx1 : fpPow x 1 = x % p25519 := by rw [fpPow_eq_pow_mod _ _ (by decide), Nat.pow_one]
+  rw [← fpMul_mod_left, ← hx1, fpMul_fpPow_add (by decide)]
+  exact congrArg (fpPow x) (by unfold p25519; decide)
 
 theorem inv_chain_eq (x t19 t3 t20 out : Nat)
-    (ht19 : t19 = fpPow x (2 ^ 250 - 1))
-    (ht3 : t3 = fpPow x 11)
-    (ht20 : t20 = iterFpSq 5 t19)
-    (hout : out = fpMul t20 t3) :
+    (ht19 : t19 = fpPow x (2 ^ 250 - 1)) (ht3 : t3 = fpPow x 11)
+    (ht20 : t20 = iterFpSq 5 t19) (hout : out = fpMul t20 t3) :
     out = fpInv x := by
-  rw [hout, ht20, ht19, ht3]
-  exact fpMul_iterFpSq_fpPow_right exp_250_lt (by decide) exp_inv_eq
+  rw [hout, ht20, ht19, ht3, iterFpSq_ed_eq]; exact fpInv_of_pow22501 x
 
 /-! ## 4. Pure `sqrt_ratio_i` Correctness (`SqrtRatioIPost`) -/
 
@@ -280,13 +215,10 @@ theorem natToLeBytes_32_beq_iff {a b : Nat} (ha : a < p25519) (hb : b < p25519) 
     (natToLeBytes 32 a == natToLeBytes 32 b) = decide (a = b) := by
   have hp : p25519 < 256 ^ 32 := by unfold p25519; decide
   cases h : decide (a = b)
-  · have hne : a ≠ b := of_decide_eq_false h
-    apply Bool.eq_false_iff.mpr
-    intro heq
+  · refine Bool.eq_false_iff.mpr fun heq => of_decide_eq_false h ?_
     have hinj := congrArg leBytesToNat (beq_iff_eq.mp heq)
-    rw [leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans ha hp),
-        leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans hb hp)] at hinj
-    exact hne hinj
+    rwa [leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans ha hp),
+         leBytesToNat_natToLeBytes_of_lt (Nat.lt_trans hb hp)] at hinj
   · rw [of_decide_eq_true h, beq_self_eq_true]
 
 set_option maxRecDepth 20000 in
@@ -296,27 +228,12 @@ theorem sqrtM1_euler : fpPow sqrtM1 ((p25519 - 1) / 2) = p25519 - 1 := by
 theorem sqrtM1_nonsquare : ¬ ∃ r : Nat, fpSq r = sqrtM1 := by
   rw [← sqrtM1_mod_p]; exact euler_nonsquare sqrtM1_euler
 
-private theorem one_lt_p25519 : 1 < p25519 := by unfold p25519; decide
-private theorem fpSq_one_eq_one : fpSq 1 = 1 := by unfold fpSq fpMul p25519; decide
-private theorem exp_p4_eq : 1 + (p25519 - 5) / 8 * 2 = (p25519 - 1) / 4 := by
-  unfold p25519; decide
-private theorem exp_p1_eq : (p25519 - 1) / 4 * 2 * 2 = p25519 - 1 := by
-  unfold p25519; decide
-private theorem fpNeg_mod_local (a : Nat) : fpNeg (a % p25519) = fpNeg a := by
-  unfold fpNeg; rw [Nat.mod_mod]
-
 private theorem sqrtM1_distinct :
-    1 ≠ fpNeg 1 ∧
-    1 ≠ sqrtM1 ∧
-    1 ≠ fpNeg sqrtM1 ∧
-    fpNeg 1 ≠ sqrtM1 ∧
-    fpNeg 1 ≠ fpNeg sqrtM1 ∧
-    sqrtM1 ≠ fpNeg sqrtM1 := by
+    1 ≠ fpNeg 1 ∧ 1 ≠ sqrtM1 ∧ 1 ≠ fpNeg sqrtM1 ∧
+    fpNeg 1 ≠ sqrtM1 ∧ fpNeg 1 ≠ fpNeg sqrtM1 ∧ sqrtM1 ≠ fpNeg sqrtM1 := by
   unfold fpNeg sqrtM1 p25519; decide
 
-/-- Main pure mathematical theorem for `FieldElement51::sqrt_ratio_i`:
-    regardless of which fourth root of unity `(U * V^7)^((p - 1) / 4)` equals, the four-way
-    constant-time selection produces `(ok, r_final)` satisfying `SqrtRatioIPost U V ok r_final`. -/
+/-- Main pure mathematical theorem for `FieldElement51::sqrt_ratio_i`. -/
 theorem sqrt_ratio_i_pure_spec {U V : Nat} (hU : U < p25519) (hV : V < p25519) :
     let v3 := fpMul (fpSq V) V
     let v7 := fpMul (fpSq v3) V
@@ -331,8 +248,7 @@ theorem sqrt_ratio_i_pure_spec {U V : Nat} (hU : U < p25519) (hV : V < p25519) :
     SqrtRatioIPost U V ok r_final := by
   intro v3 v7 r0 check c1 c2 c3 r_sel r_final ok
   have hchk_lt : check < p25519 := fpMul_lt _ _
-  have hr_sel_lt : r_sel < p25519 := by
-    dsimp only [r_sel]; split <;> exact fpMul_lt _ _
+  have hr_sel_lt : r_sel < p25519 := by dsimp only [r_sel]; split <;> exact fpMul_lt _ _
   have hr_even : r_final = fpEvenRep r_sel := fpEvenRep_of_lt hr_sel_lt
   refine ⟨hr_even ▸ fpEvenRep_lt r_sel, hr_even ▸ fpEvenRep_mod_two r_sel, ?_⟩
   have hc1 : c1 = decide (check = U) := natToLeBytes_32_beq_iff hchk_lt hU
@@ -340,160 +256,112 @@ theorem sqrt_ratio_i_pure_spec {U V : Nat} (hU : U < p25519) (hV : V < p25519) :
   have hc3 : c3 = decide (check = fpMul (fpNeg U) sqrtM1) :=
     natToLeBytes_32_beq_iff hchk_lt (fpMul_lt _ _)
   by_cases hU0 : U = 0
-  · simp only [hU0, ↓reduceIte]
-    have hr0_0 : r0 = 0 := by dsimp only [r0]; rw [hU0, zero_fpMul, zero_fpMul]
+  · have hr0_0 : r0 = 0 := by dsimp only [r0]; rw [hU0, zero_fpMul, zero_fpMul]
     have hchk_0 : check = 0 := by dsimp only [check]; rw [hr0_0, fpSq_zero, fpMul_zero]
-    have hc1_t : c1 = true := by rw [hc1, hchk_0, hU0]; rfl
-    have hrsel_0 : r_sel = 0 := by
-      dsimp only [r_sel]; rw [hr0_0, fpMul_zero]; split <;> rfl
-    refine ⟨by dsimp only [ok]; rw [hc1_t, Bool.or_true], ?_⟩
-    rw [hr_even, hrsel_0]; unfold fpEvenRep; simp
+    have hrsel_0 : r_sel = 0 := by dsimp only [r_sel]; rw [hr0_0, fpMul_zero]; split <;> rfl
+    simp only [hU0, ↓reduceIte, ok, hc1, hchk_0, decide_true, Bool.or_true, hr_even, hrsel_0, fpEvenRep]
+    simp
   · simp only [hU0, ↓reduceIte]
     by_cases hV0 : V = 0
-    · simp only [hV0, ↓reduceIte]
-      have hv3_0 : v3 = 0 := by dsimp only [v3]; rw [hV0, fpMul_zero]
+    · have hv3_0 : v3 = 0 := by dsimp only [v3]; rw [hV0, fpMul_zero]
       have hr0_0 : r0 = 0 := by dsimp only [r0]; rw [hv3_0, fpMul_zero, zero_fpMul]
       have hchk_0 : check = 0 := by dsimp only [check]; rw [hV0, zero_fpMul]
       have hnegU_ne : fpNeg U ≠ 0 := by
-        unfold fpNeg
-        rw [Nat.mod_eq_of_lt hU, Nat.mod_eq_of_lt (by omega : p25519 - U < p25519)]
-        omega
-      have hc1_f : c1 = false := by
-        rw [hc1]; exact decide_eq_false (by rw [hchk_0]; exact Ne.symm hU0)
-      have hc2_f : c2 = false := by
-        rw [hc2]; exact decide_eq_false (by rw [hchk_0]; exact Ne.symm hnegU_ne)
-      have hrsel_0 : r_sel = 0 := by
-        dsimp only [r_sel]; rw [hr0_0, fpMul_zero]; split <;> rfl
-      refine ⟨by dsimp only [ok]; rw [hc1_f, hc2_f]; rfl, ?_⟩
-      rw [hr_even, hrsel_0]; unfold fpEvenRep; simp
+        unfold fpNeg; rw [Nat.mod_eq_of_lt hU, Nat.mod_eq_of_lt (by omega : p25519 - U < p25519)]; omega
+      have hrsel_0 : r_sel = 0 := by dsimp only [r_sel]; rw [hr0_0, fpMul_zero]; split <;> rfl
+      simp only [hV0, ↓reduceIte, ok, hc1, hc2, hchk_0, decide_eq_false (Ne.symm hU0),
+        decide_eq_false (Ne.symm hnegU_ne), Bool.or_self, hr_even, hrsel_0, fpEvenRep]
+      simp
     · simp only [hV0, ↓reduceIte]
       have hU_mod : U % p25519 = U := Nat.mod_eq_of_lt hU
-      have hV_mod : V % p25519 = V := Nat.mod_eq_of_lt hV
-      have hUm_ne : U % p25519 ≠ 0 := by rw [hU_mod]; exact hU0
-      have hVm_ne : V % p25519 ≠ 0 := by rw [hV_mod]; exact hV0
-      have hv3_ne : v3 % p25519 ≠ 0 := by
-        rw [Nat.mod_eq_of_lt (fpMul_lt _ _)]; intro h0
-        rcases (fpMul_eq_zero_iff (fpSq V) V).mp h0 with hsq0 | hv0
-        · rw [fpSq_mod_p] at hsq0; exact hVm_ne ((fpSq_eq_zero_iff V).mp hsq0)
-        · exact hVm_ne hv0
-      have hv7_ne : v7 % p25519 ≠ 0 := by
-        rw [Nat.mod_eq_of_lt (fpMul_lt _ _)]; intro h0
-        rcases (fpMul_eq_zero_iff (fpSq v3) V).mp h0 with hsq0 | hv0
-        · rw [fpSq_mod_p] at hsq0; exact hv3_ne ((fpSq_eq_zero_iff v3).mp hsq0)
-        · exact hVm_ne hv0
+      have hUm_ne : U % p25519 ≠ 0 := by rwa [hU_mod]
+      have hVm_ne : V % p25519 ≠ 0 := by rwa [Nat.mod_eq_of_lt hV]
+      have hmul_ne : ∀ a b, a % p25519 ≠ 0 → b % p25519 ≠ 0 → fpMul a b % p25519 ≠ 0 := fun a b ha hb h0 => by
+        rw [Nat.mod_eq_of_lt (fpMul_lt _ _)] at h0
+        exact (fpMul_eq_zero_iff a b).mp h0 |>.elim ha hb
+      have hsq_ne : ∀ a, a % p25519 ≠ 0 → fpSq a % p25519 ≠ 0 := fun a ha h0 => by
+        rw [fpSq_mod_p] at h0; exact ha ((fpSq_eq_zero_iff a).mp h0)
       let w := fpMul U v7
-      have hw_ne : w % p25519 ≠ 0 := by
-        rw [Nat.mod_eq_of_lt (fpMul_lt _ _)]; intro h0
-        rcases (fpMul_eq_zero_iff U v7).mp h0 with hu0 | hv70
-        · exact hUm_ne hu0
-        · exact hv7_ne hv70
+      have hw_ne : w % p25519 ≠ 0 :=
+        hmul_ne _ _ hUm_ne (hmul_ne _ _ (hsq_ne _ (hmul_ne _ _ (hsq_ne _ hVm_ne) hVm_ne)) hVm_ne)
       let z := fpMul w (fpSq (fpPow w ((p25519 - 5) / 8)))
       have hchk_z : check = fpMul U z := by
         dsimp only [check, r0, z, w, v7, v3]
         rw [fpSq_fpMul, ← fpMul_assoc V, fpSq_fpMul U (fpMul (fpSq V) V),
             ← fpMul_assoc V (fpSq U), fpMul_comm V (fpSq U), fpMul_assoc (fpSq U) V,
-            fpMul_comm V (fpSq (fpMul (fpSq V) V)),
-            show fpSq U = fpMul U U from rfl,
+            fpMul_comm V (fpSq (fpMul (fpSq V) V)), show fpSq U = fpMul U U from rfl,
             fpMul_assoc U U, fpMul_assoc U]
       have hz_pow : z = w ^ ((p25519 - 1) / 4) % p25519 := by
         dsimp only [z]
-        have he8 : (p25519 - 5) / 8 < 2 ^ 256 := exp_p58_lt
-        have he4 : 1 + (p25519 - 5) / 8 * 2 = (p25519 - 1) / 4 := exp_p4_eq
+        have he8 : (p25519 - 5) / 8 < 2 ^ 256 := by unfold p25519; decide
+        have he4 : 1 + (p25519 - 5) / 8 * 2 = (p25519 - 1) / 4 := by unfold p25519; decide
         generalize (p25519 - 5) / 8 = k8, (p25519 - 1) / 4 = k4 at he8 he4 ⊢
-        rw [fpPow_eq_pow_mod_local w k8 he8, fpSq_mod, fpSq_eq_pow2_mod,
+        rw [fpPow_eq_pow_mod w k8 he8, fpSq_mod, fpSq_eq_pow2_mod,
             (Nat.pow_mul w k8 2).symm, fpMul_eq_mul_mod, Nat.mul_mod_mod,
             ← he4, Nat.pow_add, Nat.pow_one]
-      have hz_lt : z < p25519 := fpMul_lt _ _
       have hz4 : fpSq (fpSq z) = fpSq 1 := by
-        have he1 : (p25519 - 1) / 4 * 2 * 2 = p25519 - 1 := exp_p1_eq
+        have he1 : (p25519 - 1) / 4 * 2 * 2 = p25519 - 1 := by unfold p25519; decide
         generalize (p25519 - 1) / 4 = k4 at hz_pow he1
         rw [hz_pow, fpSq_mod, fpSq_eq_pow2_mod (fpSq _), fpSq_eq_pow2_mod (w ^ k4),
-            pow_mod_p, (Nat.pow_mul w k4 2).symm,
-            (Nat.pow_mul w (k4 * 2) 2).symm, he1,
-            pow_p25519_sub_one_mod hw_ne, fpSq_one]
-      have hz_mod : z % p25519 = z := Nat.mod_eq_of_lt hz_lt
-      have h1_mod : 1 % p25519 = 1 := Nat.mod_eq_of_lt one_lt_p25519
+            ← Nat.pow_mod, (Nat.pow_mul w k4 2).symm, (Nat.pow_mul w (k4 * 2) 2).symm,
+            he1, pow_p25519_sub_one_mod hw_ne, fpSq_one]
+      have hz_mod : z % p25519 = z := Nat.mod_eq_of_lt (fpMul_lt _ _)
+      have h1_lt : 1 < p25519 := by unfold p25519; decide
+      have h1_mod : 1 % p25519 = 1 := Nat.mod_eq_of_lt h1_lt
       have hz_cases : z = 1 ∨ z = fpNeg 1 ∨ z = sqrtM1 ∨ z = fpNeg sqrtM1 := by
         clear_value z r0 check c1 c2 c3 r_sel r_final ok
         rcases (fpSq_eq_fpSq_iff (fpSq z) 1).mp hz4 with hsq1 | hsq_m1
-        · rw [fpSq_mod_p, h1_mod, ← fpSq_one_eq_one] at hsq1
+        · rw [fpSq_mod_p, h1_mod, ← show fpSq 1 = 1 by unfold fpSq fpMul p25519; decide] at hsq1
           rcases (fpSq_eq_fpSq_iff z 1).mp hsq1 with h1 | hm1
-          · left; rw [hz_mod, h1_mod] at h1; exact h1
-          · right; left; rw [hz_mod] at hm1; exact hm1
+          · left; rwa [hz_mod, h1_mod] at h1
+          · right; left; rwa [hz_mod] at hm1
         · rw [fpSq_mod_p, ← fpSq_sqrtM1_eq_fpNeg_one] at hsq_m1
           rcases (fpSq_eq_fpSq_iff z sqrtM1).mp hsq_m1 with hi | hmi
-          · right; right; left; rw [hz_mod, sqrtM1_mod_p] at hi; exact hi
-          · right; right; right; rw [hz_mod] at hmi; exact hmi
-      have hU_inj : ∀ a b : Nat, a < p25519 → b < p25519 → a ≠ b → fpMul U a ≠ fpMul U b := by
-        intro a b ha hb hab heq
-        have h := (fpMul_cancel_left hUm_ne).mp heq
-        rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h
-        exact hab h
+          · right; right; left; rwa [hz_mod, sqrtM1_mod_p] at hi
+          · right; right; right; rwa [hz_mod] at hmi
+      have hfpNeg_mod : ∀ a : Nat, fpNeg (a % p25519) = fpNeg a := fun a => by unfold fpNeg; rw [Nat.mod_mod]
       have hchk_r1 : fpMul (fpSq (fpMul sqrtM1 r0)) V = fpNeg check := by
         rw [fpMul_comm _ V, fpSq_fpMul, fpMul_comm (fpSq sqrtM1) (fpSq r0),
             ← fpMul_assoc V (fpSq r0), show fpMul V (fpSq r0) = check from rfl,
-            fpSq_sqrtM1_eq_fpNeg_one, fpMul_fpNeg, fpMul_one, fpNeg_mod_local]
+            fpSq_sqrtM1_eq_fpNeg_one, fpMul_fpNeg, fpMul_one, hfpNeg_mod]
       have dok : ok = (c2 || c1) := rfl
       have drsel : r_sel = (if (c3 || c2) then fpMul sqrtM1 r0 else r0) := rfl
       have dchk : fpMul (fpSq r0) V = check := fpMul_comm (fpSq r0) V
-      clear hz_pow hz4 hz_lt hz_mod hw_ne hv7_ne hv3_ne hVm_ne hV_mod
+      clear hz_pow hz4 hz_mod hw_ne hVm_ne hmul_ne hsq_ne
       clear_value z w v7 v3 r0 check c1 c2 c3 r_sel r_final ok
       rcases sqrtM1_distinct with ⟨hd1, hd2, hd3, hd4, hd5, hd6⟩
-      have h1_lt : 1 < p25519 := one_lt_p25519
-      have hm1_lt : fpNeg 1 < p25519 := fpNeg_lt 1
-      have hi_lt : sqrtM1 < p25519 := sqrtM1_lt
-      have hmi_lt : fpNeg sqrtM1 < p25519 := fpNeg_lt sqrtM1
       have hU1 : fpMul U 1 = U := by rw [fpMul_one, hU_mod]
-      have hUm1 : fpMul U (fpNeg 1) = fpNeg U := by rw [fpMul_fpNeg, fpMul_one, fpNeg_mod_local]
-      have hUmi : fpMul U (fpNeg sqrtM1) = fpMul (fpNeg U) sqrtM1 := by
-        rw [fpMul_fpNeg, ← fpNeg_fpMul]
+      have hUm1 : fpMul U (fpNeg 1) = fpNeg U := by rw [fpMul_fpNeg, fpMul_one, hfpNeg_mod]
+      have hUmi : fpMul U (fpNeg sqrtM1) = fpMul (fpNeg U) sqrtM1 := by rw [fpMul_fpNeg, ← fpNeg_fpMul]
+      have hdec_f : ∀ {a b t : Nat} {cb : Bool},
+          cb = decide (check = t) → check = fpMul U a → fpMul U b = t →
+          a < p25519 → b < p25519 → a ≠ b → cb = false := fun hcb hca hbt ha hb hab => by
+        rw [hcb]; refine decide_eq_false fun h => hab ?_
+        have hc := (fpMul_cancel_left hUm_ne).mp ((hca.symm.trans h).trans hbt.symm)
+        rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hc
       rcases hz_cases with rfl | rfl | rfl | rfl
-      · have hchk_eq : check = U := hchk_z.trans hU1
-        have hc1_v : c1 = true := by rw [hc1]; exact decide_eq_true hchk_eq
-        have hc2_v : c2 = false := by
-          rw [hc2]; apply decide_eq_false; rw [hchk_z, ← hUm1]; exact hU_inj 1 (fpNeg 1) h1_lt hm1_lt hd1
-        have hc3_v : c3 = false := by
-          rw [hc3]; apply decide_eq_false
-          rw [hchk_z, ← hUmi]; exact hU_inj 1 (fpNeg sqrtM1) h1_lt hmi_lt hd3
-        have hok : ok = true := by rw [dok, hc2_v, hc1_v]; rfl
-        have hrsel : r_sel = r0 := by rw [drsel, hc3_v, hc2_v]; rfl
-        rw [hok]; simp only [↓reduceIte, hr_even, hrsel, fpSq_fpEvenRep, dchk, hchk_eq]
-      · have hchk_eq : check = fpNeg U := hchk_z.trans hUm1
-        have hc2_v : c2 = true := by rw [hc2]; exact decide_eq_true hchk_eq
-        have hok : ok = true := by rw [dok, hc2_v]; rfl
-        have hrsel : r_sel = fpMul sqrtM1 r0 := by rw [drsel, hc2_v, Bool.or_true]; rfl
-        rw [hok]; simp only [↓reduceIte, hr_even, hrsel, fpSq_fpEvenRep, hchk_r1, hchk_eq,
-          fpNeg_fpNeg, hU_mod]
-      · have hc1_v : c1 = false := by
-          rw [hc1]; apply decide_eq_false
-          intro heq; exact hU_inj sqrtM1 1 hi_lt h1_lt hd2.symm ((hchk_z.symm.trans heq).trans hU1.symm)
-        have hc2_v : c2 = false := by
-          rw [hc2]; apply decide_eq_false
-          intro heq
-          exact hU_inj sqrtM1 (fpNeg 1) hi_lt hm1_lt hd4.symm ((hchk_z.symm.trans heq).trans hUm1.symm)
-        have hc3_v : c3 = false := by
-          rw [hc3]; apply decide_eq_false
-          intro heq
-          exact hU_inj sqrtM1 (fpNeg sqrtM1) hi_lt hmi_lt hd6 ((hchk_z.symm.trans heq).trans hUmi.symm)
-        have hok : ok = false := by rw [dok, hc2_v, hc1_v]; rfl
-        have hrsel : r_sel = r0 := by rw [drsel, hc3_v, hc2_v]; rfl
-        rw [hok]; simp only [Bool.false_eq_true, ↓reduceIte, hr_even, hrsel, fpSq_fpEvenRep,
-          dchk, hchk_z, fpMul_comm sqrtM1 U]
-      · have hchk_eq : check = fpMul (fpNeg U) sqrtM1 := hchk_z.trans hUmi
-        have hc1_v : c1 = false := by
-          rw [hc1]; apply decide_eq_false
-          intro heq
-          exact hU_inj (fpNeg sqrtM1) 1 hmi_lt h1_lt hd3.symm ((hchk_z.symm.trans heq).trans hU1.symm)
-        have hc2_v : c2 = false := by
-          rw [hc2]; apply decide_eq_false
-          intro heq
-          exact hU_inj (fpNeg sqrtM1) (fpNeg 1) hmi_lt hm1_lt hd5.symm
-            ((hchk_z.symm.trans heq).trans hUm1.symm)
-        have hc3_v : c3 = true := by rw [hc3]; exact decide_eq_true hchk_eq
-        have hok : ok = false := by rw [dok, hc2_v, hc1_v]; rfl
-        have hrsel : r_sel = fpMul sqrtM1 r0 := by rw [drsel, hc3_v, Bool.true_or]; rfl
-        rw [hok]; simp only [Bool.false_eq_true, ↓reduceIte, hr_even, hrsel, fpSq_fpEvenRep,
-          hchk_r1, hchk_eq, ← fpNeg_fpMul, fpNeg_fpNeg]
+      · have hchk_eq := hchk_z.trans hU1
+        have hc1_v : c1 = true := by rw [hc1, decide_eq_true hchk_eq]
+        have hc2_v := hdec_f hc2 hchk_z hUm1 h1_lt (fpNeg_lt 1) hd1
+        have hc3_v := hdec_f hc3 hchk_z hUmi h1_lt (fpNeg_lt sqrtM1) hd3
+        simp only [dok, hc2_v, hc1_v, Bool.false_or, ↓reduceIte, hr_even, drsel, hc3_v,
+          Bool.false_eq_true, fpSq_fpEvenRep, dchk, hchk_eq]
+      · have hchk_eq := hchk_z.trans hUm1
+        have hc2_v : c2 = true := by rw [hc2, decide_eq_true hchk_eq]
+        simp only [dok, hc2_v, Bool.true_or, ↓reduceIte, hr_even, drsel, Bool.or_true,
+          fpSq_fpEvenRep, hchk_r1, hchk_eq, fpNeg_fpNeg, hU_mod]
+      · have hc1_v := hdec_f hc1 hchk_z hU1 sqrtM1_lt h1_lt hd2.symm
+        have hc2_v := hdec_f hc2 hchk_z hUm1 sqrtM1_lt (fpNeg_lt 1) hd4.symm
+        have hc3_v := hdec_f hc3 hchk_z hUmi sqrtM1_lt (fpNeg_lt sqrtM1) hd6
+        simp only [dok, hc2_v, hc1_v, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+          hr_even, drsel, hc3_v, fpSq_fpEvenRep, dchk, hchk_z, fpMul_comm sqrtM1 U]
+      · have hchk_eq := hchk_z.trans hUmi
+        have hc1_v := hdec_f hc1 hchk_z hU1 (fpNeg_lt sqrtM1) h1_lt hd3.symm
+        have hc2_v := hdec_f hc2 hchk_z hUm1 (fpNeg_lt sqrtM1) (fpNeg_lt 1) hd5.symm
+        have hc3_v : c3 = true := by rw [hc3, decide_eq_true hchk_eq]
+        simp only [dok, hc2_v, hc1_v, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+          hr_even, drsel, hc3_v, Bool.true_or, fpSq_fpEvenRep, hchk_r1, hchk_eq,
+          ← fpNeg_fpMul, fpNeg_fpNeg]
         rw [fpMul_mod_left, fpMul_comm]
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.SqrtRatioMath

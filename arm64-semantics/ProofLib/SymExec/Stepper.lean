@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Core.ObjUnit
+public import ProofLib.Core.Lo12Reloc
 public import ProofLib.BV.MemEval
 public import ProofLib.BV.SimdEval
 public import ProofLib.BV.Atomics
@@ -19,6 +20,7 @@ public import ProofLib.Sep.StackFrame
 public import ProofLib.SymExec.FnRegistry
 public meta import Lean
 public meta import ProofLib.Core.ObjUnit
+public meta import ProofLib.Core.Lo12Reloc
 public meta import ProofLib.BV.MemEval
 public meta import ProofLib.BV.SimdEval
 public meta import ProofLib.BV.Atomics
@@ -87,9 +89,66 @@ theorem root_off_add {p r k a : BitVec 64} (hp : p = r + k) :
     p + a = r + (k + a) := by
   rw [hp, BitVec.add_assoc]
 
+theorem root_off_add_left {p r k a : BitVec 64} (hp : p = r + k) :
+    a + p = r + (k + a) := by
+  rw [BitVec.add_comm a p, hp, BitVec.add_assoc]
+
 theorem root_off_sub {p r k a : BitVec 64} (hp : p = r + k) :
     p - a = r + (k - a) := by
   rw [hp, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
+
+theorem root_off_comm_add {p1 r1 k1 sym : BitVec 64} (hp1 : p1 = r1 + k1) :
+    p1 + sym = (r1 + sym) + k1 := by
+  rw [hp1, BitVec.add_assoc, BitVec.add_comm k1 sym, ← BitVec.add_assoc]
+
+theorem root_off_comm_sub {p1 r1 k1 sym : BitVec 64} (hp1 : p1 = r1 + k1) :
+    p1 - sym = (r1 - sym) + k1 := by
+  rw [hp1, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg,
+    BitVec.add_assoc, BitVec.add_comm k1 (-sym), ← BitVec.add_assoc]
+
+theorem root_off_ofNat_add_right {e k : Nat} {r k1 : BitVec 64}
+    (he : BitVec.ofNat 64 e = r + k1) :
+    BitVec.ofNat 64 (e + k) = r + (k1 + BitVec.ofNat 64 k) := by
+  rw [BitVec.ofNat_add, he, BitVec.add_assoc]
+
+theorem root_off_ofNat_add_left {k e : Nat} {r k1 : BitVec 64}
+    (he : BitVec.ofNat 64 e = r + k1) :
+    BitVec.ofNat 64 (k + e) = r + (k1 + BitVec.ofNat 64 k) := by
+  rw [BitVec.ofNat_add, BitVec.add_comm (BitVec.ofNat 64 k), he, BitVec.add_assoc]
+
+theorem root_off_add_ofNat_add_right {p1 r k1 : BitVec 64} {e k : Nat}
+    (hp : p1 + BitVec.ofNat 64 e = r + k1) :
+    p1 + BitVec.ofNat 64 (e + k) = r + (k1 + BitVec.ofNat 64 k) := by
+  rw [BitVec.ofNat_add, ← BitVec.add_assoc, hp, BitVec.add_assoc]
+
+theorem root_off_add_ofNat_add_left {p1 r k1 : BitVec 64} {k e : Nat}
+    (hp : p1 + BitVec.ofNat 64 e = r + k1) :
+    p1 + BitVec.ofNat 64 (k + e) = r + (k1 + BitVec.ofNat 64 k) := by
+  rw [BitVec.ofNat_add, BitVec.add_comm (BitVec.ofNat 64 k), ← BitVec.add_assoc, hp, BitVec.add_assoc]
+
+theorem root_off_sub_ofNat_add_right {p1 r k1 : BitVec 64} {e k : Nat}
+    (hp : p1 - BitVec.ofNat 64 e = r + k1) :
+    p1 - BitVec.ofNat 64 (e + k) = r + (k1 - BitVec.ofNat 64 k) := by
+  have hsub : p1 - (BitVec.ofNat 64 e + BitVec.ofNat 64 k) =
+      (p1 - BitVec.ofNat 64 e) - BitVec.ofNat 64 k := by
+    have h : ((p1 - BitVec.ofNat 64 e) - BitVec.ofNat 64 k) +
+        (BitVec.ofNat 64 e + BitVec.ofNat 64 k) = p1 := by
+      rw [BitVec.add_comm (BitVec.ofNat 64 e) (BitVec.ofNat 64 k), ← BitVec.add_assoc,
+        BitVec.sub_add_cancel, BitVec.sub_add_cancel]
+    calc
+      p1 - (BitVec.ofNat 64 e + BitVec.ofNat 64 k)
+          = ((p1 - BitVec.ofNat 64 e) - BitVec.ofNat 64 k) +
+              (BitVec.ofNat 64 e + BitVec.ofNat 64 k) -
+              (BitVec.ofNat 64 e + BitVec.ofNat 64 k) := by rw [h]
+      _ = (p1 - BitVec.ofNat 64 e) - BitVec.ofNat 64 k := by
+            rw [BitVec.add_sub_cancel]
+  rw [BitVec.ofNat_add, hsub, hp, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
+
+theorem root_off_sub_ofNat_add_left {p1 r k1 : BitVec 64} {k e : Nat}
+    (hp : p1 - BitVec.ofNat 64 e = r + k1) :
+    p1 - BitVec.ofNat 64 (k + e) = r + (k1 - BitVec.ofNat 64 k) := by
+  rw [Nat.add_comm k e]
+  exact root_off_sub_ofNat_add_right hp
 
 /-- Witness `ea = baseBuf + BitVec.ofNat 64 off` from affine decompositions around a common
     symbolic root `root`. -/
@@ -710,11 +769,6 @@ theorem readSlice_cons_of_pos (b : BitVec 8) (rest : List (BitVec 8)) (off len :
   | _ + 1, _ =>
     unfold AtomSep.Pure.readSlice
     simp
-
-theorem writeSlice_zero_exact {old patch : List (BitVec 8)} (h : old.length = patch.length) :
-    AtomSep.Pure.writeSlice old 0 patch = patch := by
-  unfold AtomSep.Pure.writeSlice
-  simp [List.drop_eq_nil_of_le (Nat.le_of_eq h)]
 
 theorem writeSlice_append_left_exact {chunk rest patch : List (BitVec 8)}
     (h : chunk.length = patch.length) :
@@ -1931,7 +1985,7 @@ theorem step_atom_svc_exit_noReloc {onExit : ProcessOutcome → Prop}
     (hw0 : Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by atom_decide)
     (hnr : rb.x8 = SYS_EXIT)
     (hexit : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := rb.x0, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
+      onExit { exitCode := rb.x0 &&& 0xff#64, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries ∗ R)
       post := by
@@ -1965,7 +2019,7 @@ theorem step_atom_svc_exit_group_noReloc {onExit : ProcessOutcome → Prop}
     (hw0 : Arm64.word32OfBytesLE atom.bytes off = svc0InstrWord := by atom_decide)
     (hnr : rb.x8 = SYS_EXIT_GROUP)
     (hexit : ∀ fs : FsState, fs.entries = entries →
-      onExit { exitCode := rb.x0, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
+      onExit { exitCode := rb.x0 &&& 0xff#64, signal := none, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries ∗ R)
       post := by
@@ -2007,47 +2061,6 @@ theorem step_atom_svc_set_tid_address_noReloc {onExit : ProcessOutcome → Prop}
   exact reaches_bind_code_in_ctx hcode (Reaches.step_sys_tid halign (.inl hnr)) hcont
 
 /-! ## 5. Relocated `.jump26`, Tail-Call Consequence, & `:lo12:` Memory Steppers -/
-
-private theorem with_atom_singleReloc {onExit : ProcessOutcome → Prop}
-    {ctx Q : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off : Nat} {r : ObjLink.RelocSite} {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hnot_pair : isStandaloneRelocOffset atom off = true)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0)
-    (hk : ∀ wElf : BitVec 32,
-      ObjLink.SingleRelocProp atom.id pl (pl.atomAddr atom.id + BitVec.ofNat 64 off) off
-        (Arm64.word32OfBytesLE atom.bytes off) wElf r →
-      (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-        ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf) ∗ ctx) ∗ Q)
-        post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ Q) post := by
-  let pc := pl.atomAddr atom.id + BitVec.ofNat 64 off
-  let w0 := Arm64.word32OfBytesLE atom.bytes off
-  have hsingle := Entails.trans hctx (codeAtomLoaded_word_singleReloc hrel hnot_pair halign_atom)
-  have hdup : (ctx ∗ Q) ⊢
-      (((∃ₛ wElf, ⌜ObjLink.SingleRelocProp atom.id pl pc off w0 wElf r ∧ pc.toNat % 4 = 0⌝ ∗
-          codeAt pc (Arm64.leBytes32 wElf)) ∗ ctx) ∗ Q) := by
-    refine Entails.trans (sepConj_mono_left Q (Entails.of_eq (pers_dup ctx))) ?_
-    exact sepConj_mono_left Q (sepConj_mono_left ctx hsingle)
-  refine Reaches.mono_pre hdup ?_
-  rw [sepExists_sepConj_left, sepExists_sepConj_left]
-  refine Reaches.exists_left fun wElf => ?_
-  have hpure :
-      (((⌜ObjLink.SingleRelocProp atom.id pl pc off w0 wElf r ∧ pc.toNat % 4 = 0⌝ ∗
-          codeAt pc (Arm64.leBytes32 wElf)) ∗ ctx) ∗ Q) ⊢
-        ⌜ObjLink.SingleRelocProp atom.id pl pc off w0 wElf r ∧ pc.toNat % 4 = 0⌝ :=
-    Entails.trans (sepConj_elim_left _ Q)
-      (Entails.trans (sepConj_elim_left _ ctx) (sepConj_elim_left _ _))
-  refine Reaches.assert_pure hpure fun ⟨hprop, halign⟩ => ?_
-  have hdrop_pure :
-      (((⌜ObjLink.SingleRelocProp atom.id pl pc off w0 wElf r ∧ pc.toNat % 4 = 0⌝ ∗
-          codeAt pc (Arm64.leBytes32 wElf)) ∗ ctx) ∗ Q) ⊢
-        ((codeAt pc (Arm64.leBytes32 wElf) ∗ ctx) ∗ Q) :=
-    sepConj_mono_left Q (sepConj_mono_left ctx (sepConj_elim_right _ _))
-  exact Reaches.mono_pre hdrop_pure (hk wElf hprop halign)
 
 /-- General unconditional relocated `.jump26` (`B target`) stepper for arbitrary `post`
     (e.g. non-returning `_start → _start_c → __libc_start_main` startup jumps or intra-unit jumps). -/
@@ -2511,381 +2524,6 @@ theorem step_atom_tail_br_conseq {onExit : ProcessOutcome → Prop}
     pure_sepConj_intro_left (CalleeSavedPreservedFor.trans hcs0 hcs')
       (sepConj_mono_right _ (hpost rb' hcs'))
 
-/-- Scale (`0..4`) of an unsigned-offset `:lo12:` memory load/store relocation kind. -/
-def lo12RelocScale? : Arm64.Obj.RelocKind → Option Nat
-  | .ldst8Lo12   => some 0
-  | .ldst16Lo12  => some 1
-  | .ldst32Lo12  => some 2
-  | .ldst64Lo12  => some 3
-  | .ldst128Lo12 => some 4
-  | _            => none
-
-/-- Computable symbolic instruction decoder for any GPR or SIMD `:lo12:` load/store template word
-    `w0` at scale `scale` (`0..4`) targeting `target` (never branching on `target`, so it reduces
-    by `rfl` on concrete `(scale, w0)` even when `target` is completely symbolic). -/
-def decodeLo12MemWord? (scale : Nat) (w0 : BitVec 32) (target : BitVec 64) :
-    Option Arm64.Instr :=
-  let hdr := w0 &&& 0xffc00000#32
-  let addr := Arm64.AddrMode.Offset
-    (Arm64.Reg.fromSPBits (w0.extractLsb' 5 5)) (target &&& 0xfff#64)
-  if hdr &&& 0x3f000000#32 == 0x39000000#32 then
-    if (hdr.extractLsb' 30 2).toNat == scale && !(hdr == 0xf9800000#32) then
-      Arm64.mkLoadStoreInst scale (hdr.extractLsb' 22 2).toNat
-        (Arm64.Reg.fromZRBits (w0.extractLsb' 0 5)) addr
-    else none
-  else if hdr &&& 0x3f000000#32 == 0x3d000000#32 then
-    match Arm64.decodeSimdLoadStoreType
-        (hdr.extractLsb' 30 2).toNat (hdr.extractLsb' 22 2).toNat with
-    | some (isLoad, sz, sc) =>
-      if sc == scale then
-        if isLoad then some (.ldrSimd sz (w0.extractLsb' 0 5) addr)
-        else some (.strSimd sz (w0.extractLsb' 0 5) addr)
-      else none
-    | none => none
-  else none
-
-theorem decode_lo12MemWord_of_decodeLo12MemWord? {scale : Nat} {w0 : BitVec 32} {target : BitVec 64}
-    {inst : Arm64.Instr}
-    (hdec : decodeLo12MemWord? scale w0 target = some inst)
-    (hal : scale = 0 ∨ Arm64.Obj.Lo12Aligned scale target) :
-    Arm64.decode (Arm64.Obj.lo12Word scale w0 target) = some inst := by
-  unfold decodeLo12MemWord? at hdec
-  dsimp only at hdec
-  by_cases h39 : ((w0 &&& 0xffc00000#32) &&& 0x3f000000#32 == 0x39000000#32) = true
-  · simp only [h39, ↓reduceIte] at hdec
-    by_cases hcond :
-        (((w0 &&& 0xffc00000#32).extractLsb' 30 2).toNat == scale &&
-          !((w0 &&& 0xffc00000#32) == 0xf9800000#32)) = true
-    · simp only [hcond, ↓reduceIte] at hdec
-      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hcond
-      rw [decode_ldstLo12Word (hdr := w0 &&& 0xffc00000#32) rfl hal hcond.1 rfl
-            (beq_iff_eq.mp h39) hcond.2]
-      exact hdec
-    · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hdec
-      cases hdec
-  · simp only [h39, Bool.false_eq_true, ↓reduceIte] at hdec
-    by_cases h3d : ((w0 &&& 0xffc00000#32) &&& 0x3f000000#32 == 0x3d000000#32) = true
-    · simp only [h3d, ↓reduceIte] at hdec
-      cases hty : Arm64.decodeSimdLoadStoreType
-          ((w0 &&& 0xffc00000#32).extractLsb' 30 2).toNat
-          ((w0 &&& 0xffc00000#32).extractLsb' 22 2).toNat with
-      | none =>
-        rw [hty] at hdec
-        cases hdec
-      | some triple =>
-        rcases triple with ⟨isLoad, sz, sc⟩
-        rw [hty] at hdec
-        dsimp only at hdec
-        by_cases hsc : (sc == scale) = true
-        · simp only [hsc, ↓reduceIte] at hdec
-          have hsc_eq : sc = scale := beq_iff_eq.mp hsc
-          subst hsc_eq
-          rw [decode_simdLdstLo12Word (hdr := w0 &&& 0xffc00000#32) rfl hal
-                (beq_iff_eq.mp h3d) hty]
-          exact hdec
-        · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at hdec
-          cases hdec
-    · simp only [h3d, Bool.false_eq_true, ↓reduceIte] at hdec
-      cases hdec
-
-private theorem singleRelocProp_lo12 {atomId : ObjLink.AtomId} {pl : ObjLink.LinkPlacement}
-    {pc : BitVec 64} {off scale : Nat} {w0 wElf : BitVec 32} {r : ObjLink.RelocSite}
-    (hscale : lo12RelocScale? r.kind = some scale)
-    (hprop : ObjLink.SingleRelocProp atomId pl pc off w0 wElf r) :
-    (scale = 0 ∨ Arm64.Obj.Lo12Aligned scale (pl.resolveTarget r.target r.addend)) ∧
-      wElf = Arm64.Obj.lo12Word scale w0 (pl.resolveTarget r.target r.addend) := by
-  have hsr : ObjLink.singleRelocRealizesWord atomId pl pc off w0 wElf r = true :=
-    (ObjLink.singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hprop
-  cases hk : r.kind <;> rw [hk] at hscale <;> simp [lo12RelocScale?] at hscale
-  all_goals
-    subst hscale
-    simp only [ObjLink.singleRelocRealizesWord, hk, Bool.and_eq_true,
-      ObjLink.lo12AlignedBV_iff, beq_iff_eq] at hsr
-  · exact ⟨.inl rfl, hsr⟩
-  · exact ⟨.inr hsr.1, hsr.2⟩
-  · exact ⟨.inr hsr.1, hsr.2⟩
-  · exact ⟨.inr hsr.1, hsr.2⟩
-  · exact ⟨.inr hsr.1, hsr.2⟩
-
-private theorem with_atom_ldstLo12 {onExit : ProcessOutcome → Prop}
-    {ctx Q : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite} {inst : Arm64.Instr}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst)
-    (hk : ∀ wElf : BitVec 32,
-      ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf) ∗ ctx) ⊢
-        codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf)) →
-      (pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0 →
-      Arm64.decode wElf = some inst →
-      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-        ((codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off) (Arm64.leBytes32 wElf) ∗ ctx) ∗ Q)
-        post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ Q) post := by
-  have hstand : isStandaloneRelocOffset atom off = true := by
-    refine isStandaloneRelocOffset_of_kind hrel ?_ ?_ ?_ ?_ ?_ ?_ <;>
-      (intro hc; rw [hc] at hscale; cases hscale)
-  refine with_atom_singleReloc hctx hrel hstand halign_atom fun wElf hprop halign => ?_
-  rcases singleRelocProp_lo12 hscale hprop with ⟨hal, hwElf⟩
-  have hdecElf : Arm64.decode wElf = some inst := by
-    rw [hwElf]
-    exact decode_lo12MemWord_of_decodeLo12MemWord? hdec hal
-  exact hk wElf (sepConj_elim_left _ ctx) halign hdecElf
-
-/-- Exact-match memory load at a `:lo12:` relocated `CodeAtom` offset
-    (`.ldst8Lo12` .. `.ldst128Lo12`). -/
-theorem step_atom_ldstLo12_memRead {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc addr : BitVec 64}
-    {dq : Dfrac} {bs : List (BitVec 8)} {width : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (had : evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb = some (addr, width))
-    (hlen : bs.length = width)
-    (hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb bs =
-      some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemRead_in_ctx hcode halign hdecElf hsp had hlen hfin
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Subslice-at-offset memory load at a `:lo12:` relocated `CodeAtom` offset. -/
-theorem step_atom_ldstLo12_memRead_slice {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {dq : Dfrac} {fullBs : List (BitVec 8)} {offSlice width : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (had : evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb = some (addr, width))
-    (haddr : addr = base + BitVec.ofNat 64 offSlice)
-    (hbnd : offSlice + width ≤ fullBs.length)
-    (hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb
-      (AtomSep.Pure.readSlice fullBs offSlice width) = some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemRead_slice_in_ctx hcode halign hdecElf hsp had haddr hbnd hfin
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Exact-match memory store overwriting `ptsTo addr .full oldBs` at a `:lo12:` relocated offset. -/
-theorem step_atom_ldstLo12_memWrite_ptsTo {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc addr : BitVec 64}
-    {oldBs newBs : List (BitVec 8)}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (hlen : oldBs.length = newBs.length)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_ptsTo_in_ctx hcode halign hdecElf hsp heval hlen
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Exact-match memory store initializing `ptsToUninit addr newBs.length` at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_uninit {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc addr : BitVec 64}
-    {newBs : List (BitVec 8)}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_uninit_in_ctx hcode halign hdecElf hsp heval
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Subslice-at-offset memory store updating `ptsTo base .full fullBs` at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_slice {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {fullBs newBs : List (BitVec 8)} {offSlice : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = base + BitVec.ofNat 64 offSlice)
-    (hbnd : offSlice + newBs.length ≤ fullBs.length)
-    (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offSlice newBs) ∗ R)
-      post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_slice_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Interior subslice store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_uninit_slice {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {newBs : List (BitVec 8)} {totalLen offSlice : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = base + BitVec.ofNat 64 offSlice)
-    (hbnd : offSlice + newBs.length ≤ totalLen)
-    (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗
-        ptsToUninit base offSlice ∗
-        ptsTo addr .full newBs ∗
-        ptsToUninit (base + BitVec.ofNat 64 (offSlice + newBs.length))
-          (totalLen - (offSlice + newBs.length)) ∗
-        R)
-      post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_uninit_slice_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Prefix (`offSlice = 0`) store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_uninit_prefix {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {newBs : List (BitVec 8)} {totalLen : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = base)
-    (hbnd : newBs.length ≤ totalLen)
-    (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗
-        ptsTo base .full newBs ∗
-        ptsToUninit (base + BitVec.ofNat 64 newBs.length) (totalLen - newBs.length) ∗
-        R)
-      post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_uninit_prefix_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Suffix (`offSlice + newBs.length = totalLen`) store into `ptsToUninit base totalLen` at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_uninit_suffix {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {newBs : List (BitVec 8)} {totalLen offSlice : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = base + BitVec.ofNat 64 offSlice)
-    (hbnd : offSlice + newBs.length = totalLen)
-    (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsToUninit base offSlice ∗ ptsTo addr .full newBs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_uninit_suffix_in_ctx hcode halign hdecElf hsp heval haddr hbnd
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
-/-- Exact full-buffer (`addr = base`, `newBs.length = totalLen`) store into `ptsToUninit base totalLen`
-    at a `:lo12:` offset. -/
-theorem step_atom_ldstLo12_memWrite_uninit_exact {onExit : ProcessOutcome → Prop}
-    {ctx R : SepProp} [SepPersistent ctx]
-    {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
-    {off scale : Nat} {r : ObjLink.RelocSite}
-    {inst : Instr} {rb rb' : MachineRegs} {nextPc base addr : BitVec 64}
-    {newBs : List (BitVec 8)} {totalLen : Nat}
-    {post : BitVec 64 → SepProp}
-    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : ObjLink.relocSiteAt atom.relocs off = some r)
-    (hscale : lo12RelocScale? r.kind = some scale := by rfl)
-    (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
-    (hdec : decodeLo12MemWord? scale (Arm64.word32OfBytesLE atom.bytes off)
-      (pl.resolveTarget r.target r.addend) = some inst := by rfl)
-    (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-      some (addr, newBs, nextPc, rb'))
-    (haddr : addr = base)
-    (hlen : newBs.length = totalLen)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post) :
-    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
-      (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
-  with_atom_ldstLo12 hctx hrel hscale halign_atom hdec fun _ hcode halign hdecElf =>
-    Reaches.step_evalMemWrite_uninit_exact_in_ctx hcode halign hdecElf hsp heval haddr hlen
-      (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont)
-
 -- Extra Part 1 Bool/BitVec branch condition canonicalization @[simp] lemmas
 @[simp]
 theorem beq_bne_true {α : Type} [BEq α] (a b : α) :
@@ -3239,6 +2877,37 @@ theorem length_drop_of_eq {bs : List (BitVec 8)} {off nFull nOff outLen : Nat}
     (bs.drop off).length = outLen := by
   subst hfull hoff hout
   exact List.length_drop
+
+/-- Compute `(bs.take len).length = nLen` from a lower bound `nLo ≤ bs.length` with `nLen ≤ nLo`. -/
+theorem length_take_of_le {bs : List (BitVec 8)} {len nLo nLen : Nat}
+    (hlo : nLo ≤ bs.length) (hlen : len = nLen)
+    (hle : decide (nLen ≤ nLo) = true) :
+    (bs.take len).length = nLen := by
+  have hle' := of_decide_eq_true hle
+  subst hlen
+  rw [List.length_take]
+  omega
+
+/-- Compute `(b :: tl).length = outLen` from `tl.length = nTl` and `nTl + 1 = outLen`. -/
+theorem length_cons_of_eq {b : BitVec 8} {tl : List (BitVec 8)} {nTl outLen : Nat}
+    (htl : tl.length = nTl) (hout : nTl + 1 = outLen) :
+    (b :: tl).length = outLen := by
+  subst htl hout
+  exact List.length_cons
+
+/-- Compute `(List.replicate n b).length = nVal` from `n = nVal`. -/
+theorem length_replicate_of_eq {b : BitVec 8} {n nVal : Nat}
+    (hn : n = nVal) :
+    (List.replicate n b).length = nVal := by
+  subst hn
+  exact List.length_replicate
+
+/-- Compute `(xs ++ ys).length = outLen` from `xs.length = nx`, `ys.length = ny`, and `nx + ny = outLen`. -/
+theorem length_append_of_eq {xs ys : List (BitVec 8)} {nx ny outLen : Nat}
+    (hx : xs.length = nx) (hy : ys.length = ny) (hout : nx + ny = outLen) :
+    (xs ++ ys).length = outLen := by
+  subst hx hy hout
+  exact List.length_append
 
 /-- Exact-match memory load from `ctx ⊢ ObjLink.CodeWordAt atomId pl off w0`. -/
 theorem step_word_memRead {onExit : ProcessOutcome → Prop}
@@ -4094,7 +3763,7 @@ theorem step_singleReloc_ldstLo12_memWrite_uninit_exact {onExit : ProcessOutcome
 
 theorem and_eq_true_intro {a b : Bool} (ha : a = true) (hb : b = true) :
     (a && b) = true := by
-  rw [ha, hb]; rfl
+  simp [ha, hb]
 
 theorem length_ite_eq {c : Prop} [Decidable c] {a b : List (BitVec 8)} {n : Nat}
     (ha : a.length = n) (hb : b.length = n) :
@@ -4711,6 +4380,7 @@ def evalUnfoldDecls : Array Name := #[
   ``MachineRegs.readReg32, ``MachineRegs.writeReg32,
   ``MachineRegs.readVReg64, ``MachineRegs.writeVReg64,
   ``MachineRegs.readVReg32, ``MachineRegs.writeVReg32,
+  ``MachineRegs.readVReg16, ``MachineRegs.writeVReg16,
   ``evalAddSubNoCarry, ``evalLogicalPure, ``applyOptPState,
   ``evalAdrPure, ``evalAddSubImmPure, ``evalLogicalImmPure, ``evalMoveWidePure,
   ``evalBitfieldPure, ``evalExtrPure, ``evalLogicalShiftPure, ``evalAddSubShiftPure,
@@ -5582,6 +5252,8 @@ def instrToExpr : Arm64.Instr → Expr
     mkApp (mkConst ``Arm64.Instr.simdElem) (simdElemInstrToExpr op)
   | .simdScalar op =>
     mkApp (mkConst ``Arm64.Instr.simdScalar) (simdScalarInstrToExpr op)
+  | .sve _ =>
+    panic! "instrToExpr: SVE instruction not yet supported by sym_step (fall back to whnf)"
 
 /-- `O(1)` check whether a decoded `Arm64.Instr` expression is guaranteed to return `none` from
     `evalPureInstr?` (loads, stores, atomics, `DC ZVA`, `SVC`/`BRK`, `UDF`). -/
@@ -5622,7 +5294,8 @@ def isKnownNonPureInstr (instC : Expr) : Bool :=
   | some ``Arm64.Instr.simdLd4r
   | some ``Arm64.Instr.dcZva
   | some ``Arm64.Instr.system
-  | some ``Arm64.Instr.udf => true
+  | some ``Arm64.Instr.udf
+  | some ``Arm64.Instr.sve => true
   | _ => false
 
 /-- `O(1)` check whether a decoded `Arm64.Instr` is a known store or atomic RMW instruction
@@ -6281,12 +5954,37 @@ simproc_decl checkMemSPAlignedPreSimproc (checkMemSPAligned _ _) := fun e => do
 
 /-! ### 2.1c Cached `Simp.Context` & `Simp.Simprocs` Construction (`O(1)` Per Instruction) -/
 
+/-- Add a constant simp lemma to `thms` without creating declaration-scoped `_simp_*` auxiliary
+    constants for non-`Eq` lemmas (which cannot be shared across `Elab.async` theorem branches),
+    while recording any non-imported constant dependencies in `auxDeps`. -/
+def addConstTrackingAux (env0 : Environment) (thms : SimpTheorems)
+    (auxDeps : Array Name) (nm : Name) : MetaM (SimpTheorems × Array Name) := do
+  let cinfo ← getConstVal nm
+  let isEq ← forallTelescopeReducing cinfo.type fun _ result => return result.eq?.isSome
+  let entries ←
+    if isEq then
+      Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default)
+    else
+      let us := cinfo.levelParams.map mkLevelParam
+      let proof := mkMData {} (mkConst nm us)
+      Lean.Meta.mkSimpTheoremFromExpr (.decl nm true false) cinfo.levelParams.toArray proof
+        (inv := false) (post := true) (prio := eval_prio default)
+  let mut thms' := thms
+  let mut aux' := auxDeps
+  for st in entries do
+    for c in st.proof.getUsedConstants do
+      if !env0.isImportedConst c && !aux'.contains c then
+        aux' := aux'.push c
+    thms' := thms'.addSimpTheorem st
+  return (thms', aux')
+
 structure EvalSimpCtxCache where
   mainModule : Name := .anonymous
   numModules : Nat := 0
   numImported : Nat := 0
-  ctxNormal? : Option Simp.Context := none
-  ctxDeep? : Option Simp.Context := none
+  isExporting : Bool := false
+  ctxNormal? : Option (Simp.Context × Array Name) := none
+  ctxDeep? : Option (Simp.Context × Array Name) := none
   deriving Nonempty
 
 initialize evalSimpCtxCache : IO.Ref EvalSimpCtxCache ← IO.mkRef {}
@@ -6295,10 +5993,11 @@ structure ValBaseSimpCache where
   mainModule : Name := .anonymous
   numModules : Nat := 0
   numImported : Nat := 0
-  normal? : Option (SimpTheorems × Simp.Context) := none
-  normalCond? : Option (SimpTheorems × Simp.Context) := none
-  deep? : Option (SimpTheorems × Simp.Context) := none
-  deepCond? : Option (SimpTheorems × Simp.Context) := none
+  isExporting : Bool := false
+  normal? : Option (SimpTheorems × Simp.Context × Array Name) := none
+  normalCond? : Option (SimpTheorems × Simp.Context × Array Name) := none
+  deep? : Option (SimpTheorems × Simp.Context × Array Name) := none
+  deepCond? : Option (SimpTheorems × Simp.Context × Array Name) := none
   deriving Nonempty
 
 initialize valBaseSimpCache : IO.Ref ValBaseSimpCache ← IO.mkRef {}
@@ -6307,6 +6006,7 @@ structure EvalSimprocsCache where
   mainModule : Name := .anonymous
   numModules : Nat := 0
   numImported : Nat := 0
+  isExporting : Bool := false
   defaultSimprocs? : Option Simp.Simprocs := none
   evalSimprocs? : Option Simp.Simprocs := none
   deriving Nonempty
@@ -6320,9 +6020,11 @@ def getCachedSimprocsPair : MetaM (Simp.Simprocs × Simp.Simprocs) := do
   let env ← getEnv
   let mainMod := env.header.mainModule
   let numMods := env.header.moduleNames.size
-  let numImp := env.constants.map₁.size
+  let numImp := env.header.imports.size
+  let isExp := env.isExporting
   let cur ← evalSimprocsCache.get
-  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp then
+  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
+      cur.isExporting == isExp then
     if let (some defSp, some evSp) := (cur.defaultSimprocs?, cur.evalSimprocs?) then
       return (defSp, evSp)
   let defSp ← Simp.getSimprocs
@@ -6356,6 +6058,7 @@ def getCachedSimprocsPair : MetaM (Simp.Simprocs × Simp.Simprocs) := do
     mainModule := mainMod
     numModules := numMods
     numImported := numImp
+    isExporting := isExp
     defaultSimprocs? := some defSp
     evalSimprocs? := some sp
   }
@@ -6372,32 +6075,37 @@ def buildEvalSimpCtx : MetaM Simp.Context := do
   let deep ← isDeepSliceMode
   let mainMod := env.header.mainModule
   let numMods := env.header.moduleNames.size
-  let numImp := env.constants.map₁.size
+  let numImp := env.header.imports.size
+  let isExp := env.isExporting
   let cur ← evalSimpCtxCache.get
-  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp
+  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods &&
+    cur.numImported == numImp && cur.isExporting == isExp
   if sameEnv then
     if deep then
-      if let some c := cur.ctxDeep? then return c
+      if let some (c, auxDeps) := cur.ctxDeep? then
+        if auxDeps.all (fun nm => env.containsOnBranch nm) then return c
     else
-      if let some c := cur.ctxNormal? then return c
+      if let some (c, auxDeps) := cur.ctxNormal? then
+        if auxDeps.all (fun nm => env.containsOnBranch nm) then return c
   let mut thms : SimpTheorems := {}
+  let mut auxDeps : Array Name := #[]
   for nm in evalUnfoldDecls do
     if env.contains nm then
       thms := thms.addDeclToUnfoldCore nm
   for nm in evalRewriteLemmas do
     if env.contains nm then
-      thms ← thms.addConst nm
+      (thms, auxDeps) ← addConstTrackingAux env thms auxDeps nm
   if deep then
     for nm in #[``decide_true, ``decide_false, ``AtomSep.bitfieldOp_beq_self] do
       if env.contains nm then
-        thms ← thms.addConst nm
+        (thms, auxDeps) ← addConstTrackingAux env thms auxDeps nm
   let ctx ← Simp.mkContext stepperSimpCfg #[thms] {}
   let nextBase : EvalSimpCtxCache :=
     if sameEnv then cur
-    else { mainModule := mainMod, numModules := numMods, numImported := numImp }
+    else { mainModule := mainMod, numModules := numMods, numImported := numImp, isExporting := isExp }
   let next :=
-    if deep then { nextBase with ctxDeep? := some ctx }
-    else { nextBase with ctxNormal? := some ctx }
+    if deep then { nextBase with ctxDeep? := some (ctx, auxDeps) }
+    else { nextBase with ctxNormal? := some (ctx, auxDeps) }
   evalSimpCtxCache.set next
   return ctx
 
@@ -6468,37 +6176,42 @@ def getValBaseSimp (unfoldCondHolds : Bool) : MetaM (SimpTheorems × Simp.Contex
   let deep ← isDeepSliceMode
   let mainMod := env.header.mainModule
   let numMods := env.header.moduleNames.size
-  let numImp := env.constants.map₁.size
+  let numImp := env.header.imports.size
+  let isExp := env.isExporting
   let cur ← valBaseSimpCache.get
-  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp
+  let sameEnv := cur.mainModule == mainMod && cur.numModules == numMods &&
+    cur.numImported == numImp && cur.isExporting == isExp
   if sameEnv then
     let hit? := match deep, unfoldCondHolds with
       | false, false => cur.normal?
       | false, true  => cur.normalCond?
       | true,  false => cur.deep?
       | true,  true  => cur.deepCond?
-    if let some p := hit? then
-      return p
+    if let some (thmsC, ctxC, auxDeps) := hit? then
+      if auxDeps.all (fun nm => env.containsOnBranch nm) then
+        return (thmsC, ctxC)
   let mut thms : SimpTheorems := {}
+  let mut auxDeps : Array Name := #[]
   if unfoldCondHolds && env.contains ``Arm64.ConditionHolds then
     thms := thms.addDeclToUnfoldCore ``Arm64.ConditionHolds
   for nm in valSimpLemmas do
     if env.contains nm then
-      thms ← thms.addConst nm
+      (thms, auxDeps) ← addConstTrackingAux env thms auxDeps nm
   if deep then
     for nm in #[``decide_true, ``decide_false, ``AtomSep.bitfieldOp_beq_self] do
       if env.contains nm then
-        thms ← thms.addConst nm
+        (thms, auxDeps) ← addConstTrackingAux env thms auxDeps nm
   let ctx ← Simp.mkContext stepperSimpCfg #[thms] {}
   let res := (thms, ctx)
+  let entry := (thms, ctx, auxDeps)
   let nextBase : ValBaseSimpCache :=
     if sameEnv then cur
-    else { mainModule := mainMod, numModules := numMods, numImported := numImp }
+    else { mainModule := mainMod, numModules := numMods, numImported := numImp, isExporting := isExp }
   let next := match deep, unfoldCondHolds with
-    | false, false => { nextBase with normal? := some res }
-    | false, true  => { nextBase with normalCond? := some res }
-    | true,  false => { nextBase with deep? := some res }
-    | true,  true  => { nextBase with deepCond? := some res }
+    | false, false => { nextBase with normal? := some entry }
+    | false, true  => { nextBase with normalCond? := some entry }
+    | true,  false => { nextBase with deep? := some entry }
+    | true,  true  => { nextBase with deepCond? := some entry }
   valBaseSimpCache.set next
   return res
 
@@ -6643,7 +6356,8 @@ partial def peelBaseMachineRegs (e : Expr) : Expr :=
     let args := c.getAppArgs
     if (nm == ``MachineRegs.writeReg64 || nm == ``MachineRegs.writeReg32 ||
         nm == ``MachineRegs.writeGpr || nm == ``MachineRegs.writeVReg128 ||
-        nm == ``MachineRegs.writeVReg64 || nm == ``MachineRegs.writeVReg32) && args.size == 3 then
+        nm == ``MachineRegs.writeVReg64 || nm == ``MachineRegs.writeVReg32 ||
+        nm == ``MachineRegs.writeVReg16) && args.size == 3 then
       peelBaseMachineRegs args[0]!
     else if nm == ``MachineRegs.writeReg && args.size == 4 then
       peelBaseMachineRegs args[0]!
@@ -6651,6 +6365,29 @@ partial def peelBaseMachineRegs (e : Expr) : Expr :=
              nm == ``MachineRegs.orFpsr || nm == ``applyOptPState ||
              nm == ``applyAddrWritebackPure) && args.size == 2 then
       peelBaseMachineRegs args[0]!
+    else if nm == ``MachineRegs.mk && args.size == 35 then
+      -- If a `{ base with ... }` struct update projects from a wrapper expression
+      -- (`writeReg64`, `setPState`, etc.), peel down to that wrapper's base so template
+      -- normalization reduces the wrapper cleanly in one pass.
+      Id.run do
+        for arg in args do
+          let ac := arg.cleanupAnnotations
+          let base? : Option Expr := match ac with
+            | .proj tn _ s => if tn == ``MachineRegs then some s else none
+            | _ =>
+              if ac.getAppNumArgs == 1 then
+                match ac.getAppFn.constName? with
+                | some fnNm =>
+                  if fnNm == ``MachineRegs.simd || machineRegsProjNames.contains fnNm then
+                    some (ac.getArg! 0)
+                  else none
+                | none => none
+              else none
+          if let some s := base? then
+            let peeled := peelBaseMachineRegs s
+            if peeled.cleanupAnnotations != s.cleanupAnnotations then
+              return peeled
+        return e
     else
       e
   else
@@ -6839,10 +6576,18 @@ partial def reduceCtorRegProjs (e : Expr) : Expr :=
   | .proj tn idx s =>
     let s' := reduceCtorRegProjs s
     let sc := s'.cleanupAnnotations
-    if tn == ``MachineRegs && sc.isAppOfArity ``MachineRegs.mk 35 && idx < 35 then
-      sc.getAppArgs[idx]!
-    else if tn == ``SimdRegs && sc.isAppOfArity ``SimdRegs.mk 32 && idx < 32 then
-      sc.getAppArgs[idx]!
+    if tn == ``MachineRegs && idx < 35 then
+      if sc.isAppOfArity ``MachineRegs.mk 35 then
+        sc.getAppArgs[idx]!
+      else if idx < 34 then
+        mkApp (mkConst machineRegsProjNames[idx]!) s'
+      else
+        mkApp (mkConst ``MachineRegs.simd) s'
+    else if tn == ``SimdRegs && idx < 32 then
+      if sc.isAppOfArity ``SimdRegs.mk 32 then
+        sc.getAppArgs[idx]!
+      else
+        mkApp (mkConst simdRegsProjNames[idx]!) s'
     else if s' == s then e else .proj tn idx s'
   | .app f a =>
     let f' := reduceCtorRegProjs f
@@ -6905,9 +6650,14 @@ partial def reduceCtorRegProjsM (e : Expr) : MetaM Expr := do
     if tn == ``MachineRegs && idx < 35 then
       if let some mkE ← unfoldRegStructArg? s' ``MachineRegs.mk 35 then
         return (← reduceCtorRegProjsM mkE.getAppArgs[idx]!)
+      if idx < 34 then
+        return mkApp (mkConst machineRegsProjNames[idx]!) s'
+      else
+        return mkApp (mkConst ``MachineRegs.simd) s'
     if tn == ``SimdRegs && idx < 32 then
       if let some mkE ← unfoldRegStructArg? s' ``SimdRegs.mk 32 then
         return (← reduceCtorRegProjsM mkE.getAppArgs[idx]!)
+      return mkApp (mkConst simdRegsProjNames[idx]!) s'
     return if s' == s then e else .proj tn idx s'
   | .app f a =>
     let f' ← reduceCtorRegProjsM f
@@ -7048,6 +6798,9 @@ partial def preReduceConcreteRegs (e : Expr) : MetaM Expr := do
     let f' ← preReduceConcreteRegs f
     let a' ← preReduceConcreteRegs a
     if f' == f && a' == a then return e else return mkApp f' a'
+  | .proj tn idx s =>
+    let s' ← preReduceConcreteRegs s
+    if s' == s then return e else return mkProj tn idx s'
   | _ => return e
 
 /-- Decode a 32-bit AArch64 instruction word into a canonical reduced `Arm64.Instr` `Expr`.
@@ -7060,7 +6813,10 @@ def decodeWordFast? (wVal? : Option (BitVec 32)) (wLit : Expr) : MetaM (Option E
     | some v => some v
     | none => (asBvNatLit? 32 wLit).map (BitVec.ofNat 32)
   if let some wBv := wBv? then
-    return (Arm64.decode wBv).map instrToExpr
+    match Arm64.decode wBv with
+    | none => return none
+    | some (.sve _) => Pure.pure ()
+    | some inst => return some (instrToExpr inst)
   let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
   if decW.isAppOfArity ``Option.some 2 then
     return some (← preReduceConcreteRegs (decW.getArg! 1))
@@ -7078,6 +6834,12 @@ partial def replaceSubexprExact (e target replacement : Expr) : Expr × Bool :=
       let (f', bf) := replaceSubexprExact f target replacement
       let (a', ba) := replaceSubexprExact a target replacement
       if bf || ba then (mkApp f' a', true) else (e, false)
+    | .proj tn idx s =>
+      let (s', bs) := replaceSubexprExact s target replacement
+      if bs then (mkProj tn idx s', true) else (e, false)
+    | .mdata m b =>
+      let (b', bb) := replaceSubexprExact b target replacement
+      if bb then (.mdata m b', true) else (e, false)
     | _ => (e, false)
 
 /-- Chain two optional equality proofs (`none` = reflexivity). -/
@@ -7098,16 +6860,50 @@ def normMachineRegsCore (rbRaw : Expr) (simpFields : Bool := false) : MetaM (Exp
   let (a34, sv32, mkBase, hEta?) ← mkMachineRegsEtaProof baseRb
   if rbRaw.cleanupAnnotations == baseRb.cleanupAnnotations then
     if simpFields then
+      let isOpaqueFVar (e : Expr) : MetaM Bool := do
+        let c := e.cleanupAnnotations
+        if c.isFVar then return (← c.fvarId!.getValue?).isNone
+        return false
+      let isPlainSimdBase (e : Expr) : MetaM Bool := do
+        let c := e.cleanupAnnotations
+        if ← isOpaqueFVar c then return true
+        match c with
+        | .proj tn idx s =>
+          if tn == ``MachineRegs && idx == 34 then isOpaqueFVar s else return false
+        | _ =>
+          if c.getAppNumArgs == 1 && c.getAppFn.constName? == some ``MachineRegs.simd then
+            isOpaqueFVar (c.getArg! 0)
+          else
+            return false
+      let isPlainRegField (e : Expr) : MetaM Bool := do
+        let c := e.cleanupAnnotations
+        if ← isOpaqueFVar c then return true
+        match c with
+        | .proj tn idx s =>
+          if tn == ``MachineRegs && idx < 34 then isOpaqueFVar s else return false
+        | _ =>
+          if c.getAppNumArgs == 1 then
+            if let some fnNm := c.getAppFn.constName? then
+              if machineRegsProjNames.contains fnNm then
+                return (← isOpaqueFVar (c.getArg! 0))
+          return false
+      let isPlainSimdField (e : Expr) : MetaM Bool := do
+        let c := e.cleanupAnnotations
+        if ← isOpaqueFVar c then return true
+        match c with
+        | .proj tn idx s =>
+          if tn == ``SimdRegs && idx < 32 then isPlainSimdBase s else return false
+        | _ =>
+          if c.getAppNumArgs == 1 then
+            if let some fnNm := c.getAppFn.constName? then
+              if simdRegsProjNames.contains fnNm then
+                return (← isPlainSimdBase (c.getArg! 0))
+          return false
       let mut chg : Array Bool := Array.mkEmpty 66
       for i in [0 : 34] do
-        let fi := a34[i]!.cleanupAnnotations
-        let isPlainProj := fi.getAppNumArgs == 1 && fi.getAppFn.constName? == some machineRegsProjNames[i]! &&
-          (fi.getArg! 0).cleanupAnnotations.isFVar
-        chg := chg.push (!isPlainProj)
+        chg := chg.push (!(← isPlainRegField a34[i]!))
       for j in [0 : 32] do
-        let vj := sv32[j]!.cleanupAnnotations
-        let isPlainVProj := vj.getAppNumArgs == 1 && vj.getAppFn.constName? == some simdRegsProjNames[j]!
-        chg := chg.push (!isPlainVProj)
+        chg := chg.push (!(← isPlainSimdField sv32[j]!))
       if chg.any id then
         let (rbNorm, hStep3?) ← simpChangedRegsFields a34 sv32 chg
         let prf ← chainOptEq rbRaw (mkConst ``MachineRegs) Level.one hEta? hStep3?
@@ -7304,32 +7100,48 @@ def normNextPc (baseExpr : Expr) (curOff : Nat) (nextPcRaw : Expr) : MetaM (Expr
 
 /-! ### 2.4 Affine Pointer Offset Matcher (`root + k`) & SP Alignment Solver -/
 
+/-- Check whether `e : Nat` is a closed constant expression (fast-pathing literals). -/
+def isClosedNatExpr (e : Expr) : MetaM Bool := do
+  if (SepTacImpl.asNatLitVal? e).isSome then
+    return true
+  if e.hasFVar || e.hasMVar then
+    return false
+  return (← evalClosedNat? e).isSome
+
+/-- Check whether `e : BitVec 64` is a closed constant expression (fast-pathing literals). -/
+def isClosedBv64Expr (e : Expr) : MetaM Bool := do
+  if (asBvNatLit? 64 e).isSome then
+    return true
+  if e.hasFVar || e.hasMVar then
+    return false
+  return (← evalClosedBitVecNat? 64 e).isSome
+
 /-- Decompose a `BitVec 64` address `p` into `(root, k, h : p = root + k)` where `k` is a ground
-    `BitVec 64` constant expression (`0#64`, `k1 + c`, `k1 - c`, etc.). -/
-partial def decomposeRootOffset (p : Expr) (depth : Nat := 8) : MetaM (Expr × Expr × Expr) := do
+    `BitVec 64` constant expression (`0#64`, `k1 + c`, `k1 - c`, etc.). Peels closed `BitVec 64`
+    offsets, closed `Nat` addends inside `BitVec.ofNat 64 (e + k)` / `(k + e)`, and commutes
+    closed offsets past symbolic addends in `(root + c) + sym` / `(root + c) - sym`. -/
+partial def decomposeRootOffset (p : Expr) (depth : Nat := 12) : MetaM (Expr × Expr × Expr) := do
   let p ← instantiateMVars p
   let c := p.cleanupAnnotations
   if depth == 0 then
     return (p, mkBv64OfNat 0, mkApp (mkConst ``root_off_self) p)
-  -- `p1 + a` where `a` is closed `BitVec 64`
+  -- (1) `p1 + a` where `a` is closed `BitVec 64`
   if let some (p1, a) := asBv64Add? c then
-    if !a.hasFVar && !a.hasMVar then
-      if (← evalClosedBitVecNat? 64 a).isSome then
-        let (r, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
-        let kOut ← mkAppM ``HAdd.hAdd #[k1, a]
-        let rawPrf := mkApp5 (mkConst ``root_off_add) p1 r k1 a hp1
-        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
-        return (r, kOut, prf)
-  -- `p1 - a` where `a` is closed `BitVec 64`
+    if ← isClosedBv64Expr a then
+      let (r, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
+      let kOut ← mkAppM ``HAdd.hAdd #[k1, a]
+      let rawPrf := mkApp5 (mkConst ``root_off_add) p1 r k1 a hp1
+      let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+      return (r, kOut, prf)
+  -- (2) `p1 - a` where `a` is closed `BitVec 64`
   if let some (p1, a) := asBv64Sub? c then
-    if !a.hasFVar && !a.hasMVar then
-      if (← evalClosedBitVecNat? 64 a).isSome then
-        let (r, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
-        let kOut ← mkAppM ``HSub.hSub #[k1, a]
-        let rawPrf := mkApp5 (mkConst ``root_off_sub) p1 r k1 a hp1
-        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
-        return (r, kOut, prf)
-  -- `pl.resolveTarget tgt addend` → `pl.targetBase tgt + BitVec.ofInt 64 addend`
+    if ← isClosedBv64Expr a then
+      let (r, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
+      let kOut ← mkAppM ``HSub.hSub #[k1, a]
+      let rawPrf := mkApp5 (mkConst ``root_off_sub) p1 r k1 a hp1
+      let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+      return (r, kOut, prf)
+  -- (3) `pl.resolveTarget tgt addend` → `pl.targetBase tgt + BitVec.ofInt 64 addend`
   if c.isAppOfArity ``ObjLink.LinkPlacement.resolveTarget 3 then
     let pl := c.getArg! 0
     let tgt := c.getArg! 1
@@ -7340,7 +7152,7 @@ partial def decomposeRootOffset (p : Expr) (depth : Nat := 8) : MetaM (Expr × E
       let (r, k, hRhs) ← decomposeRootOffset rhs (depth - 1)
       let prf ← mkEqTrans hRes hRhs
       return (r, k, prf)
-  -- `pl.targetBase (.atom id secOff)` → `pl.atomAddr id + BitVec.ofNat 64 secOff`
+  -- (4) `pl.targetBase (.atom id secOff)` → `pl.atomAddr id + BitVec.ofNat 64 secOff`
   if c.isAppOfArity ``ObjLink.LinkPlacement.targetBase 2 then
     let pl := c.getArg! 0
     let tgt := (c.getArg! 1).cleanupAnnotations
@@ -7361,8 +7173,10 @@ partial def decomposeRootOffset (p : Expr) (depth : Nat := 8) : MetaM (Expr × E
       let (r, k, hRhs) ← decomposeRootOffset rhs (depth - 1)
       let prf ← mkEqTrans hTb hRhs
       return (r, k, prf)
-  -- Follow non-cyclic local `BitVec 64` equalities `h : p = rhs` (e.g. `hbuf : buf = sp - 32#64`
-  -- or `hsym : pl.symAddr "__libc" = pl.atomAddr libcAtom.id`)
+  -- (5) Follow non-cyclic local `BitVec 64` equalities `h : p = rhs` BEFORE peeling inner
+  --     `BitVec.ofNat 64 (e + k)` or commuting `(root + c) + sym`, so explicit local equalities
+  --     like `haddr : x20 + x13 = base + BitVec.ofNat 64 (pos + k)` or wrap-around rewrites take
+  --     precedence over sub-expression rewriting.
   if depth > 1 then
     for decl in (← getLCtx) do
       if !decl.isImplementationDetail then
@@ -7374,6 +7188,93 @@ partial def decomposeRootOffset (p : Expr) (depth : Nat := 8) : MetaM (Expr × E
             let (r, k, hRhs) ← decomposeRootOffset rhs (depth - 1)
             let prf ← mkEqTrans decl.toExpr hRhs
             return (r, k, prf)
+  -- (6) Extended peeling for `p1 + a`: closed left addend, `BitVec.ofNat 64 (e + k)` / `(k + e)`,
+  --     and commuting a non-zero closed offset out of `(root + c) + sym`.
+  if let some (p1, a) := asBv64Add? c then
+    if ← isClosedBv64Expr p1 then
+      let (r, k1, hp2) ← decomposeRootOffset a (depth - 1)
+      let kOut ← mkAppM ``HAdd.hAdd #[k1, p1]
+      let rawPrf := mkApp5 (mkConst ``root_off_add_left) a r k1 p1 hp2
+      let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+      return (r, kOut, prf)
+    if let some natArg := SepTacImpl.asBv64OfNatArg? a then
+      if let some (lhsN, rhsN) := asNatAddBin? natArg then
+        if ← isClosedNatExpr rhsN then
+          let inner ← mkAppM ``HAdd.hAdd #[p1, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN]
+          let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+          let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN
+          let kOut ← mkAppM ``HAdd.hAdd #[k1, kBv]
+          let rawPrf := mkAppN (mkConst ``root_off_add_ofNat_add_right)
+            #[p1, r, k1, lhsN, rhsN, hInner]
+          let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+          return (r, kOut, prf)
+        if ← isClosedNatExpr lhsN then
+          let inner ← mkAppM ``HAdd.hAdd #[p1, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN]
+          let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+          let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN
+          let kOut ← mkAppM ``HAdd.hAdd #[k1, kBv]
+          let rawPrf := mkAppN (mkConst ``root_off_add_ofNat_add_left)
+            #[p1, r, k1, lhsN, rhsN, hInner]
+          let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+          return (r, kOut, prf)
+    let (r1, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
+    if r1.cleanupAnnotations != p1.cleanupAnnotations then
+      if (← evalClosedBitVecNat? 64 k1) != some 0#64 then
+        let rOut ← mkAppM ``HAdd.hAdd #[r1, a]
+        let rawPrf := mkApp5 (mkConst ``root_off_comm_add) p1 r1 k1 a hp1
+        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[rOut, k1]))
+        return (rOut, k1, prf)
+  -- (7) Extended peeling for `p1 - a`: `BitVec.ofNat 64 (e + k)` / `(k + e)` and commuting a
+  --     non-zero closed offset out of `(root + c) - sym`.
+  if let some (p1, a) := asBv64Sub? c then
+    if let some natArg := SepTacImpl.asBv64OfNatArg? a then
+      if let some (lhsN, rhsN) := asNatAddBin? natArg then
+        if ← isClosedNatExpr rhsN then
+          let inner ← mkAppM ``HSub.hSub #[p1, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN]
+          let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+          let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN
+          let kOut ← mkAppM ``HSub.hSub #[k1, kBv]
+          let rawPrf := mkAppN (mkConst ``root_off_sub_ofNat_add_right)
+            #[p1, r, k1, lhsN, rhsN, hInner]
+          let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+          return (r, kOut, prf)
+        if ← isClosedNatExpr lhsN then
+          let inner ← mkAppM ``HSub.hSub #[p1, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN]
+          let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+          let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN
+          let kOut ← mkAppM ``HSub.hSub #[k1, kBv]
+          let rawPrf := mkAppN (mkConst ``root_off_sub_ofNat_add_left)
+            #[p1, r, k1, lhsN, rhsN, hInner]
+          let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+          return (r, kOut, prf)
+    let (r1, k1, hp1) ← decomposeRootOffset p1 (depth - 1)
+    if r1.cleanupAnnotations != p1.cleanupAnnotations then
+      if (← evalClosedBitVecNat? 64 k1) != some 0#64 then
+        let rOut ← mkAppM ``HSub.hSub #[r1, a]
+        let rawPrf := mkApp5 (mkConst ``root_off_comm_sub) p1 r1 k1 a hp1
+        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[rOut, k1]))
+        return (rOut, k1, prf)
+  -- (8) Bare `BitVec.ofNat 64 (e + k)` or `BitVec.ofNat 64 (k + e)` with closed `k : Nat`
+  if let some natArg := SepTacImpl.asBv64OfNatArg? c then
+    if let some (lhsN, rhsN) := asNatAddBin? natArg then
+      if ← isClosedNatExpr rhsN then
+        let inner := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN
+        let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+        let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN
+        let kOut ← mkAppM ``HAdd.hAdd #[k1, kBv]
+        let rawPrf := mkAppN (mkConst ``root_off_ofNat_add_right)
+          #[lhsN, rhsN, r, k1, hInner]
+        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+        return (r, kOut, prf)
+      if ← isClosedNatExpr lhsN then
+        let inner := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) rhsN
+        let (r, k1, hInner) ← decomposeRootOffset inner (depth - 1)
+        let kBv := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) lhsN
+        let kOut ← mkAppM ``HAdd.hAdd #[k1, kBv]
+        let rawPrf := mkAppN (mkConst ``root_off_ofNat_add_left)
+          #[lhsN, rhsN, r, k1, hInner]
+        let prf ← mkExpectedTypeHint rawPrf (← mkEq p (← mkAppM ``HAdd.hAdd #[r, kOut]))
+        return (r, kOut, prf)
   return (p, mkBv64OfNat 0, mkApp (mkConst ``root_off_self) p)
 
 /-- Compare two non-mvar address roots under reducible transparency, plus `O(1)` `AtomId` /
@@ -7395,16 +7296,9 @@ def isDefEqAddrRoot (a b : Expr) : MetaM Bool := do
       return (← isDefEq (ca.getArg! 1) (cb.getArg! 1))
   return false
 
-/-- Match `ea` against buffer base `baseBuf`, returning
-    `some (offSlice, hExact? : Option (ea = baseBuf), hSlice : ea = baseBuf + BitVec.ofNat 64 offSlice)`. -/
-def matchAddrOffset? (eaExpr baseExpr : Expr) :
+/-- Core affine offset matcher around a common decomposed root (without expanding local `let`s). -/
+def matchAddrOffsetCore? (ea base : Expr) :
     MetaM (Option (Nat × Option Expr × Expr)) := do
-  let ea ← instantiateMVars eaExpr
-  let base ← instantiateMVars baseExpr
-  if ea.cleanupAnnotations == base.cleanupAnnotations then
-    let hExact := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type ea
-    let hSlice := mkApp (mkConst ``eq_atomAddr_add_zero) ea
-    return some (0, some hExact, hSlice)
   let (rEa, kEa, hEa) ← decomposeRootOffset ea
   let (rBase, kBase, hBase) ← decomposeRootOffset base
   let sameRoot ← isDefEqAddrRoot rEa rBase
@@ -7432,6 +7326,38 @@ def matchAddrOffset? (eaExpr baseExpr : Expr) :
     return some (0, some hExact, hSlice)
   else
     return some (offSlice, none, hSlice)
+
+/-- Match `ea` against buffer base `baseBuf`, returning
+    `some (offSlice, hExact? : Option (ea = baseBuf), hSlice : ea = baseBuf + BitVec.ofNat 64 offSlice)`.
+    Retries once after expanding local `let` bindings if direct decomposition misses (for example
+    when a `let`-bound temporary hides an inner `BitVec.ofNat 64 (c + e)` addend that was peeled
+    from the other side). -/
+def matchAddrOffset? (eaExpr baseExpr : Expr) :
+    MetaM (Option (Nat × Option Expr × Expr)) := do
+  let ea ← instantiateMVars eaExpr
+  let base ← instantiateMVars baseExpr
+  if ea.cleanupAnnotations == base.cleanupAnnotations then
+    let hExact := mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type ea
+    let hSlice := mkApp (mkConst ``eq_atomAddr_add_zero) ea
+    return some (0, some hExact, hSlice)
+  if let some res ← matchAddrOffsetCore? ea base then
+    return some res
+  let eaExp ← expandLocalLets ea
+  let baseExp ← expandLocalLets base
+  if eaExp != ea || baseExp != base then
+    if eaExp.cleanupAnnotations == baseExp.cleanupAnnotations then
+      let hExact ← mkExpectedTypeHint
+        (mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type eaExp) (← mkEq ea base)
+      let hSlice ← mkExpectedTypeHint
+        (mkApp (mkConst ``eq_atomAddr_add_zero) eaExp)
+        (← mkEq ea (← mkAppM ``HAdd.hAdd #[base, mkBv64OfNat 0]))
+      return some (0, some hExact, hSlice)
+    if let some (offSlice, hExact?, hSlice) ← matchAddrOffsetCore? eaExp baseExp then
+      let hSlice' ← mkExpectedTypeHint hSlice
+        (← mkEq ea (← mkAppM ``HAdd.hAdd #[base, mkBv64OfNat offSlice]))
+      let hExact'? ← hExact?.mapM fun hEx => do mkExpectedTypeHint hEx (← mkEq ea base)
+      return some (offSlice, hExact'?, hSlice')
+  return none
 
 /-- Prove `sp.toNat % 16 = 0` from local hypotheses, `mod16_sub_aligned`, `mod16_add_aligned`,
     or `SepTacImpl.tryOmegaMeta`. -/
@@ -7500,92 +7426,36 @@ partial def proveSpMod16Zero? (spExpr : Expr) (depth : Nat := 6) : MetaM (Option
 def bv8Type : Expr := mkApp (mkConst ``BitVec) (mkNatLit 8)
 def byteListType : Expr := mkApp (mkConst ``List [Level.zero]) bv8Type
 
-/-- Compute the concrete byte length `L` and proof `bs.length = L` when statically known
-    (`leBytes*`, `List.cons`, `List.nil`, `List.append`, `List.replicate`, `encodeMemSizedPure`,
-    or local hypothesis `h : bs.length = L`). -/
-partial def proveByteListLength? (bsExpr : Expr) : MetaM (Option (Nat × Expr)) := do
+/-- True when `c` is a structural byte-list combinator handled directly by `proveByteListLengthCore?`. -/
+def isKnownByteListCombinator (c : Expr) : Bool :=
+  c.isAppOfArity ``Arm64.leBytes16 1 || c.isAppOfArity ``Arm64.leBytes32 1 ||
+  c.isAppOfArity ``Arm64.leBytes64 1 || c.isAppOfArity ``Arm64.leBytes128 1 ||
+  c.isAppOfArity ``AtomSep.Pure.writeSlice 3 || c.isAppOfArity ``AtomSep.Pure.readSlice 3 ||
+  c.isAppOfArity ``List.take 3 || c.isAppOfArity ``List.drop 3 ||
+  c.isAppOfArity ``List.nil 1 || c.isAppOfArity ``List.cons 3 ||
+  c.isAppOfArity ``List.replicate 3 || c.isAppOfArity ``List.append 3 ||
+  c.isAppOfArity ``HAppend.hAppend 6 || c.isAppOfArity ``ite 5
+
+/-- Shared byte-list length prover supporting closed literals, `let`-bound FVars, `leBytes*`,
+    `writeSlice`, `readSlice`, `List.take` (including local `nLo ≤ inner.length` lower bounds),
+    `List.drop`, `List.cons`, `List.nil`, `List.replicate`, `List.append`/`++`, `ite`, local
+    `bs.length = L` hypotheses, optional `@[expose]` definition unfolding (`allowUnfold`), and
+    `simpValExpr` fallback for non-combinator/non-FVar terms. -/
+partial def proveByteListLengthCore? (bsExpr : Expr) (allowUnfold : Bool) (depth : Nat := 32) :
+    MetaM (Option (Nat × Expr)) := do
   let bs ← instantiateMVars bsExpr
   let c := bs.cleanupAnnotations
   let lenExpr := mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bs
   -- Fast closed check first
   if !c.hasFVar && !c.hasMVar then
     if let some n ← evalClosedNat? lenExpr then
-      let prf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit n)
-      return some (n, prf)
-  if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``AtomSep.length_leBytes16) (c.getArg! 0))
-  if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``AtomSep.length_leBytes32) (c.getArg! 0))
-  if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``AtomSep.length_leBytes64) (c.getArg! 0))
-  if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``AtomSep.length_leBytes128) (c.getArg! 0))
-  if c.isAppOfArity ``List.nil 1 then
-    return some (0, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
-  if c.isAppOfArity ``List.cons 3 then
-    let tl := c.getArg! 2
-    if let some (nTl, _) ← proveByteListLength? tl then
-      let (outE, prf) ← simpValExpr lenExpr
-      if let some nOut ← evalClosedNat? outE then
-        let _ := nTl
-        return some (nOut, prf)
-  if c.isAppOfArity ``List.replicate 3 then
-    if let some n ← evalClosedNat? (c.getArg! 1) then
-      let (_, prf) ← simpValExpr lenExpr
-      return some (n, prf)
-  if c.isAppOfArity ``List.append 3 || c.isAppOfArity ``HAppend.hAppend 6 then
-    let args := c.getAppArgs
-    let xs := args[args.size - 2]!
-    let ys := args[args.size - 1]!
-    if let (some (nx, _), some (ny, _)) := (← proveByteListLength? xs, ← proveByteListLength? ys) then
-      let (outE, prf) ← simpValExpr lenExpr
-      if let some nOut ← evalClosedNat? outE then
-        let _ := nx + ny
-        return some (nOut, prf)
-  if c.isAppOfArity ``ite 5 then
-    let cProp := c.getArg! 1
-    let cDec := c.getArg! 2
-    let tBr := c.getArg! 3
-    let fBr := c.getArg! 4
-    if let (some (nt, ht), some (nf, hf)) := (← proveByteListLength? tBr, ← proveByteListLength? fBr) then
-      if nt == nf then
-        let prf := mkAppN (mkConst ``length_ite_eq) #[cProp, cDec, tBr, fBr, mkNatLit nt, ht, hf]
-        return some (nt, prf)
-  -- Local hypotheses `h : bs.length = L` or `h : L = bs.length`
-  for decl in (← getLCtx) do
-    if !decl.isImplementationDetail then
-      let ty := (← instantiateMVars decl.type).cleanupAnnotations
-      if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
-        let l := (ty.getArg! 1).cleanupAnnotations
-        let r := (ty.getArg! 2).cleanupAnnotations
-        if l == lenExpr then
-          if let some n ← evalClosedNat? r then
-            return some (n, decl.toExpr)
-        if r == lenExpr then
-          if let some n ← evalClosedNat? l then
-            let hSymm ← mkEqSymm decl.toExpr
-            return some (n, hSymm)
-  -- Fallback: simplify `bs.length` with `simpValExpr`
-  let (outE, prf) ← simpValExpr lenExpr
-  if let some n ← evalClosedNat? outE then
-    return some (n, prf)
-  return none
-
-/-- Extended byte-list length prover used exclusively by `sym_stack_free` (`writeSlice`,
-    `readSlice`, `List.take`, `List.drop`, symbolic `append` + local `Eq`, `@[expose]` defs). -/
-partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
-    MetaM (Option (Nat × Expr)) := do
-  let bs ← instantiateMVars bsExpr
-  let c := bs.cleanupAnnotations
-  let lenExpr := mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bs
-  if !c.hasMVar then
-    if let some n ← evalClosedNat? lenExpr then
       let rawPrf := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit n)
       let prf ← mkExpectedTypeHint rawPrf (← mkEq lenExpr (mkNatLit n))
       return some (n, prf)
+  -- `let`-bound local variables
   if depth > 0 && c.isFVar then
     if let some val ← c.fvarId!.getValue? then
-      if let some (n, hVal) ← proveStackByteListLength? val (depth - 1) then
+      if let some (n, hVal) ← proveByteListLengthCore? val allowUnfold (depth - 1) then
         let prf ← mkExpectedTypeHint hVal (← mkEq lenExpr (mkNatLit n))
         return some (n, prf)
   if c.isAppOfArity ``Arm64.leBytes16 1 then
@@ -7596,13 +7466,17 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
     return some (8, mkApp (mkConst ``AtomSep.length_leBytes64) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
     return some (16, mkApp (mkConst ``AtomSep.length_leBytes128) (c.getArg! 0))
+  if c.isAppOfArity ``List.nil 1 then
+    return some (0, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
   if c.isAppOfArity ``AtomSep.Pure.writeSlice 3 && depth > 0 then
     let fullBs := c.getArg! 0
     let offE := c.getArg! 1
     let patchBs := c.getArg! 2
     if let (some (nFull, hFull), some (nPatch, hPatch)) :=
-        (← proveStackByteListLength? fullBs (depth - 1), ← proveStackByteListLength? patchBs (depth - 1)) then
-      if let some offNat ← evalClosedNat? offE then
+        (← proveByteListLengthCore? fullBs allowUnfold (depth - 1),
+         ← proveByteListLengthCore? patchBs allowUnfold (depth - 1)) then
+      match (← evalClosedNat? offE) with
+      | some offNat =>
         if offNat + nPatch ≤ nFull then
           let bndProp ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offE, mkNatLit nPatch], mkNatLit nFull]
           let decInst ← synthInstance (mkApp (mkConst ``Decidable) bndProp)
@@ -7613,24 +7487,25 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
           let prf := mkAppN (mkConst ``length_writeSlice_of_eq)
             #[fullBs, patchBs, offE, mkNatLit nFull, mkNatLit nPatch, hFull, hPatch, hDec]
           return some (nFull, prf)
-      let symBndProp ← mkAppM ``LE.le
-        #[← mkAppM ``HAdd.hAdd #[offE, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type patchBs],
-          mkApp2 (mkConst ``List.length [Level.zero]) bv8Type fullBs]
-      let mBnd ← mkFreshExprMVar symBndProp
-      if (← SepTacImpl.tryOmegaMeta mBnd.mvarId!) then
-        let hWs := mkApp4 (mkConst ``AtomSep.Pure.writeSlice_length) fullBs offE patchBs (← instantiateMVars mBnd)
-        return some (nFull, ← mkEqTrans hWs hFull)
+      | none =>
+        let symBndProp ← mkAppM ``LE.le
+          #[← mkAppM ``HAdd.hAdd #[offE, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type patchBs],
+            mkApp2 (mkConst ``List.length [Level.zero]) bv8Type fullBs]
+        let mBnd ← mkFreshExprMVar symBndProp
+        if (← SepTacImpl.tryOmegaMeta mBnd.mvarId!) then
+          let hWs := mkApp4 (mkConst ``AtomSep.Pure.writeSlice_length) fullBs offE patchBs (← instantiateMVars mBnd)
+          return some (nFull, ← mkEqTrans hWs hFull)
   if c.isAppOfArity ``AtomSep.Pure.readSlice 3 && depth > 0 then
     let fullBs := c.getArg! 0
     let offE := c.getArg! 1
     let rLenE := c.getArg! 2
     if let (some (nFull, hFull), some rLenNat) :=
-        (← proveStackByteListLength? fullBs (depth - 1), ← evalClosedNat? rLenE) then
-      let hRLen ← mkExpectedTypeHint
-        (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit rLenNat))
-        (← mkEq rLenE (mkNatLit rLenNat))
+        (← proveByteListLengthCore? fullBs allowUnfold (depth - 1), ← evalClosedNat? rLenE) then
       if let some offNat ← evalClosedNat? offE then
         if offNat + rLenNat ≤ nFull then
+          let hRLen ← mkExpectedTypeHint
+            (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit rLenNat))
+            (← mkEq rLenE (mkNatLit rLenNat))
           let bndProp ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offE, mkNatLit rLenNat], mkNatLit nFull]
           let decInst ← synthInstance (mkApp (mkConst ``Decidable) bndProp)
           let hDec ← mkExpectedTypeHint
@@ -7642,21 +7517,46 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
   if c.isAppOfArity ``List.take 3 && depth > 0 then
     let tLenE := c.getArg! 1
     let fullBs := c.getArg! 2
-    if let (some (nFull, hFull), some nTake) :=
-        (← proveStackByteListLength? fullBs (depth - 1), ← evalClosedNat? tLenE) then
-      let outLen := Nat.min nTake nFull
-      let hTLen ← mkExpectedTypeHint
-        (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nTake))
-        (← mkEq tLenE (mkNatLit nTake))
-      let hMin := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
-      let prf := mkAppN (mkConst ``length_take_of_eq)
-        #[fullBs, tLenE, mkNatLit nFull, mkNatLit nTake, mkNatLit outLen, hFull, hTLen, hMin]
-      return some (outLen, prf)
+    if let some nTake ← evalClosedNat? tLenE then
+      if let some (nFull, hFull) ← proveByteListLengthCore? fullBs allowUnfold (depth - 1) then
+        let outLen := Nat.min nTake nFull
+        let hTLen ← mkExpectedTypeHint
+          (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nTake))
+          (← mkEq tLenE (mkNatLit nTake))
+        let hMin := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
+        let prf := mkAppN (mkConst ``length_take_of_eq)
+          #[fullBs, tLenE, mkNatLit nFull, mkNatLit nTake, mkNatLit outLen, hFull, hTLen, hMin]
+        return some (outLen, prf)
+      else
+        -- Fast check for a direct local lower bound `nLo ≤ fullBs.length` with `nTake ≤ nLo`
+        let fullLenExpr := mkApp2 (mkConst ``List.length [Level.zero]) bv8Type fullBs
+        for decl in (← getLCtx) do
+          if !decl.isImplementationDetail then
+            let ty := (← instantiateMVars decl.type).cleanupAnnotations
+            if ty.isAppOfArity ``LE.le 4 && (ty.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+              let loE := (ty.getArg! 2).cleanupAnnotations
+              let hiE := (ty.getArg! 3).cleanupAnnotations
+              if hiE == fullLenExpr then
+                if let some nLo ← evalClosedNat? loE then
+                  if nTake ≤ nLo then
+                    let hTLen ← mkExpectedTypeHint
+                      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nTake))
+                      (← mkEq tLenE (mkNatLit nTake))
+                    let hLo ← mkExpectedTypeHint decl.toExpr
+                      (← mkAppM ``LE.le #[mkNatLit nLo, fullLenExpr])
+                    let leProp ← mkAppM ``LE.le #[mkNatLit nTake, mkNatLit nLo]
+                    let decInst ← synthInstance (mkApp (mkConst ``Decidable) leProp)
+                    let hDec ← mkExpectedTypeHint
+                      (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+                      (← mkEq (mkApp2 (mkConst ``decide) leProp decInst) (mkConst ``Bool.true))
+                    let prf := mkAppN (mkConst ``length_take_of_le)
+                      #[fullBs, tLenE, mkNatLit nLo, mkNatLit nTake, hLo, hTLen, hDec]
+                    return some (nTake, prf)
   if c.isAppOfArity ``List.drop 3 && depth > 0 then
     let dOffE := c.getArg! 1
     let fullBs := c.getArg! 2
     if let (some (nFull, hFull), some nDrop) :=
-        (← proveStackByteListLength? fullBs (depth - 1), ← evalClosedNat? dOffE) then
+        (← proveByteListLengthCore? fullBs allowUnfold (depth - 1), ← evalClosedNat? dOffE) then
       let outLen := nFull - nDrop
       let hDOff ← mkExpectedTypeHint
         (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit nDrop))
@@ -7665,40 +7565,44 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
       let prf := mkAppN (mkConst ``length_drop_of_eq)
         #[fullBs, dOffE, mkNatLit nFull, mkNatLit nDrop, mkNatLit outLen, hFull, hDOff, hSub]
       return some (outLen, prf)
-  if c.isAppOfArity ``List.nil 1 then
-    return some (0, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
   if c.isAppOfArity ``List.cons 3 && depth > 0 then
+    let hd := c.getArg! 1
     let tl := c.getArg! 2
-    if let some (nTl, _) ← proveStackByteListLength? tl (depth - 1) then
-      let (outE, prf) ← simpValExpr lenExpr
-      if let some nOut ← evalClosedNat? outE then
-        let _ := nTl
-        return some (nOut, ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit nOut)))
+    if let some (nTl, hTl) ← proveByteListLengthCore? tl allowUnfold (depth - 1) then
+      let outLen := nTl + 1
+      let hOut := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
+      let prf := mkAppN (mkConst ``length_cons_of_eq)
+        #[hd, tl, mkNatLit nTl, mkNatLit outLen, hTl, hOut]
+      return some (outLen, ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit outLen)))
   if c.isAppOfArity ``List.replicate 3 then
-    if let some n ← evalClosedNat? (c.getArg! 1) then
-      let (_, prf) ← simpValExpr lenExpr
+    let nE := c.getArg! 1
+    let bE := c.getArg! 2
+    if let some n ← evalClosedNat? nE then
+      let hN ← mkExpectedTypeHint
+        (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit n))
+        (← mkEq nE (mkNatLit n))
+      let prf := mkAppN (mkConst ``length_replicate_of_eq) #[bE, nE, mkNatLit n, hN]
       return some (n, ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit n)))
   if (c.isAppOfArity ``List.append 3 || c.isAppOfArity ``HAppend.hAppend 6) && depth > 0 then
     let args := c.getAppArgs
     let xs := args[args.size - 2]!
     let ys := args[args.size - 1]!
     if let (some (nx, hx), some (ny, hy)) :=
-        (← proveStackByteListLength? xs (depth - 1), ← proveStackByteListLength? ys (depth - 1)) then
+        (← proveByteListLengthCore? xs allowUnfold (depth - 1),
+         ← proveByteListLengthCore? ys allowUnfold (depth - 1)) then
       let outLen := nx + ny
-      let hApp := mkApp3 (mkConst ``List.length_append [Level.zero]) bv8Type xs ys
-      let hAddFn ← withLocalDeclD `_a (mkConst ``Nat) fun za =>
-        withLocalDeclD `_b (mkConst ``Nat) fun zb => do
-          mkLambdaFVars #[za, zb] (← mkAppM ``HAdd.hAdd #[za, zb])
-      let hCongr ← mkCongr (← mkCongrArg hAddFn hx) hy
-      let hLit := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
-      return some (outLen, ← mkEqTrans hApp (← mkEqTrans hCongr hLit))
+      let hOut := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
+      let prf := mkAppN (mkConst ``length_append_of_eq)
+        #[xs, ys, mkNatLit nx, mkNatLit ny, mkNatLit outLen, hx, hy, hOut]
+      return some (outLen, ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit outLen)))
   if c.isAppOfArity ``ite 5 && depth > 0 then
     let cProp := c.getArg! 1
     let cDec := c.getArg! 2
     let tBr := c.getArg! 3
     let fBr := c.getArg! 4
     if let (some (nt, ht), some (nf, hf)) :=
-        (← proveStackByteListLength? tBr (depth - 1), ← proveStackByteListLength? fBr (depth - 1)) then
+        (← proveByteListLengthCore? tBr allowUnfold (depth - 1),
+         ← proveByteListLengthCore? fBr allowUnfold (depth - 1)) then
       if nt == nf then
         let prf := mkAppN (mkConst ``length_ite_eq) #[cProp, cDec, tBr, fBr, mkNatLit nt, ht, hf]
         return some (nt, prf)
@@ -7718,17 +7622,120 @@ partial def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
             let hSymm ← mkEqSymm decl.toExpr
             let prf ← mkExpectedTypeHint hSymm (← mkEq lenExpr (mkNatLit n))
             return some (n, prf)
-  -- Unfold `@[expose]` byte-list definitions (e.g. `CalleeSavedBytes [x19, x20]`)
-  if depth > 0 && !c.hasMVar && !c.isFVar then
+  -- Optional unfolding of `@[expose]` byte-list definitions (e.g. `CalleeSavedBytes [x19, x20]`)
+  if allowUnfold && depth > 0 && !c.hasMVar && !c.isFVar then
     if let some u ← unfoldDefinition? c then
-      if let some (n, hU) ← proveStackByteListLength? u (depth - 1) then
+      if let some (n, hU) ← proveByteListLengthCore? u allowUnfold (depth - 1) then
         let prf ← mkExpectedTypeHint hU (← mkEq lenExpr (mkNatLit n))
         return some (n, prf)
-  -- Fallback: simplify `bs.length` with `simpValExpr`
-  let (outE, prf) ← simpValExpr lenExpr
-  if let some n ← evalClosedNat? outE then
-    let prf' ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit n))
-    return some (n, prf')
+  -- Fallback: simplify `bs.length` with `simpValExpr` (skipping bare FVars and already-checked combinators)
+  if !c.isFVar && !isKnownByteListCombinator c then
+    let (outE, prf) ← simpValExpr lenExpr
+    if let some n ← evalClosedNat? outE then
+      let prf' ← mkExpectedTypeHint prf (← mkEq lenExpr (mkNatLit n))
+      return some (n, prf')
+  return none
+
+/-- Compute the concrete byte length `L` and proof `bs.length = L` when statically known
+    (`leBytes*`, `List.take`, `List.drop`, `writeSlice`, `readSlice`, `let`-bound FVars,
+    `List.cons`, `List.nil`, `List.append`, `List.replicate`, `ite`, or local hypothesis). -/
+def proveByteListLength? (bsExpr : Expr) (depth : Nat := 32) : MetaM (Option (Nat × Expr)) :=
+  proveByteListLengthCore? bsExpr false depth
+
+/-- Extended byte-list length prover used by `sym_stack_free` (adds `@[expose]` definition unfolding). -/
+def proveStackByteListLength? (bsExpr : Expr) (depth : Nat := 32) :
+    MetaM (Option (Nat × Expr)) :=
+  proveByteListLengthCore? bsExpr true depth
+
+/-- Fast purely-syntactic upper bound `ub` satisfying `bs.length ≤ ub` (never invokes `omega` or
+    `simp`). Used to prune provably out-of-range subslice candidates such as `unknownBuf.take 16`
+    before calling `proveNatSideProp?`. -/
+partial def byteListLengthUpperBound? (bsExpr : Expr) (depth : Nat := 16) :
+    MetaM (Option Nat) := do
+  if depth == 0 then
+    return none
+  let bs ← instantiateMVars bsExpr
+  let c := bs.cleanupAnnotations
+  if c.isFVar then
+    if let some val ← c.fvarId!.getValue? then
+      return (← byteListLengthUpperBound? val (depth - 1))
+    let lenExpr := mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bs
+    for decl in (← getLCtx) do
+      if !decl.isImplementationDetail then
+        let ty := (← instantiateMVars decl.type).cleanupAnnotations
+        if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+          let l := (ty.getArg! 1).cleanupAnnotations
+          let r := (ty.getArg! 2).cleanupAnnotations
+          if l == lenExpr then
+            if let some n ← evalClosedNat? r then return some n
+          if r == lenExpr then
+            if let some n ← evalClosedNat? l then return some n
+        else if ty.isAppOfArity ``LE.le 4 && (ty.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+          let l := (ty.getArg! 2).cleanupAnnotations
+          let r := (ty.getArg! 3).cleanupAnnotations
+          if l == lenExpr then
+            if let some n ← evalClosedNat? r then return some n
+    return none
+  if c.isAppOfArity ``Arm64.leBytes16 1 then return some 2
+  if c.isAppOfArity ``Arm64.leBytes32 1 then return some 4
+  if c.isAppOfArity ``Arm64.leBytes64 1 then return some 8
+  if c.isAppOfArity ``Arm64.leBytes128 1 then return some 16
+  if c.isAppOfArity ``List.nil 1 then return some 0
+  if c.isAppOfArity ``List.replicate 3 then
+    return (← evalClosedNat? (c.getArg! 1))
+  if c.isAppOfArity ``List.take 3 then
+    let k? ← evalClosedNat? (c.getArg! 1)
+    let inner? ← byteListLengthUpperBound? (c.getArg! 2) (depth - 1)
+    match k?, inner? with
+    | some k, some u => return some (Nat.min k u)
+    | some k, none => return some k
+    | none, some u => return some u
+    | none, none => return none
+  if c.isAppOfArity ``List.drop 3 then
+    if let some u ← byteListLengthUpperBound? (c.getArg! 2) (depth - 1) then
+      match (← evalClosedNat? (c.getArg! 1)) with
+      | some d => return some (u - d)
+      | none => return some u
+    return none
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 then
+    let k? ← evalClosedNat? (c.getArg! 2)
+    let inner? ← byteListLengthUpperBound? (c.getArg! 0) (depth - 1)
+    let rem? ← match inner? with
+      | none => Pure.pure none
+      | some u =>
+        match (← evalClosedNat? (c.getArg! 1)) with
+        | some off => Pure.pure (some (u - off))
+        | none => Pure.pure (some u)
+    match k?, rem? with
+    | some k, some r => return some (Nat.min k r)
+    | some k, none => return some k
+    | none, some r => return some r
+    | none, none => return none
+  if c.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
+    if let (some ubFull, some ubPatch) :=
+        (← byteListLengthUpperBound? (c.getArg! 0) (depth - 1),
+         ← byteListLengthUpperBound? (c.getArg! 2) (depth - 1)) then
+      if let some offNat ← evalClosedNat? (c.getArg! 1) then
+        if offNat + ubPatch ≤ ubFull then
+          return some ubFull
+      return some (ubFull + ubPatch)
+    return none
+  if c.isAppOfArity ``List.cons 3 then
+    return (← byteListLengthUpperBound? (c.getArg! 2) (depth - 1)).map (· + 1)
+  if c.isAppOfArity ``List.append 3 || c.isAppOfArity ``HAppend.hAppend 6 then
+    let args := c.getAppArgs
+    let xs := args[args.size - 2]!
+    let ys := args[args.size - 1]!
+    if let (some ubx, some uby) :=
+        (← byteListLengthUpperBound? xs (depth - 1), ← byteListLengthUpperBound? ys (depth - 1)) then
+      return some (ubx + uby)
+    return none
+  if c.isAppOfArity ``ite 5 then
+    if let (some ubt, some ubf) :=
+        (← byteListLengthUpperBound? (c.getArg! 3) (depth - 1),
+         ← byteListLengthUpperBound? (c.getArg! 4) (depth - 1)) then
+      return some (Nat.max ubt ubf)
+    return none
   return none
 
 /-- Locate an `ite`/`dite` subterm in `e` whose condition and `Decidable` instance contain no
@@ -7880,14 +7887,72 @@ where
           restoreState s
           return false
 
+/-- Purely syntactic fast check for obviously-false ground `Nat` equalities and inequalities
+    (including `a ≤ bs.length` and `a = bs.length` when `SepTacImpl.estByteListLen? bs` succeeds).
+    Used by search heuristics (`tryCarveCallPtsToFromAtom?`, `allowsWholeMatch`, etc.) to skip
+    `simp`/`omega` on guaranteed-false bounds without blocking `exfalso` in dead branches. -/
+def isObviousGroundFalseNatProp? (prop : Expr) : Bool :=
+  let c := prop.cleanupAnnotations
+  let evalNatOrLen (e : Expr) : Option Nat :=
+    match SepTacImpl.evalGroundNat? e with
+    | some n => some n
+    | none =>
+      let ec := e.cleanupAnnotations
+      if ec.isAppOfArity ``List.length 2 then SepTacImpl.estByteListLen? (ec.getArg! 1)
+      else none
+  if c.isAppOfArity ``LE.le 4 && (c.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+    match SepTacImpl.evalGroundNat? (c.getArg! 2), evalNatOrLen (c.getArg! 3) with
+    | some a, some b => a > b
+    | _, _ => false
+  else if c.isAppOfArity ``LT.lt 4 && (c.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+    match SepTacImpl.evalGroundNat? (c.getArg! 2), evalNatOrLen (c.getArg! 3) with
+    | some a, some b => a ≥ b
+    | _, _ => false
+  else if c.isAppOfArity ``Eq 3 && (c.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+    match evalNatOrLen (c.getArg! 1), evalNatOrLen (c.getArg! 2) with
+    | some a, some b => a != b
+    | _, _ => false
+  else
+    false
+
 /-- Prove a pure `Nat` or `BitVec`-bound proposition (`a ≤ b`, `a = b`, `bv < threshold`,
-    conditional `ite`/`dite` bounds, etc.) via per-conjunct `rfl`/`omega`/`simp` + `ite` split. -/
-def proveNatSideProp? (propExpr : Expr) : MetaM (Option Expr) := do
+    conditional `ite`/`dite` bounds, etc.) via per-conjunct `rfl`/`omega`/`simp` + `ite` split.
+    When `fastRejectGroundFalse` is `true`, skips `simp`/`omega` on syntactically false ground
+    `Nat` comparisons. -/
+def proveNatSideProp? (propExpr : Expr) (fastRejectGroundFalse : Bool := false) :
+    MetaM (Option Expr) := do
   let prop ← instantiateMVars propExpr
+  if fastRejectGroundFalse && isObviousGroundFalseNatProp? prop then
+    return none
+  let pc := prop.cleanupAnnotations
+  if !pc.hasFVar && !pc.hasExprMVar then
+    if pc.isAppOfArity ``LE.le 4 && (pc.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+      let lhs := pc.getArg! 2
+      let rhs := pc.getArg! 3
+      if let (some a, some b) := (SepTacImpl.evalGroundNat? lhs, SepTacImpl.evalGroundNat? rhs) then
+        if a ≤ b then
+          let hble := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
+          return some (mkApp3 (mkConst ``Nat.le_of_ble_eq_true) lhs rhs hble)
   let m ← mkFreshExprMVar prop
   if (← proveNatConjOrLeaf? m.mvarId! 24 2) then
     return some (← instantiateMVars m)
   return none
+
+/-- Check whether `bsExpr` covers `[offSlice, offSlice + width)` bytes without calling
+    `proveNatSideProp?` when either an exact length or a syntactic upper bound rules it out.
+    Returns `(canCover, exactLenInfo?)`. -/
+def checkByteListCovers? (bsExpr : Expr) (offSlice width : Nat) :
+    MetaM (Bool × Option (Nat × Expr)) := do
+  let lenInfo? ← proveByteListLength? bsExpr
+  match lenInfo? with
+  | some (bsLen, _) => return (decide (offSlice + width ≤ bsLen), lenInfo?)
+  | none =>
+    if let some ub ← byteListLengthUpperBound? bsExpr then
+      if offSlice + width > ub then
+        return (false, none)
+    let p ← mkAppM ``LE.le #[mkNatLit (offSlice + width),
+      mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bsExpr]
+    return ((← proveNatSideProp? p).isSome, none)
 
 /-- Construct a `decide` proof of `prop` only when `decide prop` definitionally reduces to `true`
     in `MetaM`, rolling back and returning `none` when `prop` is false or lacks `Decidable`. -/
@@ -9272,32 +9337,127 @@ partial def extractSortedRelocSet? (e0 : Expr) : MetaM (Option (Std.HashSet Nat)
       cur := w
   return none
 
+/-- Per-process cache of all raw 32-bit instruction words (including relocated sites) keyed by
+    `CodeAtom` declaration name, populated alongside `AtomSep.atomWordTreeDataCache`. -/
+initialize atomRawWordsCache : IO.Ref (Std.HashMap Name (Option (Array (BitVec 32)))) ← IO.mkRef {}
+
 partial def buildBalancedWordTreeExpr (words : Array (Option (BitVec 32)))
-    (lo span : Nat) : Expr :=
+    (rawWords : Array (BitVec 32)) (lo span : Nat) : Expr :=
   if span == 0 then
     mkConst ``ObjLink.CodeWordTree.empty
   else if span == 1 then
     match words[lo]! with
     | none =>
-      mkApp (mkConst ``ObjLink.CodeWordTree.leaf)
-        (mkApp (mkConst ``Option.none [Level.zero]) bv32Type)
+      let wE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit rawWords[lo]!.toNat)
+      mkApp (mkConst ``ObjLink.CodeWordTree.relocLeaf) wE
     | some w =>
       let wE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit w.toNat)
       mkApp (mkConst ``ObjLink.CodeWordTree.leaf)
         (mkApp2 (mkConst ``Option.some [Level.zero]) bv32Type wE)
   else
     let half := span / 2
-    let el := buildBalancedWordTreeExpr words lo half
-    let er := buildBalancedWordTreeExpr words (lo + half) (span - half)
+    let el := buildBalancedWordTreeExpr words rawWords lo half
+    let er := buildBalancedWordTreeExpr words rawWords (lo + half) (span - half)
     mkApp3 (mkConst ``ObjLink.CodeWordTree.branch) (mkNatLit half) el er
 
-def getAtomWordTreeData? (atomExpr : Expr) :
-    MetaM (Option (Name × Array (Option (BitVec 32)) × Expr × Nat)) := do
-  let .const atomNm [] := atomExpr.cleanupAnnotations
-    | return none
-  if let some cached? := (← AtomSep.atomWordTreeDataCache.get).get? atomNm then
-    return cached?.map fun (ws, te, nw) => (atomNm, ws, te, nw)
-  let computed? ← (try
+/-- Check whether `dn` is an unfoldable `ObjLink.CodeWordTree` definition visible on the active
+    environment branch. -/
+def isUsableWordTreeDef (env : Environment) (dn : Name) : Bool :=
+  if !env.containsOnBranch dn then false
+  else
+    match env.find? dn with
+    | some (.defnInfo d) => d.type.cleanupAnnotations.isConstOf ``ObjLink.CodeWordTree
+    | _ => false
+
+/-- Extract the certified word count `nWords` if `on` is visible on the active branch and has type
+    `ObjLink.CodeWordTree.Valid dn atomExpr nWords = true`. -/
+def matchCodeWordTreeOkNWords? (env : Environment) (dn on : Name) (atomExpr : Expr) :
+    Option Nat :=
+  if !env.containsOnBranch on then none
+  else
+    match env.find? on with
+    | some cinfo =>
+      let ty := cinfo.type.cleanupAnnotations
+      if ty.isAppOfArity ``Eq 3 &&
+         (ty.getArg! 0).cleanupAnnotations.isConstOf ``Bool &&
+         (ty.getArg! 2).cleanupAnnotations.isConstOf ``Bool.true then
+        let lhs := (ty.getArg! 1).cleanupAnnotations
+        if lhs.isAppOfArity ``ObjLink.CodeWordTree.Valid 3 &&
+           (lhs.getArg! 0).cleanupAnnotations.isConstOf dn &&
+           (lhs.getArg! 1).cleanupAnnotations == atomExpr.cleanupAnnotations then
+          SepTacImpl.asNatLitVal? (lhs.getArg! 2)
+        else
+          none
+      else
+        none
+    | none => none
+
+/-- Look up a pre-derived `(treeDef, treeOk, nWords)` triple for `atomNm` in `env`, checking
+    `codeWordTreeExt` (`#derive_code_word_tree`) first and naming-convention declarations
+    (`<atomNm>_wtree` / `<atomNm>_wtree_ok`, public or module-private) second. -/
+def findPreDerivedCodeWordTree? (env : Environment) (atomNm : Name) (atomExpr : Expr)
+    (nWords? : Option Nat := none) : Option (Name × Name × Nat) := Id.run do
+  let matchesLen (nw : Nat) : Bool :=
+    match nWords? with
+    | some req => nw == req
+    | none => true
+  for e in AtomSep.lookupCodeWordTreeDecls env atomNm do
+    if matchesLen e.nWords && isUsableWordTreeDef env e.treeDef && env.containsOnBranch e.treeOk then
+      return some (e.treeDef, e.treeOk, e.nWords)
+  let userNm := (Lean.privateToUserName? atomNm).getD atomNm
+  let namingCands : Array (Name × Name) := #[
+    (atomNm.appendAfter "_wtree", atomNm.appendAfter "_wtree_ok"),
+    (Lean.mkPrivateName env (userNm.appendAfter "_wtree"),
+     Lean.mkPrivateName env (userNm.appendAfter "_wtree_ok"))
+  ]
+  for (dn, on) in namingCands do
+    if isUsableWordTreeDef env dn then
+      if let some nw := matchCodeWordTreeOkNWords? env dn on atomExpr then
+        if matchesLen nw then
+          return some (dn, on, nw)
+  return none
+
+/-- Traverse a literal `ObjLink.CodeWordTree` expression in `O(K)` time to recover the non-relocated
+    word table and raw 32-bit word table without reducing `atom.bytes` or `atom.relocs`. -/
+partial def extractWordsFromTreeExpr (e : Expr)
+    (words : Array (Option (BitVec 32))) (rawWords : Array (BitVec 32)) (allRaw : Bool) :
+    MetaM (Option (Array (Option (BitVec 32)) × Array (BitVec 32) × Bool)) := do
+  let c := e.cleanupAnnotations
+  if c.isConstOf ``ObjLink.CodeWordTree.empty then
+    return some (words, rawWords, allRaw)
+  else if c.isAppOfArity ``ObjLink.CodeWordTree.leaf 1 then
+    let arg := (c.getArg! 0).cleanupAnnotations
+    if arg.isAppOfArity ``Option.none 1 then
+      return some (words.push none, rawWords.push 0#32, false)
+    else if arg.isAppOfArity ``Option.some 2 then
+      let wArg := arg.getArg! 1
+      let w? ← match asBvNatLit? 32 wArg with
+        | some n => Pure.pure (some (BitVec.ofNat 32 n))
+        | none => evalClosedBitVecNat? 32 wArg
+      let some w := w? | return none
+      return some (words.push (some w), rawWords.push w, allRaw)
+    else
+      return none
+  else if c.isAppOfArity ``ObjLink.CodeWordTree.relocLeaf 1 then
+    let wArg := c.getArg! 0
+    let w? ← match asBvNatLit? 32 wArg with
+      | some n => Pure.pure (some (BitVec.ofNat 32 n))
+      | none => evalClosedBitVecNat? 32 wArg
+    let some w := w? | return none
+    return some (words.push none, rawWords.push w, allRaw)
+  else if c.isAppOfArity ``ObjLink.CodeWordTree.branch 3 then
+    let some (words1, raw1, allRaw1) ←
+      extractWordsFromTreeExpr (c.getArg! 1) words rawWords allRaw
+      | return none
+    extractWordsFromTreeExpr (c.getArg! 2) words1 raw1 allRaw1
+  else
+    return none
+
+/-- Compute `(words, rawWords, treeExpr, nWords)` directly from `atomExpr : ObjLink.CodeAtom`,
+    requiring at least `minWords` 32-bit words, 4-byte alignment, closed bytes, and sorted relocs. -/
+def computeAtomWordTreeFromAtom? (atomExpr : Expr) (minWords : Nat := 8) :
+    MetaM (Option (Array (Option (BitVec 32)) × Array (BitVec 32) × Expr × Nat)) := do
+  try
     let some align ← evalClosedNat? (mkApp (mkConst ``ObjLink.CodeAtom.align) atomExpr)
       | return none
     if Nat.max align 4 % 4 != 0 then
@@ -9305,24 +9465,76 @@ def getAtomWordTreeData? (atomExpr : Expr) :
     let some bytesArr ← extractClosedByteList? (mkApp (mkConst ``ObjLink.CodeAtom.bytes) atomExpr)
       | return none
     let nWords := bytesArr.size / 4
-    if nWords < 8 then
+    if nWords < minWords || nWords == 0 then
       return none
     let some relocSet ← extractSortedRelocSet? (mkApp (mkConst ``ObjLink.CodeAtom.relocs) atomExpr)
       | return none
     let mut words : Array (Option (BitVec 32)) := Array.mkEmpty nWords
+    let mut rawWords : Array (BitVec 32) := Array.mkEmpty nWords
     for k in [0 : nWords] do
       let off := 4 * k
+      let wNat := (bytesArr[off + 3]!.toNat <<< 24) ||| (bytesArr[off + 2]!.toNat <<< 16) |||
+        (bytesArr[off + 1]!.toNat <<< 8) ||| bytesArr[off]!.toNat
+      let wBv := BitVec.ofNat 32 wNat
+      rawWords := rawWords.push wBv
       if relocSet.contains off then
         words := words.push none
       else
-        let wNat := (bytesArr[off + 3]!.toNat <<< 24) ||| (bytesArr[off + 2]!.toNat <<< 16) |||
-          (bytesArr[off + 1]!.toNat <<< 8) ||| bytesArr[off]!.toNat
-        words := words.push (some (BitVec.ofNat 32 wNat))
-    let tExpr := buildBalancedWordTreeExpr words 0 nWords
-    Pure.pure (some (words, tExpr, nWords))
-  catch _ => Pure.pure none)
-  AtomSep.atomWordTreeDataCache.modify (·.insert atomNm computed?)
-  return computed?.map fun (ws, te, nw) => (atomNm, ws, te, nw)
+        words := words.push (some wBv)
+    let tExpr := buildBalancedWordTreeExpr words rawWords 0 nWords
+    Pure.pure (some (words, rawWords, tExpr, nWords))
+  catch _ =>
+    Pure.pure none
+
+def getAtomWordTreeData? (atomExpr : Expr) :
+    MetaM (Option (Name × Array (Option (BitVec 32)) × Expr × Nat)) := do
+  let .const atomNm [] := atomExpr.cleanupAnnotations
+    | return none
+  if let some cached? := (← AtomSep.atomWordTreeDataCache.get).get? atomNm then
+    return cached?.map fun (ws, te, nw) => (atomNm, ws, te, nw)
+  -- Fast path: if a pre-derived `(treeDef, treeOk, nWords)` exists in `env`, recover word tables
+  -- directly from `treeDef`'s value without unfolding `atom.bytes` / `atom.relocs`.
+  let env ← getEnv
+  let privEnv := env.setExporting false
+  if let some (dn, _, nw) := findPreDerivedCodeWordTree? privEnv atomNm atomExpr none then
+    if let some (.defnInfo d) := privEnv.find? dn then
+      if let some (ws, rws, allRaw) ←
+          extractWordsFromTreeExpr d.value (Array.mkEmpty nw) (Array.mkEmpty nw) true then
+        if ws.size == nw then
+          AtomSep.atomWordTreeDataCache.modify (·.insert atomNm (some (ws, d.value, nw)))
+          atomRawWordsCache.modify (·.insert atomNm (if allRaw then some rws else none))
+          return some (atomNm, ws, d.value, nw)
+  let computed? ← computeAtomWordTreeFromAtom? atomExpr (minWords := 8)
+  AtomSep.atomWordTreeDataCache.modify (·.insert atomNm (computed?.map fun (ws, _, te, nw) => (ws, te, nw)))
+  atomRawWordsCache.modify (·.insert atomNm (computed?.map fun (_, rws, _, _) => rws))
+  return computed?.map fun (ws, _, te, nw) => (atomNm, ws, te, nw)
+
+/-- Ensure a certified `(treeDef, treeOk)` pair exists in the active environment for `atomNm`.
+    Checks `#derive_code_word_tree` registrations (`codeWordTreeExt`) and naming-convention
+    declarations (`<atomNm>_wtree` / `<atomNm>_wtree_ok`) first so async theorem branches and
+    downstream modules reuse pre-derived trees with zero duplicate kernel verification. -/
+def ensureAtomWordTreeDecl (atomNm : Name) (atomExpr tExpr : Expr) (nWords : Nat) :
+    MetaM (Name × Name) := do
+  let env ← getEnv
+  if let some (dn, on, _) := findPreDerivedCodeWordTree? env atomNm atomExpr (some nWords) then
+    return (dn, on)
+  let cands := (← AtomSep.atomWordTreeDeclCache.get).getD atomNm #[]
+  match cands.find? fun (dn, on) => env.containsOnBranch dn && env.containsOnBranch on with
+  | some pair => return pair
+  | none =>
+    let dn ← mkAuxDeclName `_wtree
+    let on ← mkAuxDeclName `_wtree_ok
+    addDecl (.defnDecl (Lean.mkDefinitionValEx dn []
+      (mkConst ``ObjLink.CodeWordTree) tExpr (.regular 0) .safe [dn]))
+    let validCall := mkApp3 (mkConst ``ObjLink.CodeWordTree.Valid)
+      (mkConst dn) atomExpr (mkNatLit nWords)
+    let okTy := mkApp3 (mkConst ``Eq [Level.one])
+      (mkConst ``Bool) validCall (mkConst ``Bool.true)
+    let okPrf := mkApp2 (mkConst ``Eq.refl [Level.one])
+      (mkConst ``Bool) (mkConst ``Bool.true)
+    addDecl (.thmDecl { name := on, levelParams := [], type := okTy, value := okPrf })
+    AtomSep.atomWordTreeDeclCache.modify fun m => m.insert atomNm ((m.getD atomNm #[]).push (dn, on))
+    return (dn, on)
 
 def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
     MetaM (Option (BitVec 32 × Expr × Expr)) := do
@@ -9335,24 +9547,7 @@ def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
     | return none
   try
     Lean.withExporting (isExporting := false) do
-      let env ← getEnv
-      let cands := (← AtomSep.atomWordTreeDeclCache.get).getD atomNm #[]
-      let (defNm, okNm) ← match cands.find? fun (dn, on) => env.contains dn && env.contains on with
-        | some pair => Pure.pure pair
-        | none =>
-          let dn ← mkAuxDeclName `_wtree
-          let on ← mkAuxDeclName `_wtree_ok
-          addDecl (.defnDecl (Lean.mkDefinitionValEx dn []
-            (mkConst ``ObjLink.CodeWordTree) tExpr (.regular 0) .safe [dn]))
-          let validCall := mkApp3 (mkConst ``ObjLink.CodeWordTree.Valid)
-            (mkConst dn) atomExpr (mkNatLit nWords)
-          let okTy := mkApp3 (mkConst ``Eq [Level.one])
-            (mkConst ``Bool) validCall (mkConst ``Bool.true)
-          let okPrf := mkApp2 (mkConst ``Eq.refl [Level.one])
-            (mkConst ``Bool) (mkConst ``Bool.true)
-          addDecl (.thmDecl { name := on, levelParams := [], type := okTy, value := okPrf })
-          AtomSep.atomWordTreeDeclCache.modify fun m => m.insert atomNm ((m.getD atomNm #[]).push (dn, on))
-          Pure.pure (dn, on)
+      let (defNm, okNm) ← ensureAtomWordTreeDecl atomNm atomExpr tExpr nWords
       let treeConst := mkConst defNm
       let treeOkConst := mkConst okNm
       let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat)
@@ -9375,6 +9570,55 @@ def lookupCodeWordFromTree? (ctx atomExpr plExpr hCode : Expr) (curOff : Nat) :
       let wordProp := mkApp4 (mkConst ``ObjLink.CodeWordAt) atomIdCanon plExpr offLit wLit
       let hWord := mkApp5 (mkConst ``Entails.trans) ctx codeLoadedProp wordProp hCode hStep
       return some (wBv, wLit, hWord)
+  catch _ =>
+    return none
+
+/-- Prove `(Arm64.word32OfBytesLE atom.bytes curOff) &&& mask = expected` in `O(log K)` Meta and
+    Kernel time via `CodeWordTree.word32MaskEq_of_lookupRaw` without reducing `atom.bytes`. -/
+def proveWord32MaskFromTree? (atomExpr : Expr) (curOff : Nat) (mask expected : BitVec 32) :
+    MetaM (Option Expr) := do
+  if curOff % 4 != 0 then
+    return none
+  let some (atomNm, _, tExpr, nWords) ← getAtomWordTreeData? atomExpr
+    | return none
+  let some (some rawWords) := (← atomRawWordsCache.get).get? atomNm
+    | return none
+  let idx := curOff / 4
+  let some wBv := rawWords[idx]?
+    | return none
+  if (wBv &&& mask) != expected then
+    return none
+  try
+    Lean.withExporting (isExporting := false) do
+      let (defNm, okNm) ← ensureAtomWordTreeDecl atomNm atomExpr tExpr nWords
+      let treeConst := mkConst defNm
+      let treeOkConst := mkConst okNm
+      let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat)
+      let maskLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit mask.toNat)
+      let expLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit expected.toNat)
+      let offLit := mkNatLit curOff
+      let divExpr ← mkAppM ``HDiv.hDiv #[offLit, mkNatLit 4]
+      let lkpExpr := mkApp2 (mkConst ``ObjLink.CodeWordTree.lookupRaw) treeConst divExpr
+      let optBv32 := mkApp (mkConst ``Option [Level.zero]) bv32Type
+      let someW := mkApp2 (mkConst ``Option.some [Level.zero]) bv32Type wLit
+      -- Verify the active cached tree carries `.relocLeaf w` / `.leaf (some w)` at `idx`
+      -- (gracefully falls back on legacy pre-registered trees with `.leaf none`).
+      unless (← isDefEq lkpExpr someW) do
+        return none
+      let modExpr ← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]
+      let hAlign ← mkExpectedTypeHint
+        (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+        (← mkEq modExpr (mkNatLit 0))
+      let hLookup ← mkExpectedTypeHint
+        (mkApp2 (mkConst ``Eq.refl [Level.one]) optBv32 someW)
+        (← mkEq lkpExpr someW)
+      let maskedW ← mkAppM ``HAnd.hAnd #[wLit, maskLit]
+      let hMask ← mkExpectedTypeHint
+        (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type expLit)
+        (← mkEq maskedW expLit)
+      return some (mkAppN (mkConst ``ObjLink.CodeWordTree.word32MaskEq_of_lookupRaw)
+        #[atomExpr, treeConst, mkNatLit nWords, offLit, wLit, maskLit, expLit,
+          treeOkConst, hAlign, hLookup, hMask])
   catch _ =>
     return none
 
@@ -9592,9 +9836,59 @@ partial def collectRoDataAtoms (e : Expr) (acc : Array (Expr × Expr) := #[]) (d
         return (← collectRoDataAtoms u acc (depth - 1))
   return acc
 
+structure Bv64AddrEqSimpCache where
+  mainModule : Name := .anonymous
+  numModules : Nat := 0
+  numImported : Nat := 0
+  isExporting : Bool := false
+  ctx? : Option Simp.Context := none
+  deriving Nonempty
+
+initialize bv64AddrEqSimpCache : IO.Ref Bv64AddrEqSimpCache ← IO.mkRef {}
+
+def getCachedBv64AddrEqSimpCtx : MetaM Simp.Context := do
+  let env ← getEnv
+  let mainMod := env.header.mainModule
+  let numMods := env.header.moduleNames.size
+  let numImp := env.header.imports.size
+  let isExp := env.isExporting
+  let cur ← bv64AddrEqSimpCache.get
+  if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
+      cur.isExporting == isExp then
+    if let some ctx := cur.ctx? then
+      return ctx
+  let mut thms : SimpTheorems := {}
+  for nm in #[
+    ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_ofNat, ``BitVec.toNat_neg,
+    ``Nat.add_mod, ``Nat.mod_mod, ``Nat.mod_add_mod, ``Nat.add_mod_mod
+  ] do
+    if env.contains nm then
+      thms ← thms.addConst nm
+  let cfg : Simp.Config := {
+    zetaDelta := false
+    proj := true
+    iota := true
+    beta := true
+    zeta := true
+    decide := false
+  }
+  let ctx ← Simp.mkContext cfg #[thms] (← getSimpCongrTheorems)
+  bv64AddrEqSimpCache.set {
+    mainModule := mainMod
+    numModules := numMods
+    numImported := numImp
+    isExporting := isExp
+    ctx? := some ctx
+  }
+  return ctx
+
 /-- Prove a `BitVec 64` linear additive equality `lhs = rhs` via `BitVec.eq_of_toNat_eq`,
     bounded `BitVec.toNat_{add,sub,ofNat,neg}` simplification, and `omega`. -/
-def proveBv64AddrEq? (goalEq : Expr) : MetaM (Option Expr) :=
+def proveBv64AddrEq? (goalEq : Expr) : MetaM (Option Expr) := do
+  -- Warm cached `Simp.Context` and simprocs outside the per-goal heartbeat cap so
+  -- cold environment-table initialization never starves the 15k heartbeat budget.
+  let ctx ← getCachedBv64AddrEqSimpCtx
+  let (simprocs, _) ← getCachedSimprocsPair
   SepTacImpl.withCappedHeartbeats? 15000 do
     let g := goalEq.cleanupAnnotations
     unless g.isAppOfArity ``Eq 3 do
@@ -9605,24 +9899,6 @@ def proveBv64AddrEq? (goalEq : Expr) : MetaM (Option Expr) :=
     let rhsNat := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 64) rhs
     let natGoal ← mkEq lhsNat rhsNat
     let mNat ← mkFreshExprMVar natGoal
-    let env ← getEnv
-    let mut thms : SimpTheorems := {}
-    for nm in #[
-      ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_ofNat, ``BitVec.toNat_neg,
-      ``Nat.add_mod, ``Nat.mod_mod, ``Nat.mod_add_mod, ``Nat.add_mod_mod
-    ] do
-      if env.contains nm then
-        thms ← thms.addConst nm
-    let cfg : Simp.Config := {
-      zetaDelta := false
-      proj := true
-      iota := true
-      beta := true
-      zeta := true
-      decide := false
-    }
-    let ctx ← Simp.mkContext cfg #[thms] (← getSimpCongrTheorems)
-    let simprocs ← Simp.getSimprocs
     let (res?, _) ← simpGoal mNat.mvarId! ctx (simprocs := #[simprocs])
     let closed ← match res? with
       | none => Pure.pure true
@@ -9649,6 +9925,13 @@ partial def collectBv64AffineTerms (e : Expr) (pos : Bool := true) (depth : Nat 
     let (ca, ta) ← collectBv64AffineTerms a pos (depth - 1)
     let (cb, tb) ← collectBv64AffineTerms b (!pos) (depth - 1)
     return (ca + cb, ta ++ tb)
+  if let some natArg := SepTacImpl.asBv64OfNatArg? c then
+    if let some (a, b) := asNatAddBin? natArg then
+      let bvA := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) a
+      let bvB := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) b
+      let (ca, ta) ← collectBv64AffineTerms bvA pos (depth - 1)
+      let (cb, tb) ← collectBv64AffineTerms bvB pos (depth - 1)
+      return (ca + cb, ta ++ tb)
   return (0#64, #[(pos, c)])
 
 /-- Fallback symbolic address offset matcher returning
@@ -9799,8 +10082,11 @@ def matchSymAddrFallbackDiff? (eaNorm bufAddr : Expr) : MetaM (Option (Expr × E
 /-- Prove symbolic slice bound `offNatE + widthNat ≤ fullBs.length` (or `offNatE + newBs.length ≤ fullBs.length`
     for stores) under a bounded heartbeat cap. -/
 def proveSymSliceBound? (fullBs offNatE : Expr) (widthNat : Nat)
-    (newBsAndLen? : Option (Expr × Expr)) : MetaM (Option Expr) :=
-  SepTacImpl.withCappedHeartbeats? 15000 do
+    (newBsAndLen? : Option (Expr × Expr)) : MetaM (Option Expr) := do
+  -- Warm cached simprocs and simp theorems outside the per-goal heartbeat cap.
+  let _ ← getCachedSimprocsPair
+  let _ ← Lean.Meta.getSimpTheorems
+  SepTacImpl.withCappedHeartbeats? 20000 do
     let lhsWidth ← mkAppM ``HAdd.hAdd #[offNatE, mkNatLit widthNat]
     let lenInfo? ← proveByteListLength? fullBs
     match newBsAndLen? with
@@ -9849,9 +10135,12 @@ def deriveRoDataPtsTo? (ctx roAtom pl baseAddr : Expr) : MetaM (Option (Expr × 
       if let some atomConst := roAtom.getAppFn.constName? then
         roThms ← roThms.addDeclToUnfold atomConst
       for decl in #[
-        ``ObjLink.realizeRODataBytes, ``ObjLink.roDataChunks,
+        ``ObjLink.realizeRODataBytes, ``ObjLink.realizeRODataBytesFor,
+        ``ObjLink.roDataChunks, ``ObjLink.roDataChunksFor,
         ``ObjLink.concatByteChunks, ``ObjLink.realizeDataRelocChunk,
-        ``ObjLink.absDataRelocWidth, ``Option.getD
+        ``ObjLink.realizeDataRelocChunkFor,
+        ``ObjLink.absDataRelocWidth, ``ObjLink.absDataRelocWidthFor,
+        ``ObjLink.arm64RelocArch, ``Option.getD
       ] do
         roThms ← roThms.addDeclToUnfold decl
       let env ← getEnv
@@ -10236,53 +10525,60 @@ def stepMemInstrCore (mvarId : MVarId)
   if let some (eaNorm, widthNat, hAd) := readAddrRes? then
     let hSp ← proveCheckMemSPAligned instExpr rbExpr
     -- 1. Search spatial `flatAtoms` for matching `ptsTo` / `ptsToU*` / `BssDataAtomInit`
+    --    Pass 1 checks exact-address (`offSlice == 0`) candidates before falling back to
+    --    `offSlice > 0` subslice candidates that may need `proveNatSideProp?`.
+    let tryReadPtsTo (i : Nat) (cand bufAddr bsExpr : Expr) (offSlice : Nat)
+        (hExact? : Option Expr) (hSlice : Expr) : MetaM (Option MVarId) := do
+      let (canRead, lenInfo?) ← checkByteListCovers? bsExpr offSlice widthNat
+      if !canRead then
+        return none
+      let consumed := ctxIdxs ++ #[regsIdx, i]
+      let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
+        #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
+      -- Exact read when `offSlice = 0`, `eaNorm` matches `bufAddr`, and `bsLen == widthNat`
+      if let some (bsLen, hLen) := lenInfo? then
+        let sameAddr ←
+          if eaNorm == bufAddr then Pure.pure true
+          else if hExact?.isSome then isDefEqAddrRoot eaNorm bufAddr
+          else Pure.pure false
+        if offSlice == 0 && sameAddr && bsLen == widthNat then
+          let (_pcN, _rbN, hFin) ←
+            evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr bsExpr bsExpr none curOff
+          let thm := thmReadExact
+          let args := baseStepArgs ++
+            #[(`hsp, hSp), (`had, hAd), (`hlen, hLen), (`hfin, hFin)]
+          let mut contGoal ← applyStepLemma arrGoal thm args
+          if isPtsToUAtom cand then
+            contGoal ← refoldAtomAfterRegs contGoal cand
+          return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
+      -- Subslice read
+      let hBnd ← proveSliceBound bsExpr (offSlice + widthNat)
+      let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
+        bsExpr (mkNatLit offSlice) (mkNatLit widthNat)
+      let (sliceClean, hSliceEq) ← simplifyReadSlice bsExpr offSlice widthNat
+      let (_pcN, _rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
+        rawSlice sliceClean (some hSliceEq) curOff
+      let thm := thmReadSlice
+      let args := baseStepArgs ++
+        #[(`hsp, hSp), (`had, hAd), (`haddr, hSlice), (`hbnd, hBnd), (`hfin, hFin)]
+      let mut contGoal ← applyStepLemma arrGoal thm args
+      if isPtsToUAtom cand then
+        contGoal ← refoldAtomAfterRegs contGoal cand
+      return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
+    let mut subReadCands : Array (Nat × Expr × Expr × Expr × Nat × Option Expr × Expr) := #[]
     for i in [0 : flatAtoms.size] do
       if !ctxIdxs.contains i && i != regsIdx && !isNonPtsToAtom flatAtoms[i]! then
         let cand := flatAtoms[i]!
         if let some (bufAddr, _dqExpr, bsExpr) := asPtsToOrBss? cand then
           if let some (offSlice, hExact?, hSlice) ← matchAddrOffset? eaNorm bufAddr then
-            let lenInfo? ← proveByteListLength? bsExpr
-            let canRead ←
-              match lenInfo? with
-              | some (bsLen, _) => Pure.pure (decide (offSlice + widthNat ≤ bsLen))
-              | none =>
-                let p ← mkAppM ``LE.le #[mkNatLit (offSlice + widthNat),
-                  mkApp2 (mkConst ``List.length [Level.zero]) bv8Type bsExpr]
-                Pure.pure (← proveNatSideProp? p).isSome
-            if canRead then
-              let consumed := ctxIdxs ++ #[regsIdx, i]
-              let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-                #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-              -- Exact read when `offSlice = 0`, `eaNorm` matches `bufAddr`, and `bsLen == widthNat`
-              if let some (bsLen, hLen) := lenInfo? then
-                let sameAddr ←
-                  if eaNorm == bufAddr then Pure.pure true
-                  else if hExact?.isSome then isDefEqAddrRoot eaNorm bufAddr
-                  else Pure.pure false
-                if offSlice == 0 && sameAddr && bsLen == widthNat then
-                  let (_pcN, _rbN, hFin) ←
-                    evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr bsExpr bsExpr none curOff
-                  let thm := thmReadExact
-                  let args := baseStepArgs ++
-                    #[(`hsp, hSp), (`had, hAd), (`hlen, hLen), (`hfin, hFin)]
-                  let mut contGoal ← applyStepLemma arrGoal thm args
-                  if isPtsToUAtom cand then
-                    contGoal ← refoldAtomAfterRegs contGoal cand
-                  return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
-              -- Subslice read
-              let hBnd ← proveSliceBound bsExpr (offSlice + widthNat)
-              let rawSlice := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
-                bsExpr (mkNatLit offSlice) (mkNatLit widthNat)
-              let (sliceClean, hSliceEq) ← simplifyReadSlice bsExpr offSlice widthNat
-              let (_pcN, _rbN, hFin) ← evalMemReadFinishMeta baseExpr targetPc instExpr rbExpr
-                rawSlice sliceClean (some hSliceEq) curOff
-              let thm := thmReadSlice
-              let args := baseStepArgs ++
-                #[(`hsp, hSp), (`had, hAd), (`haddr, hSlice), (`hbnd, hBnd), (`hfin, hFin)]
-              let mut contGoal ← applyStepLemma arrGoal thm args
-              if isPtsToUAtom cand then
-                contGoal ← refoldAtomAfterRegs contGoal cand
-              return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
+            if offSlice == 0 then
+              if let some g ← tryReadPtsTo i cand bufAddr bsExpr 0 hExact? hSlice then
+                return g
+            else
+              subReadCands := subReadCands.push (i, cand, bufAddr, bsExpr, offSlice, hExact?, hSlice)
+    for (i, cand, bufAddr, bsExpr, offSlice, hExact?, hSlice) in subReadCands do
+      if let some g ← tryReadPtsTo i cand bufAddr bsExpr offSlice hExact? hSlice then
+        return g
     -- 1b. Fallback: pair of adjacent `ptsTo` / `ptsToU*` atoms covering `[eaNorm, eaNorm + widthNat)`
     if let some pair ← findAdjacentPtsToPair? flatAtoms ctxIdxs regsIdx eaNorm widthNat false then
       let consumed := ctxIdxs ++ #[regsIdx, pair.idx1, pair.idx2]
@@ -10613,6 +10909,145 @@ def stepMemInstrCore (mvarId : MVarId)
       match (← proveByteListLength? newBsNorm) with
       | some p => Pure.pure p
       | none => throwError "sym_step: internal missing byte length proof for {newBsNorm}")
+    -- Pass 1 checks exact-address (`offSlice == 0`) candidates (`ptsTo` and `ptsToUninit`)
+    -- before falling back to `offSlice > 0` subslice candidates (`ptsToUninit` first, then `ptsTo`).
+    let tryWritePtsTo (i : Nat) (cand bufAddr oldBsExpr : Expr) (offSlice : Nat)
+        (hExact? : Option Expr) (hSlice : Expr) : MetaM (Option MVarId) := do
+      let (canWrite, oldLenInfo?) ← checkByteListCovers? oldBsExpr offSlice newBsLen
+      if !canWrite then
+        return none
+      let consumed := ctxIdxs ++ #[regsIdx, i]
+      let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
+        #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
+      if let some (oldLen, hOldLen) := oldLenInfo? then
+        let sameAddr ←
+          if eaNorm == bufAddr then Pure.pure true
+          else if hExact?.isSome then isDefEqAddrRoot eaNorm bufAddr
+          else Pure.pure false
+        if offSlice == 0 && sameAddr && oldLen == newBsLen then
+          let hLenEq ← mkEqTrans hOldLen (← mkEqSymm hNewLen)
+          let thm := thmWritePtsTo
+          let args := baseStepArgs ++
+            #[(`hsp, hSp), (`heval, hWrite), (`hlen, hLenEq)]
+          let mut contGoal ← applyStepLemma arrGoal thm args
+          if let some uAtom := mkPtsToUFromBytes? cand bufAddr (mkConst ``Dfrac.full) newBsNorm then
+            contGoal ← refoldAtomAfterRegs contGoal uAtom
+          return some (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
+      -- Subslice `ptsTo` store
+      let hBnd ← proveSliceBound oldBsExpr (offSlice + newBsLen)
+      let thm := thmWriteSlice
+      let args := baseStepArgs ++
+        #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
+      let contGoal ← applyStepLemma arrGoal thm args
+      let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
+        oldBsExpr (mkNatLit offSlice) newBsNorm
+      let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offSlice newBsNorm newBsLen
+      if cleanWs != rawWs then
+        let fullDq := mkConst ``Dfrac.full
+        let cleanPre := mkApp2 (mkConst ``sepConj) ctx
+          (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbNorm)
+            (mkApp2 (mkConst ``sepConj) (mkApp3 (mkConst ``ptsTo) bufAddr fullDq cleanWs) frameExpr))
+        let mClean ← mkFreshExprSyntheticOpaqueMVar
+          (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
+        contGoal.assign (mkAppN (mkConst ``Reaches.congr_ptsTo_after_regs)
+          #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, fullDq, rawWs, cleanWs, post, hWsEq, mClean])
+        let mut outGoal := mClean.mvarId!
+        if offSlice == 0 && cleanWs == newBsNorm then
+          if let some uAtom := mkPtsToUFromBytes? cand bufAddr fullDq newBsNorm then
+            outGoal ← refoldAtomAfterRegs outGoal uAtom
+        return some outGoal
+      return some contGoal
+    let tryWriteUninit (i : Nat) (cand bufAddr totalLenExpr : Expr) (offSlice : Nat)
+        (hExact? : Option Expr) (hSlice : Expr) : MetaM (Option MVarId) := do
+      if let some totalLen ← evalClosedNat? totalLenExpr then
+        if offSlice + newBsLen ≤ totalLen then
+          let consumed := ctxIdxs ++ #[regsIdx, i]
+          let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
+            #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
+          -- B2a: Exact full-buffer store (`offSlice = 0`, `newBsLen = totalLen`)
+          if offSlice == 0 && newBsLen == totalLen then
+            let some hExact := hExact?
+              | throwError "sym_step: internal missing exact address proof"
+            let thm := thmWriteUninitExact
+            let args := baseStepArgs ++
+              #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hlen, hNewLen)]
+            return some (← applyStepLemma arrGoal thm args)
+          -- B2b: Prefix store (`offSlice = 0`, `newBsLen < totalLen`)
+          if offSlice == 0 then
+            let some hExact := hExact?
+              | throwError "sym_step: internal missing exact address proof"
+            let hBnd ← closeStepSideProp `hbnd
+              (← mkAppM ``LE.le #[mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm, totalLenExpr])
+            let thm := thmWriteUninitPrefix
+            let args := baseStepArgs ++
+              #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hbnd, hBnd)]
+            let contRaw ← applyStepLemma arrGoal thm args
+            let remLen := totalLen - newBsLen
+            let hRem ← mkDecideProof (← mkEq
+              (← mkAppM ``HSub.hSub #[totalLenExpr, mkNatLit newBsLen])
+              (mkNatLit remLen))
+            let remUninit := mkApp2 (mkConst ``ptsToUninit)
+              (← mkAppM ``HAdd.hAdd #[bufAddr, mkBv64OfNat newBsLen]) (mkNatLit remLen)
+            let cleanPre := mkApp2 (mkConst ``sepConj) ctx
+              (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbNorm)
+                (mkApp2 (mkConst ``sepConj) (mkApp3 (mkConst ``ptsTo) bufAddr (mkConst ``Dfrac.full) newBsNorm)
+                  (mkApp2 (mkConst ``sepConj) remUninit frameExpr)))
+            let mClean ← mkFreshExprSyntheticOpaqueMVar
+              (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
+            contRaw.assign (mkAppN (mkConst ``Reaches.norm_uninit_prefix_cont)
+              #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, newBsNorm,
+                totalLenExpr, mkNatLit newBsLen, mkNatLit remLen, post, hNewLen, hRem, mClean])
+            return some mClean.mvarId!
+          -- B2c: Suffix store (`offSlice + newBsLen = totalLen`)
+          if offSlice + newBsLen == totalLen then
+            let addLhs ← mkAppM ``HAdd.hAdd
+              #[mkNatLit offSlice, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm]
+            let hBnd ← closeStepSideProp `hbnd (← mkEq addLhs totalLenExpr)
+            let thm := thmWriteUninitSuffix
+            let args := baseStepArgs ++
+              #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
+            return some (← applyStepLemma arrGoal thm args)
+          -- B2d: Interior slice store (`0 < offSlice`, `offSlice + newBsLen < totalLen`)
+          let endOff := offSlice + newBsLen
+          let remLen := totalLen - endOff
+          let addLhs ← mkAppM ``HAdd.hAdd
+            #[mkNatLit offSlice, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm]
+          let hBnd ← closeStepSideProp `hbnd (← mkAppM ``LE.le #[addLhs, totalLenExpr])
+          let thm := thmWriteUninitSlice
+          let args := baseStepArgs ++
+            #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
+          let contRaw ← applyStepLemma arrGoal thm args
+          let hEnd ← closeStepSideProp `hend (← mkEq addLhs (mkNatLit endOff))
+          let hRem ← mkDecideProof (← mkEq
+            (← mkAppM ``HSub.hSub #[totalLenExpr, mkNatLit endOff]) (mkNatLit remLen))
+          let uLeft := mkApp2 (mkConst ``ptsToUninit) bufAddr (mkNatLit offSlice)
+          let pMid := mkApp3 (mkConst ``ptsTo) eaNorm (mkConst ``Dfrac.full) newBsNorm
+          let uRight := mkApp2 (mkConst ``ptsToUninit)
+            (← mkAppM ``HAdd.hAdd #[bufAddr, mkBv64OfNat endOff]) (mkNatLit remLen)
+          let cleanPre := mkRightSepChain #[ctx, mkApp (mkConst ``regsOwn) rbNorm, uLeft, pMid, uRight] frameExpr
+          let mClean ← mkFreshExprSyntheticOpaqueMVar
+            (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
+          contRaw.assign (mkAppN (mkConst ``Reaches.norm_uninit_slice_cont)
+            #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, eaNorm, newBsNorm,
+              totalLenExpr, mkNatLit offSlice, mkNatLit endOff, mkNatLit remLen, post,
+              hEnd, hRem, mClean])
+          return some mClean.mvarId!
+      else
+        -- Symbolic `totalLenExpr`: check if `offSlice = 0` and `newBs.length = totalLenExpr`
+        if offSlice == 0 then
+          if let some hExact := hExact? then
+            let lenEqProp ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm) totalLenExpr
+            if let some hLenEq ← proveNatSideProp? lenEqProp then
+              let consumed := ctxIdxs ++ #[regsIdx, i]
+              let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
+                #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
+              let thm := thmWriteUninitExact
+              let args := baseStepArgs ++
+                #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hlen, hLenEq)]
+              return some (← applyStepLemma arrGoal thm args)
+      return none
+    let mut subWritePtsToCands : Array (Nat × Expr × Expr × Expr × Nat × Option Expr × Expr) := #[]
+    let mut subWriteUninitCands : Array (Nat × Expr × Expr × Expr × Nat × Option Expr × Expr) := #[]
     for i in [0 : flatAtoms.size] do
       if !ctxIdxs.contains i && i != regsIdx && !isNonPtsToAtom flatAtoms[i]! then
         let cand := flatAtoms[i]!
@@ -10620,148 +11055,30 @@ def stepMemInstrCore (mvarId : MVarId)
         if let some (bufAddr, dqExpr, oldBsExpr) := asPtsToOrBss? cand then
           if (← SepTacImpl.isFullDfrac dqExpr) then
             if let some (offSlice, hExact?, hSlice) ← matchAddrOffset? eaNorm bufAddr then
-              let oldLenInfo? ← proveByteListLength? oldBsExpr
-              let canWrite ←
-                match oldLenInfo? with
-                | some (oldLen, _) => Pure.pure (decide (offSlice + newBsLen ≤ oldLen))
-                | none =>
-                  let p ← mkAppM ``LE.le #[mkNatLit (offSlice + newBsLen),
-                    mkApp2 (mkConst ``List.length [Level.zero]) bv8Type oldBsExpr]
-                  Pure.pure (← proveNatSideProp? p).isSome
-              if canWrite then
-                let consumed := ctxIdxs ++ #[regsIdx, i]
-                let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-                  #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-                if let some (oldLen, hOldLen) := oldLenInfo? then
-                  let sameAddr ←
-                    if eaNorm == bufAddr then Pure.pure true
-                    else if hExact?.isSome then isDefEqAddrRoot eaNorm bufAddr
-                    else Pure.pure false
-                  if offSlice == 0 && sameAddr && oldLen == newBsLen then
-                    let hLenEq ← mkEqTrans hOldLen (← mkEqSymm hNewLen)
-                    let thm := thmWritePtsTo
-                    let args := baseStepArgs ++
-                      #[(`hsp, hSp), (`heval, hWrite), (`hlen, hLenEq)]
-                    let mut contGoal ← applyStepLemma arrGoal thm args
-                    if let some uAtom := mkPtsToUFromBytes? cand bufAddr (mkConst ``Dfrac.full) newBsNorm then
-                      contGoal ← refoldAtomAfterRegs contGoal uAtom
-                    return (← finishStepCont contGoal baseExpr curOff (normPcAndRegs := false))
-                -- Subslice `ptsTo` store
-                let hBnd ← proveSliceBound oldBsExpr (offSlice + newBsLen)
-                let thm := thmWriteSlice
-                let args := baseStepArgs ++
-                  #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
-                let contGoal ← applyStepLemma arrGoal thm args
-                let rawWs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
-                  oldBsExpr (mkNatLit offSlice) newBsNorm
-                let (cleanWs, hWsEq) ← simplifyWriteSlice oldBsExpr offSlice newBsNorm newBsLen
-                if cleanWs != rawWs then
-                  let fullDq := mkConst ``Dfrac.full
-                  let cleanPre := mkApp2 (mkConst ``sepConj) ctx
-                    (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbNorm)
-                      (mkApp2 (mkConst ``sepConj) (mkApp3 (mkConst ``ptsTo) bufAddr fullDq cleanWs) frameExpr))
-                  let mClean ← mkFreshExprSyntheticOpaqueMVar
-                    (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
-                  contGoal.assign (mkAppN (mkConst ``Reaches.congr_ptsTo_after_regs)
-                    #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, fullDq, rawWs, cleanWs, post, hWsEq, mClean])
-                  let mut outGoal := mClean.mvarId!
-                  if offSlice == 0 && cleanWs == newBsNorm then
-                    if let some uAtom := mkPtsToUFromBytes? cand bufAddr fullDq newBsNorm then
-                      outGoal ← refoldAtomAfterRegs outGoal uAtom
-                  return outGoal
-                return contGoal
+              if offSlice == 0 then
+                if let some g ← tryWritePtsTo i cand bufAddr oldBsExpr 0 hExact? hSlice then
+                  return g
+              else
+                subWritePtsToCands :=
+                  subWritePtsToCands.push (i, cand, bufAddr, oldBsExpr, offSlice, hExact?, hSlice)
         -- Subcase B2: `ptsToUninit bufAddr totalLenExpr`
         let candC := cand.cleanupAnnotations
         if candC.isAppOfArity ``ptsToUninit 2 then
           let bufAddr := candC.getArg! 0
           let totalLenExpr := candC.getArg! 1
           if let some (offSlice, hExact?, hSlice) ← matchAddrOffset? eaNorm bufAddr then
-            if let some totalLen ← evalClosedNat? totalLenExpr then
-              if offSlice + newBsLen ≤ totalLen then
-                let consumed := ctxIdxs ++ #[regsIdx, i]
-                let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-                  #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-                -- B2a: Exact full-buffer store (`offSlice = 0`, `newBsLen = totalLen`)
-                if offSlice == 0 && newBsLen == totalLen then
-                  let some hExact := hExact?
-                    | throwError "sym_step: internal missing exact address proof"
-                  let thm := thmWriteUninitExact
-                  let args := baseStepArgs ++
-                    #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hlen, hNewLen)]
-                  return (← applyStepLemma arrGoal thm args)
-                -- B2b: Prefix store (`offSlice = 0`, `newBsLen < totalLen`)
-                if offSlice == 0 then
-                  let some hExact := hExact?
-                    | throwError "sym_step: internal missing exact address proof"
-                  let hBnd ← closeStepSideProp `hbnd
-                    (← mkAppM ``LE.le #[mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm, totalLenExpr])
-                  let thm := thmWriteUninitPrefix
-                  let args := baseStepArgs ++
-                    #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hbnd, hBnd)]
-                  let contRaw ← applyStepLemma arrGoal thm args
-                  let remLen := totalLen - newBsLen
-                  let hRem ← mkDecideProof (← mkEq
-                    (← mkAppM ``HSub.hSub #[totalLenExpr, mkNatLit newBsLen])
-                    (mkNatLit remLen))
-                  let remUninit := mkApp2 (mkConst ``ptsToUninit)
-                    (← mkAppM ``HAdd.hAdd #[bufAddr, mkBv64OfNat newBsLen]) (mkNatLit remLen)
-                  let cleanPre := mkApp2 (mkConst ``sepConj) ctx
-                    (mkApp2 (mkConst ``sepConj) (mkApp (mkConst ``regsOwn) rbNorm)
-                      (mkApp2 (mkConst ``sepConj) (mkApp3 (mkConst ``ptsTo) bufAddr (mkConst ``Dfrac.full) newBsNorm)
-                        (mkApp2 (mkConst ``sepConj) remUninit frameExpr)))
-                  let mClean ← mkFreshExprSyntheticOpaqueMVar
-                    (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
-                  contRaw.assign (mkAppN (mkConst ``Reaches.norm_uninit_prefix_cont)
-                    #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, newBsNorm,
-                      totalLenExpr, mkNatLit newBsLen, mkNatLit remLen, post, hNewLen, hRem, mClean])
-                  return mClean.mvarId!
-                -- B2c: Suffix store (`offSlice + newBsLen = totalLen`)
-                if offSlice + newBsLen == totalLen then
-                  let addLhs ← mkAppM ``HAdd.hAdd
-                    #[mkNatLit offSlice, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm]
-                  let hBnd ← closeStepSideProp `hbnd (← mkEq addLhs totalLenExpr)
-                  let thm := thmWriteUninitSuffix
-                  let args := baseStepArgs ++
-                    #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
-                  return (← applyStepLemma arrGoal thm args)
-                -- B2d: Interior slice store (`0 < offSlice`, `offSlice + newBsLen < totalLen`)
-                let endOff := offSlice + newBsLen
-                let remLen := totalLen - endOff
-                let addLhs ← mkAppM ``HAdd.hAdd
-                  #[mkNatLit offSlice, mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm]
-                let hBnd ← closeStepSideProp `hbnd (← mkAppM ``LE.le #[addLhs, totalLenExpr])
-                let thm := thmWriteUninitSlice
-                let args := baseStepArgs ++
-                  #[(`hsp, hSp), (`heval, hWrite), (`haddr, hSlice), (`hbnd, hBnd)]
-                let contRaw ← applyStepLemma arrGoal thm args
-                let hEnd ← closeStepSideProp `hend (← mkEq addLhs (mkNatLit endOff))
-                let hRem ← mkDecideProof (← mkEq
-                  (← mkAppM ``HSub.hSub #[totalLenExpr, mkNatLit endOff]) (mkNatLit remLen))
-                let uLeft := mkApp2 (mkConst ``ptsToUninit) bufAddr (mkNatLit offSlice)
-                let pMid := mkApp3 (mkConst ``ptsTo) eaNorm (mkConst ``Dfrac.full) newBsNorm
-                let uRight := mkApp2 (mkConst ``ptsToUninit)
-                  (← mkAppM ``HAdd.hAdd #[bufAddr, mkBv64OfNat endOff]) (mkNatLit remLen)
-                let cleanPre := mkRightSepChain #[ctx, mkApp (mkConst ``regsOwn) rbNorm, uLeft, pMid, uRight] frameExpr
-                let mClean ← mkFreshExprSyntheticOpaqueMVar
-                  (mkApp4 (mkConst ``Reaches) onExit nextPcNorm cleanPre post)
-                contRaw.assign (mkAppN (mkConst ``Reaches.norm_uninit_slice_cont)
-                  #[onExit, nextPcNorm, ctx, frameExpr, rbNorm, bufAddr, eaNorm, newBsNorm,
-                    totalLenExpr, mkNatLit offSlice, mkNatLit endOff, mkNatLit remLen, post,
-                    hEnd, hRem, mClean])
-                return mClean.mvarId!
+            if offSlice == 0 then
+              if let some g ← tryWriteUninit i cand bufAddr totalLenExpr 0 hExact? hSlice then
+                return g
             else
-              -- Symbolic `totalLenExpr`: check if `offSlice = 0` and `newBs.length = totalLenExpr`
-              if offSlice == 0 then
-                if let some hExact := hExact? then
-                  let lenEqProp ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8Type newBsNorm) totalLenExpr
-                  if let some hLenEq ← proveNatSideProp? lenEqProp then
-                    let consumed := ctxIdxs ++ #[regsIdx, i]
-                    let (arrGoal, _) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
-                      #[ctx, mkApp (mkConst ``regsOwn) rbExpr, cand] flatAtoms consumed
-                    let thm := thmWriteUninitExact
-                    let args := baseStepArgs ++
-                      #[(`hsp, hSp), (`heval, hWrite), (`haddr, hExact), (`hlen, hLenEq)]
-                    return (← applyStepLemma arrGoal thm args)
+              subWriteUninitCands :=
+                subWriteUninitCands.push (i, cand, bufAddr, totalLenExpr, offSlice, hExact?, hSlice)
+    for (i, cand, bufAddr, totalLenExpr, offSlice, hExact?, hSlice) in subWriteUninitCands do
+      if let some g ← tryWriteUninit i cand bufAddr totalLenExpr offSlice hExact? hSlice then
+        return g
+    for (i, cand, bufAddr, oldBsExpr, offSlice, hExact?, hSlice) in subWritePtsToCands do
+      if let some g ← tryWritePtsTo i cand bufAddr oldBsExpr offSlice hExact? hSlice then
+        return g
     -- Fallback: pair of adjacent writable `ptsTo .full` / `ptsToU* .full` atoms
     if let some pair ← findAdjacentPtsToPair? flatAtoms ctxIdxs regsIdx eaNorm newBsLen true then
       let consumed := ctxIdxs ++ #[regsIdx, pair.idx1, pair.idx2]
@@ -11008,14 +11325,7 @@ def stepMemInstrCore (mvarId : MVarId)
           if let some (bufAddr, dqExpr, oldBsExpr) := asPtsToOrBss? cand then
             if (← SepTacImpl.isFullDfrac dqExpr) then
               if let some (offSlice, hExact?, hSlice) ← matchAddrOffset? eaNorm bufAddr then
-                let oldLenInfo? ← proveByteListLength? oldBsExpr
-                let canRmw ←
-                  match oldLenInfo? with
-                  | some (oldLen, _) => Pure.pure (decide (offSlice + widthNat ≤ oldLen))
-                  | none =>
-                    let p ← mkAppM ``LE.le #[mkNatLit (offSlice + widthNat),
-                      mkApp2 (mkConst ``List.length [Level.zero]) bv8Type oldBsExpr]
-                    Pure.pure (← proveNatSideProp? p).isSome
+                let (canRmw, oldLenInfo?) ← checkByteListCovers? oldBsExpr offSlice widthNat
                 if canRmw then
                   let consumed := ctxIdxs ++ #[regsIdx, i]
                   let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
@@ -11896,14 +12206,7 @@ def symStxrCore (mvarId0 : MVarId) (hkName : Name := `hk) : MetaM (List MVarId) 
         if let some (bufAddr, dqExpr, oldBsExpr) := asPtsToOrBss? cand then
           if (← SepTacImpl.isFullDfrac dqExpr) then
             if let some (offSlice, hExact?, hSlice) ← matchAddrOffset? eaNorm bufAddr then
-              let oldLenInfo? ← proveByteListLength? oldBsExpr
-              let canWrite ←
-                match oldLenInfo? with
-                | some (oldLen, _) => Pure.pure (decide (offSlice + szBytesNat ≤ oldLen))
-                | none =>
-                  let p ← mkAppM ``LE.le #[mkNatLit (offSlice + szBytesNat),
-                    mkApp2 (mkConst ``List.length [Level.zero]) bv8Type oldBsExpr]
-                  Pure.pure (← proveNatSideProp? p).isSome
+              let (canWrite, oldLenInfo?) ← checkByteListCovers? oldBsExpr offSlice szBytesNat
               if canWrite then
                 let consumed := ctxIdxs0 ++ #[regsIdx, i, exclIdx]
                 let (arrGoal, frameExpr) ← rearrangeReachesGoal mvarId onExit pcOrig targetPc hPcEq? P post
@@ -12192,11 +12495,8 @@ def proveCalleeSavedPreserved (preRb postRb : Expr) : MetaM Expr := do
           | some p => some <$> mkEqTrans p rwPrf
     Pure.pure (cur, prf?)
   let mkCsSimpCtx : MetaM Simp.Context := do
-    let env ← getEnv
-    let mut thms : SimpTheorems := {}
-    for nm in valSimpLemmas do
-      if env.contains nm then
-        thms ← thms.addConst nm
+    let (baseThms, _) ← getValBaseSimp false
+    let mut thms := baseThms
     for k in [0 : csRewrites.size] do
       let (_, _, rwPrf) := csRewrites[k]!
       try thms ← thms.add (.other (Name.mkNum `_cs_rw k)) #[] rwPrf catch _ => Pure.pure ()
@@ -12424,6 +12724,7 @@ structure AbiSpecBaseSimpCache where
   mainModule : Name := .anonymous
   numModules : Nat := 0
   numImported : Nat := 0
+  isExporting : Bool := false
   auxDeps : Array Name := #[]
   baseThms? : Option SimpTheorems := none
   baseCtx? : Option Simp.Context := none
@@ -12440,28 +12741,25 @@ def getCachedAbiSpecBaseSimpPair : MetaM (SimpTheorems × Simp.Context) := do
   let env0 ← getEnv
   let mainMod := env0.header.mainModule
   let numMods := env0.header.moduleNames.size
-  let numImp := env0.constants.map₁.size
+  let numImp := env0.header.imports.size
+  let isExp := env0.isExporting
   let cur ← abiSpecBaseSimpCache.get
   if cur.mainModule == mainMod && cur.numModules == numMods && cur.numImported == numImp &&
-     cur.auxDeps.all (fun nm => env0.contains nm) then
+     cur.isExporting == isExp &&
+     cur.auxDeps.all (fun nm => env0.containsOnBranch nm) then
     if let (some thms, some ctx) := (cur.baseThms?, cur.baseCtx?) then
       return (thms, ctx)
   let mut thms : SimpTheorems := {}
   let mut auxDeps : Array Name := #[]
   for nm in #[``AbiSpec.stackNeed, ``AbiSpec.pre, ``AbiSpec.post, ``AbiSpec.frame] do
-    if env0.contains nm then
+    if env0.containsOnBranch nm then
       thms := thms.addDeclToUnfoldCore nm
   for nm in evalUnfoldDecls do
-    if env0.contains nm then
+    if env0.containsOnBranch nm then
       thms := thms.addDeclToUnfoldCore nm
   for nm in valSimpLemmas do
-    if env0.contains nm then
-      let entries ← Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default)
-      for st in entries do
-        for c in st.proof.getUsedConstants do
-          if !env0.contains c && !auxDeps.contains c then
-            auxDeps := auxDeps.push c
-        thms := thms.addSimpTheorem st
+    if env0.containsOnBranch nm then
+      (thms, auxDeps) ← addConstTrackingAux env0 thms auxDeps nm
   let ctx ← Simp.mkContext
     { zetaDelta := false, proj := false, iota := true, beta := true, zeta := true,
       zetaHave := true, letToHave := false, decide := false }
@@ -12470,6 +12768,7 @@ def getCachedAbiSpecBaseSimpPair : MetaM (SimpTheorems × Simp.Context) := do
     mainModule := mainMod
     numModules := numMods
     numImported := numImp
+    isExporting := isExp
     auxDeps := auxDeps
     baseThms? := some thms
     baseCtx? := some ctx
@@ -12670,12 +12969,96 @@ def simpAbiSpecExpr (e : Expr) (sCtx : Simp.Context) : MetaM (Expr × Expr) := d
       cur := nextSimp
   return (cur, prf)
 
-/-- Try proving `spec.FrameX16` (`isX16 = true`) or `spec.FrameX30` (`isX16 = false`). -/
-def tryProveFrameReg? (specExpr : Expr) (isX16 : Bool) : MetaM (Option Expr) := do
+/-- Try proving `spec.FrameX16` (`isX16 = true`) or `spec.FrameX30` (`isX16 = false`) by:
+    1. Checking local context hypotheses and pre-proved `<specHead>_frameX{16,30}` / `@[simp]`
+       theorems (such as those emitted by `#derive_abi_frames`) without mutating outer mvars;
+    2. Falling back to 4-way `simpAbiSpecExpr` reduction, reusing `sCtx?` when supplied. -/
+def tryProveFrameReg? (specExpr : Expr) (isX16 : Bool)
+    (sCtx? : Option Simp.Context := none) : MetaM (Option Expr) := do
+  let predNm := if isX16 then ``AtomSep.AbiSpec.FrameX16 else ``AtomSep.AbiSpec.FrameX30
+  let suffix := if isX16 then "_frameX16" else "_frameX30"
+  let specInst ← instantiateMVars specExpr
+  let goalTy := mkApp (mkConst predNm) specInst
+  -- Fast path 1: local context hypothesis matching `goalTy`
+  for decl in (← getLCtx) do
+    if !decl.isImplementationDetail then
+      let dty := (← instantiateMVars decl.type).cleanupAnnotations
+      if dty == goalTy then
+        return some decl.toExpr
+      if dty.isAppOfArity predNm 1 then
+        let ok ← withNewMCtxDepth <| withReducibleAndInstances <| isDefEq dty goalTy
+        if ok then
+          return some (← mkExpectedTypeHint decl.toExpr goalTy)
+  -- Fast path 2: pre-proved environment theorem (`<specHead>_frameX{16,30}` or `@[simp]`)
+  let env ← getEnv
+  let tryApplyFrameThm (thmNm : Name) : MetaM (Option Expr) := do
+    if !env.contains thmNm then
+      return none
+    let s ← saveState
+    try
+      let prf? ← withNewMCtxDepth do
+        let cinfo ← getConstInfo thmNm
+        let thmUs ← mkFreshLevelMVarsFor cinfo
+        let thmC := mkConst thmNm thmUs
+        let thmTy := cinfo.instantiateTypeLevelParams thmUs
+        let (mvars, bis, concl) ← forallMetaTelescope thmTy
+        if (← withReducibleAndInstances <| isDefEq concl goalTy) then
+          for k in [0 : mvars.size] do
+            if bis[k]!.isInstImplicit && !(← mvars[k]!.mvarId!.isAssigned) then
+              let mvTy ← instantiateMVars (← mvars[k]!.mvarId!.getType)
+              if let .some inst ← trySynthInstance mvTy then
+                mvars[k]!.mvarId!.assign inst
+          let mut allAssigned := true
+          for mv in mvars do
+            if !(← mv.mvarId!.isAssigned) then
+              allAssigned := false
+              break
+          if allAssigned then
+            let prf ← instantiateMVars (mkAppN thmC mvars)
+            return some (← mkExpectedTypeHint prf goalTy)
+        return none
+      if prf?.isSome then
+        return prf?
+      restoreState s
+      return none
+    catch _ =>
+      restoreState s
+      return none
+  let specClean := specInst.cleanupAnnotations
+  let mut candNames : Array Name := #[]
+  match specClean.getAppFn.cleanupAnnotations with
+  | .const headNm _ =>
+    candNames := candNames.push (headNm.appendAfter suffix)
+    if Lean.isPrivateName headNm then
+      let userNm := (Lean.privateToUserName? headNm).getD headNm
+      let sufUser := userNm.appendAfter suffix
+      candNames := candNames.push (Lean.mkPrivateName env sufUser)
+      candNames := candNames.push sufUser
+  | .proj structNm idx _ =>
+    if let some sinfo := getStructureInfo? env structNm then
+      if h : idx < sinfo.fieldNames.size then
+        candNames := candNames.push ((structNm ++ sinfo.fieldNames[idx]).appendAfter suffix)
+  | _ => Pure.pure ()
+  for nm in candNames do
+    if let some prf ← tryApplyFrameThm nm then
+      return some prf
+  -- Fast path 2b: `@[simp]` frame theorems (handles `#derive_abi_frames foo as bar` and cross-ns)
+  let simpThms ← getSimpTheorems
+  let matchesArr ← simpThms.post.getMatch goalTy
+  for st in matchesArr do
+    match st.origin with
+    | .decl nm _ _ =>
+      if !candNames.contains nm then
+        if let some prf ← tryApplyFrameThm nm then
+          return some prf
+    | _ => Pure.pure ()
+  -- Fallback: 4-way `simpAbiSpecExpr` reduction, reusing caller `sCtx?` when available
   let saved ← saveState
   try
     let regIdx := if isX16 then 16 else 30
-    let sCtx ← buildAbiSpecSimpCtx specExpr
+    let sCtx ← match sCtx? with
+      | some c => Pure.pure c
+      | none => buildAbiSpecSimpCtx specExpr
     -- Part 1: `∀ rb v, spec.pre { rb with xK := v } = spec.pre rb`
     let hPre ← withLocalDeclD `_rb (mkConst ``MachineRegs) fun rbVar =>
       withLocalDeclD `_v bv64Type fun vVar => do
@@ -12989,6 +13372,29 @@ def tryCarveCallPtsToFromAtom? (p q : Expr) (reqLen? : Option Expr) (isLin : Boo
   let some (offExpr, offIsZero, hAddrEq) ← decomposeCallRelOffset? baseL addrR | do
     restoreState sTop
     return none
+  -- Fast ground offset/length pruning before running `proveNatSideProp?` (`simp` + `omega`).
+  let offNat? : Option Nat :=
+    if offIsZero then some 0 else SepTacImpl.evalGroundNat? offExpr
+  let fullExact? : Option Nat := SepTacImpl.estByteListLen? fullBs
+  let fullUb? : Option Nat ← match fullExact? with
+    | some n => Pure.pure (some n)
+    | none => byteListLengthUpperBound? fullBs
+  let reqNat? : Option Nat :=
+    if SepTacImpl.isBareMVar bsR then
+      reqLen?.bind SepTacImpl.evalGroundNat?
+    else
+      SepTacImpl.estByteListLen? bsR
+  if let (some o, some f) := (offNat?, fullUb?) then
+    if o > f then
+      restoreState sTop
+      return none
+    if let some reqN := reqNat? then
+      if o + reqN > f then
+        restoreState sTop
+        return none
+      if offIsZero && reqN ≥ f then
+        restoreState sTop
+        return none
   let ptsL := mkApp3 (mkConst ``ptsTo) baseL dqL fullBs
   let heqP ← mkExpectedTypeHint (mkApp (mkConst ``sepProp_rfl) ptsL) (← mkEq p ptsL)
   let hdq := mkApp (mkConst ``dfrac_rfl) dqL
@@ -13001,31 +13407,45 @@ def tryCarveCallPtsToFromAtom? (p q : Expr) (reqLen? : Option Expr) (isLin : Boo
       else SepTacImpl.candidateSliceLengths q bsR
     for lenExpr in candLens do
       if carved?.isNone then
-        if (← proveNatSideProp? (SepTacImpl.mkNatEqExpr lenExpr fullLen)).isNone then
-          if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr lenExpr fullLen) then
-            let takeBs := SepTacImpl.mkByteListTake lenExpr fullBs
-            let hbs? ←
-              if SepTacImpl.isBareMVar bsR then
-                if (← isDefEq bsR takeBs) then
-                  Pure.pure (some (mkApp (mkConst ``byteList_rfl) takeBs))
-                else Pure.pure none
-              else proveNatSideProp? (SepTacImpl.mkByteListEqExpr takeBs bsR)
-            if let some hbs := hbs? then
-              let bsRI ← instantiateMVars bsR
-              let (sufAddr, hsuf) := SepTacImpl.mkSufAddrProof baseL lenExpr
-              let r1 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (SepTacImpl.mkByteListDrop lenExpr fullBs)
-              let prf := mkAppN (mkConst ``ptsTo_carve_prefix)
-                #[baseL, addrR, sufAddr, dqL, dqL, fullBs, bsRI, lenExpr, p, heqP, hAddrEq, hdq, hsuf, hle, hbs]
-              carved? := some (bsRI, #[r1], prf, .prefixSlice lenExpr sufAddr hsuf, hle)
+        let skipCand : Bool := match SepTacImpl.evalGroundNat? lenExpr, fullUb? with
+          | some lenN, some f => decide (lenN ≥ f)
+          | _, _ => false
+        if !skipCand then
+          if (← proveNatSideProp? (SepTacImpl.mkNatEqExpr lenExpr fullLen)
+              (fastRejectGroundFalse := true)).isNone then
+            if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr lenExpr fullLen)
+                (fastRejectGroundFalse := true) then
+              let takeBs := SepTacImpl.mkByteListTake lenExpr fullBs
+              let hbs? ←
+                if SepTacImpl.isBareMVar bsR then
+                  if (← isDefEq bsR takeBs) then
+                    Pure.pure (some (mkApp (mkConst ``byteList_rfl) takeBs))
+                  else Pure.pure none
+                else proveNatSideProp? (SepTacImpl.mkByteListEqExpr takeBs bsR) true
+              if let some hbs := hbs? then
+                let bsRI ← instantiateMVars bsR
+                let (sufAddr, hsuf) := SepTacImpl.mkSufAddrProof baseL lenExpr
+                let r1 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (SepTacImpl.mkByteListDrop lenExpr fullBs)
+                let prf := mkAppN (mkConst ``ptsTo_carve_prefix)
+                  #[baseL, addrR, sufAddr, dqL, dqL, fullBs, bsRI, lenExpr, p, heqP, hAddrEq, hdq, hsuf, hle, hbs]
+                carved? := some (bsRI, #[r1], prf, .prefixSlice lenExpr sufAddr hsuf, hle)
   else
     -- 1. Try suffix slice `[off, fullBs.length)`
     if SepTacImpl.isBareMVar bsR then
       let wantSuf ← match reqLen? with
         | none => Pure.pure true
-        | some rl => Pure.pure (← proveNatSideProp?
-            (SepTacImpl.mkNatEqExpr (SepTacImpl.mkNatAddExpr offExpr rl) fullLen)).isSome
+        | some rl =>
+          let skipSuf : Bool := match offNat?, SepTacImpl.evalGroundNat? rl, fullExact?, fullUb? with
+            | some o, some rN, some f, _ => o + rN != f
+            | some o, some rN, none, some f => decide (o + rN > f)
+            | _, _, _, _ => false
+          if skipSuf then Pure.pure false
+          else Pure.pure (← proveNatSideProp?
+            (SepTacImpl.mkNatEqExpr (SepTacImpl.mkNatAddExpr offExpr rl) fullLen)
+            (fastRejectGroundFalse := true)).isSome
       if wantSuf then
-        if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr offExpr fullLen) then
+        if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr offExpr fullLen)
+            (fastRejectGroundFalse := true) then
           let dropBs := SepTacImpl.mkByteListDrop offExpr fullBs
           if (← isDefEq bsR dropBs) then
             let hbs := mkApp (mkConst ``byteList_rfl) dropBs
@@ -13033,8 +13453,11 @@ def tryCarveCallPtsToFromAtom? (p q : Expr) (reqLen? : Option Expr) (isLin : Boo
             let prf := mkAppN (mkConst ``ptsTo_carve_suffix)
               #[baseL, addrR, dqL, dqL, fullBs, dropBs, offExpr, p, heqP, hAddrEq, hdq, hle, hbs]
             carved? := some (dropBs, #[r1], prf, .suffixSlice offExpr, hle)
-    else if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr offExpr fullLen) then
-      if let some hbs ← proveNatSideProp? (SepTacImpl.mkByteListEqExpr (SepTacImpl.mkByteListDrop offExpr fullBs) bsR) then
+    else if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr offExpr fullLen)
+        (fastRejectGroundFalse := true) then
+      if let some hbs ← proveNatSideProp?
+          (SepTacImpl.mkByteListEqExpr (SepTacImpl.mkByteListDrop offExpr fullBs) bsR)
+          (fastRejectGroundFalse := true) then
         let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (SepTacImpl.mkByteListTake offExpr fullBs)
         let prf := mkAppN (mkConst ``ptsTo_carve_suffix)
           #[baseL, addrR, dqL, dqL, fullBs, bsR, offExpr, p, heqP, hAddrEq, hdq, hle, hbs]
@@ -13042,16 +13465,23 @@ def tryCarveCallPtsToFromAtom? (p q : Expr) (reqLen? : Option Expr) (isLin : Boo
       else
         for lenExpr in SepTacImpl.candidateSliceLengths q bsR do
           if carved?.isNone then
-            if let some heqEnd ← proveNatSideProp?
-                (SepTacImpl.mkNatEqExpr (SepTacImpl.mkNatAddExpr offExpr lenExpr) fullLen) then
-              let sliceBs := SepTacImpl.mkByteListTake lenExpr (SepTacImpl.mkByteListDrop offExpr fullBs)
-              if let some hbs0 ← proveNatSideProp? (SepTacImpl.mkByteListEqExpr sliceBs bsR) then
-                let hbs := mkApp7 (mkConst ``drop_eq_drop_take_of_eq [Level.zero])
-                  bv8Type fullBs bsR offExpr lenExpr heqEnd hbs0
-                let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (SepTacImpl.mkByteListTake offExpr fullBs)
-                let prf := mkAppN (mkConst ``ptsTo_carve_suffix)
-                  #[baseL, addrR, dqL, dqL, fullBs, bsR, offExpr, p, heqP, hAddrEq, hdq, hle, hbs]
-                carved? := some (bsR, #[r1], prf, .suffixSlice offExpr, hle)
+            let skipSuf : Bool := match offNat?, SepTacImpl.evalGroundNat? lenExpr, fullExact?, fullUb? with
+              | some o, some lenN, some f, _ => o + lenN != f
+              | some o, some lenN, none, some f => decide (o + lenN > f)
+              | _, _, _, _ => false
+            if !skipSuf then
+              if let some heqEnd ← proveNatSideProp?
+                  (SepTacImpl.mkNatEqExpr (SepTacImpl.mkNatAddExpr offExpr lenExpr) fullLen)
+                  (fastRejectGroundFalse := true) then
+                let sliceBs := SepTacImpl.mkByteListTake lenExpr (SepTacImpl.mkByteListDrop offExpr fullBs)
+                if let some hbs0 ← proveNatSideProp? (SepTacImpl.mkByteListEqExpr sliceBs bsR)
+                    (fastRejectGroundFalse := true) then
+                  let hbs := mkApp7 (mkConst ``drop_eq_drop_take_of_eq [Level.zero])
+                    bv8Type fullBs bsR offExpr lenExpr heqEnd hbs0
+                  let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (SepTacImpl.mkByteListTake offExpr fullBs)
+                  let prf := mkAppN (mkConst ``ptsTo_carve_suffix)
+                    #[baseL, addrR, dqL, dqL, fullBs, bsR, offExpr, p, heqP, hAddrEq, hdq, hle, hbs]
+                  carved? := some (bsR, #[r1], prf, .suffixSlice offExpr, hle)
 
     -- 2. Try middle slice `[off, off + len)`
     if carved?.isNone then
@@ -13062,24 +13492,29 @@ def tryCarveCallPtsToFromAtom? (p q : Expr) (reqLen? : Option Expr) (isLin : Boo
       for lenExpr in candLens do
         if carved?.isNone then
           let (sufOff, hsufOff) := SepTacImpl.mkNatAddFold offExpr lenExpr
-          if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr sufOff fullLen) then
-            let midBs := SepTacImpl.mkByteListTake lenExpr (SepTacImpl.mkByteListDrop offExpr fullBs)
-            let hbs? ←
-              if SepTacImpl.isBareMVar bsR then
-                if (← isDefEq bsR midBs) then
-                  Pure.pure (some (mkApp (mkConst ``byteList_rfl) midBs))
-                else Pure.pure none
-              else proveNatSideProp? (SepTacImpl.mkByteListEqExpr midBs bsR)
-            if let some hbs := hbs? then
-              let bsRI ← instantiateMVars bsR
-              let (sufAddr, hsuf) := SepTacImpl.mkSufAddrProof baseL sufOff
-              let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (SepTacImpl.mkByteListTake offExpr fullBs)
-              let r2 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (SepTacImpl.mkByteListDrop sufOff fullBs)
-              let prf := mkAppN (mkConst ``ptsTo_carve_mid)
-                #[baseL, addrR, sufAddr, dqL, dqL, fullBs, bsRI, offExpr, lenExpr, sufOff, p,
-                  heqP, hAddrEq, hdq, hsufOff, hsuf, hle, hbs]
-              carved? := some (bsRI, #[r1, r2], prf,
-                .midSlice offExpr lenExpr sufOff sufAddr hsufOff hsuf, hle)
+          let skipMid : Bool := match SepTacImpl.evalGroundNat? sufOff, fullUb? with
+            | some endN, some f => decide (endN > f)
+            | _, _ => false
+          if !skipMid then
+            if let some hle ← proveNatSideProp? (SepTacImpl.mkNatLeExpr sufOff fullLen)
+                (fastRejectGroundFalse := true) then
+              let midBs := SepTacImpl.mkByteListTake lenExpr (SepTacImpl.mkByteListDrop offExpr fullBs)
+              let hbs? ←
+                if SepTacImpl.isBareMVar bsR then
+                  if (← isDefEq bsR midBs) then
+                    Pure.pure (some (mkApp (mkConst ``byteList_rfl) midBs))
+                  else Pure.pure none
+                else proveNatSideProp? (SepTacImpl.mkByteListEqExpr midBs bsR) true
+              if let some hbs := hbs? then
+                let bsRI ← instantiateMVars bsR
+                let (sufAddr, hsuf) := SepTacImpl.mkSufAddrProof baseL sufOff
+                let r1 := mkApp3 (mkConst ``ptsTo) baseL dqL (SepTacImpl.mkByteListTake offExpr fullBs)
+                let r2 := mkApp3 (mkConst ``ptsTo) sufAddr dqL (SepTacImpl.mkByteListDrop sufOff fullBs)
+                let prf := mkAppN (mkConst ``ptsTo_carve_mid)
+                  #[baseL, addrR, sufAddr, dqL, dqL, fullBs, bsRI, offExpr, lenExpr, sufOff, p,
+                    heqP, hAddrEq, hdq, hsufOff, hsuf, hle, hbs]
+                carved? := some (bsRI, #[r1, r2], prf,
+                  .midSlice offExpr lenExpr sufOff sufAddr hsufOff hsuf, hle)
   let some (bsRI, leftovers0, plainPrf, kind, hBnd) := carved? | do
     restoreState sTop
     return none
@@ -13237,7 +13672,8 @@ def remergePostCallTail (tail0 : Expr) (carvedPtsTo : Array (CarvedPtsToInfo × 
                   let a2 := cj.getArg! 0
                   let n := cj.getArg! 1
                   if let some (off, false, hAddr) ← decomposeCallRelOffset? a1 a2 then
-                    if let some hmEq ← proveNatSideProp? (SepTacImpl.mkNatEqExpr m off) then
+                    if let some hmEq ← proveNatSideProp? (SepTacImpl.mkNatEqExpr m off)
+                        (fastRejectGroundFalse := true) then
                       let (outCap, hSum) := SepTacImpl.mkNatAddFold m n
                       if let some h64Sum ← proveNatSideProp?
                           (SepTacImpl.mkNatLeExpr outCap (mkNatLit (2 ^ 64))) then
@@ -13297,8 +13733,13 @@ def matchAndCarveCallSpatialPre (P ctxFull : Expr) (persAtoms linPoolAtoms : Arr
                 (SepTacImpl.evalGroundNat? reqLenI, SepTacImpl.estByteListLen? fullBsI) then
               if rN != fN then
                 return false
+            else if let some rN := SepTacImpl.evalGroundNat? reqLenI then
+              if let some fUb ← byteListLengthUpperBound? fullBsI then
+                if rN > fUb then
+                  return false
             return (← proveNatSideProp?
-              (SepTacImpl.mkNatEqExpr reqLenI (SepTacImpl.mkByteListLen fullBsI))).isSome
+              (SepTacImpl.mkNatEqExpr reqLenI (SepTacImpl.mkByteListLen fullBsI))
+              (fastRejectGroundFalse := true)).isSome
         return true
       let mut matched := false
       -- 1. Linear exact match, then structured mvar unification (check atom/address compatibility
@@ -13946,7 +14387,7 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
               throwError "target/context mismatch for `{okTy}`"
         let (sCtx, abiUnfolds) ← buildAbiSpecSimpCtxTracked spec
         let nextPc4 ← mkAppM ``HAdd.hAdd #[targetPc, mkBv64OfNat 4]
-        let hx30? ← if isCall26 then tryProveFrameReg? spec false else Pure.pure none
+        let hx30? ← if isCall26 then tryProveFrameReg? spec false (some sCtx) else Pure.pure none
         let rbForSpec ←
           if isCall26 && hx30?.isNone then
             let (_, _, mkBase, _) ← mkMachineRegsEtaProof rbExpr
@@ -13956,7 +14397,7 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
           else
             Pure.pure rbExpr
         let preApp := mkApp2 (mkConst ``AbiSpec.pre) spec rbForSpec
-        let (preSimplified, _) ← simpAbiSpecExpr preApp sCtx
+        let (preSimplified, hPreSimplified) ← simpAbiSpecExpr preApp sCtx
         let flatPre ← flattenSepConj preSimplified
         let (purePreReqs, spatPreAtoms) := splitPureAndSpatialAtoms flatPre.atoms
         let matchedPre ← matchAndCarveCallSpatialPre P ctxFull persAtoms linPoolAtoms
@@ -13964,17 +14405,25 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
         let frameExpr := matchedPre.frameExpr
         -- Instantiate `spec` after unifying/carving `spatPreAtoms` against `P`!
         let specInst ← instantiateMVars spec
-        let sCtxInst ←
+        let (sCtxInst, addedNewInstUnfolds) ←
           if specInst == spec then
-            Pure.pure sCtx
+            Pure.pure (sCtx, false)
           else
             let instUnfolds ← collectAbiSpecUnfoldNames specInst
             if instUnfolds.all (fun nm => abiUnfolds.contains nm) then
-              Pure.pure sCtx
+              Pure.pure (sCtx, false)
             else
-              buildAbiSpecSimpCtx specInst
+              Pure.pure (← buildAbiSpecSimpCtx specInst, true)
         let rawSpecPre := mkApp2 (mkConst ``AbiSpec.pre) specInst rbForSpec
-        let (cleanSpecPre, hSpecPreEq) ← simpAbiSpecExpr rawSpecPre sCtxInst
+        let preSimplifiedInst ← instantiateMVars preSimplified
+        let hPreSimplifiedInst ← instantiateMVars hPreSimplified
+        let (cleanSpecPre, hSpecPreEq) ←
+          if specInst == spec || rawSpecPre == preApp ||
+              (!addedNewInstUnfolds && preSimplifiedInst == preSimplified) then
+            Pure.pure (preSimplifiedInst, hPreSimplifiedInst)
+          else
+            let (reSimp, hReSimp) ← simpAbiSpecExpr preSimplifiedInst sCtxInst
+            Pure.pure (reSimp, ← mkEqTrans hPreSimplifiedInst hReSimp)
         let targetArrangedPre := mkRightSepChain
           #[ctxFull, mkApp (mkConst ``regsOwn) rbExpr,
             mkApp2 (mkConst ``StackBelow) rbSp capExpr,
@@ -14080,25 +14529,32 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
           Pure.pure m
 
         if isCall26 then
+          let hw0CallArgs : Array (Name × Expr) ←
+            match range0?, callKind with
+            | none, .relocCall26 _ =>
+              match (← proveWord32MaskFromTree? atomExpr curOff 0xfc000000#32 0x94000000#32) with
+              | some hw0 => Pure.pure #[(`hw0, hw0)]
+              | none => Pure.pure #[]
+            | _, _ => Pure.pure #[]
           let contGoal ← match range0?, callKind, hx30? with
             | none, .relocCall26 false, some hx30 =>
               let hx30Inst ← instantiateMVars hx30
               applyStepLemma mArr.mvarId! ``ObjLink.step_atom_call26_frameX30
-                #[(`hx30, hx30Inst), (`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)]
+                (#[(`hx30, hx30Inst), (`hctx, hCodeFull), (`hrel, hRel?.get!),
+                   (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)] ++ hw0CallArgs)
             | none, .relocCall26 false, none =>
               applyStepLemma mArr.mvarId! ``ObjLink.step_atom_call26
-                #[(`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)]
+                (#[(`hctx, hCodeFull), (`hrel, hRel?.get!),
+                   (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)] ++ hw0CallArgs)
             | none, .relocCall26 true, some hx30 =>
               let hx30Inst ← instantiateMVars hx30
               applyStepLemma mArr.mvarId! ``ObjLink.step_atom_call26_addend_frameX30
-                #[(`hx30, hx30Inst), (`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)]
+                (#[(`hx30, hx30Inst), (`hctx, hCodeFull), (`hrel, hRel?.get!),
+                   (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)] ++ hw0CallArgs)
             | none, .relocCall26 true, none =>
               applyStepLemma mArr.mvarId! ``ObjLink.step_atom_call26_addend
-                #[(`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)]
+                (#[(`hctx, hCodeFull), (`hrel, hRel?.get!),
+                   (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokFinal)] ++ hw0CallArgs)
             | none, .directBl, some hx30 =>
               let hx30Inst ← instantiateMVars hx30
               match treeWordCall? with
@@ -14329,13 +14785,21 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
                   #[(`hctx, hCodeFull), (`hdec, hDec?.get!), (`htarget, hTargetEq?.get!),
                     (`hx30_eq, hX30Eq), (`hcs0, hCs0), (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokTail)])
             | none, .relocJump26 false =>
+              let hw0Args : Array (Name × Expr) ←
+                match (← proveWord32MaskFromTree? atomExpr curOff 0xfc000000#32 0x14000000#32) with
+                | some hw0 => Pure.pure #[(`hw0, hw0)]
+                | none => Pure.pure #[]
               Pure.pure (``step_atom_tail_jump26_conseq_for,
                 #[(`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hx30_eq, hX30Eq), (`hcs0, hCs0), (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokTail)])
+                  (`hx30_eq, hX30Eq), (`hcs0, hCs0), (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokTail)] ++ hw0Args)
             | none, .relocJump26 true =>
+              let hw0Args : Array (Name × Expr) ←
+                match (← proveWord32MaskFromTree? atomExpr curOff 0xfc000000#32 0x14000000#32) with
+                | some hw0 => Pure.pure #[(`hw0, hw0)]
+                | none => Pure.pure #[]
               Pure.pure (``step_atom_tail_jump26_addend_conseq_for,
                 #[(`hctx, hCodeFull), (`hrel, hRel?.get!),
-                  (`hx30_eq, hX30Eq), (`hcs0, hCs0), (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokTail)])
+                  (`hx30_eq, hX30Eq), (`hcs0, hCs0), (`hsp, hSpAlign), (`hcap, hCap), (`hok, hokTail)] ++ hw0Args)
             | some rg, .indirectBr =>
               let hWord ← mkCodeWordAtFromRange ctxFull atomExpr plExpr hCodeFull rg curOff
               Pure.pure (``step_word_tail_br_conseq,
@@ -15586,6 +16050,107 @@ def evalSymSplitOr : Tactic := fun stx => withRef stx <| withMainContext do
   let g ← getMainGoal
   let gs ← SymExecImpl.symSplitOrPreCore g
   replaceMainGoal gs
+
+/-- Derive and register a top-level balanced `ObjLink.CodeWordTree` (`<base>_wtree` and
+    `<base>_wtree_ok`) for `atomDeclName`, verified once in the kernel so every async theorem
+    in the current module and (when public) every downstream importing module reuses it in `O(1)`. -/
+def deriveCodeWordTree (atomDeclName : Name) (baseShort? : Option Name) (isPrivate : Bool) :
+    Command.CommandElabM Unit := do
+  let cinfo? ← Command.liftCoreM do
+    Lean.withoutExporting do
+      return (← getEnv).find? atomDeclName
+  let some cinfo := cinfo?
+    | throwError "`#derive_code_word_tree`: unknown constant `{atomDeclName}`"
+  unless cinfo.levelParams.isEmpty do
+    throwError "`#derive_code_word_tree`: expected universe-monomorphic `CodeAtom`, got `{atomDeclName}`"
+  let atomExpr := mkConst atomDeclName
+  let (words, rawWords, tExpr, nWords) ← Command.liftCoreM do
+    Lean.withoutExporting do
+      MetaM.run' do
+        let tyW ← withReducible (whnf cinfo.type)
+        unless tyW.cleanupAnnotations.isConstOf ``ObjLink.CodeAtom do
+          throwError
+            "`#derive_code_word_tree`: expected `{atomDeclName}` to have type `AtomSep.ObjLink.CodeAtom`, got:\n  {cinfo.type}"
+        let some res ← SymExecImpl.computeAtomWordTreeFromAtom? atomExpr (minWords := 1)
+          | throwError
+              "`#derive_code_word_tree`: failed to extract a non-empty 4-byte-aligned `CodeWordTree` \
+               from `{atomDeclName}` (check that `bytes` is closed and non-empty, `align` is 4-byte \
+               aligned, `relocs` are sorted, and imported atoms are `@[expose]`)"
+        return res
+  let env ← getEnv
+  let curNs ← getCurrNamespace
+  let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+  let baseShort := baseShort?.getD (Name.mkSimple userDeclName.getString!)
+  let baseFull := curNs ++ baseShort
+  let isPubVisible := (env.setExporting true).contains atomDeclName
+  let exportDecl := !isPrivate && !Lean.isPrivateName atomDeclName && isPubVisible
+  let defBase := baseFull.appendAfter "_wtree"
+  let okBase := baseFull.appendAfter "_wtree_ok"
+  let defName := if exportDecl then defBase else Lean.mkPrivateName env defBase
+  let okName := if exportDecl then okBase else Lean.mkPrivateName env okBase
+  let validCall := mkApp3 (mkConst ``ObjLink.CodeWordTree.Valid)
+    (mkConst defName) atomExpr (mkNatLit nWords)
+  let okTy := mkApp3 (mkConst ``Eq [Level.one])
+    (mkConst ``Bool) validCall (mkConst ``Bool.true)
+  let okPrf := mkApp2 (mkConst ``Eq.refl [Level.one])
+    (mkConst ``Bool) (mkConst ``Bool.true)
+  Command.liftCoreM do
+    Lean.withExporting (isExporting := exportDecl) do
+      addDecl (.defnDecl (Lean.mkDefinitionValEx defName []
+        (mkConst ``ObjLink.CodeWordTree) tExpr (.regular 0) .safe [defName]))
+        (forceExpose := exportDecl)
+      enableRealizationsForConst defName
+      MetaM.run' (check okTy)
+      addDecl (.thmDecl {
+        name := okName
+        levelParams := []
+        type := okTy
+        value := okPrf
+      })
+      enableRealizationsForConst okName
+      AtomSep.registerCodeWordTreeDecl {
+        atomName := atomDeclName
+        treeDef := defName
+        treeOk := okName
+        nWords := nWords
+        isPublic := exportDecl
+      }
+    AtomSep.atomWordTreeDataCache.modify fun m =>
+      m.insert atomDeclName (some (words, tExpr, nWords))
+    SymExecImpl.atomRawWordsCache.modify fun m =>
+      m.insert atomDeclName (some rawWords)
+
+/-- `[private] #derive_code_word_tree <atomIdent> as <baseName>` pre-derives and kernel-verifies
+    `<baseName>_wtree : ObjLink.CodeWordTree` and `<baseName>_wtree_ok` once at top-level and
+    registers them for zero-cost reuse across async theorem branches and downstream modules. -/
+syntax (name := deriveCodeWordTreeAsCmd)
+  ("private" ppSpace)? "#derive_code_word_tree" ppSpace ident ppSpace &"as" ppSpace ident : command
+
+/-- `[private] #derive_code_word_tree <atomIdent>+` pre-derives and kernel-verifies
+    `<atomName>_wtree` and `<atomName>_wtree_ok` once at top-level for each `<atomIdent> : CodeAtom`,
+    registering them for zero-cost reuse across all async theorems in the file and (when public)
+    across downstream importing modules.
+
+    Emitted declarations are `public` (with `<atomName>_wtree` exposed) unless `private` is
+    specified, `<atomIdent>` is `private`, or `<atomIdent>` is only privately imported. -/
+syntax (name := deriveCodeWordTreeCmd)
+  ("private" ppSpace)? "#derive_code_word_tree" (ppSpace colGt ident)+ : command
+
+@[command_elab deriveCodeWordTreeAsCmd]
+def elabDeriveCodeWordTreeAsCmd : Command.CommandElab := fun stx => do
+  let isPriv := !stx[0].isNone
+  let atomId : Ident := ⟨stx[2]⟩
+  let asId : Ident := ⟨stx[4]⟩
+  let declName ← Command.liftCoreM (realizeGlobalConstNoOverloadWithInfo atomId)
+  deriveCodeWordTree declName (some asId.getId) isPriv
+
+@[command_elab deriveCodeWordTreeCmd]
+def elabDeriveCodeWordTreeCmd : Command.CommandElab := fun stx => do
+  let isPriv := !stx[0].isNone
+  for arg in stx[2].getArgs do
+    let atomId : Ident := ⟨arg⟩
+    let declName ← Command.liftCoreM (realizeGlobalConstNoOverloadWithInfo atomId)
+    deriveCodeWordTree declName none isPriv
 
 end AtomSep
 
