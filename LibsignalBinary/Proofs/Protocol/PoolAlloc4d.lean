@@ -404,9 +404,14 @@ theorem promotable_even_drop_deser_ok {onExit : ProcessOutcome → Prop} {pl : L
         simp only [freeLiveMp, freeRemMp, freeLiveMc, freeRemMc, hge, ↓reduceIte,
           Nat.min_eq_right hmp, Nat.min_eq_right hmc] at hf ⊢; exact hf
       · simp only [freeLiveMp, freeRemMp, freeLiveMc, freeRemMc, hge, ↓reduceIte] at hf ⊢; exact hf)
-  refine AbiCallOk.conseq ?_ (fun _ => ?_) (fun _ _ => ?_) hfb
-  · exact Nat.le_refl _
-  · exact Entails.rfl
+  refine AbiCallOk.conseq ?_ (fun rb => ?_) (fun _ _ => ?_) hfb
+  · exact Nat.le_refl 1680
+  · exact @Entails.rfl
+      (⌜rb.x0 = (dataVal &&& 0xfffffffffffffffe#64) ∧ (dataVal &&& 0xfffffffffffffffe#64) ≠ 0#64⌝ ∗
+        ptsToUninit (dataVal &&& 0xfffffffffffffffe#64) (off + len) ∗
+        MallocngBlock γ (dataVal &&& 0xfffffffffffffffe#64) (off + len) ∗
+        DeserPoolHeap γ pl gid0 uCap wCap maxExtra paFloor saFloor
+          remW remCnt remSlack liveMp remMp liveMc remMc 0 0)
   · dsimp only [freeBlockStepSpec, DeserPoolHeap]
     exact MallocngHeapPAt_mono (deserPoolPred_shiftMono _ _ _ _ _ _ _ _ _ _ _ _ _) (Nat.zero_le _) (Nat.zero_le _)
 

@@ -194,7 +194,7 @@ open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (RedOps)
 open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC compLen compReq)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueryCodeOKOn)
 open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
-open Computational.Proofs.WordRAM.Compile.CompileRed (compilePhase phaseFuel)
+open Computational.Proofs.WordRAM.Compile.CompileRed (RedCode compilePhase phaseFuel)
 open Computational.Proofs.WordRAM.Compile.CompileSim (DesSerOKG PhaseOKG RedGenOK1 compileRedB
   desSerOKG_of_desSerOK phaseOKG_of_genOKC phaseOverhead)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode)
@@ -272,10 +272,10 @@ open Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight (dynHop2CoinParam
   dynHop2PtPrfParamsTight dynSessionRAMRedsTight)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (clamped_fig8_redFSAuth_redOps)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8CapNat fsCapNat)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (compileFig8Adv compileRedB_reSampR
-  dropSamplePtC dropSamplePtC_cost fig8ToSessOps inlOpsC inlOpsC_cost liftSessBaseRed
-  liftSessBaseRed_totalQueries noSamplePt_liftC ptStbl reSampEC sessBaseIface sessReSampFn
-  sessReSampWireBij withAtomicSmp)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (SessRedParams compileFig8Adv
+  compileRedB_reSampR compileSessAdv dropSamplePtC dropSamplePtC_cost fig8ToSessOps inlOpsC
+  inlOpsC_cost liftSessBaseRed liftSessBaseRed_totalQueries noSamplePt_liftC ptStbl reSampEC
+  sessBaseIface sessReSampFn sessReSampWireBij withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8DynFsAuthHoles (dynRedFSAuth_natCodecHolesRB)
 open Computational.Proofs.WordRAM.Session.Fig8DynNoChalLoops (RedLoopQueriesIn
   dynFig8ChallSim_re_loopQueriesIn dynFig8PrivRedB_re_loopQueriesIn
@@ -722,6 +722,80 @@ private noncomputable def compileDynOuterDFRedAtXS (P : SessPrimArgs ℓ Pt) {ι
         (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
         (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF)) R₀
 
+private theorem compileSessAdv_mk {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
+    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {ιG : Type} {G : OracleSpec ιG}
+    {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn : Ty (atomicSig ℓ Pt)}
+    [BitCodec rIn.denote] [BitCodec aIn.denote] (B : ℕ)
+    (E : ExtCode (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))
+    (EC : ExtCodeC (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
+    (rc : RedCode)
+    (R : CostedReduction (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (withAtomicSmp I)
+      G Cd rIn aIn .bool .bool) :
+    compileSessAdv w
+      ({ B := B, E := E, EC := EC, rc := rc } :
+        SessRedParams ℓ Pt W C K Dh encPt encT decT lam I) R =
+      compileRedB B w E EC (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R) rc :=
+  rfl
+
+private theorem compileFig8Adv_mkSessRedParams {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] (P : SessPrimArgs ℓ Pt) {ιIn : Type} {G_in : OracleSpec ιIn}
+    {Cd_in : GameCodec (atomicSig ℓ Pt) G_in} {ιW : Type} {W : OracleSpec ιW}
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (hw0 : 0 < w) (qc : QueryCode (f8BaseI P I))
+    (rc : RedCode) (R₀ : f8Red P Cd_in I) :
+    compileFig8Adv w (mkSessRedParams w hw0 qc rc) R₀ =
+      compileRedB 35 w (f8E P w) (sessBaseExtCodeC w hw0 qc)
+        (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+          (fig8ToSessOps P.K P.decT R₀)) rc := by
+  change compileSessAdv w
+    ({ B := 35, E := f8E P w, EC := sessBaseExtCodeC w hw0 qc, rc := rc } :
+      SessRedParams ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I)
+    (fig8ToSessOps P.K P.decT R₀) = _
+  exact compileSessAdv_mk 35 (f8E P w) (sessBaseExtCodeC w hw0 qc) rc (fig8ToSessOps P.K P.decT R₀)
+
+private theorem compileDynFig8Red_eq_compileRedB (P : SessPrimArgs ℓ Pt) {ιW : Type}
+    {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (hw0 : 0 < w) (qc : QueryCode (f8BaseI P I))
+    (R₀ : f8Red P (fig8SmCodec ℓ Pt) I) (xS : ℕ) :
+    compileDynFig8Red P.C P.K P.Dh P.encPt P.encT P.decT P.lam I w hw0 n q qc R₀ xS =
+      compileRedB 35 w (f8E P w) (sessBaseExtCodeC w hw0 qc)
+        (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+          (fig8ToSessOps P.K P.decT R₀))
+        (nativeRC (f8E P w) (sessBaseExtCodeC w hw0 qc)
+          (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+            (fig8ToSessOps P.K P.decT R₀))
+          (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (fig8StepTD ℓ w n) (fig8StepTS ℓ w n q))
+          (dynFig8FB ℓ n) (dynFig8HB ℓ n) dynFig8Dst (dynFig8XI ℓ q) xS dynFig8XF) := by
+  change compileFig8Adv w (mkSessRedParams w hw0 qc _) R₀ = _
+  exact compileFig8Adv_mkSessRedParams P I hw0 qc _ R₀
+
+omit [Inhabited Pt] in
+private theorem compileDynOuterDFRedAtXS_eq_compileRedB (P : SessPrimArgs ℓ Pt) {ιW : Type}
+    {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (hw0 : 0 < w) (qc : QueryCode (f8BaseI P I))
+    (xS : ℕ) (R₀ : f8Red P (fig8SmCodecDF ℓ Pt) I) :
+    compileDynOuterDFRedAtXS P I hw0 n q qc xS R₀ =
+      compileRedB 35 w (f8E P w) (sessBaseExtCodeC w hw0 qc)
+        (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+          (fig8ToSessOps P.K P.decT R₀))
+        (nativeRC (f8E P w) (sessBaseExtCodeC w hw0 qc)
+          (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+            (fig8ToSessOps P.K P.decT R₀))
+          (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
+          (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF) :=
+  compileFig8Adv_mkSessRedParams P I hw0 qc _ R₀
+
+private theorem compileDynOuterDFRed_eq_atXS (P : SessPrimArgs ℓ Pt) {ιW : Type}
+    {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
+    (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (hw0 : 0 < w) (qc : QueryCode (f8BaseI P I))
+    (R₀ : f8Red P (fig8SmCodecDF ℓ Pt) I) :
+    compileDynOuterDFRed P.C P.K P.Dh P.encPt P.encT P.decT P.lam I w hw0 n q qc R₀ =
+      compileDynOuterDFRedAtXS P I hw0 n q qc (outerDFXS ℓ n q) R₀ :=
+  rfl
+
 private theorem compileDynFig8Red_progs_eq_xS (P : SessPrimArgs ℓ Pt) {ιW : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
     (I : Iface (atomicSig ℓ Pt) (unifSpec + W)) (hw0 : 0 < w) (qc : QueryCode (f8BaseI P I))
@@ -731,8 +805,15 @@ private theorem compileDynFig8Red_progs_eq_xS (P : SessPrimArgs ℓ Pt) {ιW : T
     (∃ (initP handleP finishP : RAMProgram numRegs),
       T₁ = mkTransducer initP handleP finishP T₁.tInit T₁.tStep T₁.tFin ∧
       T₂ = mkTransducer initP handleP finishP T₂.tInit T₂.tStep T₂.tFin) ∧
-    (xS₁ ≤ xS₂ → T₁.tInit ≤ T₂.tInit ∧ T₁.tStep ≤ T₂.tStep ∧ T₁.tFin ≤ T₂.tFin) :=
-  compileRedB_nativeRC_xS_progs 35 w _ _ _ _ _ _ _ _ xS₁ xS₂ _
+    (xS₁ ≤ xS₂ → T₁.tInit ≤ T₂.tInit ∧ T₁.tStep ≤ T₂.tStep ∧ T₁.tFin ≤ T₂.tFin) := by
+  dsimp only
+  rw [compileDynFig8Red_eq_compileRedB (n := n) (q := q) P I hw0 qc R₀ xS₁,
+      compileDynFig8Red_eq_compileRedB (n := n) (q := q) P I hw0 qc R₀ xS₂]
+  exact compileRedB_nativeRC_xS_progs 35 w (f8E P w) (sessBaseExtCodeC w hw0 qc)
+    (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+      (fig8ToSessOps P.K P.decT R₀))
+    (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (fig8StepTD ℓ w n) (fig8StepTS ℓ w n q))
+    (dynFig8FB ℓ n) (dynFig8HB ℓ n) dynFig8Dst (dynFig8XI ℓ q) xS₁ xS₂ dynFig8XF
 
 private theorem compileDynOuterDFRedAtXS_progs_eq (P : SessPrimArgs ℓ Pt) {ιW : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ t : W.Domain, W.Range t)]
@@ -743,8 +824,16 @@ private theorem compileDynOuterDFRedAtXS_progs_eq (P : SessPrimArgs ℓ Pt) {ιW
     (∃ (initP handleP finishP : RAMProgram numRegs),
       T₁ = mkTransducer initP handleP finishP T₁.tInit T₁.tStep T₁.tFin ∧
       T₂ = mkTransducer initP handleP finishP T₂.tInit T₂.tStep T₂.tFin) ∧
-    (xS ≤ outerDFXS ℓ n q → T₁.tInit ≤ T₂.tInit ∧ T₁.tStep ≤ T₂.tStep ∧ T₁.tFin ≤ T₂.tFin) :=
-  compileRedB_nativeRC_xS_progs 35 w _ _ _ _ _ _ _ _ xS (outerDFXS ℓ n q) _
+    (xS ≤ outerDFXS ℓ n q → T₁.tInit ≤ T₂.tInit ∧ T₁.tStep ≤ T₂.tStep ∧ T₁.tFin ≤ T₂.tFin) := by
+  dsimp only
+  rw [compileDynOuterDFRed_eq_atXS (n := n) (q := q) P I hw0 qc R₀,
+      compileDynOuterDFRedAtXS_eq_compileRedB (n := n) (q := q) P I hw0 qc xS R₀,
+      compileDynOuterDFRedAtXS_eq_compileRedB (n := n) (q := q) P I hw0 qc (outerDFXS ℓ n q) R₀]
+  exact compileRedB_nativeRC_xS_progs 35 w (f8E P w) (sessBaseExtCodeC w hw0 qc)
+    (liftSessBaseRed ℓ Pt W P.C P.K P.Dh P.encPt P.encT P.decT P.lam I
+      (fig8ToSessOps P.K P.decT R₀))
+    (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q))
+    (outerFB ℓ n) (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS (outerDFXS ℓ n q) outerDFXF
 
 private theorem fig8_wPrimExtra_sum_le (hℓ : ℓ < 10 ^ 6) (hxS : xS ≤ dynFig8XS ℓ n_red q) :
     dynFig8XI ℓ q / 1024 + q * (xS / 1024) + dynFig8XF / 1024 ≤
